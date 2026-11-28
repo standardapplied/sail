@@ -930,7 +930,18 @@ import Testing
         #expect(bench.title(of: bench.tabs[0].id) == "Fix the tide table rounding")
         bench.rename(bench.tabs[0].id, to: "tides")
         #expect(bench.title(of: bench.tabs[0].id) == "tides")
-        #expect(bench.title(of: bench.tabs[2].id) == "New chat 3")
+        #expect(bench.title(of: bench.tabs[2].id) == "New chat")
+    }
+
+    /// A bound chat is called by its title, which holds no "New chat" number: the next new chat is
+    /// "New chat" again.
+    @Test func aBoundChatHoldsNoNewChatNumber() {
+        var bench = Workbench()
+        let first = bench.newChat(in: Self.dock, agent: Self.claude)
+        bench.bind(first, to: Self.chatID("20"))
+        bench.setChatTitle("Berths", of: first)
+        bench.newChat(in: Self.dock, agent: Self.claude)
+        #expect(bench.tabs.map { bench.title(of: $0.id) } == ["Berths", "New chat"])
     }
 
     /// Scenario 11: a chat's and a new chat's drafts and forms are kept; signed out they are held,
