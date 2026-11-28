@@ -36,7 +36,7 @@ public struct ChatModel: Sendable {
     private var drawnRows = 0
     private var endings: [ChatItemType] = []
     private var requests: [String: Int] = [:]
-    var tools: [String: Place] = [:]
+    var tools: [String: Slot] = [:]
     private var sends = 0
 
     public struct Queued: Identifiable, Equatable, Sendable {

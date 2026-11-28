@@ -102,8 +102,8 @@ extension ChatModel {
         }
     }
 
-    /// Where a tool row is: its row, and its place among the rows under it.
-    struct Place: Hashable, Sendable {
+    /// Where a row is: the row of the conversation, and its place among the rows under that one.
+    struct Slot: Hashable, Sendable {
         let row: Int
         let under: Int?
     }
@@ -157,31 +157,31 @@ extension ChatModel {
     }
 
     /// The text row a text item `under` goes on: the last row where it would be placed, if text.
-    private func lastText(under: String?) -> Place? {
+    private func lastText(under: String?) -> Slot? {
         if let parent = under.flatMap({ tools[$0] }) {
             guard case let .tool(tool) = rows[parent.row].kind, case .text? = tool.rows.last?.kind else { return nil }
-            return Place(row: parent.row, under: tool.rows.count - 1)
+            return Slot(row: parent.row, under: tool.rows.count - 1)
         }
         guard case let .text(text)? = rows.last?.kind, text.under == under else { return nil }
-        return Place(row: rows.count - 1, under: nil)
+        return Slot(row: rows.count - 1, under: nil)
     }
 
     /// Places `row` under the tool row of `under`, at the end where there is none.
     @discardableResult
-    private mutating func place(_ row: Row, under: String?) -> Place {
+    private mutating func place(_ row: Row, under: String?) -> Slot {
         guard let parent = under.flatMap({ tools[$0] }) else {
             append(row)
-            return Place(row: rows.count - 1, under: nil)
+            return Slot(row: rows.count - 1, under: nil)
         }
         var at = 0
-        changeTool(at: Place(row: parent.row, under: nil)) {
+        changeTool(at: Slot(row: parent.row, under: nil)) {
             $0.rows.append(row)
             at = $0.rows.count - 1
         }
-        return Place(row: parent.row, under: at)
+        return Slot(row: parent.row, under: at)
     }
 
-    private mutating func changeTool(at place: Place, _ change: (inout Tool) -> Void) {
+    private mutating func changeTool(at place: Slot, _ change: (inout Tool) -> Void) {
         alter(row: place) { kind in
             guard case var .tool(tool) = Self.moved(&kind) else { return }
             change(&tool)
@@ -189,7 +189,7 @@ extension ChatModel {
         }
     }
 
-    private mutating func changeText(at place: Place, _ change: (inout Text) -> Void) {
+    private mutating func changeText(at place: Slot, _ change: (inout Text) -> Void) {
         alter(row: place) { kind in
             guard case var .text(text) = Self.moved(&kind) else { return }
             change(&text)
@@ -198,7 +198,7 @@ extension ChatModel {
     }
 
     /// Changes the row at `place`, or the row under it there.
-    private mutating func alter(row place: Place, _ change: (inout Kind) -> Void) {
+    private mutating func alter(row place: Slot, _ change: (inout Kind) -> Void) {
         touch(place.row)
         var kind = Self.moved(&rows[place.row].kind)
         if let under = place.under, case var .tool(parent) = kind {
