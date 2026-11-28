@@ -231,12 +231,14 @@ func answer<Response>(
         #expect(try SailJSON.decode(RunnerSessions.self, from: SailJSON.encode(listed), route: "sessions") == listed)
     }
 
-    /// The caller's chats, newest first, one in each of the six states, the first ended.
+    /// The caller's chats, newest first, one in each of the six states, the first ended; each one
+    /// a message was sent in is titled by it, the ended one and the idle one not.
     static let chats: [ChatRow] = zip(["16", "17", "18", "19", "20", "21"], ChatState.allCases.reversed()).enumerated().map { index, row in
         ChatRow(
             name: "00000000-0000-7000-8000-0000000000\(row.0)", live: row.1 != .ended, state: .known(row.1), opener: "uday",
             agent: RunnerAgent(harness: "claude-code", display: "Claude Code", mode: "default", login: "stored"),
-            createdAt: (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:0\(6 - index).656Z")) ?? .distantPast
+            createdAt: (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse("2026-11-11T09:00:0\(6 - index).656Z")) ?? .distantPast,
+            title: [.ended, .idle].contains(row.1) ? nil : "hi"
         )
     }
 
@@ -267,7 +269,7 @@ func answer<Response>(
     }
 
     /// A row of a form this app does not know is kept apart, by its form, and is no terminal or
-    /// chat; a chat's title is read where it is listed; a state this app does not know is kept.
+    /// chat; a chat with no `title` reads as untitled; a state this app does not know is kept.
     @Test func aListingKeepsAnUnknownFormApartAndReadsATitle() throws {
         let sessions = Endpoint.sessions(workspace: "dock", project: "harbor")
         let golden = try Exchange("workspace-sessions-chats")
@@ -276,8 +278,7 @@ func answer<Response>(
         #expect(listed.otherForms == ["drydock"])
         #expect(listed.sessions.map(\.name) == ["app-5a6b7c8d"] && listed.chats.count == 6)
         #expect(try SailJSON.decode(RunnerSessions.self, from: SailJSON.encode(listed), route: "sessions") == listed)
-        let titled = try sessions.decode(response(try golden.altered(at: ["sessions", 1, "title"], to: "Why does PierTest time out on CI")))
-        #expect(titled.chats.map(\.title) == [nil, "Why does PierTest time out on CI", nil, nil, nil, nil])
+        #expect(listed.chats.map(\.title) == [nil, "hi", "hi", "hi", "hi", nil])
         let newer = try sessions.decode(response(try golden.altered(at: ["sessions", 1, "state"], to: "compacting")))
         #expect(newer.chats[1].state == .unknown("compacting"))
     }

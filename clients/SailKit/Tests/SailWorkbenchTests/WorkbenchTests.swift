@@ -757,6 +757,7 @@ import Testing
         #expect(made.compactMap { bench.panes[$0]?.form } == [.terminal] + Array(repeating: .chat, count: 5))
         #expect(bench.panes[made[0]]?.agent == AgentStart(harness: "claude-code", display: "Claude Code", mode: "default"))
         #expect(bench.selected == front)
+        #expect(bench.tabs.dropFirst(2).map { bench.title(of: $0.id) } == ["New chat", "hi", "hi 2", "hi 3", "hi 4"], "the listed titles, the idle chat's none")
         #expect(bench.adopt(listing: listing, in: Self.dock, for: "uday").isEmpty && bench.selected == front && bench.tabs.count == 7)
     }
 
@@ -879,18 +880,18 @@ import Testing
     }
 
     /// Review 1, m2: a bound chat takes the title its first message gave it at once; a listing
-    /// naming no title leaves it, and one naming a title takes its place.
+    /// naming no title for it (the idle chat's row) leaves it, and one naming a title takes its place.
     @Test func aBoundChatTakesTheTitleGivenItAndAListingWithNoneLeavesIt() throws {
         var bench = Workbench()
         let pane = bench.newChat(in: Self.dock, agent: Self.claude)
         bench.setChatTitle("Ignored before the bind", of: pane)
         #expect(bench.title(of: bench.tabs[0].id) == "New chat")
-        bench.bind(pane, to: Self.chatID("20"))
+        bench.bind(pane, to: Self.chatID("21"))
         bench.setChatTitle("Fix the tide table rounding", of: pane)
         #expect(bench.title(of: bench.tabs[0].id) == "Fix the tide table rounding")
         bench.adopt(listing: try Self.listing("workspace-sessions-no-terminal-door"), in: Self.dock, for: "uday")
         #expect(bench.title(of: bench.tabs[0].id) == "Fix the tide table rounding")
-        bench.adopt(listing: try Self.listing("workspace-sessions-no-terminal-door", altered: [(["sessions", 4, "title"], "Fix the tide tables")]), in: Self.dock, for: "uday")
+        bench.adopt(listing: try Self.listing("workspace-sessions-no-terminal-door", altered: [(["sessions", 5, "title"], "Fix the tide tables")]), in: Self.dock, for: "uday")
         #expect(bench.title(of: bench.tabs[0].id) == "Fix the tide tables")
         let shell = bench.newTab(session: "app-1", place: Self.dock)
         bench.setChatTitle("a shell has none", of: shell)
