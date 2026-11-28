@@ -872,7 +872,7 @@ import Testing
         view.panel.onChoose(WorkspacesModel.thisMac)
         let lines = [
             "Workspaces", "This Mac", view.local.macName,
-            "This Mac · running · ~/workspace/sail · \(LocalProjectView.program)", "This Mac 2 · ended · ~/Downloads · exited 3 · 11:02",
+            "Shell · running · ~/workspace/sail", "Shell 2 · ended · ~/Downloads · exited 3 · 11:02",
         ]
         #expect(view.text == lines.joined(separator: "\n") && view.project.isHidden && !view.local.isHidden && shown > 0, "\(view.text)")
         await view.refresh()
@@ -892,6 +892,17 @@ import Testing
     /// This Mac's rows are its terminals as the workbench tells them, a row each: Open, and in its ⋯
     /// only End Session (⌘W), nothing else; a terminal gone leaves the list at once; with none open,
     /// the project page's empty state says "No shells open" with New Shell, its one action.
+    @Test func aRowIsTitledShellWhereItsTabSaysThisMac() throws {
+        #expect(["This Mac", "This Mac 3", "api", "This Mac mini", "This Machine"].map(LocalProjectView.row) == ["Shell", "Shell 3", "api", "This Mac mini", "This Machine"])
+        let (local, window) = try Self.local(width: 1024 - Rail.width - 4 - LeftPanel.width.standard, Self.shells)
+        defer { window.orderOut(nil) }
+        let items = local.list.entries.compactMap { entry -> SailList.Item? in if case let .item(item) = entry { item } else { nil } }
+        let lines = items.compactMap { Self.found(WorkspaceLine.self, in: $0.content).first }
+        let endings = lines.map { line in line.whose.flatMap { Self.found(NSTextField.self, in: $0).first?.stringValue } ?? "-" }
+        #expect(items.map(\.name) == ["Shell", "Shell 2"] && lines.map(\.title.stringValue) == ["Shell", "Shell 2"], "rows \(items.map(\.name))")
+        #expect(endings == ["", "exited 3 · 11:02"], "a running row says \(endings[0]), an ended one \(endings[1])")
+    }
+
     @Test func thisMacsRowsAreItsTerminalsNow() async throws {
         let (view, window, _) = try await Self.listed()
         defer { window.orderOut(nil) }

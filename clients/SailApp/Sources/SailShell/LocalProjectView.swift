@@ -1,5 +1,4 @@
 import AppKit
-import Darwin
 import SailAPI
 import SailControls
 import SailLook
@@ -8,17 +7,18 @@ import SystemConfiguration
 
 /// This Mac's page in Workspaces, drawn in the page skeleton as a project's is: "This Mac" with
 /// the Mac's name under it, New Shell at the top right, then SESSIONS: a row per terminal of this
-/// Mac (its tab's title over its folder, Running or Ended, its program or how it ended) and the
-/// foot's keys while a row is chosen; with none open, the empty state with New Shell. It draws the
-/// workbench's panes as it is told them and keeps none of its own; narrower than its wide rows
-/// leave a name room for, the rows drop the program's column and New Shell is its icon.
+/// Mac (its title, "Shell 3" for the tab "This Mac 3", over its folder, Running or Ended, and how
+/// an ended one ended) and the foot's keys while a row is chosen; with none open, the empty state
+/// with New Shell. It draws the workbench's panes as it is told them and keeps none of its own;
+/// narrower than its wide rows leave a name room for, the rows drop the ending's column and New
+/// Shell is its icon.
 @MainActor
 package final class LocalProjectView: NSView {
     enum Act: Equatable {
         case open(PaneID), end(PaneID), newShell
     }
 
-    static let endSession = "End Session", noShell = "No shells open", unlisted = "Couldn’t list this Mac’s shells"
+    static let endSession = "End Session", noShell = "No shells open", unlisted = "Couldn’t list this Mac’s shells", shell = "Shell"
 
     /// This Mac's terminals as the page knows them: still being listed, listed, or their listing failed.
     enum Terminals: Equatable {
@@ -30,12 +30,15 @@ package final class LocalProjectView: NSView {
         }
     }
 
-    /// The program a shell of this Mac runs: the person's login shell, as this Mac's terminal host
-    /// reads it from the account database.
-    static let program: String = {
-        guard let account = getpwuid(getuid()), let shell = account.pointee.pw_shell else { return "sh" }
-        return URL(filePath: String(cString: shell)).lastPathComponent
-    }()
+    /// A terminal's row title: its tab's title with "This Mac" said as "Shell" ("This Mac 3" is
+    /// "Shell 3"), as a project's row drops the project from its tab's title; a title of the
+    /// person's own as it is.
+    static func row(_ title: String) -> String {
+        if title == WorkspacesModel.thisMac { return shell }
+        let numbered = WorkspacesModel.thisMac + " "
+        guard title.hasPrefix(numbered), Int(title.dropFirst(numbered.count)) != nil else { return title }
+        return shell + " " + title.dropFirst(numbered.count)
+    }
 
     /// This Mac as its person knows it: `computer`, its name as System Settings shows it ("Uday’s
     /// MacBook Pro"), or `host` when it has none.
@@ -66,7 +69,7 @@ package final class LocalProjectView: NSView {
     private var shown: Terminals?
     /// The foot names its keys: a row is chosen in the list holding the keys.
     private var footShows = false
-    /// The program's column: as wide as the longest program or ending a row says, 104 pt at least.
+    /// The ending's column: as wide as the longest ending a row says, 104 pt at least.
     private var programColumn = WorkspaceLine.ownerColumn
     private(set) var narrow = false {
         didSet { if narrow != oldValue { redraw() } }
@@ -124,7 +127,7 @@ package final class LocalProjectView: NSView {
         guard shown != terminals else { return }
         shown = terminals
         programColumn = terminals.rows.reduce(WorkspaceLine.ownerColumn) { widest, session in
-            max(widest, Double(WorkspaceLine.secondary(Self.program(session), look: look).intrinsicContentSize.width).rounded(.up))
+            max(widest, Double(WorkspaceLine.secondary(session.ended ?? "", look: look).intrinsicContentSize.width).rounded(.up))
         }
         let was = narrow
         fit()
@@ -140,15 +143,10 @@ package final class LocalProjectView: NSView {
         }
     }
 
-    /// A session as a person reads it: its title, its state, its folder, and its program or how it
-    /// ended ("This Mac · running · ~/workspace/sail · zsh").
+    /// A session as a person reads it: its row title, its state, its folder, and how it ended
+    /// ("Shell · running · ~/workspace/sail", "Shell 3 · ended · ~ · exited 3 · 12:07 AM").
     static func said(_ session: LocalSession) -> String {
-        [session.title, state(session).label.lowercased(), session.folder, program(session)].joined(separator: " · ")
-    }
-
-    /// What a session runs, or how it ended.
-    private static func program(_ session: LocalSession) -> String {
-        session.ended ?? program
+        ([row(session.title), state(session).label.lowercased(), session.folder] + [session.ended].compactMap(\.self)).joined(separator: " · ")
     }
 
     private static func state(_ session: LocalSession) -> PillState {
@@ -187,14 +185,14 @@ package final class LocalProjectView: NSView {
     private func item(_ session: LocalSession) -> SailList.Item {
         let narrow = narrow, look = look, mono = mono, pane = session.pane
         let line = WorkspaceLine(
-            session.title, below: session.folder, cut: .byTruncatingMiddle, pill: Self.state(session), whose: WorkspaceLine.secondary(Self.program(session), look: look),
+            Self.row(session.title), below: session.folder, cut: .byTruncatingMiddle, pill: Self.state(session), whose: WorkspaceLine.secondary(session.ended ?? "", look: look),
             whoseWidth: programColumn, ownerTip: nil, narrow: narrow, look: look, mono: mono
         )
         let actions = [
             SailList.Action("Open") { [weak self] in self?.on(.open(pane)) },
             SailList.Action(Self.endSession, key: "w", modifiers: .command, onRow: false) { [weak self] in self?.on(.end(pane)) },
         ]
-        return SailList.Item(id: "\(pane.value)", name: session.title, voice: Self.said(session).replacingOccurrences(of: " · ", with: ", "), content: line, actions: actions)
+        return SailList.Item(id: "\(pane.value)", name: Self.row(session.title), voice: Self.said(session).replacingOccurrences(of: " · ", with: ", "), content: line, actions: actions)
     }
 
     /// The foot's keys, each named only while it acts on the chosen row: a row chosen and the list
