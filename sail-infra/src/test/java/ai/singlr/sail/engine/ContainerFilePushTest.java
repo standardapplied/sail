@@ -291,4 +291,50 @@ class ContainerFilePushTest {
     assertFalse(failed.getMessage().contains("s3cret"), failed.getMessage());
     assertFalse(said().contains("s3cret"), said());
   }
+
+  @Test
+  void aPullWhoseSftpServerClosedBeforeItsHandshakeRunsOnceMoreAndAnswersWhatTheSecondRead()
+      throws Exception {
+    var shell =
+        new ScriptedShellExecutor()
+            .onceOnFail("incus file pull", CLOSED_BEFORE_HANDSHAKE)
+            .onOk("incus file", "dev:x:1000:1000::/home/dev:/bin/bash\n");
+
+    var pulled = ContainerFilePush.pull(shell, "acme", "/etc/passwd");
+
+    assertEquals(new ShellExec.Result(0, "dev:x:1000:1000::/home/dev:/bin/bash\n", ""), pulled);
+    var read = List.of("incus", "file", "pull", "acme/etc/passwd", "-");
+    assertEquals(List.of(read, read), shell.arguments());
+    assertEquals(RAN_AGAIN, said());
+  }
+
+  @Test
+  void aPullThatFailsAnyOtherWayRunsOnceAndAnswersIncussWords() throws Exception {
+    var shell =
+        new ScriptedShellExecutor()
+            .onceOnFail("incus file pull", "Error: Not Found\n")
+            .onOk("incus file", "found");
+
+    var pulled = ContainerFilePush.pull(shell, "acme", "/home/dev/.ssh/authorized_keys");
+
+    assertEquals(new ShellExec.Result(1, "", "Error: Not Found\n"), pulled);
+    assertEquals(1, shell.invocations().size());
+    assertEquals("", said());
+  }
+
+  @Test
+  void aPullWhoseSftpServerClosesTwiceRunsTwiceAndAnswersWhereIncusLoggedWhy() throws Exception {
+    var shell =
+        new ScriptedShellExecutor()
+            .onceOnFail("incus file pull", "Error: error receiving version packet from server\n")
+            .onFail("incus file", CLOSED_BEFORE_HANDSHAKE);
+
+    var pulled = ContainerFilePush.pull(shell, "acme", "/etc/passwd");
+
+    assertEquals(
+        new ShellExec.Result(1, "", CLOSED_BEFORE_HANDSHAKE.strip() + "\n" + WHERE_ITS_REASON_IS),
+        pulled);
+    assertEquals(2, shell.invocations().size());
+    assertEquals(RAN_AGAIN, said());
+  }
 }
