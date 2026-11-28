@@ -27,6 +27,8 @@ package final class PageColumn: NSView {
     let buttons = NSStackView()
     let head = NSView()
     let foot = NSView()
+    /// The head's words keep the room of the title and one line under it.
+    private lazy var room = words.heightAnchor.constraint(greaterThanOrEqualToConstant: 0)
     let count = NSTextField(labelWithString: "")
     private let column = NSStackView()
     private var spans: [NSLayoutConstraint] = []
@@ -40,10 +42,9 @@ package final class PageColumn: NSView {
     init(buttons shown: [NSView]) {
         super.init(frame: .zero)
         for label in [title, lede] {
-            label.lineBreakMode = .byTruncatingTail
+            label.maximumNumberOfLines = 1
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        title.lineBreakMode = .byTruncatingMiddle
         count.lineBreakMode = .byTruncatingTail
         count.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         buildHead(shown)
@@ -84,16 +85,34 @@ package final class PageColumn: NSView {
         ])
     }
 
-    /// The head says `name` in the page title's style and `lede` under it, which a narrow page drops.
+    /// The head says `name` in the page title's style and `lede` under it on one line, cut at its
+    /// tail with the whole line as its tooltip, which a narrow page drops. The head keeps the line's
+    /// room whether it shows or not, so every page's content starts at one height.
     func name(_ name: String, lede said: String, narrow: Bool, look: Look, titleFont: TitleFont) {
         title.attributedStringValue = NSAttributedString(string: name, attributes: [
             .font: titleFont.font(.title1) as NSFont, .foregroundColor: NSColor(look.text), .kern: -0.012 * Look.Step.title1.points,
+            .paragraphStyle: Self.cut(.byTruncatingMiddle),
         ])
         title.toolTip = name
-        lede.attributedStringValue = NSAttributedString(string: said, attributes: [
-            .font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(look.textSecondary),
-        ])
+        lede.attributedStringValue = Self.lede(said, ink: look.textSecondary)
+        lede.toolTip = said.isEmpty ? nil : said
         lede.isHidden = narrow || said.isEmpty
+        room.constant = Double(title.intrinsicContentSize.height) + Double(words.spacing) + Self.ledeLine
+    }
+
+    private static func lede(_ said: String, ink: Tint) -> NSAttributedString {
+        NSAttributedString(string: said, attributes: [
+            .font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(ink), .paragraphStyle: cut(.byTruncatingTail),
+        ])
+    }
+
+    /// The height of the line under the title, as a label draws it.
+    private static let ledeLine = Double(NSTextField(labelWithAttributedString: lede("Mg", ink: Look.light.textSecondary)).intrinsicContentSize.height)
+
+    private static func cut(_ mode: NSLineBreakMode) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = mode
+        return style
     }
 
     /// `views` down the column, each spanning it.
@@ -171,7 +190,7 @@ package final class PageColumn: NSView {
             words.leadingAnchor.constraint(equalTo: head.leadingAnchor), words.topAnchor.constraint(equalTo: head.topAnchor),
             buttons.trailingAnchor.constraint(equalTo: head.trailingAnchor), buttons.topAnchor.constraint(equalTo: head.topAnchor),
             buttons.leadingAnchor.constraint(equalTo: words.trailingAnchor, constant: Self.headGap),
-            head.bottomAnchor.constraint(greaterThanOrEqualTo: words.bottomAnchor), head.bottomAnchor.constraint(greaterThanOrEqualTo: buttons.bottomAnchor), hug,
+            head.bottomAnchor.constraint(greaterThanOrEqualTo: words.bottomAnchor), head.bottomAnchor.constraint(greaterThanOrEqualTo: buttons.bottomAnchor), hug, room,
         ])
     }
 }

@@ -1057,7 +1057,7 @@ public struct WorkspacesModel: Sendable {
             }
         }
         return Page(
-            name: name, lede: unready.map { rows.isEmpty ? $0.lede : $0.withRows } ?? "Your own copies of \(name) on the runner. Each one opens as a terminal tab.", canCreate: canCreate,
+            name: name, lede: unready.map { rows.isEmpty ? $0.lede : $0.withRows } ?? "", canCreate: canCreate,
             createWhy: createWhy(project), banner: banner,
             body: body, stale: listed && listFailure != nil, listedAt: listedAt[name]
         )

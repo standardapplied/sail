@@ -81,7 +81,7 @@ import Testing
     /// The panel lists the project chosen; the list is yours, then other people's, in words.
     @Test func theListIsSaidAsAPersonReadsIt() async throws {
         let (view, _, _) = try await Self.listed()
-        #expect(view.text.contains("harbor\nYour own copies of harbor on the runner. Each one opens as a terminal tab."), "\(view.text)")
+        #expect(view.text.contains("Workspaces\nharbor\ndock · running") && view.project.skeleton.lede.isHidden, "\(view.text)")
         #expect(view.text.contains("dock · running") && view.text.contains("pier · stopped"), "\(view.text)")
         #expect(view.panel.list.chosen == "harbor" && view.project.newWorkspace.isEnabled)
         #expect(!view.text.contains("/v1/") && !view.text.contains("sail "))
@@ -428,33 +428,28 @@ import Testing
         }
     }
 
-    /// The line under the name takes all the room the buttons leave, less the design's 20 pt, as the
-    /// approved head (a flex row) gives it: one line at the app's designed width (a 1180 pt window),
-    /// wrapped only where its words are wider than that room, never cut short; gone at the narrowest
-    /// card.
+    /// The line under the title is one line at every width: a Mac's name far wider than its room
+    /// takes all the room the buttons leave, less the design's 20 pt, cut at its tail with the whole
+    /// name as its tooltip, at the app's designed width (a 1180 pt window) and the drive's (1024);
+    /// gone at the narrowest card.
     @Test func theLedeIsOneLineWhereItFits() throws {
-        let page = try #require(Self.page([WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.running), owner: "uday")]))
+        let name = String(repeating: "Uday’s MacBook Pro, the one on the desk upstairs, ", count: 4)
         let font = NSFont.systemFont(ofSize: Look.Step.callout.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
-        let designed = 1180.0 - Rail.width - 4 - LeftPanel.width.standard
-        for width in [designed, 1024.0 - Rail.width - 4 - LeftPanel.width.standard, ProjectView.wide] {
-            let (project, window) = try Self.project(width: width)
-            defer { window.orderOut(nil) }
-            project.render(page)
-            project.layoutSubtreeIfNeeded()
-            project.layoutSubtreeIfNeeded()
-            let words = project.skeleton.words.frame, buttons = project.skeleton.buttons.frame, lede = project.convert(project.skeleton.lede.frame, from: project.skeleton.lede.superview)
-            let head = try #require(project.skeleton.words.superview)
-            #expect(abs(Double(buttons.minX - words.maxX) - PageColumn.headGap) < 0.5, "\(width) pt: the words end \(buttons.minX - words.maxX) pt before the buttons")
-            #expect(abs(Double(words.minX)) < 0.5 && abs(Double(buttons.maxX - head.bounds.width)) < 0.5, "the head runs \(words.minX) to \(buttons.maxX) of \(head.bounds.width)")
-            let natural = Double(project.skeleton.lede.attributedStringValue.size().width), lines = natural > Double(words.width) ? 2.0 : 1.0
-            #expect(width != designed || lines == 1, "at the designed width the line (\(natural) pt) is wider than its \(words.width) pt")
-            #expect(abs(Double(lede.height) - lines * line) < line / 2, "\(width) pt: the line (\(natural) pt in \(words.width) pt) is \(lede.height) pt high, not \(lines) line(s)")
+        for window in [1180.0, 1024] {
+            let (local, shown) = try Self.local(width: window - Rail.width - 4 - LeftPanel.width.standard, Self.shells)
+            defer { shown.orderOut(nil) }
+            local.macName = name
+            local.layoutSubtreeIfNeeded()
+            let skeleton = local.skeleton, lede = skeleton.lede, words = skeleton.words.frame, buttons = skeleton.buttons.frame
+            let cut = (lede.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode
+            #expect(!lede.isHidden && cut == .byTruncatingTail && lede.maximumNumberOfLines == 1 && lede.toolTip == name, "\(window) pt: cut \(String(describing: cut)), tip \(lede.toolTip ?? "none")")
+            #expect(abs(Double(lede.frame.height) - line) < line / 2, "\(window) pt: the line is \(lede.frame.height) pt high in \(words.width) pt, not one line")
+            #expect(Double(lede.attributedStringValue.size().width) > Double(words.width), "\(window) pt: the name fits whole in \(words.width) pt")
+            #expect(abs(Double(buttons.minX - words.maxX) - PageColumn.headGap) < 0.5, "\(window) pt: the words end \(buttons.minX - words.maxX) pt before the buttons")
         }
-        let (project, window) = try Self.project(width: Self.narrowestCard)
-        defer { window.orderOut(nil) }
-        project.render(page)
-        project.layoutSubtreeIfNeeded()
-        #expect(project.skeleton.lede.isHidden && project.newWorkspace.isHidden && !project.newWorkspaceIcon.isHidden)
+        let (local, shown) = try Self.local(width: Self.narrowestCard, Self.shells)
+        defer { shown.orderOut(nil) }
+        #expect(local.skeleton.lede.isHidden && local.newShell.isHidden && !local.newShellIcon.isHidden)
     }
 
     /// A refused name keeps its box at 250 pt with the refusal under it across the column, and
@@ -977,7 +972,7 @@ import Testing
             view.panel.onChoose(WorkspacesModel.thisMac)
             view.layoutSubtreeIfNeeded()
             let local = try Self.inColumn(view.local.skeleton, head: view.local.skeleton.title, content: view.local.list, window: window)
-            let sameColumn = near(local.content.minX, project.content.minX) && near(local.content.width, project.content.width)
+            let sameColumn = near(local.content.minX, project.content.minX) && near(local.content.minY, project.content.minY) && near(local.content.width, project.content.width)
             #expect(near(local.head.origin, project.head.origin) && sameColumn, "\(window) pt: This Mac's head \(local.head) over \(local.content), a project's \(project.head) over \(project.content)")
             let at = { (part: NSView) in view.convert(part.alignmentRect(forFrame: part.frame), from: part.superview).maxX }
             #expect(near(at(view.local.newShell), at(view.project.newWorkspace)), "\(window) pt: New Shell ends at \(at(view.local.newShell)), New Workspace at \(at(view.project.newWorkspace))")

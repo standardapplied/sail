@@ -30,20 +30,20 @@ import Testing
         try decoded(.logins, golden).logins
     }
 
-    /// "Signed in until 25 December 2026, 16:47 · 29 days left"; under three days left the line
-    /// says when it ends and is drawn as a warning.
+    /// "Signed in · 29 days left", the day and time it ends apart for the line's tooltip; under
+    /// three days left the line is drawn as a warning.
     @Test func theSessionsEndAndWhetherItEndsSoon() throws {
         let now = try Self.instant("2026-11-26T16:47:00Z")
         let later = AccountPage.ending(try Self.instant("2026-12-25T16:47:00Z"), now: now, clock: Self.clock)
-        #expect(later == AccountPage.Ending(said: "Signed in until 25 December 2026, 16:47 · 29 days left", soon: false))
+        #expect(later == AccountPage.Ending(said: "Signed in · 29 days left", until: "Until 25 December 2026, 16:47", soon: false))
         let soon = AccountPage.ending(try Self.instant("2026-11-28T16:47:00Z"), now: now, clock: Self.clock)
-        #expect(soon == AccountPage.Ending(said: "Signed in until 28 November 2026, 16:47 · ends in 2 days", soon: true))
+        #expect(soon == AccountPage.Ending(said: "Signed in · 2 days left", until: "Until 28 November 2026, 16:47", soon: true))
         let edge = AccountPage.ending(now.addingTimeInterval(3 * 86_400), now: now, clock: Self.clock)
-        #expect(!edge.soon && edge.said.hasSuffix(" · 3 days left"), "three days left is not soon: \(edge.said)")
-        #expect(AccountPage.ending(now.addingTimeInterval(86_400), now: now, clock: Self.clock).said.hasSuffix(" · ends in 1 day"))
-        #expect(AccountPage.ending(now.addingTimeInterval(3600), now: now, clock: Self.clock).said.hasSuffix(" · ends within a day"))
+        #expect(!edge.soon && edge.said == "Signed in · 3 days left", "three days left is not soon: \(edge.said)")
+        #expect(AccountPage.ending(now.addingTimeInterval(86_400), now: now, clock: Self.clock).said == "Signed in · 1 day left")
+        #expect(AccountPage.ending(now.addingTimeInterval(3600), now: now, clock: Self.clock).said == "Signed in · less than a day left")
         let almostThree = AccountPage.ending(now.addingTimeInterval(2 * 86_400 + 23 * 3600), now: now, clock: Self.clock)
-        #expect(almostThree.soon && almostThree.said.hasSuffix(" · ends in 2 days"), "2 days 23 hours left reads \(almostThree.said)")
+        #expect(almostThree.soon && almostThree.said == "Signed in · 2 days left", "2 days 23 hours left reads \(almostThree.said)")
     }
 
     /// A session whose end has passed says it ended, as the welcome says it (the day and the month),
@@ -51,7 +51,7 @@ import Testing
     @Test func aSessionPastItsEndSaysItEnded() throws {
         let now = try Self.instant("2026-11-26T16:47:00Z")
         let ended = AccountPage.ending(now.addingTimeInterval(-600), now: now, clock: Self.clock)
-        #expect(ended == AccountPage.Ending(said: "Your sign-in ended on 26 November.", soon: true))
+        #expect(ended == AccountPage.Ending(said: "Your sign-in ended on 26 November.", until: nil, soon: true))
         #expect(AccountPage.ending(now, now: now, clock: Self.clock).said == "Your sign-in ended on 26 November.")
     }
 
@@ -64,28 +64,29 @@ import Testing
         let auckland = AccountPage.Clock(calendar: calendar, locale: Locale(identifier: "en_GB"))
         let now = try Self.instant("2026-11-26T16:47:00Z")
         let later = AccountPage.ending(try Self.instant("2026-12-25T16:47:00Z"), now: now, clock: auckland)
-        #expect(later.said == "Signed in until 26 December 2026, 05:47 · 29 days left", "\(later.said)")
+        #expect(later.until == "Until 26 December 2026, 05:47", "\(later.until ?? "none")")
         let passkeys = try Self.decoded(.passkeys, "passkeys").passkeys
         let noonInUTC = try Self.instant("2026-11-11T12:00:00Z")
-        #expect(AccountPage.passkeyRows(passkeys, now: noonInUTC, clock: Self.clock).first?.detail == "Added 11 November 2026 · last used today")
+        #expect(AccountPage.passkeyRows(passkeys, now: noonInUTC, clock: Self.clock).first?.detail == "Last used today")
         let rows = AccountPage.passkeyRows(passkeys, now: noonInUTC, clock: auckland)
-        #expect(rows.first?.detail == "Added 11 November 2026 · last used 11 November", "\(rows.map(\.detail))")
+        #expect(rows.first?.detail == "Last used 11 November", "\(rows.map(\.detail))")
     }
 
     /// A row per passkey of the caller's, in the server's order: its label, "This Mac" on the one
-    /// this session signed in with, when it was added and last used ("today", a day of this year, or
-    /// none before its first use).
+    /// this session signed in with, and when it was last used ("today", a day of this year), or when
+    /// it was added before its first use: never both.
     @Test func aRowPerPasskeyWithThisMacsTagged() throws {
         let passkeys = try Self.decoded(.passkeys, "passkeys").passkeys
         let sameDay = AccountPage.passkeyRows(passkeys, now: try Self.instant("2026-11-11T18:00:00Z"), clock: Self.clock)
         #expect(sameDay.map(\.label) == ["Sail for Mac", "Sail for iPhone"] && sameDay.map(\.thisMac) == [true, false])
-        #expect(sameDay.map(\.detail) == ["Added 11 November 2026 · last used today", "Added 11 November 2026"])
+        #expect(sameDay.map(\.detail) == ["Last used today", "Added 11 November"])
+        #expect(sameDay.map(\.said) == ["This Mac · last used today", "Added 11 November"])
         #expect(sameDay.map(\.id) == ["Z29sZGVuIGNyZWRlbnRpYWxfaWQgNg", "Z29sZGVuIGNyZWRlbnRpYWxfaWQgMjQ"])
         let later = AccountPage.passkeyRows(passkeys, now: try Self.instant("2026-11-26T09:00:00Z"), clock: Self.clock)
         try #require(later.count == 2)
-        #expect(later[0].detail == "Added 11 November 2026 · last used 11 November")
+        #expect(later[0].detail == "Last used 11 November" && later[1].detail == "Added 11 November")
         let nextYear = AccountPage.passkeyRows(passkeys, now: try Self.instant("2027-01-02T09:00:00Z"), clock: Self.clock)
-        #expect(nextYear.first?.detail == "Added 11 November 2026 · last used 11 November 2026")
+        #expect(nextYear.map(\.detail) == ["Last used 11 November 2026", "Added 11 November 2026"])
         #expect(AccountPage.thisMac == "This Mac")
     }
 
@@ -103,11 +104,11 @@ import Testing
     @Test func aRowPerListedHarnessWithItsDefaultKey() throws {
         let rows = AccountPage.keyRows(try Self.agents(), logins: try Self.logins("logins-with-a-default"))
         #expect(rows.map(\.display) == ["Claude Code", "Codex CLI"] && rows.map(\.monogram) == ["Cl", "Co"])
-        #expect(rows.map(\.detail) == ["API key “default” · new sessions and spec runs use it", "API key “work” · new sessions and spec runs use it"])
+        #expect(rows.map(\.detail) == ["API key “default”", "API key “work”"])
         #expect(rows.map(\.login) == ["default", "work"] && rows.map(\.agent.harness) == ["claude-code", "codex"])
         let none = AccountPage.keyRows(try Self.agents(), logins: try Self.logins("logins-no-default"))
         #expect(none.map(\.display) == ["Claude Code", "Claude Code", "Codex CLI"])
-        #expect(none.map(\.detail) == ["No key in use. Sessions sign in with your Claude account.", "API key “home” · not in use", "API key “work” · new sessions and spec runs use it"])
+        #expect(none.map(\.detail) == ["No key", "API key “home” · not in use", "API key “work”"])
         #expect(none.map(\.login) == [nil, "home", "work"] && Set(none.map(\.id)).count == 3)
     }
 
@@ -126,11 +127,11 @@ import Testing
         let codex = try Endpoint.knownAgents.decode(response(codexOnly)).agents
         let rows = AccountPage.keyRows(codex, logins: try Self.logins("logins-with-a-default"))
         #expect(rows.map(\.agent.harness) == ["codex"], "a key row names a harness the server did not list: \(rows.map(\.display))")
-        #expect(rows.map(\.detail) == ["API key “work” · new sessions and spec runs use it"], "a key of a harness not listed is said: \(rows.map(\.detail))")
+        #expect(rows.map(\.detail) == ["API key “work”"], "a key of a harness not listed is said: \(rows.map(\.detail))")
         let renamed = try Exchange("agents").altered(at: ["agents", 1, "display_name"], to: "Tide")
         #expect(AccountPage.keyRows(try Endpoint.knownAgents.decode(response(renamed)).agents, logins: []).map(\.display) == ["Claude Code", "Tide"])
         let noSignIn = try Exchange("agents").altered(at: ["agents", 1, "sign_in"], to: nil)
-        #expect(AccountPage.keyRows(try Endpoint.knownAgents.decode(response(noSignIn)).agents, logins: []).last?.detail == "No key.")
+        #expect(AccountPage.keyRows(try Endpoint.knownAgents.decode(response(noSignIn)).agents, logins: []).last?.detail == "No key")
     }
 
     static func firstAgentJSON(at index: Int) throws -> Any {

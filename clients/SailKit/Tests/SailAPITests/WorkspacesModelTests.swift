@@ -225,7 +225,7 @@ import Testing
     @Test func theListIsYoursThenOtherPeoples() throws {
         let model = Self.listed(Self.uday)
         let page = try #require(Self.page(model))
-        #expect(page.name == "harbor" && page.lede == "Your own copies of harbor on the runner. Each one opens as a terminal tab." && page.canCreate)
+        #expect(page.name == "harbor" && page.lede.isEmpty && page.canCreate)
         let table = try #require(Self.table(model))
         #expect(table.yours.map(\.name) == ["dock", "pier"] && table.count == table.yours.count + table.others.count)
         #expect(table.yours[0].primary == .open && table.yours[1].primary == .startAndOpen)
