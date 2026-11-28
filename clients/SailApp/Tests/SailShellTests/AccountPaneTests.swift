@@ -459,7 +459,7 @@ actor Desk: Transport {
     static func pane(remembering fde: String, _ transport: any Transport, lasts: TimeInterval = 3600, at plane: ControlPlane = AccountFlowTests.plane) throws -> AccountPane {
         let flow = AccountFlowTests.flow(remembering: fde, transport, lasts: lasts, at: plane)
         let pane = AccountPane(
-            flow: flow, look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try TerminalFonts(directory: LookTests.fonts),
+            flow: flow, look: .light, title: try TitleFont(directory: LookTests.fonts),
             labels: try LabelFont(directory: LookTests.fonts)
         )
         var calendar = Calendar(identifier: .gregorian)
