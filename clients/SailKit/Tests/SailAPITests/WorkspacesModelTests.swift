@@ -265,7 +265,8 @@ import Testing
 
     /// The panel lists every project with its mark: no template, building, build failed, or none.
     /// Only `ready` names a current version, so a project whose template the server does not say,
-    /// or says in a word this app does not know, is marked as having none, as its page says.
+    /// or says in a word this app does not know, is marked as having none, as its page says. No
+    /// template is marked only for one who may build it: a member learns it on the project's page.
     @Test func thePanelMarksAProjectWhoseTemplateIsNotReady() throws {
         var model = WorkspacesModel(person: Self.ana)
         var projects = ["ready", "missing", "building", "failed", "rebuilding"].enumerated().map { index, state in
@@ -274,7 +275,10 @@ import Testing
         projects.append(ProjectSummary(name: "p5", containerStatus: .known(.running)))
         model.projectsListed(.success(ProjectList(projects: projects, total: 6)))
         guard case let .shown(panel, _) = model.screen else { Issue.record("no panel"); return }
-        #expect(panel.projects.map(\.mark) == [nil, .noTemplate, .building, .buildFailed, .noTemplate, .noTemplate])
+        #expect(panel.projects.map(\.mark) == [nil, nil, .building, .buildFailed, nil, nil], "a member is shown \(panel.projects.map(\.mark))")
+        model.person = WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "main.acme.dev", builds: true)
+        #expect(model.panel.projects.map(\.mark) == [nil, .noTemplate, .building, .buildFailed, .noTemplate, .noTemplate])
+        model.person = Self.ana
         #expect(panel.chosen == "p0", "the first project is chosen when none was")
         for name in ["p4", "p5"] {
             let request = model.choose(name)

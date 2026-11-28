@@ -861,7 +861,7 @@ public struct WorkspacesModel: Sendable {
     public var panel: Panel {
         let shownFailed = chosen.map { listing.rows[$0] != nil && listFailures[$0] != nil } ?? false
         return Panel(
-            projects: (projects ?? []).map { Project(name: $0.name, mark: Self.mark($0.template), expanded: expanded.contains($0.name), holds: expanded.contains($0.name) ? nest($0.name) : nil) },
+            projects: (projects ?? []).map { Project(name: $0.name, mark: Self.mark($0.template).flatMap { $0 == .noTemplate && !person.builds ? nil : $0 }, expanded: expanded.contains($0.name), holds: expanded.contains($0.name) ? nest($0.name) : nil) },
             chosen: thisMacChosen ? Self.thisMac : chosen, chosenRow: panelRow, controlPlane: person.named, who: who, listed: projects != nil, emptyLine: emptyLine,
             tryAgain: projects == nil && projectsFailure?.mayTryAgain == true,
             stale: projects != nil && (projectsFailure != nil || shownFailed),
