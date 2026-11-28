@@ -674,7 +674,7 @@ import Testing
                             for line in [mode.about, NewSessionWords.signInHelp(offer, way: chosen)].compactMap(\.self) {
                                 oneLine(line, in: panel, at)
                             }
-                            if NewSessionWords.more(offer, way: chosen) == nil { nothingMoreUnderSignIn(panel, at) }
+                            if NewSessionWords.more(offer, way: .signIn) == nil { nothingMoreUnderSignIn(panel, at) }
                             if let learnMore = panel.view.learnMore {
                                 try Self.press(learnMore)
                                 let more = try #require(NewSessionWords.more(offer, way: .signIn))
@@ -1022,7 +1022,7 @@ import Testing
             try Self.mode("Auto", in: panel)
             check("Auto chosen")
             let tall = panel.view.height
-            panel.show(.agents(agents), memory: ModeMemory(modes: ["claude-code": "auto"], ways: ["claude-code": .key]), stored: LoginSheetTests.notUsed + " Clipboard cleared.", harness: "claude-code", inUse: false)
+            panel.show(.agents(agents), memory: ModeMemory(modes: ["claude-code": "auto"], ways: ["claude-code": .key]), stored: LoginSheetTests.notUsed, harness: "claude-code", inUse: false)
             #expect(panel.view.words.contains { $0.hasPrefix("Runs everything") } && panel.stored != nil, "\(panel.view.words)")
             #expect(near(panel.view.height, tall), "a key stored took the box from \(tall) pt to \(panel.view.height)")
             check("a key stored")
