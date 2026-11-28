@@ -270,7 +270,7 @@ public final class ContainerAuthorizedKeys {
 
   private List<Account> homeAccounts(String container)
       throws IOException, InterruptedException, TimeoutException {
-    var passwd = shell.exec(List.of("incus", "file", "pull", container + "/etc/passwd", "-"));
+    var passwd = ContainerFilePush.pull(shell, container, "/etc/passwd");
     if (!passwd.ok()) {
       throw new IOException(
           "could not read /etc/passwd in " + container + ": " + passwd.stderr().strip());
@@ -318,7 +318,7 @@ public final class ContainerAuthorizedKeys {
   private Optional<List<String>> read(String container, Account account)
       throws IOException, InterruptedException, TimeoutException {
     var file = account.authorizedKeys();
-    var pulled = shell.exec(List.of("incus", "file", "pull", container + file, "-"));
+    var pulled = ContainerFilePush.pull(shell, container, file);
     if (pulled.ok()) {
       return Optional.of(pulled.stdout().lines().toList());
     }
