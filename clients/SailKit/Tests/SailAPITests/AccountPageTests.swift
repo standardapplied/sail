@@ -176,8 +176,6 @@ import Testing
     /// The words the view says beside its groups.
     @Test func theViewsOwnWords() {
         #expect(AccountPage.unreachable(at: "sail.example.com") == ["Sail cannot reach sail.example.com.", "Check that this Mac is on its network."])
-        #expect(AccountPage.passkeysNote == "A new passkey needs a ticket from your admin.")
-        #expect(AccountPage.keysNote == "Agents sign in with their own account or a key stored here.")
     }
 
     /// A removal that answers 204 with no bytes is a removal: nothing is read from it.

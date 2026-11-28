@@ -29,8 +29,6 @@ public enum AccountPage {
     public static let thisMac = "This Mac"
     /// A row's detail while its removal is under way.
     public static let removing = "Removing"
-    public static let passkeysNote = "A new passkey needs a ticket from your admin."
-    public static let keysNote = "Agents sign in with their own account or a key stored here."
 
     /// The control plane not answering, said in its group: what is so, then what to do.
     public static func unreachable(at host: String) -> [String] {

@@ -528,6 +528,18 @@ actor Desk: Transport {
         #expect(pane.text.hasPrefix("Uday\nuday@example.com\n127.0.0.1:7979\nSigned in until "), "\(pane.text)")
     }
 
+    /// Outside its groups' frames and Sign Out the page says who is signed in and its groups' names,
+    /// and no line about them.
+    @Test func noLineExplainsThePage() async throws {
+        let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
+        defer { window.orderOut(nil) }
+        let framed: [NSView] = [pane.planeFrame, pane.passkeyFrame, pane.keyFrame, pane.signOut]
+        let loose = WorkspacesViewTests.found(NSTextField.self, in: pane).filter { label in
+            !label.isHiddenOrHasHiddenAncestor && !framed.contains { label.isDescendant(of: $0) }
+        }
+        #expect(Set(loose.map(\.stringValue)) == ["Uday", "uday@example.com", "CONTROL PLANE", "PASSKEYS", "KEYS"], "the page says \(loose.map(\.stringValue))")
+    }
+
     /// Four groups in order, each under its eyebrow, and no primary button anywhere, a row chosen or
     /// not: Sign Out is secondary, with its icon.
     @Test(arguments: [Look.light, .dark])

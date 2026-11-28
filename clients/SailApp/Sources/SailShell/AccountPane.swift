@@ -95,12 +95,10 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     package let passkeyList: SailList
     let passkeyMark: BrandMark
     let passkeySaid = NSTextField(wrappingLabelWithString: "")
-    let passkeyNote = NSTextField(wrappingLabelWithString: AccountPage.passkeysNote)
     let keyFrame: ListFrame
     package let keyList: SailList
     let keyMark: BrandMark
     let keySaid = NSTextField(wrappingLabelWithString: "")
-    let keyNote = NSTextField(wrappingLabelWithString: AccountPage.keysNote)
     let outSaid = NSTextField(wrappingLabelWithString: "")
 
     init(flow: AccountFlow, look: Look, title: TitleFont, mono: TerminalFonts, labels: LabelFont) {
@@ -400,8 +398,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         email.attributedStringValue = words((try? standing?.whoami.get())?.email ?? "", .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary, cut: true)
         showPlane(content.plane)
         relist()
-        showGroup(passkeys, frame: passkeyFrame, list: passkeyList, mark: passkeyMark, said: passkeySaid, note: passkeyNote, extra: nil)
-        showGroup(keys, frame: keyFrame, list: keyList, mark: keyMark, said: keySaid, note: keyNote, extra: storedLine)
+        showGroup(passkeys, frame: passkeyFrame, list: passkeyList, mark: passkeyMark, said: passkeySaid, extra: nil)
+        showGroup(keys, frame: keyFrame, list: keyList, mark: keyMark, said: keySaid, extra: storedLine)
         outSaid.attributedStringValue = refusalWords(signOutLines, look: look, scale: scale)
         outSaid.isHidden = signOutLines.isEmpty
         signOut.isEnabled = !flow.isActing
@@ -555,7 +553,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         return field
     }
 
-    private func showGroup<Value>(_ answered: AccountPage.Answered<Value>, frame: ListFrame, list: SailList, mark: BrandMark, said: NSTextField, note: NSTextField, extra: String?) {
+    private func showGroup<Value>(_ answered: AccountPage.Answered<Value>, frame: ListFrame, list: SailList, mark: BrandMark, said: NSTextField, extra: String?) {
         mark.isHidden = !answered.waiting
         list.isHidden = answered.value == nil
         frame.isHidden = !answered.waiting && answered.value == nil
@@ -565,7 +563,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         if let extra { told.append(words((failure.isEmpty ? "" : "\n") + extra, .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary)) }
         said.attributedStringValue = told
         said.isHidden = told.length == 0
-        note.attributedStringValue = words(note.stringValue, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary)
     }
 
     private func words(_ text: String, _ font: NSFont, _ ink: Tint, cut: Bool = false) -> NSAttributedString {
@@ -613,7 +610,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             label.maximumNumberOfLines = 1
             label.lineBreakMode = .byTruncatingTail
         }
-        let views: [NSView] = [disc, heading, email] + eyebrows + [planeFrame, passkeyFrame, passkeySaid, passkeyNote, keyFrame, keySaid, keyNote, outSaid, signOut]
+        let views: [NSView] = [disc, heading, email] + eyebrows + [planeFrame, passkeyFrame, passkeySaid, keyFrame, keySaid, outSaid, signOut]
         views.forEach(page.addSubview)
         signInAgain.target = self
         signInAgain.action = #selector(signInAgainNow(_:))
@@ -663,9 +660,9 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         y += Self.disc + Self.groupGap
         y = group(eyebrows[0], frame: planeFrame, y: y, x: x, width: width, put: put) { inner in self.layPlane(width: inner) } + Self.groupGap
         y = group(eyebrows[1], frame: passkeyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(passkeyList, in: passkeyFrame, mark: passkeyMark, width: inner) }
-        y = notes([passkeySaid, passkeyNote], y: y, x: x, width: width, put: put, line: line) + Self.groupGap
+        y = said(passkeySaid, y: y, x: x, width: width, put: put, line: line) + Self.groupGap
         y = group(eyebrows[2], frame: keyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(keyList, in: keyFrame, mark: keyMark, width: inner) }
-        y = notes([keySaid, keyNote], y: y, x: x, width: width, put: put, line: line) + Self.groupGap
+        y = said(keySaid, y: y, x: x, width: width, put: put, line: line) + Self.groupGap
         let rule = y
         y += 1 + 18
         let button = signOut.intrinsicContentSize
@@ -694,16 +691,12 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         return bottom
     }
 
-    /// Lines under a group's frame, each wrapped to the column; where they end.
-    private func notes(_ labels: [NSTextField], y: Double, x: Double, width: Double, put: (NSView, NSRect) -> Void, line: (NSTextField, Double) -> Double) -> Double {
-        var y = y
-        for label in labels where !label.isHidden {
-            y += Self.headGap
-            let height = line(label, min(width, 560))
-            put(label, NSRect(x: x, y: y, width: min(width, 560), height: height))
-            y += height
-        }
-        return y
+    /// What a group's answers said under its frame, wrapped to the column, while it says anything; where it ends.
+    private func said(_ label: NSTextField, y: Double, x: Double, width: Double, put: (NSView, NSRect) -> Void, line: (NSTextField, Double) -> Double) -> Double {
+        guard !label.isHidden else { return y }
+        let height = line(label, min(width, 560))
+        put(label, NSRect(x: x, y: y + Self.headGap, width: min(width, 560), height: height))
+        return y + Self.headGap + height
     }
 
     /// The control plane's row inside its frame, `width` wide, its controls where the row's
