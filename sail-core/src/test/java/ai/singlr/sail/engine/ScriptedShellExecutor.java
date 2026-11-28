@@ -6,6 +6,7 @@
 package ai.singlr.sail.engine;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -35,6 +36,7 @@ public final class ScriptedShellExecutor implements ShellExec {
   private final List<List<String>> arguments = new ArrayList<>();
   private final List<String> unbounded = new ArrayList<>();
   private final List<String> inputs = new ArrayList<>();
+  private final List<String> pushed = new ArrayList<>();
   private final Result defaultResult;
   private java.util.function.Predicate<String> asks = url -> false;
 
@@ -161,6 +163,14 @@ public final class ScriptedShellExecutor implements ShellExec {
     return exec(command, null, timeout);
   }
 
+  /**
+   * What the host file each {@code incus file push} named held as that push ran, in order: what
+   * reached the container, once for each run. A push naming no file on this host is left out.
+   */
+  public List<String> pushed() {
+    return Collections.unmodifiableList(pushed);
+  }
+
   /** What each command run with input was given on its stdin, in order. */
   public List<String> inputs() {
     return Collections.unmodifiableList(inputs);
@@ -186,6 +196,12 @@ public final class ScriptedShellExecutor implements ShellExec {
     var joined = String.join(" ", command);
     invocations.add(joined);
     arguments.add(List.copyOf(command));
+    if (command.size() > 4 && command.subList(0, 3).equals(List.of("incus", "file", "push"))) {
+      var source = Path.of(command.get(command.size() - 2));
+      if (Files.isRegularFile(source)) {
+        pushed.add(Files.readString(source));
+      }
+    }
     for (var entry : throwing.entrySet()) {
       if (joined.contains(entry.getKey())) {
         throw entry.getValue();
