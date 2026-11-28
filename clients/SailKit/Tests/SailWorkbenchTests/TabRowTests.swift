@@ -67,6 +67,26 @@ import Testing
         #expect(middle.fadesBefore && middle.fadesAfter)
         #expect(end.fadesBefore && !end.fadesAfter)
         #expect(!Self.row(3, window: 1180).fadesBefore && !Self.row(3, window: 1180).fadesAfter)
+        #expect(Self.row(4, first: 2, window: 480).fadesAfter && Self.row(4, first: 2, window: 480).start(of: 3) != nil)
+    }
+
+    /// A step moves each edge of the tabs shown whole by one tab at most and one of them by one, a
+    /// step back undoes it, from the start to the end and back, at every width.
+    @Test(arguments: [480.0, 1180.0, 1600.0])
+    func aStepMovesEachEdgeOneTabAndAStepBackUndoesIt(_ window: Double) {
+        for tabs in [3, 8, 12, 30] {
+            var row = Self.row(tabs, window: window)
+            for _ in 0 ..< tabs {
+                let next = row.stepped(1)
+                guard next != row else { break }
+                let leading = next.first - row.first, trailing = next.first + next.shown - row.first - row.shown
+                #expect((0 ... 1).contains(leading) && (0 ... 1).contains(trailing) && leading + trailing > 0,
+                        "\(tabs) tabs in \(window) pt: a step from \(row.first)+\(row.shown) to \(next.first)+\(next.shown)")
+                #expect(next.stepped(-1) == row, "\(tabs) tabs in \(window) pt: a step back from \(next.first)+\(next.shown) lands on \(next.stepped(-1).first)")
+                row = next
+            }
+            #expect(!row.fadesAfter, "\(tabs) tabs in \(window) pt: the steps stop before the end, at \(row.first)")
+        }
     }
 
     /// Past a fading edge the next tab shows in the room the edge keeps, under the fade, and the tabs

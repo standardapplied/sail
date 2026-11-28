@@ -135,9 +135,9 @@ extension Layout {
 }
 
 /// How a strip of `width` shares its room: equal tabs from ``widest`` to ``narrowest`` and `+` and
-/// a stretch to drag the window by always kept; past that, tabs at ``narrowest`` run from `first`,
-/// the count kept at the strip's end, and an edge with tabs past it keeps ``fade`` for the part of
-/// the next tab it shows under its fade.
+/// a stretch to drag the window by always kept; past that, tabs at ``narrowest`` run from where a
+/// scroll left them, the count kept at the strip's end, and an edge with tabs past it keeps ``fade``
+/// for the part of the next tab it shows under its fade.
 public struct TabRow: Equatable, Sendable {
     public static let narrowest = 124.0
     public static let widest = 240.0
@@ -153,6 +153,10 @@ public struct TabRow: Equatable, Sendable {
     /// The first tab shown whole, and how many are.
     public let first: Int
     public let shown: Int
+    /// Where a scroll left the row, a step a tab: 0 at the start, then the first tab a row with
+    /// both edges fading shows whole, and one more at the end, so a step moves each edge a tab at
+    /// most and a step back undoes it. The row is run from here again.
+    public let position: Int
     /// The room the tabs are drawn in, from the strip's leading edge: the `+` follows it.
     public let room: Double
     /// Where the first tab shown whole starts in that room: the room left before it, for the tab
@@ -160,7 +164,8 @@ public struct TabRow: Equatable, Sendable {
     public let inset: Double
     private let strip: Double
 
-    /// The row of `tabs` in a strip `strip` wide, run from `first` as far as the strip lets.
+    /// The row of `tabs` in a strip `strip` wide, run from the ``position`` `first` as far as the
+    /// strip lets.
     public init(tabs: Int, width strip: Double, first wanted: Int) {
         self.tabs = tabs
         self.strip = strip
@@ -168,6 +173,7 @@ public struct TabRow: Equatable, Sendable {
         guard Self.fitting(free) < tabs else {
             shown = tabs
             first = 0
+            position = 0
             inset = 0
             width = tabs == 0 ? Self.widest : min(Self.widest, max(Self.narrowest, (free - Self.gap * Double(tabs - 1)) / Double(tabs)))
             room = tabs == 0 ? 0 : Double(tabs) * width + Self.gap * Double(tabs - 1)
@@ -176,13 +182,14 @@ public struct TabRow: Equatable, Sendable {
         width = Self.narrowest
         room = free - Self.countSide - Self.gap
         let edge = Self.fitting(room - Self.fade), middle = Self.fitting(room - 2 * Self.fade)
-        if wanted <= 0 {
+        position = min(max(0, wanted), tabs - middle)
+        if position == 0 {
             (first, shown, inset) = (0, edge, 0)
-        } else if wanted >= tabs - edge {
+        } else if position == tabs - middle {
             (first, shown) = (tabs - edge, edge)
             inset = room - Self.run(edge)
         } else {
-            (first, shown) = (wanted, middle)
+            (first, shown) = (position, middle)
             inset = ((room - Self.run(middle)) / 2).rounded(.down)
         }
     }
@@ -230,6 +237,11 @@ public struct TabRow: Equatable, Sendable {
     public func start(of index: Int) -> Double? {
         let start = inset + Double(index - first) * (width + Self.gap)
         return start + width > 0 && start < room ? start : nil
+    }
+
+    /// The same row `steps` tabs toward its end, toward its start for a negative count.
+    public func stepped(_ steps: Int) -> TabRow {
+        TabRow(tabs: tabs, width: strip, first: position + steps)
     }
 
     /// The same row moved the least so tab `index` is shown whole.
