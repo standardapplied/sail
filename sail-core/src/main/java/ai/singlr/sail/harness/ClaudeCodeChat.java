@@ -108,7 +108,8 @@ final class ClaudeCodeChat implements HarnessChat {
    * and {@code rm}, {@code mv}, {@code cp}, {@code sed -i} and {@code nice rm} inside the workspace
    * unasked, and asked before {@code rm} outside it. Its words claim nothing of elsewhere: its
    * documentation's {@code additionalDirectories} are not named, and no word says it is limited to
-   * the workspace.
+   * the workspace. Plans first's rest on Claude Code's documentation, no recording: edits stay
+   * blocked until the plan is approved, while shell commands its classifier approves still run.
    */
   /**
    * Yes, the owner's stated default: internal staff may chat on the sign-in each made in their own
@@ -131,7 +132,7 @@ final class ClaudeCodeChat implements HarnessChat {
         ClaudeCode.permissionMode(
             "acceptEdits", "Edits freely", "Edits and deletes files without asking.", false),
         ClaudeCode.permissionMode(
-            "plan", "Plans first", "Changes nothing until you approve its plan.", false));
+            "plan", "Plans first", "Edits nothing until you approve its plan.", false));
   }
 
   /** What each of Claude Code's tools does, by its name; a tool an MCP server serves is MCP's. */

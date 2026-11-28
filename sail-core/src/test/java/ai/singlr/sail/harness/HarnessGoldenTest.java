@@ -1047,7 +1047,7 @@ class HarnessGoldenTest {
             "default: Uses Claude Code's default mode.",
             "manual: Asks before edits and most commands.",
             "acceptEdits: Edits and deletes files without asking.",
-            "plan: Changes nothing until you approve its plan.",
+            "plan: Edits nothing until you approve its plan.",
             "auto: Runs without asking; blocks what looks risky.",
             "dontAsk: Runs only pre-approved actions; refuses the rest.",
             "bypassPermissions: Runs everything without asking.",

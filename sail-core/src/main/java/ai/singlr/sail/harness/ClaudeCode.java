@@ -314,7 +314,7 @@ final class ClaudeCode implements Harness {
         permissionMode("manual", "Manual", "Asks before edits and most commands.", false),
         permissionMode(
             "acceptEdits", "Accept edits", "Edits and deletes files without asking.", false),
-        permissionMode("plan", "Plan", "Changes nothing until you approve its plan.", false),
+        permissionMode("plan", "Plan", "Edits nothing until you approve its plan.", false),
         permissionMode("auto", "Auto", "Runs without asking; blocks what looks risky.", false),
         permissionMode(
             "dontAsk", "Don't ask", "Runs only pre-approved actions; refuses the rest.", false),

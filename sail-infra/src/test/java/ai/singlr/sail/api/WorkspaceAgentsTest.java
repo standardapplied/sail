@@ -274,7 +274,7 @@ class WorkspaceAgentsTest {
             "label",
             "Plan",
             "about",
-            "Changes nothing until you approve its plan.",
+            "Edits nothing until you approve its plan.",
             "risky",
             false),
         ((List<?>) claude.get("modes")).get(3));

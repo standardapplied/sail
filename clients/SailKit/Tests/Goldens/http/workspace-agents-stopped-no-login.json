@@ -24,7 +24,7 @@
                 "risky": false
               },
               {
-                "about": "Changes nothing until you approve its plan.",
+                "about": "Edits nothing until you approve its plan.",
                 "label": "Plans first",
                 "mode": "plan",
                 "risky": false
@@ -70,7 +70,7 @@
               "risky": false
             },
             {
-              "about": "Changes nothing until you approve its plan.",
+              "about": "Edits nothing until you approve its plan.",
               "label": "Plan",
               "mode": "plan",
               "risky": false

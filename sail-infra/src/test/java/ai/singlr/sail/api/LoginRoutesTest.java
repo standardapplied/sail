@@ -358,9 +358,12 @@ class LoginRoutesTest {
     assertEquals(List.of(), loginEvents());
   }
 
-  /** A login live runs started with goes on serving them; removing it says so, once. */
+  /**
+   * A login live runs started with goes on serving them; replacing or removing it says so, once,
+   * and never also says what every session does.
+   */
   @Test
-  void removingALoginLiveRunsStartedWithSaysTheyFinishOnIt() throws Exception {
+  void replacingOrRemovingALoginLiveRunsStartedWithSaysTheyFinishOnIt() throws Exception {
     assertEquals(200, store(sam, "work", "api-key", OTHER).status());
     var runs = new RunStore(db);
     for (var i = 0; i < 2; i++) {
@@ -376,11 +379,11 @@ class LoginRoutesTest {
           });
     }
 
+    var replaced = store(sam, "work", "api-key", OTHER);
     var removed = ask(sam, "DELETE", "/v1/logins/claude-code/work", null);
 
-    assertEquals(
-        "2 live runs finish on the old `work`. Sessions already running keep their key.",
-        removed.map().get("note"));
+    assertEquals("2 live runs finish on the old `work`.", replaced.map().get("note"));
+    assertEquals("2 live runs finish on the old `work`.", removed.map().get("note"));
   }
 
   @SuppressWarnings("unchecked")
