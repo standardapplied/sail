@@ -32,7 +32,6 @@ import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.engine.ContainerConfig;
 import ai.singlr.sail.engine.HeldLocks;
 import ai.singlr.sail.engine.HostInfo;
-import ai.singlr.sail.engine.LiveReply;
 import ai.singlr.sail.engine.ProjectProvisioner;
 import ai.singlr.sail.engine.Recorded;
 import ai.singlr.sail.engine.SailPaths;
@@ -540,7 +539,7 @@ class ClientGoldensTest {
     vocabulary.put("chat_detail_types", kinds(ChatItem.Detail.class).toList());
     vocabulary.put("chat_tool_kinds", lowered(ChatItem.ToolKind.values()));
     vocabulary.put("chat_change_kinds", lowered(ChatItem.ChangeKind.values()));
-    vocabulary.put("chat_decisions", lowered(LiveReply.Decision.values()));
+    vocabulary.put("chat_decisions", lowered(ChatWire.Decision.values()));
     vocabulary.put("event_types", List.copyOf(wellKnownTypes()));
     vocabulary.put(
         "member_modes", Arrays.stream(EngagementMode.values()).map(EngagementMode::wire).toList());
@@ -616,7 +615,7 @@ class ClientGoldensTest {
         new ChatWire.Message("hi", false),
         new ChatWire.Delivered(1),
         new ChatWire.Told("Sail restarted, so the turn stopped."),
-        new ChatWire.Answered("req-1", LiveReply.Decision.ALLOW_ALWAYS, null, null, "dana"),
+        new ChatWire.Answered("req-1", ChatWire.Decision.ALLOW_ALWAYS, null, null, "dana"),
         new ChatWire.ModeSet("plan", null, "dana"),
         new ChatItem.Session(null, "default", List.of("compact"), List.of("review"), false),
         new ChatItem.ModeChanged("acceptEdits", false),
