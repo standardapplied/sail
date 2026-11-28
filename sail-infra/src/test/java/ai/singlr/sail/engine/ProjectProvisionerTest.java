@@ -2831,6 +2831,38 @@ class ProjectProvisionerTest {
   }
 
   @Test
+  void aWorkspaceFileWhoseSftpServerClosedBeforeItsHandshakeIsPushedOnceMore() throws Exception {
+    var filesDir = Files.createDirectories(tempDir.resolve("files"));
+    Files.writeString(filesDir.resolve("notes.md"), "Notes.");
+    var shell =
+        allSuccessShell()
+            .onceOnFail(
+                "/home/dev/workspace/notes.md",
+                "Error: error receiving version packet from server: server unexpectedly closed"
+                    + " connection: unexpected EOF\n");
+    var steps = new ArrayList<String>();
+    var provisioner =
+        new ProjectProvisioner(
+            shell,
+            tracker(),
+            new RecordingListener(steps),
+            Optional.empty(),
+            OperatorCommand.PLAIN);
+
+    provisioner.provision(fullConfig(), hostYaml(), none(fullConfig()), GIT, filesDir);
+
+    var pushes =
+        shell.arguments().stream()
+            .filter(argv -> argv.getLast().equals("acme-health/home/dev/workspace/notes.md"))
+            .toList();
+    assertEquals(2, pushes.size(), pushes.toString());
+    assertEquals(pushes.getFirst(), pushes.getLast());
+    assertTrue(
+        steps.stream().anyMatch(s -> s.contains("done:14/") && s.contains("1 workspace file(s)")),
+        steps.toString());
+  }
+
+  @Test
   void provisioningLeavesTheProjectsSkillsOutOfTheWorkspace() throws Exception {
     var filesDir = tempDir.resolve("files");
     java.nio.file.Files.createDirectories(filesDir.resolve(".sail/skills/acme-review"));

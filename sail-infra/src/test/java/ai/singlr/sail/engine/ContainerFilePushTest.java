@@ -10,7 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -19,10 +22,48 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+@Timeout(60)
 class ContainerFilePushTest {
+
+  private static final String CLOSED_BEFORE_HANDSHAKE =
+      "Error: error receiving version packet from server: server unexpectedly closed connection:"
+          + " unexpected EOF\n";
+
+  private static final String RAN_AGAIN =
+      "  [file] Incus closed its idle SFTP server as the transfer reached it; running it once"
+          + " more\n";
+
+  private static final String WHERE_ITS_REASON_IS =
+      "Incus's SFTP server closed again before the transfer began; why is in: journalctl -u incus"
+          + " --grep 'SFTP server stopped with error'";
+
+  private static final List<String> WORKSPACE_FLAGS =
+      List.of("-p", "--uid", "1000", "--gid", "1000", "--mode", "0644");
+
+  private final ByteArrayOutputStream said = new ByteArrayOutputStream();
+  private PrintStream stderr;
+
+  @BeforeEach
+  void hearStderr() {
+    stderr = System.err;
+    System.setErr(new PrintStream(said, true, StandardCharsets.UTF_8));
+  }
+
+  @AfterEach
+  void restoreStderr() {
+    System.setErr(stderr);
+  }
+
+  private String said() {
+    return said.toString(StandardCharsets.UTF_8);
+  }
 
   private static Path stagedTempFile(String invocation) {
     return Arrays.stream(invocation.split(" "))
@@ -165,5 +206,89 @@ class ContainerFilePushTest {
 
     assertFalse(Files.exists(left));
     assertTrue(Files.exists(inFlight));
+  }
+
+  @Test
+  void aPushWhoseSftpServerClosedBeforeItsHandshakeRunsOnceMoreAsItWasAndWritesTheWholeFile()
+      throws Exception {
+    var shell =
+        new ScriptedShellExecutor()
+            .onceOnFail("incus file push", CLOSED_BEFORE_HANDSHAKE)
+            .onOk("incus file");
+
+    ContainerFilePush.push(
+        shell, "acme", "/home/dev/workspace/notes.md", "Notes.", WORKSPACE_FLAGS);
+
+    var first = shell.arguments().getFirst();
+    assertEquals(
+        Stream.of(
+                List.of("incus", "file", "push"),
+                WORKSPACE_FLAGS,
+                List.of(stagedTempFile(String.join(" ", first)).toString()),
+                List.of("acme/home/dev/workspace/notes.md"))
+            .flatMap(List::stream)
+            .toList(),
+        first);
+    assertEquals(List.of(first, first), shell.arguments(), "the identical command, twice");
+    assertEquals(List.of("Notes.", "Notes."), shell.pushed(), "the whole file each time");
+    assertEquals(RAN_AGAIN, said());
+  }
+
+  @Test
+  void aPushThatFailsAnyOtherWayRunsOnceAndFailsInIncussWords() {
+    var shell =
+        new ScriptedShellExecutor()
+            .onceOnFail("incus file push", "Error: I/O\n")
+            .onOk("incus file");
+
+    var failed =
+        assertThrows(
+            IOException.class,
+            () -> ContainerFilePush.push(shell, "acme", "/tmp/x", "data", List.of()));
+
+    assertEquals("Failed to push file to /tmp/x: Error: I/O\n", failed.getMessage());
+    assertEquals(1, shell.invocations().size());
+    assertEquals("", said());
+  }
+
+  @Test
+  void aPushWhoseSftpServerClosesTwiceRunsTwiceAndFailsSayingWhereIncusLoggedWhy() {
+    var shell =
+        new ScriptedShellExecutor()
+            .onceOnFail(
+                "incus file push", "Error: error receiving version packet from server: EOF\n")
+            .onFail("incus file", CLOSED_BEFORE_HANDSHAKE);
+
+    var failed =
+        assertThrows(
+            IOException.class,
+            () -> ContainerFilePush.push(shell, "acme", "/tmp/x", "data", List.of()));
+
+    assertEquals(
+        "Failed to push file to /tmp/x: "
+            + CLOSED_BEFORE_HANDSHAKE.strip()
+            + "\n"
+            + WHERE_ITS_REASON_IS,
+        failed.getMessage());
+    assertEquals(2, shell.invocations().size());
+    assertEquals(RAN_AGAIN, said());
+  }
+
+  @Test
+  void aSecretPushedTwiceReachesNoArgumentNoErrorAndNoLine() {
+    var secret = "https://ada:s3cret-login@forge.test";
+    var shell = new ScriptedShellExecutor().onFail("incus file push", CLOSED_BEFORE_HANDSHAKE);
+
+    var failed =
+        assertThrows(
+            IOException.class,
+            () ->
+                ContainerFilePush.pushAsDev(
+                    shell, "acme", "/home/dev/.git-credentials", secret, "0600"));
+
+    assertEquals(List.of(secret, secret), shell.pushed(), "staged in a file both times");
+    assertTrue(shell.invocations().stream().noneMatch(c -> c.contains("s3cret")));
+    assertFalse(failed.getMessage().contains("s3cret"), failed.getMessage());
+    assertFalse(said().contains("s3cret"), said());
   }
 }
