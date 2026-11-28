@@ -297,7 +297,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
     /// A chat's reader speaks with the same session and tells the same `ended`, on the long-poll
     /// transport alone: a held read that finds the session ended is the ended sign-in, told once,
     /// and no other call's transport is asked. With no session held there is no reader.
-    @Test func aChatsReaderCarriesTheSessionOnTheLongPollTransport() async throws {
+    @Test(.timeLimit(.minutes(1))) func aChatsReaderCarriesTheSessionOnTheLongPollTransport() async throws {
         let calls = RecordedServer([])
         let desk = try ChatDesk("chat-items")
         let account = Account(
