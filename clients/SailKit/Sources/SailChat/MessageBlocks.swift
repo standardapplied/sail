@@ -3,10 +3,10 @@
 /// style; a code block's text and a table cell's are what the view copies.
 ///
 /// Read: ATX headings, fenced code, bullet and ordered lists nested by indent, block quotes,
-/// thematic breaks and GFM pipe tables. Read as paragraph text in this first build: indented code,
-/// setext headings (a `---` under text is a rule), HTML, link reference definitions, a lazy line
-/// (one that goes on with a list item or a quote without its indent or its `>`), and a table that
-/// does not start its block.
+/// thematic breaks and GFM pipe tables, one of which may end a paragraph. Read as paragraph text in
+/// this first build: indented code, setext headings (a `---` under text is a rule), HTML, link
+/// reference definitions, and a lazy line (one that goes on with a list item or a quote without its
+/// indent or its `>`).
 ///
 /// The text is the agent's, so untrusted: HTML stays text and nothing is fetched; lists and quotes
 /// nest at most ``depth`` deep, where deeper markers are text; a table has at most ``columns``
@@ -14,8 +14,11 @@
 ///
 /// As text streams in, ``settled`` only grows: a block settles once a finished line after it starts
 /// another, since until its line ends, a line that starts a block (`#`) can still turn into text of
-/// the block before it (`#x`). The rest is ``open``: the last block, and the one before it while the
-/// last starts on the unfinished line.
+/// the block before it (`#x`), and a table's header is a table's only once its delimiter row's line
+/// has ended. The rest is ``open``: the last block, and the one before it while the last is decided
+/// on the unfinished line. An append reads only from where the open block goes on: a fence, a
+/// paragraph or a table from its last finished line, a list from its last finished item's first
+/// line; a quote, and a list's last item, from their first line.
 public struct MessageBlocks: Sendable {
     public enum Block: Equatable, Sendable {
         case paragraph(String)
@@ -45,6 +48,7 @@ public struct MessageBlocks: Sendable {
     public private(set) var settled: [Block] = []
     public private(set) var open: [Block] = []
     private var tail = ""
+    private var growth: Growth?
     /// The UTF-8 bytes all appends have read, for the tests that hold it linear in the text.
     private(set) var scanned = 0
 
@@ -52,70 +56,130 @@ public struct MessageBlocks: Sendable {
         append(text)
     }
 
+    /// A copy of every block: a view streaming a message draws the settled blocks it has not drawn
+    /// yet and ``open``, never this.
     public var blocks: [Block] { settled + open }
 
     public static func split(_ text: String) -> [Block] {
         Reader.blocks(Reader.lines(text), depth: 0)
     }
 
-    /// Reads only from the first open block's line on: what settled is never read again.
     public mutating func append(_ text: String) {
         tail += text
         scanned += tail.utf8.count
         let lines = Reader.lines(tail)
-        let read = Reader(lines: lines, depth: 0).all()
         let unfinished = tail.utf8.last.map { $0 == UInt8(ascii: "\n") ? lines.count : lines.count - 1 } ?? 0
-        let kept = read.count > 1 && read[read.count - 1].line == unfinished ? 2 : min(read.count, 1)
+        var reader = Reader(lines: lines, depth: 0, finished: unfinished)
+        let read = reader.all(resuming: growth)
+        let kept = read.count > 1 && read[read.count - 1].decided >= unfinished ? 2 : min(read.count, 1)
         settled += read.dropLast(kept).map(\.block)
         open = read.suffix(kept).map(\.block)
-        let from = kept > 0 ? read[read.count - kept].line : unfinished
+        let first = read.count - kept
+        var from = unfinished
+        if kept == 0 {
+            growth = nil
+        } else if let mark = read[first].mark {
+            (growth, from) = (mark.growth, mark.line)
+        } else if read[first].line >= 0 {
+            (growth, from) = (nil, read[first].line)
+        } else {
+            from = 0
+        }
         tail = from < lines.count ? String(Substring(tail.unicodeScalars[lines[from].startIndex...])) : ""
     }
 }
 
 private typealias Block = MessageBlocks.Block
 
+/// What the open block has read so far, from which it goes on at a finished line: a fence's lines,
+/// a paragraph's lines before its last finished one (which a delimiter row under it can still make
+/// a table's header), a table's rows, or a list's items before the one that line starts.
+private enum Growth: Sendable {
+    case code(Fence, String?)
+    case paragraph(String)
+    case table(MessageBlocks.Table)
+    case list(start: Int?, items: [[Block]])
+}
+
+private struct Mark: Sendable {
+    let line: Int
+    let growth: Growth
+}
+
 private struct Reader {
+    /// A block, the line it starts on (-1 for one going on from before), the line that decides what
+    /// it is, and where it goes on from.
+    typealias Read = (line: Int, decided: Int, block: Block, mark: Mark?)
+
     let lines: [Substring]
     let depth: Int
+    var finished: Int?
     var at = 0
+    var mark: Mark?
 
+    init(lines: [Substring], depth: Int, finished: Int? = nil) {
+        self.lines = lines
+        self.depth = depth
+        self.finished = finished
+    }
+
+    /// The lines, ended by a line feed, a carriage return and line feed, or a carriage return alone.
     static func lines(_ text: String) -> [Substring] {
         let bytes = text.utf8
-        var lines: [Substring] = [], start = bytes.startIndex
-        for at in bytes.indices where bytes[at] == UInt8(ascii: "\n") {
-            lines.append(line(text, start ..< at))
-            start = bytes.index(after: at)
+        var lines: [Substring] = [], start = bytes.startIndex, at = start
+        while at < bytes.endIndex {
+            let byte = bytes[at]
+            guard byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r") else {
+                at = bytes.index(after: at)
+                continue
+            }
+            lines.append(Substring(text.unicodeScalars[start ..< at]))
+            at = bytes.index(after: at)
+            if byte == UInt8(ascii: "\r"), at < bytes.endIndex, bytes[at] == UInt8(ascii: "\n") { at = bytes.index(after: at) }
+            start = at
         }
-        if start < bytes.endIndex { lines.append(line(text, start ..< bytes.endIndex)) }
+        if start < bytes.endIndex { lines.append(Substring(text.unicodeScalars[start...])) }
         return lines
     }
 
-    static func line(_ text: String, _ range: Range<String.Index>) -> Substring {
-        let line = Substring(text.unicodeScalars[range])
-        return line.utf8.last == UInt8(ascii: "\r") ? Substring(line.unicodeScalars.dropLast()) : line
-    }
-
     static func blocks(_ lines: [Substring], depth: Int) -> [Block] {
-        Reader(lines: lines, depth: depth).all().map(\.block)
+        var reader = Reader(lines: lines, depth: depth)
+        return reader.all().map(\.block)
     }
 
-    consuming func all() -> [(line: Int, block: Block)] {
-        var read: [(line: Int, block: Block)] = []
+    mutating func all(resuming growth: Growth? = nil) -> [Read] {
+        var read: [Read] = []
+        if let growth { read.append((-1, -1, resume(growth), mark)) }
         while at < lines.count {
             if lines[at].isBlank {
                 at += 1
             } else {
                 let line = at
-                read.append((line, next()))
+                mark = nil
+                let block = next()
+                if case .table = block { read.append((line, line + 1, block, mark)) } else { read.append((line, line, block, mark)) }
             }
         }
         return read
     }
 
+    mutating func resume(_ growth: Growth) -> Block {
+        switch growth {
+        case let .code(fence, prior): return code(fence, prior)
+        case let .paragraph(prior): return paragraph(prior)
+        case let .table(table): return rows(table)
+        case let .list(start, items):
+            guard at < lines.count, let marker = Marker(lines[at]) else { return .list(start: start, items: items) }
+            return list(marker, start: start, items: items)
+        }
+    }
+
     mutating func next() -> Block {
         let line = lines[at]
-        if let fence = Fence(line) { return code(fence) }
+        if let fence = Fence(line) {
+            at += 1
+            return code(fence, nil)
+        }
         if let heading = line.heading {
             at += 1
             return heading
@@ -125,8 +189,12 @@ private struct Reader {
             return .rule
         }
         if depth < MessageBlocks.depth, line.quoted != nil { return quote() }
-        if depth < MessageBlocks.depth, let marker = Marker(line) { return list(marker) }
-        return table() ?? paragraph()
+        if depth < MessageBlocks.depth, let marker = Marker(line) { return list(marker, start: marker.start, items: []) }
+        if let start = tableStart(at) {
+            at += 2
+            return rows(MessageBlocks.Table(alignments: start.alignments, header: start.header, rows: []))
+        }
+        return paragraph(nil)
     }
 
     func interrupts(_ line: Substring) -> Bool {
@@ -137,25 +205,58 @@ private struct Reader {
         return marker.start == nil || marker.start == 1
     }
 
-    mutating func paragraph() -> Block {
-        var text = [lines[at].trimmed]
-        at += 1
-        while at < lines.count, !lines[at].isBlank, !interrupts(lines[at]) {
+    /// The header and alignments of the table whose header row is line `at`.
+    func tableStart(_ at: Int) -> (header: [String], alignments: [MessageBlocks.Table.Alignment])? {
+        guard at + 1 < lines.count, lines[at].utf8.contains(UInt8(ascii: "|")), lines[at + 1].utf8.contains(UInt8(ascii: "|")) else { return nil }
+        let header = lines[at].cells(upTo: MessageBlocks.columns + 1)
+        guard header.count <= MessageBlocks.columns, let alignments = lines[at + 1].alignments(header.count) else { return nil }
+        return (header, alignments)
+    }
+
+    mutating func paragraph(_ prior: String?) -> Block {
+        let start = at
+        var text = prior.map { [Substring($0)] } ?? []
+        if prior == nil {
             text.append(lines[at].trimmed)
             at += 1
+        }
+        while at < lines.count, !lines[at].isBlank, !interrupts(lines[at]), tableStart(at) == nil {
+            text.append(lines[at].trimmed)
+            at += 1
+        }
+        if let finished, at >= finished, finished - 1 >= start + (prior == nil ? 1 : 0) {
+            mark = Mark(line: finished - 1, growth: .paragraph(text[..<(text.count - (at - finished + 1))].joined(separator: "\n")))
         }
         return .paragraph(text.joined(separator: "\n"))
     }
 
-    mutating func code(_ fence: Fence) -> Block {
-        var text: [Substring] = []
-        at += 1
+    mutating func code(_ fence: Fence, _ prior: String?) -> Block {
+        let start = at
+        var text = prior.map { [Substring($0)] } ?? []
         while at < lines.count, !fence.closes(lines[at]) {
             text.append(lines[at].dropping(columns: fence.indent))
             at += 1
         }
+        if at == lines.count, let finished, start <= finished {
+            let before = text.count - (at - finished)
+            mark = Mark(line: finished, growth: .code(fence, before > 0 ? text[..<before].joined(separator: "\n") : nil))
+        }
         at = min(at + 1, lines.count)
         return .code(language: fence.language, text: text.joined(separator: "\n"))
+    }
+
+    mutating func rows(_ table: MessageBlocks.Table) -> Block {
+        let start = at
+        var rows = table.rows
+        while at < lines.count, !lines[at].isBlank, !interrupts(lines[at]) {
+            let cells = lines[at].cells(upTo: table.header.count)
+            rows.append(cells + Array(repeating: "", count: table.header.count - cells.count))
+            at += 1
+        }
+        if let finished, at >= finished, start <= finished {
+            mark = Mark(line: finished, growth: .table(MessageBlocks.Table(alignments: table.alignments, header: table.header, rows: Array(rows[..<(rows.count - (at - finished))]))))
+        }
+        return .table(MessageBlocks.Table(alignments: table.alignments, header: table.header, rows: rows))
     }
 
     mutating func quote() -> Block {
@@ -167,14 +268,15 @@ private struct Reader {
         return .quote(Self.blocks(inner, depth: depth + 1))
     }
 
-    mutating func list(_ first: Marker) -> Block {
-        var items: [[Block]] = [], marker = first
+    mutating func list(_ first: Marker, start: Int?, items prior: [[Block]]) -> Block {
+        var items = prior, marker = first
         while true {
+            if let finished, at < finished { mark = Mark(line: at, growth: .list(start: start, items: items)) }
             items.append(Self.blocks(item(marker), depth: depth + 1))
             guard let sibling = sibling(of: marker) else { break }
             marker = sibling
         }
-        return .list(start: first.start, items: items)
+        return .list(start: start, items: items)
     }
 
     /// The lines of the item `marker` starts, to their content's column: blank lines belong to it
@@ -201,20 +303,6 @@ private struct Reader {
         else { return nil }
         at = next
         return sibling
-    }
-
-    mutating func table() -> Block? {
-        guard at + 1 < lines.count, lines[at].utf8.contains(UInt8(ascii: "|")), lines[at + 1].utf8.contains(UInt8(ascii: "|")) else { return nil }
-        let header = lines[at].cells(upTo: MessageBlocks.columns + 1)
-        guard header.count <= MessageBlocks.columns, let alignments = lines[at + 1].alignments(header.count) else { return nil }
-        at += 2
-        var rows: [[String]] = []
-        while at < lines.count, !lines[at].isBlank, !interrupts(lines[at]) {
-            let cells = lines[at].cells(upTo: header.count)
-            rows.append(cells + Array(repeating: "", count: header.count - cells.count))
-            at += 1
-        }
-        return .table(MessageBlocks.Table(alignments: alignments, header: header, rows: rows))
     }
 }
 
@@ -352,14 +440,16 @@ private extension Substring {
     func cells(upTo limit: Int) -> [String] {
         var row = trimmed
         if row.utf8.first == UInt8(ascii: "|") { row = Substring(row.unicodeScalars.dropFirst()) }
-        if row.utf8.last == UInt8(ascii: "|"), row.utf8.dropLast().last != UInt8(ascii: "\\") { row = Substring(row.unicodeScalars.dropLast()) }
+        if row.utf8.last == UInt8(ascii: "|"), row.utf8.dropLast().reversed().prefix(while: { $0 == UInt8(ascii: "\\") }).count % 2 == 0 {
+            row = Substring(row.unicodeScalars.dropLast())
+        }
         var cells: [String] = [], start = row.utf8.startIndex, escaped = false
         for at in row.utf8.indices where cells.count < limit {
             if row.utf8[at] == UInt8(ascii: "|"), !escaped {
                 cells.append(row.cell(start ..< at))
                 start = row.utf8.index(after: at)
             }
-            escaped = row.utf8[at] == UInt8(ascii: "\\")
+            escaped = !escaped && row.utf8[at] == UInt8(ascii: "\\")
         }
         if cells.count < limit { cells.append(row.cell(start ..< row.utf8.endIndex)) }
         return cells
