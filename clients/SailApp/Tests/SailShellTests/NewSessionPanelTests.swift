@@ -27,8 +27,31 @@ import Testing
 
     static let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default")
     static let storedLine = "Stored “default”. Clipboard cleared."
-    /// What the line under Sign in says once a key is stored, with realistic names.
-    static let storedLines = ["Stored “default”.", storedLine, "Stored “work-2”. Clipboard cleared.", "Still on your earlier key; store “default” again.", "Still on your earlier key; store “work-2” again."]
+
+    /// What the line under Sign in says once a key named each of `names` is stored, as `StoreLogin`
+    /// says it: stored, the clipboard cleared and not, and not taken by Start.
+    static func storedLines(_ names: [String] = ["default", "work-2"]) throws -> [String] {
+        try names.flatMap { name in
+            let answer = try stored(as: name)
+            return try [true, false].flatMap { cleared in
+                var sheet = try LoginSheetTests.model()
+                sheet.typed(holdsSomething: true)
+                _ = sheet.store(LoginSheetTests.pasted, clipboard: StoreLogin.Clipboard(count: 1, text: cleared ? LoginSheetTests.pasted : nil))
+                sheet.answered(.success(answer), clipboard: 1)
+                return [sheet.stored, cleared ? nil : sheet.notUsed].compactMap(\.self)
+            }
+        }
+    }
+
+    /// The store the golden `login-stored` answered, of a key named `name`.
+    static func stored(as name: String) throws -> LoginStored {
+        var body = try #require(try JSONSerialization.jsonObject(with: Exchange("login-stored").body) as? [String: Any])
+        var login = try #require(body["login"] as? [String: Any])
+        login["name"] = name
+        body["login"] = login
+        let response = HTTPResponse(status: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: body))
+        return try Endpoint.storeLogin(LoginSheetTests.pasted, kind: "api-key", harness: "claude-code", name: name).decode(response)
+    }
 
     /// harbor listed for uday (dock and pier his, quay ana's), what starts in each answered as
     /// `agents` recorded, `width` wide in `look`.
@@ -421,7 +444,7 @@ import Testing
         #expect(modes.items.map(\.title) == ["Claude Code's own", "Manual", "Accept edits", "Plan", "Auto", "Don't ask", "Bypass permissions"])
         #expect(modes.items.filter { $0.state == .on }.map(\.title) == ["Claude Code's own"])
         modes.performActionForItem(at: 3)
-        #expect(panel.view.modes?.title == "Plan" && panel.view.words.contains("Changes nothing until you approve its plan."))
+        #expect(panel.view.modes?.title == "Plan" && panel.view.words.contains("Edits nothing until you approve its plan."))
         var started: [(AgentStart?, String, String)] = []
         view.onStart = { started.append(($0, $1, $2)) }
         try Self.press(try Self.returnKey(), in: window)
@@ -642,6 +665,7 @@ import Testing
     /// is one line too, with nothing under Sign in but its one line.
     @Test func everyModeAndSignInSaysItInOneLine() async throws {
         var faults: [String] = [], said = Set<String>()
+        let storedLines = try Self.storedLines()
         func oneLine(_ line: String, in panel: NewSessionPanel, _ at: String) {
             said.insert(line)
             guard let label = WorkspacesViewTests.found(NSTextField.self, in: panel.view).first(where: { $0.stringValue == line }) else { return faults.append("\(at): “\(line)” not shown") }
@@ -686,7 +710,7 @@ import Testing
                     }
                 }
                 let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: answer.body))
-                for line in Self.storedLines {
+                for line in storedLines {
                     panel.show(.agents(agents), memory: ModeMemory(modes: [:], ways: ["claude-code": .key]), stored: line, harness: "claude-code", inUse: true)
                     let at = "\(golden) at \(width) pt, a key stored"
                     oneLine(line, in: panel, at)
@@ -695,41 +719,33 @@ import Testing
             }
         }
         #expect(faults.isEmpty, "\(faults.count) faults: \(faults.prefix(20).joined(separator: "\n"))")
-        let checked = ["Runs everything without asking.", "Sign in with Claude when it starts.", "Choose “Sign in with Device Code” when it starts.", "First turn it on in ChatGPT's security settings.", "Already signed in."] + Self.storedLines
+        let checked = ["Runs everything without asking.", "Sign in with Claude when it starts.", "Choose “Sign in with Device Code” when it starts.", "First turn it on in ChatGPT's security settings.", "Already signed in."] + storedLines
         #expect(said.isSuperset(of: checked), "a line was never checked: \(Set(checked).subtracting(said))")
     }
 
     /// The owner, 28 November: "when I click on the text, it changes shape a little bit, loses its
-    /// warning font color." A wrapping label is selectable, and a click made it the first responder,
-    /// its words handed to the field editor in the field's own font and colour. No word the panel
-    /// shows takes a click: none becomes the first responder, gets an editor or changes, the
-    /// warning's included, on Claude Code in Bypass permissions, Codex signed out, and Learn more
-    /// opened.
-    @Test func aClickOnAnyWordChangesNothing() async throws {
+    /// warning font color." A selectable label clicked becomes the first responder and hands its
+    /// words to the field editor, in the field's own font and colour. What AppKit reads before a
+    /// click installs that editor is off on every word the panel shows: none is selectable, keeps
+    /// attributes for an editor or is editable, the warning's included, on Claude Code in Bypass
+    /// permissions, Codex signed out, and Learn more opened. A unit test sends no click
+    /// (`SweepTests`); the drive's `ml-click-the-warning` clicks the warning for real.
+    @Test func noWordThePanelShowsIsSelectable() async throws {
         let (view, window, _) = try await Self.listed(["workspace-agents-dock-signed-out"])
         defer { window.orderOut(nil) }
         let panel = try await Self.open("dock", in: view)
         var faults: [String] = []
-        func clickEveryWord(_ scene: String) {
-            let box = panel.popover.panel
-            for label in WorkspacesViewTests.found(NSTextField.self, in: panel.view) {
-                let before = label.attributedStringValue, held = box.firstResponder
-                let took = box.makeFirstResponder(label) && box.firstResponder !== held
-                let editor = label.currentEditor() as? NSTextView
-                let ink = editor?.textStorage.flatMap { $0.length > 0 ? $0.attribute(.foregroundColor, at: 0, effectiveRange: nil) : nil }
-                let own = before.length > 0 ? before.attribute(.foregroundColor, at: 0, effectiveRange: nil) : nil
-                if label.isSelectable || took || editor != nil || !label.attributedStringValue.isEqual(to: before) {
-                    faults.append("\(scene): “\(label.stringValue)” takes a click\(label.isSelectable ? ", selectable" : "")\(editor.map { _ in ", drawn by the field editor in \(String(describing: ink)), not \(String(describing: own))" } ?? "")")
-                }
-                box.makeFirstResponder(held)
+        func selectable(_ scene: String) {
+            for label in WorkspacesViewTests.found(NSTextField.self, in: panel.view) where label.isSelectable || label.allowsEditingTextAttributes || label.isEditable {
+                faults.append("\(scene): “\(label.stringValue)” is selectable \(label.isSelectable), keeps attributes \(label.allowsEditingTextAttributes), editable \(label.isEditable)")
             }
         }
         try Self.mode("Bypass permissions", in: panel)
-        clickEveryWord("Claude Code in Bypass permissions")
+        selectable("Claude Code in Bypass permissions")
         try Self.press(try Self.down(), in: window)
-        clickEveryWord("Codex CLI signed out")
+        selectable("Codex CLI signed out")
         try Self.press(panel.view.learnMore)
-        clickEveryWord("Learn more opened")
+        selectable("Learn more opened")
         #expect(panel.view.warned == "Runs everything without asking." && window.firstResponder is NewSessionKeys, "the keys left the panel")
         #expect(faults.isEmpty, "\(faults.joined(separator: "\n"))")
     }
@@ -1110,15 +1126,15 @@ import Testing
     /// A line too long for one line, a key of the longest name a person may give, Sail's address
     /// unreachable, a server's refusal, wraps whole under Sign in, at 388 pt and at the least window,
     /// where the workspace holds the sign-in as where it does not: never cut, and never reaching the
-    /// foot.
+    /// foot. The measure ``everyModeAndSignInSaysItInOneLine()`` holds `StoreLogin`'s lines to finds
+    /// the longest key's line not taken by Start longer than one line, as it would any longer line.
     @Test func aLongLineUnderSignInWrapsWhole() async throws {
-        let longest = String(repeating: "k", count: 32)
-        let lines: [NewSessionView.Line] = [
-            .stored("Stored “\(longest)”. Clipboard cleared."), .stored("Still on your earlier key; store “\(longest)” again."),
+        let long = try Self.storedLines([String(repeating: "k", count: 32)]), notUsed = try #require(long.last)
+        let lines: [NewSessionView.Line] = long.map(NewSessionView.Line.stored) + [
             .unread(StoreLogin.unread(.unreachable("refused"), address: "sail.standardapplied.com")),
             .unread(String(repeating: "The server says more of why nothing was stored. ", count: 6)),
         ]
-        var faults: [String] = []
+        var faults: [String] = [], wrapped = Set<String>()
         for golden in ["workspace-agents-dock", "workspace-agents-dock-signed-in"] {
             for (width, height) in Self.windows {
                 let answer = try Exchange(golden)
@@ -1139,10 +1155,12 @@ import Testing
                     let needs = NewSessionView.height(of: label, width: Double(label.frame.width)), foot = Double(panel.view.convert(primary.bounds, from: primary).minY)
                     if needs > Double(label.frame.height) + 0.5 { faults.append("\(at): cut, \(needs) pt in \(label.frame.height)") }
                     if Double(label.frame.maxY) > foot - 14 { faults.append("\(at): reaches \(label.frame.maxY) pt, the foot at \(foot)") }
+                    if needs > NewSessionView.about + 0.5 { wrapped.insert(words) }
                 }
             }
         }
         #expect(faults.isEmpty, "\(faults.joined(separator: "\n"))")
+        #expect(wrapped.contains(notUsed), "“\(notUsed)” passed for one line")
     }
 
     /// Where its tallest kind fits neither under its row nor over it (dock in the design's 1024 × 684

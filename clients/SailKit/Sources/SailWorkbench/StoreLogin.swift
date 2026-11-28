@@ -76,7 +76,7 @@ public struct StoreLogin: Equatable, Sendable {
     public static func unread(_ error: SailError, address: String) -> String {
         switch error {
         case let .refused(refusal): refusal.message
-        case .unreachable: "Can't reach \(place(address)). Nothing can be stored now."
+        case .unreachable: "Can't reach \(place(address)) to store a key."
         default: error.said(at: place(address))
         }
     }
@@ -229,7 +229,7 @@ public struct StoreLogin: Equatable, Sendable {
     }
 
     /// The one quiet line once stored, the key's name and, when it was cleared, the clipboard's
-    /// sentence: one line under Sign in, so never the server's note.
+    /// sentence: one line under Sign in.
     public var stored: String? {
         guard case let .stored(answer, cleared) = stage else { return nil }
         return "Stored “\(answer.login.name)”." + (cleared ? " Clipboard cleared." : "")
@@ -240,6 +240,6 @@ public struct StoreLogin: Equatable, Sendable {
     /// same plain sentence, what to do first, never the server's words.
     public var notUsed: String? {
         guard case let .stored(answer, _) = stage else { return nil }
-        return "Still on your earlier key; store “\(answer.login.name)” again."
+        return "Start uses your earlier key; store “\(answer.login.name)” again."
     }
 }

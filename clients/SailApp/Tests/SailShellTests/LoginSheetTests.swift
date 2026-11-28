@@ -245,8 +245,8 @@ import Testing
     /// of which the sheet takes. Stored, the field is empty at once, the one request held the key in
     /// its body; the sheet goes, the panel shows dock's agents asked again, Claude Code ready on the
     /// key just stored, which is chosen (Sign in reads it) and remembered, the store said in one line,
-    /// Start Claude Code holding the keys, and Return starts it on the key; the
-    /// server's note on the key it replaced is said. Store a Key chosen again from Sign in after ⇥:
+    /// Start Claude Code holding the keys, and Return starts it on the key; nothing
+    /// is said of the key it replaced. Store a Key chosen again from Sign in after ⇥:
     /// under that sheet neither Start nor Sign in wears Return's ring, which the sheet's Store has.
     /// The key is in no default and no word the app shows.
     @Test(.timeLimit(.minutes(1))) func aKeyStoredLeavesThePanelReadyWithStartHoldingTheKeys() async throws {
@@ -316,7 +316,7 @@ import Testing
         case answered, unreachable, refused
     }
 
-    static let notUsed = "Still on your earlier key; store “work” again."
+    static let notUsed = "Start uses your earlier key; store “work” again."
 
     /// A key stored beside the default the person already has is made the one in use (`:use`): the
     /// panel's Sign in, its row and VoiceOver say that key, never the old default, and Start takes
@@ -525,7 +525,7 @@ extension LoginSheetTests {
         try NewSessionPanelTests.storeKey(panel)
         try #require(await RunnerTabTests.until { !view.busy }, "the ask of the logins never ended")
         #expect(window.attachedSheet == nil && panel.isOpen, "a sheet opened with the logins not read")
-        #expect(panel.line == .unread("Can't reach 127.0.0.1. Nothing can be stored now.") && panel.view.words.contains("Can't reach 127.0.0.1. Nothing can be stored now."), "\(panel.view.words)")
+        #expect(panel.line == .unread("Can't reach 127.0.0.1 to store a key.") && panel.view.words.contains("Can't reach 127.0.0.1 to store a key."), "\(panel.view.words)")
         #expect(panel.view.primary?.holdsKeys == false && panel.stored == nil)
         view.client = SailClient(transport: RecordedServer([try Exchange("logins")]), token: "tok")
         try NewSessionPanelTests.storeKey(panel)

@@ -438,7 +438,7 @@
   {"name": "a1-bypass-warns", "newSessionWarns": "Runs everything without asking."},
   {"name": "fi-risky-mode", "shotScreen": "fi-risky-mode"},
   {"name": "a1-command-m-plan", "newSessionMode": "Plan"},
-  {"name": "a1-plan-said", "newSessionSays": ["Mode", "Plan", "Changes nothing until you approve its plan."]},
+  {"name": "a1-plan-said", "newSessionSays": ["Mode", "Plan", "Edits nothing until you approve its plan."]},
   {"name": "a1-plan-warns-not", "newSessionWarns": ""},
   {"name": "a1-return-twice-starts-once", "newSessionStartTwice": "Claude Code · dock"},
   {"name": "a1-closed-by-start", "newSessionOpen": false},

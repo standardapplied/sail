@@ -261,7 +261,7 @@ import Testing
         #expect(proxied.stage == .refused(error.said(at: "127.0.0.1:7979")))
         let refused = Refusal(code: .known(.forbidden), message: "This credential acts for no person, so it keeps no logins.")
         #expect(StoreLogin.unread(.refused(refused), address: Self.address) == refused.message)
-        #expect(StoreLogin.unread(.unreachable("Could not connect to the server."), address: Self.address) == "Can't reach 127.0.0.1:7979. Nothing can be stored now.")
+        #expect(StoreLogin.unread(.unreachable("Could not connect to the server."), address: Self.address) == "Can't reach 127.0.0.1:7979 to store a key.")
         #expect(StoreLogin.unread(error, address: Self.address) == error.said(at: "127.0.0.1:7979"))
     }
 
@@ -283,7 +283,7 @@ import Testing
             guard case let .stored(_, cleared) = sheet.stage else { Issue.record("case \(index) not stored"); continue }
             #expect(cleared == each.clears, "case \(index): cleared \(cleared)")
             #expect(sheet.stored == "Stored “default”." + (each.clears ? " Clipboard cleared." : ""), "case \(index)")
-            #expect(sheet.notUsed == "Still on your earlier key; store “default” again.", "case \(index)")
+            #expect(sheet.notUsed == "Start uses your earlier key; store “default” again.", "case \(index)")
         }
         var refused = try Self.filled()
         _ = refused.store(Self.pasted, clipboard: Clipboard(count: 4, text: Self.pasted))

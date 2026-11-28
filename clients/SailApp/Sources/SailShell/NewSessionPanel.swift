@@ -757,9 +757,10 @@ package final class NewSessionView: NSView {
     /// must do; or, while `line` says a key was stored or why none can be, that line after its square
     /// in their place, whole, the slot growing where a server's refusal wraps; where the slot ends.
     private func signInWords(_ offer: AgentOffer, way: Way, more: Bool, line: Line?, x: Double, y: Double, width: Double) -> Double {
-        let slot = max(Self.height(signInWords(offer, way: .signIn, more: more, x: x, y: y, width: width)), Self.height(signInWords(offer, way: .key, more: more, x: x, y: y, width: width)), Self.about)
+        let views = Dictionary(uniqueKeysWithValues: [Way.signIn, .key].map { ($0, signInViews(offer, way: $0, more: more, x: x, y: y, width: width)) })
+        let slot = max(views.values.map(Self.height).max() ?? 0, Self.about)
         guard let line else {
-            for view in signInWords(offer, way: way, more: more, x: x, y: y, width: width) {
+            for view in views[way] ?? [] {
                 addSubview(view)
                 if let link = view as? LinkButton { learnMore = link }
             }
@@ -776,7 +777,7 @@ package final class NewSessionView: NSView {
 
     /// Sign in's words for `way` laid out from `y`, `width` wide: its line, then Learn more, or what
     /// a person must do first once it was asked; none added yet.
-    private func signInWords(_ offer: AgentOffer, way: Way, more: Bool, x: Double, y: Double, width: Double) -> [NSView] {
+    private func signInViews(_ offer: AgentOffer, way: Way, more: Bool, x: Double, y: Double, width: Double) -> [NSView] {
         guard let help = NewSessionWords.signInHelp(offer, way: way) else { return [] }
         let said = quiet(help, width: width)
         said.frame = mirrored(NSRect(x: x, y: y, width: width, height: Self.height(of: said, width: width)))
@@ -794,7 +795,7 @@ package final class NewSessionView: NSView {
         return [said, link]
     }
 
-    /// How far below their top `views`, laid out by ``signInWords(_:way:more:x:y:width:)``, reach.
+    /// How far below their top `views`, laid out by ``signInViews(_:way:more:x:y:width:)``, reach.
     private static func height(_ views: [NSView]) -> Double {
         guard let top = views.map({ Double($0.frame.minY) }).min() else { return 0 }
         return (views.map { Double($0.frame.maxY) }.max() ?? top) - top

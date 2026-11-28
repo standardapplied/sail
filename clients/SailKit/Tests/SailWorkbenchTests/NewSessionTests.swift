@@ -335,7 +335,7 @@ import Testing
     @Test func theChosenModeSaysItsOwnWords() throws {
         let agents = try Self.agents("workspace-agents-dock")
         let claude = agents.offered[0], codex = agents.offered[1]
-        #expect(NewSessionWords.about(claude, mode: "plan") == "Changes nothing until you approve its plan.")
+        #expect(NewSessionWords.about(claude, mode: "plan") == "Edits nothing until you approve its plan.")
         #expect(codex.modes.count == 1 && NewSessionWords.about(codex, mode: codex.modeDefault) == "Runs everything without asking.")
     }
 
