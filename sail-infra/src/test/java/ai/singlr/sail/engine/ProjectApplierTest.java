@@ -1176,6 +1176,26 @@ class ProjectApplierTest {
   }
 
   @Test
+  void aWorkspaceFileWhoseSftpServerClosedBeforeItsHandshakeIsPushedOnceMore() throws Exception {
+    var filesDir = Files.createDirectories(tempDir.resolve("closed").resolve("files"));
+    Files.writeString(filesDir.resolve("notes.md"), "Notes.");
+    var shell =
+        new ScriptedShellExecutor(new ShellExec.Result(0, "", ""))
+            .onceOnFail(
+                "incus file push",
+                "Error: error receiving version packet from server: server unexpectedly closed"
+                    + " connection: unexpected EOF\n");
+
+    var result = applier(shell).applyWorkspaceFiles(CONTAINER, filesDir, "dev");
+
+    assertEquals(1, result.added());
+    var pushes = shell.arguments();
+    assertEquals(2, pushes.size(), pushes.toString());
+    assertEquals(pushes.getFirst(), pushes.getLast());
+    assertEquals(CONTAINER + "/home/dev/workspace/notes.md", pushes.getLast().getLast());
+  }
+
+  @Test
   void applyWorkspaceFilesLeavesTheProjectsSkillsOutOfTheWorkspace() throws Exception {
     var projectDir = tempDir.resolve("skilled");
     var filesDir = projectDir.resolve("files");
