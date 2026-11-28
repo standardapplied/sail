@@ -165,12 +165,15 @@ import Testing
     /// entry without its seq, instant or type cannot be placed, so the page fails.
     @Test func aKnownTypeMissingAFieldIsKeptUndecodableNamingItsSeqAndThePageReads() throws {
         let missing = try Self.page(try Exchange("chat-items").altered(at: ["items", 2, "id"], to: nil))
-        #expect(missing.items.map(\.seq) == [1, 2, 3, 4, 5] && missing.items[2].at.milliseconds == Goldens.pinnedMilliseconds)
+        try #require(missing.items.map(\.seq) == [1, 2, 3, 4, 5])
+        #expect(missing.items[2].at.milliseconds == Goldens.pinnedMilliseconds)
         #expect(missing.items[2].body == .undecodable(type: "tool", reason: "id: it is missing, in the item at seq 3"))
         #expect(missing.items[3].body == (try Self.page(try Exchange("chat-items"))).items[3].body)
         let nested = try Self.page(try Exchange("chat-items").altered(at: ["items", 2, "detail", "background"], to: nil))
+        try #require(nested.items.count == 5)
         #expect(nested.items[2].body == .undecodable(type: "tool", reason: "detail.background: it is missing, in the item at seq 3"))
         let null = try Self.page(try Exchange("chat-items").altered(at: ["items", 4, "tokens_in"], to: NSNull()))
+        try #require(null.items.count == 5)
         #expect(null.items[4].body == .undecodable(type: "turn_ended", reason: "tokens_in: it is null, in the item at seq 5"))
         let route = "GET /v1/sessions/\(fifthChat)/chat?after=0"
         for field in ["seq", "at", "type"] {
@@ -188,7 +191,7 @@ import Testing
         text["seq"] = 2
         text.removeValue(forKey: "clipped")
         let page = try Self.page(try Exchange("chat-items").altered(at: ["items", 1], to: text))
-        #expect(page.items.map(\.seq) == [1, 2, 3, 4, 5])
+        try #require(page.items.map(\.seq) == [1, 2, 3, 4, 5])
         #expect(page.items[0].body == .message(.init(text: "hi", queued: false)))
         #expect(page.items[1].body == .undecodable(type: "text", reason: "clipped: it is missing, in the item at seq 2"))
     }
@@ -199,7 +202,8 @@ import Testing
         let bad = try Exchange("chat-items-answered").altered(at: ["items", 5, "words"], to: NSNull())
         let items = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(bad)).items
         let golden = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(try Exchange("chat-items-answered"))).items
-        #expect(items.count == golden.count && items[5].seq == 6)
+        try #require(items.count == golden.count)
+        #expect(items[5].seq == 6)
         #expect(items[5].body == .undecodable(type: "permission", reason: "words: it is null, in the item at seq 6"))
         #expect(Array(items.dropFirst(6)) == Array(golden.dropFirst(6)) && Array(items.prefix(5)) == Array(golden.prefix(5)))
     }

@@ -46,7 +46,8 @@ import Testing
         }
         try desk.append("permission", to: fifthChat, ["words": "Run the build", "agent": "agent-2"])
         let page = try await Self.client(desk).send(.chat(fifthChat, after: 5))
-        #expect(page.items.map(\.seq) == [6] && page.items[0].at.milliseconds == Goldens.pinnedMilliseconds)
+        try #require(page.items.map(\.seq) == [6])
+        #expect(page.items[0].at.milliseconds == Goldens.pinnedMilliseconds)
         #expect(page.items[0].body == .permission(.init(
             id: asked.id, call: asked.call, agent: "agent-2", kind: asked.kind, words: "Run the build", reason: asked.reason,
             detail: asked.detail, always: asked.always, clipped: asked.clipped
