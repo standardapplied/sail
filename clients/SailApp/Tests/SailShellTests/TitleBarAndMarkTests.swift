@@ -174,7 +174,8 @@ import Testing
             tab.layoutSubtreeIfNeeded()
             let wanted = Double(tab.label.intrinsicContentSize.width), given = Double(tab.label.frame.width)
             #expect(given >= wanted - 0.5, "selected \(selected): \"This Mac 12\" wants \(wanted) pt and is given \(given) pt")
-            #expect(abs(Double(tab.label.frame.minX) - TabButton.titleInset) <= 0.5, "selected \(selected): the title starts at \(tab.label.frame.minX), not its inset")
+            let title = tab.label.alignmentRect(forFrame: tab.label.frame)
+            #expect(abs(Double(title.minX) - TabButton.titleInset) <= 0.5, "selected \(selected): the title starts at \(title.minX), not its inset")
         }
     }
 
@@ -277,11 +278,14 @@ import Testing
         let last = try #require(bench.model.tabs.last?.id)
         bench.change { $0.select(last) }
         let strip = bench.strip
+        shell.placeTheStrip()
+        shell.window.contentView?.superview?.layoutSubtreeIfNeeded()
         strip.layoutSubtreeIfNeeded()
         try #require(Self.visible(strip).contains(11), "the last tab selected is not shown: \(Self.visible(strip))")
+        let width = strip.frame.width
         try Self.scroll(strip, -1)
         try Self.scroll(strip, -1)
-        try #require(!Self.visible(strip).contains(11), "two steps back still show the last tab: \(Self.visible(strip))")
+        try #require(!Self.visible(strip).contains(11), "two steps back from \(width) pt still show \(Self.visible(strip)) at \(strip.frame.width) pt, from \(strip.row.position)")
         bench.renameTab(nil)
         let tab = strip.tabs[11]
         #expect(Self.visible(strip).contains(11) && tab.field != nil, "Rename Tab opened \(tab.field == nil ? "no field" : "a field") with \(Self.visible(strip)) shown")
@@ -305,7 +309,7 @@ import Testing
         strip.layoutSubtreeIfNeeded()
         try #require(strip.row.fadesBefore && !strip.fades.before.isHidden, "the strip at \(strip.row.first) does not fade before")
         let past = strip.tabs[strip.row.first - 1], fade = strip.fades.before.frame
-        let title = past.convert(past.label.frame, to: strip), tab = past.convert(past.bounds, to: strip)
+        let title = past.convert(past.label.alignmentRect(forFrame: past.label.frame), to: strip), tab = past.convert(past.bounds, to: strip)
         let solid = Double(fade.minX) + Double(fade.width) * strip.fades.before.solidPart
         #expect(abs(Double(title.minX - tab.minX) - TabButton.titleInset) <= 0.5, "the title starts \(title.minX - tab.minX) pt into its tab")
         #expect(Double(title.maxX) <= solid + 0.5, "the title past the leading edge ends at \(title.maxX), the fade is solid to \(solid)")
