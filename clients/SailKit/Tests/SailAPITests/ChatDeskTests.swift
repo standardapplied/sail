@@ -64,6 +64,12 @@ import Testing
         #expect(queued == (try Endpoint<ChatSent>.send("and this", chat: fifthChat).decode(response(try Exchange("chat-message-queued")))))
         let golden = try Endpoint<ChatPage>.chat(fifthChat, after: 5).decode(response(try Exchange("chat-items-after")))
         #expect(try await client.send(.chat(fifthChat, after: 5)).items.map(\.body) == Array(golden.items.prefix(2).map(\.body)))
+        desk.turnOpen(fifthChat, false)
+        var later: [Bool] = []
+        for text in ["one", "two"] {
+            later.append(try await client.send(.send(text, chat: fifthChat)).queued)
+        }
+        #expect(later == [false, false], "a message opened a turn the test never opened")
     }
 
     @Test func aHeldReadIsAnsweredEmptyWhenItsBoundPasses() async throws {

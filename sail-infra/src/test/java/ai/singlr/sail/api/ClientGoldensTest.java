@@ -54,6 +54,7 @@ import ai.singlr.sail.identity.RoleRule;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.pty.PtyWire;
 import ai.singlr.sail.store.AuthSessionStore;
+import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.EnrollmentTicketStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.FeedPositions;
@@ -592,12 +593,13 @@ class ClientGoldensTest {
   void everyChatItemIsWrittenAsAReaderReadsIt() {
     var items = new ArrayList<Map<String, Object>>();
     for (var entry : everyChatItem()) {
-      var item = new LinkedHashMap<String, Object>();
-      item.put("seq", items.size() + 1);
-      item.put("at", DateTimeUtils.format(AT));
-      item.put(ChatWire.TYPE, ChatWire.kind(entry.getClass()));
-      item.putAll(ChatWire.fields(entry));
-      items.add(item);
+      var stored =
+          new ChatStore.Item(
+              items.size() + 1L,
+              ChatWire.kind(entry.getClass()),
+              YamlUtil.dumpJson(ChatWire.fields(entry)),
+              AT);
+      items.add(ChatLog.wire(stored));
     }
     GoldenFiles.check(
         GOLDENS.resolve("chat"),
