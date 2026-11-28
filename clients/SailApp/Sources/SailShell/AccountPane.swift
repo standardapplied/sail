@@ -7,9 +7,9 @@ import SailWorkbench
 
 /// The Account view (`first-impressions-mockup.html`, section 2): a header (the initial's 52 pt
 /// disc, the name in Newsreader, the email under it), then four groups in the list frame, each
-/// under its eyebrow. The control plane: its address, when the session ends, and its state as a
-/// pill only while it is not connected; out of reach, a banner in the
-/// group with Try Again; under three days left, the end in the warning ink and Sign In Again. Your
+/// under its eyebrow. The control plane: its address, when the session ends, and Reconnecting as a
+/// pill while a check is under way; out of reach, a banner in the group with Try Again, which says
+/// it in place of a pill; under three days left, the end in the warning ink and Sign In Again. Your
 /// passkeys and your keys, each a list of the server's rows asked at once and drawn as its own
 /// answer lands, the drawing mark in the frame until its first answer, the last answer dimmed while
 /// the call that drew it fails, each refusal said where it happened. Then Sign Out. No button here
@@ -437,7 +437,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         }
         state.state = paint
         state.words = words
-        state.isHidden = paint == .running
+        state.isHidden = paint == .running || (paint == .error && banner != nil)
         signInAgain.isHidden = ending?.soon != true
         signInAgain.isEnabled = !flow.isActing
         planeRow.controls = planeControls.map(\.intrinsicContentSize)

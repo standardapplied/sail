@@ -861,8 +861,8 @@ actor Desk: Transport {
         replaced.withdraw()
     }
 
-    /// Can't reach is said in the control plane's group, with Try Again, the pill in the error's
-    /// ink; the other groups keep their answers undimmed. Try Again asks again.
+    /// Can't reach is said once, in the control plane's group's banner with Try Again, and no pill
+    /// says it again; the other groups keep their answers undimmed. Try Again asks again.
     @Test func cantReachIsABannerAndTheGroupsKeepTheirAnswers() async throws {
         let desk = try Desk(Self.goldens)
         let (pane, window) = try await Self.signedIn(desk)
@@ -876,7 +876,7 @@ actor Desk: Transport {
         #expect(pane.banner === banner, "a check out of reach again made the banner, and its Try Again, again")
         #expect(pane.planeLines == ["Sail cannot reach 127.0.0.1:7979.", "Check that this Mac is on its network."] && pane.state.said == "Can’t reach" && pane.state.state == .error)
         #expect(pane.passkeyFrame.alphaValue == 1 && pane.keyFrame.alphaValue == 1 && Self.names(pane.passkeyList).count == 2)
-        #expect(!pane.state.isHidden && pane.text.contains("127.0.0.1:7979 · Can’t reach"), "\(pane.text)")
+        #expect(pane.state.isHidden && pane.text.contains("\n127.0.0.1:7979\n"), "\(pane.text)")
         try await desk.answer("whoami")
         pane.tryAgain(nil)
         await pane.acting?.value

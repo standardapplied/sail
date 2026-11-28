@@ -1288,7 +1288,6 @@
   {"name": "acc-the-refusal-shown", "accountShot": "account-passkey-refused"},
   {"name": "acc-the-control-plane-unreachable", "unreachable": "GET /v1/whoami"},
   {"name": "acc-asked-on-activation", "activate": true},
-  {"name": "acc-cant-reach", "pane": "127.0.0.1:7979 · Can’t reach"},
   {"name": "acc-cant-reach-said", "pane": "Sail cannot reach 127.0.0.1:7979.\nCheck that this Mac is on its network.\nSail for Mac"},
   {"name": "acc-cant-reach-shown", "accountShot": "account-unreachable"},
   {"name": "acc-the-check-held", "holdAnswers": "GET /v1/whoami"},
