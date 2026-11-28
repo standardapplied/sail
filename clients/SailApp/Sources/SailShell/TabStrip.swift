@@ -405,9 +405,10 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     }
 
     /// The title's inset on both sides, room for the close button on the leading edge and the zoom
-    /// mark on the trailing one, so the title stays centred in the tab whichever shows: the model
-    /// of macOS's own window tabs, which Ghostty uses and Safari draws.
-    public static let titleInset = 24.0
+    /// mark on the trailing one (each 4 pt in and 16 pt wide), so the title stays centred in the tab
+    /// whichever shows: the model of macOS's own window tabs, which Ghostty uses and Safari draws. A
+    /// tab at its narrowest then shows "This Mac 12" whole.
+    public static let titleInset = 20.0
     /// The selected tab's bar, as thick as the rail's.
     static let barHeight = 2.0
 

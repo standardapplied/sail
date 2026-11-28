@@ -163,6 +163,20 @@ import Testing
         #expect(strip.add.frame.minX > strip.lane.frame.maxX && strip.count.frame.minX - strip.add.frame.maxX >= TabRow.stretch, "+ \(strip.add.frame) is not after the tabs")
     }
 
+    /// Invariant 6: a tab at its narrowest shows the drive's longest title of a terminal, "This Mac
+    /// 12", whole, chosen (semibold) or not; the frames of the first run showed "This…ac 10" at a
+    /// 24 pt inset.
+    @Test func aTabAtItsNarrowestShowsThisMac12Whole() throws {
+        let tab = TabButton(id: TabID(12), look: .light)
+        tab.frame = NSRect(x: 0, y: 0, width: TabRow.narrowest, height: TabStrip.tabHeight)
+        for selected in [false, true] {
+            tab.show(TabStrip.Item(id: TabID(12), title: "This Mac 12", zoomed: false), selected: selected, look: .light)
+            tab.layoutSubtreeIfNeeded()
+            let wanted = Double(tab.label.intrinsicContentSize.width), given = Double(tab.label.frame.width)
+            #expect(given >= wanted - 0.5, "selected \(selected): \"This Mac 12\" wants \(wanted) pt and is given \(given) pt")
+        }
+    }
+
     /// Scenario 7 and invariant 6: at the least window the strip shows one tab whole, the count says
     /// four, and `+` and the count stay inside it, apart.
     @Test func theLeastWindowShowsOneTabTheCountAndThePlus() throws {
