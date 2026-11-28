@@ -139,8 +139,8 @@ extension ChatModel {
     }
 
     /// Whether an item of `type` asks the person something.
-    static func asks(_ type: String) -> Bool {
-        [ChatItemType.permission, .question, .plan].map(\.rawValue).contains(type)
+    static func asks(_ type: ChatItemType) -> Bool {
+        [.permission, .question, .plan].contains(type)
     }
 
     private mutating func write(_ text: ChatItem.Text, _ item: ChatItem) {
