@@ -48,8 +48,8 @@ public struct ChatModel: Sendable {
     public struct Sending: Identifiable, Equatable, Sendable {
         public let id: Int
         public let text: String
-        /// Sent while a turn was open, so it waits above the composer.
-        public let queued: Bool
+        /// Sent while a turn was open, so it waits above the composer: as the server said, once it did.
+        public internal(set) var queued: Bool
         var seq: Int64?
     }
 
@@ -112,7 +112,6 @@ public struct ChatModel: Sendable {
         sends += 1
         sending.append(Sending(id: sends, text: text, queued: turnOpen))
         unsent = nil
-        title = title ?? Self.firstLine(text)
         return sends
     }
 
@@ -123,6 +122,7 @@ public struct ChatModel: Sendable {
             sending.remove(at: at)
         } else {
             sending[at].seq = answer.seq
+            sending[at].queued = answer.queued
         }
     }
 

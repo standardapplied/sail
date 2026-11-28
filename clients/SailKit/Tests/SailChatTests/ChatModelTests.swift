@@ -238,18 +238,19 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         #expect(desk.requests.filter { $0.method == .post }.count == 1)
     }
 
-    /// A send's answer names its item: two of the same words are each their own message.
+    /// A send's answer names its item: the same words said on another Mac just before are that
+    /// Mac's message, and this one's stays sending until its own arrives.
     @Test func aSentMessageIsTheItemOfItsSeq() async throws {
         let desk = try ChatDesk("chat-items"), client = client(desk)
         var model = ChatModel()
         try await model.read(five, from: desk)
-        let first = model.send("again"), second = model.send("again")
-        model.sent(first, try await client.send(.send("again", chat: five)))
-        model.sent(second, try await client.send(.send("again", chat: five)))
+        let send = model.send("again")
+        try desk.append("message", to: five, ["text": "again"])
+        model.sent(send, try await client.send(.send("again", chat: five)))
         model.take(try await client.send(.chat(five, after: 5)).items.prefix(1), ended: false)
-        #expect(model.sending.map(\.id) == [second] && drawn(model, "again") == 2)
+        #expect(model.sending.map(\.id) == [send] && drawn(model, "again") == 2)
         try await model.read(five, from: desk)
-        #expect(model.sending.isEmpty && model.rows.suffix(2).map(\.id) == [6, 7])
+        #expect(model.sending.isEmpty && model.rows.suffix(2).map(\.id) == [6, 7] && drawn(model, "again") == 2)
     }
 
     /// A send the server refuses gives its text back for the draft with the server's words, and
@@ -456,6 +457,11 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         try await model.read("c", from: desk)
         bench.show(model, in: chat)
         #expect(bench.mark(of: tab) == .error && bench.panes[chat]?.label == "Fix the berths")
+        try desk.append("message", to: "c")
+        try desk.append("turn_ended", to: "c")
+        try await model.read("c", from: desk)
+        bench.show(model, in: chat)
+        #expect(bench.mark(of: tab) == .unseenTurn)
         desk.end("c")
         try await model.read("c", from: desk)
         bench.show(model, in: chat)

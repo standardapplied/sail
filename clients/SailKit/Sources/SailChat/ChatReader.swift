@@ -9,8 +9,9 @@ public enum ChatRead: Equatable, Sendable {
     case gone(Refusal)
 }
 
-/// Follows one chat's log by long-poll, from the last seq it took. An empty answer asks again at
-/// once; a failure asks again after 1, 2, 4 … 30 s, back to 1 s after the next answer. It stops for
+/// Follows one chat's log by long-poll, from the last seq it took, handing on every answer. An
+/// empty answer asks again at once; a failure asks again after 1, 2, 4 … 30 s, back to 1 s after
+/// the next answer. It stops for
 /// good once a page says the chat ended, on not found (said once), on an ended sign-in (told once,
 /// by the client), and when cancelled. It only reads.
 public struct ChatReader: Sendable {
@@ -35,7 +36,7 @@ public struct ChatReader: Sendable {
                 let page = try await client.send(.chat(chat, after: after))
                 wait = Self.first
                 after = max(after, page.items.last?.seq ?? after)
-                if !page.items.isEmpty || page.ended { await hand(.page(page)) }
+                await hand(.page(page))
                 if page.ended { return }
             } catch .signIn {
                 return
