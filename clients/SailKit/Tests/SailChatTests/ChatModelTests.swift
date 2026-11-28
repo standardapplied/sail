@@ -132,6 +132,23 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         #expect(state([written]) == .error)
     }
 
+    /// A turn is an error only when its `turn_ended` follows its `failed`: one cut after it failed
+    /// (a restart) is the person's turn, as the server lists it.
+    @Test func aFailedTurnCutIsThePersonsTurn() async throws {
+        let desk = try ChatDesk()
+        try desk.append("message", to: "c")
+        try desk.append("failed", to: "c")
+        try desk.append("interrupted", to: "c")
+        var model = ChatModel()
+        try await model.read("c", from: desk)
+        #expect(model.state == .yourTurn)
+        try desk.append("message", to: "c")
+        try desk.append("failed", to: "c")
+        try desk.append("turn_ended", to: "c")
+        try await model.read("c", from: desk)
+        #expect(model.state == .error)
+    }
+
     /// Scenario 3: each card of the answered golden closed as it was: denied with words, allowed
     /// always where offered, allowed, answered, approved, withdrawn; the turn stopped; plan mode.
     @Test func theAnsweredGoldenClosesEachCardAsItWasClosed() throws {
