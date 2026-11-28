@@ -167,14 +167,14 @@ import Testing
         let missing = try Self.page(try Exchange("chat-items").altered(at: ["items", 2, "id"], to: nil))
         try #require(missing.items.map(\.seq) == [1, 2, 3, 4, 5])
         #expect(missing.items[2].at.milliseconds == Goldens.pinnedMilliseconds)
-        #expect(missing.items[2].body == .undecodable(type: "tool", reason: "id: it is missing, in the item at seq 3"))
+        #expect(missing.items[2].body == .undecodable(type: .tool, reason: "id: it is missing, in the item at seq 3"))
         #expect(missing.items[3].body == (try Self.page(try Exchange("chat-items"))).items[3].body)
         let nested = try Self.page(try Exchange("chat-items").altered(at: ["items", 2, "detail", "background"], to: nil))
         try #require(nested.items.count == 5)
-        #expect(nested.items[2].body == .undecodable(type: "tool", reason: "detail.background: it is missing, in the item at seq 3"))
+        #expect(nested.items[2].body == .undecodable(type: .tool, reason: "detail.background: it is missing, in the item at seq 3"))
         let null = try Self.page(try Exchange("chat-items").altered(at: ["items", 4, "tokens_in"], to: NSNull()))
         try #require(null.items.count == 5)
-        #expect(null.items[4].body == .undecodable(type: "turn_ended", reason: "tokens_in: it is null, in the item at seq 5"))
+        #expect(null.items[4].body == .undecodable(type: .turnEnded, reason: "tokens_in: it is null, in the item at seq 5"))
         let route = "GET /v1/sessions/\(fifthChat)/chat?after=0"
         for field in ["seq", "at", "type"] {
             #expect(throws: SailError.undecodable(Undecodable(route: route, field: "items[0].\(field)", reason: "it is missing"))) {
@@ -193,7 +193,7 @@ import Testing
         let page = try Self.page(try Exchange("chat-items").altered(at: ["items", 1], to: text))
         try #require(page.items.map(\.seq) == [1, 2, 3, 4, 5])
         #expect(page.items[0].body == .message(.init(text: "hi", queued: false)))
-        #expect(page.items[1].body == .undecodable(type: "text", reason: "clipped: it is missing, in the item at seq 2"))
+        #expect(page.items[1].body == .undecodable(type: .text, reason: "clipped: it is missing, in the item at seq 2"))
     }
 
     /// A request whose body does not read is kept, and the conversation after it reads: its answer,
@@ -204,8 +204,24 @@ import Testing
         let golden = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(try Exchange("chat-items-answered"))).items
         try #require(items.count == golden.count)
         #expect(items[5].seq == 6)
-        #expect(items[5].body == .undecodable(type: "permission", reason: "words: it is null, in the item at seq 6"))
+        #expect(items[5].body == .undecodable(type: .permission, reason: "words: it is null, in the item at seq 6"))
         #expect(Array(items.dropFirst(6)) == Array(golden.dropFirst(6)) && Array(items.prefix(5)) == Array(golden.prefix(5)))
+    }
+
+    /// A number that does not fit its field, written as raw JSON, is kept as the item that does not
+    /// read, its reason naming only the seq, never the number; the items around it read as written.
+    @Test(arguments: ["1.5", "1e30", "123456789012345678901234567890"])
+    func aNumberThatDoesNotFitIsKeptAndThePageReads(_ number: String) throws {
+        let golden = try Exchange("chat-items-answered")
+        let marked = try golden.altered(at: ["items", 18, "tokens_in"], to: "tokens-in-of-seq-19")
+        let raw = try #require(String(data: marked.body, encoding: .utf8)).replacingOccurrences(of: "\"tokens-in-of-seq-19\"", with: number)
+        let bad = Exchange(method: golden.method, path: golden.path, status: golden.status, body: Data(raw.utf8))
+        let items = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(bad)).items
+        let read = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(golden)).items
+        try #require(items.count == read.count)
+        #expect(items[18].seq == 19)
+        #expect(items[18].body == .undecodable(type: .turnEnded, reason: "it does not read, in the item at seq 19"))
+        #expect(Array(items.prefix(18)) == Array(read.prefix(18)) && Array(items.dropFirst(19)) == Array(read.dropFirst(19)))
     }
 
     /// CI stays as strict as a failed page was: no item the server wrote reads as undecodable or

@@ -188,22 +188,24 @@ func signInExchanges() throws -> [Exchange] {
         return refused
     }
 
-    /// A chat's reader and every other call are one sign-in: a read held on the long-poll transport
-    /// and a call that find the session ended together are one hand-over, one check of who is
-    /// signed in; the reader carries the session, and reaches only the long-poll transport.
-    @Test func aHeldReadAndACallFindingTheSessionEndedAreOneHandOver() async throws {
+    /// A chat's readers and every other call are one sign-in: two reads held on the long-poll
+    /// transport and a call that find the session ended together are one hand-over, one check of
+    /// who is signed in; each reader carries the session, and reaches only the long-poll transport.
+    @Test func twoHeldReadsAndACallFindingTheSessionEndedAreOneHandOver() async throws {
         let unsigned = try Exchange("refusal-invalid-bearer-token")
         let projects = Exchange(method: "GET", path: "/v1/projects", status: unsigned.status, body: unsigned.body)
         let calls = Held(RecordedServer([try Exchange("whoami"), projects]), holding: "whoami", after: 1)
         let desk = try ChatDesk("chat-items")
         let flow = Self.flow(remembering: "uday", calls, polls: desk)
         await flow.refresh()
-        let reader = try #require(flow.reader()), client = try #require(flow.client())
+        let readers = [try #require(flow.reader()), try #require(flow.reader())], client = try #require(flow.client())
         let chat = "00000000-0000-7000-8000-000000000005"
-        let read = Task { try await reader.send(.chat(chat, after: 5)) }
-        await desk.holding(1)
+        let reads = readers.map { reader in Task { try await reader.send(.chat(chat, after: 5)) } }
+        await desk.holding(2)
         desk.signOut()
-        await #expect(throws: SailError.signIn(.ended)) { try await read.awaited }
+        for read in reads {
+            await #expect(throws: SailError.signIn(.ended)) { try await read.awaited }
+        }
         try #require(await RunnerTabTests.until { flow.ending != nil }, "the held read handed nothing over")
         let ending = flow.ending
         await calls.arrived(during: ending)
@@ -213,7 +215,8 @@ func signInExchanges() throws -> [Exchange] {
         calls.release()
         await ending?.value
         #expect(calls.routes.filter { $0 == "GET /v1/whoami" }.count == 2, "\(calls.routes)")
-        #expect(desk.requests.map(\.route) == ["GET /v1/sessions/\(chat)/chat?after=5"] && desk.requests.first?.headers["Authorization"] == "Bearer tok-uday")
+        #expect(desk.requests.map(\.route) == Array(repeating: "GET /v1/sessions/\(chat)/chat?after=5", count: 2))
+        #expect(desk.requests.allSatisfy { $0.headers["Authorization"] == "Bearer tok-uday" })
         #expect(!calls.routes.contains { $0.contains("/chat") })
     }
 
