@@ -46,8 +46,9 @@ public struct ChatPage: Decodable, Equatable, Sendable {
 /// One entry of a chat's log: its place in the log, when it was logged, and what it says. Without
 /// its seq, instant or type an entry cannot be placed, so the page fails. Every field a known type
 /// writes is read; a body that does not read (a row kept as an older server wrote it, without a
-/// field a later one requires) is ``Body/undecodable(type:reason:)``, its reason naming the seq, and
-/// a type this app does not know is ``Body/unknown(_:)``: neither stops a reader.
+/// field a later one requires, or a number its field cannot hold) is
+/// ``Body/undecodable(type:reason:)``, its reason naming the seq, and a type this app does not
+/// know is ``Body/unknown(_:)``: neither stops a reader.
 public struct ChatItem: Decodable, Equatable, Sendable {
     public let seq: Int64
     public let at: Date
@@ -76,7 +77,7 @@ public struct ChatItem: Decodable, Equatable, Sendable {
         case selfStarted
         case failed(Failed)
         case turnEnded(TurnEnded)
-        case undecodable(type: String, reason: String)
+        case undecodable(type: ChatItemType, reason: String)
         case unknown(String)
     }
 
@@ -89,18 +90,26 @@ public struct ChatItem: Decodable, Equatable, Sendable {
         seq = try envelope.decode(Int64.self, forKey: .seq)
         at = try envelope.decode(Date.self, forKey: .at)
         let type = try envelope.decode(String.self, forKey: .type)
+        guard let known = ChatItemType(rawValue: type) else {
+            body = .unknown(type)
+            return
+        }
         do {
-            body = try Self.body(type, from: decoder)
-        } catch let error as DecodingError {
-            guard let said = error.said else { throw error }
-            let field = SailJSON.field(Array(said.path.dropFirst(decoder.codingPath.count)))
-            body = .undecodable(type: type, reason: "\(field): \(said.reason), in the item at seq \(seq)")
+            body = try Self.body(known, from: decoder)
+        } catch {
+            body = .undecodable(type: known, reason: "\(Self.why(error, under: decoder.codingPath)), in the item at seq \(seq)")
         }
     }
 
-    private static func body(_ type: String, from decoder: any Decoder) throws -> Body {
-        guard let known = ChatItemType(rawValue: type) else { return .unknown(type) }
-        return switch known {
+    /// Why a body does not read, in words that never carry its text: an error that is not the
+    /// decoder's own (a number that does not fit) describes the value it parsed.
+    private static func why(_ error: any Error, under item: [any CodingKey]) -> String {
+        guard let said = (error as? DecodingError)?.said else { return "it does not read" }
+        return "\(SailJSON.field(Array(said.path.dropFirst(item.count)))): \(said.reason)"
+    }
+
+    private static func body(_ known: ChatItemType, from decoder: any Decoder) throws -> Body {
+        switch known {
         case .message: .message(try Message(from: decoder))
         case .delivered: .delivered(try Delivered(from: decoder))
         case .told: .told(try Told(from: decoder))
