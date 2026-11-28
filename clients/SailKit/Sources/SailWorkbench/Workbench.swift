@@ -213,6 +213,7 @@ public struct Workbench: Hashable, Sendable {
         let closed = panes.values.first { $0.session == chat }.flatMap { close($0.id) }
         panes[pane]?.session = chat
         panes[pane]?.form = .chat
+        if let tab = tab(holding: pane)?.id { numbers[tab] = nil }
         panes[pane]?.chatState = closed?.chatState
         panes[pane]?.chatTitle = closed?.chatTitle
         return closed
@@ -278,10 +279,12 @@ public struct Workbench: Hashable, Sendable {
     }
 
     /// Focuses `pane` and selects its tab, as a click on it does; focusing another pane ends a zoom.
+    /// The tab's focus moves first, so only `pane` comes to front, never the pane its tab held.
     public mutating func focus(_ pane: PaneID) {
         guard let index = index(holding: pane) else { return }
-        selected = tabs[index].id
         if tabs[index].focused != pane { tabs[index].zoomed = nil }
+        tabs[index].focused = pane
+        selected = tabs[index].id
         focus(pane, at: index)
     }
 

@@ -85,7 +85,7 @@ public struct SessionsOverview: Hashable, Sendable {
         }
 
         func matches(_ query: String) -> Bool {
-            [title, workspace].contains { $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+            [title, workspace].contains { SessionsOverview.folded($0).range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
         }
     }
 
@@ -101,17 +101,20 @@ public struct SessionsOverview: Hashable, Sendable {
         case end(PaneID)
     }
 
-    /// The line over the grid: "8 sessions", "2 need you", and the order in words; filtered, how
-    /// many match.
+    /// The line over the grid, a part per style: the count ("8 sessions", "4 of 8"), how many need
+    /// you, the order in words; filtered, what matches ("match “dock”", or "No session matches “x”"
+    /// with no count).
     public struct Header: Hashable, Sendable {
-        public let count: String
+        public let count: String?
         public let needYou: String?
         public let order: String?
+        public let match: String?
 
-        public init(count: String, needYou: String?, order: String?) {
+        public init(count: String?, needYou: String?, order: String?, match: String? = nil) {
             self.count = count
             self.needYou = needYou
             self.order = order
+            self.match = match
         }
     }
 
@@ -130,9 +133,8 @@ public struct SessionsOverview: Hashable, Sendable {
     /// Shown over `workbench`, whose panes in `ended` ended then, `fitting` cards a row; the first
     /// card chosen, and the pane in front kept for Escape.
     public init(_ workbench: Workbench, ended: [PaneID: Date], fitting: Int = 4) {
-        precondition(fitting > 0, "a row fits one card at least")
         front = workbench.focusedPane?.id
-        self.fitting = fitting
+        self.fitting = max(1, fitting)
         refresh(workbench, ended: ended)
     }
 
@@ -147,12 +149,12 @@ public struct SessionsOverview: Hashable, Sendable {
 
     public var header: Header {
         guard query.isEmpty else {
-            let count = shown.isEmpty ? "No session matches" : "\(shown.count) of \(all.count) \(shown.count == 1 ? "matches" : "match")"
-            return Header(count: "\(count) “\(query)”", needYou: nil, order: nil)
+            guard !shown.isEmpty else { return Header(count: nil, needYou: nil, order: nil, match: "No session matches “\(query)”") }
+            return Header(count: "\(shown.count) of \(all.count)", needYou: nil, order: nil, match: "\(shown.count == 1 ? "matches" : "match") “\(query)”")
         }
         let needing = all.count { $0.attention == .needsYou }
         return Header(
-            count: "\(all.count) session\(all.count == 1 ? "" : "s")",
+            count: all.isEmpty ? "No sessions" : "\(all.count) session\(all.count == 1 ? "" : "s")",
             needYou: needing == 0 ? nil : "\(needing) \(needing == 1 ? "needs" : "need") you",
             order: Self.order(of: Set(all.map(\.attention)))
         )
@@ -166,10 +168,9 @@ public struct SessionsOverview: Hashable, Sendable {
         return named.dropLast().joined(separator: ", ") + ", then " + last
     }
 
-    /// The window fits `columns` cards a row now.
+    /// The window fits `columns` cards a row now, one at least.
     public mutating func fit(_ columns: Int) {
-        precondition(columns > 0, "a row fits one card at least")
-        fitting = columns
+        fitting = max(1, columns)
     }
 
     /// The cards as `workbench` holds them now: the chosen card stays chosen wherever it moves; once
@@ -185,10 +186,10 @@ public struct SessionsOverview: Hashable, Sendable {
         chosen = shown.isEmpty ? nil : shown[min(place ?? 0, shown.count - 1)].pane
     }
 
-    /// Filters by `text`, in titles and workspaces, case and diacritics ignored: the first match
+    /// Filters by `text`, in titles and workspaces, case, diacritics, "·" and runs of spaces ignored: the first match
     /// chosen; emptied, every card shown with the one chosen before filtering chosen again.
     public mutating func filter(_ text: String) {
-        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = Self.folded(text)
         guard query != self.query else { return }
         if self.query.isEmpty { chosenUnfiltered = chosen }
         self.query = query
@@ -197,7 +198,7 @@ public struct SessionsOverview: Hashable, Sendable {
     }
 
     /// What `key` does: ← → by one, from a row's end to the next row's start; ↑ ↓ by a row in the
-    /// column; none past an edge; Return, Escape and ⌘W say what the window does.
+    /// column, ↓ into a short last row to its last card; none past an edge; Return, Escape and ⌘W say what the window does.
     @discardableResult
     public mutating func press(_ key: Key) -> Outcome? {
         switch key {
@@ -207,7 +208,7 @@ public struct SessionsOverview: Hashable, Sendable {
         case .left: move(by: -1)
         case .right: move(by: 1)
         case .up: move(by: -columns)
-        case .down: move(by: columns)
+        case .down: moveDown()
         }
         return nil
     }
@@ -219,6 +220,17 @@ public struct SessionsOverview: Hashable, Sendable {
     private mutating func move(by step: Int) {
         guard let index = chosenIndex, shown.indices.contains(index + step) else { return }
         chosen = shown[index + step].pane
+    }
+
+    /// A row down in the column; into a short last row, its last card; on the last row, nowhere.
+    private mutating func moveDown() {
+        guard let index = chosenIndex, index / columns < (shown.count - 1) / columns else { return }
+        chosen = shown[min(index + columns, shown.count - 1)].pane
+    }
+
+    /// `text` as names are matched: the "·" between a name's parts a space, and spaces run together.
+    static func folded(_ text: String) -> String {
+        text.replacingOccurrences(of: "·", with: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// `pane` of `tab` as a card: the tab's focused pane by the tab's title, another by its own.

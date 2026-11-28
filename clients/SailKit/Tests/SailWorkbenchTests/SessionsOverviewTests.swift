@@ -109,8 +109,7 @@ import Testing
         let byPane = Dictionary(uniqueKeysWithValues: overview.shown.map { ($0.pane, $0) })
         #expect(byPane[chat]?.title == "Add the new berths at pier 4" && byPane[shell]?.title == "harbor · dock")
         #expect(byPane[chat]?.tab == byPane[shell]?.tab)
-        let draftTab = try #require(bench.tab(holding: draft))
-        #expect(byPane[draft]?.title == bench.title(of: draftTab.id) && byPane[draft]?.title.hasPrefix("New chat") == true)
+        #expect(byPane[draft]?.title == "New chat")
         #expect(byPane[draft]?.form == .newChat && byPane[draft]?.workspace == "harbor · pier")
         #expect(overview.header.count == "3 sessions" && overview.header.needYou == nil)
     }
@@ -150,8 +149,23 @@ import Testing
         #expect(Self.panes(SessionsOverview(bench, ended: [exited: at, ended: at.addingTimeInterval(60)])).prefix(3) == [unknown, older, newer])
     }
 
-    /// Scenario 2: "dock" leaves four, the first chosen; case and diacritics are ignored; the
-    /// session's id is not matched; Backspace to empty chooses again the card chosen before.
+    /// A pane comes to front only when it is focused: focusing a tab's other pane from another tab
+    /// dates that pane alone, never the one its tab focused before.
+    @Test func focusingAnotherTabsPaneDatesThatPaneAlone() throws {
+        var bench = Workbench()
+        let used = bench.newTab(session: "app-a", place: Self.dock)
+        let split = bench.split(.sideBySide, session: "app-b", place: Self.dock, in: Self.room, minimum: Self.least, scale: 2)
+        let beside = try #require(split)
+        bench.focus(used)
+        let one = bench.newTab(session: "app-u", place: Self.dock)
+        let other = bench.newTab(session: "app-v", place: Self.dock)
+        bench.focus(one)
+        bench.focus(beside)
+        #expect(Self.panes(SessionsOverview(bench, ended: [:])) == [beside, one, other, used])
+    }
+
+    /// Scenario 2: "dock" leaves four, the first chosen; case, diacritics, the names' "·" and runs of
+    /// spaces are ignored; Backspace to empty chooses again the card chosen before.
     @Test func typingFiltersByTitleAndWorkspace() {
         let harbor = Harbor()
         var overview = harbor.overview()
@@ -162,12 +176,18 @@ import Testing
         overview.filter("dock")
         #expect(Self.panes(overview) == [harbor.berth, harbor.berths, harbor.shell, harbor.tide])
         #expect(overview.chosen == harbor.berth)
-        #expect(overview.header == SessionsOverview.Header(count: "4 of 8 match “dock”", needYou: nil, order: nil))
+        #expect(overview.header == SessionsOverview.Header(count: "4 of 8", needYou: nil, order: nil, match: "match “dock”"))
         overview.press(.right)
         overview.filter(" DÖCK ")
         #expect(Self.panes(overview) == [harbor.berth, harbor.berths, harbor.shell, harbor.tide])
         overview.filter("tidé")
-        #expect(Self.panes(overview) == [harbor.tide] && overview.header.count == "1 of 8 matches “tidé”")
+        #expect(Self.panes(overview) == [harbor.tide] && overview.header.count == "1 of 8" && overview.header.match == "matches “tidé”")
+        overview.filter("harbor  dock")
+        #expect(Self.panes(overview) == [harbor.berth, harbor.berths, harbor.shell, harbor.tide] && overview.header.match == "match “harbor dock”")
+        overview.filter("code · PIER")
+        #expect(Self.panes(overview) == [harbor.agent])
+        overview.filter(" · ")
+        #expect(Self.panes(overview) == harbor.drawn && overview.header.count == "8 sessions")
         overview.filter("")
         #expect(Self.panes(overview) == harbor.drawn)
         #expect(overview.chosen == harbor.berths)
@@ -181,7 +201,7 @@ import Testing
         var overview = harbor.overview()
         overview.filter("app-shell")
         #expect(overview.shown.isEmpty && overview.chosen == nil)
-        #expect(overview.header == SessionsOverview.Header(count: "No session matches “app-shell”", needYou: nil, order: nil))
+        #expect(overview.header == SessionsOverview.Header(count: nil, needYou: nil, order: nil, match: "No session matches “app-shell”"))
         #expect(overview.press(.open) == nil && overview.press(.end) == nil)
         overview.press(.right)
         overview.press(.down)
@@ -209,7 +229,7 @@ import Testing
     }
 
     /// Scenario 4: ↓ and ↑ move by a row in the column, and stop at the edges: ↓ on the last row
-    /// and ↑ on the first stay, also where the row below is short.
+    /// and ↑ on the first stay; ↓ into a short last row goes to its last card.
     @Test func upAndDownMoveByARowAndStopAtTheEdges() {
         let harbor = Harbor()
         var overview = harbor.overview()
@@ -226,13 +246,11 @@ import Testing
         #expect(three.columns == 3)
         for _ in 0 ..< 5 { three.press(.right) }
         three.press(.down)
-        #expect(three.chosen == harbor.agent)
-        three.press(.left)
-        three.press(.down)
         #expect(three.chosen == harbor.tide)
         three.press(.down)
         #expect(three.chosen == harbor.tide)
         three.press(.up)
+        #expect(three.chosen == harbor.shell)
         three.press(.up)
         #expect(three.chosen == harbor.tidy)
     }
@@ -269,6 +287,9 @@ import Testing
         #expect(overview.header == SessionsOverview.Header(count: "3 sessions", needYou: nil, order: "your turn, working, then last used"))
         overview.fit(2)
         #expect(overview.columns == 2 && overview.large)
+        overview.fit(0)
+        #expect(overview.columns == 1)
+        #expect(SessionsOverview(bench, ended: [:], fitting: 0).columns == 1)
         let harbor = Harbor()
         #expect(harbor.overview().columns == 4 && !harbor.overview().large)
         #expect(harbor.overview(fitting: 6).columns == 4 && harbor.overview(fitting: 1).columns == 1)
@@ -339,7 +360,7 @@ import Testing
         #expect(overview.chosen == harbor.mac && overview.header.count == "6 sessions")
         for pane in Self.panes(overview) { harbor.bench.close(pane) }
         overview.refresh(harbor.bench, ended: [:])
-        #expect(overview.shown.isEmpty && overview.chosen == nil && overview.header.count == "0 sessions")
+        #expect(overview.shown.isEmpty && overview.chosen == nil && overview.header.count == "No sessions")
     }
 
     /// A session ended elsewhere greys in place: its card goes last; one that is adopted appears.
@@ -357,7 +378,8 @@ import Testing
 }
 
 /// The property: for any cards and any keys, filters and changes, the chosen card is one shown
-/// (none only when none is) and the order always holds invariant 2.
+/// (none only when none is) and the order always holds invariant 2, last use read from a model of
+/// which pane was in front after each step, not from the workbench's own dates.
 @Suite(.timeLimit(.minutes(1))) struct SessionsOverviewPropertyTests {
     static let places = [SessionsOverviewTests.dock, SessionsOverviewTests.pier, Place.thisMac(folder: "/")]
     static let states: [Open<ChatState>] = [.known(.needsYou), .known(.yourTurn), .known(.error), .known(.working), .known(.idle), .known(.ended), .unknown("x")]
@@ -371,7 +393,7 @@ import Testing
         return [ChatState.needsYou: 0, .yourTurn: 1, .error: 2, .working: 3, .idle: 4, .ended: 5][state] ?? 4
     }
 
-    static func breaches(_ overview: SessionsOverview, _ bench: Workbench, ended: [PaneID: Date]) -> [String] {
+    static func breaches(_ overview: SessionsOverview, _ bench: Workbench, ended: [PaneID: Date], used: [PaneID: Int]) -> [String] {
         var said: [String] = []
         let shown = overview.shown.map(\.pane)
         if let chosen = overview.chosen, !shown.contains(chosen) { said.append("chosen \(chosen) is not shown") }
@@ -385,8 +407,8 @@ import Testing
             let strips = (strip.firstIndex(of: one) ?? 0, strip.firstIndex(of: other) ?? 0)
             if ranks.0 > ranks.1 { said.append("\(one) of rank \(ranks.0) before \(other) of rank \(ranks.1)") }
             guard ranks.0 == ranks.1 else { continue }
-            if ranks.0 == 4, first.lastFocused != second.lastFocused {
-                if first.lastFocused < second.lastFocused { said.append("\(one) used before \(other) and shown first") }
+            if ranks.0 == 4, used[one, default: 0] != used[other, default: 0] {
+                if used[one, default: 0] < used[other, default: 0] { said.append("\(one) used before \(other) and shown first") }
             } else if ranks.0 == 5, (ended[one] ?? .distantPast) != (ended[other] ?? .distantPast) {
                 if (ended[one] ?? .distantPast) < (ended[other] ?? .distantPast) { said.append("\(one) ended before \(other) and shown first") }
             } else if strips.0 > strips.1 {
@@ -403,6 +425,10 @@ import Testing
             var bench = Workbench()
             var ended: [PaneID: Date] = [:]
             var made = 0
+            var used: [PaneID: Int] = [:]
+            func note() {
+                if let front = bench.focusedPane?.id { used[front] = steps }
+            }
             func open() {
                 made += 1
                 let place = Self.places.randomElement(using: &random)!
@@ -413,27 +439,33 @@ import Testing
                     bench.newTab(session: "s-\(made)", place: place)
                 }
             }
-            for _ in 0 ..< Int.random(in: 0 ... 9, using: &random) { open() }
+            for _ in 0 ..< Int.random(in: 0 ... 9, using: &random) {
+                steps += 1
+                open()
+                note()
+            }
             var overview = SessionsOverview(bench, ended: ended, fitting: Int.random(in: 1 ... 5, using: &random))
             for _ in 0 ..< 60 {
                 steps += 1
                 let ids = bench.panes.keys.sorted()
-                switch Int.random(in: 0 ..< 10, using: &random) {
+                switch Int.random(in: 0 ..< 11, using: &random) {
                 case 0 ... 3: overview.press(Self.keys.randomElement(using: &random)!)
                 case 4: overview.filter(Self.queries.randomElement(using: &random)!)
                 case 5: if let id = ids.randomElement(using: &random) { bench.setChatState(Self.states.randomElement(using: &random)!, of: id) }
                 case 6: if let id = ids.randomElement(using: &random) { bench.focus(id) }
                 case 7: if let id = ids.randomElement(using: &random) { ended[id] = Date(timeIntervalSince1970: Double(Int.random(in: 0 ... 3, using: &random))) }
                 case 8: if let id = ids.randomElement(using: &random) { bench.close(id); ended[id] = nil }
+                case 9: _ = bench.split(.sideBySide, session: "split-\(steps)", place: Self.places[0], in: SessionsOverviewTests.room, minimum: SessionsOverviewTests.least, scale: 2)
                 default: open()
                 }
+                note()
                 overview.refresh(bench, ended: ended)
                 overview.fit(Int.random(in: 1 ... 5, using: &random))
-                let said = Self.breaches(overview, bench, ended: ended)
+                let said = Self.breaches(overview, bench, ended: ended, used: used)
                 #expect(said.isEmpty, "step \(steps): \(said)")
                 if !said.isEmpty { return }
             }
         }
-        #expect(steps == 18000)
+        #expect(steps > 18000)
     }
 }
