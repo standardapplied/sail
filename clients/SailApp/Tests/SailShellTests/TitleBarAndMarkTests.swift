@@ -260,7 +260,8 @@ import Testing
                 "choosing the tenth selected \(String(describing: bench.model.selected)), the strip from \(bench.strip.row.first)")
     }
 
-    /// A mouse's sideways wheel, `lines` notches, on `strip`.
+    /// A mouse's sideways wheel, `lines` notches, on `strip`: a positive count back toward the
+    /// first tab.
     static func scroll(_ strip: TabStrip, _ lines: Int32) throws {
         let made = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: 0, wheel2: lines, wheel3: 0))
         strip.scrollWheel(with: try #require(NSEvent(cgEvent: made)))
@@ -282,16 +283,15 @@ import Testing
         shell.window.contentView?.superview?.layoutSubtreeIfNeeded()
         strip.layoutSubtreeIfNeeded()
         try #require(Self.visible(strip).contains(11), "the last tab selected is not shown: \(Self.visible(strip))")
-        let width = strip.frame.width
-        try Self.scroll(strip, -1)
-        try Self.scroll(strip, -1)
-        try #require(!Self.visible(strip).contains(11), "two steps back from \(width) pt still show \(Self.visible(strip)) at \(strip.frame.width) pt, from \(strip.row.position)")
+        try Self.scroll(strip, 1)
+        try Self.scroll(strip, 1)
+        try #require(!Self.visible(strip).contains(11), "two steps back still show \(Self.visible(strip))")
         bench.renameTab(nil)
         let tab = strip.tabs[11]
         #expect(Self.visible(strip).contains(11) && tab.field != nil, "Rename Tab opened \(tab.field == nil ? "no field" : "a field") with \(Self.visible(strip)) shown")
         tab.endRename()
-        try Self.scroll(strip, -1)
-        try Self.scroll(strip, -1)
+        try Self.scroll(strip, 1)
+        try Self.scroll(strip, 1)
         try #require(!Self.visible(strip).contains(11))
         bench.tabsMenu().performActionForItem(at: 11)
         #expect(Self.visible(strip).contains(11), "choosing the selected tab from the count left \(Self.visible(strip)) shown")
