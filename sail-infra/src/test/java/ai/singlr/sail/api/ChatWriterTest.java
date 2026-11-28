@@ -126,6 +126,37 @@ class ChatWriterTest {
   }
 
   /**
+   * A caller waiting on a line refused behind another is answered only once its refusal is told.
+   */
+  @Test
+  void aLineRefusedBehindAnotherIsAnsweredOnlyOnceItsRefusalIsTold() {
+    stdin.refusesTheFirst();
+    var order = new CopyOnWriteArrayList<String>();
+    var answered = new CountDownLatch(1);
+    long second;
+    synchronized (guard) {
+      writer.offer("first", "why first", () -> {}, said -> {});
+      second =
+          writer.offer(
+              "second",
+              "why second",
+              () -> {},
+              said -> {
+                awaitAtMostASecond(answered);
+                order.add("told");
+              });
+    }
+    writer.start("sail-test-writer");
+
+    var refused = writer.wrote(second);
+    order.add("answered");
+    answered.countDown();
+
+    assertFalse(refused);
+    assertEquals(List.of("told", "answered"), order);
+  }
+
+  /**
    * A line whose taking Sail cannot record (its store write throws) is the first refused, in words
    * that say so: the writer goes on, every later line is refused, and stdin is closed.
    */
@@ -208,6 +239,16 @@ class ChatWriterTest {
     assertTrue(stdin.closed, "its stdin closed");
     assertFalse(writer.wrote(offer("late")));
     assertEquals(List.of("refused late: why late"), told);
+  }
+
+  /** Waits for {@code latch} at most a second: what the test holds a refusal for, at most. */
+  private static void awaitAtMostASecond(CountDownLatch latch) {
+    try {
+      latch.await(1, TimeUnit.SECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("interrupted while a refusal was held", interrupted);
+    }
   }
 
   /** A harness's stdin that can hold its first writes, or refuse the first. */

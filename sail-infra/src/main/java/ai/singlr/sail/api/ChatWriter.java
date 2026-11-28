@@ -56,6 +56,7 @@ final class ChatWriter {
   private final Deque<Line> waiting = new ArrayDeque<>();
   private long handed;
   private long told;
+  private long queued;
   private long refusedFrom;
   private Instant writing;
   private int bytes;
@@ -105,6 +106,7 @@ final class ChatWriter {
         refuseFrom(line.place());
       } else {
         waiting.addLast(line);
+        queued = line.place();
         bytes += size;
         notifyAll();
       }
@@ -163,8 +165,9 @@ final class ChatWriter {
     }
   }
 
+  /** Whether the line at {@code place} was told: by the writer, or at once as it was refused. */
   private boolean settled(long place) {
-    return told >= place || refuses(place);
+    return told >= place || place > queued;
   }
 
   private void writeAll() {
