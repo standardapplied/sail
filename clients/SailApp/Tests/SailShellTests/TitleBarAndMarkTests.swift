@@ -164,8 +164,8 @@ import Testing
     }
 
     /// Invariant 6: a tab at its narrowest shows the drive's longest title of a terminal, "This Mac
-    /// 12", whole, chosen (semibold) or not; the frames of the first run showed "This…ac 10" at a
-    /// 24 pt inset.
+    /// 12", whole, chosen (semibold) or not, from its leading inset as frame 1e sets titles; the
+    /// frames of the first run showed "This…ac 10" at a 24 pt inset.
     @Test func aTabAtItsNarrowestShowsThisMac12Whole() throws {
         let tab = TabButton(id: TabID(12), look: .light)
         tab.frame = NSRect(x: 0, y: 0, width: TabRow.narrowest, height: TabStrip.tabHeight)
@@ -174,6 +174,7 @@ import Testing
             tab.layoutSubtreeIfNeeded()
             let wanted = Double(tab.label.intrinsicContentSize.width), given = Double(tab.label.frame.width)
             #expect(given >= wanted - 0.5, "selected \(selected): \"This Mac 12\" wants \(wanted) pt and is given \(given) pt")
+            #expect(abs(Double(tab.label.frame.minX) - TabButton.titleInset) <= 0.5, "selected \(selected): the title starts at \(tab.label.frame.minX), not its inset")
         }
     }
 
