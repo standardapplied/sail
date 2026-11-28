@@ -85,7 +85,8 @@ class ChatStdinTest {
   }
 
   private String chat() {
-    return as("sam", () -> host.open("acme", "try", "claude-code", "default", false)).session();
+    return as("sam", () -> host.open("acme", "try", "claude-code", "default", false, true))
+        .session();
   }
 
   private Map<String, Object> answer(String session, String request, Map<String, Object> body) {

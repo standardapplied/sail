@@ -146,7 +146,7 @@ class ChatRpcTest {
               });
         });
     var session =
-        as("sam", () -> host.open("acme", "try", "claude-code", "default", false)).session();
+        as("sam", () -> host.open("acme", "try", "claude-code", "default", false, true)).session();
 
     var sent = as("sam", () -> host.send(session, "What day is it?"));
     opened.countDown();

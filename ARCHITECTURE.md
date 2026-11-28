@@ -4606,8 +4606,8 @@ turn open and `ChatLog.open` holds a request), `working` (a turn open), `error` 
 ended otherwise, stopped or cut) and `idle` (no turn yet). A terminal row carries no `state`.
 
 **Which harness chats, and who starts in Chat.** Each offer of the agents route carries `forms`
-(`Harness.forms`, from `Harness.chat` alone: `["terminal", "chat"]` for Claude Code,
-`["terminal"]` for Codex) and, for a harness that chats, `chat` `{"modes", "mode_default",
+(the forms its harness has, `Harness.forms`, less a terminal on a runner with no terminal door:
+`["terminal", "chat"]` for Claude Code, `["terminal"]` for Codex, where a terminal door is) and, for a harness that chats, `chat` `{"modes", "mode_default",
 "inside"}`: `HarnessChat.modes` in the words a person reads, its first, and `inside`, the offer's
 `inside` and `HarnessChat.signsInInside` together, the one switch for whether a chat may use the
 sign-in a person made inside their workspace, which Sail never holds, copies or relays (true for
