@@ -86,8 +86,8 @@ package final class PageColumn: NSView {
     }
 
     /// The head says `name` in the page title's style and `lede` under it on one line, cut at its
-    /// tail with the whole line as its tooltip, which a narrow page drops. The head keeps the line's
-    /// room whether it shows or not, so every page's content starts at one height.
+    /// tail with the whole line as its tooltip, which a narrow page drops. A page drawn wide keeps
+    /// the line's room whether it says one or not, so every page's content starts at one height.
     func name(_ name: String, lede said: String, narrow: Bool, look: Look, titleFont: TitleFont) {
         title.attributedStringValue = NSAttributedString(string: name, attributes: [
             .font: titleFont.font(.title1) as NSFont, .foregroundColor: NSColor(look.text), .kern: -0.012 * Look.Step.title1.points,
@@ -97,7 +97,7 @@ package final class PageColumn: NSView {
         lede.attributedStringValue = Self.lede(said, ink: look.textSecondary)
         lede.toolTip = said.isEmpty ? nil : said
         lede.isHidden = narrow || said.isEmpty
-        room.constant = Double(title.intrinsicContentSize.height) + Double(words.spacing) + Self.ledeLine
+        room.constant = narrow ? 0 : Double(title.intrinsicContentSize.height) + Double(words.spacing) + Self.ledeLine
     }
 
     private static func lede(_ said: String, ink: Tint) -> NSAttributedString {

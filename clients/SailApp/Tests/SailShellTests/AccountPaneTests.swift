@@ -619,8 +619,8 @@ actor Desk: Transport {
         #expect(try Self.item("Codex CLI", in: pane.keyList).actions.map(\.title) == ["Replace", "Remove"])
     }
 
-    /// Until its first answer each list's frame holds the drawing mark; a later call keeps the last
-    /// answer on screen while it goes.
+    /// Until its first answer each list's frame holds its head and, under it, the drawing mark; a
+    /// later call keeps the last answer on screen while it goes.
     @Test(arguments: ["GET /v1/passkeys", "GET /v1/logins"])
     func untilItsFirstAnswerAGroupDrawsTheMark(_ held: String) async throws {
         let desk = try Desk(Self.goldens)
@@ -632,7 +632,7 @@ actor Desk: Transport {
         await desk.arrived(during: pane.loading)
         pane.layoutSubtreeIfNeeded()
         let (mark, list, frame) = held.hasSuffix("passkeys") ? (pane.passkeyMark, pane.passkeyList, pane.passkeyFrame) : (pane.keyMark, pane.keyList, pane.keyFrame)
-        #expect(!mark.isHidden && list.isHidden, "no mark while the first answer is awaited")
+        #expect(!mark.isHidden && !list.isHidden && list.entries.count == 1 && Double(mark.frame.minY) > RowStyle.list.head, "no head over the mark while the first answer is awaited: \(list.entries.count) entries, the mark at \(mark.frame)")
         #expect(mark.presentation == .drawing(label: nil) && mark.markSide == 28 && mark.superview === frame)
         await desk.release()
         await pane.loading?.value
@@ -799,7 +799,7 @@ actor Desk: Transport {
         pane.signInAgainNow(nil)
         await pane.acting?.value
         await pane.loading?.value
-        #expect(pane.refusals.isEmpty && pane.passkeyList.entries.count == 2, "the refusal outlived the groups asked again: \(pane.text)")
+        #expect(pane.refusals.isEmpty && pane.passkeyList.entries.count == 3, "the refusal outlived the groups asked again: \(pane.text)")
     }
 
     /// A refusal that comes while the view is hidden is said when it is shown again.
@@ -916,8 +916,11 @@ actor Desk: Transport {
         #expect(pane.passkeyFrame.alphaValue == 1 && pane.keyFrame.alphaValue == 1 && Self.names(pane.passkeyList).count == 2)
         #expect(WorkspacesViewTests.found(Pill.self, in: pane).isEmpty && pane.text.contains("\n127.0.0.1:7979\n") && pane.text.contains("network.\nTry Again\n"), "\(pane.text)")
         try await desk.answer("whoami")
+        await desk.hold("GET /v1/whoami")
         pane.tryAgain(nil)
+        await desk.arrived(during: pane.acting)
         #expect(banner.action?.busyWord == "Trying" && pane.text.contains("network.\nTrying\n") && WorkspacesViewTests.found(Pill.self, in: pane).isEmpty, "\(pane.text)")
+        await desk.release()
         await pane.acting?.value
         await pane.loading?.value
         #expect(pane.banner == nil && pane.text.contains("\n127.0.0.1:7979\n"), "\(pane.text)")

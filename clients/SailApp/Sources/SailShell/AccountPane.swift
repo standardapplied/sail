@@ -90,7 +90,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     }
     /// The control plane's list head, drawn as a list draws its own, and the hairline under it.
     private(set) var planeHead: HeadCell
-    private let planeRule = NSBox()
+    private let planeRule = NSView()
     private(set) var planeRow: AccountRowView
     let signInAgain: SailButton
     private(set) var banner: Banner?
@@ -568,7 +568,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         layer?.backgroundColor = NSColor(look.canvas).cgColor
         scroll.look = look
         disc.look = look
-        planeRule.fillColor = NSColor(look.gridLine)
+        planeRule.layer?.backgroundColor = NSColor(look.gridLine).cgColor
         let head = Self.head(AccountPage.controlPlane, look: look, labels: labels)
         head.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         planeFrame.replaceSubview(planeHead, with: head)
@@ -588,8 +588,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         scroll.documentView = page
         addSubview(scroll)
         planeFrame.height = nil
-        planeRule.boxType = .custom
-        planeRule.borderWidth = 0
+        planeRule.wantsLayer = true
         for view in [planeHead, planeRule, signInAgain] as [NSView] { planeFrame.addSubview(view) }
         passkeyFrame.addSubview(passkeyMark)
         keyFrame.addSubview(keyMark)
