@@ -270,7 +270,8 @@ import Testing
 
     /// No command acts on a tab the person cannot see: with the last of twelve selected and the
     /// strip scrolled two steps back, View > Rename Tab brings it into view whole and opens its
-    /// field there; choosing it again from the count, scrolled away once more, brings it back.
+    /// field there, where its title starts; choosing it again from the count, scrolled away once
+    /// more, brings it back.
     @Test func aCommandOnATabTheStripScrolledPastShowsItFirst() throws {
         let (shell, bench) = try Self.bench(tabs: 12)
         shell.window.orderFront(nil)
@@ -289,6 +290,7 @@ import Testing
         bench.renameTab(nil)
         let tab = strip.tabs[11]
         #expect(Self.visible(strip).contains(11) && tab.field != nil, "Rename Tab opened \(tab.field == nil ? "no field" : "a field") with \(Self.visible(strip)) shown")
+        #expect(abs(Double((tab.field?.frame.minX ?? 0) - tab.label.frame.minX)) <= 0.5, "the field starts at \(String(describing: tab.field?.frame.minX)), the title at \(tab.label.frame.minX)")
         tab.endRename()
         try Self.scroll(strip, 1)
         try Self.scroll(strip, 1)
