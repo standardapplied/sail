@@ -21,6 +21,11 @@ public struct AgentStart: Hashable, Codable, Sendable {
         self.form = form
     }
 
+    /// The same start, opening as `form`.
+    public func opened(as form: SessionForm) -> AgentStart {
+        AgentStart(harness: harness, display: display, mode: mode, inside: inside, form: form)
+    }
+
     /// What a `Create` carries for it.
     public var wire: SessionAgent {
         SessionAgent(harness: harness, mode: mode, inside: inside)
