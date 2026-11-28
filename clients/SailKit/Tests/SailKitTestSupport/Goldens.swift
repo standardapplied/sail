@@ -177,7 +177,7 @@ public struct Exchange: Sendable {
     /// own sign-in, a key stored for it, its own mode and, `risky`, a second that warns; refused
     /// and said `unavailable` where that is given.
     public static func madeUpOffer(_ display: String, risky: Bool = false, unavailable: String? = nil) -> [String: Any] {
-        let own: [String: Any] = ["mode": "own", "label": "\(display)'s own", "about": "Starts as \(display) starts by itself.", "risky": false]
+        let own: [String: Any] = ["mode": "own", "label": "\(display)'s own", "about": "Uses \(display)'s default mode.", "risky": false]
         let reckless: [String: Any] = ["mode": "reckless", "label": "Reckless", "about": "Runs anything without asking.", "risky": true]
         var offer: [String: Any] = [
             "harness": display.lowercased().replacingOccurrences(of: " ", with: "-"), "display": display, "mode_default": "own", "inside": true,

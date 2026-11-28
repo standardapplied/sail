@@ -336,7 +336,7 @@ import Testing
         let agents = try Self.agents("workspace-agents-dock")
         let claude = agents.offered[0], codex = agents.offered[1]
         #expect(NewSessionWords.about(claude, mode: "plan") == "Changes nothing until you approve its plan.")
-        #expect(codex.modes.count == 1 && NewSessionWords.about(codex, mode: codex.modeDefault) == "Runs every command without asking.")
+        #expect(codex.modes.count == 1 && NewSessionWords.about(codex, mode: codex.modeDefault) == "Runs everything without asking.")
     }
 
     /// What a person must do beyond Sign in's line is the server's `more`, behind Learn more: said
@@ -346,7 +346,7 @@ import Testing
         let out = try Self.agents("workspace-agents-dock-signed-out"), held = try Self.agents("workspace-agents-dock-signed-in")
         let codex = out.offered[1], claude = out.offered[0]
         #expect(NewSessionWords.signInHelp(codex, way: .signIn) == "Choose “Sign in with Device Code” when it starts.")
-        #expect(NewSessionWords.more(codex, way: .signIn) == "First turn on device code sign-in in your ChatGPT security settings.")
+        #expect(NewSessionWords.more(codex, way: .signIn) == "First turn it on in ChatGPT's security settings.")
         #expect(NewSessionWords.more(codex, way: .key) == nil, "said on the key")
         #expect(NewSessionWords.more(claude, way: .signIn) == nil, "said where the server says nothing")
         #expect(NewSessionWords.more(held.offered[1], way: .signIn) == nil, "said where the workspace holds the sign-in")

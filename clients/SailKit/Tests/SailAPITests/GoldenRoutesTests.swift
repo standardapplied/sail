@@ -252,7 +252,7 @@ func answer<Response>(
         #expect(claude.kinds.map(\.label) == ["API key"], "its one key")
         let codex = try #require(owned.offered.last)
         #expect(codex.refusal?.code == .known(.harnessNotInstalled) && !codex.inside && codex.login == nil)
-        #expect(codex.modes.map(\.about) == ["Runs every command without asking."])
+        #expect(codex.modes.map(\.about) == ["Runs everything without asking."])
 
         let stopped = try agents("workspace-agents-stopped-no-login", "quay")
         #expect(!stopped.running && stopped.refusal == nil)
