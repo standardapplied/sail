@@ -263,7 +263,7 @@ extension Driver {
             shell.window.setFrame(NSRect(x: was.minX, y: was.maxY - size.height, width: size.width, height: size.height), display: true)
             pane.layoutSubtreeIfNeeded()
             let column = PageColumn.frame(width: Double(pane.scroll.contentSize.width))
-            let groups = pane.eyebrows[0].frame, disc = pane.disc.frame
+            let groups = pane.planeFrame.frame, disc = pane.disc.frame
             let start = pane.userInterfaceLayoutDirection == .rightToLeft ? Double(disc.maxX) - column.width : Double(disc.minX)
             let placed = abs(start - column.x) < 0.5 && abs(Double(groups.minX) - column.x) < 0.5 && abs(Double(groups.width) - column.width) < 0.5
             let (taken, detail) = await inBothLooks(name + suffix) { file in await self.capture(.window(self.shell.window.windowNumber), to: file) }

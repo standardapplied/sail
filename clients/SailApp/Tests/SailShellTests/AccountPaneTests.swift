@@ -521,11 +521,49 @@ actor Desk: Transport {
         defer { window.orderOut(nil) }
         let content = pane.flow.menuContent
         #expect(pane.heading.stringValue == content.name && content.name == "Uday" && pane.disc.name == content.name)
-        #expect(pane.email.stringValue == "uday@example.com" && pane.state.isHidden)
+        #expect(pane.email.stringValue == "uday@example.com")
         let pills = WorkspacesViewTests.found(Pill.self, in: pane).filter { !$0.isHidden }
         #expect(pills.isEmpty, "\(pills.map(\.said)) shown on a connected account")
         #expect(pane.disc.drawn == pane.look.headerAvatar && pane.disc.drawn.fill != nil, "the disc is not the page's filled one: \(pane.disc.drawn)")
-        #expect(pane.text.hasPrefix("Uday\nuday@example.com\n127.0.0.1:7979\nSigned in until "), "\(pane.text)")
+        #expect(pane.text.hasPrefix("Uday\nuday@example.com\n127.0.0.1:7979\nSigned in · 29 days left\n"), "\(pane.text)")
+        #expect(pane.planeRow.detail.toolTip?.hasPrefix("Until ") == true, "the end's day and time are not the line's tooltip: \(pane.planeRow.detail.toolTip ?? "none")")
+    }
+
+    /// Sign Out stands at the head's trailing edge, level with the name, where the other pages put
+    /// their action; nothing is drawn under the groups.
+    @Test func signOutStandsWhereAPagePutsItsAction() async throws {
+        let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
+        defer { window.orderOut(nil) }
+        let column = PageColumn.frame(width: Double(pane.scroll.contentSize.width)), button = pane.signOut.alignmentRect(forFrame: pane.signOut.frame)
+        #expect(near(button.maxX, column.x + column.width) && near(button.midY, pane.disc.frame.midY), "Sign Out at \(button), the column ends at \(column.x + column.width), the disc's middle at \(pane.disc.frame.midY)")
+        #expect(button.maxY < pane.planeFrame.frame.minY && pane.heading.frame.maxX <= button.minX, "Sign Out \(button) is not in the head over \(pane.planeFrame.frame)")
+    }
+
+    /// Each group is headed as every list is, inside its frame: the control plane's head is a list
+    /// head over its row, the passkeys' and the keys' lists start with theirs and their count.
+    @Test func everyGroupIsHeadedAsAListIs() async throws {
+        let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
+        defer { window.orderOut(nil) }
+        let heads = [pane.passkeyList, pane.keyList].map { list -> String in
+            guard case let .head(title, count, _, _)? = list.entries.first else { return "none" }
+            return "\(title) \(count.map(String.init) ?? "-")"
+        }
+        #expect(heads == ["Passkeys 2", "Keys 3"], "the lists start with \(heads)")
+        #expect(pane.planeHead.superview === pane.planeFrame && pane.planeHead.accessibilityLabel() == "Control plane", "the control plane is headed \(pane.planeHead.accessibilityLabel() ?? "nothing")")
+        #expect(pane.planeHead.frame.maxY <= pane.planeRow.frame.minY, "the head \(pane.planeHead.frame) is not over the row \(pane.planeRow.frame)")
+    }
+
+    /// At the least window every row's detail is one line.
+    @Test func everyRowsDetailIsOneLineAtTheLeastWindow() async throws {
+        let desk = try Desk(Self.goldens)
+        let (pane, window) = try await Self.signedIn(desk, width: ShellApp.leastFrame.width - Rail.width - 4)
+        defer { window.orderOut(nil) }
+        let font = NSFont.systemFont(ofSize: Look.Step.footnote.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
+        let rows = try Self.rows(pane)
+        try #require(rows.count == 6, "\(rows.count) rows: \(pane.text)")
+        for row in rows {
+            #expect(Double(row.detail.frame.height) < 1.5 * line, "\(row.title.stringValue): \"\(row.detail.stringValue)\" is \(row.detail.frame.height) pt high in \(row.detail.frame.width) pt")
+        }
     }
 
     /// Outside its groups' frames and Sign Out the page says who is signed in and its groups' names,
@@ -537,17 +575,16 @@ actor Desk: Transport {
         let loose = WorkspacesViewTests.found(NSTextField.self, in: pane).filter { label in
             !label.isHiddenOrHasHiddenAncestor && !framed.contains { label.isDescendant(of: $0) }
         }
-        #expect(Set(loose.map(\.stringValue)) == ["Uday", "uday@example.com", "CONTROL PLANE", "PASSKEYS", "KEYS"], "the page says \(loose.map(\.stringValue))")
+        #expect(Set(loose.map(\.stringValue)) == ["Uday", "uday@example.com"], "the page says \(loose.map(\.stringValue))")
     }
 
-    /// Four groups in order, each under its eyebrow, and no primary button anywhere, a row chosen or
-    /// not: Sign Out is secondary, with its icon.
+    /// Sign Out, then three groups in order, and no primary button anywhere, a row chosen or not:
+    /// Sign Out is secondary, with its icon.
     @Test(arguments: [Look.light, .dark])
     func fourGroupsInOrderAndNoPrimary(_ look: Look) async throws {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens), look: look)
         defer { window.orderOut(nil) }
-        #expect(pane.eyebrows.map(\.stringValue) == ["CONTROL PLANE", "PASSKEYS", "KEYS"] && pane.eyebrows.allSatisfy { $0.textColor == NSColor(look.textSecondary) })
-        let tops = [pane.planeFrame, pane.passkeyFrame, pane.keyFrame, pane.signOut].map { Double($0.frame.minY) }
+        let tops = [pane.signOut, pane.planeFrame, pane.passkeyFrame, pane.keyFrame].map { Double($0.frame.minY) }
         #expect(tops == tops.sorted() && Set(tops).count == 4, "the groups stand at \(tops)")
         for list in [pane.passkeyList, pane.keyList] {
             for entry in list.entries {
@@ -568,11 +605,11 @@ actor Desk: Transport {
         let (pane, window) = try await Self.signedIn(desk)
         defer { window.orderOut(nil) }
         try #require(Self.names(pane.passkeyList) == ["Sail for Mac", "Sail for iPhone"] && Self.names(pane.keyList) == ["Claude Code", "Claude Code", "Codex CLI"], "\(pane.text)")
-        #expect(pane.text.contains("Sail for Mac · This Mac · Added 11 November 2026"))
-        #expect(pane.text.contains("Claude Code · No key in use. Sessions sign in with your Claude account.\nClaude Code · API key “home” · not in use"), "\(pane.text)")
+        #expect(pane.text.contains("Sail for Mac · This Mac · last used 11 November"), "\(pane.text)")
+        #expect(pane.text.contains("Claude Code · No key\nClaude Code · API key “home” · not in use"), "\(pane.text)")
         let actions = Self.items(pane.keyList).map { $0.actions.map(\.title) }
         #expect(actions == [["Add Key"], ["Remove"], ["Replace", "Remove"]], "a key not in use offers more than Remove: \(actions)")
-        let first = try #require(pane.keyList.rowView(atRow: 0, makeIfNecessary: true)?.view(atColumn: 0) as? NSView)
+        let first = try #require(pane.keyList.rowView(atRow: 1, makeIfNecessary: true)?.view(atColumn: 0) as? NSView)
         let offered = WorkspacesViewTests.found(SailButton.self, in: first).filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.title)
         #expect(offered == ["Add Key"], "the row with no key offers \(offered)")
         try await desk.answer("logins-with-a-default")
@@ -752,7 +789,7 @@ actor Desk: Transport {
         _ = try await Self.removed("Sail for Mac", in: pane)
         let said = ["You are signed in with this passkey.", "Sign in with another passkey to remove this one."]
         #expect(pane.refusals[mine.id] == said && Self.names(pane.passkeyList) == ["Sail for Mac", "Sail for iPhone"])
-        guard pane.passkeyList.entries.count == 3, case let .item(under) = pane.passkeyList.entries[1] else {
+        guard pane.passkeyList.entries.count == 4, case let .item(under) = pane.passkeyList.entries[2] else {
             Issue.record("nothing under the row: \(pane.passkeyList.entries.count)")
             return
         }
@@ -862,7 +899,8 @@ actor Desk: Transport {
     }
 
     /// Can't reach is said once, in the control plane's group's banner with Try Again, and no pill
-    /// says it again; the other groups keep their answers undimmed. Try Again asks again.
+    /// says it again; the other groups keep their answers undimmed. Try Again reads Trying while it
+    /// asks again.
     @Test func cantReachIsABannerAndTheGroupsKeepTheirAnswers() async throws {
         let desk = try Desk(Self.goldens)
         let (pane, window) = try await Self.signedIn(desk)
@@ -874,14 +912,15 @@ actor Desk: Transport {
         #expect(banner.tone == .error && banner.action?.title == "Try Again" && banner.superview === pane.planeFrame)
         await pane.flow.refresh()
         #expect(pane.banner === banner, "a check out of reach again made the banner, and its Try Again, again")
-        #expect(pane.planeLines == ["Sail cannot reach 127.0.0.1:7979.", "Check that this Mac is on its network."] && pane.state.said == "Can’t reach" && pane.state.state == .error)
+        #expect(pane.planeLines == ["Sail cannot reach 127.0.0.1:7979.", "Check that this Mac is on its network."] && banner.action?.busyWord == nil)
         #expect(pane.passkeyFrame.alphaValue == 1 && pane.keyFrame.alphaValue == 1 && Self.names(pane.passkeyList).count == 2)
-        #expect(pane.state.isHidden && pane.text.contains("\n127.0.0.1:7979\n"), "\(pane.text)")
+        #expect(WorkspacesViewTests.found(Pill.self, in: pane).isEmpty && pane.text.contains("\n127.0.0.1:7979\n") && pane.text.contains("network.\nTry Again\n"), "\(pane.text)")
         try await desk.answer("whoami")
         pane.tryAgain(nil)
+        #expect(banner.action?.busyWord == "Trying" && pane.text.contains("network.\nTrying\n") && WorkspacesViewTests.found(Pill.self, in: pane).isEmpty, "\(pane.text)")
         await pane.acting?.value
         await pane.loading?.value
-        #expect(pane.banner == nil && pane.state.isHidden && pane.text.contains("\n127.0.0.1:7979\n"), "\(pane.text)")
+        #expect(pane.banner == nil && pane.text.contains("\n127.0.0.1:7979\n"), "\(pane.text)")
     }
 
     /// `root` and every view in it laid out right to left, as the drive lays them out.
@@ -905,8 +944,7 @@ actor Desk: Transport {
 
     /// Every group's tile, and the words after it, stand on one line at the frame's leading inset,
     /// left to right and right to left: the control plane's row, its banner and a refusal under a
-    /// passkey's row start where the words of the list rows of the Passkeys and the Keys do, and the
-    /// eyebrows stand at the same edge.
+    /// passkey's row start where the words of the list rows of the Passkeys and the Keys do.
     @Test(arguments: [false, true])
     func theGroupsTilesAndWordsStandInOneColumn(_ rightToLeft: Bool) async throws {
         let desk = try Desk(Self.goldens + ["refusal-conflict-passkey-current"])
@@ -932,7 +970,6 @@ actor Desk: Transport {
         let style = try #require(refusal.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         let said = rightToLeft ? Double(field.maxX) - 2 + Double(style.tailIndent) : Double(field.minX) + 2 + Double(style.firstLineHeadIndent)
         #expect(abs(said - words) < 0.5 && (rightToLeft ? style.alignment == .right : style.headIndent == style.firstLineHeadIndent), "the refusal starts at \(said), the rows' words at \(words)")
-        #expect(pane.eyebrows.allSatisfy { $0.alignment == (rightToLeft ? .right : .left) }, "the eyebrows stand at the other edge")
     }
 
     /// Under three days left the end is drawn in the warning ink and Sign In Again shows; it runs
@@ -941,7 +978,7 @@ actor Desk: Transport {
         let desk = try Desk(Self.goldens + ["passkey-login-start", "passkey-login-finish"])
         let (soon, window) = try await Self.signedIn(desk, lasts: 2 * 86_400 + 600)
         defer { window.orderOut(nil) }
-        #expect(soon.ending?.soon == true && soon.ending?.said.hasSuffix(" · ends in 2 days") == true && !soon.signInAgain.isHidden)
+        #expect(soon.ending?.soon == true && soon.ending?.said == "Signed in · 2 days left" && !soon.signInAgain.isHidden)
         let ink = soon.planeRow.detail.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
         #expect(ink == NSColor(Tint(soon.look.warning)) && soon.signInAgain.kind == .secondary)
         let before = soon.flow.standing?.until, listed = await desk.asked.filter { $0 == "GET /v1/passkeys" }.count
@@ -1155,6 +1192,7 @@ actor Desk: Transport {
         pane.layoutSubtreeIfNeeded()
         for list in [pane.passkeyList, pane.keyList] {
             for index in list.entries.indices {
+                guard case .item = list.entries[index] else { continue }
                 let row = try #require(list.rowView(atRow: index, makeIfNecessary: true) as? SailRowView)
                 row.hovered = true
                 faults += WorkspacesReachTests.outOfReach(in: pane).map { "row \(index) hovered: \($0)" }

@@ -96,7 +96,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         thisMac = try WorkbenchView(fonts: fonts, helper: helper, look: look, defaults: defaults)
         flow = AccountFlow(account: Account(authenticator: passkeys { [weak window] in window }, vault: vault, connect: connect), memory: SignInMemory(defaults))
-        account = AccountPane(flow: flow, look: look, title: title, mono: mono, labels: labels)
+        account = AccountPane(flow: flow, look: look, title: title, labels: labels)
         welcome = WelcomeView(flow: flow, look: look, title: title, mono: labels, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         workspaces = WorkspacesView(look: look, title: title, mono: labels)
         rail = Rail(look: look)

@@ -3,8 +3,7 @@ import SailLook
 
 /// A workspace's or a template's state (`PillPaint`): a hairline frame in inner corners, a square
 /// dot carrying the colour, and the state in mono capitals. Starting, creating and building pulse
-/// their dot every 1.2 s, held still while motion is reduced. A pill may say words of its own in a
-/// state's paint (the control plane's "Reconnecting").
+/// their dot every 1.2 s, held still while motion is reduced.
 @MainActor
 public final class Pill: NSView {
     public var look: Look {
@@ -12,11 +11,6 @@ public final class Pill: NSView {
     }
 
     public var state: PillState {
-        didSet { repaint() }
-    }
-
-    /// The words said in place of the state's label.
-    public var words: String? {
         didSet { repaint() }
     }
 
@@ -54,7 +48,7 @@ public final class Pill: NSView {
     }
 
     public var said: String {
-        words ?? state.label
+        state.label
     }
 
     override public var intrinsicContentSize: NSSize {

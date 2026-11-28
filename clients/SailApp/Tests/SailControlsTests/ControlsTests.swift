@@ -562,14 +562,6 @@ import Testing
         }
     }
 
-    /// A pill says words of its own in its state's paint, changed as they change.
-    @Test(arguments: [Look.light, .dark])
-    func aPillSaysItsOwnWordsInItsStatesPaint(_ look: Look) throws {
-        let state = Pill(.running, look: look, mono: try Self.mono())
-        state.words = "Connected"
-        #expect(state.said == "Connected" && state.accessibilityLabel() == "Connected" && state.paint.text == PillPaint(.running, look: look).text && !state.dot.isHidden)
-    }
-
     /// An empty state with no body keeps no room for one: its action stands under its title as it
     /// would stand under a body, and it is that much shorter.
     @Test func anEmptyStateWithNoBodyKeepsNoRoomForOne() throws {

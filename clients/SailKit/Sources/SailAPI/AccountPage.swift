@@ -27,6 +27,8 @@ public enum AccountPage {
     }
 
     public static let thisMac = "This Mac"
+    /// The groups' list heads, and Try Again's word while a check is under way.
+    public static let controlPlane = "Control plane", passkeysHead = "Passkeys", keysHead = "Keys", trying = "Trying"
     /// A row's detail while its removal is under way.
     public static let removing = "Removing"
 
