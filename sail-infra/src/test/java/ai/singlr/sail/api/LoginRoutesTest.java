@@ -35,6 +35,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -61,7 +63,8 @@ class LoginRoutesTest {
   private static final String KEY = "sk-ant-api03-KEY_value-0002";
 
   @TempDir Path tempDir;
-  private final List<Event> events = new CopyOnWriteArrayList<>();
+  private final List<Event> landed = new CopyOnWriteArrayList<>();
+  private final Semaphore delivered = new Semaphore(0);
   private Sqlite db;
   private EventBus bus;
   private HttpServer server;
@@ -103,12 +106,13 @@ class LoginRoutesTest {
 
           @Override
           public Predicate<Event> filter() {
-            return event -> event.type().contains("login_");
+            return event -> true;
           }
 
           @Override
           public void onEvent(Event event) {
-            events.add(event);
+            landed.add(event);
+            delivered.release();
           }
         });
     var operations =
@@ -196,6 +200,19 @@ class LoginRoutesTest {
   }
 
   @SuppressWarnings("unchecked")
+
+  /**
+   * The login events the bus has taken so far, once each is delivered: the bus counts a publish
+   * before the door's response returns, and delivers on its own thread.
+   */
+  private List<Event> loginEvents() throws InterruptedException {
+    var pending = Math.toIntExact(bus.publishedCount());
+    if (!delivered.tryAcquire(pending, BusTesting.DELIVERY_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+      throw new AssertionError("bus did not deliver " + pending + " events in time");
+    }
+    return landed.stream().filter(event -> event.type().contains("login_")).toList();
+  }
+
   @Test
   void aMemberStoresListsSwitchesAndRemovesTheirOwnLoginsSeeingNoValue() throws Exception {
     var stored = store(sam, "default", "api-key", OTHER);
@@ -229,6 +246,7 @@ class LoginRoutesTest {
     var removedAgain = ask(sam, "DELETE", "/v1/logins/claude-code/default", null);
     assertEquals(200, removedAgain.status(), removedAgain.body());
     assertNull(removedAgain.map().get("login"));
+    var events = loginEvents();
     assertEquals(
         List.of("login_stored", "login_stored", "login_default", "login_removed"),
         events.stream().map(Event::type).toList());
@@ -262,6 +280,7 @@ class LoginRoutesTest {
     assertEquals(200, ask(ada, "DELETE", "/v1/logins/claude-code/default?fde=sam", null).status());
     assertEquals(List.of(), named(ask(sam, "GET", "/v1/logins", null)));
     assertEquals(List.of("default api-key default"), named(ask(obs, "GET", "/v1/logins", null)));
+    var events = loginEvents();
     assertEquals("ada", events.getLast().agent(), "the removal is announced as the admin's");
     assertEquals("sam", events.getLast().data().get("person"));
     assertEquals(404, ask(ada, "GET", "/v1/logins?fde=nobody", null).status());
@@ -336,7 +355,7 @@ class LoginRoutesTest {
         "No Claude Code login named 'work' is stored.",
         ((Map<?, ?>) missing.map().get("error")).get("message"));
     assertTrue(plain.status() >= 400, plain.body());
-    assertTrue(events.isEmpty());
+    assertEquals(List.of(), loginEvents());
   }
 
   /** A login live runs started with goes on serving them; removing it says so, once. */
@@ -421,6 +440,7 @@ class LoginRoutesTest {
     assertEquals(
         Map.of("github.com", KEY),
         fdes.logins().gitTokens(fdes.byHandle("obs").orElseThrow().id()));
+    var events = loginEvents();
     assertEquals(
         List.of("login_stored", "login_stored", "login_removed"),
         events.stream().map(Event::type).toList());
