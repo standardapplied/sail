@@ -62,6 +62,8 @@ public struct Workbench: Hashable, Sendable {
     /// Whether the window is key: a tab is shown only while it is in front of a key window.
     public internal(set) var windowKey = true
     private var made = 0
+    /// How many times a pane came to front, which dates each pane's ``Pane/lastFocused``.
+    private var broughtToFront = 0
     /// Each unnamed tab's number among the tabs called as it is, given as it opens or its name is
     /// cleared and kept until it is named or closed: closing or moving another renumbers none.
     private var numbers: [TabID: Numbered] = [:]
@@ -113,9 +115,11 @@ public struct Workbench: Hashable, Sendable {
         cameToFront()
     }
 
-    /// The pane in front is seen, and, on the runner, the last workspace.
+    /// The pane in front is seen and dated, and, on the runner, the last workspace.
     private mutating func cameToFront() {
         guard let pane = focusedPane else { return }
+        broughtToFront += 1
+        panes[pane.id]?.lastFocused = broughtToFront
         note(pane.place)
         seeFront()
     }
