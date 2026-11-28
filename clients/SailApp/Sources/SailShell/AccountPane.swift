@@ -183,7 +183,10 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         guard let standing = flow.standing else { return "" }
         let content = flow.menuContent
         var lines = [content.name, (try? standing.whoami.get())?.email ?? ""]
-        lines += [content.address ?? "", ending?.said ?? ""] + planeLines + [banner?.action.map { $0.busyWord ?? $0.title }].compactMap(\.self)
+        let again: String? = banner?.action.map { $0.busyWord ?? $0.title }
+        lines += [content.address ?? "", ending?.said ?? ""]
+        lines += planeLines
+        lines += again.map { [$0] } ?? []
         lines += passkeyRows.flatMap { row in ["\(row.label) · \(rowDetail(row.id, row.said))"] + (refusals[row.id] ?? []) }
         lines += passkeys.failure ?? []
         lines += keyRows.flatMap { row in ["\(row.display) · \(rowDetail(row.id, row.detail))"] + (refusals[row.id] ?? []) }
