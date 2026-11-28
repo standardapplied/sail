@@ -30,12 +30,13 @@ import java.util.stream.Stream;
 public final class ContainerFilePush {
 
   /** What Incus's SFTP client says when the server it reached closed before answering it. */
-  static final String CLOSED_BEFORE_HANDSHAKE = "error receiving version packet from server";
+  private static final String CLOSED_BEFORE_HANDSHAKE =
+      "error receiving version packet from server";
 
-  static final String RAN_AGAIN =
+  private static final String RAN_AGAIN =
       "  [file] Incus closed its idle SFTP server as the transfer reached it; running it once more";
 
-  static final String WHERE_ITS_REASON_IS =
+  private static final String WHERE_ITS_REASON_IS =
       "Incus's SFTP server closed again before the transfer began; why is in: journalctl -u incus"
           + " --grep 'SFTP server stopped with error'";
 
@@ -181,7 +182,7 @@ public final class ContainerFilePush {
    * <p>The close is transient by design. Incus serves file transfers through one {@code forkfile}
    * SFTP server per instance, which exits by itself after 15 s with no transaction ({@code
    * cmd/incusd/main_forkfile.go} v7.7.0 lines 177-200: a 10 s tick, a 5 s grace, then {@code
-   * os.Exit(0)}) and stops taking connections first nowhere. incusd keeps its own copy of the
+   * os.Exit(0)}), and nothing stops new connections first. incusd keeps its own copy of the
    * listening socket and closes it only once it has reaped that process ({@code
    * internal/server/instance/drivers/driver_lxc.go} lines 8267-8279: the deferred {@code
    * forkfileListener.Close()} after {@code forkfile.Wait()}), while a new transfer dials whatever
