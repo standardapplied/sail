@@ -118,6 +118,8 @@ public struct Pane: Hashable, Sendable {
     public internal(set) var chatTitle: String?
     /// Its turn ended while its tab was not in front, and it has not been shown since.
     public internal(set) var unseen = false
+    /// When it last came to front, in its workbench's count of panes brought to front; 0 for never.
+    public internal(set) var lastFocused = 0
 
     /// Whether a pane of `form` can be in `place` running `agent`: an agent runs in a workspace on
     /// the runner and opens in the pane's own form, and a chat, new or not, is an agent's.
