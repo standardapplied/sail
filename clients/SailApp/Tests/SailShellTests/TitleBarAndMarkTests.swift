@@ -270,8 +270,7 @@ import Testing
 
     /// No command acts on a tab the person cannot see: with the last of twelve selected and the
     /// strip scrolled two steps back, View > Rename Tab brings it into view whole and opens its
-    /// field there, where its title starts; choosing it again from the count, scrolled away once
-    /// more, brings it back.
+    /// field there; choosing it again from the count, scrolled away once more, brings it back.
     @Test func aCommandOnATabTheStripScrolledPastShowsItFirst() throws {
         let (shell, bench) = try Self.bench(tabs: 12)
         shell.window.orderFront(nil)
@@ -290,13 +289,56 @@ import Testing
         bench.renameTab(nil)
         let tab = strip.tabs[11]
         #expect(Self.visible(strip).contains(11) && tab.field != nil, "Rename Tab opened \(tab.field == nil ? "no field" : "a field") with \(Self.visible(strip)) shown")
-        #expect(abs(Double((tab.field?.frame.minX ?? 0) - tab.label.frame.minX)) <= 0.5, "the field starts at \(String(describing: tab.field?.frame.minX)), the title at \(tab.label.frame.minX)")
         tab.endRename()
         try Self.scroll(strip, 1)
         try Self.scroll(strip, 1)
         try #require(!Self.visible(strip).contains(11))
         bench.tabsMenu().performActionForItem(at: 11)
         #expect(Self.visible(strip).contains(11), "choosing the selected tab from the count left \(Self.visible(strip)) shown")
+    }
+
+    /// ⌘W on the last terminal of a tab the strip scrolled past brings the tab into view before it
+    /// asks or ends anything, as every command on a tab does.
+    @Test func closingTheLastPaneOfATabOutOfViewShowsItFirst() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let bench = try await ThisMacEndingTests.workbench(at: door, tabs: 12)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = bench
+        window.orderFront(nil)
+        let strip = bench.strip, last = bench.model.tabs[11].id
+        strip.frame = NSRect(x: 0, y: 0, width: 1094, height: ShellApp.titleRow)
+        strip.leading = Look.Space.s
+        bench.change { $0.select(last) }
+        strip.layoutSubtreeIfNeeded()
+        try Self.scroll(strip, 1)
+        try Self.scroll(strip, 1)
+        try #require(!Self.visible(strip).contains(11), "two steps back still show \(Self.visible(strip))")
+        bench.closePane(nil)
+        #expect(bench.model.tabs.contains { $0.id == last } && Self.visible(strip).contains(11), "⌘W on the last tab left \(Self.visible(strip)) shown")
+        if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
+    }
+
+    /// The rename field opens over the title in either direction, as wide as the room both sides of
+    /// it leave and starting where the title starts: a short title in one wide tab, a terminal's in
+    /// a tab at its narrowest. Right to left the title is on the tab's right.
+    @Test(arguments: [(228.0, "api"), (TabRow.narrowest, "This Mac 2")])
+    func theRenameFieldOpensOverTheTitleEitherWay(_ width: Double, _ title: String) throws {
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            let tab = TabButton(id: TabID(1), look: .light)
+            tab.userInterfaceLayoutDirection = direction
+            tab.frame = NSRect(x: 0, y: 0, width: width, height: TabStrip.tabHeight)
+            tab.show(TabStrip.Item(id: TabID(1), title: title, zoomed: false), selected: true, look: .light)
+            tab.layoutSubtreeIfNeeded()
+            let before = tab.label.frame, rightToLeft = direction == .rightToLeft
+            #expect((before.midX > tab.bounds.midX) == rightToLeft, "\(title), right to left \(rightToLeft): the title at \(before) is not on the tab's leading side")
+            tab.rename()
+            let field = try #require(tab.field).frame
+            let starts = rightToLeft ? abs(field.maxX - before.maxX) : abs(field.minX - before.minX)
+            #expect(field.width >= before.width - 0.5 && starts <= 0.5, "\(title), right to left \(rightToLeft): the field \(field) over the title \(before)")
+            tab.endRename()
+        }
     }
 
     /// The leading fade is solid over the title of the tab past it: a long title, set from the
