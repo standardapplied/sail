@@ -158,6 +158,23 @@ import Testing
         #expect(walked >= 4)
     }
 
+    /// How wide `image` draws: the columns holding ink, read at 2 px a point.
+    static func inkWidth(_ image: NSImage) -> Double {
+        let size = image.size, scale = 2.0
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(Double(size.width) * scale), pixelsHigh: Int(Double(size.height) * scale), bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return 0 }
+        bitmap.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        image.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        let inked = (0 ..< bitmap.pixelsWide).filter { x in (0 ..< bitmap.pixelsHigh).contains { (bitmap.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.5 } }
+        guard let first = inked.first, let last = inked.last else { return 0 }
+        return Double(last - first + 1) / scale
+    }
+
     /// A: the title bar is transparent over a full-size content view, the platform's buttons in
     /// place; under it the rail is clear over the chrome, one flat fill, and the row beside it in the
     /// account's surface, or for "This Mac" in the tabs' `chrome` (the layers' own colours; the drive
@@ -191,8 +208,8 @@ import Testing
         let sessions = try #require(shell.rail.button(.sessions))
         #expect(sessions.toolTip == "Sessions" && NSImage(systemSymbolName: "apple.terminal.on.rectangle", accessibilityDescription: nil) != nil, "\(name): the rail's second item is \(sessions.toolTip ?? "")")
         #expect(sessions.image === SymbolInk.image("apple.terminal.on.rectangle", points: 17, weight: .regular, colour: look.railChosen.ink, accessibility: "Sessions"), "\(name): Sessions is not the stacked terminals")
-        let widths = Rail.Item.allCases.compactMap { shell.rail.button($0)?.image.map { Double($0.size.width) } }
-        #expect(widths.count == 3 && (widths.max() ?? 0) - (widths.min() ?? 0) <= 1.5, "\(name): the rail's icons are \(widths) pt wide")
+        let widths = Rail.Item.allCases.compactMap { shell.rail.button($0)?.image.map(Self.inkWidth) }
+        #expect(widths.count == 3 && (widths.max() ?? 0) - (widths.min() ?? 0) <= 1.5, "\(name): the rail's icons draw \(widths) pt wide")
         #expect(near(wash.button.height - (wash.insets.top + wash.insets.bottom), Rail.item), "\(name): the button's frame \(wash.button) is not its 42 pt alignment rect and insets \(wash.insets)")
         for item in [Rail.Item.account, .sessions] {
             shell.select(item)
