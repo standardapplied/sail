@@ -1,0 +1,225 @@
+import Foundation
+import SailAPI
+
+extension ChatModel {
+    /// One row of the conversation, named by the seq of the item that began it.
+    public struct Row: Identifiable, Equatable, Sendable {
+        public let id: Int64
+        public let at: Date
+        public internal(set) var kind: Kind
+    }
+
+    public enum Kind: Equatable, Sendable {
+        /// The person's message.
+        case said(String)
+        case text(Text)
+        case tool(Tool)
+        case request(Request)
+        /// A one-line row in its own words.
+        case note(Note)
+        /// The turn failed: the error card's words.
+        case failed(ChatItem.Failed)
+    }
+
+    /// The agent's text, consecutive `text` items joined, a new paragraph after a blank line, read
+    /// in blocks as it streams: a view lays out the settled blocks once and the open ones again.
+    public struct Text: Equatable, Sendable {
+        public let under: String?
+        public internal(set) var blocks: MessageBlocks
+        public internal(set) var clipped: Bool
+
+        public static func == (one: Text, other: Text) -> Bool {
+            one.under == other.under && one.clipped == other.clipped
+                && one.blocks.settled == other.blocks.settled && one.blocks.open == other.blocks.open
+        }
+    }
+
+    /// A tool call, its result once it came, and what a sub-agent it started did, in order.
+    public struct Tool: Equatable, Sendable {
+        public enum State: Equatable, Sendable { case running, done, failed }
+
+        public let call: ChatItem.Tool
+        public internal(set) var done: ChatItem.ToolDone?
+        public internal(set) var rows: [Row] = []
+
+        public var state: State {
+            guard let done else { return .running }
+            return done.failed ? .failed : .done
+        }
+    }
+
+    public enum Note: Equatable, Sendable {
+        /// Sail's own words, verbatim.
+        case told(String)
+        case retrying(ChatItem.Retrying)
+        case compacted(ChatItem.Compacted)
+        case stopped
+        case refused(ChatItem.Refused)
+        case unreadable(ChatItem.Unreadable)
+        /// An item this app could not read.
+        case undecodable
+    }
+
+    /// What the agent asked of the person, open until it is closed; an answer this Mac sent is
+    /// `sending` until its `answered` item arrives, and one the server refused is `refused`, the
+    /// server's words for the card to say.
+    public struct Request: Equatable, Sendable {
+        public enum Asked: Equatable, Sendable {
+            case permission(ChatItem.Permission)
+            case question(ChatItem.Question)
+            case plan(ChatItem.Plan)
+            /// Asked in an item this app could not read, so it cannot be answered: only Stop.
+            case unreadable
+        }
+
+        public enum Closed: Equatable, Sendable {
+            case answered(ChatItem.Answered)
+            case withdrawn
+            /// Its turn ended or was cut.
+            case ended
+            /// The server refused this Mac's answer: answered, withdrawn or ended there.
+            case refused
+        }
+
+        public let asked: Asked
+        public internal(set) var closed: Closed?
+        public internal(set) var sending: ChatAnswer?
+        public internal(set) var refusal: SailError?
+
+        public var id: String? {
+            switch asked {
+            case let .permission(permission): permission.id
+            case let .question(question): question.id
+            case let .plan(plan): plan.id
+            case .unreadable: nil
+            }
+        }
+
+        /// Whether Always is offered: only where the harness suggests a rule.
+        public var offersAlways: Bool {
+            guard case let .permission(permission) = asked else { return false }
+            return !permission.always.isEmpty
+        }
+    }
+
+    /// Where a tool row is: its row, and its place among the rows under it.
+    struct Place: Hashable, Sendable {
+        let row: Int
+        let under: Int?
+    }
+
+    /// The row the item at `seq` begins, or goes on: text joining the text before it, a sub-agent's
+    /// item under the row that started it, a retry in place of the one before.
+    mutating func draw(_ item: ChatItem) {
+        switch item.body {
+        case let .text(text): write(text, item)
+        case let .tool(tool):
+            let row = Row(id: item.seq, at: item.at, kind: .tool(Tool(call: tool)))
+            tools[tool.id] = place(row, under: tool.under)
+        case let .toolDone(done):
+            guard let place = tools[done.id] else { return }
+            changeTool(at: place) { $0.done = done }
+        case let .retrying(retrying):
+            if case .note(.retrying)? = rows.last?.kind {
+                rows[rows.count - 1].kind = .note(.retrying(retrying))
+                touch(rows.count - 1)
+            } else {
+                append(Row(id: item.seq, at: item.at, kind: .note(.retrying(retrying))))
+            }
+        case let .told(told): append(Row(id: item.seq, at: item.at, kind: .note(.told(told.words))))
+        case let .compacted(compacted): append(Row(id: item.seq, at: item.at, kind: .note(.compacted(compacted))))
+        case .interrupted: append(Row(id: item.seq, at: item.at, kind: .note(.stopped)))
+        case let .refused(refused): append(Row(id: item.seq, at: item.at, kind: .note(.refused(refused))))
+        case let .unreadable(unreadable): append(Row(id: item.seq, at: item.at, kind: .note(.unreadable(unreadable))))
+        case let .failed(failed): append(Row(id: item.seq, at: item.at, kind: .failed(failed)))
+        case let .undecodable(type, _) where !Self.asks(type):
+            append(Row(id: item.seq, at: item.at, kind: .note(.undecodable)))
+        default: break
+        }
+    }
+
+    /// Whether an item of `type` asks the person something.
+    static func asks(_ type: String) -> Bool {
+        [ChatItemType.permission, .question, .plan].map(\.rawValue).contains(type)
+    }
+
+    private mutating func write(_ text: ChatItem.Text, _ item: ChatItem) {
+        let more = text.newParagraph ? "\n\n" + text.text : text.text
+        if let place = lastText(under: text.under) {
+            changeText(at: place) {
+                $0.blocks.append(more)
+                $0.clipped = $0.clipped || text.clipped
+            }
+            return
+        }
+        let row = Row(id: item.seq, at: item.at, kind: .text(Text(under: text.under, blocks: MessageBlocks(text.text), clipped: text.clipped)))
+        place(row, under: text.under)
+    }
+
+    /// The text row a text item `under` goes on: the last row where it would be placed, if text.
+    private func lastText(under: String?) -> Place? {
+        if let parent = under.flatMap({ tools[$0] }) {
+            guard case let .tool(tool) = rows[parent.row].kind, case .text? = tool.rows.last?.kind else { return nil }
+            return Place(row: parent.row, under: tool.rows.count - 1)
+        }
+        guard case let .text(text)? = rows.last?.kind, text.under == under else { return nil }
+        return Place(row: rows.count - 1, under: nil)
+    }
+
+    /// Places `row` under the tool row of `under`, at the end where there is none.
+    @discardableResult
+    private mutating func place(_ row: Row, under: String?) -> Place {
+        guard let parent = under.flatMap({ tools[$0] }) else {
+            append(row)
+            return Place(row: rows.count - 1, under: nil)
+        }
+        var at = 0
+        changeTool(at: Place(row: parent.row, under: nil)) {
+            $0.rows.append(row)
+            at = $0.rows.count - 1
+        }
+        return Place(row: parent.row, under: at)
+    }
+
+    private mutating func changeTool(at place: Place, _ change: (inout Tool) -> Void) {
+        alter(row: place) { kind in
+            guard case var .tool(tool) = Self.moved(&kind) else { return }
+            change(&tool)
+            kind = .tool(tool)
+        }
+    }
+
+    private mutating func changeText(at place: Place, _ change: (inout Text) -> Void) {
+        alter(row: place) { kind in
+            guard case var .text(text) = Self.moved(&kind) else { return }
+            change(&text)
+            kind = .text(text)
+        }
+    }
+
+    /// Changes the row at `place`, or the row under it there.
+    private mutating func alter(row place: Place, _ change: (inout Kind) -> Void) {
+        touch(place.row)
+        var kind = Self.moved(&rows[place.row].kind)
+        if let under = place.under, case var .tool(parent) = kind {
+            kind = Self.vacant
+            var child = Self.moved(&parent.rows[under].kind)
+            change(&child)
+            parent.rows[under].kind = child
+            kind = .tool(parent)
+        } else {
+            change(&kind)
+        }
+        rows[place.row].kind = kind
+    }
+
+    /// `kind`, moved out and left vacant: what it holds (a message's blocks, a sub-agent's rows)
+    /// is then held once, so it changes in place rather than being copied whole at every item.
+    private static func moved(_ kind: inout Kind) -> Kind {
+        let held = kind
+        kind = vacant
+        return held
+    }
+
+    private static let vacant = Kind.note(.undecodable)
+}
