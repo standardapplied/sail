@@ -1036,6 +1036,26 @@ import Testing
 
     /// dock's answer with Claude Code's Auto said in `sentences` sentences, its words then wrapping
     /// past every other kind's.
+    /// Learn more was measured as the panel opened: with what a person must do first said in as
+    /// many sentences as wrap past every other look's slack, opening it at the design's window and
+    /// the least keeps the box's top, the box in the page and the rows as they showed.
+    @Test func learnMoreOpenedWasMeasured() async throws {
+        let more = String(repeating: "First turn it on in ChatGPT's security settings. ", count: 8)
+        let answer = try Exchange("workspace-agents-dock-signed-out").altered(at: ["offered", 1, "sign_in", "more", 0, "text"], to: more)
+        for (width, height) in Self.windows {
+            let (view, window) = try await Self.atTheTop(answer, width: width, height: height)
+            defer { window.orderOut(nil) }
+            let panel = try await Self.open("dock", in: view)
+            try Self.press(try Self.down(), in: window)
+            let top = panel.popover.frame.maxY, rows = panel.view.list.frame.height
+            try Self.press(try #require(panel.view.learnMore, "no Learn more: \(panel.view.words)"))
+            var faults = Self.misplaced(panel, in: view, top: top, "Learn more opened")
+            if panel.view.learnMore != nil || !panel.view.words.contains(where: { $0.count > 200 }) { faults.append("Learn more opened nothing: \(panel.view.words)") }
+            if abs(panel.view.list.frame.height - rows) > 0.5 { faults.append("the rows show \(panel.view.list.frame.height) pt of the \(rows) they opened with") }
+            #expect(faults.isEmpty, "at \(width) × \(height): \(faults.joined(separator: "\n"))")
+        }
+    }
+
     static func wordy(_ sentences: Int) throws -> Exchange {
         let words = String(repeating: "Runs everything, with a classifier reviewing each action first, and asks where it is unsure. ", count: sentences)
         return try Exchange("workspace-agents-dock").altered(at: ["offered", 0, "modes", 4, "about"], to: words)
