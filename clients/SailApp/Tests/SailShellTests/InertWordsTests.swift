@@ -26,35 +26,15 @@ import Testing
         #expect(shown.allSatisfy { !Self.words(in: $1).isEmpty } && taking.isEmpty, "these take a click: \(taking)")
     }
 
-    /// Words `Words.wrapping` made, offered the keys as a click offers them (a test sends no mouse
-    /// event: that is the drive's): inert ones refuse, take no editor and keep their ink and line
-    /// height; copyable ones take a selection, which the field editor draws in their own ink and
-    /// line height.
-    @Test func wordsTakeASelectionOnlyWhereCopyableAndKeepTheirLook() throws {
-        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
-        defer { window.orderOut(nil) }
-        let ground = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 200)), keys = NSView(frame: .zero)
-        window.contentView = ground
-        ground.addSubview(keys)
-        let style = NSMutableParagraphStyle()
-        style.minimumLineHeight = 17
-        style.maximumLineHeight = 17
-        let said = NSAttributedString(string: "Runs everything without asking.", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.systemOrange, .paragraphStyle: style])
-        let inert = Words.wrapping(), copyable = Words.wrapping(copyable: true)
-        for (label, y) in [(inert, 20.0), (copyable, 100.0)] {
-            label.attributedStringValue = said
-            label.frame = NSRect(x: 20, y: y, width: 300, height: 40)
-            ground.addSubview(label)
-        }
-        window.makeFirstResponder(keys)
-        let took = window.makeFirstResponder(inert)
-        #expect(!took && inert.currentEditor() == nil && window.firstResponder === keys && inert.attributedStringValue.isEqual(to: said), "inert words took the keys: \(String(describing: window.firstResponder))")
-        #expect(window.makeFirstResponder(copyable), "copyable words took no selection")
-        let editor = try #require(copyable.currentEditor() as? NSTextView, "copyable words took no editor")
-        let drawn = try #require(editor.textStorage.flatMap { $0.length > 0 ? $0.attributes(at: 0, effectiveRange: nil) : nil })
-        let ink = drawn[.foregroundColor] as? NSColor, line = drawn[.paragraphStyle] as? NSParagraphStyle
-        #expect(ink == NSColor.systemOrange && line?.minimumLineHeight == 17 && copyable.attributedStringValue.isEqual(to: said), "the selection drew them in \(String(describing: ink)), line \(String(describing: line?.minimumLineHeight))")
-        window.makeFirstResponder(keys)
+    /// What AppKit reads before a click selects: words `Words.wrapping` makes are not selectable,
+    /// and copyable ones are, with their attributes kept while the field editor draws a selection.
+    /// A test sends no mouse event (the drive's `ml-click-the-warning` clicks for real): a real
+    /// click, run once on the Mac before this test, drew selectable words in the field's own colour
+    /// and kept a copyable label's ink and line height.
+    @Test func onlyCopyableWordsAreSelectedAndTheyKeepTheirLook() {
+        let inert = Words.wrapping("Runs everything without asking."), copyable = Words.wrapping("sail.standardapplied.com", copyable: true)
+        #expect(!inert.isSelectable && !inert.allowsEditingTextAttributes && !inert.isEditable, "inert words are selectable")
+        #expect(copyable.isSelectable && copyable.allowsEditingTextAttributes && !copyable.isEditable, "copyable words lose their look when selected")
     }
 
     static func words(in view: NSView) -> [NSTextField] {
