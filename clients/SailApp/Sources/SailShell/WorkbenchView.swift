@@ -688,15 +688,17 @@ public final class WorkbenchView: NSView {
         return views.filter { !$0.keyboardElsewhere }
     }
 
-    /// The tab a command acts on: the one whose menu it came from (a tab's menu acts on that tab,
-    /// selected or not), else the selected one.
-    private func tab(for sender: Any?) -> Tab? {
+    /// The tab a command acts on, brought into the strip's view first: the one whose menu it came
+    /// from (a tab's menu acts on that tab, selected or not), else the selected one.
+    private func shownTab(for sender: Any?) -> Tab? {
         let id = (sender as? NSMenuItem)?.representedObject as? TabID
-        return id.flatMap { id in model.tabs.first { $0.id == id } } ?? model.selectedTab
+        let tab = id.flatMap { id in model.tabs.first { $0.id == id } } ?? model.selectedTab
+        if let tab { strip.reveal(tab.id) }
+        return tab
     }
 
     @objc public func closeTab(_ sender: Any?) {
-        guard let tab = self.tab(for: sender) else { return }
+        guard let tab = shownTab(for: sender) else { return }
         close(tab)
     }
 
@@ -729,7 +731,7 @@ public final class WorkbenchView: NSView {
 
     /// Closes every tab but this one, asking first as Close Tab does.
     @objc public func closeOtherTabs(_ sender: Any?) {
-        guard let kept = tab(for: sender)?.id else { return }
+        guard let kept = shownTab(for: sender)?.id else { return }
         let views = leaving(elsewhere: model.tabs.filter { $0.id != kept }.flatMap(\.layout.leaves).compactMap { panes[$0] })
         guard !views.isEmpty else { return }
         confirm(ending: views, question: "Close the other tabs?", detail: "Their \(views.count == 1 ? "terminal" : "\(views.count) terminals") will end.")
@@ -852,11 +854,12 @@ public final class WorkbenchView: NSView {
     }
 
     /// The tab the menu item names, chosen from the strip's count or the Window menu, or by its key:
-    /// selected, and the tabs shown.
+    /// selected, the tabs shown and it in view, also when it was selected already.
     @objc public func selectTab(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? TabID else { return }
         change { $0.select(id) }
         onShow()
+        strip.reveal(id)
     }
 
     /// The widest a tab's title is listed in a menu before it is cut in the middle.
@@ -876,9 +879,23 @@ public final class WorkbenchView: NSView {
             item.representedObject = entry.id
             item.state = entry.selected ? .on : .off
             item.toolTip = entry.title
-            item.image = TabMark.terminal
+            item.image = TabIcon.terminal
             return item
         }
+    }
+
+    /// ⌘9 with eight tabs or fewer, where the last tab's item has its own number: a hidden item
+    /// that selects the last tab, as the browsers' ⌘9 does; nil from nine tabs, where the last
+    /// tab's item holds the key.
+    package func lastTabItem() -> NSMenuItem? {
+        guard let last = model.tabs.last, !TabMenu(model).entries.contains(where: { $0.key == TabMenu.lastKey }) else { return nil }
+        let item = NSMenuItem(title: "Select Last Tab", action: #selector(selectTab(_:)), keyEquivalent: TabMenu.lastKey)
+        item.keyEquivalentModifierMask = .command
+        item.target = self
+        item.representedObject = last.id
+        item.isHidden = true
+        item.allowsKeyEquivalentWhenHidden = true
+        return item
     }
 
     /// The menu the strip's count opens.
@@ -889,7 +906,7 @@ public final class WorkbenchView: NSView {
     }
 
     @objc public func renameTab(_ sender: Any?) {
-        guard let id = tab(for: sender)?.id else { return }
+        guard let id = shownTab(for: sender)?.id else { return }
         strip.tabs.first { $0.id == id }?.rename()
     }
 
@@ -901,19 +918,11 @@ public final class WorkbenchView: NSView {
     /// highlighting its menu's title (⌘D held 80 to 180 ms on the runner). The matching menu item's
     /// action is sent, validated as the menu would; a disabled one does nothing.
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard !isHidden else { return super.performKeyEquivalent(with: event) }
-        if let item = Self.shortcut(for: event, in: NSApp.mainMenu, target: self), let action = item.action {
-            if validateMenuItem(item) { NSApp.sendAction(action, to: self, from: item) }
-            return true
+        guard !isHidden, let item = Self.shortcut(for: event, in: NSApp.mainMenu, target: self), let action = item.action else {
+            return super.performKeyEquivalent(with: event)
         }
-        guard Self.selectsTheLastTab(event), window?.attachedSheet == nil, let last = model.tabs.last else { return super.performKeyEquivalent(with: event) }
-        change { $0.select(last.id) }
+        if validateMenuItem(item) { NSApp.sendAction(action, to: self, from: item) }
         return true
-    }
-
-    /// ⌘9 with eight tabs or fewer, where no item holds it: the last tab, as the browsers do.
-    static func selectsTheLastTab(_ event: NSEvent) -> Bool {
-        event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command && event.charactersIgnoringModifiers == TabMenu.lastKey
     }
 
     static func shortcut(for event: NSEvent, in menu: NSMenu?, target: AnyObject) -> NSMenuItem? {

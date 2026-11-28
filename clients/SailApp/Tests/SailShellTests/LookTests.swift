@@ -190,7 +190,9 @@ import Testing
         #expect(near(washed.minX, 12) && near(Rail.width - washed.maxX, 12), "\(name): the chosen wash \(washed) keeps no 12 pt of chrome from the rail's sides")
         let sessions = try #require(shell.rail.button(.sessions))
         #expect(sessions.toolTip == "Sessions" && NSImage(systemSymbolName: "apple.terminal.on.rectangle", accessibilityDescription: nil) != nil, "\(name): the rail's second item is \(sessions.toolTip ?? "")")
-        #expect(sessions.image === SymbolInk.image("apple.terminal.on.rectangle", points: 20, weight: .regular, colour: look.railChosen.ink, accessibility: "Sessions"), "\(name): Sessions is not the stacked terminals")
+        #expect(sessions.image === SymbolInk.image("apple.terminal.on.rectangle", points: 17, weight: .regular, colour: look.railChosen.ink, accessibility: "Sessions"), "\(name): Sessions is not the stacked terminals")
+        let widths = Rail.Item.allCases.compactMap { shell.rail.button($0)?.image.map { Double($0.size.width) } }
+        #expect(widths.count == 3 && (widths.max() ?? 0) - (widths.min() ?? 0) <= 1.5, "\(name): the rail's icons are \(widths) pt wide")
         #expect(near(wash.button.height - (wash.insets.top + wash.insets.bottom), Rail.item), "\(name): the button's frame \(wash.button) is not its 42 pt alignment rect and insets \(wash.insets)")
         for item in [Rail.Item.account, .sessions] {
             shell.select(item)

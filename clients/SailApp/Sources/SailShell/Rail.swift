@@ -31,6 +31,12 @@ public final class Rail: NSView {
             case .account: "person.crop.circle"
             }
         }
+
+        /// The symbol's size: the stacked terminals are wider than their neighbours at one size, so
+        /// they are drawn smaller to read as large as those, with as much wash around them.
+        var points: Double {
+            self == .sessions ? 17 : 20
+        }
     }
 
     public private(set) var selected: Item?
@@ -144,7 +150,7 @@ public final class Rail: NSView {
 
     /// `item`'s symbol in `colour`, made once (``SymbolInk``).
     private static func image(_ item: Item, colour: Tint) -> NSImage {
-        SymbolInk.image(item.symbol, points: 20, weight: .regular, colour: colour, accessibility: item.title)
+        SymbolInk.image(item.symbol, points: item.points, weight: .regular, colour: colour, accessibility: item.title)
     }
 }
 

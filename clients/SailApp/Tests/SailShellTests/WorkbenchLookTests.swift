@@ -88,11 +88,11 @@ import Testing
         #expect(pressed == TabID(2), "VoiceOver's press selects no tab")
     }
 
-    /// A tab's title is centred in the tab, to the point, at three widths, with the close button
-    /// shown (the pointer on the tab) and hidden; a title too long for the tab is cut in the middle,
-    /// still centred, clear of the close button and the zoom mark.
+    /// A tab's title starts at its leading inset, as frame 1e sets titles, at three widths, with the
+    /// close button shown (the pointer on the tab) and hidden; a title too long for the tab is cut in
+    /// the middle, clear of the close button and the zoom mark.
     @Test(arguments: [100.0, 180.0, 240.0])
-    func aTabsTitleIsCentredInTheTab(_ width: Double) throws {
+    func aTabsTitleStartsAtItsLeadingInset(_ width: Double) throws {
         let hover = try #require(NSEvent.otherEvent(
             with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
         ))
@@ -105,7 +105,7 @@ import Testing
                 tab.layoutSubtreeIfNeeded()
                 let label = tab.label.alignmentRect(forFrame: tab.label.frame)
                 #expect(tab.close.isHidden == !hovered)
-                #expect(abs(label.midX - tab.bounds.midX) <= 0.5, "\(title) at \(width) pt, hovered \(hovered): the title's middle is \(label.midX), the tab's \(tab.bounds.midX)")
+                #expect(abs(Double(label.minX) - TabButton.titleInset) <= 0.5, "\(title) at \(width) pt, hovered \(hovered): the title starts at \(label.minX)")
                 #expect(label.minX >= tab.close.frame.maxX - 1 && label.maxX <= tab.bounds.maxX - TabButton.titleInset + 1, "\(title) at \(width) pt overlaps the close button or the zoom mark: \(label)")
             }
             #expect(tab.label.lineBreakMode == .byTruncatingMiddle)
@@ -199,7 +199,7 @@ import Testing
     }
 
     /// The rename field: no system focus ring and no box of its own; the tab's pill is the surface,
-    /// ringed in the accent; the field's font and centring are the title's; its selection
+    /// ringed in the accent; the field's font and alignment are the title's; its selection
     /// `textSelection` and its caret the accent.
     @Test(arguments: [("dark", Look.dark), ("light", Look.light)])
     func theRenameFieldIsTheLooks(_ name: String, _ look: Look) throws {
@@ -216,7 +216,7 @@ import Testing
         let editor = try #require(field.currentEditor() as? NSTextView)
         #expect(field.focusRingType == .none)
         #expect(!field.isBezeled && !field.isBordered && !field.drawsBackground, "\(name): the field draws a box of its own")
-        #expect(field.font == tab.label.font && field.alignment == .center, "\(name): the field's text is not set as the title's")
+        #expect(field.font == tab.label.font && field.alignment == tab.label.alignment, "\(name): the field's text is not set as the title's")
         #expect(tab.layer?.borderWidth == 2, "\(name): the tab is not ringed")
         #expect(tab.layer?.borderColor == NSColor(look.accent).cgColor, "\(name): the ring is not the accent")
         #expect(tab.layer?.backgroundColor == NSColor(look.surface).cgColor, "\(name): the pill is not the surface")
@@ -225,7 +225,7 @@ import Testing
     }
 
     /// The name does not jump when the field opens: its text's ink is the title's, within half a
-    /// point in y, and both are centred in the tab.
+    /// point in y, and both start at the tab's leading inset, within a point.
     @Test func theRenameFieldsTextIsWhereTheTitleWas() throws {
         let shell = try Self.shell(.light)
         shell.select(.sessions)
@@ -241,9 +241,8 @@ import Testing
         let editor = try #require(tab.field?.currentEditor() as? NSTextView)
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
         let text = try #require(Self.ink(tab, except: Look.light.accent), "the field drew no ink")
-        let middle = Double(tab.bounds.midX)
         #expect(abs(text.minY - title.minY) <= 0.5 && abs(text.maxY - title.maxY) <= 0.5, "the text is at \(text), the title was at \(title)")
-        #expect(abs(title.midX - middle) <= 1 && abs(text.midX - middle) <= 1, "the tab's middle is \(middle); the title's \(title.midX), the text's \(text.midX)")
+        #expect(abs(text.minX - title.minX) <= 1, "the title started at \(title.minX), the text starts at \(text.minX)")
     }
 
     /// A rename goes on when the field loses the keys to nothing (the window itself first responder,
@@ -536,7 +535,8 @@ import Testing
         }
         #expect(!all.contains { $0.title.hasSuffix("…") || $0.title.hasSuffix("...") }, "a menu item ends in an ellipsis")
         #expect(!all.contains { $0.title == "Close" && $0.keyEquivalent == "w" && $0.action == #selector(NSWindow.performClose(_:)) }, "⌘W still closes the window")
-        #expect(!all.contains { $0.title.hasPrefix("Select Tab") || $0.title == "Select Last Tab" }, "a hidden Select Tab item is still in the menu")
+        #expect(!all.contains { $0.title.hasPrefix("Select Tab") }, "a hidden Select Tab item is still in the menu")
+        #expect(all.filter { $0.title == "Select Last Tab" }.allSatisfy { $0.isHidden && $0.keyEquivalent == TabMenu.lastKey }, "Select Last Tab shows or holds no ⌘9")
     }
 
     /// P1: each command a context menu offers is a menu bar item with the same action and target,

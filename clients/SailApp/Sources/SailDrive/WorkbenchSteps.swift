@@ -1092,29 +1092,30 @@ extension Driver {
         items.map { ($0.state == .on ? "✓ " : "") + $0.title + ($0.keyEquivalent.isEmpty ? "" : " ⌘" + $0.keyEquivalent) }
     }
 
-    /// The count clicked with real mouse events; while AppKit tracks the menu it opens, its items
-    /// are read against the tabs' own and the tab `choosing` (from 1) chosen, as a click on it does.
+    /// The count clicked with real mouse events; once the menu it opens shows (or `seconds` passed
+    /// without it), its items are read against the tabs' own, it is closed and the tab `choosing`
+    /// (from 1) chosen, as a click on it does.
     private func tabsMenu(_ listed: Int, choosing: Int?, within seconds: Double) async -> (Bool, String) {
         let strip = workbench.strip, count = strip.count
         guard !count.isHiddenOrHasHiddenAncestor else { return (false, "no count shows with \(strip.tabs.count) tabs") }
         let make = strip.onCount, wanted = Self.said(workbench.tabItems())
-        var opened: NSMenu?, said: [String] = [], up = false
+        var said: [String] = [], up = false
         strip.onCount = {
-            let menu = make()
-            opened = menu
+            let menu = make(), deadline = ContinuousClock.now + .seconds(seconds)
+            let shows = Timer(timeInterval: 0.01, repeats: true) { timer in
+                MainActor.assumeIsolated {
+                    up = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
+                    guard up || ContinuousClock.now >= deadline else { return }
+                    timer.invalidate()
+                    said = Self.said(menu.items)
+                    menu.cancelTracking()
+                    if up, let choosing, menu.items.indices.contains(choosing - 1) { menu.performActionForItem(at: choosing - 1) }
+                }
+            }
+            RunLoop.main.add(shows, forMode: .common)
             return menu
         }
         defer { strip.onCount = make }
-        let act = Timer(timeInterval: 0.3, repeats: false) { _ in
-            MainActor.assumeIsolated {
-                guard let menu = opened else { return }
-                up = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
-                said = Self.said(menu.items)
-                menu.cancelTracking()
-                if let choosing, menu.items.indices.contains(choosing - 1) { menu.performActionForItem(at: choosing - 1) }
-            }
-        }
-        RunLoop.main.add(act, forMode: .common)
         _ = await click(count, at: NSPoint(x: count.bounds.midX, y: count.bounds.midY))
         let lists = up && said.count == listed && said == wanted
         var detail = (up ? "the menu opened, listing " : "no menu opened; it would list ") + said.joined(separator: " | ") + (said == wanted ? "" : "; the tabs': " + wanted.joined(separator: " | "))

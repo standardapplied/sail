@@ -248,7 +248,7 @@ import Testing
         #expect(NSAttributedString(string: cut, attributes: [.font: NSFont.menuFont(ofSize: 0)]).size().width <= WorkbenchView.listedTitleWidth)
         #expect(menu.items[2].title == titles[2])
         let image = try #require(menu.items[0].image)
-        #expect(image.isTemplate && Double(image.size.width) > TabMark.slot + Look.Space.s, "the item's image \(image.size) holds no slot before its icon")
+        #expect(image.isTemplate && Double(image.size.width) > TabIcon.slot + Look.Space.s, "the item's image \(image.size) holds no slot before its icon")
         shell.window.orderFront(nil)
         defer { shell.window.orderOut(nil) }
         bench.strip.layoutSubtreeIfNeeded()
@@ -256,6 +256,74 @@ import Testing
         bench.strip.layoutSubtreeIfNeeded()
         #expect(bench.model.selected == bench.model.tabs[9].id && bench.strip.row.shows(9) && shell.rail.selected == .sessions,
                 "choosing the tenth selected \(String(describing: bench.model.selected)), the strip from \(bench.strip.row.first)")
+    }
+
+    /// A mouse's sideways wheel, `lines` notches, on `strip`.
+    static func scroll(_ strip: TabStrip, _ lines: Int32) throws {
+        let made = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: 0, wheel2: lines, wheel3: 0))
+        strip.scrollWheel(with: try #require(NSEvent(cgEvent: made)))
+        strip.layoutSubtreeIfNeeded()
+    }
+
+    /// No command acts on a tab the person cannot see: with the last of twelve selected and the
+    /// strip scrolled two steps back, View > Rename Tab brings it into view whole and opens its
+    /// field there; choosing it again from the count, scrolled away once more, brings it back.
+    @Test func aCommandOnATabTheStripScrolledPastShowsItFirst() throws {
+        let (shell, bench) = try Self.bench(tabs: 12)
+        shell.window.orderFront(nil)
+        defer { shell.window.orderOut(nil) }
+        shell.select(.sessions)
+        let last = try #require(bench.model.tabs.last?.id)
+        bench.change { $0.select(last) }
+        let strip = bench.strip
+        strip.layoutSubtreeIfNeeded()
+        try #require(Self.visible(strip).contains(11), "the last tab selected is not shown: \(Self.visible(strip))")
+        try Self.scroll(strip, -1)
+        try Self.scroll(strip, -1)
+        try #require(!Self.visible(strip).contains(11), "two steps back still show the last tab: \(Self.visible(strip))")
+        bench.renameTab(nil)
+        let tab = strip.tabs[11]
+        #expect(Self.visible(strip).contains(11) && tab.field != nil, "Rename Tab opened \(tab.field == nil ? "no field" : "a field") with \(Self.visible(strip)) shown")
+        tab.endRename()
+        try Self.scroll(strip, -1)
+        try Self.scroll(strip, -1)
+        try #require(!Self.visible(strip).contains(11))
+        bench.tabsMenu().performActionForItem(at: 11)
+        #expect(Self.visible(strip).contains(11), "choosing the selected tab from the count left \(Self.visible(strip)) shown")
+    }
+
+    /// The leading fade is solid over the title of the tab past it: a long title, set from the
+    /// tab's leading inset as frame 1e sets titles, ends under the fade's solid part, so no tail of
+    /// it shows beside the window buttons.
+    @Test func theLeadingFadeHidesTheTitleOfTheTabPastIt() throws {
+        let long = "linuxuser@lightgrid: ~/workspace/a/rather/long/path"
+        let strip = try Self.strip()
+        strip.frame = NSRect(x: 0, y: 0, width: 1094, height: ShellApp.titleRow)
+        strip.leading = Look.Space.s
+        strip.show((1 ... 12).map { TabStrip.Item(id: TabID($0), title: long, zoomed: false) }, selected: TabID(9))
+        strip.layoutSubtreeIfNeeded()
+        try #require(strip.row.fadesBefore && !strip.fades.before.isHidden, "the strip at \(strip.row.first) does not fade before")
+        let past = strip.tabs[strip.row.first - 1], fade = strip.fades.before.frame
+        let title = past.convert(past.label.frame, to: strip), tab = past.convert(past.bounds, to: strip)
+        let solid = Double(fade.minX) + Double(fade.width) * strip.fades.before.solidPart
+        #expect(abs(Double(title.minX - tab.minX) - TabButton.titleInset) <= 0.5, "the title starts \(title.minX - tab.minX) pt into its tab")
+        #expect(Double(title.maxX) <= solid + 0.5, "the title past the leading edge ends at \(title.maxX), the fade is solid to \(solid)")
+    }
+
+    /// ⌘9 off Sessions, with three tabs, selects the last tab and shows Sessions, as ⌘1 to ⌘8 do
+    /// from the Window menu.
+    @Test func commandNineOffSessionsSelectsTheLastTabAndShowsSessions() throws {
+        let (shell, bench) = try Self.bench(tabs: 3)
+        NSApp.mainMenu = shell.menu()
+        bench.change { $0.selectTab(at: 0) }
+        shell.select(.workspaces)
+        let nine = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil, characters: "9",
+            charactersIgnoringModifiers: "9", isARepeat: false, keyCode: 0
+        ))
+        #expect(NSApp.mainMenu?.performKeyEquivalent(with: nine) == true, "no item took ⌘9 off Sessions")
+        #expect(bench.model.selected == bench.model.tabs.last?.id && shell.rail.selected == .sessions,
+                "⌘9 on Workspaces selected \(String(describing: bench.model.selected)), showing \(String(describing: shell.rail.selected))")
     }
 
     /// ⌘9 selects the last tab with eight tabs or fewer, where the last tab's item has its own
@@ -291,6 +359,8 @@ import Testing
         #expect(Self.said(tabs()) == Self.said(bench.tabsMenu().items) && tabs().count == 12)
         let shipped = try #require(window.items.firstIndex { $0.title == "Show Next Tab" })
         #expect(window.items[shipped + 1].isSeparatorItem && window.items.count == shipped + 14)
+        let other = NSMenuItem(title: "Bring All to Front", action: nil, keyEquivalent: "")
+        window.addItem(other)
         let ids = bench.model.tabs.map(\.id)
         bench.model.rename(ids[1], to: "deploy")
         bench.apply()
@@ -311,6 +381,6 @@ import Testing
         bench.change { bench in
             for tab in bench.tabs { tab.layout.leaves.forEach { _ = bench.close($0) } }
         }
-        #expect(tabs().isEmpty && window.items.count == shipped + 1, "with no tab the Window menu holds \(window.items.map(\.title))")
+        #expect(tabs().isEmpty && window.items.count == shipped + 2 && window.items.last === other, "with no tab the Window menu holds \(window.items.map(\.title))")
     }
 }

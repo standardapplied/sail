@@ -691,7 +691,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Show Next Tab", #selector(WorkbenchView.showNextTab(_:)), "}", [.command, .shift], target: terminals),
         ]
         windowShipped = windows.count
-        windows += Self.listed(thisMac.tabItems())
+        windows += listed()
         bar.addItem(submenu(Self.title, app))
         bar.addItem(submenu("File", file))
         bar.addItem(submenu("Edit", edit))
@@ -705,17 +705,25 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The Window menu of the menu bar made last, and how many of its items come before the tabs.
     private weak var windowMenu: NSMenu?
     private var windowShipped = 0
+    /// What marks the Window menu's items for the tabs, so a relisting removes only those.
+    private static let listedTab = NSUserInterfaceItemIdentifier("sail.listedTab")
 
-    /// The tabs as the Window menu lists them after its own items: a separator, then every tab.
-    private static func listed(_ tabs: [NSMenuItem]) -> [NSMenuItem] {
-        tabs.isEmpty ? [] : [.separator()] + tabs
+    /// The tabs as the Window menu lists them after its own items: a separator, then every tab, and
+    /// with eight or fewer the hidden ⌘9 for the last.
+    private func listed() -> [NSMenuItem] {
+        let tabs = thisMac.tabItems()
+        let items = tabs.isEmpty ? [] : [.separator()] + tabs + [thisMac.lastTabItem()].compactMap(\.self)
+        items.forEach { $0.identifier = Self.listedTab }
+        return items
     }
 
-    /// The Window menu's tabs listed again, as the strip now holds them.
+    /// The Window menu's tabs listed again where they were, as the strip now holds them; any other
+    /// item stays as it is.
     private func listTabs() {
         guard let windowMenu else { return }
-        while windowMenu.items.count > windowShipped { windowMenu.removeItem(at: windowShipped) }
-        Self.listed(thisMac.tabItems()).forEach(windowMenu.addItem)
+        let at = windowMenu.items.firstIndex { $0.identifier == Self.listedTab } ?? min(windowShipped, windowMenu.items.count)
+        windowMenu.items.filter { $0.identifier == Self.listedTab }.forEach(windowMenu.removeItem)
+        for (offset, item) in listed().enumerated() { windowMenu.insertItem(item, at: at + offset) }
     }
 
     /// ⌃⌘S, one View item for what is in front: a workspace's tab shows or hides its files; the

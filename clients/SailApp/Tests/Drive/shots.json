@@ -65,7 +65,6 @@
   {"name": "st-the-usual-window-again", "resize": [1180, 800]},
   {"name": "st-long-sign-in", "accountShows": "long"},
   {"name": "st-rail-with-the-long-sign-in", "rail": "sessions"},
-  {"name": "st-rail-sessions-long-host", "shot": "rail-sessions-long-host"},
   {"name": "st-sign-in-as-it-was", "accountShows": "none"}
 ]}
 

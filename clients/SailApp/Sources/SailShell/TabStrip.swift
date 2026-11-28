@@ -69,6 +69,7 @@ public final class TabStrip: NSView {
         count.target = self
         count.action = #selector(openCount)
         count.imagePosition = .imageTrailing
+        count.imageHugsTitle = true
         for view in [lane, fades.before, fades.after, add, count] as [NSView] {
             addSubview(view)
         }
@@ -123,7 +124,7 @@ public final class TabStrip: NSView {
 
     private var selectedID: TabID?
     private var selectedIndex: Int?
-    /// The first tab asked to be shown whole: where a scroll left the strip.
+    /// Where a scroll left the strip (``TabRow/position``).
     private var scrolled = 0
     /// The selection, the tabs or the width changed since the last layout: the selected tab is
     /// brought into view, the strip moved the least.
@@ -153,7 +154,7 @@ public final class TabStrip: NSView {
     override public func layout() {
         super.layout()
         if revealing {
-            scrolled = row.revealing(selectedIndex).first
+            scrolled = row.revealing(selectedIndex).position
             revealing = false
         }
         let row = self.row, height = Double(bounds.height)
@@ -173,6 +174,7 @@ public final class TabStrip: NSView {
         let margins = row.margins
         fades.before.frame = CGRect(x: placed(leading, width: margins.before), y: 0, width: margins.before, height: height)
         fades.after.frame = CGRect(x: placed(leading + row.room - margins.after, width: margins.after), y: 0, width: margins.after, height: height)
+        fades.before.solidPart = margins.before > 0 ? max(0, (margins.before - TabButton.titleInset) / margins.before) : 0
         fades.before.isHidden = !showsTabs || !row.fadesBefore
         fades.after.isHidden = !showsTabs || !row.fadesAfter
         fades.before.solidOnTheLeft = !rightToLeft
@@ -194,8 +196,18 @@ public final class TabStrip: NSView {
             steps = along > 0 ? 1 : -1
         }
         guard steps != 0 else { return }
-        scrolled = row.first + (rightToLeft ? steps : -steps)
+        scrolled = row.stepped(rightToLeft ? steps : -steps).position
         needsLayout = true
+    }
+
+    /// Brings tab `id` into view whole, the strip moved the least, before a command acts on it: no
+    /// command acts on a tab the person cannot see.
+    func reveal(_ id: TabID) {
+        guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
+        scrolled = row.revealing(index).position
+        revealing = false
+        needsLayout = true
+        layoutSubtreeIfNeeded()
     }
 
     private func makeTab(_ id: TabID) -> TabButton {
@@ -252,8 +264,8 @@ public final class TabStrip: NSView {
 }
 
 /// The fade over an edge of the strip with tabs past it, over all the room the tab past it shows
-/// in: the chrome, solid at the edge and gone at its inner side. It takes no click: one on it
-/// reaches the tab under it.
+/// in: the chrome, solid from the edge over ``solidPart`` of it and gone at its inner side. It takes
+/// no click: one on it reaches the tab under it.
 @MainActor
 final class StripFade: NSView {
     private let gradient = CAGradientLayer()
@@ -266,11 +278,18 @@ final class StripFade: NSView {
         didSet { if solidOnTheLeft != oldValue { draw() } }
     }
 
+    /// How much of it, from the edge, is the solid chrome. The leading fade is solid up to the title
+    /// inset of the tab past it, so no part of that tab's title shows there; the trailing fade shows
+    /// the next title's first letters fading out, which read as more.
+    var solidPart = 0.4 {
+        didSet { if solidPart != oldValue { gradient.locations = [0, NSNumber(value: solidPart), 1] } }
+    }
+
     init() {
         super.init(frame: .zero)
         layer = gradient
         wantsLayer = true
-        gradient.locations = [0, 0.4, 1]
+        gradient.locations = [0, NSNumber(value: solidPart), 1]
         draw()
     }
 
@@ -299,10 +318,10 @@ final class StripFade: NSView {
     }
 }
 
-/// A tab's mark as its menu items draw it: a 10 pt slot for its state's mark, empty for now, then
+/// A tab's icon as its menu items draw it: a 10 pt slot for its state's mark, empty for now, then
 /// its form's icon, one template image AppKit inks as the menu's text, drawn when it is made.
 @MainActor
-enum TabMark {
+enum TabIcon {
     static let slot = 10.0
     static let terminal = listed("terminal")
 
@@ -367,7 +386,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         layer?.cornerRadius = Look.contentRadius
         label.font = .systemFont(ofSize: Look.Step.callout.points)
         label.lineBreakMode = .byTruncatingMiddle
-        label.alignment = .center
+        label.alignment = .natural
         close.target = self
         close.action = #selector(closeTab)
         bar.wantsLayer = true
@@ -385,8 +404,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
             zoomMark.widthAnchor.constraint(equalToConstant: 16),
             unendedMark.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4), unendedMark.centerYAnchor.constraint(equalTo: centerYAnchor),
             unendedMark.widthAnchor.constraint(equalToConstant: 16),
-            label.centerXAnchor.constraint(equalTo: centerXAnchor), label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Self.titleInset),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.titleInset), label.centerYAnchor.constraint(equalTo: centerYAnchor),
             label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Self.titleInset),
         ])
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -405,9 +423,9 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     }
 
     /// The title's inset on both sides, room for the close button on the leading edge and the zoom
-    /// mark on the trailing one (each 4 pt in and 16 pt wide), so the title stays centred in the tab
-    /// whichever shows: the model of macOS's own window tabs, which Ghostty uses and Safari draws. A
-    /// tab at its narrowest then shows "This Mac 12" whole.
+    /// mark on the trailing one (each 4 pt in and 16 pt wide). The title starts at it, as frame 1e
+    /// sets its titles, so a tab half past the strip's leading edge shows its empty end there, never
+    /// the end of its title. A tab at its narrowest shows "This Mac 12" whole.
     public static let titleInset = 20.0
     /// The selected tab's bar, as thick as the rail's.
     static let barHeight = 2.0
@@ -493,7 +511,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         return onMenu()
     }
 
-    /// The title becomes a field where it is: the same font, baseline and centring, in the tab's own
+    /// The title becomes a field where it is: the same font, baseline and start, in the tab's own
     /// pill ringed in the accent. Return, a click elsewhere or another tab selected names the tab
     /// what it holds (nothing clears the name); Escape leaves the name as it was.
     public func rename() {
@@ -501,7 +519,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         layoutSubtreeIfNeeded()
         let field = NSTextField(string: label.stringValue)
         field.font = label.font
-        field.alignment = .center
+        field.alignment = label.alignment
         field.focusRingType = .none
         field.isBezeled = false
         field.isBordered = false
