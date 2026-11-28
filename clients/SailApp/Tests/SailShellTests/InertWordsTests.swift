@@ -26,10 +26,11 @@ import Testing
         #expect(shown.allSatisfy { !Self.words(in: $1).isEmpty } && taking.isEmpty, "these take a click: \(taking)")
     }
 
-    /// A real click, through the window's own event path, on words `Words.wrapping` made: inert
-    /// ones take no editor, no keys and keep their ink and line height; copyable ones are selected
-    /// and the field editor draws them in their own ink and line height.
-    @Test func aClickLeavesWordsAsTheyAre() throws {
+    /// Words `Words.wrapping` made, offered the keys as a click offers them (a test sends no mouse
+    /// event: that is the drive's): inert ones refuse, take no editor and keep their ink and line
+    /// height; copyable ones take a selection, which the field editor draws in their own ink and
+    /// line height.
+    @Test func wordsTakeASelectionOnlyWhereCopyableAndKeepTheirLook() throws {
         let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
         let ground = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 200)), keys = NSView(frame: .zero)
@@ -45,40 +46,15 @@ import Testing
             label.frame = NSRect(x: 20, y: y, width: 300, height: 40)
             ground.addSubview(label)
         }
-        window.orderFront(nil)
         window.makeFirstResponder(keys)
-        #expect(try Self.click(inert), "the click reached no words")
-        #expect(inert.currentEditor() == nil && window.firstResponder === keys && inert.attributedStringValue.isEqual(to: said), "inert words took the click: \(String(describing: window.firstResponder))")
-        #expect(try Self.click(copyable), "the click reached no words")
-        let editor = try #require(copyable.currentEditor() as? NSTextView, "copyable words took no selection")
+        let took = window.makeFirstResponder(inert)
+        #expect(!took && inert.currentEditor() == nil && window.firstResponder === keys && inert.attributedStringValue.isEqual(to: said), "inert words took the keys: \(String(describing: window.firstResponder))")
+        #expect(window.makeFirstResponder(copyable), "copyable words took no selection")
+        let editor = try #require(copyable.currentEditor() as? NSTextView, "copyable words took no editor")
         let drawn = try #require(editor.textStorage.flatMap { $0.length > 0 ? $0.attributes(at: 0, effectiveRange: nil) : nil })
         let ink = drawn[.foregroundColor] as? NSColor, line = drawn[.paragraphStyle] as? NSParagraphStyle
         #expect(ink == NSColor.systemOrange && line?.minimumLineHeight == 17 && copyable.attributedStringValue.isEqual(to: said), "the selection drew them in \(String(describing: ink)), line \(String(describing: line?.minimumLineHeight))")
         window.makeFirstResponder(keys)
-    }
-
-    /// `view` clicked at its middle through its window's own event path, as a person's click goes.
-    /// The mouse-up is posted only once something tracks the press (a selection being made), so an
-    /// inert click leaves the app's event queue as it was: an event posted and never read ends a
-    /// test process's main run loop. Whether the click reached `view` itself.
-    static func click(_ view: NSView) throws -> Bool {
-        let window = try #require(view.window), at = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil), number = window.windowNumber
-        let reached = window.contentView.flatMap { $0.hitTest($0.superview?.convert(at, from: nil) ?? at) } === view
-        let down = try #require(NSEvent.mouseEvent(
-            with: .leftMouseDown, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-        ))
-        let release = Timer(timeInterval: 0, repeats: false) { _ in
-            MainActor.assumeIsolated {
-                let up = NSEvent.mouseEvent(
-                    with: .leftMouseUp, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number, context: nil, eventNumber: 0, clickCount: 1, pressure: 0
-                )
-                if let up { NSApp.postEvent(up, atStart: false) }
-            }
-        }
-        RunLoop.main.add(release, forMode: .common)
-        window.sendEvent(down)
-        release.invalidate()
-        return reached
     }
 
     static func words(in view: NSView) -> [NSTextField] {

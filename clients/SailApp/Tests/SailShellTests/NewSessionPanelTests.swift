@@ -701,9 +701,8 @@ import Testing
 
     /// The owner, 28 November: "when I click on the text, it changes shape a little bit, loses its
     /// warning font color." A wrapping label is selectable, and a click made it the first responder,
-    /// its words handed to the field editor in the field's own font and colour. A real click, through
-    /// the panel's own window, on each word the panel shows outside its rows (a row's words are its
-    /// row's to choose) changes nothing: none gets an editor, takes the keys or changes, the
+    /// its words handed to the field editor in the field's own font and colour. No word the panel
+    /// shows takes a click: none becomes the first responder, gets an editor or changes, the
     /// warning's included, on Claude Code in Bypass permissions, Codex signed out, and Learn more
     /// opened.
     @Test func aClickOnAnyWordChangesNothing() async throws {
@@ -711,31 +710,27 @@ import Testing
         defer { window.orderOut(nil) }
         let panel = try await Self.open("dock", in: view)
         var faults: [String] = []
-        func clickEveryWord(_ scene: String) throws {
-            let box = panel.popover.panel, chosen = panel.view.rows.first(where: \.chosen)?.choice
-            let words = WorkspacesViewTests.found(NSTextField.self, in: panel.view).filter { label in !panel.view.rows.contains { label.isDescendant(of: $0) } }
-            if words.isEmpty { faults.append("\(scene): no words to click") }
-            for label in words {
-                let before = label.attributedStringValue, held = box.firstResponder, keys = window.firstResponder
-                guard try InertWordsTests.click(label) else { faults.append("\(scene): the click on “\(label.stringValue)” reached something else"); continue }
+        func clickEveryWord(_ scene: String) {
+            let box = panel.popover.panel
+            for label in WorkspacesViewTests.found(NSTextField.self, in: panel.view) {
+                let before = label.attributedStringValue, held = box.firstResponder
+                let took = box.makeFirstResponder(label) && box.firstResponder !== held
                 let editor = label.currentEditor() as? NSTextView
                 let ink = editor?.textStorage.flatMap { $0.length > 0 ? $0.attribute(.foregroundColor, at: 0, effectiveRange: nil) : nil }
                 let own = before.length > 0 ? before.attribute(.foregroundColor, at: 0, effectiveRange: nil) : nil
-                if editor != nil || box.firstResponder !== held || window.firstResponder !== keys || !label.attributedStringValue.isEqual(to: before) {
-                    faults.append("\(scene): “\(label.stringValue)” took the click\(editor.map { _ in ", drawn by the field editor in \(String(describing: ink)), not \(String(describing: own))" } ?? ""), the panel's keys with \(String(describing: box.firstResponder))")
+                if label.isSelectable || took || editor != nil || !label.attributedStringValue.isEqual(to: before) {
+                    faults.append("\(scene): “\(label.stringValue)” takes a click\(label.isSelectable ? ", selectable" : "")\(editor.map { _ in ", drawn by the field editor in \(String(describing: ink)), not \(String(describing: own))" } ?? "")")
                 }
                 box.makeFirstResponder(held)
-                window.makeFirstResponder(keys)
             }
-            if panel.view.rows.first(where: \.chosen)?.choice != chosen { faults.append("\(scene): a click on words chose another row") }
         }
         try Self.mode("Bypass permissions", in: panel)
-        try clickEveryWord("Claude Code in Bypass permissions")
+        clickEveryWord("Claude Code in Bypass permissions")
         try Self.press(try Self.down(), in: window)
-        try clickEveryWord("Codex CLI signed out")
+        clickEveryWord("Codex CLI signed out")
         try Self.press(panel.view.learnMore)
-        try clickEveryWord("Learn more opened")
-        #expect(panel.isOpen && panel.view.warned == "Runs everything without asking." && window.firstResponder is NewSessionKeys, "the keys left the panel")
+        clickEveryWord("Learn more opened")
+        #expect(panel.view.warned == "Runs everything without asking." && window.firstResponder is NewSessionKeys, "the keys left the panel")
         #expect(faults.isEmpty, "\(faults.joined(separator: "\n"))")
     }
 
