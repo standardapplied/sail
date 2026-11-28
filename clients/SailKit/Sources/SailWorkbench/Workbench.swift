@@ -62,6 +62,8 @@ public struct Workbench: Hashable, Sendable {
     /// Whether the window is key: a tab is shown only while it is in front of a key window.
     public internal(set) var windowKey = true
     private var made = 0
+    /// How many times a pane came to front, which dates each pane's ``Pane/lastFocused``.
+    private var broughtToFront = 0
     /// Each unnamed tab's number among the tabs called as it is, given as it opens or its name is
     /// cleared and kept until it is named or closed: closing or moving another renumbers none.
     private var numbers: [TabID: Numbered] = [:]
@@ -113,9 +115,11 @@ public struct Workbench: Hashable, Sendable {
         cameToFront()
     }
 
-    /// The pane in front is seen, and, on the runner, the last workspace.
+    /// The pane in front is seen and dated, and, on the runner, the last workspace.
     private mutating func cameToFront() {
         guard let pane = focusedPane else { return }
+        broughtToFront += 1
+        panes[pane.id]?.lastFocused = broughtToFront
         note(pane.place)
         seeFront()
     }
@@ -209,6 +213,7 @@ public struct Workbench: Hashable, Sendable {
         let closed = panes.values.first { $0.session == chat }.flatMap { close($0.id) }
         panes[pane]?.session = chat
         panes[pane]?.form = .chat
+        if let tab = tab(holding: pane)?.id { numbers[tab] = nil }
         panes[pane]?.chatState = closed?.chatState
         panes[pane]?.chatTitle = closed?.chatTitle
         return closed
@@ -274,10 +279,12 @@ public struct Workbench: Hashable, Sendable {
     }
 
     /// Focuses `pane` and selects its tab, as a click on it does; focusing another pane ends a zoom.
+    /// The tab's focus moves first, so only `pane` comes to front, never the pane its tab held.
     public mutating func focus(_ pane: PaneID) {
         guard let index = index(holding: pane) else { return }
-        selected = tabs[index].id
         if tabs[index].focused != pane { tabs[index].zoomed = nil }
+        tabs[index].focused = pane
+        selected = tabs[index].id
         focus(pane, at: index)
     }
 
