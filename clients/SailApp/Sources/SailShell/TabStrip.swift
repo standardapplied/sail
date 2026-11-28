@@ -527,7 +527,8 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.delegate = self
-        field.frame = NSRect(x: label.frame.minX, y: label.frame.minY, width: max(0, bounds.width - 2 * label.frame.minX), height: label.frame.height)
+        let inset = min(label.frame.minX, bounds.width - label.frame.maxX)
+        field.frame = NSRect(x: inset, y: label.frame.minY, width: max(0, bounds.width - 2 * inset), height: label.frame.height)
         self.field = field
         cancelled = false
         label.isHidden = true

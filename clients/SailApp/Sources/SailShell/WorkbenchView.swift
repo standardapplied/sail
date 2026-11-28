@@ -650,6 +650,7 @@ public final class WorkbenchView: NSView {
 
     @objc public func closePane(_: Any?) {
         if let file = filePaneHoldingKeys { return file.closePressed() }
+        model.selected.map(strip.reveal)
         guard let pane = focused else { return }
         end(pane, asking: "Close this terminal?")
     }
