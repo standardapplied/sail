@@ -360,8 +360,7 @@ class LoginRoutesTest {
     var removed = ask(sam, "DELETE", "/v1/logins/claude-code/work", null);
 
     assertEquals(
-        "2 live runs finish on the old `work`. An agent session already running keeps the key it"
-            + " started with until it ends; no workspace keeps any of it.",
+        "2 live runs finish on the old `work`. Sessions already running keep their key.",
         removed.map().get("note"));
   }
 

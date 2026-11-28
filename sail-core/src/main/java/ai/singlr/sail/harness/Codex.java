@@ -138,7 +138,7 @@ final class Codex implements Harness {
         new Mode(
             "full-access",
             "Full access",
-            "Runs every command without asking.",
+            "Runs everything without asking.",
             " --dangerously-bypass-approvals-and-sandbox",
             true));
   }
@@ -205,7 +205,7 @@ final class Codex implements Harness {
     return new SignIn(
         "Your ChatGPT account",
         Remedy.of("Choose “Sign in with Device Code” when it starts."),
-        Remedy.of("First turn on device code sign-in in your ChatGPT security settings."),
+        Remedy.of("First turn it on in ChatGPT's security settings."),
         AUTH);
   }
 

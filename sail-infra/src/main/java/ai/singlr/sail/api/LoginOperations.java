@@ -40,12 +40,10 @@ public final class LoginOperations {
   static final String REMOVED = "login_removed";
 
   /**
-   * What replacing or removing a harness login leaves: an agent session already running took the
-   * login into its harness when it started, and nothing of it rests in a workspace.
+   * What replacing, choosing or removing a harness login leaves: an agent session already running
+   * took the login into its harness when it started.
    */
-  static final String SESSIONS_KEEP =
-      "An agent session already running keeps the key it started with until it ends; no"
-          + " workspace keeps any of it.";
+  static final String SESSIONS_KEEP = "Sessions already running keep their key.";
 
   private final FdeStore fdes;
   private final RunStore runs;

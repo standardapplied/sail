@@ -119,14 +119,11 @@ final class ClaudeCodeChat implements HarnessChat {
         new Harness.Mode(
             "default",
             "Asks first",
-            "Asks before edits and commands, except safe ones.",
+            "Asks before edits and most commands.",
             " --permission-mode manual",
             false),
         ClaudeCode.permissionMode(
-            "acceptEdits",
-            "Edits freely",
-            "Changes files in this workspace without asking.",
-            false),
+            "acceptEdits", "Edits freely", "Edits and deletes files without asking.", false),
         ClaudeCode.permissionMode(
             "plan", "Plans first", "Changes nothing until you approve its plan.", false));
   }

@@ -310,12 +310,12 @@ final class ClaudeCode implements Harness {
   @Override
   public List<Mode> modes() {
     return List.of(
-        new Mode(
-            "default", "Claude Code's own", "Starts as Claude Code starts on its own.", "", false),
-        permissionMode("manual", "Manual", "Asks before it edits or runs a command.", false),
-        permissionMode("acceptEdits", "Accept edits", "Changes files without asking.", false),
+        new Mode("default", "Claude Code's own", "Uses Claude Code's default mode.", "", false),
+        permissionMode("manual", "Manual", "Asks before edits and most commands.", false),
+        permissionMode(
+            "acceptEdits", "Accept edits", "Edits and deletes files without asking.", false),
         permissionMode("plan", "Plan", "Changes nothing until you approve its plan.", false),
-        permissionMode("auto", "Auto", "Runs without asking, but blocks risky actions.", false),
+        permissionMode("auto", "Auto", "Runs without asking; blocks what looks risky.", false),
         permissionMode(
             "dontAsk", "Don't ask", "Runs only pre-approved actions; refuses the rest.", false),
         permissionMode(

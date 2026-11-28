@@ -1045,14 +1045,14 @@ class HarnessGoldenTest {
         shown(CODEX));
     assertEquals(
         List.of(
-            "default: Starts as Claude Code starts on its own.",
-            "manual: Asks before it edits or runs a command.",
-            "acceptEdits: Changes files without asking.",
+            "default: Uses Claude Code's default mode.",
+            "manual: Asks before edits and most commands.",
+            "acceptEdits: Edits and deletes files without asking.",
             "plan: Changes nothing until you approve its plan.",
-            "auto: Runs without asking, but blocks risky actions.",
+            "auto: Runs without asking; blocks what looks risky.",
             "dontAsk: Runs only pre-approved actions; refuses the rest.",
             "bypassPermissions: Runs everything without asking.",
-            "full-access: Runs every command without asking."),
+            "full-access: Runs everything without asking."),
         Stream.of(CLAUDE_CODE, CODEX)
             .flatMap(harness -> harness.modes().stream())
             .map(mode -> mode.name() + ": " + mode.about())
@@ -1138,7 +1138,7 @@ class HarnessGoldenTest {
         new SignIn(
             "Your ChatGPT account",
             Remedy.of("Choose “Sign in with Device Code” when it starts."),
-            Remedy.of("First turn on device code sign-in in your ChatGPT security settings."),
+            Remedy.of("First turn it on in ChatGPT's security settings."),
             ".codex/auth.json"),
         CODEX.signIn());
   }

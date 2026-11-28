@@ -52,8 +52,8 @@ class LiveChatTest {
       "Let it work in the folder `/home/dev/workspace`, for this session only.";
 
   private static final String EDITS_FREELY =
-      "Switch this chat to Edits freely: Changes files in this workspace without asking. It stays"
-          + " for the rest of this chat.";
+      "Switch this chat to Edits freely: Edits and deletes files without asking. It stays for the"
+          + " rest of this chat.";
 
   private static Detail written(String path, String text) {
     return new Detail.Edit(
@@ -503,18 +503,19 @@ class LiveChatTest {
 
   /**
    * Every claim a chat mode's words make, against the recorded decision it rests on. Asks first
-   * (init {@code default}) asks before edits (a Write asked) and commands ({@code date} asked),
-   * except safe ones ({@code sleep} and {@code echo} ran without asking). Edits freely (init {@code
-   * acceptEdits}) changes files in this workspace without asking (a Write, {@code rm}, {@code mv},
-   * {@code cp}, {@code sed -i} and {@code nice rm} inside it ran unasked), and claims nothing of
-   * elsewhere, where {@code rm} asked. Plans first's words rest on no decision here.
+   * (init {@code default}) asks before edits (a Write asked) and most commands ({@code date} asked;
+   * {@code sleep} and {@code echo} ran without asking, so not all). Edits freely (init {@code
+   * acceptEdits}) edits and deletes files without asking (a Write, {@code rm}, {@code mv}, {@code
+   * cp}, {@code sed -i} and {@code nice rm} inside the workspace ran unasked), and claims nothing
+   * of elsewhere, where {@code rm} asked. Plans first's words rest on no decision here: proving
+   * them takes one recorded plan-mode turn that tries a Write.
    */
   @Test
   void everyModeWordIsARecordedDecision() {
     assertEquals(
         List.of(
-            "default: Asks before edits and commands, except safe ones.",
-            "acceptEdits: Changes files in this workspace without asking."),
+            "default: Asks before edits and most commands.",
+            "acceptEdits: Edits and deletes files without asking."),
         CLAUDE_CODE.modes().stream()
             .filter(mode -> !mode.name().equals("plan"))
             .map(mode -> mode.name() + ": " + mode.about())

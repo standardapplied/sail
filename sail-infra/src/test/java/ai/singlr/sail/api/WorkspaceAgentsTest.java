@@ -371,12 +371,7 @@ class WorkspaceAgentsTest {
           harness);
     }
     assertEquals(
-        List.of(
-            false,
-            List.of(
-                Map.of(
-                    "text",
-                    "First turn on device code sign-in in your ChatGPT security settings."))),
+        List.of(false, List.of(Map.of("text", "First turn it on in ChatGPT's security settings."))),
         List.of(
             ((Map<?, ?>) offered.offer("claude-code").get("sign_in")).containsKey("more"),
             ((Map<?, ?>) offered.offer("codex").get("sign_in")).get("more")),

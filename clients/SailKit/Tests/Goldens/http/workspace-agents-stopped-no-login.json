@@ -12,13 +12,13 @@
             "mode_default": "default",
             "modes": [
               {
-                "about": "Asks before edits and commands, except safe ones.",
+                "about": "Asks before edits and most commands.",
                 "label": "Asks first",
                 "mode": "default",
                 "risky": false
               },
               {
-                "about": "Changes files in this workspace without asking.",
+                "about": "Edits and deletes files without asking.",
                 "label": "Edits freely",
                 "mode": "acceptEdits",
                 "risky": false
@@ -52,19 +52,19 @@
           "mode_default": "default",
           "modes": [
             {
-              "about": "Starts as Claude Code starts on its own.",
+              "about": "Uses Claude Code's default mode.",
               "label": "Claude Code's own",
               "mode": "default",
               "risky": false
             },
             {
-              "about": "Asks before it edits or runs a command.",
+              "about": "Asks before edits and most commands.",
               "label": "Manual",
               "mode": "manual",
               "risky": false
             },
             {
-              "about": "Changes files without asking.",
+              "about": "Edits and deletes files without asking.",
               "label": "Accept edits",
               "mode": "acceptEdits",
               "risky": false
@@ -76,7 +76,7 @@
               "risky": false
             },
             {
-              "about": "Runs without asking, but blocks risky actions.",
+              "about": "Runs without asking; blocks what looks risky.",
               "label": "Auto",
               "mode": "auto",
               "risky": false
@@ -124,7 +124,7 @@
           "mode_default": "full-access",
           "modes": [
             {
-              "about": "Runs every command without asking.",
+              "about": "Runs everything without asking.",
               "label": "Full access",
               "mode": "full-access",
               "risky": true
