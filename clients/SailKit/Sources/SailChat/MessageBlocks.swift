@@ -45,6 +45,8 @@ public struct MessageBlocks: Sendable {
     public private(set) var settled: [Block] = []
     public private(set) var open: [Block] = []
     private var tail = ""
+    /// The UTF-8 bytes all appends have read, for the tests that hold it linear in the text.
+    private(set) var scanned = 0
 
     public init(_ text: String = "") {
         append(text)
@@ -59,6 +61,7 @@ public struct MessageBlocks: Sendable {
     /// Reads only from the first open block's line on: what settled is never read again.
     public mutating func append(_ text: String) {
         tail += text
+        scanned += tail.utf8.count
         let lines = Reader.lines(tail)
         let read = Reader(lines: lines, depth: 0).all()
         let unfinished = tail.utf8.last.map { $0 == UInt8(ascii: "\n") ? lines.count : lines.count - 1 } ?? 0

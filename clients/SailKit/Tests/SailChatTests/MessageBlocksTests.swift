@@ -289,8 +289,21 @@ enum Examples {
         #expect(MessageBlocks.split("Title\n=====") == [p("Title\n=====")])
         #expect(MessageBlocks.split("Title\n-----") == [p("Title"), .rule])
         #expect(MessageBlocks.split("> quoted\nlazy") == [quote(p("quoted")), p("lazy")])
-        #expect(MessageBlocks.split("text\n| a |\n| - |") == [p("text\n| a |\n| - |")])
         #expect(MessageBlocks.split("[ref]: https://x.dev\n\n$$x$$") == [p("[ref]: https://x.dev"), p("$$x$$")])
+    }
+
+    @Test func aTableMayEndAParagraph() {
+        #expect(MessageBlocks.split("Here is the comparison:\n| a | b |\n|---|---|\n| 1 | 2 |") == [p("Here is the comparison:"), table([.none, .none], ["a", "b"], [["1", "2"]])])
+        #expect(MessageBlocks.split("one\ntwo\n| a |\n| - |") == [p("one\ntwo"), table([.none], ["a"], [])])
+        #expect(MessageBlocks.split("text\n| a |\n| -x |") == [p("text\n| a |\n| -x |")])
+    }
+
+    @Test func aBackslashBeforeAPipeEscapesItOnlyWhenItIsNotEscapedItself() {
+        #expect(MessageBlocks.split("| a | b |\n|---|---|\n| x\\\\| y |\n| p \\| q |") == [table([.none, .none], ["a", "b"], [["x\\\\", "y"], ["p | q", ""]])])
+    }
+
+    @Test func aLoneCarriageReturnEndsALine() {
+        #expect(MessageBlocks.split("# T\rpara\r- x\r\n```\r\ncode\r```") == [h(1, "T"), p("para"), bullets([p("x")]), code("code")])
     }
 
     @Test func blankTextHasNoBlocks() {
@@ -303,7 +316,12 @@ enum Examples {
 /// comes, so the view lays a settled block out once.
 @Suite(.timeLimit(.minutes(1))) struct MessageBlocksStreamTests {
     static func texts() throws -> [String] {
-        try Replies.names.map(Replies.text) + Examples.all.map(\.0) + ["Some text\n# Title\nmore", "| a |\n| - |\n| 1 |\n---x\n\nend", "Text\n| a |\n| -x |"]
+        try Replies.names.map(Replies.text) + Examples.all.map(\.0) + [
+            "Some text\n# Title\nmore", "| a |\n| - |\n| 1 |\n---x\n\nend", "Text\n| a |\n| -x |",
+            "Here is the comparison:\n| a | b |\n|---|---|\n| 1 | 2 |", "# H\nText\n| a |\n| -x |\nmore",
+            "one\ntwo\nthree\n| a |\n| - |\n| 1 |\n\n- x\n- y\n\n  z\n- w\n#", "# T\rpara\r- x\r\n```\r\ncode\r```\r\n",
+            "```\na\nb\n```\nafter\n```\nnever closed\n", "1. a\n2. b\n   ```\n   c\n   ```\n3) d\n\n> q\n> r\nend",
+        ]
     }
 
     static func prefixes(of text: String) -> [String] {
@@ -334,10 +352,12 @@ enum Examples {
         var faults: [String] = []
         for text in try Self.texts() {
             let whole = MessageBlocks.split(text)
-            var stream = MessageBlocks()
+            var stream = MessageBlocks(), sofar = ""
             for piece in Self.pieces(of: text, by: size) {
                 let before = stream.settled
                 stream.append(piece)
+                sofar += piece
+                if stream.blocks != MessageBlocks.split(sofar) { faults.append("reads otherwise than the text so far: \(sofar.debugDescription)") }
                 if !stream.settled.starts(with: before) { faults.append("unsettled a block: \(text.debugDescription)") }
                 if !whole.starts(with: stream.settled) { faults.append("settled what the whole text reads otherwise: \(text.debugDescription)") }
             }
@@ -494,5 +514,31 @@ enum Examples {
         let text = "|" + String(repeating: "a|", count: cells) + "\n|" + String(repeating: "-|", count: cells) + "\n| 1 |"
         #expect(MessageBlocks.split(text) == [p(text)])
         #expect(MessageBlocks.split(Self.wideHeader + "| 1 |") == [table(Array(repeating: .none, count: MessageBlocks.columns), Array(repeating: "a", count: MessageBlocks.columns), [["1"] + Array(repeating: "", count: MessageBlocks.columns - 1)])])
+    }
+}
+
+/// A block that goes on and on streams in pieces: each append reads only what came since the last
+/// finished line of the open block, so what all appends read is linear in the text.
+@Suite(.timeLimit(.minutes(1))) struct MessageBlocksStreamCostTests {
+    struct Growing: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let head: String
+        let unit: String
+    }
+
+    static let growing = [
+        Growing(testDescription: "a file in one fence", head: "```swift\n", unit: "    let value = compute(index, of: items)\n"),
+        Growing(testDescription: "a paragraph", head: "", unit: "words that go on and on in one paragraph\n"),
+        Growing(testDescription: "a table", head: "| a | b |\n|---|---|\n", unit: "| a cell of words | another cell |\n"),
+        Growing(testDescription: "a list", head: "", unit: "- an item of a few words here\n"),
+        Growing(testDescription: "a loose ordered list", head: "", unit: "1. an item of a few words\n\n"),
+    ]
+
+    @Test(arguments: growing) func streamingTheLongestFourTimesOverReadsInLinearTime(_ shape: Growing) {
+        let text = String(String(shape.head + String(repeating: shape.unit, count: 4 * 65_536 / shape.unit.utf8.count + 1)).unicodeScalars.prefix(4 * 65_536))
+        var stream = MessageBlocks()
+        for piece in MessageBlocksStreamTests.pieces(of: text, by: 16) { stream.append(piece) }
+        #expect(stream.blocks == MessageBlocks.split(text))
+        #expect(stream.scanned <= 8 * text.utf8.count, "read \(stream.scanned) bytes of \(text.utf8.count)")
     }
 }
