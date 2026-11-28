@@ -1,12 +1,13 @@
 import Foundation
-import SailAPI
+@testable import SailAPI
 import SailKitTestSupport
 import Testing
 
 /// The fake chat server later slices test against answers as the server's goldens do: a read with
 /// items after its seq at once, else held until one is appended (answered once) or its bound
-/// passes; a message with its seq, queued while a turn is open; an end, a restart, an ended sign-in
-/// and a chat gone, each to every read it holds.
+/// passes; an item appended as the server writes its type; a message with its seq, queued while
+/// the test says a turn is open; an end, a restart, an ended sign-in and a chat gone, each to every
+/// read it holds.
 @Suite(.timeLimit(.minutes(1))) struct ChatDeskTests {
     static func client(_ desk: ChatDesk, told: Told = Told()) -> SailClient {
         SailClient(transport: desk, token: "tok") { told.tell() }
@@ -24,20 +25,40 @@ import Testing
         let client = Self.client(desk)
         let read = Task { try await client.send(.chat(fifthChat, after: 5)) }
         await desk.holding(1)
-        let seq = try desk.append("text", to: fifthChat, ["text": "Reading it.", "new_paragraph": true, "clipped": false])
+        let seq = try desk.append("text", to: fifthChat, ["text": "Reading it."])
         let page = try await read.awaited
         #expect(seq == 6 && page.items.map(\.seq) == [6] && !page.ended)
-        let said = try Self.text("Reading it.")
-        #expect(page.items.first?.body == said.map(ChatItem.Body.text))
-        try desk.append("text", to: fifthChat, ["text": " More.", "new_paragraph": false, "clipped": false])
+        #expect(page.items.first?.body == .text(.init(under: nil, text: "Reading it.", newParagraph: true, clipped: false)))
+        try desk.append("text", to: fifthChat, ["text": " More.", "new_paragraph": false])
         #expect(desk.held == 0)
         #expect(try await client.send(.chat(fifthChat, after: 6)).items.map(\.seq) == [7])
     }
 
-    @Test func messagesAreTakenWithTheirSeqQueuedWhileATurnIsOpenAsTheGoldensSay() async throws {
+    /// Every item appended is the server's own of its type with what the test gives in place of its
+    /// fields, so a field the server adds reaches every test that appends; a type it writes none of
+    /// is no item.
+    @Test func anAppendedItemIsTheServersOwnOfItsTypeWithTheFieldsGiven() async throws {
+        let desk = try ChatDesk("chat-items")
+        let written = try ChatTests.every().items
+        guard case let .permission(asked) = written.first(where: { if case .permission = $0.body { true } else { false } })?.body else {
+            Issue.record("the server writes no permission")
+            return
+        }
+        try desk.append("permission", to: fifthChat, ["words": "Run the build", "agent": "agent-2"])
+        let page = try await Self.client(desk).send(.chat(fifthChat, after: 5))
+        #expect(page.items.map(\.seq) == [6] && page.items[0].at.milliseconds == Goldens.pinnedMilliseconds)
+        #expect(page.items[0].body == .permission(.init(
+            id: asked.id, call: asked.call, agent: "agent-2", kind: asked.kind, words: "Run the build", reason: asked.reason,
+            detail: asked.detail, always: asked.always, clipped: asked.clipped
+        )))
+        #expect(throws: GoldenError.self) { try desk.append("drydock", to: fifthChat) }
+    }
+
+    @Test func messagesAreTakenWithTheirSeqQueuedWhileTheTestSaysATurnIsOpen() async throws {
         let desk = try ChatDesk("chat-items")
         let client = Self.client(desk)
         let again = try await client.send(.send("again", chat: fifthChat))
+        desk.turnOpen(fifthChat, true)
         let queued = try await client.send(.send("and this", chat: fifthChat))
         #expect(again == (try Endpoint<ChatSent>.send("again", chat: fifthChat).decode(response(try Exchange("chat-message-again")))))
         #expect(queued == (try Endpoint<ChatSent>.send("and this", chat: fifthChat).decode(response(try Exchange("chat-message-queued")))))
@@ -98,9 +119,12 @@ import Testing
         let read = Task { try await client.send(.chat(fifthChat, after: 5)) }
         await desk.holding(1)
         desk.erase(fifthChat)
-        let gone = Refusal(code: .known(.notFound), message: "There is no chat \(fifthChat) of yours here.")
-        await #expect(throws: SailError.refused(gone)) { try await read.awaited }
-        await #expect(throws: SailError.refused(gone)) { try await client.send(.chat(fifthChat, after: 0)) }
+        let recorded = #expect(throws: SailError.self) {
+            try Endpoint<ChatPage>.chat(fifthChat, after: 0).decode(response(try Exchange("refusal-chat-not-found")))
+        }
+        let gone = try #require(recorded)
+        await #expect(throws: gone) { try await read.awaited }
+        await #expect(throws: gone) { try await client.send(.chat(fifthChat, after: 0)) }
     }
 
     @Test func aCancelledReadLetsGoAndARouteItDoesNotServeIsUnreachable() async throws {
@@ -113,11 +137,5 @@ import Testing
         #expect(desk.held == 0)
         await #expect(throws: SailError.self) { try await client.send(.interrupt(chat: fifthChat)) }
         #expect(desk.requests.map(\.route).last == "POST /v1/sessions/\(fifthChat)/chat:interrupt")
-    }
-
-    static func text(_ text: String) throws -> ChatItem.Text? {
-        let json = #"{"seq":1,"at":"\#(ChatDesk.at)","type":"text","text":"\#(text)","new_paragraph":true,"clipped":false}"#
-        guard case let .text(said) = try SailJSON.decode(ChatItem.self, from: Data(json.utf8), route: "text").body else { return nil }
-        return said
     }
 }

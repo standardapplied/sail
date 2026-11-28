@@ -144,7 +144,7 @@ package enum SailJSON {
     }
 
     /// `path` as the server spells it: `rooms[0].created_at`.
-    private static func field(_ path: [any CodingKey]) -> String {
+    package static func field(_ path: [any CodingKey]) -> String {
         guard !path.isEmpty else { return "(body)" }
         return path.reduce(into: "") { field, key in
             if let index = key.intValue {

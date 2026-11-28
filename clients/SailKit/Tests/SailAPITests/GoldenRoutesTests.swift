@@ -186,6 +186,38 @@ func colorsAndSize(_ colors: [String]) -> [String: ChatAnswer.Given] {
 }
 
 /// The project the server's golden `project-created` creates, whole.
+/// The code each chat refusal is answered with. A chat refusal is named for the chat route it
+/// refuses and why, not for its code (many share `invalid_request` or `not_found`), so its code is
+/// held here instead of by its name.
+let chatRefusals: [String: ErrorCode] = [
+    "refusal-chat-after-invalid": .invalidRequest,
+    "refusal-chat-always-not-offered": .invalidRequest,
+    "refusal-chat-always-not-offered-redirect": .invalidRequest,
+    "refusal-chat-answer-ended": .conflict,
+    "refusal-chat-answer-invalid": .invalidRequest,
+    "refusal-chat-answer-not-a-choice": .invalidRequest,
+    "refusal-chat-answer-not-taken": .invalidRequest,
+    "refusal-chat-end-not-found": .notFound,
+    "refusal-chat-ended": .conflict,
+    "refusal-chat-inside-invalid": .invalidRequest,
+    "refusal-chat-interrupt-not-yours": .notFound,
+    "refusal-chat-invalid-id": .invalidRequest,
+    "refusal-chat-launch-failed": .agentLaunchFailed,
+    "refusal-chat-login-not-stored": .loginNotStored,
+    "refusal-chat-message-not-found": .notFound,
+    "refusal-chat-mode-not-a-chat-mode": .invalidRequest,
+    "refusal-chat-mode-not-offered": .invalidRequest,
+    "refusal-chat-mode-not-yours": .notFound,
+    "refusal-chat-mode-turn-open": .turnOpen,
+    "refusal-chat-no-chat-form": .invalidRequest,
+    "refusal-chat-not-found": .notFound,
+    "refusal-chat-not-your-workspace": .notYourWorkspace,
+    "refusal-chat-request-answered": .requestAnswered,
+    "refusal-chat-request-not-found": .notFound,
+    "refusal-chat-request-not-yours": .notFound,
+    "refusal-chat-request-withdrawn": .requestWithdrawn,
+]
+
 let marina = ProjectDefinition(
     name: "marina",
     repos: [ProjectDefinition.Repo(url: "https://github.com/harbor/app.git", path: "app"), ProjectDefinition.Repo(url: "https://github.com/harbor/docs.git", path: "docs")],
@@ -216,6 +248,7 @@ func answer<Response>(
     @Test func everyRecordedExchangeIsOneThisClientMakes() throws {
         #expect(Set(calls.keys).union(refusalsOfRoutesNotYetCalled).union(answersOfRoutesNotYetCalled).union(passkeyExchanges).union(reachExchanges)
             == Set(try Goldens.names(in: "http")))
+        #expect(Set(chatRefusals.keys) == Set(try Goldens.names(in: "http").filter { $0.hasPrefix("refusal-chat-") }))
     }
 
     @Test(arguments: calls.keys.sorted())
@@ -234,8 +267,12 @@ func answer<Response>(
             #expect(["refusal-missing-bearer-token", "refusal-invalid-bearer-token"].contains(name), "\(name) ended the session")
         case let .failure(.refused(refusal)):
             #expect(exchange.status >= 400)
-            let named = "refusal-" + refusal.code.rawValue.replacingOccurrences(of: "_", with: "-")
-            #expect(name == named || name.hasPrefix(named + "-") || name.hasPrefix("refusal-chat-"), "\(name) is named for another code than \(named)")
+            if let code = chatRefusals[name] {
+                #expect(refusal.code == .known(code), "\(name) refuses with \(refusal.code.rawValue), not \(code.rawValue)")
+            } else {
+                let named = "refusal-" + refusal.code.rawValue.replacingOccurrences(of: "_", with: "-")
+                #expect(name == named || name.hasPrefix(named + "-"), "\(name) is named for another code than \(named)")
+            }
         case let .failure(error):
             Issue.record("\(name): \(error)")
         }
@@ -352,14 +389,17 @@ func answer<Response>(
     }
 
     /// On a box with no terminal door the server offers Claude Code alone, for a chat, and the app
-    /// reads that offer as it reads it beside a door: it decodes no form and holds no rule of doors.
+    /// reads that offer as it reads it beside a door but for its forms, which are the server's: it
+    /// holds no rule of doors.
     @Test func whatCanStartOnABoxWithNoTerminalDoorIsReadAsAnswered() throws {
         let agents = Endpoint.agents(workspace: "dock", project: "harbor")
         let doorless = try agents.decode(response(try Exchange("workspace-agents-dock-no-terminal-door")))
         let withDoor = try agents.decode(response(try Exchange("workspace-agents-dock")))
         #expect(doorless.refusal == nil && doorless.offered.map(\.harness) == ["claude-code"])
         #expect(withDoor.offered.map(\.harness) == ["claude-code", "codex"])
-        #expect(doorless.offered.first == withDoor.offered.first)
+        let (alone, beside) = (try #require(doorless.offered.first), try #require(withDoor.offered.first))
+        #expect(alone.forms == [.known(.chat)] && beside.forms == [.known(.terminal), .known(.chat)])
+        #expect(alone.chat == beside.chat && alone.modes == beside.modes && alone.declaration == beside.declaration && alone.login == beside.login)
         #expect(!doorless.terminal && withDoor.terminal)
         let refused = try agents.decode(response(try Exchange("workspace-agents-not-yours")))
         #expect(refused.terminal, "a refused answer says it too")

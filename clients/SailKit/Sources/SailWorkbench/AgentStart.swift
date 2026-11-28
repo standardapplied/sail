@@ -302,12 +302,20 @@ public struct NewSession: Equatable, Sendable {
         return false
     }
 
+    /// What Start does now. A harness it offers that has no way in for its form (a chat that does
+    /// not sign in inside, with no key stored) is refused as the server refuses it, with the server's
+    /// words for making a key, so Start never sends what the server refuses.
     public var readiness: Readiness {
         guard case let .harness(harness) = chosen, let offer = offer(harness), let form = form(of: harness), let mode = mode(of: harness) else {
             return every.contains(chosen) ? .shell : .nothing
         }
         if let refusal = offer.refusal { return .refused(refusal) }
-        return .start(AgentStart(harness: harness, display: offer.display, mode: mode, inside: way(of: harness) != .key, form: form))
+        guard let way = way(of: harness), Self.offered(way, by: offer, as: form) else { return .refused(Self.keyless(offer)) }
+        return .start(AgentStart(harness: harness, display: offer.display, mode: mode, inside: way != .key, form: form))
+    }
+
+    private static func keyless(_ offer: AgentOffer) -> Refusal {
+        Refusal(code: .known(.loginNotStored), message: offer.declaration.storable?.said ?? NewSessionWords.storeKey)
     }
 
     /// The start Start makes now, nil when it makes none or opens a shell; the memory then holds

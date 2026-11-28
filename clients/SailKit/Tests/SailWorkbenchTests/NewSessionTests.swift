@@ -477,6 +477,23 @@ import Testing
         #expect(made?.inside == false)
     }
 
+    /// A chat that signs in only with a key, where none is stored, has no Start: it is refused in
+    /// the server's code, with the server's words for making the key.
+    @Test func aChatWithNoWayInIsRefusedAndHasNoStart() throws {
+        let keyless = try Exchange("workspace-agents-dock-no-login").altered(at: ["offered", 0, "chat", "inside"], to: false)
+        let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: keyless.body))
+        let claude = try #require(agents.offered.first)
+        #expect(claude.login == nil && claude.chat?.inside == false)
+        var panel = NewSession(agents, memory: ModeMemory(), preference: .chat)
+        #expect(panel.chosen == .harness(claude.harness))
+        #expect(panel.readiness == .refused(Refusal(code: .known(.loginNotStored), message: "Create an API key in the Claude Console.")))
+        #expect(NewSessionWords.primary(panel.readiness) == nil && !panel.startsAgain)
+        let made = panel.start()
+        #expect(made == nil && panel.memory == ModeMemory())
+        var terminal = NewSession(agents, memory: ModeMemory(), preference: .terminal)
+        #expect(terminal.start()?.inside == true, "a terminal, which signs in inside, was refused")
+    }
+
     @Test func aChatPersonWhereNothingChatsIsOfferedNothing() throws {
         let unchatty = try Exchange("workspace-agents-dock").altered(at: ["offered", 0, "forms"], to: ["terminal"])
         let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: unchatty.body))

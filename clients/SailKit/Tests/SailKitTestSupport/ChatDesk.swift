@@ -5,14 +5,13 @@ import Synchronization
 /// A chat server for tests, as a ``Transport``. It holds each chat's items and reads them as the
 /// server does: at once when it holds items after the seq asked from or the chat has ended, else
 /// held until an item is appended or the hold's bound passes (``boundPasses()``, the test's clock,
-/// never the wall's). It takes a message with its seq, queued while a turn is open, and ends a
-/// chat (`POST /v1/sessions/{id}:end` or ``end(_:)``). It drops every held read as a restart does,
-/// answers every call as an ended sign-in (401), and answers a chat gone as not found (404).
-/// Seeded from `chat-items*.json` goldens. Any other route is unreachable through it.
+/// never the wall's). It takes a message with its seq, queued while the test says a turn is open
+/// (``turnOpen(_:_:)``: it decides no turn itself), and ends a chat (`POST /v1/sessions/{id}:end` or
+/// ``end(_:)``). It drops every held read as a restart does, answers every call as an ended sign-in
+/// (401), and answers a chat gone as not found (404), each in a golden's words. Seeded from
+/// `chat-items*.json` goldens; every item it logs starts as the server's own of its type, in
+/// `chat/items.json`. Any other route is unreachable through it.
 public final class ChatDesk: Transport, Sendable {
-    /// When every item it logs was logged: the instant the server's goldens pin.
-    public static let at = "2026-11-11T09:00:00.656Z"
-
     private struct Chat {
         var items: [(seq: Int64, json: Data)] = []
         var ended = false
@@ -64,15 +63,31 @@ public final class ChatDesk: Transport, Sendable {
         state.withLock { $0.holds.count }
     }
 
-    /// Logs an item of `type` with `fields` in chat `session`, a new one where it holds none, and
-    /// answers the reads it holds there; the item's seq.
+    /// Logs an item of `type` in chat `session`, a new one where it holds none: the server's first
+    /// of that type in `chat/items.json`, `fields` given in place of its own, at the next seq; and
+    /// answers the reads it holds there. The item's seq.
     @discardableResult
     public func append(_ type: String, to session: String, _ fields: [String: any Sendable] = [:]) throws -> Int64 {
-        try log(in: session) { _, seq in Self.item(type, seq: seq, fields) }.seq
+        let item = try Self.written(type)
+        return try log(in: session) { _, seq in Self.item(item, seq: seq, fields) }.seq
     }
 
-    private static func item(_ type: String, seq: Int64, _ fields: [String: Any]) -> [String: Any] {
-        fields.merging(["seq": seq, "at": at, "type": type]) { _, given in given }
+    /// Whether a turn is open in chat `session`, which it holds, so a message sent there is queued.
+    public func turnOpen(_ session: String, _ open: Bool) {
+        state.withLock { $0.chats[session]?.turnOpen = open }
+    }
+
+    /// The server's first item of `type` among those it writes one of each of.
+    private static func written(_ type: String) throws -> [String: Any] {
+        let items = try Goldens.object("chat/items.json")["items"] as? [[String: Any]] ?? []
+        guard let item = items.first(where: { $0["type"] as? String == type }) else {
+            throw GoldenError(reason: "the server writes no \(type) in chat/items.json")
+        }
+        return item
+    }
+
+    private static func item(_ written: [String: Any], seq: Int64, _ fields: [String: Any]) -> [String: Any] {
+        written.merging(fields) { _, given in given }.merging(["seq": seq]) { _, seq in seq }
     }
 
     /// Answers every read it holds with no items, as the server does when its hold's bound passes.
@@ -131,7 +146,7 @@ public final class ChatDesk: Transport, Sendable {
         state.withLock { $0.requests.append(request) }
         let route = try Route(request)
         if state.withLock({ $0.signedOut }) { return Self.signedOut }
-        guard state.withLock({ $0.chats[route.session] != nil }) else { return Self.notFound(route.session) }
+        guard state.withLock({ $0.chats[route.session] != nil }) else { return Self.notFound }
         switch (request.method, route.what) {
         case let (.get, .read(after)): return try await read(route.session, after: after).get()
         case (.post, .send): return try send(request, in: route.session)
@@ -176,7 +191,8 @@ public final class ChatDesk: Transport, Sendable {
         }
         if state.withLock({ $0.chats[session]?.ended == true }) { return Self.recorded("refusal-chat-ended") }
         do {
-            let message = try log(in: session) { chat, seq in Self.item("message", seq: seq, ["text": text, "queued": chat.turnOpen]) }
+            let written = try Self.written("message")
+            let message = try log(in: session) { chat, seq in Self.item(written, seq: seq, ["text": text, "queued": chat.turnOpen]) }
             return Self.ok(["queued": message.queued ?? false, "schema_version": 1, "seq": message.seq])
         } catch {
             throw .unsendable("\(error)")
@@ -186,7 +202,6 @@ public final class ChatDesk: Transport, Sendable {
     /// What the desk reads of an item it logs.
     private struct Head: Decodable {
         let seq: Int64
-        let type: String
         let queued: Bool?
     }
 
@@ -199,23 +214,11 @@ public final class ChatDesk: Transport, Sendable {
             let json = try JSONSerialization.data(withJSONObject: make(chat, (chat.items.last?.seq ?? 0) + 1), options: .sortedKeys)
             let head = try JSONDecoder().decode(Head.self, from: json)
             chat.items.append((head.seq, json))
-            chat.turnOpen = Self.opens(head.type, queued: head.queued == true) ?? chat.turnOpen
             state.chats[session] = chat
             return head
         }
         answer { $0.session == session && $0.after < head.seq }
         return head
-    }
-
-    /// Whether an item of `type` opens a turn (true) or closes one (false), as the server's rule
-    /// has it; nil for one that does neither.
-    private static func opens(_ type: String, queued: Bool) -> Bool? {
-        switch type {
-        case "message": queued ? nil : true
-        case "delivered", "self_started": true
-        case "turn_ended", "interrupted": false
-        default: nil
-        }
     }
 
     /// Answers each held read `picked` picks with what it is owed now: the items after its seq, the
@@ -234,7 +237,7 @@ public final class ChatDesk: Transport, Sendable {
 
     private static func owed(_ state: State, _ hold: Hold) -> HTTPResponse? {
         if state.signedOut { return signedOut }
-        guard state.chats[hold.session] != nil else { return notFound(hold.session) }
+        guard state.chats[hold.session] != nil else { return notFound }
         return page(state, hold.session, after: hold.after)
     }
 
@@ -257,17 +260,17 @@ public final class ChatDesk: Transport, Sendable {
         recorded("refusal-missing-bearer-token")
     }
 
-    private static func notFound(_ session: String) -> HTTPResponse {
-        refusal(404, code: "not_found", message: "There is no chat \(session) of yours here.")
+    /// The server's answer to a read of a chat it does not hold, as its golden has it (of the
+    /// golden's chat, whichever is asked).
+    private static var notFound: HTTPResponse {
+        recorded("refusal-chat-not-found")
     }
 
     private static func recorded(_ name: String) -> HTTPResponse {
-        guard let exchange = try? Exchange(name) else { return refusal(500, code: "internal", message: "\(name) is no golden") }
+        guard let exchange = try? Exchange(name) else {
+            return ok(["error": ["code": "internal", "message": "\(name) is no golden", "field_errors": [Any]()], "schema_version": 1], status: 500)
+        }
         return HTTPResponse(status: exchange.status, body: exchange.body)
-    }
-
-    private static func refusal(_ status: Int, code: String, message: String) -> HTTPResponse {
-        ok(["error": ["code": code, "message": message, "field_errors": [Any]()], "schema_version": 1], status: status)
     }
 
     private static func ok(_ body: [String: Any], status: Int = 200) -> HTTPResponse {

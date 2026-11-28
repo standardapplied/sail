@@ -5,9 +5,9 @@ import Synchronization
 import Testing
 
 /// A chat as the server writes it: every item of each golden log decoded whole, each type and each
-/// field a case of this app's, a type it does not know kept by its name, a known one missing a field
-/// refused naming its seq; an ended sign-in and a refusal said through the one check; the agents
-/// route's forms and chat; and the person's preference.
+/// field a case of this app's, a type it does not know kept by its name, a known one whose body does
+/// not read kept as undecodable naming its seq; an ended sign-in and a refusal said through the one
+/// check; the agents route's forms and chat; and the person's preference.
 @Suite(.timeLimit(.minutes(1))) struct ChatTests {
     static func page(_ exchange: Exchange) throws -> ChatPage {
         try Endpoint<ChatPage>.chat(fifthChat, after: 0).decode(response(exchange))
@@ -113,20 +113,37 @@ import Testing
         #expect(bodies[30] == .turnEnded(.init(costUsd: nil, tokensIn: 100, tokensOut: 20, durationMs: 900)))
     }
 
-    @Test func everyDetailIsReadByItsOwnType() throws {
-        let details = try Self.every().items.compactMap { item -> ChatDetail? in if case let .tool(tool) = item.body { tool.detail } else { nil } }
-        #expect(details == [
-            .command(.init(line: "./gradlew test", background: true, clipped: false)),
-            .edit([
-                .init(kind: .known(.change), path: "a.txt", from: nil, before: "old", after: "new", everywhere: true, clipped: false),
-                .init(kind: .known(.add), path: "b.txt", from: nil, before: nil, after: "made", everywhere: false, clipped: false),
-                .init(kind: .known(.delete), path: "c.txt", from: nil, before: "gone", after: nil, everywhere: false, clipped: false),
-                .init(kind: .known(.move), path: "e.txt", from: "d.txt", before: "x", after: "y", everywhere: false, clipped: false),
-            ]),
-            .read(.init(path: "README.md", clipped: false)),
-            .search(.init(what: "TODO", where: "src", clipped: false)),
-            .fetch(.init(address: "https://example.com/docs", clipped: false)),
-            .other(.init(name: "tracker_lookup", input: #"{"id":7}"#, clipped: false)),
+    /// Each tool row whole, its detail read by its own type and the subagent it is under.
+    @Test func everyToolIsReadWithItsDetailByItsOwnTypeAndWhatItIsUnder() throws {
+        let tools = try Self.every().items.compactMap { item -> ChatItem.Tool? in if case let .tool(tool) = item.body { tool } else { nil } }
+        #expect(tools == [
+            .init(
+                under: nil, id: "toolu_cmd", kind: .known(.command), words: "Run the tests",
+                detail: .command(.init(line: "./gradlew test", background: true, clipped: false)), clipped: false
+            ),
+            .init(
+                under: "toolu_sub", id: "toolu_edit", kind: .known(.edit), words: "Edit four files",
+                detail: .edit([
+                    .init(kind: .known(.change), path: "a.txt", from: nil, before: "old", after: "new", everywhere: true, clipped: false),
+                    .init(kind: .known(.add), path: "b.txt", from: nil, before: nil, after: "made", everywhere: false, clipped: false),
+                    .init(kind: .known(.delete), path: "c.txt", from: nil, before: "gone", after: nil, everywhere: false, clipped: false),
+                    .init(kind: .known(.move), path: "e.txt", from: "d.txt", before: "x", after: "y", everywhere: false, clipped: false),
+                ]),
+                clipped: false
+            ),
+            .init(under: nil, id: "toolu_read", kind: .known(.read), words: "Read the README", detail: .read(.init(path: "README.md", clipped: false)), clipped: false),
+            .init(
+                under: nil, id: "toolu_find", kind: .known(.search), words: "Find the TODOs",
+                detail: .search(.init(what: "TODO", where: "src", clipped: false)), clipped: false
+            ),
+            .init(
+                under: nil, id: "toolu_web", kind: .known(.web), words: "Fetch the docs",
+                detail: .fetch(.init(address: "https://example.com/docs", clipped: false)), clipped: false
+            ),
+            .init(
+                under: nil, id: "toolu_mcp", kind: .known(.mcp), words: "Ask the tracker",
+                detail: .other(.init(name: "tracker_lookup", input: #"{"id":7}"#, clipped: false)), clipped: false
+            ),
         ])
     }
 
@@ -143,19 +160,63 @@ import Testing
         #expect(lit.kind == .unknown("lighthouse"))
     }
 
-    @Test func aKnownTypeMissingAFieldFailsThePageNamingTheSeq() throws {
+    /// A body that does not read is kept in its place, its reason naming its seq, and the items
+    /// around it read: a row the server kept as an older server wrote it never blanks a chat. An
+    /// entry without its seq, instant or type cannot be placed, so the page fails.
+    @Test func aKnownTypeMissingAFieldIsKeptUndecodableNamingItsSeqAndThePageReads() throws {
+        let missing = try Self.page(try Exchange("chat-items").altered(at: ["items", 2, "id"], to: nil))
+        #expect(missing.items.map(\.seq) == [1, 2, 3, 4, 5] && missing.items[2].at.milliseconds == Goldens.pinnedMilliseconds)
+        #expect(missing.items[2].body == .undecodable(type: "tool", reason: "id: it is missing, in the item at seq 3"))
+        #expect(missing.items[3].body == (try Self.page(try Exchange("chat-items"))).items[3].body)
+        let nested = try Self.page(try Exchange("chat-items").altered(at: ["items", 2, "detail", "background"], to: nil))
+        #expect(nested.items[2].body == .undecodable(type: "tool", reason: "detail.background: it is missing, in the item at seq 3"))
+        let null = try Self.page(try Exchange("chat-items").altered(at: ["items", 4, "tokens_in"], to: NSNull()))
+        #expect(null.items[4].body == .undecodable(type: "turn_ended", reason: "tokens_in: it is null, in the item at seq 5"))
         let route = "GET /v1/sessions/\(fifthChat)/chat?after=0"
-        #expect(throws: SailError.undecodable(Undecodable(route: route, field: "items[2].id", reason: "it is missing, in the item at seq 3"))) {
-            try Self.page(try Exchange("chat-items").altered(at: ["items", 2, "id"], to: nil))
+        for field in ["seq", "at", "type"] {
+            #expect(throws: SailError.undecodable(Undecodable(route: route, field: "items[0].\(field)", reason: "it is missing"))) {
+                try Self.page(try Exchange("chat-items").altered(at: ["items", 0, field], to: nil))
+            }
         }
-        #expect(throws: SailError.undecodable(Undecodable(route: route, field: "items[2].detail.background", reason: "it is missing, in the item at seq 3"))) {
-            try Self.page(try Exchange("chat-items").altered(at: ["items", 2, "detail", "background"], to: nil))
+    }
+
+    /// A text kept from before the server wrote `clipped` reads as one undecodable row, and the
+    /// message before it as itself.
+    @Test func aTextOfAnOlderShapeIsKeptAndThePageReads() throws {
+        let items = try #require(try Goldens.object("chat/items.json")["items"] as? [[String: Any]])
+        var text = try #require(items.first { $0["type"] as? String == "text" })
+        text["seq"] = 2
+        text.removeValue(forKey: "clipped")
+        let page = try Self.page(try Exchange("chat-items").altered(at: ["items", 1], to: text))
+        #expect(page.items.map(\.seq) == [1, 2, 3, 4, 5])
+        #expect(page.items[0].body == .message(.init(text: "hi", queued: false)))
+        #expect(page.items[1].body == .undecodable(type: "text", reason: "clipped: it is missing, in the item at seq 2"))
+    }
+
+    /// A request whose body does not read is kept, and the conversation after it reads: its answer,
+    /// the next request, the turn's end.
+    @Test func aPermissionWithABadFieldIsKeptAndTheConversationContinues() throws {
+        let bad = try Exchange("chat-items-answered").altered(at: ["items", 5, "words"], to: NSNull())
+        let items = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(bad)).items
+        let golden = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(try Exchange("chat-items-answered"))).items
+        #expect(items.count == golden.count && items[5].seq == 6)
+        #expect(items[5].body == .undecodable(type: "permission", reason: "words: it is null, in the item at seq 6"))
+        #expect(Array(items.dropFirst(6)) == Array(golden.dropFirst(6)) && Array(items.prefix(5)) == Array(golden.prefix(5)))
+    }
+
+    /// CI stays as strict as a failed page was: no item the server wrote reads as undecodable or
+    /// as a type this app does not know.
+    @Test func noGoldenItemIsUndecodableOrUnknown() throws {
+        var pages = [try Self.every()]
+        for name in try Goldens.names(in: "http").filter({ $0.hasPrefix("chat-items") }) {
+            pages.append(try Endpoint<ChatPage>.chat(fifthChat, after: 0).decode(response(try Exchange(name))))
         }
-        #expect(throws: SailError.undecodable(Undecodable(route: route, field: "items[4].tokens_in", reason: "it is null, in the item at seq 5"))) {
-            try Self.page(try Exchange("chat-items").altered(at: ["items", 4, "tokens_in"], to: NSNull()))
-        }
-        #expect(throws: SailError.undecodable(Undecodable(route: route, field: "items[0].seq", reason: "it is missing"))) {
-            try Self.page(try Exchange("chat-items").altered(at: ["items", 0, "seq"], to: nil))
+        #expect(pages.count > 4)
+        for item in pages.flatMap(\.items) {
+            switch item.body {
+            case .undecodable, .unknown: Issue.record("the item at seq \(item.seq) reads as \(item.body)")
+            default: continue
+            }
         }
     }
 

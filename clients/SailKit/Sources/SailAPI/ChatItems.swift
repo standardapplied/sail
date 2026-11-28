@@ -43,9 +43,11 @@ public struct ChatPage: Decodable, Equatable, Sendable {
     public let ended: Bool
 }
 
-/// One entry of a chat's log: its place in the log, when it was logged, and what it says. Every
-/// field a known type writes is read, and one missing fails the page naming the item's seq; a type
-/// this app does not know is ``Body/unknown(_:)``, so a newer server never stops a reader.
+/// One entry of a chat's log: its place in the log, when it was logged, and what it says. Without
+/// its seq, instant or type an entry cannot be placed, so the page fails. Every field a known type
+/// writes is read; a body that does not read (a row kept as an older server wrote it, without a
+/// field a later one requires) is ``Body/undecodable(type:reason:)``, its reason naming the seq, and
+/// a type this app does not know is ``Body/unknown(_:)``: neither stops a reader.
 public struct ChatItem: Decodable, Equatable, Sendable {
     public let seq: Int64
     public let at: Date
@@ -74,6 +76,7 @@ public struct ChatItem: Decodable, Equatable, Sendable {
         case selfStarted
         case failed(Failed)
         case turnEnded(TurnEnded)
+        case undecodable(type: String, reason: String)
         case unknown(String)
     }
 
@@ -90,7 +93,8 @@ public struct ChatItem: Decodable, Equatable, Sendable {
             body = try Self.body(type, from: decoder)
         } catch let error as DecodingError {
             guard let said = error.said else { throw error }
-            throw DecodingError.dataCorrupted(.init(codingPath: said.path, debugDescription: "\(said.reason), in the item at seq \(seq)"))
+            let field = SailJSON.field(Array(said.path.dropFirst(decoder.codingPath.count)))
+            body = .undecodable(type: type, reason: "\(field): \(said.reason), in the item at seq \(seq)")
         }
     }
 

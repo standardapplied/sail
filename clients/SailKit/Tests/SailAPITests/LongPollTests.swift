@@ -11,7 +11,8 @@ import Testing
 
 /// Chats read on the long-poll transport never take a connection another call waits for: eight
 /// reads held open by a real loopback server, which counts the connections it holds, and the
-/// project listing on the app's other transport still answers while all eight hold.
+/// project listing on the app's other transport still answers while all eight hold. A reader
+/// dropped mid-hold ends its request.
 @Suite(.timeLimit(.minutes(1))) struct LongPollTests {
     @Test func eightHeldReadsNeverDelayAProjectListing() async throws {
         let server = try HoldingServer()
@@ -27,6 +28,22 @@ import Testing
         for read in reads {
             #expect(try await read.awaited.items.isEmpty)
         }
+    }
+
+    /// A reader dropped mid-hold, as a closed chat tab drops it, ends its request at once rather
+    /// than holding a connection until the server answers. The session waits twice the long-polls'
+    /// timeout, past the suite's time limit, so a request left running fails by that limit.
+    @Test func aDroppedReaderEndsItsRequestWhileTheServerStillHoldsIt() async throws {
+        let server = try HoldingServer()
+        let base = try #require(URL(string: "http://127.0.0.1:\(server.port)"))
+        let patient = URLSessionTransport.longPolls
+        patient.timeoutIntervalForRequest *= 2
+        let polls = SailClient(transport: URLSessionTransport(base: base, configuration: patient), token: "tok")
+        let read = Task { try await polls.send(.chat("chat-1", after: 0)) }
+        await server.holding(1)
+        read.cancel()
+        await #expect(throws: SailError.self) { try await read.awaited }
+        #expect(server.held == 1, "the server answered the read")
     }
 
     @Test func aLongPollWaitsPastTheServersHold() {
