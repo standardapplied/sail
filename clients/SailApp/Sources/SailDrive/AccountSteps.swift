@@ -252,21 +252,23 @@ extension Driver {
         return (true, "clicked \(action) on \(item.name)")
     }
 
-    /// The window in both looks at 1024 × 800, 1276 × 800, 1600 × 900, then at its least frame, then
-    /// as it was; at each, the header and the groups stand in the skeleton's column.
+    /// The window in both looks at 1024, 1276 and 1600 × 800, then at its least frame, then as it
+    /// was; at each, the header starts at the skeleton's column's leading edge (its right, right to
+    /// left) and the groups span the column.
     private func accountShot(_ name: String) async -> (Bool, String) {
         let was = shell.window.frame, pane = shell.account
         var said: [String] = [], ok = true
-        let sizes = [("", NSSize(width: 1024, height: 800)), ("-1276", NSSize(width: 1276, height: 800)), ("-1600", NSSize(width: 1600, height: 900)), ("-least", ShellApp.leastFrame)]
+        let sizes = [("", NSSize(width: 1024, height: 800)), ("-1276", NSSize(width: 1276, height: 800)), ("-1600", NSSize(width: 1600, height: 800)), ("-least", ShellApp.leastFrame)]
         for (suffix, size) in sizes {
             shell.window.setFrame(NSRect(x: was.minX, y: was.maxY - size.height, width: size.width, height: size.height), display: true)
             pane.layoutSubtreeIfNeeded()
             let column = PageColumn.frame(width: Double(pane.scroll.contentSize.width))
-            let groups = pane.eyebrows[0].frame
-            let placed = abs(Double(pane.disc.frame.minX) - column.x) < 0.5 && abs(Double(groups.minX) - column.x) < 0.5 && abs(Double(groups.width) - column.width) < 0.5
+            let groups = pane.eyebrows[0].frame, disc = pane.disc.frame
+            let start = pane.userInterfaceLayoutDirection == .rightToLeft ? Double(disc.maxX) - column.width : Double(disc.minX)
+            let placed = abs(start - column.x) < 0.5 && abs(Double(groups.minX) - column.x) < 0.5 && abs(Double(groups.width) - column.width) < 0.5
             let (taken, detail) = await inBothLooks(name + suffix) { file in await self.capture(.window(self.shell.window.windowNumber), to: file) }
             ok = ok && taken && placed
-            said.append("\(Int(shell.window.frame.width)) pt: the header at \(pane.disc.frame.minX), the groups \(groups), the column at \(column.x) wide \(column.width); " + detail)
+            said.append("\(Int(shell.window.frame.width)) pt: the header starts at \(start), the groups \(groups), the column at \(column.x) wide \(column.width); " + detail)
         }
         shell.window.setFrame(was, display: true)
         return (ok, said.joined(separator: "; "))

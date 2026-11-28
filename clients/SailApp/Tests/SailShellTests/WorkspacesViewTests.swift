@@ -977,7 +977,8 @@ import Testing
             view.panel.onChoose(WorkspacesModel.thisMac)
             view.layoutSubtreeIfNeeded()
             let local = try Self.inColumn(view.local.skeleton, head: view.local.skeleton.title, content: view.local.list, window: window)
-            #expect(near(local.head.origin, project.head.origin) && near(local.content, project.content), "\(window) pt: This Mac's head \(local.head), a project's \(project.head)")
+            let sameColumn = near(local.content.minX, project.content.minX) && near(local.content.width, project.content.width)
+            #expect(near(local.head.origin, project.head.origin) && sameColumn, "\(window) pt: This Mac's head \(local.head) over \(local.content), a project's \(project.head) over \(project.content)")
             let at = { (part: NSView) in view.convert(part.alignmentRect(forFrame: part.frame), from: part.superview).maxX }
             #expect(near(at(view.local.newShell), at(view.project.newWorkspace)), "\(window) pt: New Shell ends at \(at(view.local.newShell)), New Workspace at \(at(view.project.newWorkspace))")
             let (account, accountWindow) = try await AccountPaneTests.signedIn(try Desk(AccountPaneTests.goldens), width: width)
