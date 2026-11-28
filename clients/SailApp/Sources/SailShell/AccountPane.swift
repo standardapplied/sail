@@ -84,6 +84,10 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     let heading = NSTextField(labelWithString: "")
     let email = NSTextField(labelWithString: "")
     let planeFrame = ListFrame(look: .light)
+    /// Where the groups stand in the page: the control plane's frame, as wide as the column.
+    package var groups: NSRect {
+        planeFrame.frame
+    }
     /// The control plane's list head, drawn as a list draws its own, and the hairline under it.
     private(set) var planeHead: HeadCell
     private let planeRule = NSBox()

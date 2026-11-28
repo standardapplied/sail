@@ -33,7 +33,7 @@ package final class LocalProjectView: NSView {
     /// A terminal's row title: its tab's title with "This Mac" said as "Shell" ("This Mac 3" is
     /// "Shell 3"), as a project's row drops the project from its tab's title; a title of the
     /// person's own as it is.
-    static func row(_ title: String) -> String {
+    package static func row(_ title: String) -> String {
         if title == WorkspacesModel.thisMac { return shell }
         let numbered = WorkspacesModel.thisMac + " "
         guard title.hasPrefix(numbered), Int(title.dropFirst(numbered.count)) != nil else { return title }
