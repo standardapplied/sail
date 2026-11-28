@@ -963,25 +963,19 @@ import Testing
         #expect(Self.sessions(restored) == Self.sessions(bench) && restored.tabs.allSatisfy { $0.name == nil })
     }
 
-    /// A kept chat that names no harness stops nothing, run where a stop would show by name.
+    /// A kept chat that names no harness, or a chat on this Mac, is not whole: it is dropped and
+    /// stops nothing, run in a process of its own so a stop fails this test by name.
     @Test func aKeptChatThatIsNotWholeNeverStopsTheApp() async {
         await #expect(processExitsWith: .success) {
+            let dock = Place.workspace(project: "harbor", name: "dock")
+            let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "plan")
             let broken = Arrangement(tabs: [
-                .init(name: nil, focused: "x", layout: .pane(session: "x", place: Place.workspace(project: "harbor", name: "dock"), form: .chat)),
+                .init(name: nil, focused: "x", layout: .pane(session: "x", place: dock, form: .chat)),
+                .init(name: nil, focused: "y", layout: .pane(session: "y", place: .thisMac(folder: "/"), agent: claude, form: .newChat)),
+                .init(name: nil, focused: "z", layout: .pane(session: "z", place: dock, agent: claude, form: .chat)),
             ], selected: 0)
-            _ = Workbench.restore(broken, live: ["x"], home: "/")
+            let restored = Workbench.restore(broken, live: ["x", "y", "z"], home: "/")
+            exit(restored.panes.values.map(\.session) == ["z"] && restored.tabs.count == 1 ? 0 : 3)
         }
-    }
-
-    /// A kept chat that names no harness, or a chat on this Mac, is not whole and is dropped
-    /// rather than stopping the app.
-    @Test func aKeptChatThatIsNotWholeIsDropped() {
-        let broken = Arrangement(tabs: [
-            .init(name: nil, focused: "x", layout: .pane(session: "x", place: Self.dock, form: .chat)),
-            .init(name: nil, focused: "y", layout: .pane(session: "y", place: .thisMac(folder: "/"), agent: Self.claude, form: .newChat)),
-            .init(name: nil, focused: "z", layout: .pane(session: "z", place: Self.dock, agent: Self.claude, form: .chat)),
-        ], selected: 0)
-        let restored = Workbench.restore(broken, live: ["x", "y", "z"], home: "/")
-        #expect(Self.sessions(restored) == [["z"]])
     }
 }
