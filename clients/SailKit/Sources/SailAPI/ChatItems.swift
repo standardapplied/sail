@@ -46,8 +46,9 @@ public struct ChatPage: Decodable, Equatable, Sendable {
 /// One entry of a chat's log: its place in the log, when it was logged, and what it says. Without
 /// its seq, instant or type an entry cannot be placed, so the page fails. Every field a known type
 /// writes is read; a body that does not read (a row kept as an older server wrote it, without a
-/// field a later one requires, or a number its field cannot hold) is ``Body/undecodable(type:reason:)``, its reason naming the seq, and
-/// a type this app does not know is ``Body/unknown(_:)``: neither stops a reader.
+/// field a later one requires, or a number its field cannot hold) is
+/// ``Body/undecodable(type:reason:)``, its reason naming the seq, and a type this app does not
+/// know is ``Body/unknown(_:)``: neither stops a reader.
 public struct ChatItem: Decodable, Equatable, Sendable {
     public let seq: Int64
     public let at: Date
