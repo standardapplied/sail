@@ -275,7 +275,7 @@ import Testing
         #expect(panel.isOpen && !panel.popover.stays && panel.loginSheet == nil && !panel.view.veiled)
         #expect(panel.view.rows.first?.line.stringValue == "API key “default”" && panel.view.rows.first?.chosen == true)
         #expect(panel.view.signIn?.title == "API key “default”" && view.memory.ways == ["claude-code": .key], "storing a key did not choose it")
-        #expect(panel.view.words.contains("Stored Claude Code key “default”. An agent session already running keeps the key it started with until it ends; no workspace keeps any of it.") && !panel.view.words.contains { $0.hasPrefix("Sign in with") }, "the store, and the server's note on the key it replaced, are not said: \(panel.view.words)")
+        #expect(panel.view.words.contains("Stored “default”.") && !panel.view.words.contains { $0.hasPrefix("Sign in with") || $0.contains("already running") }, "the store is not said in one line of its own: \(panel.view.words)")
         let start = try #require(panel.view.primary)
         #expect(start.title == "Start Claude Code" && start.isEnabled && start.holdsKeys && start.namesKey)
         #expect(WorkspacesViewTests.footSays(view.project) == ["New"], "the sheet gone, the foot under the panel says \(WorkspacesViewTests.footSays(view.project))")
@@ -316,7 +316,7 @@ import Testing
         case answered, unreachable, refused
     }
 
-    static let notUsed = "Start still takes your earlier key: store “work” again to switch."
+    static let notUsed = "Still on your earlier key; store “work” again."
 
     /// A key stored beside the default the person already has is made the one in use (`:use`): the
     /// panel's Sign in, its row and VoiceOver say that key, never the old default, and Start takes
@@ -346,7 +346,7 @@ import Testing
         #expect(asked == ["POST /v1/logins/claude-code/work%3Ause", "GET /v1/projects/harbor/workspaces/dock/agents"], "asked \(asked)")
         if use == .answered {
             #expect(panel.view.signIn?.title == "API key “work”" && panel.view.rows.first?.line.stringValue == "API key “work”" && view.memory.ways == ["claude-code": .key])
-            #expect(panel.announced == "Claude Code ready, API key work." && panel.stored == "Stored Claude Code key “work”.")
+            #expect(panel.announced == "Claude Code ready, API key work." && panel.stored == "Stored “work”.")
         } else {
             #expect(panel.view.signIn?.title == "Your Claude account" && view.memory.ways["claude-code"] == nil, "a key not in use was chosen: \(panel.view.words)")
             #expect(panel.stored == Self.notUsed && panel.view.words.contains(Self.notUsed), "the line says \(String(describing: panel.stored))")
@@ -400,7 +400,7 @@ import Testing
         }
         try NewSessionPanelTests.press(sheet.store)
         try #require(await RunnerTabTests.until { view.newSession.stored != nil && !view.busy })
-        let line = "Stored Claude Code key “default”." + (unchanged ? " Clipboard cleared." : "")
+        let line = "Stored “default”." + (unchanged ? " Clipboard cleared." : "")
         #expect(view.newSession.stored == line && view.newSession.view.words.contains(line))
         let left = view.pasteboard.string(forType: .string) == (unchanged ? nil : Self.pasted)
         #expect(left, unchanged ? "the clipboard still holds the key" : "the clipboard changed meanwhile was cleared")
@@ -572,7 +572,7 @@ extension LoginSheetTests {
         try #require(await RunnerTabTests.until { if case .stored = sheet.model.stage { true } else { false } }, "the store never answered")
         if panelOpen {
             try #require(await RunnerTabTests.until { view.newSession.stored != nil && !view.busy })
-            #expect(view.newSession.stored == "Stored Claude Code key “default”. Clipboard cleared.")
+            #expect(view.newSession.stored == "Stored “default”. Clipboard cleared.")
             #expect(view.pasteboard.string(forType: .string) == nil, "the clipboard said cleared still holds the key")
         } else {
             let kept = view.pasteboard.string(forType: .string) == Self.pasted

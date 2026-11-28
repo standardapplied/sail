@@ -751,14 +751,13 @@ package final class NewSessionView: NSView {
         return signInWords(offer, way: way, more: panel.more, line: line, x: after, y: y + 4, width: room) + 14
     }
 
-    /// Under Sign in, a slot as tall as the taller of its two ways' words and two lines at least, so
-    /// neither choosing a way nor a key stored changes the box's height and a line of ours fits on
-    /// any harness: the words of `way` and, where a person must do something first, Learn more or,
-    /// once it was asked (`more`), what they must do; or, while `line` says a key was stored or why
-    /// none can be, that line after its square in their place, a server's note past the slot cut at
-    /// its tail; where the slot ends.
+    /// Under Sign in, a slot as tall as the taller of its two ways' words and one line at least, so
+    /// neither choosing a way nor a key stored changes the box's height: the words of `way` and,
+    /// where a person must do something first, Learn more or, once it was asked (`more`), what they
+    /// must do; or, while `line` says a key was stored or why none can be, that line after its square
+    /// in their place, whole, the slot growing where a server's refusal wraps; where the slot ends.
     private func signInWords(_ offer: AgentOffer, way: Way, more: Bool, line: Line?, x: Double, y: Double, width: Double) -> Double {
-        let slot = max(Self.height(signInWords(offer, way: .signIn, more: more, x: x, y: y, width: width)), Self.height(signInWords(offer, way: .key, more: more, x: x, y: y, width: width)), 2 * Self.about)
+        let slot = max(Self.height(signInWords(offer, way: .signIn, more: more, x: x, y: y, width: width)), Self.height(signInWords(offer, way: .key, more: more, x: x, y: y, width: width)), Self.about)
         guard let line else {
             for view in signInWords(offer, way: way, more: more, x: x, y: y, width: width) {
                 addSubview(view)
@@ -767,13 +766,12 @@ package final class NewSessionView: NSView {
             return y + slot
         }
         let (words, failed) = line.said
-        let after = 6.0 + 8, label = said(words, width: width - after)
-        label.cell?.truncatesLastVisibleLine = true
-        label.frame = mirrored(NSRect(x: x + after, y: y, width: width - after, height: min(Self.height(of: label, width: width - after), slot)))
+        let after = 6.0 + 8, label = said(words, width: width - after), height = Self.height(of: label, width: width - after)
+        label.frame = mirrored(NSRect(x: x + after, y: y, width: width - after, height: height))
         addSubview(label)
         lineFailed = failed
         lineSquare = mirrored(NSRect(x: x, y: y + (Self.about - 6) / 2, width: 6, height: 6))
-        return y + slot
+        return y + max(slot, height)
     }
 
     /// Sign in's words for `way` laid out from `y`, `width` wide: its line, then Learn more, or what
@@ -972,12 +970,9 @@ package final class NewSessionView: NSView {
         return label
     }
 
-    /// Words wrapped at `width`, which a click leaves as they are: a wrapping label is selectable,
-    /// and a selectable label clicked hands its words to the field editor, drawn in the field's own
-    /// font and colour, without the warning's ink or the line height.
+    /// Words wrapped at `width`, which a click leaves as they are.
     static func wrapping(_ words: String, _ font: NSFont, _ ink: Tint, width: Double, direction: NSUserInterfaceLayoutDirection, lineHeight: Double? = nil) -> NSTextField {
-        let label = NSTextField(wrappingLabelWithString: "")
-        label.isSelectable = false
+        let label = Words.wrapping()
         label.attributedStringValue = text(words, font, ink, direction: direction, lineHeight: lineHeight)
         label.maximumNumberOfLines = 0
         label.lineBreakMode = .byWordWrapping

@@ -55,12 +55,12 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
     /// Change, beside the name's words: names it.
     package let change: LinkButton?
     private let content: SheetGround
-    private let heading = NSTextField(wrappingLabelWithString: "")
+    private let heading = Words.wrapping()
     private let label = NSTextField(labelWithString: "")
     private let nameLabel = NSTextField(labelWithString: "")
     private let nameWords = NSTextField(labelWithString: "")
     private let already = NSTextField(labelWithString: "")
-    private let kept = NSTextField(wrappingLabelWithString: "")
+    private let kept = Words.wrapping()
     private let storing = NSTextField(labelWithString: "")
     private let spinner: Spinner
     private let titleFont: TitleFont
@@ -91,9 +91,6 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
         super.init(contentRect: NSRect(x: 0, y: 0, width: width, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
         title = model.title
         contentView = content
-        for label in [heading, kept] {
-            label.isSelectable = false
-        }
         cancel.target = self
         cancel.action = #selector(cancelled(_:))
         store.target = self

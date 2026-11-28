@@ -17,7 +17,7 @@ public final class Card: NSView {
     /// `lines` lines in a card `width` wide, measured by the label the card draws them with; left
     /// whole when the words around it need more on their own, since no cut could win.
     public static func fitting(_ name: String, lines: Int = 2, width: Double = Card.width, in words: (String) -> String) -> String {
-        let label = NSTextField(wrappingLabelWithString: "")
+        let label = Words.wrapping()
         label.font = .systemFont(ofSize: Look.Step.callout.points)
         let room = width - Banner.padding.leading - Banner.mark - Banner.gap - Banner.padding.trailing
         func height(_ text: String) -> Double {
@@ -36,7 +36,7 @@ public final class Card: NSView {
         return words(name)
     }
 
-    private let message = NSTextField(wrappingLabelWithString: "")
+    private let message = Words.wrapping()
     /// The mark: its layer the ink, masked by the tone's icon, drawn once for each tone shown.
     private let mark = NSView()
     private let markShape = CALayer()
@@ -67,7 +67,6 @@ public final class Card: NSView {
         mark.layer?.mask = markShape
         addSubview(mark)
         message.font = .systemFont(ofSize: Look.Step.callout.points)
-        message.isSelectable = false
         primary.target = self
         primary.action = #selector(actPrimary)
         secondary.target = self

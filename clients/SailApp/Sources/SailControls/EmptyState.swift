@@ -36,13 +36,12 @@ public final class EmptyState: NSView {
         self.look = look
         self.titleFont = titleFont
         self.mono = mono
-        self.title = NSTextField(wrappingLabelWithString: title)
-        self.body = NSTextField(wrappingLabelWithString: body)
+        self.title = Words.wrapping(title)
+        self.body = Words.wrapping(body)
         self.line = line.map(PartsLine.init)
         super.init(frame: .zero)
         clipsToBounds = false
         for label in [self.title, self.body] {
-            label.isSelectable = false
             label.alignment = .center
             addSubview(label)
         }
