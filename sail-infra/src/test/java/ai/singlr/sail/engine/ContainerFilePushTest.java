@@ -37,8 +37,7 @@ class ContainerFilePushTest {
           + " unexpected EOF\n";
 
   private static final String RAN_AGAIN =
-      "  [file] Incus closed its idle SFTP server as the transfer reached it; running it once"
-          + " more\n";
+      "  [file] Incus closed its idle SFTP server as the transfer reached it; running it once more:";
 
   private static final String WHERE_ITS_REASON_IS =
       "Incus's SFTP server closed again before the transfer began; why is in: journalctl -u incus"
@@ -231,7 +230,7 @@ class ContainerFilePushTest {
         first);
     assertEquals(List.of(first, first), shell.arguments(), "the identical command, twice");
     assertEquals(List.of("Notes.", "Notes."), shell.pushed(), "the whole file each time");
-    assertEquals(RAN_AGAIN, said());
+    assertEquals(RAN_AGAIN + " acme/home/dev/workspace/notes.md\n", said());
   }
 
   @Test
@@ -271,7 +270,7 @@ class ContainerFilePushTest {
             + WHERE_ITS_REASON_IS,
         failed.getMessage());
     assertEquals(2, shell.invocations().size());
-    assertEquals(RAN_AGAIN, said());
+    assertEquals(RAN_AGAIN + " acme/tmp/x\n", said());
   }
 
   @Test
@@ -289,7 +288,7 @@ class ContainerFilePushTest {
     assertEquals(List.of(secret, secret), shell.pushed(), "staged in a file both times");
     assertTrue(shell.invocations().stream().noneMatch(c -> c.contains("s3cret")));
     assertFalse(failed.getMessage().contains("s3cret"), failed.getMessage());
-    assertFalse(said().contains("s3cret"), said());
+    assertEquals(RAN_AGAIN + " acme/home/dev/.git-credentials\n", said(), "the target, no content");
   }
 
   @Test
@@ -305,7 +304,7 @@ class ContainerFilePushTest {
     assertEquals(new ShellExec.Result(0, "dev:x:1000:1000::/home/dev:/bin/bash\n", ""), pulled);
     var read = List.of("incus", "file", "pull", "acme/etc/passwd", "-");
     assertEquals(List.of(read, read), shell.arguments());
-    assertEquals(RAN_AGAIN, said());
+    assertEquals(RAN_AGAIN + " acme/etc/passwd\n", said());
   }
 
   @Test
@@ -335,6 +334,6 @@ class ContainerFilePushTest {
         new ShellExec.Result(1, "", CLOSED_BEFORE_HANDSHAKE.strip() + "\n" + WHERE_ITS_REASON_IS),
         pulled);
     assertEquals(2, shell.invocations().size());
-    assertEquals(RAN_AGAIN, said());
+    assertEquals(RAN_AGAIN + " acme/etc/passwd\n", said());
   }
 }
