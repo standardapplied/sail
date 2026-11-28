@@ -374,18 +374,7 @@ public final class ProjectApplier {
     }
     out.println("  [apply] Pushing " + entries.size() + " workspace file(s)...");
     var workspace = "/home/" + sshUser + "/workspace/";
-    for (var entry : entries) {
-      var cmd =
-          new ArrayList<>(List.of("incus", "file", "push", "-p", "--uid", "1000", "--gid", "1000"));
-      cmd.addAll(List.of("--mode", String.format("%04o", WorkspaceFiles.mode(entry.hostPath()))));
-      cmd.add(entry.hostPath().toString());
-      cmd.add(name + workspace + entry.relativePath());
-      var pushResult = shell.exec(cmd);
-      if (!pushResult.ok()) {
-        throw new IOException(
-            "Failed to push workspace file '" + entry.relativePath() + "': " + pushResult.stderr());
-      }
-    }
+    ContainerFilePush.pushWorkspaceFiles(shell, name, workspace, entries);
     return new ApplyResult(entries.size(), 0, 0, List.of());
   }
 
