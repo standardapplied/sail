@@ -586,7 +586,7 @@ import Testing
         let made = bench.newChat(in: place, agent: agent)
         #expect(bench.tabs.last?.layout == .pane(made) && bench.selectedTab?.id == bench.tabs.last?.id)
         let pane = try #require(bench.panes[made])
-        #expect(pane.form == .newChat && pane.place == Self.dock && pane.agent == Self.claude && pane.session.hasPrefix(Pane.newChats))
+        #expect(pane.form == .newChat && pane.place == Self.dock && pane.agent == Self.claude && pane.session.hasPrefix("new-"))
         #expect(Self.likeFront(bench) == .newChat(Self.dock, agent: Self.claude))
     }
 
@@ -609,17 +609,18 @@ import Testing
     /// the runner pane focused last; anyone else, or with no workspace yet, a This Mac shell.
     @Test func commandTWithNoTabOpensANewChatInTheLastWorkspaceForAChatPerson() {
         var bench = Workbench()
+        bench.setPerson("uday")
         #expect(Self.likeFront(bench, chatFirst: true) == .terminal(.thisMac(folder: "/home/u"), agent: nil))
         let dock = bench.newTab(session: "app-1", place: Self.dock)
         let pier = bench.newTab(session: "app-2", place: Self.pier)
         bench.newTab(session: "mac-1", place: .thisMac(folder: "/"))
-        #expect(bench.lastWorkspace == Self.pier)
+        #expect(bench.lastWorkspace(for: "uday") == Self.pier)
         bench.focus(dock)
         bench.focus(pier)
         bench.closeTab(bench.tabs[2].id)
         bench.closeTab(bench.tabs[0].id)
         bench.closeTab(bench.tabs[0].id)
-        #expect(bench.tabs.isEmpty && bench.lastWorkspace == Self.pier)
+        #expect(bench.tabs.isEmpty && bench.lastWorkspace(for: "uday") == Self.pier && bench.lastWorkspace(for: "ana") == nil)
         #expect(Self.likeFront(bench, chatFirst: true) == .newChat(Self.pier, agent: Self.claude))
         #expect(Self.likeFront(bench, chatFirst: false) == .terminal(.thisMac(folder: "/home/u"), agent: nil))
         #expect(Self.likeFront(bench, chatFirst: true, agent: nil) == .terminal(.thisMac(folder: "/home/u"), agent: nil))
@@ -628,22 +629,49 @@ import Testing
     /// The last workspace is kept with the arrangement and comes back for its person alone.
     @Test func theLastWorkspaceComesBackForItsPersonAlone() {
         var bench = Workbench()
+        bench.setPerson("uday")
         bench.newTab(session: "app-1", place: Self.pier)
         bench.closeTab(bench.tabs[0].id)
         let kept = bench.arrangement(runner: "uday", holding: [])
         #expect(kept.lastWorkspace == Self.pier)
-        #expect(Workbench.restore(kept, live: [], home: "/", for: "uday").lastWorkspace == Self.pier)
-        #expect(Workbench.restore(kept, live: [], home: "/", for: "ana").lastWorkspace == nil)
-        #expect(Workbench.restore(kept, live: [], home: "/").lastWorkspace == nil)
+        #expect(Workbench.restore(kept, live: [], home: "/", for: "uday").lastWorkspace(for: "uday") == Self.pier)
+        #expect(Workbench.restore(kept, live: [], home: "/", for: "ana").lastWorkspace(for: "ana") == nil)
+        #expect(Workbench.restore(kept, live: [], home: "/").lastWorkspace(for: "uday") == nil)
+        var forgot = bench
+        forgot.forgetLastWorkspace()
+        #expect(forgot.lastWorkspace(for: "uday") == nil && forgot.arrangement(runner: "uday", holding: []).lastWorkspace == nil)
+    }
+
+    /// Review 1, M2: ana works in dock and signs out; ben signs in, the arrangement is kept and the
+    /// app comes back: ben's ⌘T with no tab never opens a chat in ana's workspace, and ana's own
+    /// return still finds it.
+    @Test func anotherPersonNeverGetsTheLastWorkspace() throws {
+        var bench = Workbench()
+        bench.setPerson("ana")
+        let pane = bench.newChat(in: Self.dock, agent: Self.claude)
+        bench.closeTab(try #require(bench.tab(holding: pane)).id)
+        bench.setPerson(nil)
+        let whileOut = bench.arrangement(runner: "ana", holding: [])
+        #expect(whileOut.lastWorkspace == Self.dock)
+        #expect(Self.likeFront(bench, chatFirst: true) == .terminal(.thisMac(folder: "/home/u"), agent: nil))
+        bench.setPerson("ben")
+        let kept = bench.arrangement(runner: "ben", holding: [])
+        #expect(kept.lastWorkspace == nil)
+        #expect(Self.likeFront(bench, chatFirst: true) == .terminal(.thisMac(folder: "/home/u"), agent: nil))
+        let relaunched = Workbench.restore(kept, live: [], home: "/", for: "ben")
+        #expect(Self.likeFront(relaunched, chatFirst: true) == .terminal(.thisMac(folder: "/home/u"), agent: nil))
+        let anaBack = Workbench.restore(whileOut, live: [], home: "/", for: "ana")
+        #expect(Self.likeFront(anaBack, chatFirst: true) == .newChat(Self.dock, agent: Self.claude))
     }
 
     /// Scenario 6: a new chat's workspace and harness change until its first message binds it,
     /// once, to the chat it opened; then it holds that chat, in its place for good.
     @Test func aNewChatChangesUntilItIsBoundOnce() throws {
         var bench = Workbench()
+        bench.setPerson("uday")
         let pane = bench.newChat(in: Self.dock, agent: Self.claude)
         bench.move(newChat: pane, to: Self.pier, agent: Self.codex)
-        #expect(bench.panes[pane]?.place == Self.pier && bench.panes[pane]?.agent == Self.codex && bench.lastWorkspace == Self.pier)
+        #expect(bench.panes[pane]?.place == Self.pier && bench.panes[pane]?.agent == Self.codex && bench.lastWorkspace(for: "uday") == Self.pier)
         #expect(bench.bind(pane, to: Self.chatID("05")) == nil)
         let bound = try #require(bench.panes[pane])
         #expect(bound.form == .chat && bound.session == Self.chatID("05") && bound.place == Self.pier && bound.agent == Self.codex)
@@ -666,6 +694,41 @@ import Testing
             let pane = bench.newChat(in: Place.workspace(project: "harbor", name: "dock"), agent: start)
             bench.bind(pane, to: "00000000-0000-7000-8000-000000000005")
             bench.move(newChat: pane, to: Place.workspace(project: "harbor", name: "pier"), agent: start)
+        }
+    }
+
+    /// Review 1, M1: the first message's answer comes after its tab was closed (⌘W mid-send): the
+    /// bind binds nothing and the app goes on; the chat opened is left for a listing to adopt.
+    @Test func aBindAfterItsTabClosedBindsNothing() async {
+        await #expect(processExitsWith: .success) {
+            var bench = Workbench()
+            let start = AgentStart(harness: "claude-code", display: "Claude Code", mode: "plan")
+            bench.newTab(session: "mac-1", place: .thisMac(folder: "/"))
+            let pane = bench.newChat(in: Place.workspace(project: "harbor", name: "dock"), agent: start)
+            guard let tab = bench.tab(holding: pane)?.id else { exit(2) }
+            bench.closeTab(tab)
+            bench.move(newChat: pane, to: Place.workspace(project: "harbor", name: "pier"), agent: start)
+            let folded = bench.bind(pane, to: "00000000-0000-7000-8000-000000000005")
+            exit(folded == nil && bench.panes[pane] == nil && bench.tabs.count == 1 ? 0 : 3)
+        }
+    }
+
+    /// Review 1, M1: signed out mid-send, the runner panes go; the answer then binds nothing, and
+    /// a twin a listing adopted meanwhile is left as it is.
+    @Test func aBindAfterASignOutBindsNothing() async {
+        await #expect(processExitsWith: .success) {
+            var bench = Workbench()
+            let start = AgentStart(harness: "claude-code", display: "Claude Code", mode: "plan")
+            let dock = Place.workspace(project: "harbor", name: "dock")
+            let pane = bench.newChat(in: dock, agent: start)
+            bench.close(pane)
+            let twin = ChatRow(
+                name: "00000000-0000-7000-8000-000000000005", live: true, state: .known(.working), opener: "uday",
+                agent: RunnerAgent(harness: "claude-code", display: "Claude Code", mode: "plan", login: "stored"), createdAt: Date(timeIntervalSince1970: 0)
+            )
+            let adopted = bench.adopt(listing: RunnerSessions(sessions: [], chats: [twin]), in: dock, for: "uday")
+            let folded = bench.bind(pane, to: twin.name)
+            exit(folded == nil && adopted.count == 1 && bench.panes[adopted[0]]?.session == twin.name ? 0 : 3)
         }
     }
 
@@ -815,6 +878,25 @@ import Testing
         #expect(two.mark(of: two.tabs[0].id) == .needsYou)
     }
 
+    /// Review 1, m2: a bound chat takes the title its first message gave it at once; a listing
+    /// naming no title leaves it, and one naming a title takes its place.
+    @Test func aBoundChatTakesTheTitleGivenItAndAListingWithNoneLeavesIt() throws {
+        var bench = Workbench()
+        let pane = bench.newChat(in: Self.dock, agent: Self.claude)
+        bench.setChatTitle("Ignored before the bind", of: pane)
+        #expect(bench.title(of: bench.tabs[0].id) == "New chat")
+        bench.bind(pane, to: Self.chatID("20"))
+        bench.setChatTitle("Fix the tide table rounding", of: pane)
+        #expect(bench.title(of: bench.tabs[0].id) == "Fix the tide table rounding")
+        bench.adopt(listing: try Self.listing("workspace-sessions-no-terminal-door"), in: Self.dock, for: "uday")
+        #expect(bench.title(of: bench.tabs[0].id) == "Fix the tide table rounding")
+        bench.adopt(listing: try Self.listing("workspace-sessions-no-terminal-door", altered: [(["sessions", 4, "title"], "Fix the tide tables")]), in: Self.dock, for: "uday")
+        #expect(bench.title(of: bench.tabs[0].id) == "Fix the tide tables")
+        let shell = bench.newTab(session: "app-1", place: Self.dock)
+        bench.setChatTitle("a shell has none", of: shell)
+        #expect(bench.panes[shell]?.chatTitle == nil)
+    }
+
     /// Scenario 8 of the spec: a new chat is "New chat", a chat its listed title else "New chat",
     /// a person's name stands over both, and two alike are numbered.
     @Test func aChatTabIsTitledByItsTitleElseNewChat() throws {
@@ -835,6 +917,7 @@ import Testing
     /// and they come back for their own person's sign-in alone.
     @Test func chatPanesAndDraftsComeBackForTheirPersonAlone() throws {
         var bench = Workbench()
+        bench.setPerson("uday")
         bench.newTab(session: "mac-1", place: .thisMac(folder: "/"))
         let draft = bench.newChat(in: Self.dock, agent: Self.claude)
         bench.setDraft("Why does PierTest time out", of: draft)
@@ -875,9 +958,19 @@ import Testing
         old.version = 1
         #expect(Arrangement.currentVersion == 2)
         var restored = Workbench.restore(old, live: old.runnerSessions(for: "uday"), home: "/", for: "uday")
-        #expect(restored.tabs.isEmpty && restored.lastWorkspace == nil)
+        #expect(restored.tabs.isEmpty && restored.lastWorkspace(for: "uday") == nil)
         restored.adopt(listing: try Self.listing(), in: Self.dock, for: "uday")
         #expect(Self.sessions(restored) == Self.sessions(bench) && restored.tabs.allSatisfy { $0.name == nil })
+    }
+
+    /// A kept chat that names no harness stops nothing, run where a stop would show by name.
+    @Test func aKeptChatThatIsNotWholeNeverStopsTheApp() async {
+        await #expect(processExitsWith: .success) {
+            let broken = Arrangement(tabs: [
+                .init(name: nil, focused: "x", layout: .pane(session: "x", place: Place.workspace(project: "harbor", name: "dock"), form: .chat)),
+            ], selected: 0)
+            _ = Workbench.restore(broken, live: ["x"], home: "/")
+        }
     }
 
     /// A kept chat that names no harness, or a chat on this Mac, is not whole and is dropped

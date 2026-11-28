@@ -50,8 +50,15 @@ public struct Workbench: Hashable, Sendable {
     }
 
     public internal(set) var panes: [PaneID: Pane] = [:]
-    /// The place of the runner pane focused last, where a new chat with no tab opens.
-    public internal(set) var lastWorkspace: Place?
+    /// Who is signed in, whose runner panes these are: the last workspace is noted for them alone.
+    public internal(set) var person: String?
+    /// The place of the runner pane focused last and the person who focused it.
+    var noted: Noted?
+
+    struct Noted: Hashable, Sendable {
+        let place: Place
+        let person: String
+    }
     /// Whether the window is key: a tab is shown only while it is in front of a key window.
     public internal(set) var windowKey = true
     private var made = 0
@@ -109,8 +116,32 @@ public struct Workbench: Hashable, Sendable {
     /// The pane in front is seen, and, on the runner, the last workspace.
     private mutating func cameToFront() {
         guard let pane = focusedPane else { return }
-        if pane.place.onRunner { lastWorkspace = pane.place }
+        note(pane.place)
         seeFront()
+    }
+
+    private mutating func note(_ place: Place) {
+        guard place.onRunner, let person else { return }
+        noted = Noted(place: place, person: person)
+    }
+
+    /// Where a new chat with no tab opens for `person`: the place of the runner pane they focused
+    /// last; nil for anyone else, or for no one.
+    public func lastWorkspace(for person: String?) -> Place? {
+        guard let person, let noted, noted.person == person else { return nil }
+        return noted.place
+    }
+
+    /// `person` is signed in now, or no one is: the last workspace is noted for them from now on,
+    /// the runner pane in front first, and another person's is never theirs.
+    public mutating func setPerson(_ person: String?) {
+        self.person = person
+        cameToFront()
+    }
+
+    /// The last workspace forgotten, as a sign-out forgets it.
+    public mutating func forgetLastWorkspace() {
+        noted = nil
     }
 
     /// The kept `node` with a new pane for each session `unheld` still names, taken from it; a
@@ -155,27 +186,39 @@ public struct Workbench: Hashable, Sendable {
         return pane
     }
 
-    /// New chat `pane` in `place` with `agent` from now on, as long as it is unbound.
+    /// New chat `pane` in `place` with `agent` from now on, as long as it is unbound; a pane that
+    /// is gone moves nothing.
     public mutating func move(newChat pane: PaneID, to place: Place, agent: AgentStart) {
-        precondition(panes[pane]?.form == .newChat, "\(pane) is not a new chat, and only a new chat changes its place")
+        guard let was = panes[pane] else { return }
+        precondition(was.form == .newChat, "\(pane) is not a new chat, and only a new chat changes its place")
         precondition(place.onRunner, "a chat is in a workspace on the runner")
         panes[pane]?.place = place
         panes[pane]?.agent = agent
-        if focusedPane?.id == pane { lastWorkspace = place }
+        if focusedPane?.id == pane { note(place) }
     }
 
     /// Binds new chat `pane`, once, to `chat`, the chat its first message opened: it is that
     /// chat's from now on, in its place for good. A pane holding `chat` already (a listing adopted
-    /// it first) is closed and answered, its state and title the bound pane's.
+    /// it first) is closed and answered, its state and title the bound pane's. A pane that is gone
+    /// (its tab closed, or signed out, before the answer came) binds nothing, and the chat is left
+    /// for a listing to adopt.
     @discardableResult
     public mutating func bind(_ pane: PaneID, to chat: String) -> Pane? {
-        precondition(panes[pane]?.form == .newChat, "\(pane) is not a new chat, and a new chat is bound once")
+        guard let was = panes[pane] else { return nil }
+        precondition(was.form == .newChat, "\(pane) is not a new chat, and a new chat is bound once")
         let closed = panes.values.first { $0.session == chat }.flatMap { close($0.id) }
         panes[pane]?.session = chat
         panes[pane]?.form = .chat
         panes[pane]?.chatState = closed?.chatState
         panes[pane]?.chatTitle = closed?.chatTitle
         return closed
+    }
+
+    /// `title` as chat `pane`'s, as given (the first line its first message sent); a listing that
+    /// names none leaves it.
+    public mutating func setChatTitle(_ title: String, of pane: PaneID) {
+        guard panes[pane]?.form == .chat else { return }
+        panes[pane]?.chatTitle = title
     }
 
     /// `text` as the unsent draft of chat or new chat `pane`; a terminal keeps none.
@@ -444,12 +487,12 @@ public struct Workbench: Hashable, Sendable {
     /// What ⌘T opens, a tab like the one in front: from a chat or a new chat, a new chat in its
     /// workspace with its harness, mode and way in; from a terminal, a terminal where a split of it
     /// opens one, running the agent it runs. With no tab, for a person who starts in Chat
-    /// (`chatFirst`), a new chat with `agent` in the last workspace; for anyone else, or with no
-    /// last workspace or agent, a shell on this Mac in `home`.
+    /// (`chatFirst`), a new chat with `agent` in their last workspace; for anyone else, or with no
+    /// last workspace of the person signed in or no agent, a shell on this Mac in `home`.
     public func likeFront(chatFirst: Bool, agent: AgentStart?, hostNames: Set<String>, isFolder: (String) -> Bool, home: String) -> Opening {
         guard let pane = focusedPane else {
-            guard chatFirst, let lastWorkspace, let agent else { return .terminal(.thisMac(folder: home), agent: nil) }
-            return .newChat(lastWorkspace, agent: agent)
+            guard chatFirst, let place = lastWorkspace(for: person), let agent else { return .terminal(.thisMac(folder: home), agent: nil) }
+            return .newChat(place, agent: agent)
         }
         if pane.converses, let agent = pane.agent { return .newChat(pane.place, agent: agent) }
         return .terminal(placeForSplit(hostNames: hostNames, isFolder: isFolder, home: home), agent: pane.agent)

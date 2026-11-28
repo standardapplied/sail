@@ -81,17 +81,17 @@ extension Workbench {
         Arrangement(
             version: Arrangement.currentVersion,
             tabs: tabs.map { .init(name: $0.name, focused: panes[$0.focused]?.session ?? "", layout: node($0.layout)) },
-            selected: tabs.firstIndex { $0.id == selected },
-            lastWorkspace: lastWorkspace
+            selected: tabs.firstIndex { $0.id == selected }
         )
     }
 
     /// Its arrangement with `held`, the runner tabs kept aside while no one is signed in, after its
-    /// own, all of them `runner`'s.
+    /// own, all of them `runner`'s, and `runner`'s last workspace alone.
     public func arrangement(runner: String?, holding held: [Arrangement.Tab]) -> Arrangement {
         var kept = arrangement
         kept.tabs += held
         kept.runner = runner
+        kept.lastWorkspace = lastWorkspace(for: runner)
         return kept
     }
 
@@ -121,7 +121,7 @@ extension Workbench {
         for chat in listing.chats {
             guard let id = panes.values.first(where: { $0.form == .chat && $0.session == chat.name })?.id else { continue }
             setChatState(chat.state, of: id)
-            panes[id]?.chatTitle = chat.title
+            if let title = chat.title { setChatTitle(title, of: id) }
         }
         let terminals: [Arrival] = listing.live(for: person).map { ($0.name, $0.createdAt, $0.agent?.start, nil) }
         let chats: [Arrival] = listing.chats.filter { $0.live && $0.opener == person }.map { ($0.name, $0.createdAt, $0.agent.start, $0) }
@@ -150,15 +150,16 @@ extension Workbench {
         }
     }
 
-    /// The kept `arrangement` holding only sessions `live` names (W6), and its last workspace
-    /// when it is `person`'s; a live `mac-*` session no pane holds opens as a last tab in `home`.
+    /// The kept `arrangement` holding only sessions `live` names (W6), for `person` signed in, and
+    /// its last workspace when it is theirs; a live `mac-*` session no pane holds opens as a last tab in `home`.
     /// Another version drops all, a ratio not strictly inside (0, 1) is halved, a session held twice
     /// keeps its first holder.
     public static func restore(_ arrangement: Arrangement?, live: [String], home: String, for person: String? = nil) -> Workbench {
         var bench = Workbench()
         var unheld = Set(live)
         let stored = arrangement.flatMap { $0.version == Arrangement.currentVersion ? $0 : nil }
-        bench.lastWorkspace = stored?.lastWorkspace(for: person)
+        bench.person = person
+        bench.noted = person.flatMap { person in stored?.lastWorkspace(for: person).map { Workbench.Noted(place: $0, person: person) } }
         var selected: TabID?
         for (index, tab) in (stored?.tabs ?? []).enumerated() {
             guard let layout = bench.adopt(tab.layout, from: &unheld) else { continue }

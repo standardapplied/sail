@@ -202,8 +202,8 @@ import Testing
             case .terminal where pane.agent != nil && !pane.place.onRunner: "\(pane.id) runs an agent on this Mac"
             case .chat where pane.agent == nil || !pane.place.onRunner, .newChat where pane.agent == nil || !pane.place.onRunner:
                 "\(pane.id), a \(pane.form), is no agent's in a workspace"
-            case .newChat where !pane.session.hasPrefix(Pane.newChats): "\(pane.id), a new chat, holds \(pane.session)"
-            case .chat where pane.session.hasPrefix(Pane.newChats): "\(pane.id), a chat, holds no chat"
+            case .newChat where !pane.session.hasPrefix("new-"): "\(pane.id), a new chat, holds \(pane.session)"
+            case .chat where pane.session.hasPrefix("new-"): "\(pane.id), a chat, holds no chat"
             default: nil
             }
         }
@@ -235,7 +235,7 @@ import Testing
         let unbound = panes.filter { $0.form == .newChat }
         let window = Self.window
         made += 1
-        switch Int.random(in: 0 ..< 12, using: &random) {
+        switch Int.random(in: 0 ..< 13, using: &random) {
         case 0: bench.newTab(session: "app-made-\(made)", place: place, agent: Bool.random(using: &random) ? agent : nil); return "terminal"
         case 1, 2: bench.newChat(in: place, agent: agent); return "new chat"
         case 3:
@@ -254,6 +254,10 @@ import Testing
                 bench.setDraft("draft \(made)", of: pane.id)
             }
             return "state"
+        case 12:
+            bench.setPerson(["uday", "ana", nil].randomElement(using: &random) ?? nil)
+            if Bool.random(using: &random) { bench.forgetLastWorkspace() }
+            return "person"
         default: if let pane = panes.randomElement(using: &random) { bench.focus(pane.id) }; return "focus"
         }
     }
@@ -264,6 +268,7 @@ import Testing
         var steps: [String: Int] = [:]
         for sequence in 0 ..< 3000 where issues.isEmpty {
             var bench = Workbench()
+            bench.setPerson("uday")
             var made = 0
             var trail: [String] = []
             for _ in 0 ..< Int.random(in: 1 ... 30, using: &random) {
@@ -275,6 +280,7 @@ import Testing
                     break
                 }
             }
+            bench.setPerson("uday")
             let kept = bench.arrangement(runner: "uday", holding: [])
             let restored = Workbench.restore(kept, live: kept.runnerSessions(for: "uday"), home: "/", for: "uday")
             if !breaches(restored).isEmpty || restored.arrangement(runner: "uday", holding: []) != kept, issues.isEmpty {

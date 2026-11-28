@@ -81,11 +81,17 @@ public struct RunnerSessions: Codable, Equatable, Sendable {
 
         private enum Key: String, CodingKey { case form }
 
+        /// The forms this app knows, as the listing names them.
+        private enum Form: String {
+            case terminal, chat
+        }
+
         init(from decoder: any Decoder) throws {
-            switch try decoder.container(keyedBy: Key.self).decode(String.self, forKey: .form) {
-            case "terminal": self = .terminal(try RunnerSession(from: decoder))
-            case "chat": self = .chat(try ChatRow(from: decoder))
-            case let form: self = .other(form)
+            let form = try decoder.container(keyedBy: Key.self).decode(String.self, forKey: .form)
+            switch Form(rawValue: form) {
+            case .terminal: self = .terminal(try RunnerSession(from: decoder))
+            case .chat: self = .chat(try ChatRow(from: decoder))
+            case nil: self = .other(form)
             }
         }
 
@@ -93,10 +99,10 @@ public struct RunnerSessions: Codable, Equatable, Sendable {
             var form = encoder.container(keyedBy: Key.self)
             switch self {
             case let .terminal(session):
-                try form.encode("terminal", forKey: .form)
+                try form.encode(Form.terminal.rawValue, forKey: .form)
                 try session.encode(to: encoder)
             case let .chat(chat):
-                try form.encode("chat", forKey: .form)
+                try form.encode(Form.chat.rawValue, forKey: .form)
                 try chat.encode(to: encoder)
             case let .other(other):
                 try form.encode(other, forKey: .form)

@@ -96,7 +96,7 @@ public struct Pane: Hashable, Sendable {
     }
 
     /// What a new chat is named after until it is bound.
-    public static let newChats = "new-"
+    static let newChats = "new-"
 
     public let id: PaneID
     public internal(set) var session: String
