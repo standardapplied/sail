@@ -34,7 +34,7 @@ public final class ContainerFilePush {
       "error receiving version packet from server";
 
   private static final String RAN_AGAIN =
-      "  [file] Incus closed its idle SFTP server as the transfer reached it; running it once more";
+      "  [file] Incus closed its idle SFTP server as the transfer reached it; running it once more: ";
 
   private static final String WHERE_ITS_REASON_IS =
       "Incus's SFTP server closed again before the transfer began; why is in: journalctl -u incus"
@@ -133,7 +133,7 @@ public final class ContainerFilePush {
     cmd.addAll(flags);
     cmd.add(source.toString());
     cmd.add(containerName + remotePath);
-    var result = transfer(shell, cmd);
+    var result = transfer(shell, containerName + remotePath, cmd);
     if (!result.ok()) {
       throw new IOException("Failed to push file to " + remotePath + ": " + result.stderr());
     }
@@ -171,13 +171,15 @@ public final class ContainerFilePush {
    */
   public static ShellExec.Result pull(ShellExec shell, String containerName, String remotePath)
       throws IOException, InterruptedException, TimeoutException {
-    return transfer(shell, List.of("incus", "file", "pull", containerName + remotePath, "-"));
+    var target = containerName + remotePath;
+    return transfer(shell, target, List.of("incus", "file", "pull", target, "-"));
   }
 
   /**
    * Runs {@code command}, and runs it once more, identically, when Incus closed its SFTP server as
-   * the command reached it: the one re-run Sail makes of an Incus command, which this transfer
-   * earns on two counts.
+   * the command reached it, saying so with its {@code target} (an instance and a path, never
+   * content), since a server's journal holds the lines of many instances: the one re-run Sail makes
+   * of an Incus command, which this transfer earns on two counts.
    *
    * <p>The close is transient by design. Incus serves file transfers through one {@code forkfile}
    * SFTP server per instance, which exits by itself after 15 s with no transaction ({@code
@@ -187,11 +189,12 @@ public final class ContainerFilePush {
    * internal/server/instance/drivers/driver_lxc.go} lines 8267-8279: the deferred {@code
    * forkfileListener.Close()} after {@code forkfile.Wait()}), while a new transfer dials whatever
    * socket is there (lines 8097-8100, "Found an existing server"). A dial in the few milliseconds
-   * between is queued, never served, and reset when that listener closes. The client sees the reset
-   * only once the dead listener is already closed and its socket removed, so the identical command
-   * run at once finds no server, and incusd spawns a fresh one under its spawn lock (line 8069),
-   * which cannot idle-exit for 15 s: nothing is waited for, since there is nothing left to wait
-   * out.
+   * between is queued, never served, and reset only when incusd's last copy of the listening socket
+   * closes: the dup handed to forkfile, whose deferred close (line 8184) runs after the deferred
+   * removal of the socket file (lines 8267-8272), deferred calls running last first. The client
+   * sees the reset only once the socket file is gone, so the identical command run at once finds no
+   * server, and incusd spawns a fresh one under its spawn lock (line 8069), which cannot idle-exit
+   * for 15 s: nothing is waited for, since there is nothing left to wait out.
    *
    * <p>The command is idempotent and had not begun. The client says {@link
    * #CLOSED_BEFORE_HANDSHAKE} only when the server's first answer, its version, never came ({@code
@@ -203,13 +206,13 @@ public final class ContainerFilePush {
    * at all closes every connection this way. That one is answered with {@link #WHERE_ITS_REASON_IS}
    * after Incus's words, where incusd logs why.
    */
-  private static ShellExec.Result transfer(ShellExec shell, List<String> command)
+  private static ShellExec.Result transfer(ShellExec shell, String target, List<String> command)
       throws IOException, InterruptedException, TimeoutException {
     var result = shell.exec(command);
     if (!closedBeforeHandshake(result)) {
       return result;
     }
-    System.err.println(RAN_AGAIN);
+    System.err.println(RAN_AGAIN + target);
     var again = shell.exec(command);
     if (!closedBeforeHandshake(again)) {
       return again;
