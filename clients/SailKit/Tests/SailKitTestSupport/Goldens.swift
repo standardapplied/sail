@@ -177,14 +177,14 @@ public struct Exchange: Sendable {
     /// own sign-in, a key stored for it, its own mode and, `risky`, a second that warns, opening
     /// only as a terminal; refused and said `unavailable` where that is given.
     public static func madeUpOffer(_ display: String, risky: Bool = false, unavailable: String? = nil) -> [String: Any] {
-        let own: [String: Any] = ["mode": "own", "label": "\(display)'s own", "about": "Starts as \(display) starts by itself.", "risky": false]
+        let own: [String: Any] = ["mode": "own", "label": "\(display)'s own", "about": "Uses \(display)'s default mode.", "risky": false]
         let reckless: [String: Any] = ["mode": "reckless", "label": "Reckless", "about": "Runs anything without asking.", "risky": true]
         var offer: [String: Any] = [
             "harness": display.lowercased().replacingOccurrences(of: " ", with: "-"), "display": display, "mode_default": "own", "inside": true,
             "modes": risky ? [own, reckless] : [own], "forms": ["terminal"],
             "kinds": [["kind": "token", "label": "\(display) token", "how": [["text": "Create a token in \(display)'s settings"]]]],
             "login": ["name": "default", "kind": "token"],
-            "sign_in": ["name": "Your \(display) account", "signed_in": false, "how": [["text": "\(display) asks you to sign in when it starts, once in each workspace."]]],
+            "sign_in": ["name": "Your \(display) account", "signed_in": false, "how": [["text": "Sign in with \(display) when it starts."]]],
         ]
         if let unavailable {
             offer["refusal"] = ["code": "harness_not_installed", "message": "\(display) is not installed in harbor's workspaces.", "action": "An admin adds it to harbor's agent install list.", "field_errors": [Any]()]

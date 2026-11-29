@@ -55,12 +55,12 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
     /// Change, beside the name's words: names it.
     package let change: LinkButton?
     private let content: SheetGround
-    private let heading = NSTextField(wrappingLabelWithString: "")
+    private let heading = Words.wrapping()
     private let label = NSTextField(labelWithString: "")
     private let nameLabel = NSTextField(labelWithString: "")
     private let nameWords = NSTextField(labelWithString: "")
     private let already = NSTextField(labelWithString: "")
-    private let kept = NSTextField(wrappingLabelWithString: "")
+    private let kept = Words.wrapping()
     private let storing = NSTextField(labelWithString: "")
     private let spinner: Spinner
     private let titleFont: TitleFont

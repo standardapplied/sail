@@ -102,12 +102,14 @@ final class ClaudeCodeChat implements HarnessChat {
    * one Claude Code says ({@code init}, {@code status}). In plan mode the recorded turns ran on a
    * model other than the one {@code --model} named, until the plan was approved. Never asks ({@code
    * bypassPermissions}) is not offered: it was never recorded at a chat's start or as a switch.
-   * Each mode's words say only what a recording shows it doing (asserted, line by line, in {@code
-   * LiveChatTest.everyModeWordIsARecordedDecision}): Asks first asked before a Write and a command,
-   * and ran {@code sleep} and {@code echo} unasked; Edits freely ran a Write and {@code rm}, {@code
-   * mv}, {@code cp}, {@code sed -i} and {@code nice rm} inside the workspace unasked, and asked
-   * before {@code rm} outside it. "Any folder you let it work in" is its documentation's {@code
-   * additionalDirectories}: said so as never to say less than it grants.
+   * Each mode's words, one line, say only what a recording shows it doing (asserted, claim by
+   * claim, in {@code LiveChatTest.everyModeWordIsARecordedDecision}): Asks first asked before a
+   * Write and a command, and ran {@code sleep} and {@code echo} unasked; Edits freely ran a Write
+   * and {@code rm}, {@code mv}, {@code cp}, {@code sed -i} and {@code nice rm} inside the workspace
+   * unasked, and asked before {@code rm} outside it. Its words claim nothing of elsewhere: its
+   * documentation's {@code additionalDirectories} are not named, and no word says it is limited to
+   * the workspace. Plans first's rest on Claude Code's documentation, no recording: edits stay
+   * blocked until the plan is approved, while shell commands its classifier approves still run.
    */
   /**
    * Yes, the owner's stated default: internal staff may chat on the sign-in each made in their own
@@ -124,22 +126,13 @@ final class ClaudeCodeChat implements HarnessChat {
         new Harness.Mode(
             "default",
             "Asks first",
-            "Asks before it edits a file or runs a command, except commands it counts as safe,"
-                + " such as sleep or echo, which run without asking.",
+            "Asks before edits and most commands.",
             " --permission-mode manual",
             false),
         ClaudeCode.permissionMode(
-            "acceptEdits",
-            "Edits freely",
-            "Edits files, and runs file commands such as rm, mv, cp and sed, inside this workspace"
-                + " and any folder you let it work in, without asking; it still asks before such a"
-                + " command anywhere else.",
-            false),
+            "acceptEdits", "Edits freely", "Edits and deletes files without asking.", false),
         ClaudeCode.permissionMode(
-            "plan",
-            "Plans first",
-            "Researches and proposes a plan, and changes nothing until you approve it.",
-            false));
+            "plan", "Plans first", "Edits nothing until you approve its plan.", false));
   }
 
   /** What each of Claude Code's tools does, by its name; a tool an MCP server serves is MCP's. */

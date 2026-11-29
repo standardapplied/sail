@@ -46,8 +46,8 @@ public final class Sheet: NSObject {
 
     public init(title: String, body: String, confirm: String, kind: ButtonKind, look: Look, titleFont: TitleFont) {
         let destructive = kind == .destructive || kind == .destructiveQuiet
-        self.title = NSTextField(wrappingLabelWithString: title)
-        self.body = NSTextField(wrappingLabelWithString: body)
+        self.title = Words.wrapping(title)
+        self.body = Words.wrapping(body)
         cancel = SailButton("Cancel", kind: .secondary, look: look, target: nil, action: nil)
         self.confirm = SailButton(confirm, kind: kind, look: look, target: nil, action: nil)
         let panel = SheetPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 160), styleMask: [.titled], backing: .buffered, defer: true)

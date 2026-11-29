@@ -9,7 +9,6 @@ import ai.singlr.sail.access.Access;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.access.Decision;
 import ai.singlr.sail.access.Resources;
-import ai.singlr.sail.common.Remedied;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.HostInfo;
@@ -22,6 +21,7 @@ import ai.singlr.sail.store.RunStore;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -40,12 +40,10 @@ public final class LoginOperations {
   static final String REMOVED = "login_removed";
 
   /**
-   * What replacing or removing a harness login leaves: an agent session already running took the
-   * login into its harness when it started, and nothing of it rests in a workspace.
+   * What replacing, choosing or removing a harness login leaves: an agent session already running
+   * took the login into its harness when it started.
    */
-  static final String SESSIONS_KEEP =
-      "An agent session already running keeps the key it started with until it ends; no"
-          + " workspace keeps any of it.";
+  static final String SESSIONS_KEEP = "Sessions already running keep their key.";
 
   private final FdeStore fdes;
   private final RunStore runs;
@@ -97,7 +95,7 @@ public final class LoginOperations {
     var row = stored(() -> logins().store(person.id(), known, named, kind, value));
     announce(STORED, person, row);
     return new LoginResponse(
-        view(person, row), replacing ? Remedied.joined(still, SESSIONS_KEEP) : still);
+        view(person, row), replacing ? Objects.requireNonNullElse(still, SESSIONS_KEEP) : still);
   }
 
   /** Makes the caller's login {@code name} of {@code harness} the default for launches after it. */
@@ -139,7 +137,8 @@ public final class LoginOperations {
     var row = removed.get();
     announce(REMOVED, person, row);
     return new LoginResponse(
-        view(person, row), Remedied.joined(liveOn(person, known, row.name()), SESSIONS_KEEP));
+        view(person, row),
+        Objects.requireNonNullElse(liveOn(person, known, row.name()), SESSIONS_KEEP));
   }
 
   private String unreached(FdeStore.Fde person) {
