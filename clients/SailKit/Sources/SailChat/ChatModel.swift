@@ -21,7 +21,7 @@ public struct ChatModel: Sendable {
     public private(set) var stopping = false
     public private(set) var mode: String?
     public private(set) var session: ChatItem.Session?
-    /// The first line with words of the person's first message.
+    /// The first line with words of the person's first message, as the server titles a chat.
     public private(set) var title: String?
     /// The person's messages logged while a turn was open, until each is delivered.
     public private(set) var queued: [Queued] = []
@@ -29,8 +29,8 @@ public struct ChatModel: Sendable {
     public private(set) var sending: [Sending] = []
     /// The rows of the requests held, oldest first.
     public private(set) var held: [Int] = []
-    /// Why the last message this Mac sent was not taken.
-    public private(set) var unsent: SailError?
+    /// The last message this Mac sent that was not taken.
+    public private(set) var unsent: Unsent?
     /// The rows a view drew before that changed since.
     public private(set) var changed: Set<Int> = []
     private var drawnRows = 0
@@ -38,6 +38,8 @@ public struct ChatModel: Sendable {
     private var requests: [String: Int] = [:]
     var tools: [String: Slot] = [:]
     private var sends = 0
+    private var spoke = false
+    private var unmatched = 0
 
     public struct Queued: Identifiable, Equatable, Sendable {
         public let id: Int64
@@ -51,6 +53,16 @@ public struct ChatModel: Sendable {
         /// Sent while a turn was open, so it waits above the composer: as the server said, once it did.
         public internal(set) var queued: Bool
         var seq: Int64?
+        /// The same words came into the log while it was sending: this send, or another device's.
+        var heard = false
+    }
+
+    /// A message whose send failed: its words for the draft, why, and whether the same words came
+    /// into the log since, so it may have been taken after all (its answer lost on the way back).
+    public struct Unsent: Equatable, Sendable {
+        public let text: String
+        public let reason: SailError
+        public internal(set) var maybeSent: Bool
     }
 
     public init() {}
@@ -126,17 +138,21 @@ public struct ChatModel: Sendable {
         }
     }
 
-    /// Send `id` failed for `reason`: its text, for the draft, unless its item arrived meanwhile;
-    /// never sent again by itself.
+    /// Send `id` failed for `reason`: its text, for the draft, and ``unsent``; never sent again by
+    /// itself. Nil once the server's answer named its item.
     public mutating func notSent(_ id: Int, _ reason: SailError) -> String? {
         guard let at = sending.firstIndex(where: { $0.id == id }) else { return nil }
-        unsent = reason
-        return sending.remove(at: at).text
+        let failed = sending.remove(at: at)
+        unsent = Unsent(text: failed.text, reason: reason, maybeSent: failed.heard)
+        return failed.text
     }
 
     /// This Mac answers request `id` with `answer`: sending until its `answered` item arrives.
     public mutating func answer(_ id: String, with answer: ChatAnswer) {
-        changeRequest(id) { $0.sending = answer }
+        changeRequest(id) {
+            $0.sending = answer
+            $0.refusal = nil
+        }
     }
 
     /// The answer to request `id` was not taken: said on its card; one the server refused because
@@ -206,10 +222,14 @@ public struct ChatModel: Sendable {
     }
 
     private mutating func said(_ message: ChatItem.Message, _ item: ChatItem) {
-        title = title ?? Self.firstLine(message.text)
-        if let at = sending.firstIndex(where: { $0.seq == item.seq }) ?? sending.firstIndex(where: { $0.seq == nil && $0.text == message.text }) {
+        if !spoke { title = Self.title(message.text) }
+        spoke = true
+        if let at = sending.firstIndex(where: { $0.seq == item.seq }) {
             sending.remove(at: at)
+        } else if let at = sending.firstIndex(where: { $0.seq == nil && !$0.heard && $0.text == message.text }) {
+            sending[at].heard = true
         }
+        if unsent?.text == message.text { unsent?.maybeSent = true }
         if message.queued {
             queued.append(Queued(id: item.seq, at: item.at, text: message.text))
         } else {
@@ -225,15 +245,25 @@ public struct ChatModel: Sendable {
         if let id = request(at: rows.count - 1)?.id { requests[id] = rows.count - 1 }
     }
 
-    /// Closes request `id` as `closed`; one this app never read is the oldest unreadable held.
     private mutating func close(_ id: String, _ closed: Request.Closed) {
-        let row = requests[id] ?? held.first { request(at: $0)?.asked == .unreadable }
-        guard let row else { return }
+        guard let row = requests[id] else { return closeUnread(closed) }
         changeRequest(at: row) {
             $0.closed = closed
             $0.sending = nil
         }
         held.removeAll { $0 == row }
+    }
+
+    /// An answer or a withdrawal naming no request this app read is for one it could not read,
+    /// which one it cannot tell: those held close once each of them is accounted for.
+    private mutating func closeUnread(_ closed: Request.Closed) {
+        let unread = held.filter { request(at: $0)?.asked == .unreadable }
+        unmatched += 1
+        guard !unread.isEmpty, unmatched >= unread.count else { return }
+        for row in unread {
+            close(row, unread.count == 1 ? closed : .ended)
+        }
+        unmatched = 0
     }
 
     private mutating func close(_ row: Int, _ closed: Request.Closed) {
@@ -247,6 +277,7 @@ public struct ChatModel: Sendable {
             changeRequest(at: row) { $0.closed = $0.closed ?? .ended }
         }
         held = []
+        unmatched = 0
         turnOpen = false
         stopping = false
     }
@@ -263,10 +294,53 @@ public struct ChatModel: Sendable {
         touch(row)
     }
 
-    private static func firstLine(_ text: String) -> String? {
-        text.split(whereSeparator: \.isNewline).lazy
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { $0.contains { $0.isLetter || $0.isNumber || $0.isPunctuation || $0.isSymbol } }
+    /// The server's title (`ChatListing.title`): the first line with a letter, number, punctuation
+    /// or symbol, each run of control characters, separators and bidi embeddings, overrides and
+    /// isolates one space, cut on the last whole word within 80 code points, or the last whole
+    /// grapheme when one word is longer.
+    static func title(_ said: String) -> String? {
+        guard let line = said.split(whereSeparator: \.isNewline).lazy.map(folded).first(where: { $0.unicodeScalars.contains(where: worded) }) else { return nil }
+        let scalars = Array(line.unicodeScalars), most = 80
+        guard scalars.count > most else { return line }
+        if let space = scalars[...most].lastIndex(of: " ") { return String(String.UnicodeScalarView(scalars[..<space])) }
+        var whole = 0
+        for grapheme in line {
+            guard whole + grapheme.unicodeScalars.count <= most else { break }
+            whole += grapheme.unicodeScalars.count
+        }
+        return String(String.UnicodeScalarView(scalars[..<(whole > 0 ? whole : most)]))
+    }
+
+    private static func folded(_ line: Substring) -> String {
+        var out = String.UnicodeScalarView(), blank = false
+        for scalar in line.unicodeScalars {
+            if blanks(scalar) {
+                blank = true
+            } else {
+                if blank, !out.isEmpty { out.append(" ") }
+                out.append(scalar)
+                blank = false
+            }
+        }
+        return String(out)
+    }
+
+    private static func blanks(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .control, .spaceSeparator, .lineSeparator, .paragraphSeparator: true
+        default: (0x202A ... 0x202E).contains(scalar.value) || (0x2066 ... 0x2069).contains(scalar.value)
+        }
+    }
+
+    private static func worded(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+             .decimalNumber, .letterNumber, .otherNumber,
+             .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation,
+             .initialPunctuation, .finalPunctuation, .otherPunctuation,
+             .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol: true
+        default: false
+        }
     }
 }
 

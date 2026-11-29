@@ -75,6 +75,12 @@ extension ChatModel {
     }
 }
 
+extension String {
+    func repeated(_ count: Int) -> String {
+        String(repeating: self, count: count)
+    }
+}
+
 func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
     guard case let .answered(answered)? = request?.closed else { return nil }
     return answered
@@ -130,6 +136,19 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         #expect(state([written], through: 23) == .yourTurn)
         #expect(state([written], through: 30) == .working)
         #expect(state([written]) == .error)
+    }
+
+    /// Invariant 3 against the server itself: the log of each chat the listing golden names is the
+    /// state the listing gives that chat (`ClientGoldensTest.recordChatList`).
+    @Test(arguments: ["working", "needs-you", "your-turn", "error", "ended"])
+    func eachListedChatsLogIsTheStateTheListingGivesIt(chat: String) throws {
+        let log = try Exchange("chat-items-listed-\(chat)")
+        let id = try #require(log.path.split(separator: "/").dropFirst(2).first.map(String.init))
+        let listing = try Endpoint.sessions(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: try Exchange("workspace-sessions-chats").body))
+        let row = try #require(listing.chats.first { $0.name == id })
+        var model = ChatModel()
+        model.take(.page(try page(log)))
+        #expect(Open(model.state) == row.state)
     }
 
     /// A turn is an error only when its `turn_ended` follows its `failed`: one cut after it failed
@@ -211,6 +230,74 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         model.notAnswered(id, .unreachable("the network went away"))
         #expect(model.card(10)?.sending == nil && model.card(10)?.closed == nil && model.card(10)?.refusal == .unreachable("the network went away"))
         #expect(model.held == [try #require(model.row(10))] && model.state == .needsYou)
+        model.answer(id, with: .allow)
+        #expect(model.card(10)?.sending == .allow && model.card(10)?.refusal == nil)
+    }
+
+    /// The same words said on another device never take this Mac's send: if it then fails, its
+    /// words and the reason still come back.
+    @Test func theSameWordsElsewhereNeverTakeThisMacsSend() async throws {
+        let desk = try ChatDesk()
+        try desk.append("message", to: "c", ["text": "hi"])
+        try desk.append("turn_ended", to: "c")
+        var model = ChatModel()
+        try await model.read("c", from: desk)
+        let send = model.send("yes")
+        try desk.append("message", to: "c", ["text": "yes"])
+        try await model.read("c", from: desk)
+        #expect(model.sending.map(\.id) == [send])
+        #expect(model.notSent(send, .unreachable("the network went away")) == "yes")
+        #expect(model.unsent?.reason == .unreachable("the network went away"))
+    }
+
+    /// Answers for requests this app could not read close none of them until each is accounted
+    /// for, so none closes on another's answer.
+    @Test func answersToUnreadableRequestsNeverCloseTheWrongOne() async throws {
+        let desk = try ChatDesk()
+        try desk.append("message", to: "c")
+        let first = try desk.append("permission", to: "c", ["id": 1])
+        let second = try desk.append("permission", to: "c", ["id": 2])
+        var model = ChatModel()
+        try await model.read("c", from: desk)
+        try desk.append("answered", to: "c", ["request": "the second's", "by": "uday", "decision": "allow"])
+        try await model.read("c", from: desk)
+        #expect(model.card(first)?.closed == nil && model.card(second)?.closed == nil && model.held.count == 2)
+        try desk.append("withdrawn", to: "c", ["id": "the first's"])
+        try await model.read("c", from: desk)
+        #expect(model.card(first)?.closed == .ended && model.card(second)?.closed == .ended && model.held.isEmpty)
+    }
+
+    /// The tab's title is the server's: its first line with words, blanks and bidi controls one
+    /// space, cut on a whole word, or a whole grapheme, within 80 code points (`ChatListingTest`'s
+    /// vectors); only the first message titles a chat.
+    @Test func theTitleIsTheServersTitle() async throws {
+        let eighty = "word ".repeated(15) + "aaaaa", family = "\u{1F469}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}"
+        let flag = "\u{1F1FA}\u{1F1F8}", zalgo = "e" + String(repeating: "\u{0301}", count: 100)
+        let kept = "\u{1F469}\u{200D}\u{1F467} \u{2764}\u{FE0F} e\u{200C}f \u{200F}ok \u{200E}ok \u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"
+        let vectors: [(String, String?)] = [
+            ("Why does PierTest time out on CI?", "Why does PierTest time out on CI?"),
+            ("Add the new berths\r\nat pier 4\nand more", "Add the new berths"),
+            ("Add the new berths\u{2028}at pier 4", "Add the new berths"),
+            (eighty, eighty), (eighty + " more", eighty), (eighty + "b more", "word ".repeated(15).trimmingCharacters(in: .whitespaces)),
+            (String(repeating: "\u{1D11E}", count: 100), String(repeating: "\u{1D11E}", count: 80)),
+            (String(repeating: "a", count: 79) + "\u{1F600}" + String(repeating: "b", count: 10), String(repeating: "a", count: 79) + "\u{1F600}"),
+            (" \t\n\r\n\u{A0}\u{2003} ", nil), ("\u{7}\u{1B}\u{0}", nil), ("\u{85}\u{9B} ", nil), ("\u{200B}\u{2060}\u{FEFF}\u{200D}", nil), ("\u{202E}\u{2066}\u{2069}", nil),
+            ("\u{200B}\nFix the bug", "Fix the bug"),
+            ("\u{202E}upload limit\u{202C}", "upload limit"), ("\u{202E}fix\tthe berths", "fix the berths"),
+            ("a\u{202A}b\u{202B}c\u{202C}d\u{202D}e\u{2066}f\u{2067}g\u{2068}h\u{2069}i j", "a b c d e f g h i j"),
+            ("\u{2067}" + "word ".repeated(20) + "\u{2069}", "word ".repeated(16).trimmingCharacters(in: .whitespaces)),
+            (kept, kept), ("x" + family.repeated(12), "x" + family.repeated(11)), ("x" + flag.repeated(40), "x" + flag.repeated(39)),
+            (zalgo, String(String.UnicodeScalarView(zalgo.unicodeScalars.prefix(80)))),
+        ]
+        for (said, title) in vectors {
+            #expect(ChatModel.title(said) == title, "\(said.unicodeScalars.map { String($0.value, radix: 16) })")
+        }
+        let desk = try ChatDesk()
+        try desk.append("message", to: "c", ["text": "\u{200B}"])
+        try desk.append("message", to: "c", ["text": "Fix the berths"])
+        var model = ChatModel()
+        try await model.read("c", from: desk)
+        #expect(model.title == nil)
     }
 
     /// Scenario 7: a message sent while the agent works waits above the composer, drawn once,
@@ -236,8 +323,9 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         #expect(drawn(model, "and this") == 1 && model.state == .working)
     }
 
-    /// Scenario 8: a send whose answer is lost, its item read before or after, is one message;
-    /// the app never sends it again.
+    /// Scenario 8: a send whose answer is lost, its item read before or after, is one message; its
+    /// words come back with the reason and are said maybe sent, so no Return sends them twice; the
+    /// app never sends it again.
     @Test(arguments: [true, false]) func aSendWhoseAnswerIsLostIsOneMessage(itemFirst: Bool) async throws {
         let desk = try ChatDesk("chat-items")
         var model = ChatModel()
@@ -246,11 +334,13 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         _ = try await client(desk).send(.send("hi there", chat: five))
         if itemFirst {
             try await model.read(five, from: desk)
-            #expect(model.notSent(send, .unreachable("the connection broke")) == nil && model.unsent == nil)
+            #expect(model.notSent(send, .unreachable("the connection broke")) == "hi there")
         } else {
             #expect(model.notSent(send, .unreachable("the connection broke")) == "hi there")
+            #expect(model.unsent?.maybeSent == false)
             try await model.read(five, from: desk)
         }
+        #expect(model.unsent == ChatModel.Unsent(text: "hi there", reason: .unreachable("the connection broke"), maybeSent: true))
         #expect(drawn(model, "hi there") == 1)
         #expect(desk.requests.filter { $0.method == .post }.count == 1)
     }
@@ -283,7 +373,7 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
             Issue.record("an ended chat took a message")
         } catch {
             #expect(model.notSent(send, error) == "more")
-            #expect(model.unsent?.description == "This chat has ended, so it takes no message.")
+            #expect(model.unsent?.reason.description == "This chat has ended, so it takes no message." && model.unsent?.maybeSent == false)
         }
         #expect(drawn(model, "more") == 0 && desk.requests.filter { $0.method == .post }.count == 1)
     }

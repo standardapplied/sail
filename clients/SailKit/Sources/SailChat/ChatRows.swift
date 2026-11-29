@@ -75,7 +75,7 @@ extension ChatModel {
         public enum Closed: Equatable, Sendable {
             case answered(ChatItem.Answered)
             case withdrawn
-            /// Its turn ended or was cut.
+            /// Its turn ended or was cut; or, unreadable, one of several closed elsewhere.
             case ended
             /// The server refused this Mac's answer: answered, withdrawn or ended there.
             case refused
@@ -183,7 +183,12 @@ extension ChatModel {
 
     private mutating func changeTool(at place: Slot, _ change: (inout Tool) -> Void) {
         alter(row: place) { kind in
-            guard case var .tool(tool) = Self.moved(&kind) else { return }
+            let held = Self.moved(&kind)
+            guard case var .tool(tool) = held else {
+                kind = held
+                return
+            }
+            _ = consume held
             change(&tool)
             kind = .tool(tool)
         }
@@ -191,7 +196,12 @@ extension ChatModel {
 
     private mutating func changeText(at place: Slot, _ change: (inout Text) -> Void) {
         alter(row: place) { kind in
-            guard case var .text(text) = Self.moved(&kind) else { return }
+            let held = Self.moved(&kind)
+            guard case var .text(text) = held else {
+                kind = held
+                return
+            }
+            _ = consume held
             change(&text)
             kind = .text(text)
         }

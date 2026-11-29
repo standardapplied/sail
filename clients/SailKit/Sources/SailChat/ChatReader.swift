@@ -36,6 +36,7 @@ public struct ChatReader: Sendable {
                 let page = try await client.send(.chat(chat, after: after))
                 wait = Self.first
                 after = max(after, page.items.last?.seq ?? after)
+                guard !Task.isCancelled else { return }
                 await hand(.page(page))
                 if page.ended { return }
             } catch .signIn {
@@ -76,7 +77,7 @@ public final class ChatReaders: Sendable {
     }
 
     /// The chats a reader follows now.
-    public var following: Set<String> {
+    var following: Set<String> {
         state.withLock { Set($0.reading.keys) }
     }
 
