@@ -1,3 +1,4 @@
+import SailAPI
 import SailWorkbench
 import Testing
 
@@ -15,6 +16,22 @@ import Testing
         #expect(Self.keys(9) == ["1", "2", "3", "4", "5", "6", "7", "8", "9"])
         #expect(Self.keys(12) == ["1", "2", "3", "4", "5", "6", "7", "8", nil, nil, nil, "9"])
         #expect(TabMenu(Workbench()).entries.isEmpty)
+    }
+
+    /// Invariant 7 of A1: each entry says its form and its chats' mark, as the strip does, so the
+    /// count's menu and the Window menu show the same marks.
+    @Test func eachEntrySaysItsFormAndItsMark() throws {
+        var bench = WorkbenchTests.bench(tabs: 1)
+        let agent = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat)
+        let chat = bench.newChat(in: .workspace(project: "harbor", name: "dock"), agent: agent)
+        bench.bind(chat, to: "c1")
+        bench.select(bench.tabs[0].id)
+        bench.setChatState(.known(.working), of: chat)
+        let menu = TabMenu(bench)
+        #expect(menu.entries.map(\.chat) == [false, true])
+        #expect(menu.entries.map(\.mark) == [.none, .working])
+        bench.setChatState(.known(.needsYou), of: chat)
+        #expect(TabMenu(bench).entries.last?.mark == .needsYou && TabMenu(bench) != menu)
     }
 
     @Test func everyTabInTheStripsOrderTitledAsTheStripNamesIt() throws {
