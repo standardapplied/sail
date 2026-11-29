@@ -364,6 +364,25 @@ import Testing
         #expect(button.wash(look) == nil, "a disabled button answers the pointer")
     }
 
+    /// A destructive menu item (Delete, Remove) says its words at rest, in the error ink, and
+    /// highlighted, in the highlight's own text colour, however often the pointer passes over it.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func aDestructiveItemIsReadableAtRestAndHighlighted(_ name: String, _ look: Look) throws {
+        let menu = RowMenu([SailList.Action("Copy Name") {}, SailList.Action("Delete", key: "\u{8}", modifiers: .command, destructive: true) {}], look: look)
+        let copy = try #require(menu.item(withTitle: "Copy Name")), delete = try #require(menu.items.last)
+        func said(_ item: NSMenuItem) -> (String, NSColor?) {
+            let words = item.attributedTitle
+            return (words?.string ?? item.title, words.flatMap { $0.length > 0 ? $0.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil })
+        }
+        for round in 1 ... 2 {
+            #expect(said(delete) == ("Delete", NSColor(Tint(look.error))), "\(name), round \(round): at rest Delete says \(said(delete))")
+            menu.menu(menu, willHighlight: delete)
+            #expect(said(delete) == ("Delete", NSColor.selectedMenuItemTextColor), "\(name), round \(round): highlighted Delete says \(said(delete))")
+            menu.menu(menu, willHighlight: copy)
+            #expect(delete.title == "Delete" && said(copy).0 == "Copy Name")
+        }
+    }
+
     /// The label is drawn, centred in the box within a point.
     @Test func theLabelsInkIsCentredInTheBox() {
         let button = Self.sized(SailButton("Start and Open", kind: .secondary, look: .light, target: nil, action: nil))

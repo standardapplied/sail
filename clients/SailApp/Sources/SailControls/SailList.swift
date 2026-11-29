@@ -1279,8 +1279,10 @@ final class RowActions: NSView {
 }
 
 /// A row's menu, its actions in order with a separator before each group: a destructive one
-/// (Delete) in the look's error ink, and plain while it is highlighted, where red on the selection
-/// reads badly.
+/// (Delete, Remove) in the look's error ink, and in the highlight's own text colour while it is
+/// highlighted, where red on the selection reads badly. The menu is AppKit's, so its highlight is the
+/// system's accent, not the look's; its words are always its action's, set whole each time, since
+/// clearing an attributed title clears the title with it.
 @MainActor
 final class RowMenu: NSMenu, NSMenuDelegate {
     private let ink: NSColor
@@ -1307,8 +1309,10 @@ final class RowMenu: NSMenu, NSMenuDelegate {
     }
 
     private func paint(highlighted: NSMenuItem?) {
-        for item in items where (item.representedObject as? Run)?.action.destructive == true {
-            item.attributedTitle = item === highlighted ? nil : NSAttributedString(string: item.title, attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: ink])
+        for item in items {
+            guard let action = (item.representedObject as? Run)?.action, action.destructive else { continue }
+            let colour = item === highlighted ? NSColor.selectedMenuItemTextColor : ink
+            item.attributedTitle = NSAttributedString(string: action.title, attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: colour])
         }
     }
 
