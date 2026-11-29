@@ -174,6 +174,83 @@ import Testing
         #expect(group.failure == ["This is your only passkey, so removing it would leave you no way to sign in.", "Enroll another passkey with a ticket from your admin, then remove this one."])
     }
 
+    /// The server's preferences golden, its `session_form` the one given.
+    static func preferences(_ form: String) throws -> Preferences {
+        try Endpoint.preferences.decode(response(try Exchange("preferences").altered(at: ["session_form"], to: form)))
+    }
+
+    static func refusal(_ golden: String) throws -> SailError {
+        guard case let .refused(refusal) = SailJSON.refusal(response(try Exchange(golden)), route: "") else { throw SailError.unsendable("\(golden) is no refusal") }
+        return .refused(refusal)
+    }
+
+    /// How you work (4l) shows the server's choice: none while its first answer is awaited, and a
+    /// choice is made only once it is shown; a failed load is said in the row.
+    @Test func howYouWorkShowsTheServersChoice() throws {
+        var work = AccountPage.HowYouWork()
+        #expect(work.chosen == nil && !work.choosable && work.said.isEmpty)
+        #expect(work.choose(.both) == nil, "a choice was sent before the server's was shown")
+        work.loaded(.failure(.unreachable("lost")), asked: work.saves, at: "sail.example.com")
+        #expect(work.chosen == nil && !work.choosable && work.said == ["Sail cannot reach the control plane at sail.example.com."])
+        work.loaded(.success(try Self.preferences("chat")), asked: work.saves, at: "sail.example.com")
+        #expect(work.chosen == .chat && work.choosable && work.said.isEmpty)
+        #expect(AccountPage.howYouWork == "How you work" && FormPreference.allCases.map(AccountPage.form) == ["Chat", "Terminal", "Both"])
+    }
+
+    /// A choice is shown while it is saved, no other taken meanwhile; once kept, the choice shown is
+    /// the one the server answered with.
+    @Test func aChoiceIsShownWhileSavedThenTheServersAnswer() throws {
+        var work = AccountPage.HowYouWork()
+        work.loaded(.success(try Self.preferences("chat")), asked: work.saves, at: "sail.example.com")
+        #expect(work.choose(.chat) == nil, "the choice shown was sent again")
+        #expect(work.choose(.both) == Preferences(sessionForm: .known(.both)))
+        #expect(work.chosen == .both && !work.choosable && work.choose(.terminal) == nil)
+        work.saved(.success(try Self.preferences("terminal")), at: "sail.example.com")
+        #expect(work.chosen == .terminal && work.choosable && work.said.isEmpty)
+    }
+
+    /// A refused or failed save puts the server's choice back and says why, until the next choice
+    /// or until forgotten, the load's failure said again then.
+    @Test func aFailedSavePutsTheChoiceBackAndSaysWhy() throws {
+        var work = AccountPage.HowYouWork()
+        work.loaded(.success(try Self.preferences("chat")), asked: work.saves, at: "sail.example.com")
+        _ = work.choose(.both)
+        work.saved(.failure(try Self.refusal("refusal-invalid-request-preferences-value")), at: "sail.example.com")
+        #expect(work.chosen == .chat && work.choosable && work.said == ["session_form is chat, terminal or both."])
+        _ = work.choose(.terminal)
+        #expect(work.said.isEmpty)
+        work.saved(.failure(.unexpected(route: "PUT /v1/me/preferences", status: 502)), at: "sail.example.com")
+        #expect(work.chosen == .chat && work.said == ["The control plane at sail.example.com answered with an error (502)."])
+        work.loaded(.failure(.unreachable("lost")), asked: work.saves, at: "sail.example.com")
+        #expect(work.said == ["The control plane at sail.example.com answered with an error (502)."], "the save's refusal gave way to the load's")
+        work.forgetRefusal()
+        #expect(work.said == ["Sail cannot reach the control plane at sail.example.com."] && work.chosen == .chat, "the save's refusal outlived its forgetting")
+    }
+
+    /// A value the server sends that this app does not know is no choice, and is not sent over until
+    /// the person chooses.
+    @Test func anUnknownValueIsNoChoiceUntilOneIsMade() throws {
+        var work = AccountPage.HowYouWork()
+        work.loaded(.success(try Self.preferences("pair")), asked: work.saves, at: "sail.example.com")
+        #expect(work.chosen == nil && work.choosable && work.said.isEmpty)
+        #expect(work.choose(.terminal) == Preferences(sessionForm: .known(.terminal)))
+    }
+
+    /// A load asked before a save, answering after it, is not taken: the save's answer is newer.
+    @Test func aLoadAskedBeforeASaveIsNotTaken() throws {
+        var work = AccountPage.HowYouWork()
+        work.loaded(.success(try Self.preferences("chat")), asked: work.saves, at: "sail.example.com")
+        let asked = work.saves
+        _ = work.choose(.both)
+        work.loaded(.success(try Self.preferences("chat")), asked: asked, at: "sail.example.com")
+        #expect(work.chosen == .both && !work.choosable, "a load during the save took it over")
+        work.saved(.success(try Self.preferences("both")), at: "sail.example.com")
+        work.loaded(.success(try Self.preferences("chat")), asked: asked, at: "sail.example.com")
+        #expect(work.chosen == .both, "a load asked before the save was taken after it")
+        work.loaded(.success(try Self.preferences("terminal")), asked: work.saves, at: "sail.example.com")
+        #expect(work.chosen == .terminal)
+    }
+
     /// The words the view says beside its groups.
     @Test func theViewsOwnWords() {
         #expect(AccountPage.unreachable(at: "sail.example.com") == ["Sail cannot reach sail.example.com.", "Check that this Mac is on its network."])

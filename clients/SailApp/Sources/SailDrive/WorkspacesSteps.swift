@@ -852,7 +852,7 @@ extension Driver {
             }
             let rect = form.rects[index]
             guard await click(form, at: NSPoint(x: rect.midX, y: rect.midY)) else { return (false, "\(word) could not be clicked") }
-            let chosen = await waitUntil(step.seconds ?? 5) { panel.view.formSwitch.map { NewSessionWords.formWord($0.chosen) } == word }
+            let chosen = await waitUntil(step.seconds ?? 5) { panel.view.formSwitch?.chosen.map(NewSessionWords.formWord) == word }
             return (chosen, "chose \(word); " + said())
         }
         if let title = step.newSessionClick {

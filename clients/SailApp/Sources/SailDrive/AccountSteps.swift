@@ -29,6 +29,12 @@ extension Driver {
             let said = await waitUntil(step.seconds ?? 10) { self.shell.account.text.contains(words) }
             return (said, "the account says: " + shell.account.text.replacingOccurrences(of: "\n", with: " | "))
         }
+        if let word = step.howYouWork {
+            return await howYouWork(word)
+        }
+        if step.howYouWorkInSight == true {
+            return howYouWorkInSight()
+        }
         if let days = step.sessionEndsIn {
             do {
                 try await GoldenDesk.shared.signInEnds(in: days)
@@ -250,6 +256,33 @@ extension Driver {
         guard let button = buttons.first(where: { $0.title == action }) else { return (false, "\(item.name) shows no \(action): \(buttons.map(\.title))") }
         guard await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return (false, "\(action) could not be clicked") }
         return (true, "clicked \(action) on \(item.name)")
+    }
+
+    /// A click on How you work's segment saying `word`, scrolled into sight, as a person
+    /// clicks it; done once the save ended, kept or refused.
+    private func howYouWork(_ word: String) async -> (Bool, String) {
+        let pane = shell.account, segments = pane.workChoice
+        guard let form = FormPreference.allCases.first(where: { AccountPage.form($0) == word }), let index = segments.choices.firstIndex(of: form) else {
+            return (false, "How you work offers no \(word)")
+        }
+        guard await waitUntil(10, { pane.howYouWork.choosable }) else { return (false, "How you work takes no choice: " + pane.text.replacingOccurrences(of: "\n", with: " | ")) }
+        _ = howYouWorkInSight()
+        let box = segments.rects[index]
+        guard await click(segments, at: NSPoint(x: box.midX, y: box.midY)) else { return (false, "\(word) could not be clicked") }
+        let ended = await waitUntil(10) { pane.howYouWork.choosable }
+        return (ended, "the account says: " + pane.text.replacingOccurrences(of: "\n", with: " | "))
+    }
+
+    /// How you work's group scrolled into sight whole, with what is said under it and the page's
+    /// foot, as a person scrolls to the page's end.
+    private func howYouWorkInSight() -> (Bool, String) {
+        let pane = shell.account
+        guard let group = pane.workChoice.superview else { return (false, "How you work's segments are in no group") }
+        pane.layoutSubtreeIfNeeded()
+        let whole = pane.workSaid.isHidden ? group.frame : group.frame.union(pane.workSaid.frame)
+        pane.scroll.documentView?.scrollToVisible(NSRect(x: whole.minX, y: whole.minY, width: whole.width, height: whole.height + PageColumn.padding.bottom))
+        let shown = group.visibleRect.intersection(group.bounds)
+        return (shown == group.bounds, "How you work shows \(shown) of \(group.bounds)")
     }
 
     /// The window in both looks at 1024, 1276 and 1600 × 800, then at its least frame, then as it
