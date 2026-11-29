@@ -1055,8 +1055,9 @@ import Testing
     /// the least keeps the box's top, the box in the page and the rows as they showed, unless the
     /// box already stands as high as the page lets it: there the page cannot hold that look whole,
     /// and only the rows give. Eight sentences sit at the edge of the least window's page, so which
-    /// holds depends on the screen's text; sixteen are more than it holds on any screen.
-    @Test(arguments: [8, 16]) func learnMoreOpenedWasMeasured(_ sentences: Int) async throws {
+    /// holds depends on the screen's text; twelve are more than it holds on any screen, and less than
+    /// its rows can give.
+    @Test(arguments: [8, 12]) func learnMoreOpenedWasMeasured(_ sentences: Int) async throws {
         let more = String(repeating: "First turn it on in ChatGPT's security settings. ", count: sentences)
         let answer = try Exchange("workspace-agents-dock-signed-out").altered(at: ["offered", 1, "sign_in", "more", 0, "text"], to: more)
         for (width, height) in Self.windows {
@@ -1069,7 +1070,7 @@ import Testing
             var faults = Self.misplaced(panel, in: view, top: top, "Learn more opened")
             if panel.view.learnMore != nil || !panel.view.words.contains(where: { $0.count > 200 }) { faults.append("Learn more opened nothing: \(panel.view.words)") }
             if abs(panel.view.list.frame.height - rows) > 0.5, top < highest - 0.5 { faults.append("the rows show \(panel.view.list.frame.height) pt of the \(rows) they opened with, the box's top at \(top) under the page's highest, \(highest)") }
-            if sentences == 16, width == Self.windows[1].0, top < highest - 0.5 { faults.append("said in \(sentences) sentences, the box's top is \(top), not the page's highest, \(highest)") }
+            if sentences == 12, width == Self.windows[1].0, top < highest - 0.5 { faults.append("said in \(sentences) sentences, the box's top is \(top), not the page's highest, \(highest)") }
             #expect(faults.isEmpty, "\(sentences) sentences at \(width) × \(height): \(faults.joined(separator: "\n"))")
         }
     }
