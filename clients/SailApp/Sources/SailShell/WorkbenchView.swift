@@ -268,11 +268,11 @@ public final class WorkbenchView: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        keyWatch.forEach(NotificationCenter.default.removeObserver)
+        for watch in keyWatch { NotificationCenter.default.removeObserver(watch) }
         keyWatch = []
         guard let window else { return }
         keyWatch = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated { self?.keyChanged() }
             }
         }

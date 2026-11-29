@@ -337,7 +337,7 @@ final class StripFade: NSView {
     }
 }
 
-/// A tab's icon as its menu items draw it: a 10 pt slot for its state's mark, empty for now, then
+/// A tab's icon as its menu items draw it: a 10 pt slot for its state's mark, then
 /// its form's icon, one template image AppKit inks as the menu's text, drawn when it is made.
 @MainActor
 enum TabIcon {
@@ -347,7 +347,7 @@ enum TabIcon {
     /// A chat's: its mark in the slot in its colours, then the chat icon in `look`'s text ink; not a
     /// template, so the mark keeps its colour.
     static func chat(_ mark: TabMark, look: Look) -> NSImage {
-        let icon = symbol("bubble.left"), size = size(icon)
+        let icon = symbol("bubble.left"), size = room(icon)
         return MarkImage.drawn(size) {
             let box = iconBox(icon, in: size)
             icon.draw(in: box)
@@ -358,7 +358,7 @@ enum TabIcon {
     }
 
     private static func listed(_ name: String) -> NSImage {
-        let icon = symbol(name), size = size(icon)
+        let icon = symbol(name), size = room(icon)
         return MarkImage.drawn(size, template: true) { icon.draw(in: iconBox(icon, in: size)) }
     }
 
@@ -367,7 +367,7 @@ enum TabIcon {
         return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) ?? NSImage()
     }
 
-    private static func size(_ icon: NSImage) -> NSSize {
+    private static func room(_ icon: NSImage) -> NSSize {
         NSSize(width: slot + Look.Space.s + Double(icon.size.width), height: max(Double(icon.size.height), slot))
     }
 
