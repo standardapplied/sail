@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.harness.Harness.Launch;
 import java.util.List;
 import java.util.OptionalInt;
@@ -232,6 +233,42 @@ class HarnessContractTest {
             + signIn.file()
             + " in "
             + harness.storedLogins());
+  }
+
+  /**
+   * What New Session says of a harness, each mode's words (a chat's too), its sign-in's and what a
+   * person must do beyond them (the sign-in's {@code more}, words alone, behind Learn more), is one
+   * short sentence of what happens to the person, at most 50 characters, never of how the harness
+   * works inside.
+   */
+  @ParameterizedTest
+  @MethodSource("harnesses")
+  void everyModeAndSignInIsSaidInOneShortSentence(Harness harness) {
+    var said =
+        Stream.concat(
+                Stream.concat(
+                        harness.modes().stream(),
+                        harness.chat().stream().flatMap(chat -> chat.modes().stream()))
+                    .map(Harness.Mode::about),
+                Stream.of(harness.signIn().how(), harness.signIn().more())
+                    .filter(remedy -> !remedy.isEmpty())
+                    .map(Remedy::plain))
+            .toList();
+
+    assertEquals(
+        List.of(),
+        said.stream()
+            .filter(
+                words ->
+                    words.split(" ").length > 9
+                        || words.length() > 50
+                        || !words.endsWith(".")
+                        || words.indexOf('.') != words.length() - 1
+                        || Stream.of("sandbox", "bubblewrap", "Sail ", "classifier")
+                            .anyMatch(words::contains))
+            .toList(),
+        harness.yamlName() + " says more than one short sentence of what happens to the person");
+    assertEquals(List.of(), harness.signIn().more().commands(), harness.yamlName());
   }
 
   @ParameterizedTest

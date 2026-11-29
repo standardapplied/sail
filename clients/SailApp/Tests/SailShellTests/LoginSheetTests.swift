@@ -155,6 +155,20 @@ import Testing
         #expect(sheets.allSatisfy { $0.store.frame == first.0 && $0.cancel.frame == first.1 }, "Store changed width or Cancel moved: \(sheets.map { ($0.store.frame, $0.cancel.frame) })")
     }
 
+    /// No word the sheet shows, its heading and its quiet line included, takes a click: only its
+    /// fields do. A selectable label clicked became the first responder, its words redrawn by the
+    /// field editor in the field's own font and colour.
+    @Test func noWordOfTheSheetTakesAClick() throws {
+        var faults: [String] = []
+        for (name, model) in try Self.stages() {
+            let sheet = try Self.sheet(model)
+            defer { sheet.orderOut(nil) }
+            let words = WorkspacesViewTests.found(NSTextField.self, in: try #require(sheet.contentView)).filter { !$0.isEditable }
+            faults += words.filter(\.isSelectable).map { "\(name): “\($0.stringValue)”" }
+        }
+        #expect(faults.isEmpty, "these take a click: \(faults.joined(separator: "\n"))")
+    }
+
     /// What the sheet shows takes a click in the turn it is made, before any display pass.
     @Test func whatTheSheetShowsTakesAClickAtOnce() throws {
         var faults: [String] = []
@@ -231,8 +245,8 @@ import Testing
     /// of which the sheet takes. Stored, the field is empty at once, the one request held the key in
     /// its body; the sheet goes, the panel shows dock's agents asked again, Claude Code ready on the
     /// key just stored, which is chosen (Sign in reads it) and remembered, the store said in one line,
-    /// Start Claude Code holding the keys, and Return starts it on the key; the
-    /// server's note on the key it replaced is said. Store a Key chosen again from Sign in after ⇥:
+    /// Start Claude Code holding the keys, and Return starts it on the key; nothing
+    /// is said of the key it replaced. Store a Key chosen again from Sign in after ⇥:
     /// under that sheet neither Start nor Sign in wears Return's ring, which the sheet's Store has.
     /// The key is in no default and no word the app shows.
     @Test(.timeLimit(.minutes(1))) func aKeyStoredLeavesThePanelReadyWithStartHoldingTheKeys() async throws {
@@ -261,7 +275,7 @@ import Testing
         #expect(panel.isOpen && !panel.popover.stays && panel.loginSheet == nil && !panel.view.veiled)
         #expect(panel.view.rows.first?.line.stringValue == "API key “default”" && panel.view.rows.first?.chosen == true)
         #expect(panel.view.signIn?.title == "API key “default”" && view.memory.ways == ["claude-code": .key], "storing a key did not choose it")
-        #expect(panel.view.words.contains("Stored Claude Code key “default”. An agent session already running keeps the key it started with until it ends; no workspace keeps any of it.") && !panel.view.words.contains { $0.contains("asks you to sign in") }, "the store, and the server's note on the key it replaced, are not said: \(panel.view.words)")
+        #expect(panel.view.words.contains("Stored “default”.") && !panel.view.words.contains { $0.hasPrefix("Sign in with") || $0.contains("already running") }, "the store is not said in one line of its own: \(panel.view.words)")
         let start = try #require(panel.view.primary)
         #expect(start.title == "Start Claude Code" && start.isEnabled && start.holdsKeys && start.namesKey)
         #expect(WorkspacesViewTests.footSays(view.project) == ["New"], "the sheet gone, the foot under the panel says \(WorkspacesViewTests.footSays(view.project))")
@@ -302,7 +316,7 @@ import Testing
         case answered, unreachable, refused
     }
 
-    static let notUsed = "Start still takes your earlier key: store “work” again to switch."
+    static let notUsed = "Start uses the old key; store “work” again."
 
     /// A key stored beside the default the person already has is made the one in use (`:use`): the
     /// panel's Sign in, its row and VoiceOver say that key, never the old default, and Start takes
@@ -332,7 +346,7 @@ import Testing
         #expect(asked == ["POST /v1/logins/claude-code/work%3Ause", "GET /v1/projects/harbor/workspaces/dock/agents"], "asked \(asked)")
         if use == .answered {
             #expect(panel.view.signIn?.title == "API key “work”" && panel.view.rows.first?.line.stringValue == "API key “work”" && view.memory.ways == ["claude-code": .key])
-            #expect(panel.announced == "Claude Code ready, API key work." && panel.stored == "Stored Claude Code key “work”.")
+            #expect(panel.announced == "Claude Code ready, API key work." && panel.stored == "Stored “work”.")
         } else {
             #expect(panel.view.signIn?.title == "Your Claude account" && view.memory.ways["claude-code"] == nil, "a key not in use was chosen: \(panel.view.words)")
             #expect(panel.stored == Self.notUsed && panel.view.words.contains(Self.notUsed), "the line says \(String(describing: panel.stored))")
@@ -386,7 +400,7 @@ import Testing
         }
         try NewSessionPanelTests.press(sheet.store)
         try #require(await RunnerTabTests.until { view.newSession.stored != nil && !view.busy })
-        let line = "Stored Claude Code key “default”." + (unchanged ? " Clipboard cleared." : "")
+        let line = "Stored “default”." + (unchanged ? " Clipboard cleared." : "")
         #expect(view.newSession.stored == line && view.newSession.view.words.contains(line))
         let left = view.pasteboard.string(forType: .string) == (unchanged ? nil : Self.pasted)
         #expect(left, unchanged ? "the clipboard still holds the key" : "the clipboard changed meanwhile was cleared")
@@ -511,7 +525,7 @@ extension LoginSheetTests {
         try NewSessionPanelTests.storeKey(panel)
         try #require(await RunnerTabTests.until { !view.busy }, "the ask of the logins never ended")
         #expect(window.attachedSheet == nil && panel.isOpen, "a sheet opened with the logins not read")
-        #expect(panel.line == .unread("Can't reach 127.0.0.1. Nothing can be stored now.") && panel.view.words.contains("Can't reach 127.0.0.1. Nothing can be stored now."), "\(panel.view.words)")
+        #expect(panel.line == .unread("Can't reach 127.0.0.1 to store a key.") && panel.view.words.contains("Can't reach 127.0.0.1 to store a key."), "\(panel.view.words)")
         #expect(panel.view.primary?.holdsKeys == false && panel.stored == nil)
         view.client = SailClient(transport: RecordedServer([try Exchange("logins")]), token: "tok")
         try NewSessionPanelTests.storeKey(panel)
@@ -558,7 +572,7 @@ extension LoginSheetTests {
         try #require(await RunnerTabTests.until { if case .stored = sheet.model.stage { true } else { false } }, "the store never answered")
         if panelOpen {
             try #require(await RunnerTabTests.until { view.newSession.stored != nil && !view.busy })
-            #expect(view.newSession.stored == "Stored Claude Code key “default”. Clipboard cleared.")
+            #expect(view.newSession.stored == "Stored “default”. Clipboard cleared.")
             #expect(view.pasteboard.string(forType: .string) == nil, "the clipboard said cleared still holds the key")
         } else {
             let kept = view.pasteboard.string(forType: .string) == Self.pasted

@@ -186,6 +186,6 @@ import Testing
         #expect(try Endpoint.removePasskey("Z29sZGVuIGNyZWRlbnRpYWxfaWQgMjQ").decode(response(removed)) == NoContent())
         #expect(throws: SailError.self) { try Endpoint.removePasskey("x").decode(HTTPResponse(status: 409, headers: [:], body: Data())) }
         let login = try Self.decoded(.removeLogin(harness: "claude-code", name: "default"), "login-removed")
-        #expect(login.login?.name == "default" && login.note != nil)
+        #expect(login.login?.name == "default")
     }
 }

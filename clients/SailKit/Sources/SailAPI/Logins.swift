@@ -21,11 +21,9 @@ public struct StoredLogin: Codable, Equatable, Sendable {
     }
 }
 
-/// What a store answered: the login stored, and what is said once of runs that started with one
-/// it replaced.
+/// What a store answered: the login stored.
 public struct LoginStored: Codable, Equatable, Sendable {
     public let login: StoredLogin
-    public let note: String?
 }
 
 extension Endpoint where Response == LoginList {
@@ -49,11 +47,9 @@ extension Endpoint where Response == LoginStored {
     }
 }
 
-/// What a removal answered: the login removed, none when no login of that name was stored, and
-/// what is said once of runs that started with it.
+/// What a removal answered: the login removed, none when no login of that name was stored.
 public struct LoginRemoved: Codable, Equatable, Sendable {
     public let login: StoredLogin?
-    public let note: String?
 }
 
 extension Endpoint where Response == LoginRemoved {
