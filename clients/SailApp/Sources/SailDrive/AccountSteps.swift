@@ -255,15 +255,16 @@ extension Driver {
         return (true, "clicked \(action) on \(item.name)")
     }
 
-    /// A click on How you work's segment saying `word`, scrolled into sight, as a person clicks it;
-    /// done once the server kept the choice.
+    /// A click on How you work's segment saying `word`, the page scrolled to its foot where the group
+    /// stands, as a person clicks it; done once the server kept the choice.
     private func howYouWork(_ word: String) async -> (Bool, String) {
         let pane = shell.account, segments = pane.workChoice
         guard let form = FormPreference.allCases.first(where: { AccountPage.form($0) == word }), let index = segments.choices.firstIndex(of: form) else {
             return (false, "How you work offers no \(word)")
         }
         guard await waitUntil(10, { pane.howYouWork.choosable }) else { return (false, "How you work takes no choice: " + pane.text.replacingOccurrences(of: "\n", with: " | ")) }
-        segments.scrollToVisible(segments.bounds)
+        pane.layoutSubtreeIfNeeded()
+        if let page = pane.scroll.documentView { page.scroll(NSPoint(x: 0, y: max(Double(page.frame.height) - Double(pane.scroll.contentSize.height), 0))) }
         let box = segments.rects[index]
         guard await click(segments, at: NSPoint(x: box.midX, y: box.midY)) else { return (false, "\(word) could not be clicked") }
         let kept = await waitUntil(10) { pane.howYouWork.choosable && pane.howYouWork.chosen == form }
