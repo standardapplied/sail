@@ -60,6 +60,17 @@ import Testing
         #expect(yours.map(\.newSession) == lines.map { $0.menu.contains(.newSession) } && yours.map(\.newSession) == [false, true], "the panel's + and the page's New Session disagree")
     }
 
+    /// While what starts in a workspace is asked, its panel row says so as its page row does, and
+    /// no other row does.
+    @Test func thePanelsRowSaysWhatStartsInItIsBeingAsked() throws {
+        var model = try Self.model()
+        model.askingAgentsIn = "dock"
+        let yours = try #require(Self.project("harbor", in: model)?.holds?.yours), lines = try #require(WorkspacesModelTests.table(model)).yours
+        #expect(yours.map(\.askingAgents) == [true, false] && yours.map(\.askingAgents) == lines.map(\.askingAgents), "the panel and the page disagree")
+        model.askingAgentsIn = nil
+        #expect(Self.dock(model)?.askingAgents == false)
+    }
+
     /// 3: the person's own workspace chosen is the panel's row chosen; someone else's, or This Mac,
     /// leaves the project's row chosen.
     @Test func theirOwnWorkspaceChosenIsThePanelsRowChosen() throws {

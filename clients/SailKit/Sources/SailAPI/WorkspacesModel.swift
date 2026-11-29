@@ -131,17 +131,20 @@ public struct WorkspacesModel: Sendable {
         public let primary: Primary?
         /// Its + offers New Session, as its page's row does.
         public let newSession: Bool
+        /// What can start in it is being asked, its + in flight as its page's row's is.
+        public let askingAgents: Bool
 
-        public init(name: String, state: Open<WorkspaceState>, busy: Action?, primary: Primary?, newSession: Bool) {
+        public init(name: String, state: Open<WorkspaceState>, busy: Action?, primary: Primary?, newSession: Bool, askingAgents: Bool = false) {
             self.name = name
             self.state = state
             self.busy = busy
             self.primary = primary
             self.newSession = newSession
+            self.askingAgents = askingAgents
         }
 
         init(_ line: Line) {
-            self.init(name: line.name, state: line.state, busy: line.busy, primary: line.primary, newSession: line.menu.contains(.newSession))
+            self.init(name: line.name, state: line.state, busy: line.busy, primary: line.primary, newSession: line.menu.contains(.newSession), askingAgents: line.askingAgents)
         }
     }
 

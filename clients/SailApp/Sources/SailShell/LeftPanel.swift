@@ -278,7 +278,8 @@ package final class LeftPanel: NSView {
         }())
     }
 
-    /// One of the person's own workspaces under `project`: its state square, its name, its +.
+    /// One of the person's own workspaces under `project`: its state square, its name, its +, in
+    /// flight while what starts in it is asked.
     private func row(_ workspace: WorkspacesModel.Workspace, in project: String) -> SailList.Item {
         let id = Self.id(project, workspace.name), look = look, mono = mono, state = WorkspaceLine.pill(state: workspace.state, busy: workspace.busy)
         kinds[id] = .workspace(project, workspace)
@@ -287,6 +288,7 @@ package final class LeftPanel: NSView {
             onPlus: { [weak self] in self?.onNewSession(project, workspace.name) }
         )
         cell.held = id == opened
+        cell.asking = workspace.askingAgents ? NewSessionWords.asking : nil
         return SailList.Item(id: id, name: workspace.name, voice: "\(workspace.name), \(state.label.lowercased())", content: cell, height: Self.nested.height)
     }
 

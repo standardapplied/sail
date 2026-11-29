@@ -1,0 +1,1 @@
+- **Every + that opens New session says it is working.** The + on a workspace in the side panel now shows the same spinner as the + on the project page while the app asks what can start there.

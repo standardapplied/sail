@@ -307,6 +307,29 @@ import Testing
         #expect(view.newSession.workspace == "pier" && view.project.list.chosen == "pier" && view.panel.list.chosen == "harbor/pier")
     }
 
+    /// While what starts is asked, the panel row's + is in flight as the page row's is (the same
+    /// button, spinner and word), shown though another row is chosen; once the panel opens both are
+    /// at rest.
+    @Test func thePanelsPlusSaysItIsAskingAsThePagesDoes() async throws {
+        let (view, window, server, _) = try await Self.shown(also: [try Exchange("workspace-agents-dock")])
+        defer { window.orderOut(nil) }
+        let held = Held(server, holding: "agents")
+        view.client = SailClient(transport: held, token: "tok")
+        view.panel.list.choose("harbor/dock")
+        try NewSessionPanelTests.press(try #require(try Self.cell("harbor/dock", in: view.panel).cell.plus))
+        view.panel.list.choose("harbor/pier")
+        func flying(_ plus: NSView?) -> String? {
+            (plus as? SailButton).flatMap { $0.isHiddenOrHasHiddenAncestor ? nil : $0.busyWord }
+        }
+        try #require(await RunnerTabTests.until { flying(view.panel.plus("harbor", "dock")) == NewSessionWords.asking }, "the panel's + never said it was asking")
+        let plus = try #require(view.panel.plus("harbor", "dock") as? SailButton)
+        plus.layoutSubtreeIfNeeded()
+        #expect(plus.spinner.layer.isHidden == false, "the panel's + is in flight with no spinner")
+        held.release()
+        try #require(await RunnerTabTests.until { view.newSession.isOpen }, "the answer opened nothing")
+        #expect(flying(view.panel.plus("harbor", "dock")) == nil && (view.project.plus("dock") as? SailButton)?.busyWord == nil, "a + stayed in flight")
+    }
+
     /// 1: at the least window, with the panel slid over the content, a row's + keeps the panel there
     /// and its box stays in the window.
     @Test func atTheLeastWindowTheBoxStaysInTheWindow() async throws {
