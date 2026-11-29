@@ -66,14 +66,13 @@ extension WorkbenchView {
         keepSoon()
     }
 
-    /// Chat `view` leaves the window with its sign-in, its chat running on: what it read is kept
-    /// for that person's sign-in to bring back, reading on from its last seq.
+    /// Chat `view` leaves the window with its sign-in, its chat running on: what it read is kept,
+    /// its queued messages unsent, for that person's sign-in to bring back, reading on from its
+    /// last seq.
     func park(_ view: ChatPane) {
-        parked[model.panes[view.id]?.session ?? ""] = view.conversation.model
-        model.close(view.id)
-        view.stopFollowing()
-        view.removeFromSuperview()
-        chats[view.id] = nil
+        let session = model.panes[view.id]?.session ?? ""
+        removeChat(view)
+        parked[session] = view.conversation.model
     }
 
     func removeChat(_ view: ChatPane) {

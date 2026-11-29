@@ -80,8 +80,8 @@ final class SaidRow: RowView {
     }
 }
 
-/// The agent's text, on the canvas without a card: the blocks that settled laid out once, the
-/// open ones again as they stream.
+/// The agent's text, on the canvas without a card: the blocks that settled laid out once at a
+/// width, the open ones again as they stream.
 @MainActor
 final class TextRow: RowView {
     let blocks: BlockStack
@@ -89,10 +89,6 @@ final class TextRow: RowView {
     private var settled = 0
     private var open = 0
     private let ink: ChatInk
-    /// How many times a settled block was laid out: what a test holds to once each.
-    private(set) var settledLayouts = 0
-    private var fittedWidth = 0.0
-    private var settledHeights: [Double] = []
 
     init(ink: ChatInk) {
         self.ink = ink
@@ -121,25 +117,7 @@ final class TextRow: RowView {
     }
 
     override func fit(_ width: Double) -> Double {
-        if width != fittedWidth {
-            settledHeights = []
-            fittedWidth = width
-        }
-        var y = 0.0
-        for (index, view) in blocks.views.enumerated() {
-            let height: Double
-            if index < settled, index < settledHeights.count {
-                height = settledHeights[index]
-            } else {
-                height = view.fit(width)
-                if index < settled {
-                    settledHeights.append(height)
-                    settledLayouts += 1
-                }
-            }
-            if view.frame.origin.y != y || view.frame.height != height { view.frame = NSRect(x: 0, y: y, width: width, height: height) }
-            y += height + (index == blocks.views.count - 1 ? 0 : view.after)
-        }
+        let y = blocks.fit(width)
         blocks.frame = NSRect(x: 0, y: 0, width: width, height: y)
         guard !clipped.isHidden else { return y }
         let line = Double(clipped.fittingSize.height)

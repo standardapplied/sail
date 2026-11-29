@@ -52,8 +52,8 @@ import Testing
         defer { window.orderOut(nil) }
         #expect(panel.view.words.contains(NewSessionWords.form) && panel.view.words.contains(NewSessionWords.shell), "offered \(panel.view.words)")
         let form = try #require(panel.view.formSwitch)
-        #expect(form.choices == [.terminal, .chat] && form.chosen == .terminal && form.frame.height == ButtonSize.small.height)
-        let chat = form.rects[1]
+        #expect(form.choices == [.chat, .terminal] && form.chosen == .terminal && form.frame.height == ButtonSize.small.height, "the Form line reads \(form.choices)")
+        let chat = form.rects[0]
         form.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: NSPoint(x: chat.midX, y: chat.midY), in: form))
         #expect(panel.view.formSwitch?.chosen == .chat && panel.view.formSwitch !== form, "the panel did not choose Chat")
         var started: [AgentStart?] = []

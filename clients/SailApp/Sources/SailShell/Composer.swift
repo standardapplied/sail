@@ -13,8 +13,8 @@ final class ComposerView: NSView {
     static let width = 548.0, foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 13.0, top: 11.0, bottom: 4.0), bar = 36.0, least = 40.0
     /// Room around the box for the focus halo, which the composer draws outside it.
     static let room = Halo.width
-    /// Where the placeholder's label draws its first glyph past its frame: its cell's padding.
-    static let labelPadding = 2.0
+    /// Under the line above the box, as far as the working line's words end above it.
+    static let lineFoot = 13.0
 
     let field: ComposerField
     let fieldScroll = NSScrollView()
@@ -57,7 +57,7 @@ final class ComposerView: NSView {
         field.font = ink.bodyFont
         field.textColor = NSColor(ink.look.text)
         field.insertionPointColor = NSColor(ink.look.accent)
-        field.typingAttributes = [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(ink.bodyFont, line: 1.5)]
+        field.typingAttributes = [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: Self.lines(ink)]
         field.selectedTextAttributes = [.backgroundColor: NSColor(ink.look.textSelection)]
         field.delegate = self
         fieldScroll.documentView = field
@@ -65,9 +65,7 @@ final class ComposerView: NSView {
         fieldScroll.autohidesScrollers = true
         fieldScroll.scrollerStyle = .overlay
         fieldScroll.drawsBackground = false
-        placeholder.stringValue = words
-        placeholder.font = ink.bodyFont
-        placeholder.textColor = NSColor(ink.look.textTertiary)
+        placeholder.attributedStringValue = NSAttributedString(string: words, attributes: [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.textTertiary), .paragraphStyle: Self.lines(ink)])
         mode.font = .systemFont(ofSize: Look.Step.footnote.points, weight: .medium)
         mode.textColor = NSColor(ink.look.textSecondary)
         newLine.font = ink.codeFont(10.5)
@@ -91,6 +89,11 @@ final class ComposerView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    /// The field's lines, which its placeholder shares so both sit on one baseline.
+    private static func lines(_ ink: ChatInk) -> NSParagraphStyle {
+        ink.style(ink.bodyFont, line: 1.5)
     }
 
     override var isFlipped: Bool {
@@ -134,11 +137,15 @@ final class ComposerView: NSView {
         modeSaid = words != nil
         mode.isHidden = !modeSaid
         showChips(queued)
-        let said = ended.map { ($0, ink.look.textTertiary, nil as String?) } ?? line
-        notice.stringValue = said?.0 ?? ""
-        notice.textColor = said.map { NSColor($0.1) }
-        notice.toolTip = said?.2
-        notice.isHidden = said == nil
+        if let ended {
+            notice.attributedStringValue = Draw.text(ended, ink.mono.font(Look.Step.caption.points) as NSFont, ink.look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true)
+            notice.toolTip = nil
+        } else {
+            notice.stringValue = line?.words ?? ""
+            notice.textColor = line.map { NSColor($0.tone) }
+            notice.toolTip = line?.tip
+        }
+        notice.isHidden = line == nil && ended == nil
         needsLayout = true
     }
 
@@ -150,9 +157,9 @@ final class ComposerView: NSView {
         chips.forEach(addSubview)
     }
 
-    /// Its height `width` wide: the line above, the chips, the field at its lines (at least 40 pt),
-    /// the bar; the halo's room around the box. Once the chat ended, its line alone, set apart as
-    /// a divider across the column.
+    /// Its height `width` wide: the line above, its words at the box's edge, the chips, the field
+    /// at its lines (at least 40 pt), the bar; the halo's room around the box. Once the chat
+    /// ended, its line alone in the eyebrow's capitals, set apart as a divider across the column.
     func fit(_ width: Double) -> Double {
         let boxWidth = min(Self.width, max(0, width - 2 * Self.room))
         let start = (width - boxWidth) / 2
@@ -168,8 +175,8 @@ final class ComposerView: NSView {
                 needsDisplay = true
                 return y + Double(size.height) + Self.foot
             }
-            notice.frame = NSRect(x: start, y: y, width: boxWidth, height: Double(size.height))
-            y += Double(size.height) + 6
+            notice.frame = NSRect(x: start - ChatInk.labelPadding, y: y, width: boxWidth + 2 * ChatInk.labelPadding, height: Double(size.height))
+            y += Double(size.height) + Self.lineFoot
         }
         for chip in chips {
             chip.frame = NSRect(x: start, y: y, width: boxWidth, height: QueuedChip.height)
@@ -179,14 +186,14 @@ final class ComposerView: NSView {
         guard !closed else { return y + Self.foot }
         let inner = boxWidth - 2 * Self.inset.x
         let lines = min(Double(Self.most), max(1, (field.textHeight(inner) / Self.lineHeight).rounded()))
-        let hint = placeholder.isHidden ? 0 : Double(placeholder.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inner + 2 * Self.labelPadding, height: 1000)).height ?? 0)
+        let hint = placeholder.isHidden ? 0 : Double(placeholder.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inner + 2 * ChatInk.labelPadding, height: 1000)).height ?? 0)
         let fieldHeight = max(Self.least, lines * Self.lineHeight, hint)
         let boxHeight = Self.inset.top + fieldHeight + Self.inset.bottom + Self.bar + 2 * Look.hairline
         box.frame = NSRect(x: start, y: y, width: boxWidth, height: boxHeight)
         fieldScroll.frame = NSRect(x: Self.inset.x, y: Self.inset.top + Look.hairline, width: inner, height: fieldHeight)
         field.frame.size.width = inner
         field.textContainer?.size = NSSize(width: inner, height: CGFloat.greatestFiniteMagnitude)
-        placeholder.frame = NSRect(x: Self.inset.x - Self.labelPadding, y: Self.inset.top + Look.hairline, width: inner + 2 * Self.labelPadding, height: max(Self.lineHeight, hint))
+        placeholder.frame = NSRect(x: Self.inset.x - ChatInk.labelPadding, y: Self.inset.top + Look.hairline, width: inner + 2 * ChatInk.labelPadding, height: max(Self.lineHeight, hint))
         layoutBar(width: boxWidth, top: boxHeight - Self.bar - Look.hairline)
         needsDisplay = true
         return y + boxHeight + Self.foot
@@ -257,12 +264,14 @@ final class ComposerView: NSView {
     }
 
     /// The focus halo around the box, as the house fields draw theirs (4b's 3 pt ring), or the
-    /// ended line's hairlines either side of its words.
+    /// ended line's rules either side of its words (A7's `.endl`), each a hairline on whole pixels.
     override func draw(_: NSRect) {
         if let divider {
             NSColor(ink.look.separator).setFill()
-            NSRect(x: divider.from, y: divider.y, width: max(0, Double(notice.frame.minX) - 10 - divider.from), height: Look.hairline).fill()
-            NSRect(x: Double(notice.frame.maxX) + 10, y: divider.y, width: max(0, divider.to - Double(notice.frame.maxX) - 10), height: Look.hairline).fill()
+            let gap = 12.0, y = divider.y - Look.hairline / 2
+            for (from, to) in [(divider.from, Double(notice.frame.minX) - gap), (Double(notice.frame.maxX) + gap, divider.to)] where to > from {
+                backingAlignedRect(NSRect(x: from, y: y, width: to - from, height: Look.hairline), options: .alignAllEdgesNearest).fill()
+            }
         }
         guard !closed, KeyHolder.holds(field) else { return }
         Draw.halo(Halo(ring: ink.look.focusHalo, gap: nil, gapWidth: 0), around: box.frame, radius: 8)

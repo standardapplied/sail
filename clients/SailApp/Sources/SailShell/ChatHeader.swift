@@ -59,8 +59,9 @@ final class ChatHeader: NSView {
     }
 
     /// Laid out from the leading edge as one phrase (1a): the title at most 420 pt, where it runs,
-    /// then 10 pt on the state's glyph and word; where it runs gives way first, cut at its end, and
-    /// the state stays whole. ⋯ alone at the trailing edge.
+    /// then the state's glyph 10 pt after its words and the state's word 6 pt after the glyph,
+    /// counted from the ink, not the labels' padding; where it runs gives way first, cut at its
+    /// end, and the state stays whole. ⋯ alone at the trailing edge.
     override func layout() {
         super.layout()
         let width = Double(bounds.width), middle = Self.height / 2
@@ -80,12 +81,22 @@ final class ChatHeader: NSView {
         let placeStart = start + titleWidth + 10, placeWidth = min(Double(self.place.fittingSize.width), end - placeStart)
         self.place.isHidden = placeWidth < 40
         place(self.place, x: placeStart, width: placeWidth)
-        var x = self.place.isHidden ? start + titleWidth + 10 : placeStart + placeWidth + 10
+        var x = Self.wordsEnd(self.place.isHidden ? title : self.place) + 10
         if !glyph.isHidden {
             glyph.frame = NSRect(x: x, y: middle - glyph.side / 2, width: glyph.side, height: glyph.side)
             x += glyph.side + 6
         }
-        if !state.isHidden { place(state, x: x, width: stateWidth) }
+        if !state.isHidden { place(state, x: x - ChatInk.labelPadding, width: stateWidth) }
+    }
+
+    /// Where `label`'s words end: past its padding, at the width of its words, or of as many as
+    /// fit before the ellipsis it cuts them with.
+    private static func wordsEnd(_ label: NSTextField) -> Double {
+        let room = Double(label.frame.width) - 2 * ChatInk.labelPadding, words = label.attributedStringValue
+        let ellipsis = NSAttributedString(string: "…", attributes: words.length > 0 ? words.attributes(at: 0, effectiveRange: nil) : [:])
+        let line = CTLineCreateWithAttributedString(words)
+        let shown = CTLineCreateTruncatedLine(line, room, .end, CTLineCreateWithAttributedString(ellipsis)) ?? line
+        return Double(label.frame.minX) + ChatInk.labelPadding + min(room, CTLineGetTypographicBounds(shown, nil, nil, nil))
     }
 
     override func draw(_: NSRect) {
