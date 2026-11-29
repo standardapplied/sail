@@ -98,12 +98,15 @@ import Testing
         Self.settle(view)
         let composer = view.composer
         #expect(composer.send.title == "Send" && !composer.send.isEnabled && composer.stop.isHidden)
+        let field = try #require(composer.field.enclosingScrollView)
+        #expect(composer.send.superview === field.superview && composer.send.frame.minY >= field.frame.maxY - 1 && composer.mode.frame.minY >= field.frame.maxY - 1, "the bar is not under the field (4b): field \(field.frame), Send \(composer.send.frame)")
         composer.text = "Run the tests"
         #expect(composer.send.isEnabled)
         #expect(composer.mode.stringValue == "Asks first" && !composer.mode.isHidden)
         desk.turnOpen(Self.five, true)
         try desk.append("text", to: Self.five)
         #expect(await RunnerTabTests.until { view.conversation.model.turnOpen })
+        #expect(composer.newLine.stringValue == "⏎ queue", "the hint mid-turn is \(composer.newLine.stringValue)")
         #expect(composer.send.title == "Queue" && !composer.stop.isHidden && composer.stop.keyEquivalent == "." && composer.stop.keyEquivalentModifierMask == .command)
         composer.stopPressed()
         #expect(await RunnerTabTests.until { composer.stop.busyWord == "Stopping" })
@@ -154,6 +157,8 @@ import Testing
             let composer = try Self.pane(desk, chat: nil, size: NSSize(width: width, height: 500)).composer, mode = composer.mode
             let controls = ([composer.send, composer.stop, composer.newLine] as [NSView]).filter { !$0.isHidden }.map { Double($0.frame.minX) }.min() ?? .infinity
             #expect(mode.isHidden || (mode.frame.width == mode.fittingSize.width && Double(mode.frame.maxX) <= controls), "the mode is cut or under a control at \(width) pt: \(mode.frame)")
+            let hint = composer.placeholder, whole = Double(hint.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: hint.frame.width, height: 1000)).height ?? 0)
+            #expect(whole <= Double(hint.frame.height) + 0.5, "the placeholder is cut at \(width) pt: \(whole) pt of words in \(hint.frame.height)")
         }
         #expect(try Self.pane(desk, chat: nil, size: NSSize(width: 160, height: 500)).composer.mode.isHidden, "the mode was not dropped whole where it cannot fit")
     }
@@ -225,6 +230,34 @@ import Testing
         Self.settle(view)
         let after = try #require(view.rows.live[row], "the row in sight was let go")
         #expect(abs(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) < 1, "the row in sight moved by \(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) pt")
+        view.stopFollowing()
+    }
+
+    /// A pane made again in another look over the same conversation (a change of appearance) keeps
+    /// the person scrolled up where they were, not pinned to the bottom.
+    @Test func aPaneMadeAgainKeepsThePlaceScrolledTo() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        for index in 1 ... 120 {
+            try desk.append("message", to: Self.five, ["text": "Message \(index), long enough to take a line or two in the column."])
+        }
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 125 })
+        Self.settle(view)
+        let clip = view.rows.scroll.contentView
+        clip.scroll(to: NSPoint(x: 0, y: 1200))
+        view.rows.scroll.reflectScrolledClipView(clip)
+        Self.settle(view)
+        let place = try #require(view.rows.place, "scrolled up, it has no place")
+        var bench = Workbench()
+        let id = bench.newChat(in: Self.dock, agent: Self.claude)
+        bench.bind(id, to: Self.five)
+        let pane = try #require(bench.panes[id])
+        let again = ChatPane(pane, conversation: view.conversation, readers: ChatReaders(), look: .dark, mono: try LabelFont(directory: LookTests.fonts), titles: try TitleFont(directory: LookTests.fonts))
+        again.frame = view.frame
+        again.rows.go(to: place)
+        Self.settle(again)
+        #expect(!again.rows.pinned && again.rows.jump.isHidden == false, "the pane made again is pinned to the bottom")
+        #expect(again.rows.place.map { $0.row == place.row && abs($0.offset - place.offset) < 1 } == true, "it shows \(String(describing: again.rows.place)), not \(place)")
         view.stopFollowing()
     }
 

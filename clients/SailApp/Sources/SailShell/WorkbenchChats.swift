@@ -154,7 +154,9 @@ extension WorkbenchView {
             made.frame = view.frame
             made.isHidden = view.isHidden
             made.composer.text = view.composer.text
+            if let place = view.rows.place { made.rows.go(to: place) }
             let held = view.holdsKeys
+            view.retire()
             view.removeFromSuperview()
             chats[id] = made
             tabView(tab.id).addPane(made)

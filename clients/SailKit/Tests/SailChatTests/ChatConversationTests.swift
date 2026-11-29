@@ -266,6 +266,11 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         #expect(watched.conversation.working?.words == "Run ./gradlew test")
         try desk.append("tool_done", to: chat, ["id": "t1"])
         await watched.until { $0.working?.words == "Working" }
+        try desk.append("permission", to: chat)
+        await watched.until { $0.stateWord == "Needs you" }
+        #expect(watched.conversation.working == nil, "a turn waiting on the person says it is working")
+        try desk.append("withdrawn", to: chat, ["id": "req-2"])
+        await watched.until { $0.working?.words == "Working" }
         try desk.append("turn_ended", to: chat)
         await watched.until { $0.working == nil }
         #expect(watched.conversation.stateWord == "Your turn")

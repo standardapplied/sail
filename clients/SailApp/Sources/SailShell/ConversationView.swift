@@ -33,6 +33,8 @@ final class ConversationView: NSView {
     private var laying = false
     /// Whether it follows the newest line: the person is at the bottom, or jumped there.
     private(set) var pinned = true
+    /// Where a view made again in its place left the person, until it is laid out there.
+    private var restored: (row: Int, offset: Double)?
     /// How many row views were made: what holds it to a screen's worth.
     private(set) var made = 0
 
@@ -124,6 +126,19 @@ final class ConversationView: NSView {
         relayout()
     }
 
+    /// Where the person is, scrolled up: the first row in sight and how far into it; nil at the
+    /// bottom.
+    var place: (row: Int, offset: Double)? {
+        pinned ? nil : restored ?? firstInSight()
+    }
+
+    /// Scrolled up to `place`, as the view it takes the place of was.
+    func go(to place: (row: Int, offset: Double)) {
+        pinned = false
+        restored = place
+        relayout()
+    }
+
     @objc func jumpToLatest() {
         pinned = true
         relayout()
@@ -146,7 +161,8 @@ final class ConversationView: NSView {
             fitted = width
             measured = measured.map { _ in false }
         }
-        let anchor = pinned ? nil : firstInSight()
+        let anchor = pinned ? nil : restored ?? firstInSight()
+        restored = nil
         for _ in 0 ..< 2 {
             sumTops()
             realize(width: width)
@@ -165,7 +181,7 @@ final class ConversationView: NSView {
         }
         if pinned {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, Double(document.frame.height) - viewport)))
-        } else if let anchor {
+        } else if let anchor, tops.indices.contains(anchor.row) {
             let y = lift + Self.top + tops[anchor.row] + anchor.offset
             scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, Double(document.frame.height) - viewport))))
         }

@@ -108,6 +108,11 @@ final class ChatPane: NSView {
 
     func stopFollowing() {
         conversation.stopFollowing()
+        retire()
+    }
+
+    /// Draws no more: a pane made again in its place has the conversation.
+    func retire() {
         frameLink?.invalidate()
         frameLink = nil
         ticker?.invalidate()

@@ -208,10 +208,10 @@ public final class ChatConversation {
         }
     }
 
-    /// The working line while a turn is open: the open step in its words and since when, else
-    /// "Working" since the turn's last row began.
+    /// The working line while a turn is open and not waiting on the person: the open step in its
+    /// words and since when, else "Working" since the turn's last row began.
     public var working: (words: String, since: Date)? {
-        guard model.turnOpen, !model.ended else { return nil }
+        guard model.turnOpen, !model.ended, model.state != .needsYou else { return nil }
         for row in model.rows.reversed() {
             if case let .tool(tool) = row.kind, tool.state == .running { return (tool.call.words, row.at) }
             if case .said = row.kind { return ("Working", row.at) }

@@ -14,7 +14,7 @@ final class ComposerView: NSView {
 
     let field: ComposerField
     let fieldScroll = NSScrollView()
-    let placeholder = NSTextField(labelWithString: "")
+    let placeholder = Words.wrapping()
     let send: SailButton
     let stop: SailButton
     let mode = NSTextField(labelWithString: "")
@@ -23,7 +23,7 @@ final class ComposerView: NSView {
     /// what stands in its place.
     let notice = Words.wrapping(copyable: true)
     private(set) var chips: [NSView] = []
-    private let box = NSView()
+    private let box = FlippedView()
     private let ink: ChatInk
     private var holder: HolderWatch?
     /// Whether it is gone, the chat ended or gone: the line says so in its place.
@@ -61,7 +61,6 @@ final class ComposerView: NSView {
         placeholder.stringValue = words
         placeholder.font = ink.bodyFont
         placeholder.textColor = NSColor(ink.look.textTertiary)
-        placeholder.lineBreakMode = .byTruncatingTail
         mode.font = .systemFont(ofSize: Look.Step.footnote.points, weight: .medium)
         mode.textColor = NSColor(ink.look.textSecondary)
         newLine.font = ink.codeFont(10.5)
@@ -114,6 +113,7 @@ final class ComposerView: NSView {
         box.isHidden = closed
         let verb = composer.verb
         send.title = verb == .queue ? "Queue" : "Send"
+        newLine.stringValue = verb == .queue ? "⏎ queue" : "⇧⏎ new line"
         sendAllowed = verb != nil
         send.isEnabled = sendAllowed && !text.allSatisfy(\.isWhitespace)
         stop.isHidden = composer.stop == nil
@@ -160,13 +160,14 @@ final class ComposerView: NSView {
         guard !closed else { return y + Self.foot }
         let inner = boxWidth - 2 * Self.inset.x
         let lines = min(Double(Self.most), max(1, (field.textHeight(inner) / Self.lineHeight).rounded()))
-        let fieldHeight = lines * Self.lineHeight
+        let hint = placeholder.isHidden ? 0 : Double(placeholder.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inner, height: 1000)).height ?? 0)
+        let fieldHeight = max(lines * Self.lineHeight, hint)
         let boxHeight = max(40, Self.inset.top + fieldHeight + Self.inset.bottom) + Self.bar
         box.frame = NSRect(x: start, y: y, width: boxWidth, height: boxHeight)
         fieldScroll.frame = NSRect(x: Self.inset.x, y: Self.inset.top, width: inner, height: max(40 - Self.inset.top - Self.inset.bottom, fieldHeight))
         field.frame.size.width = inner
         field.textContainer?.size = NSSize(width: inner, height: CGFloat.greatestFiniteMagnitude)
-        placeholder.frame = NSRect(x: Self.inset.x, y: Self.inset.top, width: inner, height: Self.lineHeight)
+        placeholder.frame = NSRect(x: Self.inset.x, y: Self.inset.top, width: inner, height: max(Self.lineHeight, hint))
         layoutBar(width: boxWidth, top: boxHeight - Self.bar)
         return y + boxHeight + Self.foot
     }
