@@ -275,7 +275,7 @@ final class FilesPanel: NSView {
     func lookUp(_ path: String, cwd: String?, then done: @escaping @MainActor (TerminalPath.Lookup.Next) -> Void) {
         lookup = nil
         if let words = ending(phase) { return done(.said(words)) }
-        var looking = TerminalPath.Lookup(path: path, cwd: cwd, workspace: workspace, firstID: nextLookup)
+        var looking = TerminalPath.Lookup(path: path, cwd: cwd, workspace: workspace, root: tree.root, home: tree.home, firstID: nextLookup)
         nextLookup += Int32(TerminalPath.Lookup.places)
         let first = looking.start()
         guard case let .ask(ask) = first else { return done(first) }
@@ -382,7 +382,7 @@ final class FilesPanel: NSView {
         let target: FileName?
         if rows.contains(where: { $0.path == path }) {
             target = path
-        } else if let folder = sequence(first: path, next: FileTree.parent).dropFirst().first(where: { folder in rows.contains { $0.path == folder } }) {
+        } else if let folder = sequence(first: path, next: tree.parent).dropFirst().first(where: { folder in rows.contains { $0.path == folder } }) {
             target = folder
         } else if let place, !rows.isEmpty {
             let index = min(place, rows.count - 1)
@@ -478,7 +478,7 @@ final class FilesPanel: NSView {
         case outward:
             if row.kind == .folder, row.expanded {
                 toggle(path)
-            } else if let parent = FileTree.parent(of: path), parent != FileTree.root {
+            } else if let parent = tree.parent(of: path), parent != tree.root {
                 list.choose(parent.key)
             }
             return true
@@ -966,8 +966,8 @@ extension FilesPanel {
 
     /// The folder a new entry goes into from row `path`: the folder itself, else the one holding it.
     private func folder(of path: FileName?) -> FileName {
-        guard let path, let row = row(path) else { return FileTree.root }
-        return row.kind == .folder ? path : FileTree.parent(of: path) ?? FileTree.root
+        guard let path, let row = row(path) else { return tree.root }
+        return row.kind == .folder ? path : tree.parent(of: path) ?? tree.root
     }
 
     private var notConnected: String {
@@ -980,20 +980,20 @@ extension FilesPanel {
     /// its folder, the folder opened first.
     func beginNew(folder isFolder: Bool, at path: FileName?) {
         let into = folder(of: path)
-        if into != FileTree.root, !tree.expanded.contains(into) { send(tree.expand(into)) }
+        if into != tree.root, !tree.expanded.contains(into) { send(tree.expand(into)) }
         begin(Naming(kind: isFolder ? .folder : .file, folder: into), name: "")
     }
 
     /// Rename: the name field in the entry's own place, holding its name.
     func beginRename(_ path: FileName) {
         guard let row = row(path), row.kind != .note else { return }
-        begin(Naming(kind: .rename(path), folder: FileTree.parent(of: path) ?? FileTree.root), name: row.name)
+        begin(Naming(kind: .rename(path), folder: tree.parent(of: path) ?? tree.root), name: row.name)
     }
 
     private func begin(_ new: Naming, name: String) {
         guard naming?.asked == nil, question == nil else { return }
         acts()
-        let depth = new.folder == FileTree.root ? 0 : (row(new.folder)?.depth ?? -1) + 1
+        let depth = new.folder == tree.root ? 0 : (row(new.folder)?.depth ?? -1) + 1
         let room = Self.width - RowStyle.tree.margin * 2 - RowStyle.tree.leading - RowStyle.tree.trailing
         let field = NameRow(name: name, voice: new.voice, depth: depth, room: room, direction: userInterfaceLayoutDirection, look: look, mono: mono)
         field.onCommit = { [weak self] in self?.commit() }
@@ -1012,7 +1012,7 @@ extension FilesPanel {
     private func shows(_ naming: Naming, in rows: [FileTree.Row]) -> Bool {
         switch naming.kind {
         case let .rename(path): rows.contains { $0.path == path }
-        case .file, .folder: naming.folder == FileTree.root || rows.contains { $0.path == naming.folder && $0.expanded }
+        case .file, .folder: naming.folder == tree.root || rows.contains { $0.path == naming.folder && $0.expanded }
         }
     }
 
@@ -1021,7 +1021,7 @@ extension FilesPanel {
     private func shownEntries(_ rows: [FileTree.Row], new: Set<FileName>) -> [SailList.Entry] {
         var entries = rows.map { row in SailList.Entry.item(naming?.id == row.path.key ? nameItem() : item(row, new: new.contains(row.path))) }
         if let naming, naming.renaming == nil {
-            let at = naming.folder == FileTree.root ? 0 : (rows.firstIndex { $0.path == naming.folder }).map { $0 + 1 } ?? 0
+            let at = naming.folder == tree.root ? 0 : (rows.firstIndex { $0.path == naming.folder }).map { $0 + 1 } ?? 0
             entries.insert(.item(nameItem()), at: at)
         }
         return entries
@@ -1140,18 +1140,18 @@ extension FilesPanel {
         guard naming == nil else { return nil }
         guard let over else { return "" }
         guard let row = shownRows.first(where: { $0.path.key == over }), row.kind != .note else { return nil }
-        let into = row.kind == .folder ? row.path : FileTree.parent(of: row.path) ?? FileTree.root
-        return into == FileTree.root ? "" : into.key
+        let into = row.kind == .folder ? row.path : tree.parent(of: row.path) ?? tree.root
+        return into == tree.root ? "" : into.key
     }
 
     /// The dragged rows `ids` moved into folder `into` ("" the root), each by one move; one already
     /// there stays; a folder into itself is refused before any frame (M22).
     func drop(_ ids: [String], into: String) {
         let byKey = Dictionary(shownRows.map { ($0.path.key, $0.path) }, uniquingKeysWith: { first, _ in first })
-        guard let folder = into.isEmpty ? FileTree.root : byKey[into] else { return }
+        guard let folder = into.isEmpty ? tree.root : byKey[into] else { return }
         let dragged = ids.compactMap { byKey[$0] }
         acts()
-        for path in dragged where !dragged.contains(where: { path.isUnder($0) }) && FileTree.parent(of: path) != folder {
+        for path in dragged where !dragged.contains(where: { path.isUnder($0) }) && tree.parent(of: path) != folder {
             guard admitted else {
                 refused = notConnected
                 break

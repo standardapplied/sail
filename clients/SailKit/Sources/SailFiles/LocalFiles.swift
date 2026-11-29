@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailTerminal
 import SailTerminalWire
 import Synchronization
 
@@ -16,25 +17,30 @@ public protocol FilesSource: AnyObject, Sendable {
 
 extension FilesSession: FilesSource {}
 
-/// A local workspace's files, read straight from this Mac's disk and never written, in the frames a
-/// runner's host answers: a folder listed when the tree asks for it, alone and off the main thread,
-/// so a large folder costs what it holds and no more; the folders shown watched, their versions
-/// looked at four times a second, a change named and a tick said each second.
+/// A local workspace's files, read straight from this Mac's disk, in the frames a runner's host
+/// answers: a folder listed when the tree asks for it and a file read when the pane opens it, each
+/// off the main thread, so a large folder costs what it holds and no more; the folders shown and the
+/// file open watched, their versions looked at four times a second, a change named and a tick said
+/// each second. Nothing is written: making, renaming, moving and deleting a file are refused in one
+/// sentence, for a later step.
 ///
-/// Only the workspace's folder is read: a path outside it, or one whose links lead out of it, is
-/// refused, as a link that leads nowhere or back to itself is shown and never followed. A folder
-/// that is gone, or that this Mac's privacy keeps Sail out of, is refused in words a person
-/// reads; while the workspace's own folder is, it is looked at each beat, and the tree is admitted
-/// again once it can be read.
+/// Only the workspace's folder is read, listed or watched: a path is resolved step by step from the
+/// folder, and one whose `..` or links lead out of it is refused, or watched as nothing, before
+/// anything past the folder is looked at; a link that leads nowhere or back to itself is shown and
+/// never followed. A folder that is gone, or that this Mac's privacy keeps Sail out of, is refused
+/// in words a person reads; while the workspace's own folder is, it is looked at each beat, and the
+/// tree is admitted again once it can be read.
 public final class LocalFiles: FilesSource {
     /// How many entries of one folder are listed, as the runner's host lists.
-    public static let limit = 50_000
+    static let limit = 50_000
     /// How often the folders watched are looked at.
-    public static let beat = Duration.milliseconds(250)
+    static let beat = Duration.milliseconds(250)
     /// How many beats make the tick that says the watch is live.
-    public static let beatsPerTick = 4
-    /// The folders macOS asks the person about before an app reads them, as a refusal names them.
-    public static let guarded = ["Desktop", "Documents", "Downloads"]
+    static let beatsPerTick = 4
+    /// The most bytes one read sends, as the runner's host sends: the most a file pane shows.
+    static let readCap = OpenFile.limit
+    /// The most bytes one data frame carries, as the runner's host's do.
+    static let chunk = 256 * 1024
 
     public let folder: FileName
     public let events: AsyncStream<FilesSession.Event>
@@ -44,7 +50,10 @@ public final class LocalFiles: FilesSource {
     private let limit: Int
     private let sleep: @Sendable (Duration) async throws -> Void
     private let sink: AsyncStream<FilesSession.Event>.Continuation
-    private let lister = DispatchQueue(label: "sh.standardapplied.sail.files.local")
+    /// Where listings and stats are answered, one at a time, and reads on their own, so a long read
+    /// never holds a listing.
+    let lister = DispatchQueue(label: "sh.standardapplied.sail.files.local")
+    let reader = DispatchQueue(label: "sh.standardapplied.sail.files.local.read")
     private let state = Mutex(State())
 
     private struct State {
@@ -52,16 +61,29 @@ public final class LocalFiles: FilesSource {
         var closed = false
         /// Each path watched, and the version last said of it.
         var watched: [FileName: String] = [:]
-        var cancelled: Set<Int32> = []
+        /// The requests asked and not yet answered: a cancel takes one out, and nothing more of it is said.
+        var underWay: Set<Int32> = []
         /// The workspace's own folder was refused: looked at each beat until it can be read.
         var folderRefused = false
         var watcher: Task<Void, Never>?
     }
 
+    /// Why a path is not read: it leads out of the workspace's folder, or the disk refused.
+    private enum Unread: Error {
+        case outside
+        case refused(LocalDisk.Failure)
+    }
+
+    /// What a request asked of a path, as its refusal says it.
+    private enum Asked {
+        case list, read
+    }
+
     /// The files of `folder`, named `name` on screen ("~/workspace/sail"), `home` the person's
-    /// home folder.
+    /// home folder. The watch's beats may come up to a fifth of one late, so this Mac can gather
+    /// its wakeups.
     public convenience init(folder: String, named name: String, home: String) {
-        self.init(folder: folder, named: name, home: home, limit: Self.limit) { try await Task.sleep(for: $0) }
+        self.init(folder: folder, named: name, home: home, limit: Self.limit) { try await Task.sleep(for: $0, tolerance: .milliseconds(50)) }
     }
 
     package init(folder: String, named name: String, home: String, limit: Int, sleep: @escaping @Sendable (Duration) async throws -> Void) {
@@ -73,12 +95,12 @@ public final class LocalFiles: FilesSource {
         (events, sink) = AsyncStream.makeStream(of: FilesSession.Event.self, bufferingPolicy: .unbounded)
     }
 
-    /// Admitted at once, and watching from now on.
+    /// Admitted at once, and watching from now on, holding itself until closed.
     public func start() {
         let first = state.withLock { state -> Bool in
             guard !state.started, !state.closed else { return false }
             state.started = true
-            state.watcher = Task { [weak self] in await self?.watch() }
+            state.watcher = Task { await self.watch() }
             return true
         }
         guard first else { return }
@@ -86,22 +108,26 @@ public final class LocalFiles: FilesSource {
         sink.yield(.admitted)
     }
 
-    /// Takes what the tree asks: a listing answered from the disk, the watch set replaced, a
-    /// request ended; anything else a tree may ask, which changes or opens a file, is refused.
+    /// Takes what the tree and the pane ask: a listing, a stat or a read answered from the disk, the
+    /// watch set replaced, a request ended; anything that changes a file is refused.
     public func send(_ frames: [Frame]) {
         for frame in frames {
             switch frame {
             case let .filesList(id, path):
-                lister.async { [weak self] in self?.answer(id, listing: path) }
+                asked(id, on: lister) { [self] in _ = say(answer(id, listing: path), for: id, last: true) }
+            case let .filesStat(id, path):
+                asked(id, on: lister) { [self] in _ = say(stat(id, path), for: id, last: true) }
+            case let .filesRead(id, path, offset, length):
+                asked(id, on: reader) { [self] in read(id, path, from: offset, length: length) }
             case let .filesWatch(paths):
                 state.withLock { state in
                     state.watched = Dictionary(paths.filter { $0.path == folder || $0.path.isUnder(folder) }.map { ($0.path, $0.version) }) { first, _ in first }
                 }
             case let .filesCancel(id):
-                state.withLock { _ = $0.cancelled.insert(id) }
+                state.withLock { _ = $0.underWay.remove(id) }
             default:
-                if let (id, path) = Self.request(frame) {
-                    sink.yield(.frame(.filesRefused(id: id, kind: .known(.failed), message: "Sail only lists \(shown(path)) on this Mac.")))
+                if let id = Self.changing(frame) {
+                    sink.yield(.frame(.filesRefused(id: id, kind: .known(.failed), message: LocalWords.onlyReads)))
                 }
             }
         }
@@ -124,39 +150,135 @@ public final class LocalFiles: FilesSource {
         sink.finish()
     }
 
-    private func answer(_ id: Int32, listing path: FileName) {
-        let cancelled = state.withLock { $0.cancelled.remove(id) != nil || $0.closed }
-        guard !cancelled else { return }
+    /// Request `id` taken and answered on `queue`; one under way already by that id is refused, as
+    /// the runner's host refuses it.
+    private func asked(_ id: Int32, on queue: DispatchQueue, _ answer: @escaping @Sendable () -> Void) {
+        guard state.withLock({ $0.underWay.insert(id).inserted }) else {
+            sink.yield(.frame(.filesRefused(id: id, kind: .known(.failed), message: "Request \(id) is under way already, so this one was not started.")))
+            return
+        }
+        queue.async(execute: answer)
+    }
+
+    /// Says `frame` of request `id` while it is under way, its last ending it: false once cancelled.
+    private func say(_ frame: Frame, for id: Int32, last: Bool) -> Bool {
+        let underWay = state.withLock { state in last ? state.underWay.remove(id) != nil : state.underWay.contains(id) }
+        if underWay { sink.yield(.frame(frame)) }
+        return underWay
+    }
+
+    private func answer(_ id: Int32, listing path: FileName) -> Frame {
         let answer = listing(id, path)
         if path == folder, case .filesRefused = answer { state.withLock { $0.folderRefused = true } }
-        sink.yield(.frame(answer))
+        return answer
+    }
+
+    /// Where `path` leads inside the workspace's folder, resolved as `root`, and what is there: a
+    /// link at its end is that link, never followed past the check.
+    private func confined(_ path: FileName, in root: Result<[UInt8], LocalDisk.Failure>) -> Result<(real: [UInt8], node: LocalDisk.Node), Unread> {
+        guard path == folder || path.isUnder(folder) else { return .failure(.outside) }
+        switch root {
+        case let .failure(failure): return .failure(.refused(failure))
+        case let .success(root):
+            guard let resolved = LocalDisk.real(Array(path.bytes.dropFirst(folder.bytes.count)), within: root) else { return .failure(.outside) }
+            return resolved.flatMap { real in LocalDisk.node(real, following: false).map { (real, $0) } }.mapError(Unread.refused)
+        }
+    }
+
+    private func confined(_ path: FileName) -> Result<(real: [UInt8], node: LocalDisk.Node), Unread> {
+        confined(path, in: LocalDisk.real(folder.bytes))
     }
 
     /// Folder `path` listed as request `id`, or why not.
     func listing(_ id: Int32, _ path: FileName) -> Frame {
+        switch confined(path) {
+        case let .failure(unread):
+            return refused(id, path, unread, .list)
+        case let .success((_, node)) where node.kind != .folder:
+            return .filesRefused(id: id, kind: .known(.notAFolder), message: "\(shown(path)) is not a folder.")
+        case let .success((real, node)):
+            switch LocalDisk.entries(of: real, limit: limit) {
+            case let .failure(failure):
+                return refused(id, path, .refused(failure), .list)
+            case let .success((entries, truncated)):
+                let shown = entries.map { Self.entry($0.name, $0.node, $0.target) }
+                return .filesListing(FileListing(id: id, version: node.version, entries: FileTree.sorted(shown), more: false, truncated: truncated))
+            }
+        }
+    }
+
+    /// What `path` is, as request `id`: its own entry, a link with what it leads to, and the version
+    /// of what it leads to, as the watch holds it.
+    func stat(_ id: Int32, _ path: FileName) -> Frame {
+        switch confined(path) {
+        case let .failure(unread):
+            return refused(id, path, unread, .read)
+        case let .success((_, node)):
+            let own = (try? LocalDisk.node(path.bytes, following: false).get()) ?? node
+            let name = path.bytes.split(separator: 0x2F).last.map(Array.init) ?? []
+            return .filesEntry(id: id, entry: Self.entry(name, own, own.kind == .link ? .success(node) : nil), version: node.version)
+        }
+    }
+
+    /// At most `length` bytes of file `path` from `offset`, as request `id`, in frames of at most
+    /// ``chunk``, the last carrying the SHA-256 of every byte sent; a file that is not the one looked
+    /// at once opened, or that changed while read, is refused as changed, and the pane reads again.
+    private func read(_ id: Int32, _ path: FileName, from offset: Int64, length: Int64) {
+        guard offset >= 0, length >= 0 else {
+            _ = say(.filesRefused(id: id, kind: .known(.failed), message: "A read starts at 0 or later and takes 0 bytes or more."), for: id, last: true)
+            return
+        }
+        let answer: Frame?
+        switch confined(path) {
+        case let .failure(unread):
+            answer = refused(id, path, unread, .read)
+        case let .success((_, node)) where node.kind == .folder:
+            answer = .filesRefused(id: id, kind: .known(.isFolder), message: "\(shown(path)) is a folder, so it is listed, not read.")
+        case let .success((_, node)) where node.kind != .file:
+            answer = .filesRefused(id: id, kind: .known(.notAFile), message: "\(shown(path)) is not a file (a pipe, a socket or a device), so Sail does not read it.")
+        case let .success((real, node)):
+            switch LocalDisk.reading(real, { sent(id, path, $0, as: node, from: offset, length: min(length, Self.readCap)) }) {
+            case let .failure(failure): answer = refused(id, path, .refused(failure), .read)
+            case let .success(last): answer = last
+            }
+        }
+        if let answer { _ = say(answer, for: id, last: true) }
+    }
+
+    /// The bytes of open `file`, looked at as `node`, sent but for the last frame, which is answered;
+    /// nil once the read is cancelled.
+    func sent(_ id: Int32, _ path: FileName, _ file: LocalDisk.Reading, as node: LocalDisk.Node, from offset: Int64, length: Int64) -> Frame? {
+        let changed = Frame.filesRefused(id: id, kind: .known(.changed), message: "\(shown(path)) changed while it was read; read it again.")
+        let before = file.node
+        guard before.isSame(as: node), before.kind == .file else { return changed }
+        let expected = max(0, min(length, before.size - offset))
+        var hash = SHA256(), total: Int64 = 0, held: [UInt8] = []
+        repeat {
+            if !held.isEmpty, !say(.filesData(id: id, version: before.version, bytes: held, eof: false, whole: false, digest: ""), for: id, last: false) { return nil }
+            switch file.bytes(at: offset + total, count: Int(min(Int64(Self.chunk), expected - total))) {
+            case let .failure(failure): return refused(id, path, .refused(failure), .read)
+            case let .success(bytes): held = bytes
+            }
+            hash.update(held)
+            total += Int64(held.count)
+        } while !held.isEmpty && total < expected
+        guard total == expected, file.node.version == before.version else { return changed }
+        let eof = offset + expected >= before.size
+        let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return .filesData(id: id, version: before.version, bytes: held, eof: eof, whole: offset == 0 && eof, digest: digest)
+    }
+
+    /// Request `id` on `path` refused for `unread`, in words a person reads.
+    private func refused(_ id: Int32, _ path: FileName, _ unread: Unread, _ asked: Asked) -> Frame {
         func refused(_ kind: FileRefusal, _ words: String) -> Frame {
             .filesRefused(id: id, kind: .known(kind), message: words)
         }
-        func refused(_ failure: LocalDisk.Failure) -> Frame {
-            if failure.loops { return refused(.loop, "\(shown(path)) leads back to itself.") }
-            if failure.notPermitted { return refused(.notPermitted, LocalWords.mayNotRead(guardedName(path))) }
-            if failure.notFound { return refused(.notFound, "No folder at \(shown(path)).") }
-            return refused(.failed, "Sail could not list \(shown(path)).")
-        }
-        let outside = refused(.outsideHome, "\(shown(path)) is outside \(name), so Sail does not go there.")
-        guard path == folder || path.isUnder(folder) else { return outside }
-        let resolved = LocalDisk.real(path.bytes).flatMap { real in LocalDisk.node(real, following: true).map { (real, $0) } }
-        let (root, real, node): ([UInt8], [UInt8], LocalDisk.Node)
-        switch (LocalDisk.real(folder.bytes), resolved) {
-        case let (.success(resolvedRoot), .success((resolvedPath, resolvedNode))): (root, real, node) = (resolvedRoot, resolvedPath, resolvedNode)
-        case let (.failure(failure), _), let (_, .failure(failure)): return refused(failure)
-        }
-        guard real == root || FileName(real).isUnder(FileName(root)) else { return outside }
-        guard node.kind == .folder else { return refused(.notAFolder, "\(shown(path)) is not a folder.") }
-        switch LocalDisk.entries(of: real, limit: limit) {
-        case let .failure(failure): return refused(failure)
-        case let .success((entries, truncated)):
-            return .filesListing(FileListing(id: id, version: node.version, entries: FileTree.sorted(entries.map(Self.entry)), more: false, truncated: truncated))
+        switch unread {
+        case .outside: return refused(.outsideHome, "\(shown(path)) is outside \(name), so Sail does not go there.")
+        case let .refused(failure) where failure.loops: return refused(.loop, "\(shown(path)) leads back to itself.")
+        case let .refused(failure) where failure.notPermitted: return refused(.notPermitted, LocalWords.mayNotRead(LocalWorkspaces.asked(about: path.shown, home: home)))
+        case let .refused(failure) where failure.notFound: return refused(.notFound, "No \(asked == .list ? "folder" : "file") at \(shown(path)).")
+        case .refused: return refused(.failed, "Sail could not \(asked == .list ? "list" : "read") \(shown(path)).")
         }
     }
 
@@ -175,13 +297,14 @@ public final class LocalFiles: FilesSource {
     /// whose version moved, named at once.
     private func look() {
         let (refused, watched) = state.withLock { ($0.folderRefused, $0.watched) }
+        let root = LocalDisk.real(folder.bytes)
         if refused {
-            guard case let .success(real) = LocalDisk.real(folder.bytes), case .success = LocalDisk.entries(of: real, limit: 0) else { return }
+            guard case let .success(real) = root, case .success = LocalDisk.entries(of: real, limit: 0) else { return }
             state.withLock { $0.folderRefused = false }
             sink.yield(.admitted)
             return
         }
-        let now = watched.keys.map { ($0, Self.version(of: $0)) }
+        let now = watched.keys.map { ($0, version(of: $0, in: root)) }
         let moved = state.withLock { state in
             now.compactMap { path, version -> FileName? in
                 guard let held = state.watched[path], held != version else { return nil }
@@ -193,22 +316,20 @@ public final class LocalFiles: FilesSource {
         sink.yield(.frame(.filesChanged(paths: moved.sorted { $0.bytes.lexicographicallyPrecedes($1.bytes) })))
     }
 
-    /// What `path` leads to now, as a watch set holds it: empty while nothing is there.
-    private static func version(of path: FileName) -> String {
-        guard case let .success(node) = LocalDisk.node(path.bytes, following: true) else { return "" }
+    /// What `path` leads to inside the workspace's folder now, as a watch set holds it: empty while
+    /// nothing is there, or while it leads out of the folder.
+    private func version(of path: FileName, in root: Result<[UInt8], LocalDisk.Failure>) -> String {
+        guard case let .success((_, node)) = confined(path, in: root) else { return "" }
         return node.version
     }
 
-    private static func entry(_ listed: LocalDisk.Entry) -> FileEntry {
-        let target: FileKind = switch listed.target {
+    private static func entry(_ name: [UInt8], _ own: LocalDisk.Node, _ target: Result<LocalDisk.Node, LocalDisk.Failure>?) -> FileEntry {
+        let leads: FileKind = switch target {
         case nil: .none
         case let .success(node)?: kind(node.kind)
         case let .failure(failure)?: failure.loops ? .loop : failure.notFound ? .missing : .other
         }
-        return FileEntry(
-            name: FileName(listed.name), kind: .known(kind(listed.node.kind)), target: .known(target), size: listed.node.size,
-            mtimeNanos: listed.node.modifiedNanos, mode: listed.node.mode
-        )
+        return FileEntry(name: FileName(name), kind: .known(kind(own.kind)), target: .known(leads), size: own.size, mtimeNanos: own.modifiedNanos, mode: own.mode)
     }
 
     private static func kind(_ kind: LocalDisk.Node.Kind) -> FileKind {
@@ -220,14 +341,11 @@ public final class LocalFiles: FilesSource {
         }
     }
 
-    /// The id and path of a request that changes or opens a file.
-    private static func request(_ frame: Frame) -> (Int32, FileName)? {
+    /// The id of a request that changes a file, or asks git what changed.
+    private static func changing(_ frame: Frame) -> Int32? {
         switch frame {
-        case let .filesStat(id, path), let .filesRead(id, path, _, _), let .filesWrite(id, path, _, _, _), let .filesCreate(id, path, _),
-             let .filesMove(id, path, _), let .filesRemove(id, path), let .filesDiff(id, path):
-            (id, path)
-        case let .filesChanges(id):
-            (id, "")
+        case let .filesWrite(id, _, _, _, _), let .filesCreate(id, _, _), let .filesMove(id, _, _), let .filesRemove(id, _), let .filesDiff(id, _), let .filesChanges(id):
+            id
         default:
             nil
         }
@@ -235,14 +353,6 @@ public final class LocalFiles: FilesSource {
 
     /// `path` as a person reads it, under the home as `~`.
     private func shown(_ path: FileName) -> String {
-        path.bytes.isEmpty ? name : LocalWorkspaces.shown(path.shown, home: home)
-    }
-
-    /// The folder macOS asks the person about when Sail may not read `path`: the guarded folder
-    /// of the home holding it, else its own.
-    private func guardedName(_ path: FileName) -> String {
-        let under = path.shown.hasPrefix(home + "/") ? path.shown.dropFirst(home.count + 1) : ""
-        let first = under.split(separator: "/").first.map(String.init)
-        return first.flatMap { Self.guarded.contains($0) ? $0 : nil } ?? FileManager.default.displayName(atPath: path.shown)
+        LocalWorkspaces.shown(path.shown, home: home)
     }
 }

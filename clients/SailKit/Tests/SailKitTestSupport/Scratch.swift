@@ -53,17 +53,3 @@ public final class Scratch {
         }
     }
 }
-
-/// The workspaces' store as the tests keep it: in memory.
-public final class MemoryStore: LocalWorkspaceStore {
-    public var paths: [String] {
-        didSet { writes += 1 }
-    }
-
-    /// How many times the paths were written.
-    public private(set) var writes = 0
-
-    public init(_ paths: [String] = []) {
-        self.paths = paths
-    }
-}

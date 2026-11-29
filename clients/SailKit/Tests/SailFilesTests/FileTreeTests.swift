@@ -12,7 +12,7 @@ func + (folder: FileName, rest: String) -> FileName {
 /// watch set is what is shown, at the versions held; a reconnect sends it again and lists every shown
 /// folder again; a tree with no tick for 2 s is not live.
 @Suite struct FileTreeTests {
-    static let root = FileTree.root
+    static let root = FileTree().root
 
     static func file(_ name: String) -> FileEntry {
         FileEntry(name: FileName(name), kind: .known(.file), target: .known(.none), size: 1, mtimeNanos: 0, mode: 0o644)

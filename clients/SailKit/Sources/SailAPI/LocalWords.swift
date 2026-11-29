@@ -69,9 +69,17 @@ public enum LocalWords {
         "\(workspace.name) · \(workspace.shownPath)"
     }
 
-    /// What Files says of a folder this Mac's privacy, or the folder's own permissions, keep Sail
-    /// out of, `name` the folder macOS asks about.
+    /// What Files and the page say of a folder this Mac's privacy, or the folder's own permissions,
+    /// keep Sail out of, `name` the folder macOS asks about.
     public static func mayNotRead(_ name: String) -> String {
         "Sail may not read \(name)."
     }
+
+    /// Why a whole disk, `/` among them, is not added: `name` the disk as Finder names it.
+    public static func wholeDisk(_ name: String) -> String {
+        "\(name) is a whole disk. Add a folder on it."
+    }
+
+    /// What Files says when a local file would be made, renamed, moved or deleted: a later step.
+    public static let onlyReads = "Sail only reads files on this Mac."
 }

@@ -6,7 +6,8 @@ import Darwin
 import Foundation
 
 /// This Mac's disk as its local workspaces and their files read it, and never write it: paths as
-/// bytes, links resolved by the system, and every failure its `errno`.
+/// bytes, links resolved by the system or step by step inside a folder, and every failure its
+/// `errno`.
 package enum LocalDisk {
     /// What a path is, as `stat` says it.
     package struct Node: Equatable, Sendable {
@@ -92,6 +93,93 @@ package enum LocalDisk {
         }
     }
 
+    /// Where `relative`, a path inside folder `root` (resolved already, as ``real(_:)`` answers it),
+    /// leads: each step taken from `root` as `realpath` takes it, `.`, `..` and every link on the
+    /// way, and nil the moment a step would leave `root`, before anything past it is looked at.
+    package static func real(_ relative: [UInt8], within root: [UInt8]) -> Result<[UInt8], Failure>? {
+        guard !relative.contains(0) else { return .failure(Failure(code: EINVAL)) }
+        var at = root, steps = Self.steps(relative), links = 0
+        while !steps.isEmpty {
+            let step = steps.removeFirst()
+            if step == [dot] { continue }
+            if step == [dot, dot] {
+                guard at != root else { return nil }
+                at = Array(at[..<at.lastIndex(of: slash)!])
+                continue
+            }
+            let next = at + [slash] + step
+            switch node(next, following: false) {
+            case let .failure(failure):
+                return .failure(failure)
+            case let .success(found) where found.kind == .link:
+                guard links < maxLinks else { return .failure(Failure(code: ELOOP)) }
+                links += 1
+                let target: [UInt8]
+                switch link(next) {
+                case let .failure(failure): return .failure(failure)
+                case let .success(read): target = read
+                }
+                guard target.first == slash else {
+                    steps = Self.steps(target) + steps
+                    continue
+                }
+                guard target == root || target.starts(with: root + [slash]) else { return nil }
+                at = root
+                steps = Self.steps(Array(target.dropFirst(root.count))) + steps
+            case .success:
+                at = next
+            }
+        }
+        return .success(at)
+    }
+
+    /// Whether `path`, resolved, is where a disk is mounted, `/` among them: a whole volume, never
+    /// one folder on it.
+    package static func isVolumeRoot(_ path: [UInt8]) -> Bool {
+        guard path != [slash] else { return true }
+        #if canImport(Darwin)
+        return terminated(path) { name in
+            var volume = statfs()
+            guard statfs(name, &volume) == 0 else { return false }
+            return withUnsafeBytes(of: &volume.f_mntonname) { Array($0.prefix { $0 != 0 }) } == path
+        }
+        #else
+        guard case let .success(own) = node(path, following: true), case let .success(above) = node(path + [slash, dot, dot], following: true) else { return false }
+        return own.device != above.device
+        #endif
+    }
+
+    /// A file open for reading by its descriptor: what it is and what it holds are of that one file,
+    /// however its path changes meanwhile.
+    package struct Reading {
+        fileprivate let descriptor: Int32
+
+        /// What the file is now.
+        package var node: Node {
+            var status = stat()
+            fstat(descriptor, &status)
+            return Node(status)
+        }
+
+        /// At most `count` of its bytes from `offset`: fewer at its end.
+        package func bytes(at offset: Int64, count: Int) -> Result<[UInt8], Failure> {
+            var buffer = [UInt8](repeating: 0, count: max(count, 1))
+            let read = buffer.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress, count, off_t(offset)) }
+            guard read >= 0 else { return .failure(Failure(code: errno)) }
+            return .success(Array(buffer.prefix(read)))
+        }
+    }
+
+    /// `path` opened for reading, handed to `body` and closed after: never through a link at its
+    /// end, and never waiting for a pipe's writer.
+    package static func reading<T>(_ path: [UInt8], _ body: (Reading) -> T) -> Result<T, Failure> {
+        guard !path.contains(0) else { return .failure(Failure(code: EINVAL)) }
+        let descriptor = terminated(path) { open($0, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC) }
+        guard descriptor >= 0 else { return .failure(Failure(code: errno)) }
+        defer { close(descriptor) }
+        return .success(body(Reading(descriptor: descriptor)))
+    }
+
     /// What `path` is: what it leads to when `following`, else the path itself.
     package static func node(_ path: [UInt8], following: Bool) -> Result<Node, Failure> {
         guard !path.contains(0) else { return .failure(Failure(code: EINVAL)) }
@@ -111,12 +199,31 @@ package enum LocalDisk {
         var entries: [Entry] = []
         while let next = readdir(folder) {
             let name = withUnsafeBytes(of: &next.pointee.d_name) { Array($0.prefix { $0 != 0 }) }
-            guard name != [0x2E], name != [0x2E, 0x2E] else { continue }
+            guard name != [dot], name != [dot, dot] else { continue }
             guard entries.count < limit else { return .success((entries, true)) }
             guard case let .success(own) = at(descriptor, name, flags: AT_SYMLINK_NOFOLLOW) else { continue }
             entries.append(Entry(name: name, node: own, target: own.kind == .link ? at(descriptor, name, flags: 0) : nil))
         }
         return .success((entries, false))
+    }
+
+    private static let slash: UInt8 = 0x2F
+    private static let dot: UInt8 = 0x2E
+    /// The most links one path is resolved through, as the system's own bound.
+    private static let maxLinks = 40
+
+    private static func steps(_ path: [UInt8]) -> [[UInt8]] {
+        path.split(separator: slash).map(Array.init)
+    }
+
+    /// Where link `path` leads, as it is written.
+    private static func link(_ path: [UInt8]) -> Result<[UInt8], Failure> {
+        terminated(path) { name in
+            var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+            let count = readlink(name, &buffer, buffer.count)
+            guard count >= 0 else { return .failure(Failure(code: errno)) }
+            return .success(buffer.prefix(count).map { UInt8(bitPattern: $0) })
+        }
     }
 
     private static func at(_ folder: Int32, _ name: [UInt8], flags: Int32) -> Result<Node, Failure> {

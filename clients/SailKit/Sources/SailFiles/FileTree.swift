@@ -17,10 +17,6 @@ import SailTerminalWire
 /// Nothing here speaks to a connection: each change answers the frames to send, and the caller sends
 /// them, so the whole of it is tested on its own.
 public struct FileTree: Sendable {
-    /// The folder a workspace's tree shows: its own, under its home on the runner.
-    public static let root: FileName = "/home/dev/workspace"
-    /// How a workspace's root is named on screen.
-    public static let rootName = "~/workspace"
     /// How long the tree may hear no tick and still say it is live.
     public static let silence = 2.0
     /// How long an entry that appeared through the watch is marked new.
@@ -74,6 +70,9 @@ public struct FileTree: Sendable {
     /// The folder this tree shows, and how it is named on screen.
     public let root: FileName
     public let rootName: String
+    /// The folder `~` names where the tree's files are: the workspace's home on the runner, or the
+    /// person's on this Mac.
+    public let home: String
     /// The folder is on this Mac, read from its disk, not a workspace's on the runner.
     public let onThisMac: Bool
     public private(set) var folders: [FileName: Folder] = [:]
@@ -124,19 +123,21 @@ public struct FileTree: Sendable {
     /// been waited for is counted from here.
     public let opened: Double
 
-    /// A workspace's tree, asked for at `opened`.
+    /// A workspace's tree on the runner, its folder under the workspace's home, asked for at `opened`.
     public init(openedAt opened: Double = 0) {
-        self.init(root: Self.root, named: Self.rootName, onThisMac: false, openedAt: opened)
+        self.init(root: "/home/dev/workspace", named: "~/workspace", home: "/home/dev", onThisMac: false, openedAt: opened)
     }
 
-    /// The tree of `folder` on this Mac, named `name` on screen ("~/workspace/sail").
-    public init(folder: FileName, named name: String, openedAt opened: Double = 0) {
-        self.init(root: folder, named: name, onThisMac: true, openedAt: opened)
+    /// The tree of `folder` on this Mac, named `name` on screen ("~/workspace/sail"), `home` the
+    /// person's home folder.
+    public init(folder: FileName, named name: String, home: String, openedAt opened: Double = 0) {
+        self.init(root: folder, named: name, home: home, onThisMac: true, openedAt: opened)
     }
 
-    private init(root: FileName, named name: String, onThisMac: Bool, openedAt opened: Double) {
+    private init(root: FileName, named name: String, home: String, onThisMac: Bool, openedAt opened: Double) {
         self.root = root
         rootName = name
+        self.home = home
         self.onThisMac = onThisMac
         expanded = [root]
         self.opened = opened
@@ -341,15 +342,6 @@ public struct FileTree: Sendable {
 
     /// The folder holding `path`, nil for the root.
     public func parent(of path: FileName) -> FileName? {
-        Self.parent(of: path, under: root)
-    }
-
-    /// The folder holding `path` in a workspace's tree, nil for its root.
-    public static func parent(of path: FileName) -> FileName? {
-        parent(of: path, under: root)
-    }
-
-    private static func parent(of path: FileName, under root: FileName) -> FileName? {
         guard path != root, let slash = path.bytes.lastIndex(of: 0x2F) else { return nil }
         return FileName(Array(path.bytes[..<slash]))
     }

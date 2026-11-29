@@ -3,60 +3,70 @@ import Foundation
 import SailKitTestSupport
 import Testing
 
+/// A throwaway defaults suite, as this Mac keeps the workspaces' paths.
+func suite() throws -> UserDefaults {
+    try #require(UserDefaults(suiteName: "sail-local-\(UUID().uuidString)"))
+}
+
 /// This Mac's workspaces: Home first and always there, then the folders added, A to Z by the name
 /// Finder shows, a parent said where two share a name; the same folder however reached is chosen,
-/// never added twice; a gone folder says so and comes back with it; every change kept in the store
-/// at once, and nothing but paths kept.
-@Suite struct LocalWorkspacesTests {
-    @Test func homeIsFirstAndAlwaysThereAndTheRestAreAToZ() throws {
-        let disk = Scratch(), store = MemoryStore()
+/// never added twice, as the disk is now; a gone folder says so and comes back with it, and one
+/// closed to Sail keeps working; a folder macOS guards looked at only once opened; every change
+/// kept in this Mac's defaults at once, and nothing but paths kept.
+@MainActor @Suite struct LocalWorkspacesTests {
+    @Test func homeIsFirstAndAlwaysThereAndTheRestAreAToZ() async throws {
+        let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home/ud")
-        var list = LocalWorkspaces(home: home, store: store)
+        let list = LocalWorkspaces(home: home, defaults: defaults)
         #expect(list.all.map(\.name) == ["Home"] && list.homeWorkspace.isHome && list.homeWorkspace.shownPath == "~")
         for name in ["sail", "Notes", "attic", "notes2", "notes10"] {
-            _ = try list.add(disk.folder("home/ud/workspace/\(name)"))
+            _ = try await list.add(disk.folder("home/ud/workspace/\(name)"))
         }
         #expect(list.all.map(\.name) == ["Home", "attic", "Notes", "notes2", "notes10", "sail"], "\(list.all.map(\.name))")
         #expect(list.workspace(home + "/workspace/sail")?.shownPath == "~/workspace/sail")
-        #expect(store.paths == ["sail", "Notes", "attic", "notes2", "notes10"].map { home + "/workspace/" + $0 }, "kept in the order added, as paths alone")
-        let removedHome = list.remove(home)
-        #expect(!removedHome && list.all.count == 6, "Home was removed")
+        #expect(defaults.stringArray(forKey: LocalWorkspaces.key) == ["sail", "Notes", "attic", "notes2", "notes10"].map { home + "/workspace/" + $0 }, "kept in the order added, as paths alone")
+        #expect(!list.remove(home) && list.all.count == 6, "Home was removed")
+        #expect(try await list.move(home, to: disk.folder("elsewhere")) == nil && list.homeWorkspace.path == home, "Home took another folder")
+        #expect(try await list.move(home + "/never", to: disk.folder("elsewhere")) == nil && list.all.count == 6, "a workspace not listed took a folder")
     }
 
-    @Test func aFolderAddedIsKeptAndReadBackOnTheNextLaunch() throws {
-        let disk = Scratch(), store = MemoryStore()
+    @Test func aFolderAddedIsKeptAndReadBackOnTheNextLaunch() async throws {
+        let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home")
-        var list = LocalWorkspaces(home: home, store: store)
-        let added = try list.add(disk.folder("home/notes"))
-        #expect(added == .added(try #require(list.workspace(home + "/notes"))) && store.writes == 1)
-        let again = LocalWorkspaces(home: home, store: MemoryStore(store.paths))
+        let list = LocalWorkspaces(home: home, defaults: defaults)
+        let added = try await list.add(disk.folder("home/notes"))
+        #expect(added == .added(try #require(list.workspace(home + "/notes"))))
+        let again = LocalWorkspaces(home: home, defaults: defaults)
+        await again.refresh()
         #expect(again.all == list.all)
-        let removed = list.remove(home + "/notes"), notListed = list.remove(home + "/notes")
-        #expect(removed && store.paths.isEmpty && list.all.map(\.name) == ["Home"])
-        #expect(!notListed, "a workspace not listed was removed")
+        #expect(list.remove(home + "/notes") && defaults.stringArray(forKey: LocalWorkspaces.key) == [] && list.all.map(\.name) == ["Home"])
+        #expect(!list.remove(home + "/notes"), "a workspace not listed was removed")
     }
 
-    @Test func aPathKeptThatIsNoWorkspaceIsPassedOver() {
-        let disk = Scratch()
+    @Test func whatIsKeptThatIsNoWorkspaceIsPassedOver() throws {
+        let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home"), notes = disk.folder("notes")
-        let list = LocalWorkspaces(home: home, store: MemoryStore(["notes", "", home, notes, notes, "/a\u{0}b"]))
-        #expect(list.all.map(\.path) == [home, notes], "\(list.all.map(\.path))")
+        defaults.set(["notes", "", home, notes, notes, "/a\u{0}b", "/", 3], forKey: LocalWorkspaces.key)
+        #expect(LocalWorkspaces(home: home, defaults: defaults).all.map(\.path) == [home, notes])
+        defaults.set(7, forKey: LocalWorkspaces.key)
+        #expect(LocalWorkspaces(home: home, defaults: defaults).all.map(\.path) == [home], "a value that is no list was read as one")
+        defaults.set(notes, forKey: LocalWorkspaces.key)
+        #expect(LocalWorkspaces(home: home, defaults: defaults).all.map(\.path) == [home], "a lone path was read as a list")
     }
 
-    @Test func theSameFolderHoweverReachedIsChosenNotAdded() throws {
-        let disk = Scratch(), store = MemoryStore()
+    @Test func theSameFolderHoweverReachedIsChosenNotAdded() async throws {
+        let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home"), sail = disk.folder("home/workspace/sail")
-        var list = LocalWorkspaces(home: home, store: store)
-        let first = try list.add(sail).workspace
+        let list = LocalWorkspaces(home: home, defaults: defaults)
+        let first = try await list.add(sail).workspace
         let linked = disk.link("home/sail-link", to: sail)
         for spelling in [sail, sail + "/", home + "/workspace/../workspace/sail", home + "/workspace/./sail", linked] {
-            let added = try list.add(spelling)
+            let added = try await list.add(spelling)
             #expect(added == .chosen(first), "\(spelling) was added again")
         }
-        let homeAgain = try list.add(home + "/")
-        #expect(homeAgain == .chosen(list.homeWorkspace))
-        #expect(store.writes == 1 && list.all.count == 2)
-        let inside = try list.add(disk.folder("home/workspace/sail/clients"))
+        #expect(try await list.add(home + "/") == .chosen(list.homeWorkspace))
+        #expect(defaults.stringArray(forKey: LocalWorkspaces.key) == [sail] && list.all.count == 2)
+        let inside = try await list.add(disk.folder("home/workspace/sail/clients"))
         #expect(inside == .added(try #require(list.workspace(sail + "/clients"))), "a folder inside another workspace's was refused")
     }
 
@@ -64,111 +74,210 @@ import Testing
     /// of its data volume (`/private/var/…` and `/System/Volumes/Data/private/var/…`): the same
     /// folder, chosen by its device and inode.
     @Test(.enabled(if: FileManager.default.fileExists(atPath: "/System/Volumes/Data/private")))
-    func theSameFolderByAnotherVolumesPathIsChosen() throws {
+    func theSameFolderByAnotherVolumesPathIsChosen() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), notes = disk.folder("home/notes")
-        var list = LocalWorkspaces(home: home, store: MemoryStore())
-        let first = try list.add(notes).workspace
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        let first = try await list.add(notes).workspace
         let other = "/System/Volumes/Data" + notes
-        let again = try list.add(other)
-        #expect(again == .chosen(first), "\(other) was added again")
+        #expect(try await list.add(other) == .chosen(first), "\(other) was added again")
     }
 
-    @Test func aLinkedFolderIsListedByWhereItLeads() throws {
+    /// A Mac's disk is case-insensitive: `~/notes` is `~/Notes`, chosen, and kept in the disk's own
+    /// case, as its name and the shells in it say it.
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: "/System/Volumes/Data/private")))
+    func theSameFolderInAnotherCaseIsChosenAndKeptInTheDisksCase() async throws {
+        let disk = Scratch(), defaults = try suite()
+        let home = disk.folder("home"), notes = disk.folder("home/Notes")
+        let list = LocalWorkspaces(home: home, defaults: defaults)
+        let added = try await list.add(home + "/notes")
+        #expect(added.workspace.path == notes && added.workspace.name == "Notes", "\(added)")
+        #expect(try await list.add(notes) == .chosen(added.workspace) && defaults.stringArray(forKey: LocalWorkspaces.key) == [notes])
+    }
+
+    @Test func aLinkedFolderIsListedByWhereItLeads() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), real = disk.folder("elsewhere/papers")
-        var list = LocalWorkspaces(home: home, store: MemoryStore())
-        let added = try list.add(disk.link("home/papers", to: real))
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        let added = try await list.add(disk.link("home/papers", to: real))
         #expect(added.workspace.path == real && added.workspace.shownPath == real && added.workspace.name == "papers")
     }
 
-    @Test func onlyAFolderThatIsThereIsAdded() throws {
-        let disk = Scratch(), store = MemoryStore()
+    @Test func onlyAFolderThatIsThereAndNoWholeDiskIsAdded() async throws {
+        let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home")
-        var list = LocalWorkspaces(home: home, store: store)
-        #expect(throws: LocalWorkspaces.Refusal.notFound("~/gone")) { try list.add(home + "/gone") }
-        #expect(throws: LocalWorkspaces.Refusal.notAFolder("~/todo.txt")) { try list.add(disk.file("home/todo.txt")) }
-        #expect(throws: LocalWorkspaces.Refusal.notAPath("workspace")) { try list.add("workspace") }
-        #expect(throws: LocalWorkspaces.Refusal.notAPath("")) { try list.add("") }
-        #expect(throws: LocalWorkspaces.Refusal.notAPath("~/a\u{0}b")) { try list.add(home + "/a\u{0}b") }
-        #expect(throws: LocalWorkspaces.Refusal.notFound("~/dangling")) { try list.add(disk.link("home/dangling", to: home + "/nowhere")) }
-        #expect(store.writes == 0 && list.all.count == 1)
+        let list = LocalWorkspaces(home: home, defaults: defaults)
+        await #expect(throws: LocalWorkspaces.Refusal.notFound("~/gone")) { try await list.add(home + "/gone") }
+        await #expect(throws: LocalWorkspaces.Refusal.notAFolder("~/todo.txt")) { try await list.add(disk.file("home/todo.txt")) }
+        await #expect(throws: LocalWorkspaces.Refusal.notAPath("workspace")) { try await list.add("workspace") }
+        await #expect(throws: LocalWorkspaces.Refusal.notAPath("")) { try await list.add("") }
+        await #expect(throws: LocalWorkspaces.Refusal.notAPath("~/a\u{FFFD}b")) { try await list.add(home + "/a\u{0}b") }
+        await #expect(throws: LocalWorkspaces.Refusal.notFound("~/dangling")) { try await list.add(disk.link("home/dangling", to: home + "/nowhere")) }
+        let disks = FileManager.default.displayName(atPath: "/")
+        for root in ["/", "/.", disk.path + "/../../../../../../.."] {
+            await #expect(throws: LocalWorkspaces.Refusal.wholeDisk(disks), "\(root) was added") { try await list.add(root) }
+        }
+        await #expect(throws: LocalWorkspaces.Refusal.wholeDisk(FileManager.default.displayName(atPath: "/dev"))) { try await list.add("/dev") }
+        #expect(defaults.object(forKey: LocalWorkspaces.key) == nil && list.all.count == 1)
         #expect(LocalWorkspaces.Refusal.notFound("~/gone").description == "No folder at ~/gone.")
         #expect(LocalWorkspaces.Refusal.notAFolder("~/todo.txt").description == "~/todo.txt is not a folder.")
         #expect(LocalWorkspaces.Refusal.notAPath("workspace").description == "workspace is not a folder’s path.")
         #expect(LocalWorkspaces.Refusal.notPermitted("Documents").description == "Sail may not read Documents.")
+        #expect(LocalWorkspaces.Refusal.wholeDisk("Macintosh HD").description == "Macintosh HD is a whole disk. Add a folder on it.")
     }
 
-    @Test func aFolderThatMayNotBeSearchedIsSaidSo() throws {
+    @Test func aFolderThatMayNotBeSearchedIsSaidSo() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), locked = disk.folder("home/locked")
         disk.folder("home/locked/inside")
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked)
-        var list = LocalWorkspaces(home: home, store: MemoryStore())
-        #expect(throws: LocalWorkspaces.Refusal.notPermitted("inside")) { try list.add(locked + "/inside") }
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        await #expect(throws: LocalWorkspaces.Refusal.notPermitted("inside")) { try await list.add(locked + "/inside") }
     }
 
-    @Test func twoOfOneNameSayTheirParentsAndAsManyAsTellThemApart() throws {
+    @Test func twoOfOneNameSayTheirParentsAndAsManyAsTellThemApart() async throws {
         let disk = Scratch()
         let home = disk.folder("home")
-        var list = LocalWorkspaces(home: home, store: MemoryStore())
-        for path in ["home/work/app", "home/play/app", "home/a/x/lib", "home/b/x/lib", "home/c/Home", "home/solo"] {
-            _ = try list.add(disk.folder(path))
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        for path in ["home/work/app", "home/play/app", "home/a/x/lib", "home/b/x/lib", "home/c/Home", "home/d/home", "home/solo", "home/e/Notes", "home/f/notes"] {
+            _ = try await list.add(disk.folder(path))
         }
-        #expect(list.all.map(\.name) == ["Home", "a/x/lib", "b/x/lib", "c/Home", "play/app", "solo", "work/app"], "\(list.all.map(\.name))")
-        let removed = list.remove(home + "/play/app")
-        #expect(removed && list.workspace(home + "/work/app")?.name == "app", "a clash gone still says the parent")
+        #expect(list.all.map(\.name) == ["Home", "a/x/lib", "b/x/lib", "c/Home", "d/home", "e/Notes", "f/notes", "play/app", "solo", "work/app"], "\(list.all.map(\.name))")
+        #expect(list.remove(home + "/play/app") && list.workspace(home + "/work/app")?.name == "app", "a clash gone still says the parent")
     }
 
-    @Test func aGoneFolderSaysSoAndComesBackWithIt() throws {
+    @Test func aGoneFolderSaysSoAndComesBackWithIt() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), notes = disk.folder("home/notes")
-        var list = LocalWorkspaces(home: home, store: MemoryStore())
-        _ = try list.add(notes)
-        let unchanged = list.refresh()
-        #expect(!unchanged, "nothing changed, and the list said it did")
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        _ = try await list.add(notes)
+        #expect(await !list.refresh(), "nothing changed, and the list said it did")
         try FileManager.default.moveItem(atPath: notes, toPath: home + "/moved")
-        let gone = list.refresh()
-        #expect(gone && list.workspace(notes)?.found == false && list.workspace(notes)?.name == "notes")
+        #expect(await list.refresh())
+        let gone = try #require(list.workspace(notes))
+        #expect(gone.presence == .notFound && gone.name == "notes" && gone.rowNote == "Not found" && gone.pageNote == "Folder not found")
+        #expect(gone.offers == [.chooseFolder, .remove] && gone.offers.map(\.words) == ["Choose Folder", "Remove"])
         try FileManager.default.moveItem(atPath: home + "/moved", toPath: notes)
-        let back = list.refresh()
-        #expect(back && list.workspace(notes)?.found == true)
+        #expect(await list.refresh())
+        let back = try #require(list.workspace(notes))
+        #expect(back.presence == .found && back.rowNote == nil && back.pageNote == nil && back.offers.map(\.words) == ["New Shell"])
     }
 
-    @Test func aGoneWorkspaceTakesAnotherFolderOrChoosesTheOneListingIt() throws {
-        let disk = Scratch(), store = MemoryStore()
-        let home = disk.folder("home"), notes = disk.folder("home/notes"), sail = disk.folder("home/sail")
-        var list = LocalWorkspaces(home: home, store: store)
-        _ = try list.add(notes)
-        _ = try list.add(sail)
+    @Test func aFolderKeptThatIsNowAFileIsNotFound() async throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), notes = disk.folder("home/notes")
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        _ = try await list.add(notes)
         try FileManager.default.removeItem(atPath: notes)
-        list.refresh()
-        let chosen = try list.move(notes, to: sail)
+        disk.file("home/notes", "a file now")
+        await list.refresh()
+        #expect(list.workspace(notes)?.presence == .notFound)
+    }
+
+    @Test func aFolderClosedToSailIsThereAndItsShellsStillOpen() async throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), locked = disk.folder("home/locked"), notes = disk.folder("home/locked/notes")
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        _ = try await list.add(notes)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked)
+        await list.refresh()
+        let closed = try #require(list.workspace(notes))
+        #expect(closed.presence == .mayNotRead("notes") && closed.rowNote == nil && closed.pageNote == "Sail may not read notes.", "\(closed)")
+        #expect(closed.offers == [.newShell, .openSettings] && closed.offers.map(\.words) == ["New Shell", "Open Settings"])
+        #expect(LocalWorkspaces.asked(about: home + "/Documents/papers", home: home) == "Documents")
+        #expect(LocalWorkspaces.asked(about: home + "/Downloads", home: home) == "Downloads")
+        #expect(LocalWorkspaces.asked(about: home + "/Music/papers", home: home) == "papers")
+    }
+
+    @Test func aGoneHomeOffersNothingToChoose() async throws {
+        let disk = Scratch()
+        let list = LocalWorkspaces(home: disk.path + "/no-home", defaults: try suite())
+        await list.refresh()
+        #expect(list.homeWorkspace.presence == .notFound && list.homeWorkspace.offers.isEmpty && list.homeWorkspace.name == "Home")
+    }
+
+    /// A folder inside Desktop, Documents, Downloads or the Library, or on another disk, is never
+    /// looked at by the list alone, which would bring up macOS's question at launch: only once its
+    /// workspace is opened, or the person chooses it.
+    @Test func aGuardedFolderIsLookedAtOnlyOnceOpened() async throws {
+        let disk = Scratch(), defaults = try suite()
+        let home = disk.folder("home"), papers = disk.folder("home/Documents/papers"), sail = disk.folder("home/sail")
+        defaults.set([papers, sail], forKey: LocalWorkspaces.key)
+        let list = LocalWorkspaces(home: home, defaults: defaults)
+        try FileManager.default.removeItem(atPath: papers)
+        try FileManager.default.removeItem(atPath: sail)
+        await list.refresh()
+        #expect(list.workspace(papers)?.presence == .found && list.workspace(sail)?.presence == .notFound, "\(list.all)")
+        #expect(await list.open(papers)?.presence == .notFound)
+        disk.folder("home/Documents/papers")
+        await list.refresh()
+        #expect(list.workspace(papers)?.presence == .found, "a guarded folder opened was not looked at again")
+        #expect(await list.open(home + "/never") == nil)
+        for guarded in ["home/Documents", "home/Desktop/a", "home/Downloads/b/c", "home/Library/Mobile Documents/x"].map({ disk.path + "/" + $0 }) + ["/Volumes/Backup/work"] {
+            #expect(LocalWorkspaces.isGuarded(guarded, home: home), "\(guarded)")
+        }
+        for open in ["home/Documents-old", "home/Musik/Documents", "home"].map({ disk.path + "/" + $0 }) + ["/Volumes"] {
+            #expect(!LocalWorkspaces.isGuarded(open, home: home), "\(open)")
+        }
+    }
+
+    /// A folder added or chosen is matched against the disk as it is now: one that came back since
+    /// the list last looked is chosen found, not gone.
+    @Test func addingAndChoosingAnswerFromTheDiskAsItIsNow() async throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), notes = disk.folder("home/notes"), sail = disk.folder("home/sail")
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        _ = try await list.add(notes)
+        _ = try await list.add(sail)
+        try FileManager.default.moveItem(atPath: notes, toPath: home + "/away")
+        await list.refresh()
+        try FileManager.default.moveItem(atPath: home + "/away", toPath: notes)
+        #expect(try await list.add(notes) == .chosen(LocalWorkspace(path: notes, name: "notes", shownPath: "~/notes", isHome: false, presence: .found)))
+        try FileManager.default.moveItem(atPath: sail, toPath: home + "/away")
+        await list.refresh()
+        try FileManager.default.moveItem(atPath: home + "/away", toPath: sail)
+        #expect(try await list.move(notes, to: sail)?.workspace.presence == .found)
+    }
+
+    @Test func aGoneWorkspaceTakesAnotherFolderOrChoosesTheOneListingIt() async throws {
+        let disk = Scratch(), defaults = try suite()
+        let home = disk.folder("home"), notes = disk.folder("home/notes"), sail = disk.folder("home/sail")
+        let list = LocalWorkspaces(home: home, defaults: defaults)
+        _ = try await list.add(notes)
+        _ = try await list.add(sail)
+        try FileManager.default.removeItem(atPath: notes)
+        await list.refresh()
+        let chosen = try await list.move(notes, to: sail)
         #expect(chosen == .chosen(list.workspace(sail)!) && list.workspace(notes) != nil)
         let moved = disk.folder("home/archive/notes")
-        let movedTo = try list.move(notes, to: moved)
-        #expect(movedTo == .added(list.workspace(moved)!))
-        #expect(store.paths == [moved, sail] && list.workspace(notes) == nil)
-        #expect(throws: LocalWorkspaces.Refusal.notFound("~/nowhere")) { try list.move(moved, to: home + "/nowhere") }
+        #expect(try await list.move(notes, to: moved) == .added(list.workspace(moved)!))
+        #expect(defaults.stringArray(forKey: LocalWorkspaces.key) == [moved, sail] && list.workspace(notes) == nil)
+        await #expect(throws: LocalWorkspaces.Refusal.notFound("~/nowhere")) { try await list.move(moved, to: home + "/nowhere") }
     }
 
-    @Test func aShellIsInTheDeepestWorkspaceHoldingItsFolderElseHome() throws {
+    /// Two looks under way at once: the one asked last has the word, whichever ends first.
+    @Test func aLaterLooksWordStandsOverAnEarlierOnes() throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), notes = disk.folder("home/notes")
+        let defaults = try suite()
+        defaults.set([notes], forKey: LocalWorkspaces.key)
+        let list = LocalWorkspaces(home: home, defaults: defaults)
+        list.take([notes: LocalWorkspaces.Look(presence: .notFound, node: nil, parts: ["notes"])], asked: 2)
+        list.take([notes: LocalWorkspaces.Look(presence: .found, node: nil, parts: ["notes"])], asked: 1)
+        #expect(list.workspace(notes)?.presence == .notFound, "an earlier look's word stood over a later one's")
+        list.take([notes: LocalWorkspaces.Look(presence: .found, node: nil, parts: ["notes"])], asked: 3)
+        #expect(list.workspace(notes)?.presence == .found)
+    }
+
+    @Test func aShellIsInTheDeepestWorkspaceHoldingItsFolderElseHome() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), sail = disk.folder("home/workspace/sail"), clients = disk.folder("home/workspace/sail/clients")
-        var list = LocalWorkspaces(home: home, store: MemoryStore())
-        _ = try list.add(sail)
-        _ = try list.add(clients)
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        _ = try await list.add(sail)
+        _ = try await list.add(clients)
         #expect(list.holder(of: sail).path == sail && list.holder(of: sail + "/docs").path == sail)
         #expect(list.holder(of: clients + "/SailKit").path == clients && list.holder(of: sail + "-old").isHome)
         #expect(list.holder(of: "/tmp").isHome && list.holder(of: home).isHome)
-    }
-
-    @Test func aHomeThatCannotBeResolvedIsListedAsGivenAndTheDisksRootIsAWorkspace() throws {
-        let disk = Scratch()
-        var list = LocalWorkspaces(home: disk.path + "/no-home", store: MemoryStore())
-        #expect(list.homeWorkspace.path == disk.path + "/no-home" && !list.homeWorkspace.found)
-        let root = try list.add("/").workspace
-        #expect(root.name == "/" && root.shownPath == "/" && list.holder(of: disk.path).path == "/")
     }
 
     @Test func theMacIsNamedAsItsPersonKnowsIt() {
@@ -179,7 +288,7 @@ import Testing
         #expect(LocalWords.macName(computer: nil, host: nil) == "This Mac")
     }
 
-    @Test func aPageSaysItsShellsAndRemovingOneSaysTheFolderStays() throws {
+    @Test func aPageSaysItsShellsAndRemovingOneSaysTheFolderStays() async throws {
         #expect(LocalWords.removeQuestion("sail", shells: 2) == ("Remove sail?", "Its 2 shells end. The folder stays."))
         #expect(LocalWords.removeQuestion("sail", shells: 1) == ("Remove sail?", "Its shell ends. The folder stays."))
         #expect(LocalWords.removeQuestion("notes", shells: 0) == ("Remove notes?", "The folder stays."))
@@ -189,8 +298,8 @@ import Testing
         #expect(LocalWords.row("sail two", in: "sail") == "sail two" && LocalWords.row("deploy", in: "sail") == "deploy" && LocalWords.row("Home 3", in: "Home") == "Shell 3")
         let disk = Scratch()
         let home = disk.folder("home")
-        var list = LocalWorkspaces(home: home, store: MemoryStore())
-        let sail = try list.add(disk.folder("home/workspace/sail")).workspace
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        let sail = try await list.add(disk.folder("home/workspace/sail")).workspace
         #expect(LocalWords.bar(sail) == "sail · ~/workspace/sail" && LocalWords.bar(list.homeWorkspace) == "Home · ~")
         #expect(LocalWords.addWorkspace == "Add Workspace" && LocalWords.add == "Add")
     }

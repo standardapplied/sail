@@ -61,12 +61,12 @@ import Testing
     /// `.` and `..` are taken lexically, `~/` is the home; a path leaving the home is nil.
     @Test func pathsAreResolvedAndNeverLeaveTheHome() {
         let root = "/home/dev/workspace"
-        #expect(TerminalPath.resolved("./src/a.ts", in: root) == "/home/dev/workspace/src/a.ts")
-        #expect(TerminalPath.resolved("src/../lib/./a.ts", in: root) == "/home/dev/workspace/lib/a.ts")
-        #expect(TerminalPath.resolved("~/workspace/a.ts", in: root) == "/home/dev/workspace/a.ts")
-        #expect(TerminalPath.resolved("../notes.txt", in: root) == "/home/dev/notes.txt")
-        #expect(TerminalPath.resolved("../../etc/passwd", in: root) == nil)
-        #expect(TerminalPath.resolved("/etc/hosts", in: root) == nil)
+        #expect(TerminalPath.resolved("./src/a.ts", in: root, home: "/home/dev", within: "/home/dev") == "/home/dev/workspace/src/a.ts")
+        #expect(TerminalPath.resolved("src/../lib/./a.ts", in: root, home: "/home/dev", within: "/home/dev") == "/home/dev/workspace/lib/a.ts")
+        #expect(TerminalPath.resolved("~/workspace/a.ts", in: root, home: "/home/dev", within: "/home/dev") == "/home/dev/workspace/a.ts")
+        #expect(TerminalPath.resolved("../notes.txt", in: root, home: "/home/dev", within: "/home/dev") == "/home/dev/notes.txt")
+        #expect(TerminalPath.resolved("../../etc/passwd", in: root, home: "/home/dev", within: "/home/dev") == nil)
+        #expect(TerminalPath.resolved("/etc/hosts", in: root, home: "/home/dev", within: "/home/dev") == nil)
     }
 
     static func folder(_ name: String) -> FileEntry {
@@ -78,7 +78,7 @@ import Testing
     /// Every place `path` is asked at, each answered as not found or with `answers` by place, and
     /// what the lookup ends with.
     static func looked(_ path: String, cwd: String?, answers: [String: FileEntry] = [:]) -> (asked: [String], end: TerminalPath.Lookup.Next) {
-        var lookup = TerminalPath.Lookup(path: path, cwd: cwd, workspace: "dock", firstID: 0)
+        var lookup = TerminalPath.Lookup(path: path, cwd: cwd, workspace: "dock", root: FileTree().root, home: "/home/dev", firstID: 0)
         var asked: [String] = []
         var next = lookup.start()
         while case let .ask(frame) = next {
@@ -145,17 +145,35 @@ import Testing
     /// said in one sentence naming the workspace (M17, M18); another refusal in its own words; a
     /// path leaving the home is not asked, and says so; an absolute one is asked as written only.
     @Test func theFirstPlaceTheWorkspaceFindsIsOpened() throws {
-        var lookup = TerminalPath.Lookup(path: "src/a.ts", cwd: "/home/dev/workspace/api", workspace: "dock", firstID: 6)
+        var lookup = TerminalPath.Lookup(path: "src/a.ts", cwd: "/home/dev/workspace/api", workspace: "dock", root: FileTree().root, home: "/home/dev", firstID: 6)
         #expect(lookup.start() == .ask(.filesStat(id: 7, path: "/home/dev/workspace/api/src/a.ts")))
         #expect(lookup.receive(.filesRefused(id: 7, kind: .known(.notFound), message: "No a.ts.")) == .ask(.filesStat(id: 8, path: "/home/dev/workspace/src/a.ts")))
         #expect(lookup.receive(.filesEntry(id: 8, entry: Self.file, version: "v1")) == .found("/home/dev/workspace/src/a.ts", Self.file))
-        var refused = TerminalPath.Lookup(path: "src/a.ts", cwd: nil, workspace: "dock", firstID: 0)
+        var refused = TerminalPath.Lookup(path: "src/a.ts", cwd: nil, workspace: "dock", root: FileTree().root, home: "/home/dev", firstID: 0)
         _ = refused.start()
         #expect(refused.receive(.filesRefused(id: 1, kind: .known(.notPermitted), message: "The workspace's user may not read src.")) == .said("The workspace's user may not read src."))
-        var outside = TerminalPath.Lookup(path: "../../etc/passwd", cwd: nil, workspace: "dock", firstID: 0)
+        var outside = TerminalPath.Lookup(path: "../../etc/passwd", cwd: nil, workspace: "dock", root: FileTree().root, home: "/home/dev", firstID: 0)
         #expect(outside.start() == .said("../../etc/passwd is outside the workspace's home, so Sail does not look for it."))
-        var absolute = TerminalPath.Lookup(path: "/home/dev/workspace/Gone.java", cwd: "/home/dev/workspace/api", workspace: "dock", firstID: 0)
+        var absolute = TerminalPath.Lookup(path: "/home/dev/workspace/Gone.java", cwd: "/home/dev/workspace/api", workspace: "dock", root: FileTree().root, home: "/home/dev", firstID: 0)
         #expect(absolute.start() == .ask(.filesStat(id: 1, path: "/home/dev/workspace/Gone.java")))
         #expect(absolute.receive(.filesRefused(id: 1, kind: .known(.notFound), message: "No Gone.java.")) == .said("No file at /home/dev/workspace/Gone.java in dock."))
+    }
+
+    /// In a local workspace's tree the root is the workspace's folder and `~/` the person's home on
+    /// this Mac; a folder on another disk, outside the home, bounds what is asked by itself.
+    @Test func aLocalTreeLooksFromItsOwnFolderAndHome() {
+        let tree = FileTree(folder: "/Users/ud/workspace/sail", named: "~/workspace/sail", home: "/Users/ud")
+        var home = TerminalPath.Lookup(path: "~/notes.txt", cwd: nil, workspace: "sail", root: tree.root, home: tree.home, firstID: 0)
+        #expect(home.start() == .ask(.filesStat(id: 1, path: "/Users/ud/notes.txt")))
+        var relative = TerminalPath.Lookup(path: "src/a.ts", cwd: "/Users/ud/workspace", workspace: "sail", root: tree.root, home: tree.home, firstID: 0)
+        #expect(relative.start() == .ask(.filesStat(id: 1, path: "/Users/ud/workspace/src/a.ts")))
+        #expect(relative.receive(.filesRefused(id: 1, kind: .known(.notFound), message: "")) == .ask(.filesStat(id: 2, path: "/Users/ud/workspace/sail/src/a.ts")))
+        #expect(relative.receive(.filesRefused(id: 2, kind: .known(.notFound), message: "")) == .said("No file at src/a.ts in ~/workspace or in sail's root."))
+        var away = TerminalPath.Lookup(path: "../a.ts", cwd: nil, workspace: "proj", root: "/Volumes/Ext/proj", home: "/Users/ud", firstID: 0)
+        #expect(away.start() == .said("../a.ts is outside the workspace's home, so Sail does not look for it."))
+        var inside = TerminalPath.Lookup(path: "a.ts", cwd: "/Volumes/Ext/proj/src", workspace: "proj", root: "/Volumes/Ext/proj", home: "/Users/ud", firstID: 0)
+        #expect(inside.start() == .ask(.filesStat(id: 1, path: "/Volumes/Ext/proj/src/a.ts")))
+        #expect(inside.receive(.filesRefused(id: 1, kind: .known(.notFound), message: "")) == .ask(.filesStat(id: 2, path: "/Volumes/Ext/proj/a.ts")))
+        #expect(inside.receive(.filesRefused(id: 2, kind: .known(.notFound), message: "")) == .said("No file at a.ts in src or in proj's root."))
     }
 }
