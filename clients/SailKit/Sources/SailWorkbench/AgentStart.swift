@@ -12,18 +12,21 @@ public struct AgentStart: Hashable, Codable, Sendable {
     public let mode: String
     public let inside: Bool
     public let form: SessionForm
+    /// A chat's mode in the words New session offered it in, for its composer.
+    public let modeLabel: String?
 
-    public init(harness: String, display: String, mode: String, inside: Bool = false, form: SessionForm = .terminal) {
+    public init(harness: String, display: String, mode: String, inside: Bool = false, form: SessionForm = .terminal, modeLabel: String? = nil) {
         self.harness = harness
         self.display = display
         self.mode = mode
         self.inside = inside
         self.form = form
+        self.modeLabel = modeLabel
     }
 
     /// The same start, opening as `form`.
     public func opened(as form: SessionForm) -> AgentStart {
-        AgentStart(harness: harness, display: display, mode: mode, inside: inside, form: form)
+        AgentStart(harness: harness, display: display, mode: mode, inside: inside, form: form, modeLabel: modeLabel)
     }
 
     /// What a `Create` carries for it.
@@ -323,7 +326,8 @@ public struct NewSession: Equatable, Sendable {
         }
         if let refusal = offer.refusal { return .refused(refusal) }
         guard let way = way(of: harness), Self.offered(way, by: offer, as: form) else { return .refused(Self.keyless(offer)) }
-        return .start(AgentStart(harness: harness, display: offer.display, mode: mode, inside: way != .key, form: form))
+        let label = form == .chat ? modes(of: harness).first { $0.mode == mode }?.label : nil
+        return .start(AgentStart(harness: harness, display: offer.display, mode: mode, inside: way != .key, form: form, modeLabel: label))
     }
 
     private static func keyless(_ offer: AgentOffer) -> Refusal {
@@ -397,6 +401,19 @@ public enum NewSessionWords {
         return said.first(where: fits) ?? keys.joined(separator: " · ")
     }
     public static let mode = "Mode"
+    public static let form = "Form"
+    /// What a person who works in chats alone is told where no harness of the workspace chats.
+    public static let noChat = "Nothing here opens as a chat."
+
+    public static func formWord(_ form: SessionForm) -> String {
+        form == .chat ? "Chat" : "Terminal"
+    }
+
+    /// `forms` in the order the Form line shows them, Chat before Terminal (4k), whatever order
+    /// the server offers them in, which says the one a harness opens in first.
+    public static func formsShown(_ forms: [SessionForm]) -> [SessionForm] {
+        forms.filter { $0 == .chat } + forms.filter { $0 != .chat }
+    }
     /// What VoiceOver hears as the Mode pop-up's name where the chosen mode is risky; the words under
     /// it, after the warning mark, say why.
     public static let modeWarning = "Mode, warning"

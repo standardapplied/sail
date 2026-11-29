@@ -1,0 +1,345 @@
+import AppKit
+import SailAPI
+import SailChat
+import SailControls
+import SailLook
+import SailWorkbench
+
+/// A chat in its tab's room: the header, the conversation in its column, and the composer at its
+/// foot; a new chat says where it will work until its first message. Every read is told at once,
+/// so its tab's mark keeps up wherever the pane is; what changed is drawn at most once a display
+/// frame, and only while it is in sight: a pane out of sight draws when it shows again.
+@MainActor
+final class ChatPane: NSView {
+    let id: PaneID
+    let conversation: ChatConversation
+    private(set) var header: ChatHeader
+    let rows: ConversationView
+    private(set) var composer: ComposerView
+    private(set) var empty: EmptyChat
+    let banner: Card
+    private let scrim = Scrim()
+    private var ink: ChatInk
+    private let titles: TitleFont
+    private let readers: ChatReaders
+    private var frameLink: CADisplayLink?
+    private var ticker: Timer?
+    /// The tab's title as the strip names it.
+    var tabTitle = Workbench.newChat {
+        didSet { if tabTitle != oldValue { showHeader() } }
+    }
+
+    /// How many times it drew: once a display frame at most, however many reads came.
+    private(set) var draws = 0
+    /// A change is waiting to be drawn: at the next display frame, or once it is in sight.
+    private(set) var drawPending = false
+
+    /// Told of every read, drawn or not.
+    var onRead: @MainActor (ChatPane) -> Void = { _ in }
+    var onDraft: @MainActor (String) -> Void = { _ in }
+    var onFocus: @MainActor () -> Void = {}
+    var onMore: @MainActor () -> NSMenu? = { nil }
+    var now: @MainActor () -> Date = { Date() }
+
+    var isDimmed = false {
+        didSet { scrim.isHidden = !isDimmed }
+    }
+
+    var look: Look {
+        ink.look
+    }
+
+    /// `conversation`, read by its one reader among `readers`, its draft the pane's.
+    init(_ pane: Pane, conversation: ChatConversation, readers: ChatReaders, look: Look, mono: LabelFont, titles: TitleFont) {
+        id = pane.id
+        self.conversation = conversation
+        self.readers = readers
+        self.titles = titles
+        ink = ChatInk(look: look, mono: mono)
+        (header, empty, composer) = Self.parts(conversation, ink: ink, titles: titles)
+        rows = ConversationView(ink: ink)
+        banner = Card(look: look)
+        super.init(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+        wantsLayer = true
+        addSubview(rows)
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        banner.isHidden = true
+        addSubview(banner)
+        NSLayoutConstraint.activate([
+            banner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            banner.topAnchor.constraint(equalTo: topAnchor, constant: ChatHeader.height + Look.Space.m),
+            banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
+        ])
+        scrim.wantsLayer = true
+        scrim.isHidden = true
+        addSubview(scrim)
+        place(draft: pane.draft)
+        conversation.onChange = { [weak self] in self?.changed() }
+        drawNow()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var isFlipped: Bool {
+        true
+    }
+
+    static func workspace(_ place: Place) -> (project: String, name: String) {
+        guard case let .workspace(project, name) = place else { return ("", "") }
+        return (project, name)
+    }
+
+    /// The header, the empty state and the composer, in `ink`.
+    private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (ChatHeader, EmptyChat, ComposerView) {
+        let workspace = Self.workspace(conversation.place), harness = conversation.agent.display
+        return (
+            ChatHeader(harness: harness, ink: ink), EmptyChat(harness, workspace: workspace, ink: ink, titles: titles),
+            ComposerView(ink: ink, placeholder: "Ask \(harness) to change, explain or build something in \(workspace.project)")
+        )
+    }
+
+    /// The parts placed under the banner and told what to do, the composer holding `draft`; the
+    /// ground painted.
+    private func place(draft: String) {
+        for view in [empty, composer, header] as [NSView] {
+            addSubview(view, positioned: .below, relativeTo: banner)
+        }
+        composer.text = draft
+        composer.onDraft = { [weak self] text in self?.drafted(text) }
+        composer.onSend = { [weak self] text in self?.send(text) }
+        composer.onStop = { [weak self] in self?.stop() }
+        header.more.target = self
+        header.more.action = #selector(openMore)
+        layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
+        scrim.layer?.backgroundColor = NSColor(ink.look.canvas).withAlphaComponent(TerminalPane.dimming).cgColor
+        needsLayout = true
+    }
+
+    /// Painted in `look`: its parts made again around the same conversation, keeping the draft, the
+    /// place scrolled to, a banner shown, and the keys.
+    func paint(_ look: Look) {
+        guard look != ink.look else { return }
+        let held = holdsKeys
+        let draft = composer.text
+        ink = ChatInk(look: look, mono: ink.mono)
+        [header, empty, composer].forEach { $0.removeFromSuperview() }
+        (header, empty, composer) = Self.parts(conversation, ink: ink, titles: titles)
+        place(draft: draft)
+        rows.paint(ink)
+        banner.look = look
+        drawNow()
+        if held { focusField() }
+    }
+
+    /// Follows the chat from the last seq it took; a new chat follows once it opens.
+    func follow() {
+        conversation.follow(readers)
+    }
+
+    /// Reads no more and draws no more: the pane is gone, and what its conversation hears after is
+    /// for the pane that takes it back.
+    func stopFollowing() {
+        conversation.stopFollowing()
+        conversation.onChange = {}
+        frameLink?.invalidate()
+        frameLink = nil
+        ticker?.invalidate()
+        ticker = nil
+    }
+
+    /// The composer's field takes the keys.
+    func focusField() {
+        guard !composer.closed else { return }
+        window?.makeFirstResponder(composer.field)
+    }
+
+    var holdsKeys: Bool {
+        KeyHolder.holds(composer.field)
+    }
+
+    private func changed() {
+        onRead(self)
+        drawPending = true
+        drawSoon()
+    }
+
+    /// At the next display frame while in sight; at once with no window (a test's).
+    private func drawSoon() {
+        guard window != nil else { return drawNow() }
+        guard !isHiddenOrHasHiddenAncestor else { return }
+        if frameLink == nil {
+            let link = displayLink(target: self, selector: #selector(frameCame))
+            link.add(to: .main, forMode: .common)
+            frameLink = link
+        }
+        frameLink?.isPaused = false
+    }
+
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        if drawPending { drawSoon() }
+    }
+
+    @objc private func frameCame() {
+        frameLink?.isPaused = true
+        guard drawPending else { return }
+        drawNow()
+    }
+
+    /// Draws what changed since the last draw, now.
+    func drawNow() {
+        drawPending = false
+        draws += 1
+        let model = conversation.model, working = conversation.working
+        rows.draw(model, working: working, now: now())
+        conversation.drawn()
+        showHeader()
+        showComposer()
+        empty.isHidden = !model.rows.isEmpty || !model.sending.isEmpty || model.gone != nil
+        rows.isHidden = !empty.isHidden
+        tickWhile(working != nil)
+        needsLayout = true
+    }
+
+    private func tickWhile(_ working: Bool) {
+        guard working else {
+            ticker?.invalidate()
+            ticker = nil
+            return
+        }
+        guard ticker == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let working = self.conversation.working else { return }
+                self.rows.tick(working, now: self.now())
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        ticker = timer
+    }
+
+    private func showHeader() {
+        let workspace = Self.workspace(conversation.place), harness = conversation.agent.display
+        guard conversation.chat != nil else {
+            return header.show(title: Workbench.newChat, place: ChatWords.opening(workspace: workspace.name, project: workspace.project, harness: harness), state: nil, mark: .none)
+        }
+        header.show(
+            title: tabTitle, place: ChatWords.place(harness: harness, workspace: workspace.name, project: workspace.project, started: conversation.model.rows.first?.at),
+            state: conversation.stateWord, mark: ChatStateMark.mark(conversation.model.state)
+        )
+    }
+
+    /// The person's draft, kept by the tab; an unsent message whose words left it let go.
+    private func drafted(_ text: String) {
+        onDraft(text)
+        let before = conversation.notices, after = conversation.draft(text)
+        if after != text { composer.text = after }
+        if conversation.notices != before { changed() }
+    }
+
+    private func showComposer() {
+        let draft = conversation.draft(composer.text)
+        if draft != composer.text { composer.text = draft }
+        let model = conversation.model
+        let ended = model.gone.map(\.message) ?? (model.ended ? ChatWords.ended : nil)
+        let queued = model.queued.map(\.text) + model.sending.filter(\.queued).map(\.text)
+        composer.show(conversation.composer, mode: conversation.modeWords, queued: queued, line: line(), ended: ended)
+    }
+
+    /// The notices as one quiet line each, in the error ink while one says a refusal.
+    private func line() -> (words: String, tone: Tint, tip: String?)? {
+        let notices = conversation.notices, tips = notices.compactMap(\.tip)
+        guard let first = notices.first else { return nil }
+        let tone = notices.contains { $0.tone == .error } ? ChatWords.Tone.error : first.tone
+        return (notices.map(\.words).joined(separator: "\n"), ink.tint(tone), tips.isEmpty ? nil : tips.joined(separator: "\n"))
+    }
+
+    /// Sends `text`; words that come back go into the field only while it is still empty. The pane
+    /// is kept across a change of look, so they come back to the field in sight.
+    private func send(_ text: String) {
+        composer.text = ""
+        Task { [weak self] in
+            guard let self else { return }
+            let back = await conversation.send(text, following: readers)
+            if let back, composer.text.isEmpty { composer.text = back }
+        }
+    }
+
+    private func stop() {
+        Task { [weak self] in await self?.conversation.stop() }
+    }
+
+    @objc private func openMore() {
+        guard let menu = onMore() else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: header.more.frame.minX, y: header.more.frame.maxY), in: header)
+    }
+
+    /// The end did not come: the tab stays, saying so, offering to end it again or to close it
+    /// anyway, which leaves the chat running.
+    func showUnended(_ why: SailError, endAgain: @escaping @MainActor () -> Void, closeAnyway: @escaping @MainActor () -> Void) {
+        banner.show(
+            Said.sentence(why.description) + " The chat may still be running.", tone: .warning, button: "End Again",
+            handler: { MainActor.assumeIsolated { endAgain() } }, second: "Close Anyway", secondHandler: { MainActor.assumeIsolated { closeAnyway() } }
+        )
+    }
+
+    func hideBanner() {
+        banner.hide()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onFocus()
+        super.mouseDown(with: event)
+    }
+
+    override func layout() {
+        super.layout()
+        let width = Double(bounds.width), height = Double(bounds.height)
+        header.frame = NSRect(x: 0, y: 0, width: width, height: ChatHeader.height)
+        let side = (width <= ConversationView.narrow ? 12.0 : 24) - ComposerView.room
+        let composerHeight = composer.fit(width - 2 * side)
+        composer.frame = NSRect(x: side, y: height - composerHeight, width: width - 2 * side, height: composerHeight)
+        let body = NSRect(x: 0, y: ChatHeader.height + 1, width: width, height: max(0, height - composerHeight - ChatHeader.height - 1))
+        if rows.frame != body { rows.frame = body }
+        empty.frame = body
+        scrim.frame = bounds
+    }
+}
+
+/// A new chat before its first message (1d): the harness's chip and where it will work; the
+/// composer's placeholder says what to ask.
+@MainActor
+final class EmptyChat: NSView {
+    let chip: HarnessChip
+    let title = Words.wrapping()
+
+    init(_ harness: String, workspace: (project: String, name: String), ink: ChatInk, titles: TitleFont) {
+        chip = HarnessChip(NewSessionWords.monogram(harness), ink: ink, large: true)
+        super.init(frame: .zero)
+        title.attributedStringValue = ink.centred("Start a conversation in \(workspace.name)", titles.font(.title2) as NSFont, ink.look.text, line: 1.2)
+        addSubview(chip)
+        addSubview(title)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var isFlipped: Bool {
+        true
+    }
+
+    override func layout() {
+        super.layout()
+        let width = min(520, Double(bounds.width)) - 52, start = (Double(bounds.width) - width) / 2
+        let titleHeight = Double(title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 30)
+        var y = (Double(bounds.height) - HarnessChip.large - 14 - titleHeight) / 2
+        chip.frame = NSRect(x: (Double(bounds.width) - chip.width) / 2, y: y, width: chip.width, height: HarnessChip.large)
+        y += HarnessChip.large + 14
+        title.frame = NSRect(x: start, y: y, width: width, height: titleHeight)
+    }
+}

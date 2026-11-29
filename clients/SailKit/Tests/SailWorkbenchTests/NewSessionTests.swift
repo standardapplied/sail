@@ -475,11 +475,11 @@ import Testing
         panel.choose(mode: "bypassPermissions")
         #expect(panel.mode(of: claude.harness) == "default", "a mode the harness does not chat in was chosen")
         panel.choose(mode: "plan")
-        #expect(panel.readiness == .start(AgentStart(harness: claude.harness, display: claude.display, mode: "plan", inside: true, form: .chat)))
+        #expect(panel.readiness == .start(AgentStart(harness: claude.harness, display: claude.display, mode: "plan", inside: true, form: .chat, modeLabel: "Plans first")))
         panel.choose(way: .key)
         let made = panel.start()
         let started = try #require(made)
-        #expect(started == AgentStart(harness: claude.harness, display: claude.display, mode: "plan", inside: false, form: .chat))
+        #expect(started == AgentStart(harness: claude.harness, display: claude.display, mode: "plan", inside: false, form: .chat, modeLabel: "Plans first"))
         #expect(started.chat == ChatAgent(harness: claude.harness, mode: "plan", inside: false) && panel.memory.forms.isEmpty)
     }
 
@@ -530,18 +530,19 @@ import Testing
         var panel = NewSession(agents, memory: ModeMemory(), preference: .chat)
         #expect(panel.choices == [.harness("claude-code"), .harness("tide")])
         panel.choose(.harness("tide"))
-        #expect(panel.readiness == .start(AgentStart(harness: "tide", display: "Tide", mode: "calm", inside: false, form: .chat)))
+        #expect(panel.readiness == .start(AgentStart(harness: "tide", display: "Tide", mode: "calm", inside: false, form: .chat, modeLabel: "Calm")))
         #expect(NewSession(agents, memory: ModeMemory(), preference: .terminal).choices == [.harness("claude-code"), .harness("codex"), .shell])
     }
 
     /// Both lists every harness with the forms it opens in as a choice, the form last chosen for it
-    /// first, and the Shell; each form starts in its own modes.
+    /// first, and the Shell; each form starts in its own modes; the Form line reads Chat, Terminal.
     @Test func aPersonOfBothChoosesAFormPerHarnessAndItIsRemembered() throws {
         let agents = try Self.agents("workspace-agents-dock")
         let (claude, codex) = (try #require(agents.offered.first), try #require(agents.offered.last))
         var panel = NewSession(agents, memory: ModeMemory(), preference: .both)
         #expect(panel.choices == [.harness(claude.harness), .harness(codex.harness), .shell])
         #expect(panel.forms(of: claude.harness) == [.terminal, .chat] && panel.forms(of: codex.harness) == [.terminal])
+        #expect(NewSessionWords.formsShown(panel.forms(of: claude.harness)) == [.chat, .terminal] && NewSessionWords.formsShown([.terminal]) == [.terminal], "the Form line does not read Chat | Terminal")
         #expect(panel.form(of: claude.harness) == .terminal && panel.modes(of: claude.harness) == claude.modes)
         panel.choose(form: .chat)
         #expect(panel.modes(of: claude.harness).map(\.mode) == ["default", "acceptEdits", "plan"])

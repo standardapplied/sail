@@ -1,32 +1,39 @@
 import AppKit
 import SailLook
 
-/// The spinner's layers: a 14 pt ring at 1.5 pt with a quarter arc turning once every 0.7 s, or
-/// holding still while motion is reduced. Its own layers, so it turns about its centre wherever
-/// its host lays it.
+/// The spinner's layers: a ring, 14 pt at 1.5 pt unless asked otherwise, with a quarter arc
+/// turning once a period, or holding still while motion is reduced. Its own layers, so it turns
+/// about its centre wherever its host lays it.
 @MainActor
-final class SpinnerRing {
-    static let size = 14.0, width = 1.5
+package final class SpinnerRing {
+    package static let size = 14.0, width = 1.5
 
-    let layer = CALayer()
+    package let layer = CALayer()
     let arc = CAShapeLayer()
     private let track = CAShapeLayer()
+    private let period: Double
 
-    init() {
-        let circle = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: Self.size, height: Self.size).insetBy(dx: Self.width / 2, dy: Self.width / 2), transform: nil)
-        let quarter = CGMutablePath()
-        quarter.addArc(center: CGPoint(x: Self.size / 2, y: Self.size / 2), radius: (Self.size - Self.width) / 2, startAngle: .pi / 4, endAngle: 3 * .pi / 4, clockwise: false)
-        for (shape, path) in [(track, circle), (arc, quarter as CGPath)] {
+    package init(size: Double = SpinnerRing.size, width: Double = SpinnerRing.width, period: Double = Look.Timing.turn) {
+        self.period = period
+        let circle = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: size, height: size).insetBy(dx: width / 2, dy: width / 2), transform: nil)
+        for (shape, path) in [(track, circle), (arc, Self.quarter(size: size, width: width))] {
             shape.path = path
             shape.fillColor = nil
-            shape.lineWidth = Self.width
-            shape.frame = CGRect(x: 0, y: 0, width: Self.size, height: Self.size)
+            shape.lineWidth = width
+            shape.frame = CGRect(x: 0, y: 0, width: size, height: size)
             layer.addSublayer(shape)
         }
-        layer.bounds = CGRect(x: 0, y: 0, width: Self.size, height: Self.size)
+        layer.bounds = CGRect(x: 0, y: 0, width: size, height: size)
     }
 
-    func paint(_ ink: SpinnerInk, opacity: Double = 1) {
+    /// The turning quarter, at the top of the ring held still.
+    package static func quarter(size: Double, width: Double) -> CGPath {
+        let quarter = CGMutablePath()
+        quarter.addArc(center: CGPoint(x: size / 2, y: size / 2), radius: (size - width) / 2, startAngle: .pi / 4, endAngle: 3 * .pi / 4, clockwise: false)
+        return quarter
+    }
+
+    package func paint(_ ink: SpinnerInk, opacity: Double = 1) {
         still {
             track.strokeColor = NSColor(ink.track).cgColor
             arc.strokeColor = NSColor(ink.arc).cgColor
@@ -36,7 +43,7 @@ final class SpinnerRing {
 
     /// Centred on `point` of its host's layer, upright whether or not the host is flipped, so the
     /// arc held still is at the top and it turns clockwise.
-    func place(at point: CGPoint, hidden: Bool) {
+    package func place(at point: CGPoint, hidden: Bool) {
         still {
             layer.position = point
             layer.isHidden = hidden
@@ -45,17 +52,17 @@ final class SpinnerRing {
         }
     }
 
-    var isTurning: Bool {
+    package var isTurning: Bool {
         arc.animation(forKey: Self.turnKey) != nil
     }
 
-    func turn(_ on: Bool) {
+    package func turn(_ on: Bool) {
         guard on, !Motion.shared.reduced else { return arc.removeAnimation(forKey: Self.turnKey) }
         guard !isTurning else { return }
         let turn = CABasicAnimation(keyPath: "transform.rotation.z")
         turn.fromValue = 0
         turn.toValue = -2 * Double.pi
-        turn.duration = Look.Timing.turn
+        turn.duration = period
         turn.repeatCount = .infinity
         arc.add(turn, forKey: Self.turnKey)
     }

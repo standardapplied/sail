@@ -1,0 +1,140 @@
+import AppKit
+import SailAPI
+import SailChat
+import SailControls
+import SailTerminalView
+import SailWorkbench
+
+/// The workbench's chats: a chat pane made for each chat or new chat of the model, following its
+/// chat as whoever is signed in now; a new chat bound to the chat its first message opened;
+/// closing one ending its chat on the server, asking first only while a turn is open.
+extension WorkbenchView {
+    /// A new chat in workspace `name` of `project` with `agent`, its tab selected and its field
+    /// given the keys.
+    func openChat(_ agent: AgentStart, project: String, name: String) {
+        let id = model.newChat(in: .workspace(project: project, name: name), agent: agent)
+        if let pane = model.panes[id], makeChat(pane) == nil { model.close(id) }
+        apply()
+        chats[id]?.focusField()
+    }
+
+    /// The view for chat or new chat `pane`, following its chat; the conversation a sign-out parked
+    /// for it taken back, so it reads on from its last seq.
+    @discardableResult
+    func makeChat(_ pane: Pane) -> ChatPane? {
+        guard pane.converses, let tab = model.tab(holding: pane.id), let agent = pane.agent, pane.place.onRunner else { return nil }
+        let conversation = parked.removeValue(forKey: pane.session) ?? ChatConversation(chat: pane.form == .chat ? pane.session : nil, place: pane.place, agent: agent) { [weak self] in
+            self?.chatClient()
+        }
+        let id = pane.id
+        let view = ChatPane(pane, conversation: conversation, readers: readers, look: look, mono: labels, titles: titles)
+        conversation.onOpened = { [weak self] chat in self?.bind(id, to: chat) ?? false }
+        view.onRead = { [weak self] view in self?.read(view) }
+        view.onDraft = { [weak self] text in
+            self?.model.setDraft(text, of: id)
+            self?.keepSoon()
+        }
+        view.onFocus = { [weak self] in self?.focusClicked(id) }
+        view.onMore = { [weak self] in
+            guard let self, let tab = model.tab(holding: id) else { return nil }
+            return tabMenu(for: tab.id)
+        }
+        view.tabTitle = model.title(of: tab.id)
+        chats[id] = view
+        tabView(tab.id).addPane(view)
+        chatPerson = signedIn()?.handle ?? chatPerson
+        view.follow()
+        return view
+    }
+
+    /// New chat `id`'s first message opened `chat`: bound to it, unless the pane is gone; a pane
+    /// that held the chat already (adopted first) closed.
+    private func bind(_ id: PaneID, to chat: String) -> Bool {
+        guard model.panes[id] != nil else { return false }
+        if let closed = model.bind(id, to: chat), let view = chats[closed.id] { removeChat(view) }
+        apply()
+        return true
+    }
+
+    /// The chat read something, in sight or not: its state marks its tab and its title names it.
+    private func read(_ view: ChatPane) {
+        guard model.panes[view.id] != nil else { return }
+        let before = TabMenu(model)
+        model.show(view.conversation.model, in: view.id)
+        guard TabMenu(model) != before else { return }
+        showTitles()
+        keepSoon()
+    }
+
+    /// Chat `view` leaves the window with its sign-in, its chat running on: its conversation is
+    /// kept, its queued messages unsent, for that person's sign-in to bring back, reading on from
+    /// its last seq.
+    func park(_ view: ChatPane) {
+        let session = model.panes[view.id]?.session ?? ""
+        removeChat(view)
+        parked[session] = view.conversation
+    }
+
+    func removeChat(_ view: ChatPane) {
+        view.stopFollowing()
+        model.close(view.id)
+        view.removeFromSuperview()
+        chats[view.id] = nil
+    }
+
+    /// Closes chat `view`, ending its chat: asking first only while its turn is open.
+    func closeChat(_ view: ChatPane) {
+        closing([view], [], question: "Close this chat?", detail: "")
+    }
+
+    /// Ends each chat on the server; its tab goes once the server confirms, else it stays, saying so
+    /// and offering End Again and Close Anyway. A new chat closes with no call.
+    func endChats(_ views: [ChatPane]) {
+        for view in views where chats[view.id] === view {
+            view.hideBanner()
+            Task { [weak self] in
+                let refused = await view.conversation.end()
+                guard let self, chats[view.id] === view else { return }
+                guard let refused else {
+                    removeChat(view)
+                    return apply()
+                }
+                view.showUnended(refused, endAgain: { [weak self, weak view] in view.map { self?.endChats([$0]) } }, closeAnyway: { [weak self, weak view] in
+                    guard let self, let view, chats[view.id] === view else { return }
+                    removeChat(view)
+                    apply()
+                })
+            }
+        }
+    }
+
+    /// The chats of `tab`.
+    func chats(of tab: Tab) -> [ChatPane] {
+        tab.layout.leaves.compactMap { chats[$0] }
+    }
+
+    /// Every chat pane painted in the look now.
+    func repaintChats() {
+        chats.values.forEach { $0.paint(look) }
+    }
+
+    /// The chat in front's words, every label and text of it: what the drive reads.
+    package var chatWords: [String] {
+        guard let chat = model.focusedPane.flatMap({ chats[$0.id] }) else { return [] }
+        return Self.words(in: chat)
+    }
+
+    private static func words(in view: NSView) -> [String] {
+        guard !view.isHidden else { return [] }
+        let own: [String] = if let field = view as? NSTextField { [field.stringValue] } else if let text = view as? NSTextView { [text.string] } else if let button = view as? SailButton { [button.busyWord ?? button.title] } else { [] }
+        return own + view.subviews.flatMap(words)
+    }
+
+    /// The chat in front's conversation scrolled to its top: false with no chat in front.
+    package func scrollChatToTop() -> Bool {
+        guard let chat = model.focusedPane.flatMap({ chats[$0.id] }) else { return false }
+        chat.rows.scroll.contentView.scroll(to: .zero)
+        chat.rows.scroll.reflectScrolledClipView(chat.rows.scroll.contentView)
+        return true
+    }
+}

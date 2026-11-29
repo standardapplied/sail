@@ -341,6 +341,38 @@ import Testing
         }
     }
 
+    /// An ended chat's tab says its title in the quiet ink, selected or not, at the selected weight
+    /// when selected (invariant 7).
+    @Test func anEndedChatsTabIsQuietSelectedOrNot() {
+        let tab = TabButton(id: TabID(1), look: .light)
+        var item = TabStrip.Item(id: TabID(1), title: "Hello", zoomed: false)
+        item.chat = true
+        item.mark = .ended
+        for selected in [true, false] {
+            tab.show(item, selected: selected, look: .light)
+            #expect(tab.label.textColor == NSColor(Look.light.textTertiary), "selected \(selected): \(String(describing: tab.label.textColor))")
+        }
+    }
+
+    /// A change of look recolours the fades at once, and a change of the window's size moves them at
+    /// once: a frame taken right after either shows the fade where and as it is, not midway.
+    @Test func aChangeOfLookRecoloursTheFadesAtOnce() throws {
+        let fade = StripFade()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView?.addSubview(fade)
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        CATransaction.flush()
+        fade.chrome = Look.dark.chrome
+        CATransaction.flush()
+        #expect(fade.layer?.animationKeys()?.isEmpty ?? true, "the fade animates to its new chrome: \(fade.layer?.animationKeys() ?? [])")
+        #expect(fade.solid.left == NSColor(Look.dark.chrome).cgColor)
+        fade.frame = NSRect(x: 40, y: 0, width: 120, height: 40)
+        fade.solidPart = 0.7
+        CATransaction.flush()
+        #expect(fade.layer?.animationKeys()?.isEmpty ?? true, "the fade slides to its new place: \(fade.layer?.animationKeys() ?? [])")
+    }
+
     /// The leading fade is solid over the title of the tab past it: a long title, set from the
     /// tab's leading inset as frame 1e sets titles, ends under the fade's solid part, so no tail of
     /// it shows beside the window buttons.

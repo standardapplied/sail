@@ -57,14 +57,15 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// given the window its sheets show on.
     public convenience init(
         bundle: Bundle, passkeys: (@escaping @MainActor @Sendable () -> NSWindow?) -> any PasskeyAuthenticator = { PlatformPasskeys(anchor: $0) },
-        connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) }
+        connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) },
+        longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) }
     ) throws(ShellError) {
         guard let resources = bundle.resourceURL else { throw .resources("the app's bundle has no resources folder") }
         let helper = bundle.bundleURL.appending(path: "Contents/Helpers/sail").path
         Self.takeRememberedAppearance(from: .standard)
         try self.init(
             fonts: resources.appending(path: "Fonts"), helper: FileManager.default.isExecutableFile(atPath: helper) ? helper : nil,
-            look: Self.look(of: NSApplication.shared.effectiveAppearance), passkeys: passkeys, connect: connect
+            look: Self.look(of: NSApplication.shared.effectiveAppearance), passkeys: passkeys, connect: connect, longPoll: longPoll
         )
     }
 
@@ -77,6 +78,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     init(
         fonts: URL, helper: String?, look: Look, passkeys: (@escaping @MainActor @Sendable () -> NSWindow?) -> any PasskeyAuthenticator,
         connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) },
+        longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) },
         vault: any TokenVault = KeychainVault(), defaults: UserDefaults = .standard
     ) throws(ShellError) {
         self.look = look
@@ -96,7 +98,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             throw .resources("the app's fonts cannot be read: \(error)")
         }
         thisMac = try WorkbenchView(fonts: fonts, helper: helper, look: look, defaults: defaults)
-        flow = AccountFlow(account: Account(authenticator: passkeys { [weak window] in window }, vault: vault, connect: connect), memory: SignInMemory(defaults))
+        flow = AccountFlow(account: Account(authenticator: passkeys { [weak window] in window }, vault: vault, connect: connect, longPoll: longPoll), memory: SignInMemory(defaults))
         account = AccountPane(flow: flow, look: look, title: title, labels: labels)
         welcome = WelcomeView(flow: flow, look: look, title: title, mono: labels, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         workspaces = WorkspacesView(look: look, title: title, mono: labels)
@@ -481,13 +483,14 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public static func run(
         passkeys: (@escaping @MainActor @Sendable () -> NSWindow?) -> any PasskeyAuthenticator = { PlatformPasskeys(anchor: $0) },
         connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) },
+        longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) },
         configure: @MainActor (ShellApp) -> Void = { _ in }
     ) -> Never {
         let application = NSApplication.shared
         application.setActivationPolicy(.regular)
         let shell: ShellApp
         do {
-            shell = try ShellApp(bundle: .main, passkeys: passkeys, connect: connect)
+            shell = try ShellApp(bundle: .main, passkeys: passkeys, connect: connect, longPoll: longPoll)
         } catch {
             let alert = NSAlert()
             alert.messageText = "\(title) cannot start"
@@ -561,6 +564,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         welcome.onTerminals = { [weak self] in self?.select(.sessions) }
         userMenu.popover.fallback = { [weak self] in self?.restingResponder }
         thisMac.signedIn = { [weak self] in self?.signedIn() }
+        thisMac.chatClient = { [weak self] in self?.flow.client() }
+        thisMac.chatReader = { [weak self] in self?.flow.reader() }
         thisMac.controlPlane = { [weak self] in self?.workspaces.person.controlPlane ?? "" }
         thisMac.onSignIn = { [weak self] in self?.select(.workspaces) }
         thisMac.startWorkspace = { [weak self] project, name in

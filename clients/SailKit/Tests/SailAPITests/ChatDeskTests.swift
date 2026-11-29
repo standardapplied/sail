@@ -134,6 +134,35 @@ import Testing
         await #expect(throws: gone) { try await client.send(.chat(fifthChat, after: 0)) }
     }
 
+    /// It opens a chat of a session of its own, and says a turn is stopping only while the test
+    /// holds one open; a call refused once is refused once.
+    @Test func itOpensAChatStopsATurnAndRefusesACallOnce() async throws {
+        let desk = try ChatDesk(), client = Self.client(desk)
+        let agent = ChatAgent(harness: "claude-code", mode: "default", inside: false)
+        let opened = try await client.send(try .openChat(agent, workspace: "dock", project: "harbor"))
+        #expect(desk.chats == [opened.session])
+        #expect(try await !client.send(.interrupt(chat: opened.session)).stopping)
+        desk.turnOpen(opened.session, true)
+        #expect(try await client.send(.interrupt(chat: opened.session)).stopping)
+        let queued = try await client.send(.send("Use too large", chat: opened.session))
+        #expect(queued.queued && desk.queued(in: opened.session) == [queued.seq])
+        desk.refuse(.open, as: "refusal-workspace-stopped")
+        await #expect(throws: SailError.self) { try await client.send(try .openChat(agent, workspace: "dock", project: "harbor")) }
+        #expect(try await client.send(try .openChat(agent, workspace: "dock", project: "harbor")).session != opened.session)
+    }
+
+    /// Given a clock, it stamps every item it logs with it, the goldens' own included, as a live
+    /// server stamps them; without one, the goldens' time stands.
+    @Test func aClockStampsEveryItemItLogs() async throws {
+        let at = Date(timeIntervalSince1970: 1_800_000_000.25)
+        let stamped = try ChatDesk("chat-items", now: { at }), plain = try ChatDesk("chat-items")
+        try stamped.append("text", to: fifthChat)
+        let page = try await Self.client(stamped).send(.chat(fifthChat, after: 0))
+        #expect(!page.items.isEmpty && page.items.allSatisfy { $0.at == at }, "\(page.items.map(\.at))")
+        let kept = try await Self.client(plain).send(.chat(fifthChat, after: 0))
+        #expect(kept.items.allSatisfy { $0.at != at })
+    }
+
     @Test func aCancelledReadLetsGoAndARouteItDoesNotServeIsUnreachable() async throws {
         let desk = try ChatDesk("chat-items")
         let client = Self.client(desk)
@@ -142,7 +171,7 @@ import Testing
         read.cancel()
         await #expect(throws: SailError.unreachable("the read was cancelled")) { try await read.awaited }
         #expect(desk.held == 0)
-        await #expect(throws: SailError.self) { try await client.send(.interrupt(chat: fifthChat)) }
-        #expect(desk.requests.map(\.route).last == "POST /v1/sessions/\(fifthChat)/chat:interrupt")
+        await #expect(throws: SailError.self) { try await client.send(try .setMode("plan", chat: fifthChat)) }
+        #expect(desk.requests.map(\.route).last == "PUT /v1/sessions/\(fifthChat)/chat/mode")
     }
 }

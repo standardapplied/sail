@@ -722,4 +722,37 @@ struct Step: Decodable {
         var risky: [String]?
         var unavailable: [String]?
     }
+    /// A chat item logged in the newest chat the drive's chat server holds: its type and the
+    /// fields given in place of the server's own.
+    var chatAppend: ChatAppend?
+    /// `chatAppend` this many times over, each a message: a long conversation.
+    var chatMany: Int?
+    /// A turn is open, or not, in the newest chat: a message sent meanwhile is queued.
+    var chatTurn: Bool?
+    /// The newest chat ended on the server.
+    var chatEnd: Bool?
+    /// The chat server restarts: every read it holds is dropped.
+    var chatRestart: Bool?
+    /// The chat server answers every read it holds with no items.
+    var chatBoundPasses: Bool?
+    /// The chat server ends the sign-in: every call answered as signed out.
+    var chatSignOut: Bool?
+    /// The chat in front says each of these, within `seconds` (10 by default).
+    var chatSays: [String]?
+    /// The chat in front's conversation scrolled to its top.
+    var chatScrollTop: Bool?
+    /// So many chats were ended on the server (`:end`), within `seconds` (10 by default).
+    var chatEnds: Int?
+    /// The strip's tabs between them show each of these marks, within `seconds` (10 by default).
+    var tabMarks: [String]?
+    /// ⌘T pressed until a tab that needs the person is past the strip's leading edge, its dot on
+    /// that edge's fade (1e), at most this many times.
+    var newTabsUntilAFadeDot: Int?
+    /// New session's Form segment of this word, Chat or Terminal, clicked with real mouse events
+    /// through the panel's own window.
+    var newSessionForm: String?
+    /// The newest chat's queued messages delivered, as the server logs them once its turn ends.
+    var chatDeliver: Bool?
+    /// A chat is in front, or not, within `seconds` (10 by default).
+    var chatInFront: Bool?
 }

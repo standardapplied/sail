@@ -1,5 +1,5 @@
 /// Every tab in the strip's order as the strip's count and the Window menu list it: its title as
-/// the strip names it, and the digit ⌘ selects it by.
+/// the strip names it, the digit ⌘ selects it by, its form and its mark.
 public struct TabMenu: Equatable, Sendable {
     public struct Entry: Equatable, Sendable {
         public let id: TabID
@@ -7,6 +7,10 @@ public struct TabMenu: Equatable, Sendable {
         /// "1" to "8" for the first eight tabs, "9" for the last of nine or more, nil for the rest.
         public let key: String?
         public let selected: Bool
+        /// Its pane in front is a chat or a new chat.
+        public let chat: Bool
+        /// Its chats' most urgent mark, as the strip shows it.
+        public let mark: TabMark
     }
 
     public let entries: [Entry]
@@ -19,7 +23,10 @@ public struct TabMenu: Equatable, Sendable {
         let tabs = bench.tabs
         entries = tabs.indices.map { index in
             let id = tabs[index].id
-            return Entry(id: id, title: bench.title(of: id), key: Self.key(at: index, of: tabs.count), selected: id == bench.selected)
+            return Entry(
+                id: id, title: bench.title(of: id), key: Self.key(at: index, of: tabs.count), selected: id == bench.selected,
+                chat: bench.panes[tabs[index].focused]?.converses == true, mark: bench.mark(of: id)
+            )
         }
     }
 

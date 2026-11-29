@@ -38,6 +38,7 @@ public final class WorkspacesView: NSView {
                 model = WorkspacesModel(person: person, chosen: lastChosen(person), expanded: lastExpanded(person))
                 memory = remembered(person)
                 model.lastStarted = memory.last?.display
+                preference = .terminal
                 era += 1
                 project.forgetList()
                 newSession.close()
@@ -49,6 +50,9 @@ public final class WorkspacesView: NSView {
     /// Told a new session to start in workspace `name` of `project`: an agent, after ``memory`` took
     /// it, or a shell when `start` is nil.
     var onStart: @MainActor (_ start: AgentStart?, _ project: String, _ name: String) -> Void = { _, _, _ in }
+    /// How the person works, as the server last said for the person signed in now: what New
+    /// session offers, asked beside each ask of what can start.
+    var preference = FormPreference.terminal
     /// Reads the starts kept for a person on a control plane: asked again whenever someone else signs in.
     var remembered: @MainActor (WorkspacesModel.Person) -> ModeMemory = { _ in ModeMemory() }
     /// Keeps the person's starts between launches, told each time they change.
@@ -618,13 +622,17 @@ public final class WorkspacesView: NSView {
         let era = self.era
         byAPerson { [weak self] in
             guard let self else { return }
-            let answer = await Self.result { () async throws(SailError) in try await client.send(.agents(workspace: name, project: projectName)) }
+            async let asked = Self.result { () async throws(SailError) in try await client.send(.agents(workspace: name, project: projectName)) }
+            async let preferences = try? client.send(.preferences)
+            let (answer, works) = await (asked, preferences)
             guard era == self.era, ask == asks else { return }
+            if case let .known(form)? = works?.sessionForm { preference = form }
+            newSession.preference = preference
             model.askingAgentsIn = nil
             guard model.chosen == projectName, !isHiddenOrHasHiddenAncestor else { return }
             let memory = again ? self.memory.atLastHarness : self.memory
             if again, case let .success(agents) = answer, agents.refusal == nil {
-                var panel = NewSession(agents, memory: memory)
+                var panel = NewSession(agents, memory: memory, preference: preference)
                 if panel.startsAgain, let start = panel.start() { return started(start, panel.memory) }
             }
             render()

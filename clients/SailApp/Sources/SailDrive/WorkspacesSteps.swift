@@ -18,6 +18,8 @@ import SailWorkbench
 actor GoldenDesk: Transport {
     static let shared = GoldenDesk()
     static let door = try? FakeRunnerDoor(person: "uday")
+    /// The chats of the drive's run, their calls and their reads (the long-poll transport's).
+    static let chats = DriveChats()
     private var answers: [String: HTTPResponse] = [:]
     private var held: [String: Duration] = [:]
     private var failing: String?
@@ -221,6 +223,7 @@ actor GoldenDesk: Transport {
         defer { answered.append(request.route) }
         if let ended, request.headers["Authorization"] != nil { return ended.refusal }
         guard request.route != failing else { throw unreached ? SailError.unreachable("Could not connect to the server.") : SailError.unexpected(route: request.route, status: 502) }
+        if Self.chats.serves(request) { return try await Self.chats.send(request) }
         if request.method == .get, request.path.hasSuffix("/sessions"), let door = Self.door {
             return HTTPResponse(status: 200, headers: [:], body: Self.encoded(door.listing))
         }
@@ -842,6 +845,15 @@ extension Driver {
             let keys = primary.count == 3
             let found = await waitUntil(step.seconds ?? 5) { button()?.title == primary[0] && button()?.isEnabled == (primary[1] == "on") && button()?.holdsKeys == keys }
             return (found, "the primary: \(button().map { "\($0.title), \($0.isEnabled ? "on" : "off")\($0.holdsKeys ? ", holding the keys" : "")" } ?? "none")")
+        }
+        if let word = step.newSessionForm {
+            guard panel.isOpen, let form = panel.view.formSwitch, let index = form.choices.firstIndex(where: { NewSessionWords.formWord($0) == word }) else {
+                return (false, "the panel shows no Form of \(word); " + said())
+            }
+            let rect = form.rects[index]
+            guard await click(form, at: NSPoint(x: rect.midX, y: rect.midY)) else { return (false, "\(word) could not be clicked") }
+            let chosen = await waitUntil(step.seconds ?? 5) { panel.view.formSwitch.map { NewSessionWords.formWord($0.chosen) } == word }
+            return (chosen, "chose \(word); " + said())
         }
         if let title = step.newSessionClick {
             let view = panel.view

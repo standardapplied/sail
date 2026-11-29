@@ -1,5 +1,6 @@
 import AppKit
 import SailAPI
+import SailChat
 import SailControls
 import SailFiles
 import SailLook
@@ -85,6 +86,19 @@ public final class WorkbenchView: NSView {
     /// arrangement, and brought back by that person's sign-in alone.
     private var held: [Arrangement.Tab] = []
     private var heldFor: String?
+    /// The chat panes, by pane.
+    var chats: [PaneID: ChatPane] = [:]
+    /// Every chat's one reader, as the person signed in now.
+    let readers = ChatReaders()
+    /// The API as the person signed in now, for a chat's calls; and what reads a chat, the same
+    /// sign-in on its long-poll transport.
+    var chatClient: @MainActor () -> SailClient? = { nil }
+    var chatReader: @MainActor () -> SailClient? = { nil }
+    /// Each chat's conversation, kept while its sign-in is away, by its session: what it read, and
+    /// the answers to what it asked, which come back with it.
+    var parked: [String: ChatConversation] = [:]
+    /// Who the chats were read as, which a sign-out keeps them for.
+    var chatPerson: String?
 
     convenience init(fonts directory: URL, helper: String?, look: Look, defaults: UserDefaults = .standard) throws(ShellError) {
         let host: LocalHost
@@ -135,6 +149,7 @@ public final class WorkbenchView: NSView {
     /// shell as a first showing always did; every showing gives the focused pane the keys.
     func shown() {
         if let focused { window?.makeFirstResponder(focused.terminal) }
+        model.focusedPane.flatMap { chats[$0.id] }?.focusField()
         if !shownOnce, restored, model.tabs.isEmpty, held.isEmpty { openTab() }
         shownOnce = true
         restoreOnce()
@@ -195,7 +210,7 @@ public final class WorkbenchView: NSView {
         }
         restored = true
         for pane in model.panes.values.sorted(by: { $0.id < $1.id }) {
-            if makeView(pane, start: .resume, points: FontLadder.standard) == nil { model.close(pane.id) }
+            if !opened(pane, start: .resume, points: FontLadder.standard) { model.close(pane.id) }
         }
         model.fit(in: room, minimum: minimum(of: Array(panes.values)), scale: scale)
         let waiting = pending
@@ -208,23 +223,30 @@ public final class WorkbenchView: NSView {
     /// places for that person, their sessions running on; that person signed in again, they come
     /// back attached; anyone else signed in, they are dropped.
     func standingChanged() {
+        readers.signedIn(chatReader())
         guard restored else { return }
         let person = signedIn()?.handle
         guard let person else {
-            let leaving = panes.values.filter(\.place.onRunner)
-            guard !leaving.isEmpty else { return }
-            if held.isEmpty { heldFor = Self.runnerPerson(of: leaving) }
+            let leaving = panes.values.filter(\.place.onRunner), talking = Array(chats.values)
+            guard !leaving.isEmpty || !talking.isEmpty else { return }
+            if held.isEmpty { heldFor = Self.runnerPerson(of: leaving) ?? chatPerson }
             held += model.arrangement.runnerTabs
             leaving.forEach { $0.detach() }
             leaving.forEach(remove)
+            talking.forEach(park)
             return apply()
         }
+        defer {
+            chatPerson = person
+            chats.values.forEach { $0.follow() }
+        }
         guard !held.isEmpty else { return }
+        if heldFor != person { parked = [:] }
         let coming = heldFor == person ? model.adopt(held) : []
         held = []
         heldFor = nil
         for id in coming {
-            if let pane = model.panes[id], makeView(pane, start: .resume, points: points) == nil { model.close(id) }
+            if let pane = model.panes[id], !opened(pane, start: .resume, points: points) { model.close(id) }
         }
         if model.selectedTab == nil, let tab = coming.lazy.compactMap(model.tab(holding:)).first { model.select(tab.id) }
         apply()
@@ -238,6 +260,36 @@ public final class WorkbenchView: NSView {
     func detachAll() {
         keep()
         panes.values.forEach { $0.detach() }
+        chats.values.forEach { $0.stopFollowing() }
+    }
+
+    /// Whether `window`'s keys are with `view` or inside it already: a chat whose reply the person
+    /// selected keeps the selection, the window key or not.
+    private static func holds(_ window: NSWindow?, in view: NSView) -> Bool {
+        (window?.firstResponder as? NSView)?.isDescendant(of: view) == true
+    }
+
+    /// Its window's key changes, told to the model: a chat's turn is seen only in a key window.
+    private var keyWatch: [any NSObjectProtocol] = []
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        for watch in keyWatch { NotificationCenter.default.removeObserver(watch) }
+        keyWatch = []
+        guard let window else { return }
+        keyWatch = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.keyChanged() }
+            }
+        }
+        keyChanged()
+    }
+
+    private func keyChanged() {
+        let key = window?.isKeyWindow == true
+        guard key != model.windowKey else { return }
+        model.setWindowKey(key)
+        apply()
     }
 
     /// Draws the model, by frames and `isHidden` only (W2), and keeps it soon after.
@@ -265,6 +317,7 @@ public final class WorkbenchView: NSView {
         newTerminal.isHidden = emptyLabel.isHidden
         showTitles()
         if let focused, !isHidden, !strip.isRenaming, !filesHoldTheKeys, window?.firstResponder !== focused.terminal { window?.makeFirstResponder(focused.terminal) }
+        if let chat = model.focusedPane.flatMap({ chats[$0.id] }), !isHidden, !strip.isRenaming, !filesHoldTheKeys, !Self.holds(window, in: chat) { chat.focusField() }
         keepSoon()
     }
 
@@ -282,12 +335,15 @@ public final class WorkbenchView: NSView {
         left.forEach { $0.endRename() }
     }
 
-    private func showTitles() {
+    func showTitles() {
         let items = model.tabs.map { tab in
             TabStrip.Item(
                 id: tab.id, title: model.title(of: tab.id), zoomed: tab.zoomed != nil,
-                unended: tab.layout.leaves.contains { panes[$0]?.unended == true }
+                unended: tab.layout.leaves.contains { panes[$0]?.unended == true }, chat: model.panes[tab.focused]?.converses == true, mark: model.mark(of: tab.id)
             )
+        }
+        for (id, chat) in chats {
+            chat.tabTitle = model.tab(holding: id).map { model.title(of: $0.id) } ?? Workbench.newChat
         }
         strip.show(items, selected: model.selected)
         let tabs = TabMenu(model)
@@ -326,15 +382,21 @@ public final class WorkbenchView: NSView {
         placeFilePane(of: tab, in: view, room: room, give: give)
         let frames = model.frames(of: tab.id, in: room, scale: scale)
         for id in tab.layout.leaves {
+            let dimmed = frames.panes.count > 1 && id != tab.focused
+            if let chat = chats[id] {
+                chat.isHidden = frames.panes[id] == nil
+                if let frame = frames.panes[id], chat.frame != frame { chat.frame = frame }
+                chat.isDimmed = dimmed
+            }
             guard let pane = panes[id] else { continue }
             pane.isHidden = frames.panes[id] == nil
             if let frame = frames.panes[id], pane.frame != frame { pane.frame = frame }
-            pane.isDimmed = frames.panes.count > 1 && id != tab.focused
+            pane.isDimmed = dimmed
         }
         view.show(frames.dividers, look: look)
     }
 
-    private func tabView(_ id: TabID) -> TabView {
+    func tabView(_ id: TabID) -> TabView {
         if let view = tabViews[id] { return view }
         let room = TabView(frame: bounds)
         room.autoresizingMask = [.width, .height]
@@ -353,7 +415,7 @@ public final class WorkbenchView: NSView {
 
     /// Keeps the arrangement a moment after the last change, so a burst of changes (held keys, a
     /// drag) writes once; quitting keeps it at once.
-    private func keepSoon() {
+    func keepSoon() {
         pendingKeep?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.keep() }
@@ -409,8 +471,13 @@ public final class WorkbenchView: NSView {
         return view
     }
 
+    /// The view for `pane`, a chat's or a terminal's; false when it cannot be made.
+    private func opened(_ pane: Pane, start: TerminalPane.Start, points: Double) -> Bool {
+        pane.converses ? makeChat(pane) != nil : makeView(pane, start: start, points: points) != nil
+    }
+
     private func open(_ id: PaneID, start: TerminalPane.Start = .open, points: Double) {
-        if let pane = model.panes[id], makeView(pane, start: start, points: points) == nil {
+        if let pane = model.panes[id], !opened(pane, start: start, points: points) {
             model.close(id)
         }
         apply()
@@ -452,7 +519,7 @@ public final class WorkbenchView: NSView {
     }
 
     /// A click made a pane the first responder: the model follows at once, the drawing next turn.
-    private func focusClicked(_ id: PaneID) {
+    func focusClicked(_ id: PaneID) {
         model.tab(holding: id).flatMap { tabViews[$0.id]?.filePane }?.keysTakenElsewhere()
         guard model.focusedPane?.id != id else { return }
         model.focus(id)
@@ -621,6 +688,7 @@ public final class WorkbenchView: NSView {
                 startInWorkspace(agent, project: project, name: name)
             })
         }
+        if let agent, agent.form == .chat { return openChat(agent, project: project, name: name) }
         openTab(in: .workspace(project: project, name: name), agent: agent)
     }
 
@@ -651,6 +719,7 @@ public final class WorkbenchView: NSView {
     @objc public func closePane(_: Any?) {
         if let file = filePaneHoldingKeys { return file.closePressed() }
         model.selected.map(strip.reveal)
+        if let chat = model.focusedPane.flatMap({ chats[$0.id] }) { return closeChat(chat) }
         guard let pane = focused else { return }
         end(pane, asking: "Close this terminal?")
     }
@@ -669,7 +738,7 @@ public final class WorkbenchView: NSView {
 
     private func end(_ pane: TerminalPane, asking question: String) {
         guard !leaving(elsewhere: [pane]).isEmpty else { return }
-        confirm(ending: [pane], question: question, detail: "The program running in it will end.")
+        closing([], [pane], question: question, detail: "The program running in it will end.")
     }
 
     /// Closes those of `views` whose keyboard is elsewhere by detaching them only: each session goes
@@ -714,37 +783,44 @@ public final class WorkbenchView: NSView {
     }
 
     private func closeTerminals(of tab: Tab) {
-        let views = leaving(elsewhere: tab.layout.leaves.compactMap { panes[$0] })
-        guard !views.isEmpty else { return }
-        let question = closeQuestion(for: tab, terminals: views.count)
-        guard views.count > 1 else {
-            return confirm(ending: views, question: question, detail: "The program running in it will end.")
-        }
-        confirm(ending: views, question: question, detail: "Its \(views.count) terminals will end.")
+        let talking = chats(of: tab), views = leaving(elsewhere: tab.layout.leaves.compactMap { panes[$0] })
+        guard !talking.isEmpty || !views.isEmpty else { return }
+        closing(talking, views, question: closeQuestion(for: tab, terminals: views.count, chats: talking.count), detail: views.count > 1 ? "Its \(views.count) terminals will end." : "The program running in it will end.")
     }
 
-    /// What closing `tab`, of `count` terminals, asks: a tab that is not the one shown, closed by
-    /// its X from another, is named as the strip names it, so the question says which it means.
-    func closeQuestion(for tab: Tab, terminals count: Int) -> String {
+    /// What closing `tab`, of `count` terminals and `chats` chats, asks: a tab that is not the one
+    /// shown, closed by its X from another, is named as the strip names it, so the question says
+    /// which it means.
+    func closeQuestion(for tab: Tab, terminals count: Int, chats: Int = 0) -> String {
         guard tab.id == model.selected else { return "Close \(model.title(of: tab.id))?" }
-        return count > 1 ? "Close this tab?" : "Close this terminal?"
+        return count + chats > 1 ? "Close this tab?" : chats > 0 ? "Close this chat?" : "Close this terminal?"
     }
 
     /// Closes every tab but this one, asking first as Close Tab does.
     @objc public func closeOtherTabs(_ sender: Any?) {
         guard let kept = shownTab(for: sender)?.id else { return }
-        let views = leaving(elsewhere: model.tabs.filter { $0.id != kept }.flatMap(\.layout.leaves).compactMap { panes[$0] })
-        guard !views.isEmpty else { return }
-        confirm(ending: views, question: "Close the other tabs?", detail: "Their \(views.count == 1 ? "terminal" : "\(views.count) terminals") will end.")
+        let others = model.tabs.filter { $0.id != kept }
+        let talking = others.flatMap(chats(of:)), views = leaving(elsewhere: others.flatMap(\.layout.leaves).compactMap { panes[$0] })
+        guard !talking.isEmpty || !views.isEmpty else { return }
+        closing(talking, views, question: "Close the other tabs?", detail: "Their \(views.count == 1 ? "terminal" : "\(views.count) terminals") will end.")
     }
 
-    /// Ends `views`' sessions, asking first when one of them may end a running program, as one not
-    /// attached may.
-    private func confirm(ending views: [TerminalPane], question: String, detail: String) {
-        guard views.contains(where: \.mayEndAProgram), let window else { return end(views) }
-        Confirmation.ask(question, detail: detail + " Quitting Sail instead leaves every terminal running.", action: "Close", on: window) { [weak self] close in
-            if close { self?.end(views) }
+    /// Ends `talking`'s chats and `views`' sessions together, asking `question` once first when a
+    /// chat's turn is open or a terminal may end a running program, as one not attached may: the
+    /// detail says what ends of each, `detail` the terminals'.
+    func closing(_ talking: [ChatPane], _ views: [TerminalPane], question: String, detail: String) {
+        let turn = talking.first(where: \.conversation.asksBeforeEnding), program = views.contains(where: \.mayEndAProgram)
+        guard turn != nil || program, let window else { return close(talking, views) }
+        let kinds = [talking.isEmpty ? nil : "chat", views.isEmpty ? nil : "terminal"].compactMap(\.self).joined(separator: " and ")
+        let said = [turn.map { "\($0.conversation.agent.display)'s turn stops and the chat ends." }, program ? detail : nil].compactMap(\.self)
+        Confirmation.ask(question, detail: (said + ["Quitting Sail instead leaves every \(kinds) running."]).joined(separator: " "), action: "Close", on: window) { [weak self] close in
+            if close { self?.close(talking, views) }
         }
+    }
+
+    private func close(_ talking: [ChatPane], _ views: [TerminalPane]) {
+        endChats(talking)
+        if !views.isEmpty { end(views) }
     }
 
     /// Ends `views`' sessions. A pane stays until its host says its session ended (or had
@@ -880,7 +956,7 @@ public final class WorkbenchView: NSView {
             item.representedObject = entry.id
             item.state = entry.selected ? .on : .off
             item.toolTip = entry.title
-            item.image = TabIcon.terminal
+            item.image = entry.chat ? TabIcon.chat(entry.mark, look: look) : TabIcon.terminal
             return item
         }
     }
@@ -984,6 +1060,7 @@ public final class WorkbenchView: NSView {
         banner.look = look
         strip.look = look
         panes.values.forEach { $0.look = look }
+        repaintChats()
         tabViews.values.forEach { $0.paint(look) }
         tabViews.values.forEach { view in
             view.files?.look = look
@@ -1037,7 +1114,7 @@ final class TabView: NSView {
     }
 
     /// Adds a pane's view under the dividers; the only place a pane's view is added (W2).
-    func addPane(_ pane: TerminalPane) {
+    func addPane(_ pane: NSView) {
         addSubview(pane, positioned: .below, relativeTo: dividers.first)
     }
 

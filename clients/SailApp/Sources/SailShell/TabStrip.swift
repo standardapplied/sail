@@ -18,6 +18,10 @@ public final class TabStrip: NSView {
         public let zoomed: Bool
         /// A terminal in it may still be running: its end was not confirmed.
         public var unended = false
+        /// Its pane in front is a chat or a new chat.
+        public var chat = false
+        /// Its chats' most urgent mark.
+        public var mark = TabMark.none
     }
 
     var onSelect: @MainActor (TabID) -> Void = { _ in }
@@ -42,6 +46,13 @@ public final class TabStrip: NSView {
     /// The room the tabs are drawn in, which cuts the tab past a fading edge.
     let lane = NSView()
     let fades = (before: StripFade(), after: StripFade())
+    /// A needs-you tab past an edge puts its dot on that edge's fade (1e).
+    let fadeDots: (before: StateGlyph, after: StateGlyph)
+    /// Whether a tab that needs the person is past each edge, its dot on that edge's fade: what
+    /// the drive reads.
+    package var dotsOnTheFades: (before: Bool, after: Bool) {
+        (!fadeDots.before.isHidden, !fadeDots.after.isHidden)
+    }
     private let mono: LabelFont
 
     var showsTabs = true {
@@ -60,6 +71,7 @@ public final class TabStrip: NSView {
         self.mono = mono
         add = RingedButton(symbol: "plus", tip: "New Tab", look: look)
         count = RingedButton(symbol: "chevron.down", tip: "All Tabs", look: look)
+        fadeDots = (StateGlyph(side: 8, look: look), StateGlyph(side: 8, look: look))
         super.init(frame: NSRect(x: 0, y: 0, width: 600, height: Self.tabHeight))
         wantsLayer = true
         lane.wantsLayer = true
@@ -70,7 +82,7 @@ public final class TabStrip: NSView {
         count.action = #selector(openCount)
         count.imagePosition = .imageTrailing
         count.imageHugsTitle = true
-        for view in [lane, fades.before, fades.after, add, count] as [NSView] {
+        for view in [lane, fades.before, fades.after, fadeDots.before, fadeDots.after, add, count] as [NSView] {
             addSubview(view)
         }
         setAccessibilityElement(true)
@@ -174,9 +186,17 @@ public final class TabStrip: NSView {
         let margins = row.margins
         fades.before.frame = CGRect(x: placed(leading, width: margins.before), y: 0, width: margins.before, height: height)
         fades.after.frame = CGRect(x: placed(leading + row.room - margins.after, width: margins.after), y: 0, width: margins.after, height: height)
-        fades.before.solidPart = margins.before > 0 ? max(0, (margins.before - TabButton.titleInset) / margins.before) : 0
+        fades.before.solidPart = margins.before > 0 ? max(0, (margins.before - TabRow.gap) / margins.before) : 0
         fades.before.isHidden = !showsTabs || !row.fadesBefore
         fades.after.isHidden = !showsTabs || !row.fadesAfter
+        let marks = tabs.map(\.mark), side = fadeDots.before.side
+        let past = (before: marks.indices.contains { $0 < row.first && marks[$0] == .needsYou }, after: marks.indices.contains { $0 >= row.first + row.shown && marks[$0] == .needsYou })
+        for (dot, fade, shown, near) in [(fadeDots.before, fades.before, past.before, true), (fadeDots.after, fades.after, past.after, false)] {
+            dot.mark = .needsYou
+            dot.isHidden = fade.isHidden || !shown
+            let x = Double(fade.frame.minX) + (near != rightToLeft ? 6 : Double(fade.frame.width) - 6 - side)
+            dot.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
+        }
         fades.before.solidOnTheLeft = !rightToLeft
         fades.after.solidOnTheLeft = rightToLeft
     }
@@ -259,6 +279,8 @@ public final class TabStrip: NSView {
         count.attributedTitle = countTitle
         fades.before.chrome = look.chrome
         fades.after.chrome = look.chrome
+        fadeDots.before.look = look
+        fadeDots.after.look = look
         tabs.forEach { $0.look = look }
     }
 }
@@ -285,8 +307,11 @@ final class StripFade: NSView {
         didSet { if solidPart != oldValue { gradient.locations = [0, NSNumber(value: solidPart), 1] } }
     }
 
+    /// Its layer is its own, not AppKit's, so nothing of it animates unless it is told to: every
+    /// change of colour, of place or of size is drawn at once, never caught midway by a frame.
     init() {
         super.init(frame: .zero)
+        gradient.actions = Dictionary(uniqueKeysWithValues: ["bounds", "position", "locations", "colors", "startPoint", "endPoint", "hidden"].map { ($0, NSNull()) })
         layer = gradient
         wantsLayer = true
         gradient.locations = [0, NSNumber(value: solidPart), 1]
@@ -318,30 +343,42 @@ final class StripFade: NSView {
     }
 }
 
-/// A tab's icon as its menu items draw it: a 10 pt slot for its state's mark, empty for now, then
+/// A tab's icon as its menu items draw it: a 10 pt slot for its state's mark, then
 /// its form's icon, one template image AppKit inks as the menu's text, drawn when it is made.
 @MainActor
 enum TabIcon {
     static let slot = 10.0
     static let terminal = listed("terminal")
 
-    private static func listed(_ symbol: String) -> NSImage {
+    /// A chat's: its mark in the slot in its colours, then the chat icon in `look`'s text ink; not a
+    /// template, so the mark keeps its colour.
+    static func chat(_ mark: TabMark, look: Look) -> NSImage {
+        let icon = symbol("bubble.left"), size = room(icon)
+        return MarkImage.drawn(size) {
+            let box = iconBox(icon, in: size)
+            icon.draw(in: box)
+            NSColor(look.text).set()
+            box.fill(using: .sourceAtop)
+            StateGlyph.draw(mark, in: NSRect(x: (slot - StateGlyph.menuSide) / 2, y: (Double(size.height) - StateGlyph.menuSide) / 2, width: StateGlyph.menuSide, height: StateGlyph.menuSide), look: look)
+        }
+    }
+
+    private static func listed(_ name: String) -> NSImage {
+        let icon = symbol(name), size = room(icon)
+        return MarkImage.drawn(size, template: true) { icon.draw(in: iconBox(icon, in: size)) }
+    }
+
+    private static func symbol(_ name: String) -> NSImage {
         let configuration = NSImage.SymbolConfiguration(pointSize: Look.Step.callout.points, weight: .regular)
-        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) ?? NSImage()
-        let size = NSSize(width: slot + Look.Space.s + Double(icon.size.width), height: max(Double(icon.size.height), slot))
-        let image = NSImage(size: size)
-        guard let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int((Double(size.width) * 2).rounded(.up)), pixelsHigh: Int((Double(size.height) * 2).rounded(.up)),
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-        ) else { return image }
-        bitmap.size = size
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        icon.draw(in: NSRect(x: slot + Look.Space.s, y: (Double(size.height) - Double(icon.size.height)) / 2, width: Double(icon.size.width), height: Double(icon.size.height)))
-        NSGraphicsContext.restoreGraphicsState()
-        image.addRepresentation(bitmap)
-        image.isTemplate = true
-        return image
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) ?? NSImage()
+    }
+
+    private static func room(_ icon: NSImage) -> NSSize {
+        NSSize(width: slot + Look.Space.s + Double(icon.size.width), height: max(Double(icon.size.height), slot))
+    }
+
+    private static func iconBox(_ icon: NSImage, in size: NSSize) -> NSRect {
+        NSRect(x: slot + Look.Space.s, y: (Double(size.height) - Double(icon.size.height)) / 2, width: Double(icon.size.width), height: Double(icon.size.height))
     }
 }
 
@@ -363,6 +400,13 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     }
 
     let zoomMark = NSImageView()
+    private var titleStart: NSLayoutConstraint?
+    /// A chat's icon, in the close button's place until the pointer is over the tab.
+    let icon = NSImageView()
+    /// Its chats' state, at its trailing end where the zoom mark goes.
+    let glyph: StateGlyph
+    private(set) var mark = TabMark.none
+    private(set) var chat = false
     /// Marks a tab holding a terminal whose end was not confirmed, where the zoom mark goes.
     let unendedMark = NSImageView()
 
@@ -381,6 +425,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         self.id = id
         self.look = look
         close = RingedButton(symbol: "xmark", tip: "Close Tab", look: look)
+        glyph = StateGlyph(side: 9, look: look)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Look.contentRadius
@@ -390,7 +435,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         close.target = self
         close.action = #selector(closeTab)
         bar.wantsLayer = true
-        for view in [label, close, zoomMark, unendedMark, bar] as [NSView] {
+        for view in [label, close, zoomMark, unendedMark, icon, glyph, bar] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -400,13 +445,18 @@ public final class TabButton: NSView, NSTextFieldDelegate {
             bar.bottomAnchor.constraint(equalTo: bottomAnchor), bar.heightAnchor.constraint(equalToConstant: Self.barHeight),
             close.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4), close.centerYAnchor.constraint(equalTo: centerYAnchor),
             close.widthAnchor.constraint(equalToConstant: 16),
+            icon.centerXAnchor.constraint(equalTo: close.centerXAnchor), icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            glyph.centerXAnchor.constraint(equalTo: zoomMark.centerXAnchor), glyph.centerYAnchor.constraint(equalTo: centerYAnchor),
+            glyph.widthAnchor.constraint(equalToConstant: glyph.side), glyph.heightAnchor.constraint(equalToConstant: glyph.side),
             zoomMark.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4), zoomMark.centerYAnchor.constraint(equalTo: centerYAnchor),
             zoomMark.widthAnchor.constraint(equalToConstant: 16),
             unendedMark.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4), unendedMark.centerYAnchor.constraint(equalTo: centerYAnchor),
             unendedMark.widthAnchor.constraint(equalToConstant: 16),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.titleInset), label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
             label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Self.titleInset),
         ])
+        titleStart = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.titleInset)
+        titleStart?.isActive = true
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
@@ -427,6 +477,8 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     /// sets its titles, so a tab half past the strip's leading edge shows its empty end there, never
     /// the end of its title. A tab at its narrowest shows "This Mac 12" whole.
     public static let titleInset = 20.0
+    /// A chat's title, after its icon in the close button's slot and 7 pt (1b's `gap:7px`).
+    public static let chatTitleInset = 27.0
     /// The selected tab's bar, as thick as the rail's.
     static let barHeight = 2.0
 
@@ -440,9 +492,15 @@ public final class TabButton: NSView, NSTextFieldDelegate {
 
     func show(_ item: TabStrip.Item, selected: Bool, look: Look) {
         label.stringValue = item.title
+        label.lineBreakMode = item.chat ? .byTruncatingTail : .byTruncatingMiddle
+        titleStart?.constant = item.chat ? Self.chatTitleInset : Self.titleInset
         toolTip = item.title
+        chat = item.chat
+        mark = item.mark
+        glyph.mark = item.unended ? .none : item.mark
+        glyph.isHidden = item.unended || item.mark == .none
         unendedMark.isHidden = !item.unended
-        zoomMark.isHidden = !item.zoomed || item.unended
+        zoomMark.isHidden = !item.zoomed || item.unended || item.mark != .none
         isSelected = selected
         setAccessibilityLabel(item.unended ? "\(item.title), a terminal in it may still be running" : item.title)
         setAccessibilityValue(selected)
@@ -594,13 +652,17 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         layer?.borderColor = NSColor(ink.edge).cgColor
         bar.layer?.backgroundColor = NSColor(ink.bar).cgColor
         bar.isHidden = !isSelected || renaming
-        label.textColor = NSColor(isSelected ? look.text : look.textSecondary)
-        let font = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: isSelected ? .semibold : .regular)
+        let loud = isSelected || mark == .needsYou || mark == .unseenTurn
+        label.textColor = NSColor(mark == .ended ? look.textTertiary : loud ? look.text : look.textSecondary)
+        let font = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: loud ? .semibold : .regular)
         if label.font != font { label.font = font }
         close.paint(look)
         zoomMark.image = Self.symbol("arrow.up.left.and.arrow.down.right", accessibility: "Zoomed", colour: look.textSecondary)
         unendedMark.image = Self.symbol("exclamationmark.triangle", accessibility: "May still be running", colour: Tint(look.warning))
         close.isHidden = !hovering || renaming
+        icon.image = Self.symbol("bubble.left", accessibility: "Chat", colour: isSelected ? look.textSecondary : look.textTertiary)
+        icon.isHidden = !chat || !close.isHidden || renaming
+        glyph.look = look
         field?.textColor = NSColor(look.text)
     }
 }
