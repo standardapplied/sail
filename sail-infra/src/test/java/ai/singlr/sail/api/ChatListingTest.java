@@ -9,8 +9,12 @@ import static ai.singlr.sail.api.ChatBench.as;
 import static ai.singlr.sail.api.ChatBench.line;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.engine.ChatWire;
+import ai.singlr.sail.engine.Recorded;
 import ai.singlr.sail.engine.SessionLogin;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Role;
@@ -20,8 +24,11 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,14 +57,35 @@ class ChatListingTest {
   private static final String KEY_REFUSED_SAYS = line("06a-invalid-key", 5);
   private static final String KEY_REFUSED = line("06a-invalid-key", 6);
 
+  /**
+   * What a generated chat's process says, one line at a time: a turn's start, text, a call and its
+   * result, a request and its withdrawal, and each way a turn ends: done, stopped, begun by Claude
+   * Code itself, failed.
+   */
+  private static final List<String> SAID =
+      List.of(
+          INIT,
+          line("01-baseline-live-flags", 20),
+          line("01-baseline-live-flags", 21),
+          line("01-baseline-live-flags", 13),
+          line("01-baseline-live-flags", 17),
+          ASKS,
+          WITHDRAWN,
+          ENDS,
+          line("04a-cancel-request-by-interrupt", 24),
+          line("04b-set-permission-mode-and-background-task", 159),
+          KEY_REFUSED);
+
   @TempDir Path dir;
   private ChatBench bench;
   private ChatTiming timing;
   private ChatListing listing;
+  private ChatHost host;
 
   @BeforeEach
   void setUp() {
     bench = new ChatBench(dir);
+    host = bench.host;
     timing =
         new ChatTiming(
             bench.clock::instant,
@@ -71,6 +99,9 @@ class ChatListingTest {
 
   @AfterEach
   void tearDown() {
+    if (host != bench.host) {
+      host.close();
+    }
     bench.close();
   }
 
@@ -138,6 +169,141 @@ class ChatListingTest {
                     session, "a871f652-0656-42bf-8cc8-860ad0a34b79", Map.of("decision", "allow")));
 
     assertEquals("working", stateOf(session), "answered, the turn goes on without the person");
+  }
+
+  /**
+   * Invariant 1: at every point of every recorded log, fed whole through a chat of its own after
+   * one message, whether a turn is open as its items alone say it is what the listing says.
+   */
+  @Test
+  @Timeout(value = 180, unit = TimeUnit.SECONDS)
+  void aTurnIsOpenByItsItemsAloneWhenTheListingSaysSoThroughEveryRecordedLog() {
+    var recordings = Recorded.recordings();
+    assertTrue(recordings.size() > 30, "every recording: " + recordings.keySet());
+    for (var recording : recordings.entrySet()) {
+      var session = bench.samsChat();
+      var trace = new ArrayList<String>(List.of(recording.getKey(), "sent"));
+      bench.send(session, "hi");
+      sameTurn(session, trace);
+      for (var said : recording.getValue()) {
+        bench.says(said);
+        trace.add(Strings.clip(said, 80));
+        sameTurn(session, trace);
+      }
+    }
+  }
+
+  /**
+   * Invariant 1: through generated chats, each a seeded run of sends (with no id, a new id or one
+   * already taken), recorded lines, stops, exits, a process that stops taking what it is written
+   * and restarts, whether a turn is open as the items alone say it is what the listing says after
+   * every step, and a send of an id already taken logs nothing. Each chat is ended before the next
+   * begins, so a restart starts a process for that chat alone, the one its steps speak through.
+   */
+  @Test
+  @Timeout(value = 300, unit = TimeUnit.SECONDS)
+  void aTurnIsOpenByItsItemsAloneWhenTheListingSaysSoThroughGeneratedChats() throws Exception {
+    var ran = new TreeMap<String, Integer>();
+    for (var seed = 1; seed <= 30; seed++) {
+      var random = new Random(seed);
+      var session = bench.samsChat();
+      var trace = new ArrayList<String>(List.of("seed " + seed));
+      var taken = new LinkedHashMap<String, ChatHost.Sent>();
+      for (var step = 0; step < 25; step++) {
+        var live = bench.store.find(session).orElseThrow().launched();
+        var roll = random.nextInt(100);
+        if (roll < 25 || !live && roll < 85) {
+          var id = roll % 3 == 0 ? null : Ids.newId().toString();
+          var again = roll % 5 == 0 && !taken.isEmpty();
+          if (again) {
+            id = List.copyOf(taken.keySet()).get(random.nextInt(taken.size()));
+          }
+          var before = bench.kinds(session).size();
+          var clientId = id;
+          var sent = as("sam", () -> host.send(session, "said " + clientId, clientId));
+          trace.add((again ? "again " : "send ") + clientId + " " + sent);
+          if (again) {
+            assertEquals(taken.get(id), sent, String.join("\n", trace));
+            assertEquals(before, bench.kinds(session).size(), String.join("\n", trace));
+          } else if (id != null) {
+            taken.put(id, sent);
+          }
+        } else if (roll < 85 && live) {
+          var said = SAID.get(random.nextInt(SAID.size()));
+          bench.processes.latest().says(said);
+          trace.add(Strings.clip(said, 80));
+        } else if (roll < 90) {
+          as("sam", () -> host.answers().interrupt(session));
+          trace.add("interrupt");
+        } else if (roll < 94 && live) {
+          bench.processes.latest().exits(1);
+          trace.add("exits");
+        } else if (roll < 97 && live) {
+          bench.processes.latest().breaksStdin();
+          trace.add("stops taking lines");
+        } else {
+          host.close();
+          host = bench.restarted();
+          host.reclaim();
+          assertTrue(host.deliverWaiting().join(ChatBench.PATIENCE));
+          trace.add("restarts");
+        }
+        ran.merge(
+            trace.getLast().startsWith("{") ? "said" : trace.getLast().split(" ")[0],
+            1,
+            Integer::sum);
+        try {
+          quiet();
+        } catch (AssertionError stuck) {
+          throw new AssertionError(String.join("\n", trace), stuck);
+        }
+        sameTurn(session, trace);
+      }
+      as(
+          "sam",
+          () -> {
+            host.end(session);
+            return null;
+          });
+      quiet();
+      sameTurn(session, trace);
+    }
+    assertEquals(
+        List.of("again", "exits", "interrupt", "restarts", "said", "send", "stops"),
+        List.copyOf(ran.keySet()),
+        "every kind of step ran: " + ran);
+    assertTrue(ran.values().stream().allMatch(count -> count >= 10), "each ten times: " + ran);
+  }
+
+  /** Every process started so far has read all it said, and one that ended is done with. */
+  private void quiet() {
+    var settled = 0;
+    while (settled < bench.processes.processes.size()) {
+      bench.processes.processes.get(settled).settle();
+      settled++;
+    }
+  }
+
+  /**
+   * That whether a turn is open, read from {@code session}'s items alone, is what the listing says:
+   * a turn opens at a message not queued, a {@code delivered} or a {@code self_started}, and ends
+   * at {@code turn_ended} or {@code interrupted}.
+   */
+  private void sameTurn(String session, List<String> trace) {
+    var open = false;
+    for (var item : bench.store.after(session, 0, Integer.MAX_VALUE)) {
+      switch (item.kind()) {
+        case "message" -> open |= Boolean.FALSE.equals(ChatLog.fields(item).get("queued"));
+        case "delivered", "self_started" -> open = true;
+        case "turn_ended", "interrupted" -> open = false;
+        default -> {}
+      }
+    }
+    var state = stateOf(session);
+    assertEquals(
+        open,
+        state.equals("working") || state.equals("needs_you"),
+        state + " after " + bench.kinds(session) + "\n" + String.join("\n", trace));
   }
 
   /** C12: whether a process holds the chat is never a state: an idle end and a cut are not seen. */
@@ -464,7 +630,7 @@ class ChatListingTest {
             chat("toms", "acme", tomId, "try", at), chat("mine", "acme", bench.samId, "try", at))) {
       bench.store.open(other);
       new ChatLog(bench.store, other.id(), timing, () -> {})
-          .log(new ChatWire.Message("Said in " + other.id(), false));
+          .log(new ChatWire.Message("Said in " + other.id(), false, null));
     }
 
     var rows = listed("sam", "try");
@@ -515,7 +681,7 @@ class ChatListingTest {
   private List<Map<String, Object>> listed(String said, boolean queued) {
     var id = "said-" + said.hashCode() + "-" + queued;
     bench.store.open(chat(id, "acme", bench.samId, "try", Instant.parse("2026-11-27T09:00:00Z")));
-    new ChatLog(bench.store, id, timing, () -> {}).log(new ChatWire.Message(said, queued));
+    new ChatLog(bench.store, id, timing, () -> {}).log(new ChatWire.Message(said, queued, null));
     var rows = listed("sam", "try");
     bench.store.eraseWorkspace("acme", "try");
     return rows;
@@ -544,16 +710,26 @@ class ChatListingTest {
     }
   }
 
+  /**
+   * What the workspace was asked so far besides a login file's withdrawal, which an ended process
+   * makes on a thread of its own, at any time after its end.
+   */
+  private long askedBesidesWithdrawals() {
+    synchronized (bench.incus) {
+      return bench.incus.invocations().size() - withdrawals();
+    }
+  }
+
   private String stateOf(String session) {
     var starts = bench.processes.starts.size();
-    var commands = bench.incus.invocations().size();
+    var commands = askedBesidesWithdrawals();
     var row =
         listed("sam", "try").stream()
             .filter(each -> each.get("name").equals(session))
             .findFirst()
             .orElseThrow();
     assertEquals(starts, bench.processes.starts.size(), "the listing starts no process");
-    assertEquals(commands, bench.incus.invocations().size(), "the listing asks no workspace");
+    assertEquals(commands, askedBesidesWithdrawals(), "the listing asks no workspace");
     return (String) row.get("state");
   }
 

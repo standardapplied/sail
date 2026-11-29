@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "client_id": "hi-1",
+      "text": "hi"
+    },
+    "method": "POST",
+    "path": "/v1/sessions/00000000-0000-7000-8000-000000000022/chat/messages"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "client_id is the id the client made for this message: a UUID in lower case."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

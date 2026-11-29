@@ -85,7 +85,7 @@ class ChatLifecycleTest {
     var restarted = bench.restarted();
 
     var cut = restarted.reclaim();
-    as("sam", () -> restarted.send(session, "again"));
+    as("sam", () -> restarted.send(session, "again", null));
 
     assertEquals(1, cut);
     assertFalse(bench.processes.container().alive(old.runId), "the process left is gone");
@@ -110,9 +110,10 @@ class ChatLifecycleTest {
 
     var cut = restarted.reclaim();
     var refused =
-        assertThrows(ApiException.class, () -> as("sam", () -> restarted.send(session, "again")));
+        assertThrows(
+            ApiException.class, () -> as("sam", () -> restarted.send(session, "again", null)));
     bench.processes.container().survivesKill(false);
-    as("sam", () -> restarted.send(session, "again"));
+    as("sam", () -> restarted.send(session, "again", null));
 
     assertEquals(0, cut, "a turn whose process is not proved gone is not cut yet");
     assertEquals(
@@ -142,7 +143,8 @@ class ChatLifecycleTest {
 
     var unanswered = restarted.reclaim();
     var refused =
-        assertThrows(ApiException.class, () -> as("sam", () -> restarted.send(session, "again")));
+        assertThrows(
+            ApiException.class, () -> as("sam", () -> restarted.send(session, "again", null)));
     var held =
         List.of(
             bench.store.find(session).orElseThrow().launched(),
@@ -150,7 +152,7 @@ class ChatLifecycleTest {
             container.alive(old.runId));
     container.unreachable(false);
     var answered = restarted.reclaim();
-    as("sam", () -> restarted.send(session, "again"));
+    as("sam", () -> restarted.send(session, "again", null));
 
     assertEquals(List.of(0, 1), List.of(unanswered, answered));
     assertEquals("agent_already_running", refused.code());
@@ -199,10 +201,11 @@ class ChatLifecycleTest {
             + " BEGIN SELECT RAISE(ABORT, 'disk full'); END");
 
     var refused =
-        assertThrows(ApiException.class, () -> as("sam", () -> restarted.send(session, "again")));
+        assertThrows(
+            ApiException.class, () -> as("sam", () -> restarted.send(session, "again", null)));
     var started = bench.processes.starts.size();
     bench.db.execute("DROP TRIGGER no_cut");
-    as("sam", () -> restarted.send(session, "again"));
+    as("sam", () -> restarted.send(session, "again", null));
 
     assertEquals("agent_launch_failed", refused.code());
     assertEquals(List.of(1, 2), List.of(started, bench.processes.starts.size()));
@@ -394,7 +397,7 @@ class ChatLifecycleTest {
     assertTrue(restarted.deliverWaiting().join(ChatBench.PATIENCE));
     var said = bench.items(session).getLast();
     bench.fdes.logins().store(bench.samId, claude, "work", "api-key", "fake-key-sam");
-    var third = as("sam", () -> restarted.send(session, "third"));
+    var third = as("sam", () -> restarted.send(session, "third", null));
 
     assertEquals("told", said.get("type"));
     assertTrue(
@@ -408,7 +411,8 @@ class ChatLifecycleTest {
 
   /**
    * I5: a process that ended before it took the message it was started for is not started again for
-   * it, which would start one after another; the person is told, and it waits.
+   * it, which would start one after another; the turn that message opened is cut, saying why, and
+   * the person is told the message waits.
    */
   @Test
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
@@ -425,10 +429,15 @@ class ChatLifecycleTest {
 
     assertFalse(sent.queued());
     assertEquals(1, bench.processes.starts.size());
-    assertEquals(List.of("message", "told"), bench.kinds(session));
+    assertEquals(List.of("message", "told", "interrupted", "told"), bench.kinds(session));
     assertEquals(
-        "Claude Code's process ended before it took your message; it waits for your next one.",
-        bench.items(session).getLast().get("words"));
+        List.of(
+            "Claude Code's process stopped taking what Sail wrote to it, so Sail ended it; your"
+                + " next message starts it again.",
+            "Claude Code's process ended before it took your message; it waits for your next one."),
+        List.of(
+            bench.items(session).get(1).get("words"), bench.items(session).getLast().get("words")));
+    assertFalse(bench.store.find(session).orElseThrow().turnOpen(), "no turn is left open");
   }
 
   /** I5, I10: a waiting message whose opener may no longer act here is said so, and kept. */
@@ -570,7 +579,8 @@ class ChatLifecycleTest {
         assertThrows(
             ApiException.class,
             () ->
-                process.send("late", new ApiException(ErrorCode.CONFLICT, "This chat has ended.")));
+                process.send(
+                    "late", null, new ApiException(ErrorCode.CONFLICT, "This chat has ended.")));
 
     assertEquals("This chat has ended.", refused.reason());
     assertEquals(List.of(), bench.kinds(session), "nothing of it is logged");
@@ -709,7 +719,7 @@ class ChatLifecycleTest {
 
     var cut = restarted.reclaim();
     var pidFile = container.file(AgentUnit.chat(session).pidPath());
-    as("sam", () -> restarted.send(session, "again"));
+    as("sam", () -> restarted.send(session, "again", null));
 
     assertEquals(1, cut);
     assertTrue(container.alive(other), "the process that holds the pid now is not signalled");
@@ -813,9 +823,9 @@ class ChatLifecycleTest {
     var host = bench.restarted(new ProcessEnd.Grace(minute, minute, minute, minute));
     var one = bench.samsChat();
     var two = bench.samsChat();
-    as("sam", () -> host.send(one, "hi"));
+    as("sam", () -> host.send(one, "hi", null));
     var first = bench.processes.latest().holdsItsEnd();
-    as("sam", () -> host.send(two, "hi"));
+    as("sam", () -> host.send(two, "hi", null));
     var second = bench.processes.latest().holdsItsEnd();
     Acting.system(() -> bench.fdes.remove(bench.samId));
 
@@ -842,7 +852,7 @@ class ChatLifecycleTest {
     var restarted = bench.restarted();
     restarted.reclaim();
 
-    var sent = as("sam", () -> restarted.send(session, "third"));
+    var sent = as("sam", () -> restarted.send(session, "third", null));
     var started = bench.processes.latest();
     assertTrue(restarted.deliverWaiting().join(ChatBench.PATIENCE));
     started.says(INIT, ENDS);

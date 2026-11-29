@@ -234,7 +234,7 @@ class LiveStreamTest {
 
   private static Step.Result ended(boolean error, String reason, String text, LoginOutcome login) {
     return new Step.Result(
-        error, reason, text, false, false, login, new ChatItem.TurnEnded(null, 0, 0, 0));
+        error, reason, text, false, login, new ChatItem.TurnEnded(null, 0, 0, 0));
   }
 
   /**

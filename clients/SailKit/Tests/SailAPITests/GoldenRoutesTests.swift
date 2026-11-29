@@ -106,6 +106,9 @@ let routeCalls: [String: @Sendable (SailClient) async throws -> Void] = [
 /// The chat sessions and requests the server's chat goldens name.
 let (fifthChat, sixthChat) = ("00000000-0000-7000-8000-000000000005", "00000000-0000-7000-8000-000000000006")
 
+/// The chat whose message was sent twice under one client id, and whose agent then began a turn itself.
+let sentTwiceChat = "00000000-0000-7000-8000-000000000022"
+
 func chatRequest(_ number: Int) -> String {
     "00000000-0000-7000-8000-0000000000\(number < 10 ? "0" : "")\(number)"
 }
@@ -127,6 +130,8 @@ let chatCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "chat-items-after": { _ = try await $0.send(.chat(fifthChat, after: 5)) },
     "chat-items-ended": { _ = try await $0.send(.chat(fifthChat, after: 10)) },
     "chat-items-answered": { _ = try await $0.send(.chat(sixthChat, after: 0)) },
+    "chat-items-sent-again": { _ = try await $0.send(.chat(sentTwiceChat, after: 0)) },
+    "chat-items-self-started": { _ = try await $0.send(.chat(sentTwiceChat, after: 1)) },
     "chat-items-listed-ended": { _ = try await $0.send(.chat(chatRequest(16), after: 0)) },
     "chat-items-listed-error": { _ = try await $0.send(.chat(chatRequest(17), after: 0)) },
     "chat-items-listed-your-turn": { _ = try await $0.send(.chat(chatRequest(18), after: 0)) },
@@ -204,6 +209,8 @@ let chatRefusals: [String: ErrorCode] = [
     "refusal-chat-answer-invalid": .invalidRequest,
     "refusal-chat-answer-not-a-choice": .invalidRequest,
     "refusal-chat-answer-not-taken": .invalidRequest,
+    "refusal-chat-client-id-invalid": .invalidRequest,
+    "refusal-chat-client-id-taken": .conflict,
     "refusal-chat-end-not-found": .notFound,
     "refusal-chat-ended": .conflict,
     "refusal-chat-inside-invalid": .invalidRequest,
@@ -807,11 +814,13 @@ let refusalsOfRoutesNotYetCalled: Set<String> = [
     "refusal-template-2d-runner-not-ready", "refusal-project-name-taken",
     "refusal-project-name-invalid", "refusal-project-repos-same-path",
     "refusal-project-section-repos-same-path",
+    "refusal-chat-client-id-invalid", "refusal-chat-client-id-taken",
 ]
 
 /// The answers of routes this client does not call yet, recorded for the apps that will.
 let answersOfRoutesNotYetCalled: Set<String> = [
     "spec-measures", "specs-measures",
+    "chat-message-sent-as", "chat-message-sent-again",
 ]
 
 /// The member the golden writer seats in the room.

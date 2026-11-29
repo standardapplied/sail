@@ -57,19 +57,24 @@ class ChatStdinTest {
   private static final Map<String, Object> ALLOW = Map.of("decision", "allow");
   private static final Duration RETURNS = Duration.ofSeconds(30);
   private static final Duration BRIEF = Duration.ofMillis(20);
+  private static final String WAITS =
+      "Claude Code's process ended before it took your message; it waits for your next one.";
 
   @TempDir Path dir;
   private ChatBench bench;
   private ChatHost host;
+  private Thread.UncaughtExceptionHandler uncaught;
 
   @BeforeEach
   void setUp() {
+    uncaught = Thread.getDefaultUncaughtExceptionHandler();
     bench = new ChatBench(dir);
     host = bench.restarted(new ProcessEnd.Grace(BRIEF, BRIEF, BRIEF, BRIEF));
   }
 
   @AfterEach
   void tearDown() {
+    Thread.setDefaultUncaughtExceptionHandler(uncaught);
     assertTimeoutPreemptively(
         RETURNS, host::close, "a harness that stopped reading holds up no end");
     bench.close();
@@ -77,7 +82,7 @@ class ChatStdinTest {
 
   /** Sam's chat on this host, its process having said {@code lines} to the first message. */
   private FakeAgentProcess.Fake asked(String session, String... lines) {
-    as("sam", () -> host.send(session, "hi"));
+    as("sam", () -> host.send(session, "hi", null));
     var fake = bench.processes.latest();
     fake.says(lines);
     fake.settle();
@@ -106,7 +111,7 @@ class ChatStdinTest {
         assertTimeoutPreemptively(
             RETURNS, () -> as("sam", () -> host.answers().interrupt(session)).toMap());
     var next =
-        assertTimeoutPreemptively(RETURNS, () -> as("sam", () -> host.send(session, "next")));
+        assertTimeoutPreemptively(RETURNS, () -> as("sam", () -> host.send(session, "next", null)));
     fake.awaitBlockedWrite();
     bench.clock.advance(Duration.ofMinutes(5));
     assertTimeoutPreemptively(RETURNS, host::sweep);
@@ -208,7 +213,7 @@ class ChatStdinTest {
         });
     var session = chat();
 
-    as("sam", () -> host.send(session, "hi"));
+    as("sam", () -> host.send(session, "hi", null));
     assertTrue(answered.await(20, TimeUnit.SECONDS), "the turn was never answered");
     var fake = bench.processes.latest();
     assertTimeoutPreemptively(
@@ -230,7 +235,7 @@ class ChatStdinTest {
   /**
    * A message whose taking Sail cannot record ends its process at once: an answer handed after it
    * is never written, its turn is cut in words that say what happened, and the message, never
-   * marked handed, goes to the next process.
+   * marked handed, goes to the next process, its turn opened there by its {@code delivered}.
    */
   @Test
   void aMessageWhoseTakingCannotBeRecordedEndsItsProcessAndItsTurnIsCutSayingSo() throws Exception {
@@ -261,7 +266,7 @@ class ChatStdinTest {
         });
     var session = chat();
 
-    as("sam", () -> host.send(session, "hi"));
+    as("sam", () -> host.send(session, "hi", null));
     assertTrue(asked.await(20, TimeUnit.SECONDS), "the harness never asked");
     var allowed = answer(session, REQUEST, ALLOW);
     answered.countDown();
@@ -272,8 +277,9 @@ class ChatStdinTest {
     assertEquals(Map.of("seq", 4L), allowed);
     assertEquals(List.of(LiveStream.userMessage("hi")), fake.written, "the answer never written");
     assertEquals(
-        List.of("message", "session", "permission", "answered", "told", "interrupted"),
+        List.of("message", "session", "permission", "answered", "told", "interrupted", "delivered"),
         bench.kinds(session));
+    assertEquals(1L, ((Number) bench.items(session).get(6).get("message")).longValue());
     assertEquals(
         "Claude Code was restarted; your message was sent again.",
         bench.items(session).get(4).get("words"));
@@ -281,14 +287,15 @@ class ChatStdinTest {
   }
 
   /**
-   * A waiting message whose hand-over cannot be recorded whole is marked handed nowhere: Sail hands
-   * it to the next process, as its words say.
+   * A waiting message whose hand-over cannot be recorded is marked handed nowhere, and never
+   * written: the process that could not record it is ended, and Sail hands it to the next, its turn
+   * opened there.
    */
   @Test
   void aWaitingMessageWhoseHandOverCannotBeRecordedWholeIsHandedAgain() throws Exception {
     var session = chat();
     var fake = asked(session, INIT);
-    as("sam", () -> host.send(session, "next"));
+    as("sam", () -> host.send(session, "next", null));
     bench.db.execute(
         "CREATE TRIGGER no_delivered BEFORE INSERT ON chat_items WHEN NEW.kind = 'delivered'"
             + " BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
@@ -301,13 +308,145 @@ class ChatStdinTest {
         });
 
     fake.says(ENDS);
-    over(fake);
     assertTrue(handedAgain.await(20, TimeUnit.SECONDS), "the message never went to the next");
 
-    assertEquals(
-        List.of(LiveStream.userMessage("hi"), LiveStream.userMessage("next")), fake.written);
+    assertEquals(List.of(LiveStream.userMessage("hi")), fake.written);
     assertEquals(List.of(LiveStream.userMessage("next")), bench.processes.latest().written);
     assertEquals(2, bench.processes.starts.size());
+    assertEquals(
+        List.of("message", "session", "message", "turn_ended", "delivered"), bench.kinds(session));
+  }
+
+  /**
+   * A waiting message whose hand-over a process started for it cannot record either ends that
+   * process too, its reader alive: Sail says the message waits, and the next send's process hands
+   * it, once.
+   */
+  @Test
+  void aWaitingMessageANewProcessCannotRecordHandingOverWaitsSaidSoAndGoesOnceWithTheNextSend() {
+    var session = chat();
+    var died = readersDying(session);
+    var fake = asked(session, INIT);
+    as("sam", () -> host.send(session, "next", null));
+    handOversFailUntilStart(3);
+
+    fake.says(ENDS);
+    over(fake);
+    over(bench.processes.latest());
+    as("sam", () -> host.send(session, "third", null));
+    var third = bench.processes.latest();
+    third.says(ENDS);
+    third.settle();
+
+    assertEquals(List.of(), bench.processes.processes.get(1).written);
+    assertEquals(
+        List.of(LiveStream.userMessage("next"), LiveStream.userMessage("third")), third.written);
+    assertEquals(3, bench.processes.starts.size());
+    assertEquals(
+        List.of(
+            "message",
+            "session",
+            "message",
+            "turn_ended",
+            "told",
+            "message",
+            "delivered",
+            "turn_ended",
+            "delivered"),
+        bench.kinds(session));
+    assertEquals(WAITS, bench.items(session).get(4).get("words"));
+    assertEquals(List.of(), died);
+  }
+
+  /**
+   * A send to a process started for it that cannot record handing over the message waiting before
+   * it is answered as queued, never refused: that process is ended, its reader alive, Sail says the
+   * message waits, a retry under the same client id is answered as the first and starts nothing,
+   * and the next send's process hands each message once.
+   */
+  @Test
+  void aSendWhoseProcessCannotRecordHandingOverTheWaitingMessageIsAnsweredAndARetryAsTheFirst() {
+    var session = chat();
+    var died = readersDying(session);
+    var fake = asked(session, INIT);
+    as("sam", () -> host.send(session, "next", null));
+    handOversFailUntilStart(4);
+    fake.says(ENDS);
+    over(fake);
+    over(bench.processes.latest());
+    var clientId = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+    var sent = as("sam", () -> host.send(session, "third", clientId));
+    over(bench.processes.latest());
+    var again = as("sam", () -> host.send(session, "third", clientId));
+    var startsBeforeTheNext = bench.processes.starts.size();
+    as("sam", () -> host.send(session, "fourth", null));
+    var fourth = bench.processes.latest();
+    fourth.says(ENDS);
+    fourth.settle();
+    fourth.says(ENDS);
+    fourth.settle();
+
+    assertEquals(new ChatHost.Sent(6, true), sent);
+    assertEquals(sent, again);
+    assertEquals(3, startsBeforeTheNext, "a retry starts nothing");
+    assertEquals(List.of(), bench.processes.processes.get(2).written);
+    assertEquals(
+        List.of(
+            LiveStream.userMessage("next"),
+            LiveStream.userMessage("third"),
+            LiveStream.userMessage("fourth")),
+        fourth.written);
+    assertEquals(
+        List.of(
+            "message",
+            "session",
+            "message",
+            "turn_ended",
+            "told",
+            "message",
+            "told",
+            "message",
+            "delivered",
+            "turn_ended",
+            "delivered",
+            "turn_ended",
+            "delivered"),
+        bench.kinds(session));
+    assertEquals(WAITS, bench.items(session).get(6).get("words"));
+    assertEquals(List.of(), died);
+  }
+
+  /**
+   * From now on Sail cannot record a {@code delivered}, until the {@code start}th process starts;
+   * each process exits once its stdin is closed.
+   */
+  private void handOversFailUntilStart(int start) {
+    bench.db.execute(
+        "CREATE TRIGGER no_delivered BEFORE INSERT ON chat_items WHEN NEW.kind = 'delivered'"
+            + " BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
+    bench.processes.onStart(
+        next -> {
+          next.onClose(next::exitsIfRunning);
+          if (bench.processes.processes.size() == start) {
+            bench.db.execute("DROP TRIGGER no_delivered");
+          }
+        });
+  }
+
+  /**
+   * The names of chat {@code session}'s threads that die of what they did not catch, from now on
+   * until the test's end.
+   */
+  private static List<String> readersDying(String session) {
+    var died = new CopyOnWriteArrayList<String>();
+    Thread.setDefaultUncaughtExceptionHandler(
+        (thread, failure) -> {
+          if (thread.getName().endsWith(session)) {
+            died.add(thread.getName() + ": " + failure);
+          }
+        });
+    return died;
   }
 
   /** However many of its lines are refused, a process is ended once. */
@@ -344,7 +483,7 @@ class ChatStdinTest {
     host.close();
     host = bench.restarted(new ProcessEnd.Grace(BRIEF, BRIEF, RETURNS, BRIEF));
     var session = chat();
-    as("sam", () -> host.send(session, "hi"));
+    as("sam", () -> host.send(session, "hi", null));
     var fake = bench.processes.latest();
     var events = new CopyOnWriteArrayList<String>();
     var next = new CountDownLatch(1);

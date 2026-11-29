@@ -23,16 +23,19 @@ import java.util.Optional;
  * ({@link HarnessChat.Wire}): what it writes is read a line at a time on a thread of its own, each
  * line's items logged ({@link ChatLog}) before anyone is shown them; the person's messages handed
  * to it one a turn, in the order they were logged, a message said while a turn is open held in the
- * log until the turn ends. A message is handed at least once: it is marked handed after the harness
- * took it, so a crash between the two hands it again. What a line asks back is written at once, and
- * a turn it says waits on what no answer reaches is stopped ({@link #stopTurn}). At a turn's end
- * what it left open is closed, and when the process ends, however it ends, a turn it left open is
- * cut ({@link ChatLog#cut}): its requests die with it, and a resume replays none. However its
- * reading stops, the process is ended. Each request a person can answer is held, with how its wire
- * answers it, until it is answered once ({@link #answer}), withdrawn, its turn ends or the process
- * ends: nothing else ever answers one. Every field a line or a message moves is guarded by it,
- * which is also the guard a turn starts under; what it writes is decided under it and written by
- * its {@link ChatWriter}, never under it, so a harness that stops reading holds up no lock.
+ * log until the turn ends. Every turn opens with an item, logged as it opens and before any line of
+ * it can be read: the message handed at once, the {@code delivered} of one handed after it waited,
+ * or the agent's own {@code self_started}. A message is handed at least once: it is marked handed
+ * after the harness took it, so a crash between the two hands it again. What a line asks back is
+ * written at once, and a turn it says waits on what no answer reaches is stopped ({@link
+ * #stopTurn}). At a turn's end what it left open is closed, and when the process ends, however it
+ * ends, a turn it left open is cut ({@link ChatLog#cut}): its requests die with it, and a resume
+ * replays none. However its reading stops, the process is ended. Each request a person can answer
+ * is held, with how its wire answers it, until it is answered once ({@link #answer}), withdrawn,
+ * its turn ends or the process ends: nothing else ever answers one. Every field a line or a message
+ * moves is guarded by it, which is also the guard a turn starts under; what it writes is decided
+ * under it and written by its {@link ChatWriter}, never under it, so a harness that stops reading
+ * holds up no lock.
  */
 final class ChatProcess {
 
@@ -64,6 +67,7 @@ final class ChatProcess {
   private final ChatEnd end;
   private final ChatWriter writer;
   private final String broken;
+  private final String unrecorded;
   private final Map<String, HarnessChat.Asked> asked = new HashMap<>();
   private ChatItem.Session lastSession;
   private Instant lastActivity;
@@ -71,7 +75,6 @@ final class ChatProcess {
   private boolean turnOpen;
   private boolean took;
   private boolean reading = true;
-  private boolean breaking;
   private long handing;
 
   /**
@@ -98,14 +101,10 @@ final class ChatProcess {
     this.timing = Objects.requireNonNull(timing, "timing");
     this.maxIdle = Objects.requireNonNull(maxIdle, "maxIdle");
     this.host = Objects.requireNonNull(host, "host");
+    this.unrecorded = agent + " was restarted; your message was sent again.";
     this.writer =
-        new ChatWriter(
-            this,
-            handle.stdin(),
-            timing.clock(),
-            timing.grace().afterInt(),
-            agent + " was restarted; your message was sent again.");
-    this.end = new ChatEnd(this, writer::close, agent, handle, timing);
+        new ChatWriter(this, handle.stdin(), timing.clock(), timing.grace().afterInt(), unrecorded);
+    this.end = new ChatEnd(this, session, writer::close, agent, handle, timing);
     this.broken =
         agent
             + "'s process stopped taking what Sail wrote to it, so Sail ended it; your next message"
@@ -155,8 +154,9 @@ final class ChatProcess {
 
   /**
    * Takes {@code raw}, a line the process wrote, as its wire reads it: the conversation and mode it
-   * named, a turn it began, a stop or an answer it needs at once, then its items. Returns the place
-   * of the last line it handed the writer, 0 for none.
+   * named, a turn it began with no message handed to it, said so as it opens, a stop or an answer
+   * it needs at once, then its items. Returns the place of the last line it handed the writer, 0
+   * for none.
    */
   private synchronized long line(String raw) {
     lastActivity = timing.clock().get();
@@ -165,8 +165,8 @@ final class ChatProcess {
       log.said(heard.said().conversation(), inForce(heard.said().mode()));
     }
     if (heard.began() && !turnOpen) {
+      log.opens(new ChatItem.SelfStarted());
       turnOpen = true;
-      log.turn(true);
     }
     var last = heard.stop() ? stopTurn() : 0L;
     for (var reply : heard.replies()) {
@@ -235,22 +235,30 @@ final class ChatProcess {
   }
 
   /**
-   * Logs what the person said, and hands it to the process at once unless a turn is open, the
-   * process is ending or no longer read, or an earlier message still waits, as each turn's end
-   * hands the next; one the process is not handed waits for the turn's end or the next process.
+   * Logs what the person said, under the id their client made for it ({@code clientId}, null for
+   * none), and hands it to the process at once, its turn open from its logging, unless a turn is
+   * open, the process is ending or no longer read, or an earlier message still waits, as each
+   * turn's end hands the next; one the process is not handed waits for the turn's end or the next
+   * process.
    *
    * @throws ApiException {@code ended}, when the person ended the chat
    */
-  synchronized ChatHost.Sent send(String text, ApiException ended) {
+  synchronized ChatHost.Sent send(String text, String clientId, ApiException ended) {
     if (end.chatEnded()) {
       throw ended;
     }
     var queued = !takes() || !log.unhanded(handing).isEmpty();
-    var seq = log.log(new ChatWire.Message(text, queued));
-    if (takes()) {
-      handNext();
+    var message = new ChatWire.Message(text, queued, clientId);
+    if (queued) {
+      var seq = log.log(message);
+      if (takes()) {
+        handNext();
+      }
+      return new ChatHost.Sent(seq, true);
     }
-    return new ChatHost.Sent(seq, queued);
+    var seq = log.opens(message);
+    give(seq, text);
+    return new ChatHost.Sent(seq, false);
   }
 
   /** Hands the oldest message waiting, when no turn is open: what a process started for it does. */
@@ -347,11 +355,11 @@ final class ChatProcess {
   }
 
   /**
-   * Hands the oldest message waiting to the process, its turn open from then on. Once the harness
-   * took it, the turn is said open unless the harness already ended it, then it is marked handed,
-   * so a turn whose message could not be marked is open to be cut; one it did not take is said open
-   * nowhere, and waits for the next process. Returns the place of its last line in the writer, 0
-   * for none.
+   * Hands the oldest message waiting to the process, its turn opened by its {@code delivered}; one
+   * whose {@code delivered} cannot be logged is never written, and the process begins its end
+   * ({@link ChatEnd#breakOff}), so the message goes to the next process, or waits, said so, for the
+   * next send when this one took none. Returns the place of its last line in the writer, 0 for
+   * none.
    */
   private long handNext() {
     var next = log.unhanded(handing).stream().findFirst();
@@ -359,19 +367,32 @@ final class ChatProcess {
       return 0;
     }
     var seq = next.get().seq();
-    var message = ChatLog.fields(next.get());
-    var queued = Boolean.TRUE.equals(message.get("queued"));
+    try {
+      log.opens(new ChatWire.Delivered(seq));
+    } catch (RuntimeException failed) {
+      System.err.println(
+          "  [chat] chat " + session + " could not record a hand-over: " + failed.getMessage());
+      end.breakOff(unrecorded);
+      return 0;
+    }
+    return give(seq, (String) ChatLog.fields(next.get()).get("text"));
+  }
+
+  /**
+   * Hands the message logged as {@code seq}, saying {@code text}, to the process, in the turn its
+   * logged start opened: once the harness took it, it is marked handed, so a message whose taking
+   * could not be marked is handed again; a turn whose message the harness did not take is cut, said
+   * why, as its process ends. Returns the place of its last line in the writer, 0 for none.
+   */
+  private long give(long seq, String text) {
     handing = seq;
     turnOpen = true;
     Runnable taken =
         () -> {
           took = true;
-          if (turnOpen) {
-            log.turn(true);
-          }
-          log.handed(seq, queued);
+          log.handed(seq);
         };
-    var lines = wire.message((String) message.get("text"));
+    var lines = wire.message(text);
     if (lines.isEmpty()) {
       taken.run();
       return 0;
@@ -385,10 +406,9 @@ final class ChatProcess {
 
   /**
    * Hands {@code line} to the writer: once the harness took it, {@code taken} runs; once it did
-   * not, or its taking could not be recorded, {@code refused} runs and the process begins its end
-   * at once, so the turn it cuts says why ({@code why} when the harness did not take it) however
-   * soon its output ends, and is ended on a thread of its own, started once however many lines are
-   * refused. Each runs under the monitor. Returns the line's place. Called under the monitor.
+   * not, or its taking could not be recorded, {@code refused} runs and the process is broken off
+   * ({@link ChatEnd#breakOff}), the turn it cuts saying why ({@code why} when the harness did not
+   * take it). Each runs under the monitor. Returns the line's place. Called under the monitor.
    */
   private long hand(String line, String why, Runnable taken, Runnable refused) {
     return writer.offer(
@@ -399,15 +419,7 @@ final class ChatProcess {
           taken.run();
         },
         said -> {
-          if (!end.ending()) {
-            end.begin(said);
-          }
-          if (!breaking) {
-            breaking = true;
-            Thread.ofVirtual()
-                .name("sail-chat-broken-" + session)
-                .start(() -> end.end(timing.grace().afterInt(), said));
-          }
+          end.breakOff(said);
           refused.run();
         });
   }

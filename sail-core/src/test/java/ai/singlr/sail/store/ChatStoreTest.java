@@ -16,6 +16,7 @@ import ai.singlr.sail.identity.Actor;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -107,6 +108,22 @@ class ChatStoreTest {
     assertEquals(
         List.of(new ChatStore.Item(3, "message", "{\"text\":\"two\"}", AT)),
         chats.unhanded("c1", "message"));
+  }
+
+  @Test
+  void aClientIdIsFoundOnTheChatsFirstItemOfTheKindThatCarriesIt() {
+    open("c1", sam, "acme", "try");
+    open("c2", sam, "acme", "try");
+    chats.append("c1", "message", "{\"text\":\"one\"}", AT);
+    chats.append("c1", "message", "{\"text\":\"two\",\"client_id\":\"a\"}", AT);
+    chats.append("c1", "told", "{\"client_id\":\"b\"}", AT);
+    chats.append("c2", "message", "{\"client_id\":\"c\"}", AT);
+
+    assertEquals(
+        Optional.of(new ChatStore.Item(2, "message", "{\"text\":\"two\",\"client_id\":\"a\"}", AT)),
+        chats.byClientId("c1", "message", "a"));
+    assertEquals(Optional.empty(), chats.byClientId("c1", "message", "b"), "of its kind alone");
+    assertEquals(Optional.empty(), chats.byClientId("c1", "message", "c"), "of its chat alone");
   }
 
   @Test

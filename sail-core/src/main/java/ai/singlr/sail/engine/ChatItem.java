@@ -351,7 +351,10 @@ public sealed interface ChatItem {
    */
   record Unreadable(boolean tooLarge, boolean stopped) implements Notice {}
 
-  /** The turn that ends next was begun by the agent itself, not by a person's message. */
+  /**
+   * The agent began a turn itself, with no person's message handed to it: said as the turn opens,
+   * by its host, which handed it nothing; its end says only how it ended.
+   */
   record SelfStarted() implements ChatItem {}
 
   /**
