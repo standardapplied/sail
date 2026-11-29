@@ -745,6 +745,12 @@ struct Step: Decodable {
     var chatEnds: Int?
     /// The strip's tabs between them show each of these marks, within `seconds` (10 by default).
     var tabMarks: [String]?
+    /// ⌘T pressed until a tab that needs the person is past the strip's leading edge, its dot on
+    /// that edge's fade (1e), at most this many times.
+    var newTabsUntilAFadeDot: Int?
+    /// New session's Form segment of this word, Chat or Terminal, clicked with real mouse events
+    /// through the panel's own window.
+    var newSessionForm: String?
     /// The newest chat's queued messages delivered, as the server logs them once its turn ends.
     var chatDeliver: Bool?
     /// A chat is in front, or not, within `seconds` (10 by default).

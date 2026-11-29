@@ -84,6 +84,9 @@ import Testing
         let tab = try #require(bench.strip.tabs.last)
         #expect(!tab.glyph.isHidden && tab.glyph.mark == .working && !tab.icon.isHidden && tab.close.isHidden)
         #expect(tab.zoomMark.isHidden)
+        tab.layoutSubtreeIfNeeded()
+        let gap = Double(tab.label.alignmentRect(forFrame: tab.label.frame).minX - tab.icon.frame.maxX)
+        #expect(gap >= 5 && gap <= 9, "the chat's title is \(gap) pt from its icon, not 1b's 7")
         try desk.append("permission", to: ChatPaneTests.five)
         #expect(await RunnerTabTests.until { bench.strip.tabs.last?.mark == .needsYou })
         #expect(tab.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .semibold))
@@ -145,8 +148,8 @@ import Testing
         #expect(desk.requests.filter { $0.path.hasSuffix(":end") }.count == 1)
     }
 
-    /// Close answered after the look changed under the question (the chat's pane made again) still
-    /// ends the chat and the tab goes.
+    /// Close answered after the look changed under the question (the chat's pane painted again)
+    /// still ends the chat and the tab goes.
     @Test func closeAnsweredAfterTheLookChangedStillEndsTheChat() async throws {
         let desk = try ChatDesk("chat-items")
         let (bench, window, local, runner) = try await Self.bench(desk)
@@ -162,14 +165,14 @@ import Testing
         bench.closePane(nil)
         let sheet = try #require(window.attachedSheet, "⌘W on a working chat asked nothing")
         bench.look = .dark
-        #expect(Self.chat(bench) !== chat, "the change of look made no new pane")
+        #expect(Self.chat(bench) === chat && chat.look == .dark, "the change of look did not paint the chat's pane")
         window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
         #expect(await RunnerTabTests.until { !Self.holds(bench, tab) }, "the chat's tab stayed")
         #expect(desk.requests.filter { $0.path.hasSuffix(":end") }.count == 1)
     }
 
-    /// A turn that ends while its chat's tab is behind another is unseen: the pane, out of sight,
-    /// draws at once rather than waiting for a frame that does not come.
+    /// A turn that ends while its chat's tab is behind another is unseen: the tab is told of every
+    /// read, though the pane out of sight draws nothing until it shows.
     @Test func aTurnEndedBehindAnotherTabIsUnseen() async throws {
         let desk = try ChatDesk()
         let (bench, window, local, runner) = try await Self.bench(desk)
@@ -186,6 +189,101 @@ import Testing
         #expect(await RunnerTabTests.until { bench.model.selectedTab?.id != tab && chat.isHiddenOrHasHiddenAncestor })
         try desk.append("turn_ended", to: session)
         #expect(await RunnerTabTests.until { bench.model.mark(of: tab) == .unseenTurn }, "a turn ended behind another tab is not unseen")
+        #expect(chat.drawPending, "the pane out of sight drew")
+    }
+
+    /// Invariant 8: an end the server does not confirm keeps the tab, saying so with End Again and
+    /// Close Anyway, through a change of look; End Again asks again and the tab goes once it is
+    /// confirmed; Close Anyway closes the tab asking nothing of the server.
+    @Test func anUnconfirmedEndKeepsTheTabThroughAChangeOfLook() async throws {
+        let desk = try ChatDesk("chat-items")
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        func opened() async throws -> (ChatPane, TabID) {
+            bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+            let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
+            chat.composer.text = "Fix the berths"
+            chat.composer.sendPressed()
+            try #require(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat }, "the first message opened no chat")
+            return (chat, tab)
+        }
+        let (chat, tab) = try await opened()
+        desk.refuse(.end, as: "refusal-workspace-stopped")
+        bench.closePane(nil)
+        #expect(await RunnerTabTests.until { !chat.banner.isHidden }, "an unconfirmed end said nothing")
+        #expect(Self.holds(bench, tab) && posts(desk, ending: ":end") == 1)
+        bench.look = .dark
+        #expect(Self.chat(bench) === chat && chat.banner.offers == ["End Again", "Close Anyway"], "a change of look lost the banner")
+        #expect(chat.banner.press("End Again"))
+        #expect(await RunnerTabTests.until { !Self.holds(bench, tab) }, "End Again confirmed kept the tab")
+        #expect(posts(desk, ending: ":end") == 2)
+        let (other, second) = try await opened()
+        desk.refuse(.end, as: "refusal-workspace-stopped")
+        bench.closePane(nil)
+        #expect(await RunnerTabTests.until { !other.banner.isHidden })
+        #expect(other.banner.press("Close Anyway"))
+        #expect(!Self.holds(bench, second) && posts(desk, ending: ":end") == 3, "Close Anyway asked the server again")
+    }
+
+    /// Words a refused first message gives back come back to the chat in sight, though the look
+    /// changed while the server answered.
+    @Test func wordsGivenBackAfterAChangeOfLookComeBackToTheChatInSight() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        desk.refuse(.open, as: "refusal-workspace-stopped")
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        bench.look = .dark
+        #expect(await RunnerTabTests.until { Self.chat(bench)?.composer.text == "Fix the berths" }, "the words went back to a pane no longer in sight")
+    }
+
+    /// The person's selection in a reply keeps the keys as the window loses them and takes them
+    /// back: ⌘C after ⌘-Tab copies what they selected.
+    @Test func aSelectionInAReplyKeepsTheKeysAcrossAChangeOfApp() async throws {
+        let desk = try ChatDesk("chat-items")
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { chat.rows.live.values.contains { $0 is SaidRow } })
+        chat.layoutSubtreeIfNeeded()
+        let texts = chat.rows.live.values.compactMap { ($0 as? SaidRow)?.text }
+        let text = try #require(texts.first)
+        window.makeFirstResponder(text)
+        window.key = false
+        window.key = true
+        #expect(window.firstResponder === text, "the keys went back to the composer: \(String(describing: window.firstResponder))")
+    }
+
+    /// Close Other Tabs over a working chat and a terminal that may end a program asks once,
+    /// saying both, and Close ends both without asking again.
+    @Test func closeOtherTabsAsksOnceForChatsAndTerminals() async throws {
+        let desk = try ChatDesk("chat-items")
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
+        let session = try #require(bench.model.focusedPane?.session)
+        try desk.append("text", to: session)
+        #expect(await RunnerTabTests.until { chat.conversation.model.turnOpen })
+        let running = bench.panes.values.contains { $0.mayEndAProgram }
+        try #require(running, "no terminal that may end a program")
+        bench.newTab(nil)
+        bench.closeOtherTabs(nil)
+        let sheet = try #require(window.attachedSheet, "Close Other Tabs asked nothing")
+        let words = WorkspacesViewTests.found(NSTextField.self, in: try #require(sheet.contentView)).map(\.stringValue).joined(separator: " ")
+        #expect(words.contains("turn stops") && words.contains("will end") && words.contains("every chat and terminal running"), "asked \(words)")
+        window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        #expect(window.attachedSheet == nil, "Close Other Tabs asked a second time")
+        #expect(await RunnerTabTests.until { !Self.holds(bench, tab) && posts(desk, ending: ":end") == 1 })
     }
 
     /// A new chat's tab closes with no call.
@@ -240,4 +338,9 @@ import Testing
         bench.newTab(nil)
         #expect(bench.model.panes[chat.id]?.draft == "Half a thought")
     }
+}
+
+/// How many times `desk` was posted to at a path ending in `suffix`.
+private func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
+    desk.requests.filter { $0.method == .post && $0.path.hasSuffix(suffix) }.count
 }

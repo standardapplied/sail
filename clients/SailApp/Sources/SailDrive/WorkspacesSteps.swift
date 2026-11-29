@@ -846,6 +846,15 @@ extension Driver {
             let found = await waitUntil(step.seconds ?? 5) { button()?.title == primary[0] && button()?.isEnabled == (primary[1] == "on") && button()?.holdsKeys == keys }
             return (found, "the primary: \(button().map { "\($0.title), \($0.isEnabled ? "on" : "off")\($0.holdsKeys ? ", holding the keys" : "")" } ?? "none")")
         }
+        if let word = step.newSessionForm {
+            guard panel.isOpen, let form = panel.view.formSwitch, let index = form.choices.firstIndex(where: { NewSessionWords.formWord($0) == word }) else {
+                return (false, "the panel shows no Form of \(word); " + said())
+            }
+            let rect = form.rects[index]
+            guard await click(form, at: NSPoint(x: rect.midX, y: rect.midY)) else { return (false, "\(word) could not be clicked") }
+            let chosen = await waitUntil(step.seconds ?? 5) { panel.view.formSwitch.map { NewSessionWords.formWord($0.chosen) } == word }
+            return (chosen, "chose \(word); " + said())
+        }
         if let title = step.newSessionClick {
             let view = panel.view
             let controls: [NSView] = view.rows + [view.primary, view.secondary, view.modes, view.signIn, view.learnMore].compactMap { $0 }

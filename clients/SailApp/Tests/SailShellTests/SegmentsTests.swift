@@ -7,7 +7,8 @@ import Testing
 /// as the longest word, mirrored right to left, a click choosing another while it is enabled.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct SegmentsTests {
     static func segments() -> Segments<String> {
-        let segments = Segments(["Terminal", "Chat"], chosen: "Terminal", step: .micro, look: .light) { $0 }
+        let segments = Segments(["Terminal", "Chat"], chosen: "Terminal", step: .micro, height: 22, look: .light) { $0 }
+        #expect(segments.fittingSize.height == 22, "before its frame it is \(segments.fittingSize.height) pt tall")
         segments.frame = NSRect(x: 0, y: 0, width: Double(segments.fittingSize.width), height: 22)
         return segments
     }

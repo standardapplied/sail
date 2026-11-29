@@ -9,18 +9,24 @@ import SailLook
 /// was in sight and estimated before, so ten thousand rows cost what a screen of them costs.
 /// Drawn from the model's rows appended and changed since it last drew. At the bottom it stays
 /// pinned to the newest line; scrolled up it stays where the person is, the first row in sight
-/// held in place while rows above it are measured, and Jump to Latest appears (4b).
+/// held in place while rows above it are measured, and Jump to Latest floats over its foot, raised
+/// on the pop shadow (4b). The open tool call the working line speaks for waits there until it
+/// closes (1a); rows pass under a fade at its top.
 @MainActor
 final class ConversationView: NSView {
     static let column = 600.0, side = 26.0, narrowSide = 14.0, top = 20.0, bottom = 6.0, gap = 12.0, toolGap = 1.0
     /// At most this narrow, the column takes the full width at its narrow side margins (4o).
     static let narrow = 480.0
 
+    static let fade = 28.0
+
     let scroll: QuietScrollView
     let document = FlippedView()
     let jump: SailButton
-    let working: WorkingLine
-    private let ink: ChatInk
+    private(set) var working: WorkingLine
+    let raised: PopShadowView
+    let fade: TopFade
+    private var ink: ChatInk
     private var rows: [ChatModel.Row] = []
     private var heights: [Double] = []
     private var measured: [Bool] = []
@@ -33,8 +39,10 @@ final class ConversationView: NSView {
     private var laying = false
     /// Whether it follows the newest line: the person is at the bottom, or jumped there.
     private(set) var pinned = true
-    /// Where a view made again in its place left the person, until it is laid out there.
-    private var restored: (row: Int, offset: Double)?
+    /// The open call's row the working line speaks for, held back while it runs.
+    private(set) var held: Int?
+    /// The rows' height, the held one taking none.
+    private var rowsHeight = 0.0
     /// How many row views were made: what holds it to a screen's worth.
     private(set) var made = 0
 
@@ -43,14 +51,19 @@ final class ConversationView: NSView {
         scroll = QuietScrollView(look: ink.look)
         jump = SailButton("Jump to Latest", kind: .secondary, size: .small, icon: .down, look: ink.look, target: nil, action: nil)
         working = WorkingLine(ink: ink)
+        raised = PopShadowView(look: ink.look)
+        raised.radius = ButtonSize.small.radius
+        fade = TopFade(ink.look)
         super.init(frame: .zero)
         scroll.documentView = document
         scroll.contentView.postsBoundsChangedNotifications = true
-        addSubview(scroll)
-        addSubview(jump)
+        for view in [scroll, fade, raised, jump] as [NSView] {
+            addSubview(view)
+        }
         document.addSubview(working)
         working.isHidden = true
         jump.isHidden = true
+        raised.isHidden = true
         jump.target = self
         jump.action = #selector(jumpToLatest)
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
@@ -72,32 +85,57 @@ final class ConversationView: NSView {
         return ((width - column) / 2, column)
     }
 
+    /// Painted in `ink`'s look: every row view made again where it is, its height kept, so the
+    /// person stays where they were.
+    func paint(_ ink: ChatInk) {
+        self.ink = ink
+        live.values.forEach { $0.removeFromSuperview() }
+        live = [:]
+        pending.forEach { $0.removeFromSuperview() }
+        pending = []
+        working.removeFromSuperview()
+        working = WorkingLine(ink: ink)
+        working.isHidden = true
+        document.addSubview(working)
+        scroll.look = ink.look
+        jump.look = ink.look
+        raised.look = ink.look
+        fade.look = ink.look
+    }
+
     /// Draws `model`'s rows past those it holds and those changed since it last drew (a view made
-    /// for a model drawn before draws every row), the messages sending from
-    /// this Mac after them, and the working line, as `working` says it, at `now`.
-    func draw(_ model: ChatModel, working said: (words: String, since: Date)?, now: Date) {
-        let held = heights.count
+    /// for a model drawn before draws every row), the messages sending from this Mac after them,
+    /// and the working line, as `working` says it, at `now`, holding back the row it speaks for.
+    func draw(_ model: ChatModel, working said: ChatConversation.Working?, now: Date) {
+        let known = heights.count
         rows = model.rows
-        for index in held ..< rows.count {
+        for index in known ..< rows.count {
             heights.append(estimate(rows[index]))
             measured.append(false)
         }
-        for index in model.changed where index < held {
+        for index in model.changed where index < known {
             measured[index] = false
             if let view = live[index], !view.show(rows[index]) {
                 view.removeFromSuperview()
                 live[index] = nil
             }
         }
-        if let said { working.show(said.words, since: said.since, now: now) }
+        if said?.row != held {
+            for index in [held, said?.row].compactMap(\.self) where index < measured.count {
+                measured[index] = false
+                live.removeValue(forKey: index)?.removeFromSuperview()
+            }
+            held = said?.row
+        }
+        if let said { working.show(said, now: now) }
         working.isHidden = said == nil
         showPending(model.sending.filter { !$0.queued }.map(\.text))
         relayout()
     }
 
     /// Only the working line's time changed.
-    func tick(_ said: (words: String, since: Date), now: Date) {
-        working.show(said.words, since: said.since, now: now)
+    func tick(_ said: ChatConversation.Working, now: Date) {
+        working.show(said, now: now)
         _ = working.fit(Self.column(in: Double(bounds.width)).width)
     }
 
@@ -126,19 +164,6 @@ final class ConversationView: NSView {
         relayout()
     }
 
-    /// Where the person is, scrolled up: the first row in sight and how far into it; nil at the
-    /// bottom.
-    var place: (row: Int, offset: Double)? {
-        pinned ? nil : restored ?? firstInSight()
-    }
-
-    /// Scrolled up to `place`, as the view it takes the place of was.
-    func go(to place: (row: Int, offset: Double)) {
-        pinned = false
-        restored = place
-        relayout()
-    }
-
     @objc func jumpToLatest() {
         pinned = true
         relayout()
@@ -161,8 +186,7 @@ final class ConversationView: NSView {
             fitted = width
             measured = measured.map { _ in false }
         }
-        let anchor = pinned ? nil : restored ?? firstInSight()
-        restored = nil
+        let anchor = pinned ? nil : firstInSight()
         for _ in 0 ..< 2 {
             sumTops()
             realize(width: width)
@@ -187,14 +211,17 @@ final class ConversationView: NSView {
         }
         scroll.reflectScrolledClipView(scroll.contentView)
         jump.isHidden = pinned || rows.isEmpty
+        raised.isHidden = jump.isHidden
         let jumpSize = jump.fittingSize
         jump.frame = NSRect(x: (Double(bounds.width) - Double(jumpSize.width)) / 2, y: Double(bounds.height) - 8 - Double(jumpSize.height), width: Double(jumpSize.width), height: Double(jumpSize.height))
+        raised.frame = jump.alignmentRect(forFrame: jump.frame)
+        fade.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: Self.fade)
     }
 
     /// The working line and the messages sending, under the rows; the content's height above the
     /// bottom padding.
     private func placeFooter(start: Double, width: Double) -> Double {
-        var y = rows.isEmpty ? 0 : (tops.last ?? 0) + (heights.last ?? 0)
+        var y = rowsHeight
         for row in pending {
             y += rows.isEmpty && row === pending.first ? 0 : Self.gap
             let height = row.fit(width)
@@ -210,14 +237,22 @@ final class ConversationView: NSView {
         return y
     }
 
+    /// Each row's top, the gap after a row before the next; the held row takes no room.
     private func sumTops() {
         tops = []
         tops.reserveCapacity(rows.count)
-        var y = 0.0
+        var y = 0.0, gap = 0.0
         for index in rows.indices {
+            guard index != held else {
+                tops.append(y)
+                continue
+            }
+            y += gap
             tops.append(y)
-            y += heights[index] + (index == rows.count - 1 ? 0 : spacing(after: index))
+            y += heights[index]
+            gap = spacing(after: index)
         }
+        rowsHeight = y
     }
 
     private func spacing(after index: Int) -> Double {
@@ -225,19 +260,19 @@ final class ConversationView: NSView {
         return Self.toolGap
     }
 
-    /// The rows a screen above and below what is in sight; made, shown and measured; the rest
-    /// let go.
+    /// The rows a screen above and below what is in sight; made, shown and laid out, each view
+    /// made again laid out anew; the rest let go.
     private func realize(width: Double) {
         let shown = scroll.contentView.bounds, reach = max(Double(shown.height), 200)
-        let from = Double(shown.minY) - reach - lift - Self.top, to = pinned ? .infinity : Double(shown.maxY) + reach - Self.top
+        let from = Double(shown.minY) - reach - lift - Self.top, to = pinned ? .infinity : Double(shown.maxY) + reach - lift - Self.top
         let wanted = pinned ? rowsFromTheEnd(covering: Double(shown.height) + reach) : rowRange(from: from, to: to)
         for (index, view) in live where !wanted.contains(index) {
             view.removeFromSuperview()
             live[index] = nil
         }
-        for index in wanted {
-            let view = live[index] ?? make(index)
-            if !measured[index] {
+        for index in wanted where index != held {
+            let fresh = live[index] == nil, view = live[index] ?? make(index)
+            if fresh || !measured[index] {
                 heights[index] = view.fit(width)
                 measured[index] = true
             }
@@ -283,22 +318,59 @@ final class ConversationView: NSView {
     /// A row's height before it is measured: its words at about 7 pt a character, a code block's
     /// lines, a tool's one line.
     private func estimate(_ row: ChatModel.Row) -> Double {
-        let perLine = max(1, fitted > 0 ? fitted / 7.5 : 70), line = ChatInk.body * ChatInk.bodyLine
+        let perLine = max(1, fitted > 0 ? fitted / 7.5 : 70)
         switch row.kind {
         case let .said(words): return (Double(words.count) / (perLine * SaidRow.share)).rounded(.up) * 22 + 18
-        case let .text(text):
-            return text.blocks.blocks.reduce(0.0) { sum, block in
-                if case let .code(_, code) = block { return sum + Double(code.split(separator: "\n", omittingEmptySubsequences: false).count) * 19 + 47 + ChatInk.gap }
-                return sum + max(1, (Double(String(describing: block).count) / perLine).rounded(.up)) * line + ChatInk.gap
-            }
+        case let .text(text): return text.blocks.blocks.reduce(0.0) { $0 + Self.estimate($1, perLine: perLine) + ChatInk.gap }
         case .tool: return ToolRow.height
         case .request, .note, .failed: return 18
         }
     }
 
-    /// The frame of row `index` in the document, when it has a view.
-    func frame(ofRow index: Int) -> NSRect? {
-        live[index]?.frame
+    private static func estimate(_ block: MessageBlocks.Block, perLine: Double) -> Double {
+        let line = ChatInk.body * ChatInk.bodyLine
+        func lines(_ text: String) -> Double {
+            max(1, (Double(text.count) / perLine).rounded(.up)) * line
+        }
+        switch block {
+        case let .paragraph(text), let .heading(_, text): return lines(text)
+        case let .code(_, code): return Double(code.split(separator: "\n", omittingEmptySubsequences: false).count) * 19 + 47
+        case let .list(_, items): return items.joined().reduce(0) { $0 + estimate($1, perLine: perLine) }
+        case let .quote(blocks): return blocks.reduce(0) { $0 + estimate($1, perLine: perLine) }
+        case .rule: return 9
+        case let .table(table): return TableBlock.cell.head + Double(table.rows.count) * TableBlock.cell.row
+        }
+    }
+}
+
+/// The conversation's top edge: the canvas fading to clear over its first 28 pt (4a's mask), so
+/// rows pass under the header softly; it takes no clicks.
+@MainActor
+final class TopFade: NSView {
+    var look: Look {
+        didSet { needsDisplay = true }
+    }
+
+    init(_ look: Look) {
+        self.look = look
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var isFlipped: Bool {
+        true
+    }
+
+    override func hitTest(_: NSPoint) -> NSView? {
+        nil
+    }
+
+    override func draw(_: NSRect) {
+        NSGradient(starting: NSColor(look.canvas), ending: NSColor(look.canvas).withAlphaComponent(0))?.draw(from: .zero, to: NSPoint(x: 0, y: bounds.height), options: [])
     }
 }
 

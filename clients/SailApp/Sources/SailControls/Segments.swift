@@ -23,11 +23,14 @@ package final class Segments<Choice: Equatable>: NSView {
     package var isEnabled = true
     private let said: (Choice) -> String
     private let step: Look.Step
+    private let height: Double
 
-    package init(_ choices: [Choice], chosen: Choice, step: Look.Step, look: Look, said: @escaping (Choice) -> String) {
+    /// `choices`, `chosen` among them, said in `step`'s size, `height` tall.
+    package init(_ choices: [Choice], chosen: Choice, step: Look.Step, height: Double, look: Look, said: @escaping (Choice) -> String) {
         self.choices = choices
         self.chosen = chosen
         self.step = step
+        self.height = height
         self.look = look
         self.said = said
         super.init(frame: .zero)
@@ -46,10 +49,10 @@ package final class Segments<Choice: Equatable>: NSView {
         .systemFont(ofSize: step.points, weight: .medium)
     }
 
-    /// As wide as its longest word, 8 pt each side of it, in every segment.
+    /// As wide as its longest word, 8 pt each side of it, in every segment; as tall as it was made.
     package override var fittingSize: NSSize {
         let widest = choices.map { Double(NSAttributedString(string: said($0), attributes: [.font: font]).size().width) }.max() ?? 0
-        return NSSize(width: Double(choices.count) * (ceil(widest) + 16) + 2 * Self.pad, height: Double(bounds.height))
+        return NSSize(width: Double(choices.count) * (ceil(widest) + 16) + 2 * Self.pad, height: height)
     }
 
     /// Each choice's segment, the first at the leading end.

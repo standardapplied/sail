@@ -41,19 +41,256 @@ import Testing
         view.layoutSubtreeIfNeeded()
     }
 
-    /// Rows drawn once from the golden log: a view per row in sight, each made once, a draw with
-    /// nothing new making none.
-    @Test func aTablesCellsAreTextThatCanBeCopied() throws {
-        let blocks = MessageBlocks.split("| Test | Covers |\n| :--- | ---: |\n| BerthTest | sizes |\n| PierTest | piers |\n")
-        let table = try #require(blocks.lazy.compactMap { if case let .table(table) = $0 { table } else { nil } }.first, "no table in \(blocks)")
-        let grid = TableGrid(table, ink: ChatInk(look: .light, mono: try LabelFont(directory: LookTests.fonts)))
-        let size = grid.size(least: 200)
-        #expect(grid.cells.joined().allSatisfy { $0.isSelectable && $0.superview === grid })
-        #expect(grid.cells.map { $0.map(\.stringValue) } == [["TEST", "COVERS"], ["BerthTest", "sizes"], ["PierTest", "piers"]])
-        let sizes = grid.cells[1][1], piers = grid.cells[2][1]
-        #expect(abs(Double(sizes.frame.maxX) - Double(piers.frame.maxX)) < 1 && Double(size.height) == TableBlock.cell.head + 2 * TableBlock.cell.row, "a right column is not aligned right")
+    static var ink: ChatInk {
+        get throws { ChatInk(look: .light, mono: try LabelFont(directory: LookTests.fonts)) }
     }
 
+    static func table(_ markdown: String) throws -> MessageBlocks.Table {
+        let blocks = MessageBlocks.split(markdown)
+        return try #require(blocks.lazy.compactMap { if case let .table(table) = $0 { table } else { nil } }.first, "no table in \(blocks)")
+    }
+
+    /// A table is one text the person can select and copy, tab-separated, each column on its stop
+    /// (a right column aligned right) and each line centred on its row; rows streaming in are
+    /// appended to the same text, the rows before them kept.
+    @Test func aTableIsOneTextThatCanBeCopied() throws {
+        let markdown = "| Test | Covers |\n| :--- | ---: |\n| BerthTest | sizes |\n| PierTest | piers |\n"
+        let block = TableBlock(try Self.table(markdown), ink: try Self.ink)
+        #expect(block.fit(400) == TableBlock.cell.head + 2 * TableBlock.cell.row)
+        #expect(block.text.isSelectable && block.text.string == "\tTEST\tCOVERS\n\tBerthTest\tsizes\n\tPierTest\tpiers")
+        let layout = try #require(block.text.layoutManager), container = try #require(block.text.textContainer)
+        func box(_ words: String) -> NSRect {
+            let glyphs = layout.glyphRange(forCharacterRange: (block.text.string as NSString).range(of: words), actualCharacterRange: nil)
+            return layout.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: block.text.textContainerOrigin.x, dy: block.text.textContainerOrigin.y)
+        }
+        #expect(abs(box("sizes").maxX - box("piers").maxX) < 1, "a right column is not aligned right: \(box("sizes")) \(box("piers"))")
+        #expect(abs(Double(box("BerthTest").minX) - TableBlock.cell.x) < 1 && abs(box("BerthTest").minX - box("PierTest").minX) < 1)
+        let middles = ["TEST", "BerthTest", "PierTest"].map { Double(box($0).midY) }
+        let rows = [TableBlock.cell.head / 2, TableBlock.cell.head + TableBlock.cell.row / 2, TableBlock.cell.head + 1.5 * TableBlock.cell.row]
+        #expect(zip(middles, rows).allSatisfy { abs($0 - $1) < 2.5 }, "the lines' middles \(middles) are off their rows' \(rows)")
+        #expect(block.show(.table(try Self.table(markdown + "| DockTest | docks |\n"))) && block.text.string.hasSuffix("piers\n\tDockTest\tdocks"))
+        #expect(!block.show(.table(try Self.table("| Other | Head |\n| - | - |\n| a | b |\n"))), "another table was shown in place")
+    }
+
+    /// Scenario 9: a 2,000-line code block streaming in 200 items keeps its one view, its code set
+    /// whole once and appended after; Copy gives the code exactly as the reply has it.
+    @Test func aLongFenceStreamsIntoOneViewSetOnce() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("message", to: Self.five, ["text": "Print the berths"])
+        try desk.append("text", to: Self.five, ["text": "```swift\n", "new_paragraph": false])
+        var first: CodeBlock?
+        for index in 0 ..< 200 {
+            let lines = (0 ..< 10).map { "let berth\(index * 10 + $0) = \(index * 10 + $0)\n" }.joined()
+            try desk.append("text", to: Self.five, ["text": lines, "new_paragraph": false])
+            #expect(await RunnerTabTests.until { view.conversation.model.last == Int64(8 + index) })
+            Self.settle(view)
+            let blocks = view.rows.live.values.compactMap { ($0 as? TextRow)?.blocks.views.last as? CodeBlock }
+            let code = try #require(blocks.first, "no code block at item \(index)")
+            first = first ?? code
+            #expect(code === first, "the streaming code block was made again at item \(index)")
+        }
+        let code = try #require(first)
+        #expect(code.typeset == 1, "the code was set whole \(code.typeset) times")
+        let streamed = view.conversation.model.rows.lazy.compactMap { row -> String? in
+            guard case let .text(text) = row.kind, case let .code(_, code)? = text.blocks.blocks.last else { return nil }
+            return code
+        }.last
+        code.pasteboard = NSPasteboard(name: NSPasteboard.Name("chat-copy-\(UUID())"))
+        code.copyCode()
+        #expect(code.pasteboard.string(forType: .string) == streamed && streamed?.hasPrefix("let berth0 = 0\n") == true)
+        view.stopFollowing()
+    }
+
+    /// Invariant 2: a link opens only to http, https or mailto, its address in its tooltip; any
+    /// other is its words alone.
+    @Test func onlyWebAndMailLinksAreLinks() throws {
+        let ink = try Self.ink
+        let said = ink.inline("[docs](https://example.com/d) [mail](mailto:dock@example.com) [file](file:///etc/hosts) [app](sail://dock)", ink.bodyFont, ink: Look.light.text)
+        var links: [String] = [], tips: [String] = []
+        said.enumerateAttribute(.link, in: NSRange(location: 0, length: said.length)) { value, _, _ in
+            if let url = value as? URL { links.append(url.absoluteString) }
+        }
+        said.enumerateAttribute(.toolTip, in: NSRange(location: 0, length: said.length)) { value, _, _ in
+            if let tip = value as? String { tips.append(tip) }
+        }
+        #expect(links == ["https://example.com/d", "mailto:dock@example.com"] && tips == links)
+        #expect(said.string == "docs mail file app")
+        let loud = try #require(URL(string: "HTTPS://example.com")), script = try #require(URL(string: "javascript:alert(1)"))
+        #expect(ChatInk.opens(loud) != nil && ChatInk.opens(script) == nil)
+    }
+
+    /// Inline code sits on a wash around its glyphs and 4 pt of padding each side, a point taller
+    /// than its font each way: never a slab the line's height (4a's `code`).
+    @Test func inlineCodeIsWashedAroundItsGlyphs() throws {
+        let ink = try Self.ink
+        for markdown in ["Run `BerthTest` now", "`BerthTest` checks sizes"] {
+            let text = MessageText(ink.inline(markdown, ink.bodyFont, ink: Look.light.text))
+            _ = text.fit(400)
+            let layout = try #require(text.layoutManager), container = try #require(text.textContainer), string = text.string as NSString
+            let code = string.range(of: "BerthTest"), glyphs = layout.glyphRange(forCharacterRange: code, actualCharacterRange: nil)
+            let wash = try #require(text.codeWashes.first?.box, "no wash in “\(markdown)”")
+            let start = Double(layout.location(forGlyphAt: glyphs.location).x) + Double(layout.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil).minX)
+            let width = Double(NSAttributedString(string: "BerthTest", attributes: [.font: ink.codeFont(12.5)]).size().width)
+            let font = ink.codeFont(12.5), line = (ChatInk.body * ChatInk.bodyLine).rounded()
+            #expect(abs(start - Double(wash.minX) - ChatInk.codePadding) < 0.75 && abs(Double(wash.maxX) - start - width - ChatInk.codePadding) < 0.75, "“\(markdown)”: the wash \(wash) pads the code at \(start)…\(start + width) unevenly")
+            #expect(Double(wash.minX) >= -0.5 && abs(Double(wash.height) - Double(font.ascender - font.descender) - 2) < 0.5 && Double(wash.height) < line - 3, "“\(markdown)”: the wash is \(wash.height) pt tall")
+            #expect(text.textStorage?.attribute(.backgroundColor, at: code.location, effectiveRange: nil) == nil)
+        }
+    }
+
+    /// Invariant 3: reads that come between two display frames are drawn once, at the next one;
+    /// out of sight nothing is drawn until the pane shows again; its tab is told of every read.
+    @Test func readsAreDrawnOnceAFrameAndOnlyInSight() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        var told = 0
+        view.onRead = { _ in told += 1 }
+        let before = view.draws
+        for _ in 0 ..< 5 {
+            view.conversation.onChange()
+        }
+        #expect(view.draws == before && view.drawPending && told == 5, "five reads drew \(view.draws - before) times, told \(told)")
+        #expect(await RunnerTabTests.until { !view.drawPending }, "no display frame drew the reads")
+        #expect(view.draws == before + 1)
+        view.isHidden = true
+        for _ in 0 ..< 3 {
+            view.conversation.onChange()
+        }
+        #expect(view.draws == before + 1 && told == 8, "a pane out of sight drew")
+        view.isHidden = false
+        #expect(await RunnerTabTests.until { !view.drawPending }, "the pane shown again did not draw what it read")
+        #expect(view.draws == before + 2)
+    }
+
+    /// Scenario 4: a message sent mid-turn waits in a chip above the composer, not in the
+    /// conversation, and moves into the conversation once delivered.
+    @Test func aQueuedMessageMovesInOnceDelivered() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        desk.turnOpen(Self.five, true)
+        try desk.append("text", to: Self.five)
+        #expect(await RunnerTabTests.until { view.conversation.model.turnOpen })
+        view.composer.text = "Use too large"
+        view.composer.sendPressed()
+        #expect(await RunnerTabTests.until { view.composer.chips.count == 1 && !desk.queued(in: Self.five).isEmpty }, "no chip for the queued message")
+        #expect(!view.conversation.model.rows.contains { $0.kind == .said("Use too large") })
+        for seq in desk.queued(in: Self.five) {
+            try desk.append("delivered", to: Self.five, ["message": seq])
+        }
+        #expect(await RunnerTabTests.until { view.composer.chips.isEmpty && view.conversation.model.rows.contains { $0.kind == .said("Use too large") } })
+        view.stopFollowing()
+    }
+
+    /// The open call is said once, on the working line with what it acts on (1a); its row waits
+    /// until it closes, then shows above.
+    @Test func theOpenCallIsSaidOnTheWorkingLineAlone() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        desk.turnOpen(Self.five, true)
+        try desk.append("message", to: Self.five, ["text": "Run them"])
+        try desk.append("tool", to: Self.five, ["id": "t9", "words": "Run the tests"])
+        #expect(await RunnerTabTests.until { view.rows.working.words.stringValue == "Run the tests" && !view.rows.working.isHidden })
+        Self.settle(view)
+        #expect(view.rows.working.target.stringValue == "./gradlew test" && !view.rows.working.target.isHidden)
+        let said = { view.rows.live.values.compactMap { ($0 as? ToolRow)?.words.stringValue } }
+        #expect(!said().contains("Run the tests"), "the open call is said twice: \(said())")
+        let reduced = Motion.shared.reduced
+        defer { Motion.shared.reduced = reduced }
+        Motion.shared.reduced = false
+        view.rows.working.show(try #require(view.conversation.working), now: Date())
+        #expect(view.rows.working.dots.allSatisfy { $0.animation(forKey: Motion.pulseKey) != nil }, "the working dots do not pulse")
+        Motion.shared.reduced = true
+        #expect(view.rows.working.dots.allSatisfy { $0.animation(forKey: Motion.pulseKey) == nil }, "the working dots pulse on under Reduce Motion")
+        try desk.append("tool_done", to: Self.five, ["id": "t9"])
+        #expect(await RunnerTabTests.until { said().contains("Run the tests") && view.rows.working.words.stringValue == ChatWords.working }, "the closed call's row did not show")
+        view.stopFollowing()
+    }
+
+    /// The header says title, place and state as one phrase (1a): the state's glyph 10 pt after
+    /// where it runs; short of room, where it runs gives way and the state stays whole.
+    @Test(arguments: [1276.0, 420.0, 300.0])
+    func theHeaderSaysItsStateAfterWhereItRuns(_ width: Double) async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 600))
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        Self.settle(view)
+        let header = view.header
+        #expect(!header.state.isHidden && !header.glyph.isHidden, "no state at \(width)")
+        #expect(header.state.frame.width == header.state.fittingSize.width && header.state.frame.maxX <= header.more.frame.minX, "the state is cut or under ⋯ at \(width): \(header.state.frame)")
+        #expect(abs(Double(header.state.frame.minX - header.glyph.frame.maxX) - 6) < 0.5)
+        if !header.place.isHidden { #expect(abs(Double(header.glyph.frame.minX - header.place.frame.maxX) - 10) < 0.5, "the state is not after where it runs at \(width)") }
+        if width > 1000 { #expect(!header.place.isHidden && header.place.frame.width == header.place.fittingSize.width && Double(header.glyph.frame.minX) < width / 2) }
+        view.stopFollowing()
+    }
+
+    /// The composer at rest is 4b's 93 pt with its 40 pt field; its placeholder's words start
+    /// where typed words do; focused, the house halo is drawn outside its accent edge.
+    @Test func theComposerRestsAtItsHeightAndShowsItsHalo() throws {
+        let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil)
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        Self.settle(view)
+        let composer = view.composer
+        #expect(composer.box.frame.height == 93 && composer.fieldScroll.frame.height == 40, "at rest the box is \(composer.box.frame.height) pt, the field \(composer.fieldScroll.frame.height)")
+        func inkStart() throws -> Int {
+            composer.layoutSubtreeIfNeeded()
+            let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
+            composer.cacheDisplay(in: composer.bounds, to: bitmap)
+            let scale = Double(bitmap.pixelsWide) / Double(composer.bounds.width), band = composer.convert(composer.fieldScroll.frame, from: composer.box)
+            let rows = Int(Double(band.minY) * scale) ..< Int((Double(band.minY) + ComposerView.lineHeight) * scale)
+            let ground = bitmap.colorAt(x: Int((Double(band.minX) - 6) * scale), y: rows.lowerBound)?.usingColorSpace(.sRGB)
+            for x in Int((Double(band.minX) - 6) * scale) ..< Int(Double(band.midX) * scale) {
+                for y in rows {
+                    guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), let ground else { continue }
+                    if abs(pixel.redComponent - ground.redComponent) + abs(pixel.greenComponent - ground.greenComponent) + abs(pixel.blueComponent - ground.blueComponent) > 0.3 { return x }
+                }
+            }
+            return -1
+        }
+        let hinted = try inkStart()
+        composer.text = "Ask Claude Code to change, explain or build something in harbor"
+        let typed = try inkStart()
+        #expect(hinted >= 0 && abs(hinted - typed) <= 1, "the placeholder starts at \(hinted) px, typed words at \(typed)")
+        composer.text = ""
+        window.makeFirstResponder(composer.field)
+        composer.layoutSubtreeIfNeeded()
+        let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
+        composer.cacheDisplay(in: composer.bounds, to: bitmap)
+        let scale = Double(bitmap.pixelsWide) / Double(composer.bounds.width), box = composer.box.frame
+        let halo = bitmap.colorAt(x: Int((Double(box.minX) - 1.5) * scale), y: Int(Double(box.midY) * scale))?.usingColorSpace(.sRGB)
+        #expect((halo?.alphaComponent ?? 0) > 0.2 && (halo?.redComponent ?? 0) > (halo?.blueComponent ?? 1), "no halo outside the focused composer: \(String(describing: halo))")
+    }
+
+    /// The line above the composer starts at its leading edge, as every quiet line does; once the
+    /// chat ended its words stand centred between two hairlines across the column, set apart.
+    @Test func theLineAboveLeadsAndAnEndedChatIsADivider() throws {
+        let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil)
+        let composer = view.composer, offered = view.conversation.composer
+        composer.show(offered, mode: nil, queued: [], line: ("Reconnecting", Look.light.textTertiary, nil), ended: nil)
+        Self.settle(view)
+        #expect(composer.notice.alignment != .center && abs(composer.notice.frame.minX - composer.box.frame.minX) < 0.5, "the line is at \(composer.notice.frame), the box at \(composer.box.frame)")
+        composer.show(offered, mode: nil, queued: [], line: nil, ended: ChatWords.ended)
+        Self.settle(view)
+        let column = composer.box.frame, words = composer.notice.frame
+        #expect(abs(words.midX - column.midX) < 0.5 && words.minY >= 12)
+        let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
+        composer.cacheDisplay(in: composer.bounds, to: bitmap)
+        let scale = Double(bitmap.pixelsWide) / Double(composer.bounds.width)
+        let rule = (Int(Double(words.midY) * scale) - 1 ... Int(Double(words.midY) * scale) + 1).compactMap { bitmap.colorAt(x: Int((Double(column.minX) + 20) * scale), y: $0)?.alphaComponent }.max() ?? 0
+        #expect(rule > 0.05, "no hairline beside “Chat ended”")
+    }
+
+    /// Rows drawn once from the golden log: a view per row in sight, each made once, a draw with
+    /// nothing new making none.
     @Test func theGoldensRowsAreDrawnOnce() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         view.follow()
@@ -139,7 +376,6 @@ import Testing
         #expect(await RunnerTabTests.until { view.conversation.model.unsent.count == 1 && view.composer.text == "And the piers" })
         view.composer.text = "And the piers, all of them"
         #expect(view.conversation.model.unsent.isEmpty && view.composer.notice.isHidden, "a message whose words were edited away kept its line")
-        #expect(ChatPane.said(.notSent(text: "Fix the berths at pier four before the tide turns tonight", reason: reason), look: .light).words == "Not sent: “Fix the berths at pier four before the…”. \(reason)")
         view.stopFollowing()
     }
 
@@ -198,6 +434,12 @@ import Testing
         clip.scroll(to: NSPoint(x: 0, y: 400))
         view.rows.scroll.reflectScrolledClipView(clip)
         #expect(!view.rows.pinned && !view.rows.jump.isHidden)
+        #expect(!view.rows.raised.isHidden && view.rows.raised.frame == view.rows.jump.alignmentRect(forFrame: view.rows.jump.frame), "Jump to Latest does not float on the pop shadow")
+        #expect(view.rows.fade.frame.minY == 0 && view.rows.fade.frame.height == ConversationView.fade && view.rows.fade.frame.width == view.rows.bounds.width)
+        let fade = try #require(view.rows.fade.bitmapImageRepForCachingDisplay(in: view.rows.fade.bounds))
+        view.rows.fade.cacheDisplay(in: view.rows.fade.bounds, to: fade)
+        let edge = fade.colorAt(x: 4, y: 0)?.alphaComponent ?? 0, foot = fade.colorAt(x: 4, y: fade.pixelsHigh - 1)?.alphaComponent ?? 1
+        #expect(edge > 0.9 && foot < 0.1, "the rows do not fade under the header: \(edge) at its top, \(foot) at its foot")
         let shown = Double(clip.bounds.minY)
         try desk.append("message", to: Self.five, ["text": "One more"])
         #expect(await RunnerTabTests.until { view.conversation.model.last == 126 })
@@ -206,6 +448,8 @@ import Testing
         view.rows.jumpToLatest()
         #expect(view.rows.pinned && view.rows.jump.isHidden)
         #expect(abs(Double(clip.bounds.maxY) - Double(view.rows.document.frame.height)) < 1)
+        let cards = view.rows.live.values.compactMap { $0 as? SaidRow }
+        #expect(!cards.isEmpty && cards.allSatisfy { $0.box.frame.height > 0 }, "a row made again on the way back down was not laid out")
         view.stopFollowing()
     }
 
@@ -233,9 +477,9 @@ import Testing
         view.stopFollowing()
     }
 
-    /// A pane made again in another look over the same conversation (a change of appearance) keeps
-    /// the person scrolled up where they were, not pinned to the bottom.
-    @Test func aPaneMadeAgainKeepsThePlaceScrolledTo() async throws {
+    /// A change of look paints the same pane: the person stays scrolled up where they were, the
+    /// draft and the parts in the new look.
+    @Test func aChangeOfLookKeepsThePlaceScrolledTo() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         for index in 1 ... 120 {
             try desk.append("message", to: Self.five, ["text": "Message \(index), long enough to take a line or two in the column."])
@@ -247,17 +491,16 @@ import Testing
         clip.scroll(to: NSPoint(x: 0, y: 1200))
         view.rows.scroll.reflectScrolledClipView(clip)
         Self.settle(view)
-        let place = try #require(view.rows.place, "scrolled up, it has no place")
-        var bench = Workbench()
-        let id = bench.newChat(in: Self.dock, agent: Self.claude)
-        bench.bind(id, to: Self.five)
-        let pane = try #require(bench.panes[id])
-        let again = ChatPane(pane, conversation: view.conversation, readers: ChatReaders(), look: .dark, mono: try LabelFont(directory: LookTests.fonts), titles: try TitleFont(directory: LookTests.fonts))
-        again.frame = view.frame
-        again.rows.go(to: place)
-        Self.settle(again)
-        #expect(!again.rows.pinned && again.rows.jump.isHidden == false, "the pane made again is pinned to the bottom")
-        #expect(again.rows.place.map { $0.row == place.row && abs($0.offset - place.offset) < 1 } == true, "it shows \(String(describing: again.rows.place)), not \(place)")
+        let above = view.rows.live.filter { Double($0.value.frame.minY) <= Double(clip.bounds.minY) + 1 }
+        let (row, shown) = try #require(above.max { $0.value.frame.minY < $1.value.frame.minY }, "no row at the top of what is shown")
+        let offset = Double(clip.bounds.minY) - Double(shown.frame.minY)
+        view.composer.text = "Half a thought"
+        view.paint(.dark)
+        Self.settle(view)
+        #expect(!view.rows.pinned && !view.rows.jump.isHidden, "the pane painted again is pinned to the bottom")
+        let after = try #require(view.rows.live[row], "the row in sight was let go")
+        #expect(after !== shown && abs(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) < 1, "the row in sight moved by \(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) pt")
+        #expect(view.composer.text == "Half a thought" && view.look == .dark && view.header.layer?.backgroundColor == NSColor(Look.dark.canvas).cgColor)
         view.stopFollowing()
     }
 

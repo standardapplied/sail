@@ -98,7 +98,6 @@ public final class WorkbenchView: NSView {
     var parked: [String: ChatModel] = [:]
     /// Who the chats were read as, which a sign-out keeps them for.
     var chatPerson: String?
-    /// A new chat's mode in words, as New session said it.
 
     convenience init(fonts directory: URL, helper: String?, look: Look, defaults: UserDefaults = .standard) throws(ShellError) {
         let host: LocalHost
@@ -263,6 +262,12 @@ public final class WorkbenchView: NSView {
         chats.values.forEach { $0.stopFollowing() }
     }
 
+    /// Whether `window`'s keys are with `view` or inside it already: a chat whose reply the person
+    /// selected keeps the selection, the window key or not.
+    private static func holds(_ window: NSWindow?, in view: NSView) -> Bool {
+        (window?.firstResponder as? NSView)?.isDescendant(of: view) == true
+    }
+
     /// Its window's key changes, told to the model: a chat's turn is seen only in a key window.
     private var keyWatch: [any NSObjectProtocol] = []
 
@@ -311,7 +316,7 @@ public final class WorkbenchView: NSView {
         newTerminal.isHidden = emptyLabel.isHidden
         showTitles()
         if let focused, !isHidden, !strip.isRenaming, !filesHoldTheKeys, window?.firstResponder !== focused.terminal { window?.makeFirstResponder(focused.terminal) }
-        if let chat = model.focusedPane.flatMap({ chats[$0.id] }), !isHidden, !strip.isRenaming, !filesHoldTheKeys, !chat.holdsKeys { chat.focusField() }
+        if let chat = model.focusedPane.flatMap({ chats[$0.id] }), !isHidden, !strip.isRenaming, !filesHoldTheKeys, !Self.holds(window, in: chat) { chat.focusField() }
         keepSoon()
     }
 
@@ -732,7 +737,7 @@ public final class WorkbenchView: NSView {
 
     private func end(_ pane: TerminalPane, asking question: String) {
         guard !leaving(elsewhere: [pane]).isEmpty else { return }
-        confirm(ending: [pane], question: question, detail: "The program running in it will end.")
+        closing([], [pane], question: question, detail: "The program running in it will end.")
     }
 
     /// Closes those of `views` whose keyboard is elsewhere by detaching them only: each session goes
@@ -777,54 +782,44 @@ public final class WorkbenchView: NSView {
     }
 
     private func closeTerminals(of tab: Tab) {
-        let talking = chats(of: tab)
-        guard talking.isEmpty else {
-            let question = tab.id == model.selected ? "Close this chat?" : "Close \(model.title(of: tab.id))?"
-            return closeChats(talking, question: question) { [weak self] in self?.closeTerminalsAlone(of: tab) }
-        }
-        closeTerminalsAlone(of: tab)
+        let talking = chats(of: tab), views = leaving(elsewhere: tab.layout.leaves.compactMap { panes[$0] })
+        guard !talking.isEmpty || !views.isEmpty else { return }
+        closing(talking, views, question: closeQuestion(for: tab, terminals: views.count, chats: talking.count), detail: views.count > 1 ? "Its \(views.count) terminals will end." : "The program running in it will end.")
     }
 
-    private func closeTerminalsAlone(of tab: Tab) {
-        let views = leaving(elsewhere: tab.layout.leaves.compactMap { panes[$0] })
-        guard !views.isEmpty else { return }
-        let question = closeQuestion(for: tab, terminals: views.count)
-        guard views.count > 1 else {
-            return confirm(ending: views, question: question, detail: "The program running in it will end.")
-        }
-        confirm(ending: views, question: question, detail: "Its \(views.count) terminals will end.")
-    }
-
-    /// What closing `tab`, of `count` terminals, asks: a tab that is not the one shown, closed by
-    /// its X from another, is named as the strip names it, so the question says which it means.
-    func closeQuestion(for tab: Tab, terminals count: Int) -> String {
+    /// What closing `tab`, of `count` terminals and `chats` chats, asks: a tab that is not the one
+    /// shown, closed by its X from another, is named as the strip names it, so the question says
+    /// which it means.
+    func closeQuestion(for tab: Tab, terminals count: Int, chats: Int = 0) -> String {
         guard tab.id == model.selected else { return "Close \(model.title(of: tab.id))?" }
-        return count > 1 ? "Close this tab?" : "Close this terminal?"
+        return count + chats > 1 ? "Close this tab?" : chats > 0 ? "Close this chat?" : "Close this terminal?"
     }
 
     /// Closes every tab but this one, asking first as Close Tab does.
     @objc public func closeOtherTabs(_ sender: Any?) {
         guard let kept = shownTab(for: sender)?.id else { return }
-        let talking = model.tabs.filter { $0.id != kept }.flatMap(chats(of:))
-        guard talking.isEmpty else {
-            return closeChats(talking, question: "Close the other tabs?") { [weak self] in self?.closeOtherTerminals(keeping: kept) }
-        }
-        closeOtherTerminals(keeping: kept)
+        let others = model.tabs.filter { $0.id != kept }
+        let talking = others.flatMap(chats(of:)), views = leaving(elsewhere: others.flatMap(\.layout.leaves).compactMap { panes[$0] })
+        guard !talking.isEmpty || !views.isEmpty else { return }
+        closing(talking, views, question: "Close the other tabs?", detail: "Their \(views.count == 1 ? "terminal" : "\(views.count) terminals") will end.")
     }
 
-    private func closeOtherTerminals(keeping kept: TabID) {
-        let views = leaving(elsewhere: model.tabs.filter { $0.id != kept }.flatMap(\.layout.leaves).compactMap { panes[$0] })
-        guard !views.isEmpty else { return }
-        confirm(ending: views, question: "Close the other tabs?", detail: "Their \(views.count == 1 ? "terminal" : "\(views.count) terminals") will end.")
+    /// Ends `talking`'s chats and `views`' sessions together, asking `question` once first when a
+    /// chat's turn is open or a terminal may end a running program, as one not attached may: the
+    /// detail says what ends of each, `detail` the terminals'.
+    func closing(_ talking: [ChatPane], _ views: [TerminalPane], question: String, detail: String) {
+        let turn = talking.first(where: \.conversation.asksBeforeEnding), program = views.contains(where: \.mayEndAProgram)
+        guard turn != nil || program, let window else { return close(talking, views) }
+        let kinds = [talking.isEmpty ? nil : "chat", views.isEmpty ? nil : "terminal"].compactMap(\.self).joined(separator: " and ")
+        let said = [turn.map { "\($0.conversation.agent.display)'s turn stops and the chat ends." }, program ? detail : nil].compactMap(\.self)
+        Confirmation.ask(question, detail: (said + ["Quitting Sail instead leaves every \(kinds) running."]).joined(separator: " "), action: "Close", on: window) { [weak self] close in
+            if close { self?.close(talking, views) }
+        }
     }
 
-    /// Ends `views`' sessions, asking first when one of them may end a running program, as one not
-    /// attached may.
-    private func confirm(ending views: [TerminalPane], question: String, detail: String) {
-        guard views.contains(where: \.mayEndAProgram), let window else { return end(views) }
-        Confirmation.ask(question, detail: detail + " Quitting Sail instead leaves every terminal running.", action: "Close", on: window) { [weak self] close in
-            if close { self?.end(views) }
-        }
+    private func close(_ talking: [ChatPane], _ views: [TerminalPane]) {
+        endChats(talking)
+        if !views.isEmpty { end(views) }
     }
 
     /// Ends `views`' sessions. A pane stays until its host says its session ended (or had

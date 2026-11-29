@@ -96,7 +96,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         name = SailTextField(label: "Name", placeholder: "", help: NewProject.nameHelp, look: look, mono: mono)
         addRepo = LinkButton("Add Repository", look: look, target: nil, action: nil)
         agentsAgain = SailButton("Try Again", kind: .secondary, size: .small, look: look, target: nil, action: nil)
-        sizes = Segments(NewProject.Size.allCases, chosen: .medium, step: .footnote, look: look, said: \.rawValue)
+        sizes = Segments(NewProject.Size.allCases, chosen: .medium, step: .footnote, height: Self.sizesHeight, look: look, said: \.rawValue)
         custom = [(NewProject.Part.cores, "Cores"), (.memory, "Memory (GB)"), (.disk, "Disk (GB)")].map { part, label in
             (part: part, field: SailTextField(label: label, placeholder: "", look: look, mono: mono))
         }

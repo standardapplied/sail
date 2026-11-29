@@ -12,6 +12,9 @@ struct ChatInk {
     let mono: LabelFont
 
     static let body = 14.0, bodyLine = 1.6, said = 1.55, gap = 8.0, listIndent = 20.0
+    /// Inline code's wash, drawn by ``MessageText`` around its glyphs, as the `code` rule's 3 pt
+    /// corners on 1 by 4 pt of padding, rather than a line-tall background.
+    static let code = NSAttributedString.Key("SailChatCode"), codePadding = 4.0
 
     var bodyFont: NSFont {
         .systemFont(ofSize: Self.body)
@@ -31,6 +34,15 @@ struct ChatInk {
         style.minimumLineHeight = (Double(font.pointSize) * line).rounded()
         style.maximumLineHeight = style.minimumLineHeight
         return style
+    }
+
+    /// The ink a line in `tone` is said in.
+    func tint(_ tone: ChatWords.Tone) -> Tint {
+        switch tone {
+        case .error: Tint(look.error)
+        case .secondary: look.textSecondary
+        case .tertiary: look.textTertiary
+        }
     }
 
     /// `text` centred, lines `line` times its size.
@@ -53,7 +65,8 @@ struct ChatInk {
             let intent = run.inlinePresentationIntent ?? []
             if intent.contains(.code) {
                 attributes[.font] = codeFont(Double(font.pointSize) - 1.5)
-                attributes[.backgroundColor] = NSColor(look.fillPressed)
+                attributes[Self.code] = NSColor(look.fillPressed)
+                padAfterTheLast(out)
             } else {
                 attributes[.font] = styled(font, strong: intent.contains(.stronglyEmphasized), emphasis: intent.contains(.emphasized))
             }
@@ -66,8 +79,21 @@ struct ChatInk {
                 attributes[.underlineColor] = NSColor(Tint(look.accentText, alpha: 0.35))
             }
             out.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attributes))
+            if intent.contains(.code) { padAfterTheLast(out) }
+        }
+        if out.length > 0, out.attribute(Self.code, at: 0, effectiveRange: nil) != nil {
+            let indented = style(font, line: line).mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+            indented.firstLineHeadIndent = Self.codePadding
+            out.addAttribute(.paragraphStyle, value: indented, range: NSRange(location: 0, length: out.length))
         }
         return out
+    }
+
+    /// Inline code's padding, as room after the character before it and after its own last; at the
+    /// start of the text its first line is indented instead.
+    private func padAfterTheLast(_ out: NSMutableAttributedString) {
+        guard out.length > 0 else { return }
+        out.addAttribute(.kern, value: Self.codePadding, range: NSRange(location: out.length - 1, length: 1))
     }
 
     /// A link the conversation opens: `http`, `https` or `mailto` alone.
@@ -96,30 +122,30 @@ class Fitted: NSView {
         0
     }
 
+    /// Shows `block` in place as it streams, false when it is not a block this view draws.
+    func show(_ block: MessageBlocks.Block) -> Bool {
+        false
+    }
+
     /// Below it, before the next block of the same message.
     var after: Double {
         ChatInk.gap
     }
 }
 
-/// Text the person can select and copy, with its links opened on a click, and the arrow cursor.
+/// A text view on the conversation's ground: its own text system, no padding, no background, and
+/// the arrow cursor over it as over the rest of the pane.
 @MainActor
-final class MessageText: NSTextView {
-    init(_ text: NSAttributedString) {
+class ArrowTextView: NSTextView {
+    init(_ text: NSAttributedString, tracksWidth: Bool) {
         let storage = NSTextStorage(attributedString: text), layout = NSLayoutManager(), container = NSTextContainer(size: NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
-        container.widthTracksTextView = false
+        container.widthTracksTextView = tracksWidth
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
         super.init(frame: .zero, textContainer: container)
-        isEditable = false
-        isSelectable = true
         drawsBackground = false
         textContainerInset = .zero
-        isVerticallyResizable = false
-        isHorizontallyResizable = false
-        linkTextAttributes = [:]
-        delegate = self
     }
 
     override init(frame: NSRect, textContainer: NSTextContainer?) {
@@ -129,6 +155,34 @@ final class MessageText: NSTextView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .arrow)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        NSCursor.arrow.set()
+    }
+
+    override func cursorUpdate(with _: NSEvent) {
+        NSCursor.arrow.set()
+    }
+}
+
+/// Text the person can select and copy, with its links opened on a click, and inline code on its
+/// wash.
+@MainActor
+final class MessageText: ArrowTextView {
+    convenience init(_ text: NSAttributedString) {
+        self.init(text, tracksWidth: false)
+        isEditable = false
+        isSelectable = true
+        isVerticallyResizable = false
+        isHorizontallyResizable = false
+        linkTextAttributes = [:]
+        delegate = self
     }
 
     func show(_ text: NSAttributedString) {
@@ -151,17 +205,41 @@ final class MessageText: NSTextView {
         Double(textStorage?.size().width ?? 0).rounded(.up)
     }
 
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .arrow)
+    /// The width its text is laid out to, as the layout has it: grown by what was appended alone.
+    var laidWidth: Double {
+        guard let layout = layoutManager, let container = textContainer else { return 0 }
+        layout.ensureLayout(for: container)
+        return Double(layout.usedRect(for: container).width).rounded(.up)
     }
 
-    override func mouseMoved(with event: NSEvent) {
-        super.mouseMoved(with: event)
-        NSCursor.arrow.set()
+    override func draw(_ dirtyRect: NSRect) {
+        for (box, wash) in codeWashes {
+            wash.setFill()
+            NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3).fill()
+        }
+        super.draw(dirtyRect)
     }
 
-    override func cursorUpdate(with _: NSEvent) {
-        NSCursor.arrow.set()
+    /// Each run of inline code's wash, line by line: its glyphs and their padding, as tall as its
+    /// font and a point more each way, never the line's height.
+    var codeWashes: [(box: NSRect, wash: NSColor)] {
+        guard let storage = textStorage, let layout = layoutManager, let container = textContainer else { return [] }
+        var washes: [(box: NSRect, wash: NSColor)] = []
+        let origin = textContainerOrigin
+        storage.enumerateAttribute(ChatInk.code, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            guard let wash = value as? NSColor, let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont else { return }
+            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            layout.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, line, _ in
+                let part = NSIntersectionRange(glyphs, line)
+                guard part.length > 0 else { return }
+                let box = layout.boundingRect(forGlyphRange: part, in: container), baseline = Double(fragment.minY) + Double(layout.location(forGlyphAt: part.location).y)
+                washes.append((NSRect(
+                    x: Double(box.minX) - ChatInk.codePadding + Double(origin.x), y: baseline - Double(font.ascender) - 1 + Double(origin.y),
+                    width: Double(box.width) + ChatInk.codePadding, height: Double(font.ascender - font.descender) + 2
+                ), wash))
+            }
+        }
+        return washes
     }
 }
 
@@ -196,13 +274,13 @@ final class BlockStack: Fitted {
         addSubview(view)
     }
 
-    /// The last `count` blocks shown as `blocks` now: each kept where it is the same kind of block,
-    /// so only its text changes, else made again.
+    /// The last `count` blocks shown as `blocks` now: each kept where its view shows the block in
+    /// place, so a block streaming in grows by what came, else made again.
     func replaceLast(_ count: Int, with blocks: [MessageBlocks.Block]) {
         let kept = views.count - count
         for (index, block) in blocks.enumerated() {
             let at = kept + index
-            if at < views.count, (views[at] as? Paragraph)?.show(block) == true { continue }
+            if at < views.count, views[at].show(block) { continue }
             if at < views.count {
                 views[at].removeFromSuperview()
                 views[at] = Self.view(block, ink: ink)
@@ -214,6 +292,11 @@ final class BlockStack: Fitted {
         while views.count > kept + blocks.count {
             views.removeLast().removeFromSuperview()
         }
+    }
+
+    /// Every block shown as `blocks` now, each in place where it can be.
+    func show(_ blocks: [MessageBlocks.Block]) {
+        replaceLast(views.count, with: blocks)
     }
 
     override func fit(_ width: Double) -> Double {
@@ -258,8 +341,7 @@ final class Paragraph: Fitted {
         nil
     }
 
-    /// Shows `block` when it is a paragraph or a heading; false for any other.
-    func show(_ block: MessageBlocks.Block) -> Bool {
+    override func show(_ block: MessageBlocks.Block) -> Bool {
         switch block {
         case let .paragraph(words):
             level = 0
@@ -286,25 +368,27 @@ final class Paragraph: Fitted {
 }
 
 /// Code in mono on a quiet surface: its language and Copy over it, the code exactly, never wrapped,
-/// scrolling sideways inside its block.
+/// scrolling sideways inside its block. As it streams, what came is appended: the code before it is
+/// never set or laid out again.
 @MainActor
 final class CodeBlock: Fitted {
     static let head = 28.0, padding = (x: 12.0, y: 9.0), line = 1.6
 
-    let code: String
+    private(set) var code = ""
     let copy: SailButton
-    private let language = NSTextField(labelWithString: "")
-    private let text: MessageText
+    var pasteboard = NSPasteboard.general
+    /// How many times its whole code was set: once, however long it streams.
+    private(set) var typeset = 0
+    private let language: String
+    private let title = NSTextField(labelWithString: "")
+    private let text = MessageText(NSAttributedString())
     private let sideways = SidewaysScroll()
     private let ink: ChatInk
-    private let lines: Int
+    private var lines = 1
 
     init(language: String, text code: String, ink: ChatInk) {
-        self.code = code
+        self.language = language
         self.ink = ink
-        lines = max(1, code.split(separator: "\n", omittingEmptySubsequences: false).count)
-        let font = ink.codeFont(12)
-        text = MessageText(NSAttributedString(string: code, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: Self.line)]))
         copy = SailButton("Copy", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         super.init(frame: .zero)
         wantsLayer = true
@@ -312,15 +396,18 @@ final class CodeBlock: Fitted {
         layer?.borderWidth = Look.hairline
         layer?.backgroundColor = NSColor(ink.look.surface).cgColor
         layer?.borderColor = NSColor(ink.look.separator).cgColor
-        self.language.stringValue = language
-        self.language.font = ink.codeFont(10.5)
-        self.language.textColor = NSColor(ink.look.textTertiary)
+        title.stringValue = language
+        title.font = ink.codeFont(10.5)
+        title.textColor = NSColor(ink.look.textTertiary)
         copy.target = self
         copy.action = #selector(copyCode)
+        text.textContainer?.size = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        text.textContainerInset = NSSize(width: Self.padding.x, height: Self.padding.y)
         sideways.documentView = text
-        for view in [self.language, copy, sideways] as [NSView] {
+        for view in [title, copy, sideways] as [NSView] {
             addSubview(view)
         }
+        set(code)
     }
 
     @available(*, unavailable)
@@ -328,23 +415,45 @@ final class CodeBlock: Fitted {
         nil
     }
 
+    override func show(_ block: MessageBlocks.Block) -> Bool {
+        guard case let .code(language, code) = block, language == self.language else { return false }
+        guard code.hasPrefix(self.code) else {
+            set(code)
+            return true
+        }
+        let tail = String(code.dropFirst(self.code.count))
+        guard !tail.isEmpty else { return true }
+        self.code = code
+        lines += tail.count { $0 == "\n" }
+        text.textStorage?.append(said(tail))
+        return true
+    }
+
+    private func set(_ code: String) {
+        self.code = code
+        lines = 1 + code.count { $0 == "\n" }
+        text.show(said(code))
+        typeset += 1
+    }
+
+    private func said(_ code: String) -> NSAttributedString {
+        let font = ink.codeFont(12)
+        return NSAttributedString(string: code, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: Self.line)])
+    }
+
     @objc func copyCode() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(code, forType: .string)
+        pasteboard.clearContents()
+        pasteboard.setString(code, forType: .string)
     }
 
     override func fit(_ width: Double) -> Double {
-        let lineHeight = (12 * Self.line).rounded()
-        let body = Double(lines) * lineHeight + 2 * Self.padding.y
-        let wide = text.lineWidth + 2 * Self.padding.x
-        text.textContainer?.size = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        text.textContainerInset = NSSize(width: Self.padding.x, height: Self.padding.y)
-        text.frame = NSRect(x: 0, y: 0, width: max(width - 2, wide), height: body)
+        let body = Double(lines) * (12 * Self.line).rounded() + 2 * Self.padding.y
+        text.frame = NSRect(x: 0, y: 0, width: max(width - 2, text.laidWidth + 2 * Self.padding.x), height: body)
         sideways.frame = NSRect(x: 1, y: Self.head, width: width - 2, height: body)
         let copyWidth = Double(copy.fittingSize.width)
         copy.frame = NSRect(x: width - 6 - copyWidth, y: (Self.head - Double(copy.fittingSize.height)) / 2, width: copyWidth, height: Double(copy.fittingSize.height))
-        let languageHeight = Double(language.fittingSize.height)
-        language.frame = NSRect(x: 10, y: (Self.head - languageHeight) / 2, width: max(0, width - 26 - copyWidth), height: languageHeight)
+        let titleHeight = Double(title.fittingSize.height)
+        title.frame = NSRect(x: 10, y: (Self.head - titleHeight) / 2, width: max(0, width - 26 - copyWidth), height: titleHeight)
         return Self.head + body + 1
     }
 
@@ -382,28 +491,47 @@ final class SidewaysScroll: NSScrollView {
     }
 }
 
-/// A list: each item's marker, then its blocks 20 pt in.
+/// A list: each item's marker, then its blocks 20 pt in; items streaming in shown in place.
 @MainActor
 final class ListBlock: Fitted {
-    private let markers: [NSTextField]
-    private let items: [BlockStack]
+    private var markers: [NSTextField] = []
+    private var items: [BlockStack] = []
+    private let start: Int?
+    private let ink: ChatInk
 
     init(start: Int?, items: [[MessageBlocks.Block]], ink: ChatInk) {
-        markers = items.indices.map { index in
-            let marker = NSTextField(labelWithString: start.map { "\($0 + index)." } ?? "•")
-            marker.font = ink.bodyFont
-            marker.textColor = NSColor(ink.look.textSecondary)
-            marker.alignment = .right
-            return marker
-        }
-        self.items = items.map { BlockStack($0, ink: ink) }
+        self.start = start
+        self.ink = ink
         super.init(frame: .zero)
-        (markers + self.items as [NSView]).forEach(addSubview)
+        _ = show(.list(start: start, items: items))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    override func show(_ block: MessageBlocks.Block) -> Bool {
+        guard case let .list(start, shown) = block, start == self.start else { return false }
+        for (index, blocks) in shown.enumerated() {
+            guard index < items.count else {
+                let marker = NSTextField(labelWithString: start.map { "\($0 + index)." } ?? "•")
+                marker.font = ink.bodyFont
+                marker.textColor = NSColor(ink.look.textSecondary)
+                marker.alignment = .right
+                markers.append(marker)
+                items.append(BlockStack(blocks, ink: ink))
+                addSubview(marker)
+                addSubview(items[index])
+                continue
+            }
+            items[index].show(blocks)
+        }
+        while items.count > shown.count {
+            items.removeLast().removeFromSuperview()
+            markers.removeLast().removeFromSuperview()
+        }
+        return true
     }
 
     override func fit(_ width: Double) -> Double {
@@ -438,6 +566,12 @@ final class QuoteBlock: Fitted {
         nil
     }
 
+    override func show(_ block: MessageBlocks.Block) -> Bool {
+        guard case let .quote(shown) = block else { return false }
+        blocks.show(shown)
+        return true
+    }
+
     override func fit(_ width: Double) -> Double {
         let height = blocks.fit(max(0, width - 14))
         blocks.frame = NSRect(x: 14, y: 0, width: max(0, width - 14), height: height)
@@ -465,6 +599,10 @@ final class RuleBlock: Fitted {
         nil
     }
 
+    override func show(_ block: MessageBlocks.Block) -> Bool {
+        block == .rule
+    }
+
     override func fit(_: Double) -> Double {
         9
     }
@@ -475,20 +613,39 @@ final class RuleBlock: Fitted {
     }
 }
 
-/// A table as aligned columns: its head in mono capitals under a hairline, each row under a grid
-/// line, a column as wide as its widest cell; sideways inside its block past the column's width.
+/// A table as aligned columns in one text, selected and copied across its cells as tab-separated
+/// rows: its head in mono capitals under a hairline, each row under a grid line, a column as wide
+/// as its widest cell, sideways inside its block past the column's width. Rows streaming in are
+/// appended; only the last one shown is set again.
 @MainActor
 final class TableBlock: Fitted {
-    static let cell = (x: 8.0, head: 24.0, row: 30.0)
+    static let cell = (x: 8.0, head: 24.0, row: 30.0), lines = (head: 13.0, row: 16.0)
 
-    private let sideways = SidewaysScroll()
+    let text = MessageText(NSAttributedString())
     private let grid: TableGrid
+    private let sideways = SidewaysScroll()
+    private let ink: ChatInk
+    private let table: (header: [String], alignments: [MessageBlocks.Table.Alignment])
+    private var rows: [[String]] = []
+    private var widths: [Double]
+    /// Where the last row shown starts in the text, the one that may still grow.
+    private var last = 0
 
     init(_ table: MessageBlocks.Table, ink: ChatInk) {
-        grid = TableGrid(table, ink: ink)
+        self.ink = ink
+        self.table = (table.header, table.alignments)
+        grid = TableGrid(ink: ink)
+        let head = table.header.map { NSAttributedString(string: $0.uppercased(), attributes: [.font: ink.codeFont(10), .foregroundColor: NSColor(ink.look.textTertiary), .kern: 1.0]) }
+        widths = table.header.map { _ in 0 }
         super.init(frame: .zero)
+        text.textContainer?.size = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        text.textContainerInset = NSSize(width: 0, height: (Self.cell.head - Self.lines.head) / 2)
+        text.textStorage?.setAttributedString(line(head, first: true))
+        last = text.textStorage?.length ?? 0
+        grid.addSubview(text)
         sideways.documentView = grid
         addSubview(sideways)
+        set(table.rows, from: 0)
     }
 
     @available(*, unavailable)
@@ -496,39 +653,82 @@ final class TableBlock: Fitted {
         nil
     }
 
+    override func show(_ block: MessageBlocks.Block) -> Bool {
+        guard case let .table(shown) = block, shown.header == table.header, shown.alignments == table.alignments else { return false }
+        let from = max(0, rows.count - 1)
+        guard shown.rows.prefix(from).elementsEqual(rows.prefix(from)) else { return false }
+        if !shown.rows.dropFirst(from).elementsEqual(rows.dropFirst(from)) { set(shown.rows, from: from) }
+        return true
+    }
+
+    /// `all` shown, row `from` on set anew after the rows kept, every line on the columns' stops.
+    private func set(_ all: [[String]], from: Int) {
+        guard let storage = text.textStorage else { return }
+        let at = from < rows.count ? last : storage.length, tail = NSMutableAttributedString()
+        for row in all.dropFirst(from) {
+            last = at + tail.length
+            tail.append(line(row.map { ink.inline($0, .systemFont(ofSize: 12.5), ink: ink.look.text, line: 1) }, first: false))
+        }
+        storage.replaceCharacters(in: NSRange(location: at, length: storage.length - at), with: tail)
+        rows = all
+        let body = (storage.string as NSString).range(of: "\n").location
+        storage.addAttribute(.paragraphStyle, value: style(Self.lines.head, in: Self.cell.head), range: NSRange(location: 0, length: min(body, storage.length)))
+        if body != NSNotFound { storage.addAttribute(.paragraphStyle, value: style(Self.lines.row, in: Self.cell.row), range: NSRange(location: body, length: storage.length - body)) }
+        grid.rows = rows.count
+    }
+
+    /// `cells` as one line, each after a tab; the columns widened to hold them.
+    private func line(_ cells: [NSAttributedString], first: Bool) -> NSAttributedString {
+        let font: [NSAttributedString.Key: Any] = (cells.first { $0.length > 0 }?.attribute(.font, at: 0, effectiveRange: nil)).map { [.font: $0] } ?? [:]
+        let line = NSMutableAttributedString(string: first ? "" : "\n", attributes: font)
+        for (index, cell) in cells.enumerated() where index < widths.count {
+            widths[index] = max(widths[index], Double(cell.size().width).rounded(.up) + 2 * Self.cell.x)
+            line.append(NSAttributedString(string: "\t", attributes: font))
+            line.append(cell)
+        }
+        return line
+    }
+
+    /// A line `line` tall, centred in a row `height` tall, the next row's line as far below as
+    /// centres it; its tabs on the columns.
+    private func style(_ line: Double, in height: Double) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = line
+        style.maximumLineHeight = line
+        style.paragraphSpacing = (height - line) / 2 + (Self.cell.row - Self.lines.row) / 2
+        var x = 0.0
+        style.tabStops = zip(widths, table.alignments).map { width, alignment in
+            defer { x += width }
+            return switch alignment {
+            case .right: NSTextTab(textAlignment: .right, location: x + width - Self.cell.x)
+            case .center: NSTextTab(textAlignment: .center, location: x + width / 2)
+            case .left, .none: NSTextTab(textAlignment: .left, location: x + Self.cell.x)
+            }
+        }
+        return style
+    }
+
     override func fit(_ width: Double) -> Double {
-        let size = grid.size(least: width)
-        grid.frame = NSRect(origin: .zero, size: size)
-        sideways.frame = NSRect(x: 0, y: 0, width: width, height: size.height)
-        return size.height
+        let height = Self.cell.head + Double(rows.count) * Self.cell.row
+        grid.frame = NSRect(x: 0, y: 0, width: max(width, widths.reduce(0, +)), height: height)
+        text.frame = grid.bounds
+        sideways.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        return height
     }
 }
 
+/// A table's ground: a hairline under its head and a grid line under each row.
 @MainActor
 final class TableGrid: NSView {
-    /// Its cells, each a label that can be selected and copied, row by row, the head first.
-    let cells: [[NSTextField]]
-    private let alignments: [MessageBlocks.Table.Alignment]
-    private let ink: ChatInk
-    private var widths: [Double] = []
+    var rows = 0 {
+        didSet { needsDisplay = true }
+    }
 
-    init(_ table: MessageBlocks.Table, ink: ChatInk) {
+    private let ink: ChatInk
+
+    init(ink: ChatInk) {
         self.ink = ink
-        alignments = table.alignments
-        let head = ink.codeFont(10)
-        let body = NSFont.systemFont(ofSize: 12.5)
-        let words = [table.header.map { NSAttributedString(string: $0.uppercased(), attributes: [.font: head, .foregroundColor: NSColor(ink.look.textTertiary), .kern: 1.0]) }]
-            + table.rows.map { $0.map { ink.inline($0, body, ink: ink.look.text, line: 1.4) } }
-        cells = words.map { row in
-            row.map { said in
-                let cell = Words.wrapping(copyable: true)
-                cell.attributedStringValue = said
-                cell.maximumNumberOfLines = 1
-                return cell
-            }
-        }
         super.init(frame: .zero)
-        cells.joined().forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -540,36 +740,9 @@ final class TableGrid: NSView {
         true
     }
 
-    /// Its size at least `width` wide, its cells laid out in it: a column as wide as its widest cell.
-    func size(least width: Double) -> NSSize {
-        let columns = cells.first?.count ?? 0
-        widths = (0 ..< columns).map { column in
-            (cells.map { Double($0[column].fittingSize.width).rounded(.up) }.max() ?? 0) + 2 * TableBlock.cell.x
-        }
-        var y = 0.0
-        for (index, row) in cells.enumerated() {
-            let height = index == 0 ? TableBlock.cell.head : TableBlock.cell.row
-            var x = 0.0
-            for (column, cell) in row.enumerated() {
-                let room = widths[column] - 2 * TableBlock.cell.x, size = cell.fittingSize
-                let shift: Double = switch alignments[column] {
-                case .right: room - Double(size.width)
-                case .center: (room - Double(size.width)) / 2
-                case .left, .none: 0
-                }
-                cell.frame = NSRect(x: x + TableBlock.cell.x + max(0, shift), y: y + (height - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height))
-                x += widths[column]
-            }
-            y += height
-        }
-        let rows = Double(cells.count - 1) * TableBlock.cell.row
-        return NSSize(width: max(width, widths.reduce(0, +)), height: TableBlock.cell.head + rows)
-    }
-
     override func draw(_: NSRect) {
-        var y = 0.0
-        for index in cells.indices {
-            y += index == 0 ? TableBlock.cell.head : TableBlock.cell.row
+        for index in 0 ... rows {
+            let y = TableBlock.cell.head + Double(index) * TableBlock.cell.row
             NSColor(index == 0 ? ink.look.separator : ink.look.gridLine).setFill()
             NSRect(x: 0, y: y - Look.hairline, width: bounds.width, height: Look.hairline).fill()
         }

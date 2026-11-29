@@ -48,6 +48,11 @@ public final class TabStrip: NSView {
     let fades = (before: StripFade(), after: StripFade())
     /// A needs-you tab past an edge puts its dot on that edge's fade (1e).
     let fadeDots: (before: StateGlyph, after: StateGlyph)
+    /// Whether a tab that needs the person is past each edge, its dot on that edge's fade: what
+    /// the drive reads.
+    package var dotsOnTheFades: (before: Bool, after: Bool) {
+        (!fadeDots.before.isHidden, !fadeDots.after.isHidden)
+    }
     private let mono: LabelFont
 
     var showsTabs = true {
@@ -292,26 +297,21 @@ final class StripFade: NSView {
     }
 
     var solidOnTheLeft = true {
-        didSet {
-            if solidOnTheLeft != oldValue { draw() }
-        }
+        didSet { if solidOnTheLeft != oldValue { draw() } }
     }
 
     /// How much of it, from the edge, is the solid chrome. The leading fade is solid up to the title
     /// inset of the tab past it, so no part of that tab's title shows there; the trailing fade shows
     /// the next title's first letters fading out, which read as more.
     var solidPart = 0.4 {
-        didSet {
-            guard solidPart != oldValue else { return }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            gradient.locations = [0, NSNumber(value: solidPart), 1]
-            CATransaction.commit()
-        }
+        didSet { if solidPart != oldValue { gradient.locations = [0, NSNumber(value: solidPart), 1] } }
     }
 
+    /// Its layer is its own, not AppKit's, so nothing of it animates unless it is told to: every
+    /// change of colour, of place or of size is drawn at once, never caught midway by a frame.
     init() {
         super.init(frame: .zero)
+        gradient.actions = Dictionary(uniqueKeysWithValues: ["bounds", "position", "locations", "colors", "startPoint", "endPoint", "hidden"].map { ($0, NSNull()) })
         layer = gradient
         wantsLayer = true
         gradient.locations = [0, NSNumber(value: solidPart), 1]
@@ -335,16 +335,11 @@ final class StripFade: NSView {
         return (left, right)
     }
 
-    /// Its colours set at once: a layer it hosts would otherwise fade them in, and a change of look
-    /// showed a fade between the two chromes for a quarter of a second.
     private func draw() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
         let solid = NSColor(chrome).cgColor, clear = NSColor(chrome).withAlphaComponent(0).cgColor
         gradient.colors = [solid, solid, clear]
         gradient.startPoint = CGPoint(x: solidOnTheLeft ? 0 : 1, y: 0.5)
         gradient.endPoint = CGPoint(x: solidOnTheLeft ? 1 : 0, y: 0.5)
-        CATransaction.commit()
     }
 }
 
@@ -405,6 +400,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     }
 
     let zoomMark = NSImageView()
+    private var titleStart: NSLayoutConstraint?
     /// A chat's icon, in the close button's place until the pointer is over the tab.
     let icon = NSImageView()
     /// Its chats' state, at its trailing end where the zoom mark goes.
@@ -456,9 +452,11 @@ public final class TabButton: NSView, NSTextFieldDelegate {
             zoomMark.widthAnchor.constraint(equalToConstant: 16),
             unendedMark.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4), unendedMark.centerYAnchor.constraint(equalTo: centerYAnchor),
             unendedMark.widthAnchor.constraint(equalToConstant: 16),
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.titleInset), label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
             label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Self.titleInset),
         ])
+        titleStart = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.titleInset)
+        titleStart?.isActive = true
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
@@ -479,6 +477,8 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     /// sets its titles, so a tab half past the strip's leading edge shows its empty end there, never
     /// the end of its title. A tab at its narrowest shows "This Mac 12" whole.
     public static let titleInset = 20.0
+    /// A chat's title, after its icon in the close button's slot and 7 pt (1b's `gap:7px`).
+    public static let chatTitleInset = 27.0
     /// The selected tab's bar, as thick as the rail's.
     static let barHeight = 2.0
 
@@ -493,6 +493,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     func show(_ item: TabStrip.Item, selected: Bool, look: Look) {
         label.stringValue = item.title
         label.lineBreakMode = item.chat ? .byTruncatingTail : .byTruncatingMiddle
+        titleStart?.constant = item.chat ? Self.chatTitleInset : Self.titleInset
         toolTip = item.title
         chat = item.chat
         mark = item.mark
@@ -652,7 +653,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         bar.layer?.backgroundColor = NSColor(ink.bar).cgColor
         bar.isHidden = !isSelected || renaming
         let loud = isSelected || mark == .needsYou || mark == .unseenTurn
-        label.textColor = NSColor(mark == .ended && !isSelected ? look.textTertiary : loud ? look.text : look.textSecondary)
+        label.textColor = NSColor(mark == .ended ? look.textTertiary : loud ? look.text : look.textSecondary)
         let font = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: loud ? .semibold : .regular)
         if label.font != font { label.font = font }
         close.paint(look)
