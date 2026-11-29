@@ -50,6 +50,9 @@ final class Driver {
     var remembered: String?
     /// The top line `markTop` kept.
     var markedTop: String?
+    /// What `pointerOver` put the pointer over, and the control saying it now, until the next one
+    /// gives it back.
+    var pointed: (target: String, control: NSView)?
     /// The view `hold` kept, and how many refreshes it had made then.
     var held: (view: TerminalView, refreshes: Int)?
     /// How many times the last divider drag held still for the session's resize hold.
@@ -237,6 +240,47 @@ final class Driver {
         }
     }
 
+    /// The pointer over the control saying `target`, as AppKit tells a control it came, the one it
+    /// was over told it left; "" only gives it back.
+    private func pointer(over target: String, within seconds: Double) async -> (Bool, String) {
+        if let pointed { Self.pointer(.mouseExited, pointed.control) }
+        pointed = nil
+        guard !target.isEmpty else { return (true, "the pointer given back") }
+        guard await waitUntil(seconds, { self.control(saying: target) != nil }), let control = control(saying: target) else { return (false, "no control in sight says \(target)") }
+        Self.pointer(.mouseEntered, control)
+        pointed = (target, control)
+        return (true, "the pointer over \(type(of: control)) \(target)")
+    }
+
+    /// The pointer kept over what `pointerOver` named, where the control saying it was made again,
+    /// as a change of look makes a list's rows again.
+    func keepPointed() {
+        guard let pointed, let control = control(saying: pointed.target), control !== pointed.control else { return }
+        Self.pointer(.mouseEntered, control)
+        self.pointed = (pointed.target, control)
+    }
+
+    private func control(saying target: String) -> NSView? {
+        Self.control(saying: target, in: shell.window.contentView?.superview ?? shell.window.contentView)
+    }
+
+    private static func pointer(_ type: NSEvent.EventType, _ control: NSView) {
+        guard let event = NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) else { return }
+        if type == .mouseEntered { control.mouseEntered(with: event) } else { control.mouseExited(with: event) }
+    }
+
+    /// The first control in sight under `view` that says `target`: a button by its title or its
+    /// tooltip, a tab by its title.
+    static func control(saying target: String, in view: NSView?) -> NSView? {
+        guard let view, !view.isHiddenOrHasHiddenAncestor else { return nil }
+        let says: Bool = switch view {
+        case let tab as TabButton: tab.label.stringValue == target
+        case let button as NSButton: button.title == target || button.toolTip == target
+        default: false
+        }
+        return says ? view : view.subviews.lazy.compactMap { control(saying: target, in: $0) }.first
+    }
+
     /// Every word `view` shows, a secure field's text left out: a key typed there is no word to say.
     static func words(in view: NSView?) -> [String] {
         guard let view else { return [] }
@@ -288,6 +332,9 @@ final class Driver {
         }
         if let chat = await performChat(step) {
             return chat
+        }
+        if let target = step.pointerOver {
+            return await pointer(over: target, within: step.seconds ?? 5)
         }
         if let typed = step.type {
             let text = typed.replacingOccurrences(of: "{private}", with: Self.privateFolder)

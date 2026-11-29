@@ -39,10 +39,11 @@ public struct RowState: Equatable, Sendable {
     }
 }
 
-/// How a row is drawn, on paper: no row is ever filled. A chosen row has the bar and its name at
+/// How a row is drawn, on paper: no row is filled at rest. A chosen row has the bar and its name at
 /// full weight: the bar in the accent while its list holds the keys, in the quiet `barIdle` while
 /// another does, as macOS draws a selection; one under the pointer has its name at full weight
-/// too. Its actions show while it is hovered or chosen.
+/// too, on the hover fill, so it reads as one to click. Its actions show while it is hovered or
+/// chosen.
 public struct RowPaint: Equatable, Sendable {
     public let bar: Bool
     /// Its list holds the keys: the bar in the accent.
@@ -52,6 +53,8 @@ public struct RowPaint: Equatable, Sendable {
     public let actions: Bool
     /// A 2 pt `info` line runs along its foot: something under way, about as long as it takes.
     public let progress: Bool
+    /// Under the pointer.
+    public let hovered: Bool
 
     public init(_ state: RowState) {
         bar = state.chosen
@@ -59,6 +62,7 @@ public struct RowPaint: Equatable, Sendable {
         strong = state.chosen || state.hovered
         actions = state.chosen || state.hovered
         progress = false
+        hovered = state.hovered
     }
 
     private init(bar: Bool, keys: Bool, strong: Bool, actions: Bool, progress: Bool) {
@@ -67,6 +71,12 @@ public struct RowPaint: Equatable, Sendable {
         self.strong = strong
         self.actions = actions
         self.progress = progress
+        hovered = false
+    }
+
+    /// Its fill: the hover fill under the pointer, else none.
+    public func fill(_ look: Look) -> Tint? {
+        hovered ? look.fillHover : nil
     }
 
     /// The bar's ink: the accent while the list holds the keys, else the quiet one.

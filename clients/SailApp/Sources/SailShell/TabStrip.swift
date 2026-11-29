@@ -264,7 +264,7 @@ public final class TabStrip: NSView {
         let x = rightToLeft ? Double(box.minX) + width : Double(box.maxX) - width
         count.layer?.backgroundColor = NSColor(Tint(look.chromeWash)).cgColor
         menu.popUp(positioning: nil, at: NSPoint(x: x, y: Double(MenuOpener.corner(under: count).y)), in: count)
-        count.layer?.backgroundColor = NSColor.clear.cgColor
+        count.pointerChanged()
     }
 
     /// The number of tabs, in the strip's mono label.
@@ -417,7 +417,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     /// The selected tab's mark: a 2 pt bar along its bottom edge in `accent`, as the rail's
     /// bar marks its chosen item and Mast underlines its active tab.
     let bar = NSView()
-    private var hovering = false
+    private(set) var hovering = false
     private var grabbedAt: (pointer: Double, origin: Double)?
     private var cancelled = false
 
@@ -653,7 +653,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         bar.layer?.backgroundColor = NSColor(ink.bar).cgColor
         bar.isHidden = !isSelected || renaming
         let loud = isSelected || mark == .needsYou || mark == .unseenTurn
-        label.textColor = NSColor(mark == .ended ? look.textTertiary : loud ? look.text : look.textSecondary)
+        label.textColor = NSColor(mark == .ended ? look.textTertiary : loud || hovering ? look.text : look.textSecondary)
         let font = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: loud ? .semibold : .regular)
         if label.font != font { label.font = font }
         close.paint(look)
@@ -668,14 +668,16 @@ public final class TabButton: NSView, NSTextFieldDelegate {
 }
 
 /// A strip button with no bezel whose keyboard focus (Full Keyboard Access) is a 2 pt ring in the
-/// accent, never the system's ring.
+/// accent, never the system's ring; under the pointer and pressed, a quiet button's fills.
 @MainActor
-public final class RingedButton: NSButton {
+public final class RingedButton: PointerButton {
     private let symbol: String
+    private var look: Look
 
     /// A button showing the strip symbol `symbol`, coloured for `look`.
     init(symbol: String, tip: String, look: Look) {
         self.symbol = symbol
+        self.look = look
         super.init(frame: .zero)
         image = TabButton.symbol(symbol, accessibility: tip, colour: look.textSecondary)
         imagePosition = .imageOnly
@@ -692,8 +694,14 @@ public final class RingedButton: NSButton {
     }
 
     func paint(_ look: Look) {
+        self.look = look
         image = TabButton.symbol(symbol, accessibility: toolTip ?? symbol, colour: look.textSecondary)
         layer?.borderColor = NSColor(look.accent).cgColor
+        pointerChanged()
+    }
+
+    override public func pointerChanged() {
+        layer?.backgroundColor = wash(look).map { NSColor($0).cgColor } ?? NSColor.clear.cgColor
     }
 
     override public func becomeFirstResponder() -> Bool {
@@ -710,11 +718,11 @@ public final class RingedButton: NSButton {
 }
 
 extension TabButton: Marked {
-    /// What the tab draws now: the surface while renamed, the ink pill when chosen, the hover fill
-    /// under the pointer; the rename's ring and the chosen bar in the accent.
+    /// What the tab draws now: the surface while renamed, the hover fill under the pointer; the
+    /// rename's ring and the chosen bar in the accent.
     var drawnInk: (fill: Tint?, edge: Tint, bar: Tint) {
         let renaming = field != nil
-        return (renaming ? Tint(look.surface) : nil, Tint(look.accent), Tint(look.accent))
+        return (renaming ? Tint(look.surface) : hovering ? look.fillHover : nil, Tint(look.accent), Tint(look.accent))
     }
 
     package var drawnMarks: [Mark] {

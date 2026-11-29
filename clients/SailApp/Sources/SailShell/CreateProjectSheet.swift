@@ -492,7 +492,7 @@ final class SheetBody: NSView {
 
 /// An agent's check (`.chk`): a 34 pt tile on the surface in a 1 pt edge, the box (the accent with
 /// its check while chosen, an empty ring while not), then the harness's name. A click turns it,
-/// while it is enabled.
+/// while it is enabled; then the pointer over it turns its edge to ink, as a bordered control's.
 @MainActor
 package final class AgentCheck: NSView {
     static let height = 34.0, box = 14.0, padding = 10.0, boxRadius = 3.0
@@ -511,6 +511,14 @@ package final class AgentCheck: NSView {
 
     var onToggle: @MainActor (Bool) -> Void = { _ in }
     package let label: String
+    package private(set) var hovered = false {
+        didSet { if hovered != oldValue { needsDisplay = true } }
+    }
+
+    /// Its tile's edge now: a secondary button's.
+    package var edge: Tint? {
+        ButtonPaint(.secondary, ButtonState(enabled: isEnabled, hovered: hovered), look: look).edge
+    }
 
     init(_ label: String, look: Look) {
         self.label = label
@@ -529,7 +537,7 @@ package final class AgentCheck: NSView {
 
     package override func draw(_: NSRect) {
         let leftToRight = userInterfaceLayoutDirection != .rightToLeft
-        Draw.box(bounds, radius: Look.contentRadius, fill: Tint(look.surface), edge: look.separatorStrong)
+        Draw.box(bounds, radius: Look.contentRadius, fill: Tint(look.surface), edge: edge)
         let x = leftToRight ? Self.padding : Double(bounds.width) - Self.padding - Self.box
         let box = NSRect(x: x, y: (Double(bounds.height) - Self.box) / 2, width: Self.box, height: Self.box)
         if checked {
@@ -542,6 +550,20 @@ package final class AgentCheck: NSView {
         let size = words.size(), room = Double(bounds.width) - 3 * Self.padding - Self.box
         let textX = leftToRight ? Self.padding * 2 + Self.box : Double(bounds.width) - Self.padding * 2 - Self.box - min(Double(size.width), room)
         words.draw(with: NSRect(x: textX, y: (Double(bounds.height) - Double(size.height)) / 2, width: room, height: Double(size.height)), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+
+    package override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+
+    package override func mouseEntered(with _: NSEvent) {
+        hovered = true
+    }
+
+    package override func mouseExited(with _: NSEvent) {
+        hovered = false
     }
 
     package override func mouseDown(with _: NSEvent) {}

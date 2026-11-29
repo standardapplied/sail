@@ -4,7 +4,8 @@ import SailLook
 /// The app's button, in five kinds and three sizes (`ButtonPaint`, `ButtonSize`), drawn whole by
 /// itself so neither the system accent nor a bezel reaches it. Its frame keeps `Look.haloRoom`
 /// around the box for the focus halo (the alignment rect is the box), so nothing of its own clips
-/// the halo. Hover comes from a tracking area on the box, pressed from the cell's highlight, focus
+/// the halo. Hover comes from a tracking area on the box while the app is active, in a panel that
+/// never takes the keys too (New Session's), pressed from the cell's highlight, focus
 /// from being first responder, which a button only becomes with keyboard navigation on, as on
 /// macOS. In flight it shows a spinner and its "-ing" word, keeps at least its width, and ignores
 /// presses. Return answers it only when it is `isDefault`.
@@ -358,7 +359,7 @@ public final class SailButton: NSButton {
     override public func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: box, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
+        let area = NSTrackingArea(rect: box, options: [.mouseEnteredAndExited, .activeInActiveApp], owner: self)
         addTrackingArea(area)
         hoverArea = area
     }

@@ -674,9 +674,10 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     }
 }
 
-/// A row as the look draws it (`RowPaint`): the fill, the accent bar
-/// at the list's leading edge and the hairline above a list's row; its actions shown while it is
-/// hovered or chosen. VoiceOver reads its words and offers its actions.
+/// A row as the look draws it (`RowPaint`): the hover fill under the pointer (none on a row that
+/// cannot be chosen), the accent bar at the list's leading edge and the hairline above a list's
+/// row; its actions shown while it is hovered or chosen. VoiceOver reads its words and offers its
+/// actions.
 @MainActor
 final class SailRowView: NSTableRowView {
     let rowStyle: RowStyle
@@ -837,8 +838,13 @@ final class SailRowView: NSTableRowView {
             NSColor(item == nil ? look.separator : look.gridLine).setFill()
             NSBezierPath(rect: NSRect(x: 0, y: 0, width: Double(bounds.width), height: 1)).fill()
         }
-        guard item != nil else { return }
+        guard let item else { return }
         let paint = self.paint
+        if !item.inert, let fill = paint.fill(look) {
+            let box = content.insetBy(dx: rowStyle.margin, dy: 0)
+            NSColor(fill).setFill()
+            NSBezierPath(roundedRect: box, xRadius: rowStyle.radius, yRadius: rowStyle.radius).fill()
+        }
         guard paint.bar else { return }
         let ink = barInk, rightToLeft = userInterfaceLayoutDirection == .rightToLeft, half = RowStyle.barWidth / 2
         let top = Double(content.minY) + (min(Double(content.height), rowStyle.height) - rowStyle.bar) / 2
@@ -1427,7 +1433,8 @@ final class ProgressLine: NSView, Marked {
 
 extension SailRowView: Marked {
     package var drawnMarks: [Mark] {
-        paint.bar ? look.marks(line: barInk) : []
+        let fill = item?.inert == false ? paint.fill(look) : nil
+        return look.marks(fill: fill, area: Double(bounds.width * bounds.height)) + (paint.bar ? look.marks(line: barInk) : [])
     }
 }
 

@@ -2,8 +2,10 @@ import AppKit
 import SailLook
 
 /// A segmented control (`.seg`, `.fsw`): a 2 pt inset track on the canvas in a 1 pt edge, equal
-/// segments in medium type, the chosen one, if any, on a surface thumb in its own edge. A click
-/// chooses while it is enabled; disabled, its words are in the tertiary ink.
+/// segments in medium type, the chosen one, if any, on a surface thumb in its own edge. Another
+/// segment under the pointer, or pressed, takes a quiet button's fill and its words the ink. A
+/// click chooses while it is enabled; disabled, its words are in the tertiary ink and it answers
+/// the pointer not at all.
 @MainActor
 package final class Segments<Choice: Equatable>: NSView {
     package static var pad: Double {
@@ -26,6 +28,14 @@ package final class Segments<Choice: Equatable>: NSView {
     private let said: (Choice) -> String
     private let step: Look.Step
     private let height: Double
+    /// The segment under the pointer, and the one a press began on while it is held.
+    package private(set) var pointed: Int? {
+        didSet { if pointed != oldValue { needsDisplay = true } }
+    }
+
+    package private(set) var pressing: Int? {
+        didSet { if pressing != oldValue { needsDisplay = true } }
+    }
 
     /// `choices`, `chosen` among them or none, said in `step`'s size, `height` tall.
     package init(_ choices: [Choice], chosen: Choice?, step: Look.Step, height: Double, look: Look, said: @escaping (Choice) -> String) {
@@ -67,24 +77,54 @@ package final class Segments<Choice: Equatable>: NSView {
 
     package override func draw(_: NSRect) {
         Draw.box(bounds, radius: Look.contentRadius, fill: Tint(look.canvas), edge: look.separatorStrong)
-        for (choice, rect) in zip(choices, rects) {
-            let on = choice == chosen
-            if on { Draw.box(rect, radius: Look.innerRadius, fill: Tint(look.surface), edge: look.separatorStrong) }
-            let words = NSAttributedString(string: said(choice), attributes: [.font: font, .foregroundColor: NSColor(!isEnabled ? look.textTertiary : on ? look.text : look.textSecondary)])
+        for (index, (choice, rect)) in zip(choices, rects).enumerated() {
+            let on = choice == chosen, paint = self.paint(index)
+            if on { Draw.box(rect, radius: Look.innerRadius, fill: Tint(look.surface), edge: look.separatorStrong) } else if let fill = paint.fill { Draw.box(rect, radius: Look.innerRadius, fill: fill, edge: nil) }
+            let words = NSAttributedString(string: said(choice), attributes: [.font: font, .foregroundColor: NSColor(!isEnabled ? look.textTertiary : on ? look.text : paint.label)])
             let measure = words.size()
             words.draw(at: NSPoint(x: Double(rect.midX) - Double(measure.width) / 2, y: Double(rect.midY) - Double(measure.height) / 2))
         }
     }
 
-    package override func mouseDown(with _: NSEvent) {}
+    /// Segment `index` as a quiet button draws it now: its fill and its words' ink.
+    package func paint(_ index: Int) -> ButtonPaint {
+        ButtonPaint(.quiet, ButtonState(enabled: isEnabled, hovered: pointed == index, pressed: pressing == index), look: look)
+    }
+
+    private func segment(at event: NSEvent) -> Int? {
+        let at = convert(event.locationInWindow, from: nil)
+        return rects.firstIndex { $0.contains(at) }
+    }
+
+    package override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+
+    package override func mouseEntered(with event: NSEvent) {
+        pointed = segment(at: event)
+    }
+
+    package override func mouseMoved(with event: NSEvent) {
+        pointed = segment(at: event)
+    }
+
+    package override func mouseExited(with _: NSEvent) {
+        pointed = nil
+    }
+
+    package override func mouseDown(with event: NSEvent) {
+        pressing = segment(at: event)
+    }
 
     package override func acceptsFirstMouse(for _: NSEvent?) -> Bool {
         true
     }
 
     package override func mouseUp(with event: NSEvent) {
-        let at = convert(event.locationInWindow, from: nil)
-        guard isEnabled, let index = rects.firstIndex(where: { $0.contains(at) }) else { return }
+        pressing = nil
+        guard isEnabled, let index = segment(at: event) else { return }
         let choice = choices[index]
         guard choice != chosen else { return }
         chosen = choice

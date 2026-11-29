@@ -21,7 +21,7 @@ import Testing
             "separator": said(look.separator), "separatorStrong": said(look.separatorStrong), "gridLine": said(look.gridLine),
             "accent": hex(look.accent), "accentHover": hex(look.accentHover), "accentPressed": hex(look.accentPressed),
             "onAccent": hex(look.onAccent), "textSelection": said(look.textSelection),
-            "fillPressed": said(look.fillPressed), "skeleton": said(look.skeleton),
+            "fillPressed": said(look.fillPressed), "fillHover": said(look.fillHover),
             "focusHalo": said(look.focusHalo), "error": hex(look.error), "errorHover": hex(look.errorHover), "errorPressed": hex(look.errorPressed),
             "onError": hex(look.onError), "warning": hex(look.warning), "success": hex(look.success), "info": hex(look.info),
             "ink": hex(look.ink), "onInk": hex(look.onInk),
@@ -32,7 +32,7 @@ import Testing
         "canvas": "F8FAFC", "surface": "FDFFFF", "surfacePop": "FFFFFF", "chrome": "F2EBE7", "chromeWash": "E6E0DB", "text": "0E1217", "textSecondary": "383E43",
         "textTertiary": "6D7277", "separator": "0E1217@0.12", "separatorStrong": "0E1217@0.22", "gridLine": "0E1217@0.06", "accent": "FC4926",
         "accentHover": "D73626", "accentPressed": "B92C1E", "onAccent": "FFFFFF", "textSelection": "FC4926@0.20",
-        "fillPressed": "0E1217@0.09", "skeleton": "0E1217@0.05", "focusHalo": "FC4926@0.42", "error": "B91C3C",
+        "fillPressed": "0E1217@0.09", "fillHover": "0E1217@0.05", "focusHalo": "FC4926@0.42", "error": "B91C3C",
         "errorHover": "9F1834", "errorPressed": "89152C", "onError": "FFFFFF", "warning": "9D4260", "success": "256E4A", "info": "17646F",
         "ink": "0E1217", "onInk": "F8FAFC",
     ]
@@ -41,7 +41,7 @@ import Testing
         "canvas": "0A0E11", "surface": "12171B", "surfacePop": "161C21", "chrome": "201919", "chromeWash": "2B2423", "text": "F6F1E9", "textSecondary": "F6F1E9@0.78",
         "textTertiary": "F6F1E9@0.55", "separator": "F6F1E9@0.14", "separatorStrong": "F6F1E9@0.24", "gridLine": "F6F1E9@0.07", "accent": "FC4926",
         "accentHover": "FF7350", "accentPressed": "E23E1D", "onAccent": "0A0E11", "textSelection": "FC4926@0.30",
-        "fillPressed": "F6F1E9@0.10", "skeleton": "F6F1E9@0.06", "focusHalo": "FC4926@0.55", "error": "F2788D",
+        "fillPressed": "F6F1E9@0.10", "fillHover": "F6F1E9@0.06", "focusHalo": "FC4926@0.55", "error": "F2788D",
         "errorHover": "D06779", "errorPressed": "B35968", "onError": "0A0E11", "warning": "D08FA6", "success": "86B89A", "info": "7FBFCA",
         "ink": "F6F1E9", "onInk": "0A0E11",
     ]
@@ -70,7 +70,7 @@ import Testing
         #expect(Self.contrast(look.text.rgb, look.chrome) >= 15, "\(name): text on the chrome is \(Self.contrast(look.text.rgb, look.chrome)):1")
         #expect(look.railChosen.fill == Tint(look.chromeWash) && look.chrome != look.canvas, "\(name): the rail's chosen item is not on the chrome's wash")
         #expect(look.cardEdge == (look.palette.isDark ? look.separator : nil), "\(name): the card's outline is \(String(describing: look.cardEdge))")
-        for (token, tint) in [("fillPressed", look.fillPressed), ("skeleton", look.skeleton)] {
+        for (token, tint) in [("fillPressed", look.fillPressed), ("fillHover", look.fillHover)] {
             #expect(tint.rgb == look.ink && tint.alpha < 0.12, "\(name) \(token) is \(Self.said(tint))")
         }
         for (role, mark) in [("railChosen", look.railChosen), ("well", look.well), ("wellChosen", look.wellChosen), ("avatar", look.avatar)] {
@@ -97,10 +97,10 @@ import Testing
     }
 
     /// The Account view's header disc, as the page's `.av` draws it: the one initial on the hover
-    /// fill (`--hover`, the skeleton's) under a hairline ring (`--sep`), the initial in ink.
+    /// fill (`--hover`, Mast's `--surface-hover`) under a hairline ring (`--sep`), the initial in ink.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theAccountsHeaderDiscIsTheHoverFillUnderAHairline(_ name: String, _ look: Look) {
-        #expect(look.headerAvatar == InkMark(fill: look.skeleton, ink: look.text, edge: look.separator), "\(name): \(look.headerAvatar)")
+        #expect(look.headerAvatar == InkMark(fill: look.fillHover, ink: look.text, edge: look.separator), "\(name): \(look.headerAvatar)")
     }
 
     /// The user menu's turned-over marks (its highlight, its avatar, the chosen Appearance): ink on

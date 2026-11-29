@@ -48,6 +48,32 @@ import Testing
         #expect(told == ["Chat"] && segments.chosen == "Chat")
     }
 
+    /// A segment under the pointer takes a quiet button's hover fill and its words the ink, pressed
+    /// its pressed fill; the chosen one keeps its thumb; disabled, none answers.
+    @Test func aSegmentUnderThePointerAnswersIt() throws {
+        let segments = Self.segments(), look = Look.light, window = NSWindow(contentRect: segments.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView?.addSubview(segments)
+        func event(_ type: NSEvent.EventType, _ index: Int) throws -> NSEvent {
+            let rect = segments.rects[index]
+            return try #require(NSEvent.mouseEvent(
+                with: type, location: segments.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0
+            ))
+        }
+        #expect(segments.paint(1).fill == nil && segments.paint(1).label == look.textSecondary)
+        segments.mouseMoved(with: try event(.mouseMoved, 1))
+        #expect(segments.pointed == 1 && segments.paint(1).fill == look.fillHover && segments.paint(1).label == look.text && segments.paint(0).fill == nil)
+        segments.mouseDown(with: try event(.leftMouseDown, 1))
+        #expect(segments.paint(1).fill == look.fillPressed)
+        segments.mouseUp(with: try event(.leftMouseUp, 1))
+        #expect(segments.pressing == nil && segments.chosen == "Chat")
+        segments.mouseMoved(with: try event(.mouseMoved, 0))
+        segments.isEnabled = false
+        #expect(segments.paint(0).fill == nil && segments.paint(0).label == look.textSecondary, "a disabled control answers the pointer")
+        segments.mouseExited(with: try event(.mouseMoved, 0))
+        #expect(segments.pointed == nil)
+    }
+
     /// The darkest ink `segments` draws over its track, as a brightness from 0 to 1: its rounded
     /// corners' clear pixels are no ink.
     static func darkest(_ segments: Segments<String>) throws -> Double {

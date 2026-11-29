@@ -90,7 +90,8 @@ public struct ButtonState: Equatable, Sendable {
 
 /// How a button of `kind` is drawn in `state`: no hover or press while disabled, no press while in
 /// flight; hover on a bordered kind turns its edge to ink (Mast), or to the error colour on a
-/// destructive-quiet one, which takes no pressed fill.
+/// destructive-quiet one, which takes no pressed fill; a quiet one takes the hover fill, Mast's
+/// icon button's, and every quiet control drawn by hand takes its fill from here.
 public struct ButtonPaint: Equatable, Sendable {
     public let fill: Tint?
     public let edge: Tint?
@@ -117,7 +118,7 @@ public struct ButtonPaint: Equatable, Sendable {
             (fill, edge, label, bold) = (pressed ? look.fillPressed : Tint(look.surface), hovered ? look.text : look.separatorStrong, look.text, false)
             spinner = .plain(look)
         case .quiet:
-            (fill, edge, label, bold) = (pressed ? look.fillPressed : nil, nil, hovered ? look.text : look.textSecondary, false)
+            (fill, edge, label, bold) = (pressed ? look.fillPressed : hovered ? look.fillHover : nil, nil, hovered ? look.text : look.textSecondary, false)
             spinner = .plain(look)
         case .destructiveQuiet:
             (fill, edge, label, bold) = (Tint(look.surface), hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), false)

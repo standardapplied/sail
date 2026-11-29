@@ -8,8 +8,8 @@ import Testing
 
 /// Rows, tiles, banners, empty tiles and where a tooltip goes, as the component sheet draws them.
 @Suite struct RowAndNoticeTests {
-    /// On paper no row is filled: chosen, it has the bar and its name at full weight; under the
-    /// pointer, its name at full weight and its actions; the create row open has the bar; refused,
+    /// On paper no row is filled at rest: chosen, it has the bar and its name at full weight; under
+    /// the pointer, its name at full weight and its actions; the create row open has the bar; refused,
     /// nothing; under way, its progress line.
     /// The files tree's row, as the files mockup's third pass draws it: 24 pt, 6 pt in from both
     /// sides with 5 pt corners, its content 4 pt in and 12 pt further each level, the 2 x 14 bar.
@@ -21,13 +21,25 @@ import Testing
 
     @Test func eachRowStateIsTheSheets() {
         let rest = RowPaint(RowState())
-        #expect(!rest.bar && !rest.strong && !rest.actions)
+        #expect(!rest.bar && !rest.strong && !rest.actions && rest.fill(.light) == nil)
         let hovered = RowPaint(RowState(hovered: true))
         #expect(!hovered.bar && hovered.strong && hovered.actions)
         for chosen in [RowPaint(RowState(chosen: true)), RowPaint(RowState(chosen: true, emphasized: true, hovered: true))] {
             #expect(chosen.bar && chosen.strong && chosen.actions, "the chosen row is not found by its bar and its weight")
         }
         #expect(RowPaint.naming.bar && !RowPaint.refused.bar && !RowPaint.refused.actions && RowPaint.creating.progress && RowPaint.creating.actions)
+    }
+
+    /// Only the row under the pointer is filled, with the hover fill (Mast's `--surface-hover`),
+    /// chosen or not; at rest, chosen, or drawn by a paint of its own, none is.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func onlyTheRowUnderThePointerIsFilled(_ name: String, _ look: Look) {
+        for state in [RowState(hovered: true), RowState(chosen: true, emphasized: true, hovered: true)] {
+            #expect(RowPaint(state).fill(look) == look.fillHover, "\(name): \(state) is not filled")
+        }
+        for paint in [RowPaint(RowState()), RowPaint(RowState(chosen: true, emphasized: true)), .naming, .refused, .creating] {
+            #expect(paint.fill(look) == nil, "\(name): \(paint) is filled")
+        }
     }
 
     /// M1: the chosen row's bar says whether its list holds the keys, as macOS's selection does: in

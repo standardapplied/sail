@@ -26,7 +26,7 @@ import Testing
             ]
         case .quiet:
             return [
-                Wanted(fill: nil, edge: nil, label: look.textSecondary), Wanted(fill: nil, edge: nil, label: look.text),
+                Wanted(fill: nil, edge: nil, label: look.textSecondary), Wanted(fill: look.fillHover, edge: nil, label: look.text),
                 Wanted(fill: look.fillPressed, edge: nil, label: look.text),
             ]
         case .destructiveQuiet:

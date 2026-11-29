@@ -318,6 +318,52 @@ import Testing
         #expect(Set(widths).count == 3, "the Open's width does not change with each state: \(widths)")
     }
 
+    /// A button answers the pointer while the app is active, in a panel that never takes the keys
+    /// too (New Session's Start and pop-ups), not only in the key window.
+    @Test func aButtonAnswersThePointerInAPanelThatNeverTakesTheKeys() {
+        let button = Self.sized(SailButton("Start", kind: .primary, look: .light, target: nil, action: nil))
+        button.updateTrackingAreas()
+        let options = button.trackingAreas.map(\.options)
+        #expect(options.count == 1 && options.allSatisfy { $0.contains(.activeInActiveApp) && !$0.contains(.activeInKeyWindow) }, "\(options)")
+    }
+
+    /// A row under the pointer stands on the hover fill inside its margins, at its corners, in each
+    /// list's style; a row that cannot be chosen, and a row at rest, stand on nothing.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func aRowUnderThePointerStandsOnTheHoverFill(_ name: String, _ look: Look) {
+        let surface = NSColor(Tint(look.surface))
+        for style in [RowStyle.sidebar, .list, .tree] {
+            for inert in [false, true] {
+                let item = SailList.Item(id: "dock", name: "dock", voice: "dock", content: NSView(), inert: inert)
+                let row = SailRowView(rowStyle: style, look: look, item: item, first: true)
+                row.frame = NSRect(x: 0, y: 0, width: 200, height: style.height)
+                let middle = NSPoint(x: 100, y: style.height / 2), margin = NSPoint(x: style.margin / 2, y: style.height / 2)
+                let bare = Self.swatch(surface, [], scale: 2), washed = Self.swatch(surface, [NSColor(look.fillHover)], scale: 2)
+                #expect(Self.tells(Self.colour(row, on: surface, at: middle, scale: 2), bare, from: washed), "\(name) \(style.height) pt row at rest is filled")
+                row.hovered = true
+                let inside = Self.colour(row, on: surface, at: middle, scale: 2)
+                #expect(Self.tells(inside, inert ? bare : washed, from: inert ? washed : bare), "\(name) \(style.height) pt row, inert \(inert), hovered: \(inside)")
+                if style.margin > 0 {
+                    #expect(Self.tells(Self.colour(row, on: surface, at: margin, scale: 2), bare, from: washed), "\(name): the fill reaches into the row's margin")
+                }
+            }
+        }
+    }
+
+    /// A button AppKit draws takes a quiet button's fills: the hover fill under the pointer, the
+    /// pressed fill while held, neither while disabled.
+    @Test func aPointerButtonTakesAQuietButtonsFills() throws {
+        let look = Look.light, button = PointerButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+        #expect(button.wash(look) == nil)
+        button.mouseEntered(with: try Self.entered())
+        #expect(button.wash(look) == look.fillHover)
+        button.highlight(true)
+        #expect(button.wash(look) == look.fillPressed)
+        button.highlight(false)
+        button.isEnabled = false
+        #expect(button.wash(look) == nil, "a disabled button answers the pointer")
+    }
+
     /// The label is drawn, centred in the box within a point.
     @Test func theLabelsInkIsCentredInTheBox() {
         let button = Self.sized(SailButton("Start and Open", kind: .secondary, look: .light, target: nil, action: nil))

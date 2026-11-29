@@ -64,8 +64,9 @@ public struct Look: Equatable, Sendable {
     public let onAccent: RGB
     /// Under a control while it is pressed: the one neutral fill, and never at rest.
     public let fillPressed: Tint
-    /// The placeholder shapes drawn while something loads.
-    public let skeleton: Tint
+    /// Under a control or a row while the pointer is over it, and the placeholder shapes drawn
+    /// while something loads: Mast's `--surface-hover`.
+    public let fillHover: Tint
     public private(set) var focusHalo: Tint
     /// Under selected text, in fields and in the terminal: the accent's one tint besides the halo.
     public let textSelection: Tint
@@ -84,7 +85,7 @@ public struct Look: Equatable, Sendable {
         textSecondary: Tint(0xF6F1E9, alpha: 0.78), textTertiary: Tint(0xF6F1E9, alpha: 0.55), separator: Tint(0xF6F1E9, alpha: 0.14),
         separatorStrong: Tint(0xF6F1E9, alpha: 0.24), gridLine: Tint(0xF6F1E9, alpha: 0.07), accent: RGB(0xFC4926), accentHover: RGB(0xFF7350),
         accentPressed: RGB(0xE23E1D), onAccent: RGB(0x0A0E11),
-        fillPressed: Tint(0xF6F1E9, alpha: 0.10), skeleton: Tint(0xF6F1E9, alpha: 0.06), focusHalo: Tint(0xFC4926, alpha: 0.55), textSelection: Tint(0xFC4926, alpha: 0.30), error: RGB(0xF2788D), errorHover: RGB(0xD06779),
+        fillPressed: Tint(0xF6F1E9, alpha: 0.10), fillHover: Tint(0xF6F1E9, alpha: 0.06), focusHalo: Tint(0xFC4926, alpha: 0.55), textSelection: Tint(0xFC4926, alpha: 0.30), error: RGB(0xF2788D), errorHover: RGB(0xD06779),
         errorPressed: RGB(0xB35968), onError: RGB(0x0A0E11),
         warning: RGB(0xD08FA6), success: RGB(0x86B89A), info: RGB(0x7FBFCA), ink: RGB(0xF6F1E9), onInk: RGB(0x0A0E11)
     ).withTerminalInk()
@@ -94,7 +95,7 @@ public struct Look: Equatable, Sendable {
         textSecondary: Tint(0x383E43), textTertiary: Tint(0x6D7277), separator: Tint(0x0E1217, alpha: 0.12), separatorStrong: Tint(0x0E1217, alpha: 0.22),
         gridLine: Tint(0x0E1217, alpha: 0.06), accent: RGB(0xFC4926), accentHover: RGB(0xD73626), accentPressed: RGB(0xB92C1E),
         onAccent: RGB(0xFFFFFF),
-        fillPressed: Tint(0x0E1217, alpha: 0.09), skeleton: Tint(0x0E1217, alpha: 0.05), focusHalo: Tint(0xFC4926, alpha: 0.42),
+        fillPressed: Tint(0x0E1217, alpha: 0.09), fillHover: Tint(0x0E1217, alpha: 0.05), focusHalo: Tint(0xFC4926, alpha: 0.42),
         textSelection: Tint(0xFC4926, alpha: 0.20), error: RGB(0xB91C3C), errorHover: RGB(0x9F1834), errorPressed: RGB(0x89152C), onError: RGB(0xFFFFFF), warning: RGB(0x9D4260), success: RGB(0x256E4A),
         info: RGB(0x17646F), ink: RGB(0x0E1217), onInk: RGB(0xF8FAFC)
     ).withTerminalInk()
@@ -174,10 +175,10 @@ public struct Look: Equatable, Sendable {
         InkMark(fill: nil, ink: text, edge: separatorStrong)
     }
 
-    /// The Account view's header disc (the page's `.av`): the one initial on the hover fill, the
-    /// skeleton's, under a hairline ring.
+    /// The Account view's header disc (the page's `.av`): the one initial on the hover fill under a
+    /// hairline ring.
     public var headerAvatar: InkMark {
-        InkMark(fill: skeleton, ink: text, edge: separator)
+        InkMark(fill: fillHover, ink: text, edge: separator)
     }
 
     /// This look with its terminal's selection, `textSelection` over the terminal's background under

@@ -1133,7 +1133,7 @@ package final class NewSessionRow: NSView {
     private let look: Look
     private let mono: LabelFont
     private let direction: NSUserInterfaceLayoutDirection
-    /// Under the pointer: its name at full weight, its tile outlined in ink.
+    /// Under the pointer: on the hover fill, its name at full weight, its tile outlined in ink.
     package var hovered = false {
         didSet {
             guard hovered != oldValue else { return }
@@ -1202,7 +1202,13 @@ package final class NewSessionRow: NSView {
         return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
+    /// Its fill: a row's under the pointer.
+    package var fill: Tint? {
+        RowPaint(RowState(chosen: chosen, hovered: hovered)).fill(look)
+    }
+
     package override func draw(_: NSRect) {
+        if let fill { Draw.box(bounds, radius: 0, fill: fill, edge: nil) }
         let ink = off ? look.textTertiary : well.ink
         let box = mirrored(NSRect(x: Self.inset, y: (Double(bounds.height) - Self.tile) / 2, width: Self.tile, height: Self.tile))
         Draw.box(box, radius: Look.contentRadius, fill: well.fill, edge: well.edge)
