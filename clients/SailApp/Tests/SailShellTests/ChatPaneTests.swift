@@ -139,8 +139,12 @@ import Testing
         try desk.append("mode_changed", to: Self.five, ["mode": "plan"])
         #expect(await RunnerTabTests.until { view.composer.mode.isHidden }, "another mode was said in New session's words")
         view.stopFollowing()
-        let narrow = try Self.pane(desk, chat: nil, size: NSSize(width: 240, height: 500))
-        #expect(narrow.composer.mode.isHidden, "the mode was cut to \(narrow.composer.mode.frame.width) pt in a 240 pt pane, not dropped whole")
+        for width in [160.0, 240.0, 480.0] {
+            let composer = try Self.pane(desk, chat: nil, size: NSSize(width: width, height: 500)).composer, mode = composer.mode
+            let controls = ([composer.send, composer.stop, composer.newLine] as [NSView]).filter { !$0.isHidden }.map { Double($0.frame.minX) }.min() ?? .infinity
+            #expect(mode.isHidden || (mode.frame.width == mode.fittingSize.width && Double(mode.frame.maxX) <= controls), "the mode is cut or under a control at \(width) pt: \(mode.frame)")
+        }
+        #expect(try Self.pane(desk, chat: nil, size: NSSize(width: 160, height: 500)).composer.mode.isHidden, "the mode was not dropped whole where it cannot fit")
     }
 
     /// ⏎ sends and clears the field; ⇧⏎ makes a new line; ⏎ while an input method composes sends
