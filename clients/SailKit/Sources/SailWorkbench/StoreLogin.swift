@@ -76,7 +76,7 @@ public struct StoreLogin: Equatable, Sendable {
     public static func unread(_ error: SailError, address: String) -> String {
         switch error {
         case let .refused(refusal): refusal.message
-        case .unreachable: "Can't reach \(place(address)). Nothing can be stored now."
+        case .unreachable: "Can't reach \(place(address)) to store a key."
         default: error.said(at: place(address))
         }
     }
@@ -228,22 +228,18 @@ public struct StoreLogin: Equatable, Sendable {
         "Store \(display) key"
     }
 
-    /// The panel's one quiet line once stored: the clipboard's sentence when it was cleared, and
-    /// what the server says once of runs on a login it replaced.
+    /// The one quiet line once stored, the key's name and, when it was cleared, the clipboard's
+    /// sentence: one line under Sign in.
     public var stored: String? {
-        line { "Stored \(display) key “\($0)”." }
+        guard case let .stored(answer, cleared) = stage else { return nil }
+        return "Stored “\(answer.login.name)”." + (cleared ? " Clipboard cleared." : "")
     }
 
     /// The line in place of ``stored`` where the key could not be made the one Start takes (``use``
     /// not answered or refused, the key removed meanwhile among them): whatever the reason, the
     /// same plain sentence, what to do first, never the server's words.
     public var notUsed: String? {
-        line { "Start still takes your earlier key: store “\($0)” again to switch." }
-    }
-
-    /// `said` of the key's name, then the clipboard's sentence and the server's note.
-    private func line(_ said: (String) -> String) -> String? {
-        guard case let .stored(answer, cleared) = stage else { return nil }
-        return said(answer.login.name) + (cleared ? " Clipboard cleared." : "") + (answer.note.map { " " + $0 } ?? "")
+        guard case let .stored(answer, _) = stage else { return nil }
+        return "Start uses the old key; store “\(answer.login.name)” again."
     }
 }
