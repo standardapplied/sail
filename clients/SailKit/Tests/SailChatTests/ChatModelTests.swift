@@ -392,7 +392,8 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
     }
 
     /// Every send that fails is unsent, in order, with its reason, until the view dismisses it;
-    /// a later message of the same words makes maybe sent only the first one still listed.
+    /// each later message of the same words makes maybe sent the first one still listed and not
+    /// yet maybe sent.
     @Test func everyFailedSendIsUnsentUntilDismissed() async throws {
         let desk = try ChatDesk()
         try desk.append("message", to: "c", ["text": "hi"])
@@ -412,6 +413,9 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         try desk.append("message", to: "c", ["text": "yes"])
         try await model.read("c", from: desk)
         #expect(model.unsent.map(\.maybeSent) == [true, false])
+        try desk.append("message", to: "c", ["text": "yes"])
+        try await model.read("c", from: desk)
+        #expect(model.unsent.map(\.maybeSent) == [true, true])
         model.dismiss(first)
         model.dismiss(again)
         #expect(model.unsent.isEmpty)
