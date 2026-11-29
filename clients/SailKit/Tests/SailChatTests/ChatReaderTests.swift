@@ -57,6 +57,29 @@ final class Flaky: Transport, Sendable {
     }
 }
 
+/// A desk whose answer, or failure, comes back to a reader cancelled meanwhile: the tab closed
+/// just as the read came back.
+final class LateAnswer: Transport, Sendable {
+    private let desk: ChatDesk
+    private let failing: Bool
+
+    init(_ desk: ChatDesk, failing: Bool) {
+        self.desk = desk
+        self.failing = failing
+    }
+
+    func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
+        let response = try await desk.send(request)
+        withUnsafeCurrentTask { $0?.cancel() }
+        if failing { throw .unreachable("the network went away") }
+        return response
+    }
+
+    func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
+        try await desk.open(request)
+    }
+}
+
 func client(_ transport: any Transport, ended: Tally = Tally()) -> SailClient {
     SailClient(transport: transport, token: "sess_k3", ended: ended.tell)
 }
@@ -242,6 +265,15 @@ func take(_ reads: inout AsyncStream<ChatRead>.Iterator, into model: inout ChatM
         readers.stop(six)
         #expect(await reads.next() == nil)
         #expect(desk.held == 0 && readers.following.isEmpty)
+    }
+
+    /// A reader cancelled while its read came back hands nothing on, page or trouble, and asks
+    /// nothing more.
+    @Test(arguments: [false, true]) func aCancelledReadersLateAnswerIsDropped(failing: Bool) async throws {
+        let desk = try ChatDesk("chat-items"), handed = Tally(), waits = Waits()
+        let reader = ChatReader(five, on: client(LateAnswer(desk, failing: failing)), pause: waits.pause)
+        await Task { await reader.read(after: 0) { _ in handed.tell() } }.value
+        #expect(handed.count == 0 && desk.requests.count == 1 && waits.all.isEmpty)
     }
 
     /// Following a chat again cancels its earlier reader: one reader per chat, so its pages

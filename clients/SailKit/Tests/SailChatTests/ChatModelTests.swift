@@ -149,6 +149,16 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         var model = ChatModel()
         model.take(.page(try page(log)))
         #expect(Open(model.state) == row.state)
+        #expect(model.title == row.title)
+    }
+
+    /// The listing's idle chat has no item yet: a model of an empty log is idle and untitled.
+    @Test func theListedIdleChatIsAnEmptyLog() throws {
+        let listing = try Endpoint.sessions(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: try Exchange("workspace-sessions-chats").body))
+        let idle = try #require(listing.chats.first { $0.name == "00000000-0000-7000-8000-000000000021" })
+        var model = ChatModel()
+        model.take([], ended: false)
+        #expect(Open(model.state) == idle.state && idle.state == .known(.idle) && model.title == idle.title)
     }
 
     /// A turn is an error only when its `turn_ended` follows its `failed`: one cut after it failed
@@ -245,9 +255,25 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         let send = model.send("yes")
         try desk.append("message", to: "c", ["text": "yes"])
         try await model.read("c", from: desk)
-        #expect(model.sending.map(\.id) == [send])
-        #expect(model.notSent(send, .unreachable("the network went away")) == "yes")
-        #expect(model.unsent?.reason == .unreachable("the network went away"))
+        #expect(drawn(model, "yes") == 1)
+        model.notSent(send, .unreachable("the network went away"))
+        #expect(model.unsent.map(\.id) == [send] && model.unsent.map(\.text) == ["yes"])
+        #expect(model.unsent.map(\.reason) == [.unreachable("the network went away")])
+    }
+
+    /// An answer naming no request this app read, while it holds none it could not read, leaves
+    /// nothing counted: two unreadable requests held later close only once both are accounted for.
+    @Test func aStrayAnswerCountsForNoUnreadableRequestHeldLater() async throws {
+        let desk = try ChatDesk()
+        try desk.append("message", to: "c")
+        try desk.append("answered", to: "c", ["request": "a newer kind's", "by": "uday", "decision": "allow"])
+        let first = try desk.append("permission", to: "c", ["id": 1])
+        let second = try desk.append("permission", to: "c", ["id": 2])
+        var model = ChatModel()
+        try await model.read("c", from: desk)
+        try desk.append("answered", to: "c", ["request": "the first's", "by": "uday", "decision": "allow"])
+        try await model.read("c", from: desk)
+        #expect(model.card(first)?.closed == nil && model.card(second)?.closed == nil && model.held.count == 2)
     }
 
     /// Answers for requests this app could not read close none of them until each is accounted
@@ -288,6 +314,7 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
             ("\u{2067}" + "word ".repeated(20) + "\u{2069}", "word ".repeated(16).trimmingCharacters(in: .whitespaces)),
             (kept, kept), ("x" + family.repeated(12), "x" + family.repeated(11)), ("x" + flag.repeated(40), "x" + flag.repeated(39)),
             (zalgo, String(String.UnicodeScalarView(zalgo.unicodeScalars.prefix(80)))),
+            ("\n".repeated(1030) + "hello", nil), ("\n".repeated(1019) + "hello", "hello"), ("\n".repeated(1020) + "hello", "hell"),
         ]
         for (said, title) in vectors {
             #expect(ChatModel.title(said) == title, "\(said.unicodeScalars.map { String($0.value, radix: 16) })")
@@ -334,15 +361,64 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         _ = try await client(desk).send(.send("hi there", chat: five))
         if itemFirst {
             try await model.read(five, from: desk)
-            #expect(model.notSent(send, .unreachable("the connection broke")) == "hi there")
+            #expect(drawn(model, "hi there") == 1)
+            model.notSent(send, .unreachable("the connection broke"))
         } else {
-            #expect(model.notSent(send, .unreachable("the connection broke")) == "hi there")
-            #expect(model.unsent?.maybeSent == false)
+            model.notSent(send, .unreachable("the connection broke"))
+            #expect(model.unsent.map(\.maybeSent) == [false])
             try await model.read(five, from: desk)
         }
-        #expect(model.unsent == ChatModel.Unsent(text: "hi there", reason: .unreachable("the connection broke"), maybeSent: true))
+        #expect(model.unsent == [ChatModel.Unsent(id: send, text: "hi there", reason: .unreachable("the connection broke"), maybeSent: true)])
         #expect(drawn(model, "hi there") == 1)
         #expect(desk.requests.filter { $0.method == .post }.count == 1)
+    }
+
+    /// A send that really failed is never said maybe sent by an earlier send of the same words
+    /// whose item the reader reads late, whether that send's answer bound it or not.
+    @Test(arguments: [true, false]) func anEarlierSendOfTheSameWordsNeverMakesAFailedOneMaybeSent(bound: Bool) async throws {
+        let desk = try ChatDesk()
+        try desk.append("message", to: "c", ["text": "hi"])
+        try desk.append("turn_ended", to: "c")
+        var model = ChatModel()
+        try await model.read("c", from: desk)
+        let first = model.send("yes")
+        let taken = try await client(desk).send(.send("yes", chat: "c"))
+        if bound { model.sent(first, taken) }
+        let second = model.send("yes")
+        model.notSent(second, .unreachable("the network went away"))
+        try await model.read("c", from: desk)
+        #expect(model.unsent.map(\.maybeSent) == [false])
+        #expect(drawn(model, "yes") == 1)
+    }
+
+    /// Every send that fails is unsent, in order, with its reason, until the view dismisses it;
+    /// each later message of the same words makes maybe sent the first one still listed and not
+    /// yet maybe sent.
+    @Test func everyFailedSendIsUnsentUntilDismissed() async throws {
+        let desk = try ChatDesk()
+        try desk.append("message", to: "c", ["text": "hi"])
+        try desk.append("turn_ended", to: "c")
+        var model = ChatModel()
+        try await model.read("c", from: desk)
+        let first = model.send("yes"), again = model.send("yes"), tests = model.send("and run the tests")
+        model.notSent(first, .unreachable("the network went away"))
+        model.notSent(again, .unreachable("the network went away"))
+        model.notSent(tests, .unreachable("the server restarted"))
+        #expect(model.unsent.map(\.id) == [first, again, tests] && model.sending.isEmpty)
+        #expect(model.unsent.map(\.reason) == [.unreachable("the network went away"), .unreachable("the network went away"), .unreachable("the server restarted")])
+        model.dismiss(tests)
+        try desk.append("message", to: "c", ["text": "and run the tests"])
+        try await model.read("c", from: desk)
+        #expect(model.unsent.map(\.id) == [first, again] && model.unsent.map(\.maybeSent) == [false, false])
+        try desk.append("message", to: "c", ["text": "yes"])
+        try await model.read("c", from: desk)
+        #expect(model.unsent.map(\.maybeSent) == [true, false])
+        try desk.append("message", to: "c", ["text": "yes"])
+        try await model.read("c", from: desk)
+        #expect(model.unsent.map(\.maybeSent) == [true, true])
+        model.dismiss(first)
+        model.dismiss(again)
+        #expect(model.unsent.isEmpty)
     }
 
     /// A send's answer names its item: the same words said on another Mac just before are that
@@ -372,8 +448,8 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
             _ = try await client(desk).send(.send("more", chat: five))
             Issue.record("an ended chat took a message")
         } catch {
-            #expect(model.notSent(send, error) == "more")
-            #expect(model.unsent?.reason.description == "This chat has ended, so it takes no message." && model.unsent?.maybeSent == false)
+            model.notSent(send, error)
+            #expect(model.unsent.map(\.reason.description) == ["This chat has ended, so it takes no message."] && model.unsent.map(\.maybeSent) == [false])
         }
         #expect(drawn(model, "more") == 0 && desk.requests.filter { $0.method == .post }.count == 1)
     }
