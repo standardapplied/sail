@@ -263,6 +263,29 @@ public final class WorkbenchView: NSView {
         chats.values.forEach { $0.stopFollowing() }
     }
 
+    /// Its window's key changes, told to the model: a chat's turn is seen only in a key window.
+    private var keyWatch: [any NSObjectProtocol] = []
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        keyWatch.forEach(NotificationCenter.default.removeObserver)
+        keyWatch = []
+        guard let window else { return }
+        keyWatch = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.keyChanged() }
+            }
+        }
+        keyChanged()
+    }
+
+    private func keyChanged() {
+        let key = window?.isKeyWindow == true
+        guard key != model.windowKey else { return }
+        model.setWindowKey(key)
+        apply()
+    }
+
     /// Draws the model, by frames and `isHidden` only (W2), and keeps it soon after.
     func apply() {
         if model.focusedPane?.id != shownFocus {

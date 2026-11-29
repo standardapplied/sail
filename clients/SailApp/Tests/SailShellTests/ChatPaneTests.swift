@@ -106,6 +106,41 @@ import Testing
         view.stopFollowing()
     }
 
+    /// A refused send says the server's words and puts its words back in the empty field; sending
+    /// again lets the line go; words edited away let the message go; one refused while the field
+    /// held other words says its own.
+    @Test func aRefusedSendComesBackOnlyIntoAnEmptyField() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        desk.refuse(.send, as: "refusal-chat-ended")
+        view.composer.text = "Fix the berths"
+        view.composer.sendPressed()
+        #expect(await RunnerTabTests.until { view.composer.text == "Fix the berths" }, "the refused words did not come back")
+        let reason = try #require(view.conversation.model.unsent.first?.reason.description)
+        #expect(view.composer.notice.stringValue == reason && view.composer.notice.textColor == NSColor(Look.light.error))
+        desk.refuse(.send, as: "refusal-chat-ended")
+        view.composer.text = "And the piers"
+        view.composer.sendPressed()
+        #expect(await RunnerTabTests.until { view.conversation.model.unsent.count == 1 && view.composer.text == "And the piers" })
+        view.composer.text = "And the piers, all of them"
+        #expect(view.conversation.model.unsent.isEmpty && view.composer.notice.isHidden, "a message whose words were edited away kept its line")
+        #expect(ChatPane.said(.notSent(text: "Fix the berths at pier four before the tide turns tonight", reason: reason), look: .light).words == "Not sent: “Fix the berths at pier four before the…”. \(reason)")
+        view.stopFollowing()
+    }
+
+    /// The composer says New session's mode in its words while the chat is in that mode, and nothing
+    /// once another mode is in force, whose words it was not given.
+    @Test func theModeIsSaidWhileTheChatIsInIt() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        #expect(!view.composer.mode.isHidden && view.composer.mode.stringValue == "Asks first", "the mode \(String(describing: view.conversation.model.mode)) was said as \(view.composer.mode.stringValue)")
+        try desk.append("mode_changed", to: Self.five, ["mode": "plan"])
+        #expect(await RunnerTabTests.until { view.composer.mode.isHidden }, "another mode was said in New session's words")
+        view.stopFollowing()
+    }
+
     /// ⏎ sends and clears the field; ⇧⏎ makes a new line; ⏎ while an input method composes sends
     /// nothing.
     @Test func returnSendsAndShiftReturnAndMarkedTextDoNot() async throws {

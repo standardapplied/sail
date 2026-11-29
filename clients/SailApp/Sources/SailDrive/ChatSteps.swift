@@ -82,6 +82,12 @@ extension Driver {
         if step.chatScrollTop == true {
             return shell.thisMac.scrollChatToTop() ? (true, "scrolled to the top") : (false, "no chat in front")
         }
+        if let marks = step.tabMarks {
+            let model = { self.shell.thisMac.model }
+            let shown = { Set(model().tabs.map { "\(model().mark(of: $0.id))" }) }
+            let all = await waitUntil(step.seconds ?? 10) { Set(marks).isSubset(of: shown()) }
+            return (all, "the strip marks \(shown().sorted()), \(marks) wanted")
+        }
         if let count = step.chatEnds {
             let ended = await waitUntil(step.seconds ?? 10) { desk.requests.filter { $0.path.hasSuffix(":end") }.count == count }
             return (ended, "\(desk.requests.filter { $0.path.hasSuffix(":end") }.count) ended, \(count) wanted")

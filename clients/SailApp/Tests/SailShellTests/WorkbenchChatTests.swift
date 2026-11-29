@@ -89,6 +89,31 @@ import Testing
         #expect(tab.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .semibold))
         let listed = try #require(bench.tabItems().last)
         #expect(listed.image?.isTemplate == false, "a chat's menu image is a template, so its mark has no colour")
+        let bitmap = try #require(listed.image?.representations.first as? NSBitmapImageRep, "a chat's menu image is left to be drawn later")
+        let dot = try #require(bitmap.colorAt(x: Int(TabIcon.slot), y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        let red = try #require(NSColor(Look.light.error).usingColorSpace(.sRGB))
+        #expect(abs(dot.redComponent - red.redComponent) < 0.08 && abs(dot.greenComponent - red.greenComponent) < 0.08, "the needs-you dot is \(dot), not the error ink")
+    }
+
+    /// A turn that ends while the window is not key is unseen, though its tab is in front; the
+    /// window taking key status again sees it.
+    @Test func aTurnEndedOutOfAKeyWindowIsUnseenUntilTheWindowIsKey() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
+        let session = try #require(bench.model.focusedPane?.session)
+        try desk.append("text", to: session)
+        #expect(await RunnerTabTests.until { bench.model.mark(of: tab) == .working })
+        window.key = false
+        try desk.append("turn_ended", to: session)
+        #expect(await RunnerTabTests.until { bench.model.mark(of: tab) == .unseenTurn }, "a turn ended out of sight is not unseen")
+        window.key = true
+        #expect(await RunnerTabTests.until { bench.model.mark(of: tab) == .none }, "the window key again did not see the turn")
     }
 
     /// Invariant 8: ⌘W on a chat between turns ends it at once, posting `:end`; mid-turn it asks,

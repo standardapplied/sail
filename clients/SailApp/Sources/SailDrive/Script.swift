@@ -742,4 +742,6 @@ struct Step: Decodable {
     var chatScrollTop: Bool?
     /// So many chats were ended on the server (`:end`), within `seconds` (10 by default).
     var chatEnds: Int?
+    /// The strip's tabs between them show each of these marks, within `seconds` (10 by default).
+    var tabMarks: [String]?
 }

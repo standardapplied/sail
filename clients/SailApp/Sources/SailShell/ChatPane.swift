@@ -228,7 +228,7 @@ final class ChatPane: NSView {
     /// A message's first line, cut past 40 characters.
     static func short(_ text: String) -> String {
         let first = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
-        return first.count > 40 ? String(first.prefix(39)) + "…" : first
+        return first.count > 40 ? first.prefix(39).trimmingCharacters(in: .whitespaces) + "…" : first
     }
 
     private func send(_ text: String) {
