@@ -167,7 +167,6 @@ import Testing
     }
 
     @Test func theHeaderSaysWhereAndSinceWhen() {
-        #expect(ChatWords.opening(workspace: "dock", project: "harbor", harness: "Claude Code") == "in dock · harbor · Claude Code")
         let at = Date(timeIntervalSince1970: 1_700_000_000)
         let started = at.formatted(Date.FormatStyle(date: .omitted, time: .shortened))
         #expect(ChatWords.place(harness: "Claude Code", workspace: "dock", project: "harbor", started: at) == "Claude Code · dock · harbor · started \(started)")

@@ -98,11 +98,6 @@ public enum ChatWords {
         return first.count > 40 ? first.prefix(39).trimmingCharacters(in: .whitespaces) + "…" : first
     }
 
-    /// The header's line under a new chat: where it will work, then with what.
-    public static func opening(workspace: String, project: String, harness: String) -> String {
-        "in \(workspace) · \(project) · \(harness)"
-    }
-
     /// The header's line once the chat is open: with what, where, and since when when known.
     public static func place(harness: String, workspace: String, project: String, started: Date?) -> String {
         let since = started.map { " · started " + $0.formatted(Date.FormatStyle(date: .omitted, time: .shortened)) } ?? ""

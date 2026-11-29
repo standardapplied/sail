@@ -39,7 +39,6 @@ extension WorkbenchView {
             guard let self, let tab = model.tab(holding: id) else { return nil }
             return tabMenu(for: tab.id)
         }
-        view.tabTitle = model.title(of: tab.id)
         chats[id] = view
         tabView(tab.id).addPane(view)
         chatPerson = signedIn()?.handle ?? chatPerson

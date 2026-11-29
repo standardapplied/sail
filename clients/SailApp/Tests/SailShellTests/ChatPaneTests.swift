@@ -396,7 +396,7 @@ import Testing
         view.stopFollowing()
     }
 
-    /// The header says title, place and state as one phrase (1a): the state's glyph 10 pt after
+    /// The header says place and state as one phrase (1a): the state's glyph 10 pt after
     /// the ink of where it runs, its word's ink 6 pt after the glyph; short of room, where it runs
     /// gives way and the state stays whole.
     @Test(arguments: [1276.0, 420.0, 300.0])
@@ -412,7 +412,8 @@ import Testing
         let header = view.header
         #expect(!header.state.isHidden && !header.glyph.isHidden, "no state at \(width)")
         #expect(header.state.frame.width == header.state.fittingSize.width && header.state.frame.maxX <= header.more.frame.minX, "the state is cut or under ⋯ at \(width): \(header.state.frame)")
-        let before = try #require(try Self.ink(in: header, header.place.isHidden ? header.title.frame : header.place.frame), "no words before the state at \(width)")
+        try #require(!header.place.isHidden, "no words before the state at \(width)")
+        let before = try #require(try Self.ink(in: header, header.place.frame), "no ink before the state at \(width)")
         let word = try #require(try Self.ink(in: header, header.state.frame), "no state's word at \(width)")
         #expect(abs(Double(header.glyph.frame.minX) - before.upperBound - 10) <= 1.25, "the glyph is \(Double(header.glyph.frame.minX) - before.upperBound) pt after the words before it at \(width)")
         #expect(abs(word.lowerBound - Double(header.glyph.frame.maxX) - 6) <= 1.25, "the state's word is \(word.lowerBound - Double(header.glyph.frame.maxX)) pt after its glyph at \(width)")
@@ -752,14 +753,29 @@ import Testing
         view.stopFollowing()
     }
 
+    /// The header is one quiet line, with what, where and since when, then the state where there is
+    /// one, and ⋯: no harness chip and no title, which the tab above already says.
+    @Test func theHeaderIsOneQuietLine() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        Self.settle(view)
+        let header = view.header, labels = header.subviews.compactMap { $0 as? NSTextField }
+        #expect(labels.count == 2 && labels.contains { $0 === header.place } && labels.contains { $0 === header.state }, "the header's words: \(labels.map(\.stringValue))")
+        #expect(header.place.stringValue.hasPrefix("Claude Code · dock · harbor · started ") && !header.subviews.contains { $0 is HarnessChip })
+        #expect(abs(Double(header.place.frame.minX) - 16) <= 0.5, "the line starts at \(header.place.frame.minX)")
+        view.stopFollowing()
+    }
+
     /// Invariant 5: a new chat says where it works, the composer below it; nothing in the header
-    /// but where.
+    /// but where, and the empty chat keeps its chip (1d).
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func aNewChatSaysWhereItWillWork(_ name: String, _ look: Look) throws {
         let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
         #expect(!view.empty.isHidden && view.rows.isHidden, "\(name)")
         #expect(view.empty.title.stringValue == "Start a conversation in dock")
-        #expect(view.header.title.stringValue == "New chat" && view.header.place.stringValue == "in dock · harbor · Claude Code")
+        #expect(view.header.place.stringValue == "Claude Code · dock · harbor" && view.header.subviews.allSatisfy { !($0 is HarnessChip) }, "the header says \(view.header.place.stringValue) beside \(view.header.subviews)")
+        #expect(!view.empty.chip.isHidden, "the empty chat's own chip went")
         #expect(view.header.glyph.isHidden && view.header.state.isHidden)
         #expect(view.composer.placeholder.stringValue == "Ask Claude Code to change, explain or build something in harbor")
         #expect(view.header.layer?.backgroundColor == NSColor(look.canvas).cgColor)
