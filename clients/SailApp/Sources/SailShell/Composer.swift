@@ -125,7 +125,8 @@ final class ComposerView: NSView {
         }
         stop.fly(composer.stop == .stopping ? "Stopping" : nil)
         mode.stringValue = words ?? ""
-        mode.isHidden = words == nil
+        modeSaid = words != nil
+        mode.isHidden = !modeSaid
         showChips(queued)
         let said = ended.map { ($0, ink.look.textTertiary, nil as String?) } ?? line
         notice.stringValue = said?.0 ?? ""
@@ -185,8 +186,12 @@ final class ComposerView: NSView {
             newLine.frame = NSRect(x: trailing, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))
         }
         let size = mode.fittingSize
-        mode.frame = NSRect(x: 14, y: middle - Double(size.height) / 2, width: min(Double(size.width), max(0, trailing - 22)), height: Double(size.height))
+        mode.isHidden = !modeSaid || Double(size.width) > trailing - 22
+        mode.frame = NSRect(x: 14, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))
     }
+
+    /// The mode has words to say; they show where they fit whole, else not at all (4o).
+    private var modeSaid = false
 
     @objc func sendPressed() {
         guard send.isEnabled else { return }
