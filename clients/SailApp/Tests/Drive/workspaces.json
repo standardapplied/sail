@@ -1402,7 +1402,7 @@
   {"name": "c-send", "press": "enter"},
   {"name": "c-the-message-in", "chatSays": ["Which tests cover the berths?"]},
   {"name": "c-a-turn-opens", "chatTurn": true},
-  {"name": "c-a-search", "chatAppend": {"type": "tool", "fields": {"id": "t1", "words": "Search the tests"}}},
+  {"name": "c-a-search", "chatAppend": {"type": "tool", "fields": {"id": "t1", "kind": "search", "words": "Search the tests"}, "detail": {"type": "search", "what": "Berth", "where": "src/test"}}},
   {"name": "c-searched", "chatAppend": {"type": "tool_done", "fields": {"id": "t1"}}},
   {"name": "c-text-streams", "chatAppend": {"type": "text", "fields": {"text": "Two classes cover the berths. I'll run the tests to be sure"}}},
   {"name": "c-a-command", "chatAppend": {"type": "tool", "fields": {"id": "t2", "words": "Run the tests"}}},

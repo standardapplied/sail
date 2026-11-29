@@ -12,6 +12,8 @@ public enum ChatWords {
     public static let clipped = "Cut for length"
     public static let ended = "Chat ended"
     public static let working = "Working"
+    /// Why a message the sign-in ended was not sent, still true once signed in again.
+    public static let signInEnded = "Your sign-in ended before it was sent."
 
     /// A note row's one line.
     public static func note(_ note: ChatModel.Note) -> String {

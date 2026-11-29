@@ -30,10 +30,18 @@ final class DriveChats: Transport, Sendable {
     }
 }
 
-/// A chat item a step logs: its type and its fields, in place of the server's own.
+/// A chat item a step logs: its type and its fields, in place of the server's own; a call's
+/// detail, whole and unclipped, in place of the server's command.
 struct ChatAppend: Decodable {
     var type: String
     var fields: [String: String]?
+    var detail: [String: String]?
+
+    var logged: [String: any Sendable] {
+        var logged = (fields ?? [:]).mapValues { $0 as any Sendable }
+        if let detail { logged["detail"] = detail.reduce(into: ["clipped": false] as [String: any Sendable]) { $0[$1.key] = $1.value } }
+        return logged
+    }
 }
 
 extension Driver {
@@ -43,7 +51,7 @@ extension Driver {
         let newest = desk.chats.last ?? ""
         if let item = step.chatAppend {
             do {
-                let seq = try desk.append(item.type, to: newest, (item.fields ?? [:]).mapValues { $0 as any Sendable })
+                let seq = try desk.append(item.type, to: newest, item.logged)
                 return (true, "logged \(item.type) at \(seq) in \(newest)")
             } catch {
                 return (false, "the chat server logged no \(item.type): \(error)")
