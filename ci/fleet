@@ -144,7 +144,10 @@ Usage:
                                 changed by that ticket (a new file never over a taken name, a save on
                                 a stale version told the present one, two saves on one base from two
                                 connections writing one, a folder made, moved into and removed, and
-                                20 checked saves of 100 KB held to 300 ms at p95), refused a
+                                20 checked saves of 100 KB held to 300 ms at p95), with the
+                                link from client and each stage a drop passes on main (incus
+                                exec's input, tar -x, one sync, sha256sum) measured into the
+                                report, refused a
                                 delete while a command runs in it, and deleted with force; a second
                                 is created and stopped,
                                 apply --all leaves both and the template alone; with acme's repos set
@@ -1880,6 +1883,88 @@ else:
         raise SystemExit("no new number came after the replay")
     print("the replay shows n-%d to n-%d, printed while no client was attached, and n-%d came live after it" % (min(missed), max(missed), max(numbers(live))))'
 
+# Run as root on the box holding WORKSPACE: how fast bytes pass each stage a drop goes through
+# there, with no network: incus exec's input into cat, into tar -x of one 1 GiB file and of 10,000
+# files of 4 KiB in 400 folders (each then synced once and hashed by sha256sum where it landed), and
+# OpenSSL's SHA-256 on the box. Each script prints the time after each of its stages.
+readonly DROP_STAGES='import hashlib, os, subprocess, sys, tarfile, tempfile, time
+workspace = sys.argv[1]
+GIB = 1 << 30
+work = tempfile.mkdtemp()
+def inside(script, given):
+    started = time.time_ns()
+    with open(given, "rb") as source:
+        marks = subprocess.run(["incus", "exec", workspace, "--user", "1000", "--group", "1000", "--cwd", "/home/dev", "--", "sh", "-c", script],
+                               stdin=source, capture_output=True, check=True).stdout.split()
+    return [started] + [int(mark) for mark in marks]
+def rate(size, start, end):
+    return "%.0f MB/s (%.0f ms)" % (size / ((end - start) / 1e9) / 1e6, (end - start) / 1e6)
+def took(start, end):
+    return "%.0f ms" % ((end - start) / 1e6)
+LAND = "d=$(mktemp -d /home/dev/.sail-drop-stagesXXXXXXXX); tar -x -f - -C \"$d\" --no-same-owner --no-same-permissions; date +%s%N; sync -f \"$d\"; date +%s%N; find \"$d\" -type f -print0 | xargs -0 sha256sum > /dev/null; date +%s%N; rm -rf \"$d\""
+with open("/proc/cpuinfo") as cpu:
+    info = cpu.read()
+model = [line.split(": ", 1)[1] for line in info.splitlines() if line.startswith("model name")][0]
+print("cpu %s, %d cores, sha_ni %s" % (model, os.cpu_count(), "yes" if " sha_ni" in info else "no"))
+block = os.urandom(4 << 20)
+big = os.path.join(work, "big")
+with open(big, "wb") as out:
+    for _ in range(GIB // len(block)):
+        out.write(block)
+hashed = time.time_ns()
+digest = hashlib.sha256()
+for _ in range(64):
+    digest.update(block)
+print("OpenSSL SHA-256 on the box: %s" % rate(64 * len(block), hashed, time.time_ns()))
+start, end = inside("cat > /dev/null; date +%s%N", big)
+print("incus exec input into cat: %s" % rate(GIB, start, end))
+with tarfile.open(os.path.join(work, "big.tar"), "w", format=tarfile.PAX_FORMAT) as tar:
+    tar.add(big, arcname="big")
+start, extracted, synced, summed = inside(LAND, os.path.join(work, "big.tar"))
+print("one 1 GiB file: into tar -x %s, then sync -f %s, then sha256sum %s; whole %s" % (rate(GIB, start, extracted), took(extracted, synced), took(synced, summed), rate(GIB, start, summed)))
+small = os.path.join(work, "small")
+for folder in range(400):
+    os.makedirs(os.path.join(small, "d%d" % folder))
+    for item in range(25):
+        with open(os.path.join(small, "d%d" % folder, "f%d" % item), "wb") as out:
+            out.write(os.urandom(4096))
+with tarfile.open(os.path.join(work, "small.tar"), "w", format=tarfile.PAX_FORMAT) as tar:
+    tar.add(small, arcname="small")
+start, extracted, synced, summed = inside(LAND, os.path.join(work, "small.tar"))
+print("10,000 files of 4 KiB: into tar -x %s, then sync -f %s, then sha256sum %s; whole %s" % (took(start, extracted), took(extracted, synced), took(synced, summed), took(start, summed)))
+subprocess.run(["rm", "-rf", work], check=True)'
+
+# The link's own rate, the ceiling a drop is held to: one TCP stream of 1 GiB from the sender to
+# the receiver's private address, timed by the receiver from its first byte to the end.
+readonly LINK_RECEIVER='import socket, sys, time
+listener = socket.create_server((sys.argv[1], 7079))
+listener.settimeout(60)
+conn, _ = listener.accept()
+first = conn.recv(1 << 20)
+started, size = time.monotonic(), len(first)
+while True:
+    more = conn.recv(1 << 20)
+    if not more:
+        break
+    size += len(more)
+took = time.monotonic() - started
+print("one TCP stream: %d bytes in %.0f ms, %.0f MB/s" % (size, took * 1000, size / took / 1e6))'
+
+readonly LINK_SENDER='import os, socket, sys, time
+deadline = time.monotonic() + 30
+while True:
+    try:
+        conn = socket.create_connection((sys.argv[1], 7079), timeout=30)
+        break
+    except OSError:
+        if time.monotonic() > deadline:
+            raise
+        time.sleep(0.2)
+block = os.urandom(4 << 20)
+for _ in range(256):
+    conn.sendall(block)
+conn.close()'
+
 readonly CLOSE_PRIVATELY='handle=$1 api=$2 terminal=$3 status=0
 sudo sail host config set api-listen "$api" > /dev/null || status=1
 sudo sail host config set terminal-listen "$terminal" > /dev/null || status=1
@@ -1914,6 +1999,31 @@ direct_terminal() {
   fi
   on "$run" "$host" "cat > /tmp/sail-close-privately && bash /tmp/sail-close-privately $handle $before" <<< "$CLOSE_PRIVATELY" || status=1
   return $status
+}
+
+# The stages of a drop into WORKSPACE on HOST, measured on HOST alone, into the report.
+drop_stages() {
+  local run=$1 host=$2 workspace=$3 said
+  on "$run" "$host" "cat > /tmp/sail-drop-stages.py" <<< "$DROP_STAGES" || return 1
+  said=$(on "$run" "$host" "sudo python3 -I /tmp/sail-drop-stages.py $workspace") || return 1
+  printf '%s\n' "$said" | sed "s/^/drop stages on $host: /" | tee -a "$(log_dir "$run")/report.txt"
+}
+
+# The link from FROM to HOST: one TCP stream of 1 GiB and the round trip, into the report.
+link_rate() {
+  local run=$1 host=$2 from=$3 ip receiver said rtt status=0
+  ip=$(internal_ip "$run" "$host")
+  [[ -n $ip ]] || { echo "$host has no address"; return 1; }
+  on "$run" "$host" "cat > /tmp/sail-link-receiver.py" <<< "$LINK_RECEIVER" || return 1
+  on "$run" "$from" "cat > /tmp/sail-link-sender.py" <<< "$LINK_SENDER" || return 1
+  on "$run" "$host" "timeout 120 python3 -I /tmp/sail-link-receiver.py $ip" > "$(log_dir "$run")/link-$from-$host" &
+  receiver=$!
+  on "$run" "$from" "timeout 120 python3 -I /tmp/sail-link-sender.py $ip" || status=1
+  wait "$receiver" || status=1
+  said=$(cat "$(log_dir "$run")/link-$from-$host")
+  rtt=$(on "$run" "$from" "ping -c 10 -q $ip | sed -n 's|^rtt [^=]*= [^/]*/\([^/]*\)/.*|\1|p'")
+  [[ $status == 0 && -n $said && -n $rtt ]] || { echo "the link from $from to $host was not measured: '$said', rtt '$rtt'"; return 1; }
+  echo "link from $from to $host: $said, round trip $rtt ms" | tee -a "$(log_dir "$run")/report.txt"
 }
 
 # From box FROM, over box HOST's private address: HANDLE opens session NAME in acme's container
@@ -2822,6 +2932,10 @@ storage() {
     http_token_door "$run" main obs viewer 403 POST /v1/projects/acme/workspaces '{"name":"obs-own"}' read_only_credential
   check "$run" "from client, eng's ticket for her workspace on main opens a session in it over TCP that echoes a line, and her files ticket lists its home and its watch ticks; 50 listings of 5,000 entries, 50 reads of 256 KiB and 20 changes from client hold the ceilings (250, 200, 600 ms at p95); a save makes a file, never over a taken name or a newer version, two saves on one base from two connections write one, a folder is made, moved into and removed, and 20 checked saves of 100 KB hold 300 ms at p95; what changed in 20,000 tracked files, and beside an ignored folder of 50,000, holds 800 ms, and a diff of 2,000 lines 300 ms, at p95, the ignored folder named once" \
     direct_terminal "$run" main client eng eng-own
+  check "$run" "the link from client to main is measured: one TCP stream of 1 GiB and the round trip" \
+    link_rate "$run" main client
+  check "$run" "the stages of a drop into eng's workspace on main are measured: incus exec's input, tar -x of one 1 GiB file and of 10,000 small files, one sync, sha256sum where they landed" \
+    drop_stages "$run" main acme-eng-own
   check "$run" "a command is left running in eng's workspace, as an open terminal would be" \
     on "$run" main "sudo sh -c 'nohup incus exec acme-eng-own -- sleep 600 > /dev/null 2>&1 &'"
   check "$run" "eng's delete without force is refused while it runs, naming what runs in it" \
