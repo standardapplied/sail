@@ -43,8 +43,11 @@ let passkey = SoftwarePasskey(
     file: environment["SAIL_DRIVE_PASSKEY"].map { URL(filePath: $0) } ?? out.deletingLastPathComponent().appending(path: "software-passkey.json")
 )
 
+let goldens = ProcessInfo.processInfo.environment["SAIL_DRIVE_GOLDENS"] == "on"
 ShellApp.run(passkeys: { _ in passkey }, connect: { plane in
-    ProcessInfo.processInfo.environment["SAIL_DRIVE_GOLDENS"] == "on" ? GoldenDesk.shared as any Transport : URLSessionTransport(base: plane.url)
+    goldens ? GoldenDesk.shared as any Transport : URLSessionTransport(base: plane.url)
+}, longPoll: { plane in
+    goldens ? GoldenDesk.chats as any Transport : URLSessionTransport.longPoll(base: plane.url)
 }) { shell in
     SailList.stopsOnMisuse = true
     let driver = Driver(shell: shell, passkey: passkey, signed: environment["SAIL_SIGNING"] == "on", script: script, out: out)

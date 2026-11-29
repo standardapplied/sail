@@ -18,6 +18,8 @@ import SailWorkbench
 actor GoldenDesk: Transport {
     static let shared = GoldenDesk()
     static let door = try? FakeRunnerDoor(person: "uday")
+    /// The chats of the drive's run, their calls and their reads (the long-poll transport's).
+    static let chats = DriveChats()
     private var answers: [String: HTTPResponse] = [:]
     private var held: [String: Duration] = [:]
     private var failing: String?
@@ -221,6 +223,7 @@ actor GoldenDesk: Transport {
         defer { answered.append(request.route) }
         if let ended, request.headers["Authorization"] != nil { return ended.refusal }
         guard request.route != failing else { throw unreached ? SailError.unreachable("Could not connect to the server.") : SailError.unexpected(route: request.route, status: 502) }
+        if Self.chats.serves(request) { return try await Self.chats.send(request) }
         if request.method == .get, request.path.hasSuffix("/sessions"), let door = Self.door {
             return HTTPResponse(status: 200, headers: [:], body: Self.encoded(door.listing))
         }
