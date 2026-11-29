@@ -75,7 +75,6 @@ final class ChatProcess {
   private boolean turnOpen;
   private boolean took;
   private boolean reading = true;
-  private boolean breaking;
   private long handing;
 
   /**
@@ -105,7 +104,7 @@ final class ChatProcess {
     this.unrecorded = agent + " was restarted; your message was sent again.";
     this.writer =
         new ChatWriter(this, handle.stdin(), timing.clock(), timing.grace().afterInt(), unrecorded);
-    this.end = new ChatEnd(this, writer::close, agent, handle, timing);
+    this.end = new ChatEnd(this, session, writer::close, agent, handle, timing);
     this.broken =
         agent
             + "'s process stopped taking what Sail wrote to it, so Sail ended it; your next message"
@@ -358,8 +357,9 @@ final class ChatProcess {
   /**
    * Hands the oldest message waiting to the process, its turn opened by its {@code delivered}; one
    * whose {@code delivered} cannot be logged is never written, and the process begins its end
-   * ({@link #breakOff}), so the message goes to the next process, or waits, said so, for the next
-   * send when this one took none. Returns the place of its last line in the writer, 0 for none.
+   * ({@link ChatEnd#breakOff}), so the message goes to the next process, or waits, said so, for the
+   * next send when this one took none. Returns the place of its last line in the writer, 0 for
+   * none.
    */
   private long handNext() {
     var next = log.unhanded(handing).stream().findFirst();
@@ -372,7 +372,7 @@ final class ChatProcess {
     } catch (RuntimeException failed) {
       System.err.println(
           "  [chat] chat " + session + " could not record a hand-over: " + failed.getMessage());
-      breakOff(unrecorded);
+      end.breakOff(unrecorded);
       return 0;
     }
     return give(seq, (String) ChatLog.fields(next.get()).get("text"));
@@ -407,8 +407,8 @@ final class ChatProcess {
   /**
    * Hands {@code line} to the writer: once the harness took it, {@code taken} runs; once it did
    * not, or its taking could not be recorded, {@code refused} runs and the process is broken off
-   * ({@link #breakOff}), the turn it cuts saying why ({@code why} when the harness did not take
-   * it). Each runs under the monitor. Returns the line's place. Called under the monitor.
+   * ({@link ChatEnd#breakOff}), the turn it cuts saying why ({@code why} when the harness did not
+   * take it). Each runs under the monitor. Returns the line's place. Called under the monitor.
    */
   private long hand(String line, String why, Runnable taken, Runnable refused) {
     return writer.offer(
@@ -419,26 +419,9 @@ final class ChatProcess {
           taken.run();
         },
         said -> {
-          breakOff(said);
+          end.breakOff(said);
           refused.run();
         });
-  }
-
-  /**
-   * Begins the process's end at once, so a turn it cuts says {@code said} however soon its output
-   * ends, and ends it on a thread of its own, started once however often it is broken off. Called
-   * under the monitor.
-   */
-  private void breakOff(String said) {
-    if (!end.ending()) {
-      end.begin(said);
-    }
-    if (!breaking) {
-      breaking = true;
-      Thread.ofVirtual()
-          .name("sail-chat-broken-" + session)
-          .start(() -> end.end(timing.grace().afterInt(), said));
-    }
   }
 
   /**
