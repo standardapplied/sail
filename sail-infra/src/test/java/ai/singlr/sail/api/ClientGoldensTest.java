@@ -16,6 +16,7 @@ import ai.singlr.sail.api.Event.WellKnownTypes;
 import ai.singlr.sail.auth.EnrollmentService;
 import ai.singlr.sail.auth.PasskeyService;
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.config.Engagement;
 import ai.singlr.sail.config.EngagementMode;
@@ -478,6 +479,7 @@ class ClientGoldensTest {
           "/v1/projects/marina/definition/repos",
           dana,
           Map.of("value", reposAtOnePath()));
+      box.recordChatSentAgain(http, dana);
 
       assertAll(
           () -> GoldenFiles.check(GOLDENS.resolve("http"), http),
@@ -612,7 +614,7 @@ class ClientGoldensTest {
   private static List<Record> everyChatItem() {
     var tests = new ChatItem.Detail.Command("./gradlew test", true, false);
     return List.of(
-        new ChatWire.Message("hi", false),
+        new ChatWire.Message("hi", false, "0f8fad5b-d9cb-469f-a165-70867728950e"),
         new ChatWire.Delivered(1),
         new ChatWire.Told("Sail restarted, so the turn stopped."),
         new ChatWire.Answered("req-1", ChatWire.Decision.ALLOW_ALWAYS, null, null, "dana"),
@@ -2127,6 +2129,55 @@ class ClientGoldensTest {
       record(goldens, "chat-items-answered", "GET", session + "/chat?after=0", dana, null);
       send("POST", session + ":end", dana, null);
       record(goldens, "refusal-chat-answer-ended", "POST", requests + asked, dana, allow());
+      Acting.system(() -> new ProjectStore(db).upsert(HARBOR));
+    }
+
+    /**
+     * Records a message dana sends under the id her client made for it, and sends again under that
+     * id, answered as the first time with nothing logged; her chat's log, its one message carrying
+     * the id; an id that is no UUID, and one the chat took for other words, refused; then the turn
+     * Claude Code takes for it, and one it begins itself, said so as it begins. Recorded last, so
+     * the ids it makes rename none another golden holds.
+     */
+    void recordChatSentAgain(Map<String, String> goldens, String dana) throws Exception {
+      Acting.system(
+          () ->
+              new ProjectStore(db)
+                  .upsert(
+                      TestDefinitions.yaml(
+                          "name: harbor\nagent:\n  type: claude-code\n  install: [claude-code]\n")));
+      lists(workspace("berth", "Running", "dana", idOf("dana")));
+      var opened =
+          send(
+              "POST",
+              "/v1/projects/" + PROJECT + "/workspaces/berth/chats",
+              dana,
+              Map.of("harness", "claude-code", "mode", "default", "inside", false));
+      var session = "/v1/sessions/" + YamlUtil.parseJsonLine(opened.body(), 1 << 16).get("session");
+      var messages = session + "/chat/messages";
+      var sent = Map.<String, Object>of("text", "hi", "client_id", Ids.newId().toString());
+      record(goldens, "chat-message-sent-as", "POST", messages, dana, sent);
+      record(goldens, "chat-message-sent-again", "POST", messages, dana, sent);
+      record(goldens, "chat-items-sent-again", "GET", session + "/chat?after=0", dana, null);
+      record(
+          goldens,
+          "refusal-chat-client-id-taken",
+          "POST",
+          messages,
+          dana,
+          Map.of("text", "bye", "client_id", sent.get("client_id")));
+      record(
+          goldens,
+          "refusal-chat-client-id-invalid",
+          "POST",
+          messages,
+          dana,
+          Map.of("text", "hi", "client_id", "hi-1"));
+      var init = Recorded.line("04b-set-permission-mode-and-background-task", 148);
+      said(init, Recorded.line("02b-relay-stdio", 138));
+      said(init, Recorded.line("04b-set-permission-mode-and-background-task", 159));
+      record(goldens, "chat-items-self-started", "GET", session + "/chat?after=1", dana, null);
+      send("POST", session + ":end", dana, null);
       Acting.system(() -> new ProjectStore(db).upsert(HARBOR));
     }
 

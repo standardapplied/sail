@@ -855,10 +855,16 @@ public final class ApiRouter implements HttpHandler, RouteTable {
     return ApiResponse.ok(operations.chats().read(call.param("session"), after));
   }
 
-  /** {@code POST /v1/sessions/{id}/chat/messages} with {@code {"text"}}. */
+  /**
+   * {@code POST /v1/sessions/{id}/chat/messages} with {@code {"text", "client_id"}}, the id the
+   * client made for the message, optional: a send again under it is answered as the first.
+   */
   private ApiResponse sendChat(Call call) throws IOException {
+    var body = call.body();
     return ApiResponse.ok(
-        operations.chats().send(call.param("session"), text(call.body(), "text")));
+        operations
+            .chats()
+            .send(call.param("session"), text(body, "text"), text(body, "client_id")));
   }
 
   /** {@code POST /v1/sessions/{id}:end}: the chat's process ended and the chat marked ended. */

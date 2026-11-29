@@ -31,6 +31,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -389,29 +390,179 @@ class ChatHostTest {
     assertEquals(1, bench.processes.starts.size());
   }
 
-  /** I7: what the harness does on its own, said truthfully. */
+  /**
+   * I7, invariants 1 and 2: a turn the agent begins itself is said so as it begins, before anything
+   * of it, and only there: its end says only what it cost; a message waits for its end.
+   */
   @Test
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
-  void aTurnTheAgentBeginsItselfIsATurnAndAMessageWaitsForItsEnd() {
+  void aTurnTheAgentBeginsItselfIsSaidSoAsItBeginsAndAMessageWaitsForItsEnd() {
     var session = bench.samsChat();
     bench.send(session, "hi");
     bench.says(INIT, ENDS);
 
     bench.says(INIT);
+    var begun = bench.kinds(session);
     var sent = bench.send(session, "later");
     bench.says(line("04b-set-permission-mode-and-background-task", 159));
 
+    assertEquals(List.of("message", "session", "turn_ended", "self_started"), begun);
+    assertTrue(bench.store.find(session).orElseThrow().turnOpen());
     assertTrue(sent.queued());
     assertEquals(
         List.of(
             "message",
             "session",
             "turn_ended",
-            "message",
             "self_started",
+            "message",
             "turn_ended",
             "delivered"),
         bench.kinds(session));
+  }
+
+  /**
+   * Invariant 3: a message sent with the id its client made carries it; sent again with that id,
+   * queued or not, it is answered as it was the first time, and nothing is logged or handed again.
+   * With no id, each send is a message.
+   */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void aMessageSentAgainWithItsClientIdIsTakenOnceAndAnsweredAsTheFirstTime() {
+    var session = bench.samsChat();
+    var id = Ids.newId().toString();
+    var queuedId = Ids.newId().toString();
+
+    var first = bench.send(session, "hi", id);
+    var again = bench.send(session, "hi", id);
+    var fake = bench.says(INIT);
+    var queued = bench.send(session, "next", queuedId);
+    var queuedAgain = bench.send(session, "next", queuedId);
+    bench.send(session, "no id");
+    bench.send(session, "no id");
+
+    assertEquals(new ChatHost.Sent(1, false), first);
+    assertEquals(first, again);
+    assertEquals(new ChatHost.Sent(3, true), queued);
+    assertEquals(queued, queuedAgain);
+    assertEquals(
+        List.of("message", "session", "message", "message", "message"), bench.kinds(session));
+    var items = bench.items(session);
+    assertEquals(
+        List.of(id, queuedId),
+        List.of(items.get(0).get("client_id"), items.get(2).get("client_id")));
+    assertFalse(items.get(3).containsKey("client_id"), "a message sent with no id carries none");
+    assertEquals(List.of(LiveStream.userMessage("hi")), fake.written);
+  }
+
+  /**
+   * Invariant 4: a client id is remembered from the chat's log for the chat's life: after its
+   * process ended and sail restarted, and once the chat ended, it is answered as the first time,
+   * starting no process; a new message to the ended chat is refused.
+   */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void aClientIdIsRememberedForTheChatsLifeAcrossItsProcessARestartAndItsEnd() {
+    var session = bench.samsChat();
+    var id = Ids.newId().toString();
+    var first = bench.send(session, "hi", id);
+    var fake = bench.says(INIT, ENDS);
+    fake.exits(0);
+    over(fake);
+    var restarted = bench.restarted();
+
+    var again = as("sam", () -> restarted.send(session, "hi", id));
+    as(
+        "sam",
+        () -> {
+          restarted.end(session);
+          return null;
+        });
+    var afterItsEnd = as("sam", () -> restarted.send(session, "hi", id));
+    var refused =
+        assertThrows(
+            ApiException.class,
+            () -> as("sam", () -> restarted.send(session, "hi", Ids.newId().toString())));
+    restarted.close();
+
+    assertEquals(List.of(first, first), List.of(again, afterItsEnd));
+    assertEquals(List.of("message", "session", "turn_ended"), bench.kinds(session));
+    assertEquals(1, bench.processes.starts.size(), "a send again starts no process");
+    assertEquals("conflict", refused.code());
+  }
+
+  /** Invariant 3: other words sent under an id the chat took are refused, and nothing is logged. */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void otherWordsUnderAClientIdAlreadyTakenAreRefused() {
+    var session = bench.samsChat();
+    var id = Ids.newId().toString();
+    bench.send(session, "hi", id);
+
+    var refused = assertThrows(ApiException.class, () -> bench.send(session, "bye", id));
+
+    assertEquals(
+        List.of(
+            "conflict",
+            "This chat already took a message with client_id " + id + ", in other words."),
+        List.of(refused.code(), refused.reason()));
+    assertEquals(List.of("message"), bench.kinds(session));
+  }
+
+  /**
+   * Invariant 3: a client id is a UUID as its canonical lower-case text; anything else is refused
+   * before anything is logged or started.
+   */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void aClientIdIsAUuidInLowerCaseAndAnythingElseIsRefused() {
+    var session = bench.samsChat();
+    var uuid = Ids.newId().toString();
+
+    for (var bad :
+        List.of(
+            "",
+            "hi",
+            uuid.toUpperCase(Locale.ROOT),
+            uuid + "0",
+            uuid.replace("-", ""),
+            "../../etc/passwd",
+            "x".repeat(10_000))) {
+      var refused =
+          assertThrows(IllegalArgumentException.class, () -> bench.send(session, "hi", bad));
+      assertEquals(
+          "client_id is the id the client made for this message: a UUID in lower case.",
+          refused.getMessage());
+    }
+    assertEquals(List.of(), bench.kinds(session));
+    assertEquals(List.of(), bench.processes.starts, "a refused send starts no process");
+  }
+
+  /**
+   * Invariant 3: two sends of one client id at once take the chat's one lock in turn: one is logged
+   * and handed, and the other is answered as it was.
+   */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void twoSendsOfOneClientIdAtOnceLogOneMessage() throws Exception {
+    var session = bench.samsChat();
+    var id = Ids.newId().toString();
+    var second = new AtomicReference<ChatHost.Sent>();
+    var sending = new AtomicReference<Thread>();
+    bench.processes.onStart(
+        fake -> {
+          fake.onClose(fake::exitsIfRunning);
+          sending.set(
+              bench.heldInTheHost(
+                  "sail-test-again", () -> second.set(bench.send(session, "hi", id))));
+        });
+
+    var first = bench.send(session, "hi", id);
+
+    assertTrue(sending.get().join(ChatBench.PATIENCE), "the second send was done");
+    assertEquals(first, second.get());
+    assertEquals(List.of("message"), bench.kinds(session));
+    assertEquals(List.of(LiveStream.userMessage("hi")), bench.processes.latest().written);
   }
 
   @Test
@@ -521,7 +672,7 @@ class ChatHostTest {
 
     var cut = restarted.reclaim();
     var again = bench.restarted().reclaim();
-    as("sam", () -> restarted.send(session, "again"));
+    as("sam", () -> restarted.send(session, "again", null));
 
     assertEquals(1, cut);
     assertEquals(

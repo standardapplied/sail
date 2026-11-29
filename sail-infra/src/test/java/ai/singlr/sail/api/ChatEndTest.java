@@ -37,6 +37,7 @@ class ChatEndTest {
     var end =
         new ChatEnd(
             guard,
+            "01a22503-4111-7000-8878-ff78287f0395",
             () -> {},
             "Claude Code",
             handle(signal -> signals.add(signal + (open.get() ? " in the turn" : " after it"))),

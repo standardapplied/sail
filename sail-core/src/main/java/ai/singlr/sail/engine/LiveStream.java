@@ -76,9 +76,6 @@ public final class LiveStream {
   /** How a turn a person stopped ends: in its text, or while a tool waited or ran. */
   private static final Set<String> INTERRUPTED = Set.of("aborted_streaming", "aborted_tools");
 
-  /** The origin of a turn Claude Code began itself, when a background task it ran finished. */
-  private static final String TASK_NOTIFICATION = "task-notification";
-
   /** A result that says the login's account is out of quota, and when it resets, if it says. */
   private static final Pattern LIMIT =
       Pattern.compile("You['’]ve hit your .*?limit(?:\\s*·\\s*resets\\s+(.+))?");
@@ -175,16 +172,14 @@ public final class LiveStream {
     /**
      * The turn is over. {@code reason} is why it failed, {@code null} for a turn that did not or
      * whose harness named no failure; {@code text} is the turn's final text as the harness reports
-     * it; a turn a person stopped is {@code interrupted}; one Claude Code began itself, with no
-     * message, is {@code selfStarted}; {@code login} is what came of the login when that is why it
-     * failed; and {@code turn} is what this turn alone spent.
+     * it; a turn a person stopped is {@code interrupted}; {@code login} is what came of the login
+     * when that is why it failed; and {@code turn} is what this turn alone spent.
      */
     record Result(
         boolean error,
         String reason,
         String text,
         boolean interrupted,
-        boolean selfStarted,
         LoginOutcome login,
         ChatItem.TurnEnded turn)
         implements Step {}
@@ -375,7 +370,6 @@ public final class LiveStream {
         error && !subtype.isBlank() && !SUCCESS.equals(subtype) ? subtype : null,
         said,
         INTERRUPTED.contains(name(event.get("terminal_reason"))),
-        TASK_NOTIFICATION.equals(map(event.get("origin")).get("kind")),
         error ? loginOutcome(said, status).orElse(null) : null,
         spent(map(event.get("model_usage_since_last_result")), count(event, "duration_ms")));
   }

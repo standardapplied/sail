@@ -1,0 +1,22 @@
+{
+  "request": {
+    "body": {
+      "client_id": "00000000-0000-7000-8000-000000000023",
+      "text": "bye"
+    },
+    "method": "POST",
+    "path": "/v1/sessions/00000000-0000-7000-8000-000000000022/chat/messages"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "action": "Make a new client_id for each new message.",
+        "code": "conflict",
+        "field_errors": [],
+        "message": "This chat already took a message with client_id 00000000-0000-7000-8000-000000000023, in other words."
+      },
+      "schema_version": 1
+    },
+    "status": 409
+  }
+}

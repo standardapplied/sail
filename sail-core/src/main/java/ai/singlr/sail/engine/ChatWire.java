@@ -7,6 +7,7 @@ package ai.singlr.sail.engine;
 
 import static ai.singlr.sail.engine.ChatItem.CONTENT_CODE_POINTS;
 
+import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
@@ -102,12 +103,17 @@ public final class ChatWire {
   public sealed interface Own {}
 
   /**
-   * What the person said, {@code text}; {@code queued} when it was said while a turn was open, so
-   * it waits for the turn's end.
+   * What the person said, {@code text}, under the id their client made for it ({@code clientId},
+   * null for none), so a client knows its own send; {@code queued} when it was said while a turn
+   * was open, or behind a message still waiting, so it waits for the turn's end. One not queued is
+   * handed at once, and opens its turn.
    */
-  public record Message(String text, boolean queued) implements Own {}
+  public record Message(String text, boolean queued, String clientId) implements Own {}
 
-  /** The person's message logged as {@code message}, which waited for a turn's end, went in. */
+  /**
+   * The person's message logged as {@code message} was handed to the agent after it was said,
+   * waiting for a turn's end or for a process to take it again: its turn opens here.
+   */
   public record Delivered(long message) implements Own {}
 
   /** What Sail tells the person of the chat, in its own {@code words}. */
@@ -133,6 +139,20 @@ public final class ChatWire {
   public record ModeSet(String mode, String request, String by) implements Own {}
 
   private ChatWire() {}
+
+  /**
+   * {@code clientId}, the id a client made for a message it sends, as a send takes it.
+   *
+   * @throws IllegalArgumentException unless it is a UUID in lower case
+   */
+  public static String clientId(String clientId) {
+    try {
+      return Ids.requireUuid(clientId);
+    } catch (IllegalArgumentException malformed) {
+      throw new IllegalArgumentException(
+          "client_id is the id the client made for this message: a UUID in lower case.", malformed);
+    }
+  }
 
   /**
    * {@code words}, a person's own, within the bound of what an answer holds.

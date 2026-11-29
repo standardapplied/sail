@@ -23,27 +23,32 @@ final class ChatEnd {
   private static final Duration EXIT_GRACE = Duration.ofSeconds(5);
 
   private final Object guard;
+  private final String session;
   private final Runnable closeInput;
   private final String agent;
   private final AgentProcess.Handle handle;
   private final ChatTiming timing;
   private boolean ending;
+  private boolean breaking;
   private String reason;
   private boolean chatEnded;
   private boolean over;
   private boolean known;
 
   /**
-   * The end of the process {@code handle}, with {@code agent}, under {@code guard}, whose stdin
-   * {@code closeInput} closes once what it was handed is written, never waiting.
+   * The end of the process {@code handle} of chat {@code session}, with {@code agent}, under {@code
+   * guard}, whose stdin {@code closeInput} closes once what it was handed is written, never
+   * waiting.
    */
   ChatEnd(
       Object guard,
+      String session,
       Runnable closeInput,
       String agent,
       AgentProcess.Handle handle,
       ChatTiming timing) {
     this.guard = Objects.requireNonNull(guard, "guard");
+    this.session = Objects.requireNonNull(session, "session");
     this.closeInput = Objects.requireNonNull(closeInput, "closeInput");
     this.agent = Objects.requireNonNull(agent, "agent");
     this.handle = Objects.requireNonNull(handle, "handle");
@@ -68,6 +73,23 @@ final class ChatEnd {
     ending = true;
     reason = why;
     closeInput.run();
+  }
+
+  /**
+   * Begins the end at once, unless it is ending, so a turn it cuts says {@code why} however soon
+   * its output ends, and ends the process on a thread of its own, started once however often it is
+   * broken off. Called under the guard.
+   */
+  void breakOff(String why) {
+    if (!ending) {
+      begin(why);
+    }
+    if (!breaking) {
+      breaking = true;
+      Thread.ofVirtual()
+          .name("sail-chat-broken-" + session)
+          .start(() -> end(timing.grace().afterInt(), why));
+    }
   }
 
   /**

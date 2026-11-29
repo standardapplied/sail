@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/sessions/00000000-0000-7000-8000-000000000022/chat?after=0"
+  },
+  "response": {
+    "body": {
+      "ended": false,
+      "items": [
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "client_id": "00000000-0000-7000-8000-000000000023",
+          "queued": false,
+          "seq": 1,
+          "text": "hi",
+          "type": "message"
+        }
+      ],
+      "schema_version": 1
+    },
+    "status": 200
+  }
+}
