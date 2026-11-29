@@ -2196,8 +2196,9 @@ class ClientGoldensTest {
     /**
      * Records uday's sessions in dock as the listing says them: his terminals, and a chat of his in
      * each state, the newest first: one ended; one whose turn failed (the key refused); one whose
-     * turn ended; one that asks him; one working; one he has said nothing in. Then the same on a
-     * box with no terminal door: his chats alone.
+     * turn ended; one that asks him; one working; one he has said nothing in; and the log of each
+     * chat he said something in, which the listing's state is read from. Then the same on a box
+     * with no terminal door: his chats alone.
      */
     void recordChatList(Map<String, String> goldens) throws Exception {
       var uday = new AuthSessionStore(db).create(idOf("uday"), Duration.ofMinutes(30)).token();
@@ -2209,17 +2210,27 @@ class ClientGoldensTest {
       logins.store(idOf("uday"), claude, "work", "api-key", "sk-ant-api03-golden-uday-work");
       var init = Recorded.line("04b-set-permission-mode-and-background-task", 148);
       chatIn(uday, 1);
-      sentIn(uday, chatIn(uday, 2));
+      var logged = new LinkedHashMap<String, String>();
+      logged.put("working", chatIn(uday, 2));
+      sentIn(uday, logged.get("working"));
       said(init);
-      sentIn(uday, chatIn(uday, 3));
+      logged.put("needs-you", chatIn(uday, 3));
+      sentIn(uday, logged.get("needs-you"));
       said(init, Recorded.line("02b-relay-stdio", 16));
-      sentIn(uday, chatIn(uday, 4));
+      logged.put("your-turn", chatIn(uday, 4));
+      sentIn(uday, logged.get("your-turn"));
       said(init, Recorded.line("02b-relay-stdio", 138));
-      sentIn(uday, chatIn(uday, 5));
+      logged.put("error", chatIn(uday, 5));
+      sentIn(uday, logged.get("error"));
       said(init, Recorded.line("06a-invalid-key", 5), Recorded.line("06a-invalid-key", 6));
-      seed("POST", "/v1/sessions/" + chatIn(uday, 6) + ":end", uday, null);
+      logged.put("ended", chatIn(uday, 6));
+      seed("POST", "/v1/sessions/" + logged.get("ended") + ":end", uday, null);
       var listing = "/v1/projects/" + PROJECT + "/workspaces/dock/sessions";
       record(goldens, "workspace-sessions-chats", "GET", listing, uday, null);
+      for (var chat : logged.entrySet()) {
+        var log = "/v1/sessions/" + chat.getValue() + "/chat?after=0";
+        record(goldens, "chat-items-listed-" + chat.getKey(), "GET", log, uday, null);
+      }
       golden(
           goldens,
           "workspace-sessions-no-terminal-door",

@@ -132,6 +132,11 @@ let chatCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "chat-items-answered": { _ = try await $0.send(.chat(sixthChat, after: 0)) },
     "chat-items-sent-again": { _ = try await $0.send(.chat(sentTwiceChat, after: 0)) },
     "chat-items-self-started": { _ = try await $0.send(.chat(sentTwiceChat, after: 1)) },
+    "chat-items-listed-ended": { _ = try await $0.send(.chat(chatRequest(16), after: 0)) },
+    "chat-items-listed-error": { _ = try await $0.send(.chat(chatRequest(17), after: 0)) },
+    "chat-items-listed-your-turn": { _ = try await $0.send(.chat(chatRequest(18), after: 0)) },
+    "chat-items-listed-needs-you": { _ = try await $0.send(.chat(chatRequest(19), after: 0)) },
+    "chat-items-listed-working": { _ = try await $0.send(.chat(chatRequest(20), after: 0)) },
     "chat-ended": { _ = try await $0.send(.endChat(fifthChat)) },
     "chat-mode-kept": { _ = try await $0.send(.setMode("acceptEdits", chat: sixthChat)) },
     "chat-mode-set": { _ = try await $0.send(.setMode("plan", chat: sixthChat)) },
@@ -427,11 +432,11 @@ func answer<Response>(
         #expect(claude.login?.name == "work" && claude.login?.kind == "api-key")
         #expect(claude.modeDefault == claude.modes.first?.mode)
         #expect(claude.modes.count == 7 && claude.refusal == nil && claude.inside)
-        #expect(claude.signIn?.name == "Your Claude account" && claude.signIn?.signedIn == false && claude.signIn?.said?.hasPrefix("Claude Code asks you to sign in") == true)
+        #expect(claude.signIn?.name == "Your Claude account" && claude.signIn?.signedIn == false && claude.signIn?.said == "Sign in with Claude when it starts." && claude.signIn?.more == nil)
         #expect(claude.kinds.map(\.label) == ["API key"], "its one key")
         let codex = try #require(owned.offered.last)
         #expect(codex.refusal?.code == .known(.harnessNotInstalled) && !codex.inside && codex.login == nil)
-        #expect(codex.note?.hasPrefix("Sail starts Codex CLI in a workspace with full access") == true && codex.modes.count == 1)
+        #expect(codex.modes.map(\.about) == ["Runs everything without asking."])
 
         let stopped = try agents("workspace-agents-stopped-no-login", "quay")
         #expect(!stopped.running && stopped.refusal == nil)
