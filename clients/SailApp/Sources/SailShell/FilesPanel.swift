@@ -6,7 +6,7 @@ import SailLook
 import SailTerminal
 import SailTerminalWire
 
-/// A workspace's files, in the panel at its tab's leading edge (⌃⌘S): a plain tree and nothing
+/// A workspace's files, in the panel at its tab's trailing edge (⌃⌘S): a plain tree and nothing
 /// else until something needs saying, then one quiet line at its top (``FilesLine``). Folders open
 /// lazily; the tree follows the workspace through the watch (``FileTree``) over its own files
 /// connection (``FilesSession``), which rides out a drop as the tab's terminals do and never starts a
@@ -555,10 +555,10 @@ final class FilesPanel: NSView {
         super.layout()
         let lineHeight = line.isHidden ? 0 : line.height(for: Double(bounds.width))
         let top = FilesLineView.top
-        line.frame = NSRect(x: 0, y: top, width: Double(bounds.width) - Look.hairline, height: lineHeight)
+        let leading = userInterfaceLayoutDirection == .rightToLeft ? 0 : Look.hairline
+        line.frame = NSRect(x: leading, y: top, width: Double(bounds.width) - Look.hairline, height: lineHeight)
         let below = top + lineHeight
         let rows = Double(list.rect(ofRow: max(list.numberOfRows - 1, 0)).maxY)
-        let leading = userInterfaceLayoutDirection == .rightToLeft ? Look.hairline : 0
         scroll.frame = NSRect(x: leading, y: below, width: Double(bounds.width) - Look.hairline, height: max(Double(bounds.height) - below, 0))
         list.frame = NSRect(x: 0, y: 0, width: Double(scroll.contentSize.width), height: max(rows, Double(scroll.contentSize.height)))
     }
@@ -567,7 +567,7 @@ final class FilesPanel: NSView {
         NSColor(Tint(look.surface)).setFill()
         bounds.fill()
         NSColor(look.separator).setFill()
-        let edge = userInterfaceLayoutDirection == .rightToLeft ? 0 : Double(bounds.width) - Look.hairline
+        let edge = userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - Look.hairline : 0
         NSRect(x: edge, y: 0, width: Look.hairline, height: Double(bounds.height)).fill()
     }
 

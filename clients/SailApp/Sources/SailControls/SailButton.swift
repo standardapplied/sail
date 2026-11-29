@@ -181,6 +181,7 @@ public final class SailButton: NSButton {
             needsDisplay = true
             setAccessibilityLabel(title)
             NSAccessibility.post(element: self, notification: .titleChanged)
+            if iconOnly, why == nil { tooltip?.text = title }
         }
     }
 

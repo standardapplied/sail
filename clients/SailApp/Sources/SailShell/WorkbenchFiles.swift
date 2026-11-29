@@ -6,8 +6,9 @@ import SailTerminal
 import SailTerminalWire
 import SailWorkbench
 
-/// A workspace tab's files panel (``FilesPanel``): 236 pt at the tab's leading edge, beside its
-/// terminals, or over them in a tab too narrow to give the terminals their least room beside it.
+/// A workspace tab's files panel (``FilesPanel``): 236 pt at the tab's trailing edge under the bar,
+/// which heads it, beside its terminals and an open file, or over them in a tab too narrow to give
+/// the terminals their least room beside it.
 /// ⌃⌘S shows and hides it, remembered per workspace on this Mac. A tab of this Mac has none: files
 /// are for workspaces.
 extension WorkbenchView {
@@ -97,33 +98,32 @@ extension WorkbenchView {
         }
     }
 
-    /// Places `tab`'s files panel in `view` and answers the room left to its terminals: frames only,
-    /// as it runs inside the workbench's layout. Beside them the tab view's bounds start at the
-    /// panel's far edge, so the terminals' frames, the dividers and a drag on them stay in the
-    /// workbench's own coordinates.
+    /// Places `tab`'s files panel in `view` at its trailing edge, after the open file's `trailing`
+    /// room, and answers the room left to its terminals: frames only, as it runs inside the
+    /// workbench's layout. The terminals start at the tab's leading edge; right to left the tab
+    /// view's bounds start at the far edge of what stands beside them, so their frames, the
+    /// dividers and a drag on them stay in the workbench's own coordinates.
     func placeFiles(of tab: Tab, in view: TabView, trailing: Double = 0) -> CGSize {
-        let size = view.bounds.size, rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        let room = CGSize(width: max(Double(size.width) - trailing, 0), height: Double(size.height))
-        guard let (project, name) = workspace(of: tab), filesShown.contains(Self.key(project, name)), let panel = view.files else {
+        let size = view.bounds.size, rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = FilesPanel.width
+        let shown = workspace(of: tab).map { filesShown.contains(Self.key($0.project, $0.name)) } ?? false
+        guard shown, let panel = view.files else {
             if let panel = view.files, !panel.isHidden {
                 panel.isHidden = true
                 panel.shadowView.isHidden = true
             }
-            let shift = rightToLeft ? -trailing : 0
-            if Double(view.bounds.origin.x) != shift { view.setBoundsOrigin(NSPoint(x: shift, y: 0)) }
-            return room
+            if Double(view.bounds.origin.x) != (rightToLeft ? -trailing : 0) { view.setBoundsOrigin(NSPoint(x: rightToLeft ? -trailing : 0, y: 0)) }
+            return CGSize(width: max(Double(size.width) - trailing, 0), height: Double(size.height))
         }
-        let width = FilesPanel.width, floating = Double(size.width) < width + Self.filesBeside
+        let floating = Double(size.width) < width + Self.filesBeside, beside = floating ? 0 : width
         panel.floating = floating
         if panel.isHidden { panel.isHidden = false }
         if panel.shadowView.isHidden == floating { panel.shadowView.isHidden = !floating }
-        let shift = rightToLeft ? -trailing : floating ? 0 : -width
+        let shift = rightToLeft ? -(trailing + beside) : 0
         if Double(view.bounds.origin.x) != shift { view.setBoundsOrigin(NSPoint(x: shift, y: 0)) }
-        let x = rightToLeft ? Double(size.width) - trailing - width : shift
-        let frame = NSRect(x: x, y: 0, width: width, height: Double(size.height))
+        let frame = NSRect(x: rightToLeft ? shift : Double(size.width) - width, y: 0, width: width, height: Double(size.height))
         if panel.frame != frame { panel.frame = frame }
         if panel.shadowView.frame != frame { panel.shadowView.frame = frame }
-        return floating ? room : CGSize(width: max(Double(room.width) - width, 0), height: Double(size.height))
+        return CGSize(width: max(Double(size.width) - trailing - beside, 0), height: Double(size.height))
     }
 
     /// How wide the files panel stands beside the terminals in `tab`: none when hidden or floating.

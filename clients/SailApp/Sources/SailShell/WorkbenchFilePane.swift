@@ -178,7 +178,7 @@ extension WorkbenchView {
         }
     }
 
-    /// Next or previous among the tree, the terminals in reading order and the file pane: answers
+    /// Next or previous among the terminals in reading order, the file pane and the tree: answers
     /// whether the keys moved to or from the tree or the pane, leaving the terminals' own moves to
     /// the workbench.
     func moveKeysAmongSides(next: Bool) -> Bool {
@@ -197,6 +197,10 @@ extension WorkbenchView {
             focusFilePane(in: view)
             return true
         }
+        if next, tab.focused == leaves.last, treeShown, let panel = view.files {
+            window?.makeFirstResponder(panel.list)
+            return true
+        }
         if !next, tab.focused == leaves.first, treeShown, let panel = view.files {
             window?.makeFirstResponder(panel.list)
             return true
@@ -204,28 +208,30 @@ extension WorkbenchView {
         return false
     }
 
-    /// A move toward a side: from the pane toward the terminals goes to the focused terminal; from
-    /// the tree toward them likewise; from a terminal at the edge, to the side that is there.
+    /// A move toward a side, the file pane and then the tree standing at the terminals' trailing
+    /// side: from the pane toward the terminals goes to the focused terminal and away to the tree;
+    /// from the tree toward them to the pane, else the focused terminal; from a terminal at the
+    /// trailing edge, to the pane, else the tree.
     func moveKeysTowardSide(_ direction: Direction, focusMoved: Bool) -> Bool {
         guard let tab = model.selectedTab, let view = tabViews[tab.id], direction == .left || direction == .right else { return false }
         let trailing = (direction == .right) != (userInterfaceLayoutDirection == .rightToLeft)
+        let tree = view.files.flatMap { $0.isHidden ? nil : $0 }
         if filePaneHoldingKeys != nil {
-            guard !trailing else { return true }
-            keysToTerminal(tab.focused, in: view)
+            if !trailing { keysToTerminal(tab.focused, in: view) } else if let tree { window?.makeFirstResponder(tree.list) }
             return true
         }
         if filesHoldTheKeys {
-            guard trailing else { return true }
-            keysToTerminal(tab.focused, in: view)
+            guard !trailing else { return true }
+            if view.filePane != nil { focusFilePane(in: view) } else { keysToTerminal(tab.focused, in: view) }
             return true
         }
-        guard !focusMoved else { return false }
-        if trailing, view.filePane != nil {
+        guard !focusMoved, trailing else { return false }
+        if view.filePane != nil {
             focusFilePane(in: view)
             return true
         }
-        if !trailing, let panel = view.files, !panel.isHidden {
-            window?.makeFirstResponder(panel.list)
+        if let tree {
+            window?.makeFirstResponder(tree.list)
             return true
         }
         return false

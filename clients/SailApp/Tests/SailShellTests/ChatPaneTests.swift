@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SailAPI
 import SailControls
+import SailFiles
 import SailChat
 import SailKitTestSupport
 import SailLook
@@ -384,24 +385,63 @@ import Testing
         view.stopFollowing()
     }
 
-    /// The header says title, place and state as one phrase (1a): the state's glyph 10 pt after
-    /// the ink of where it runs, its word's ink 6 pt after the glyph; short of room, where it runs
-    /// gives way and the state stays whole.
+    /// The bar says a chat's place and state as one phrase (1a): the state's glyph 10 pt after the
+    /// ink of where it runs, its word's ink 6 pt after the glyph; short of room, where it runs gives
+    /// way and the state stays whole, clear of Files and ⋯.
     @Test(arguments: [1276.0, 420.0, 300.0])
-    func theHeaderSaysItsStateAfterWhereItRuns(_ width: Double) async throws {
+    func theBarSaysAChatsStateAfterWhereItRuns(_ width: Double) async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 600))
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
         Self.settle(view)
-        let header = view.header
+        let header = try Self.bar(view.headerWords, width: width)
         #expect(!header.state.isHidden && !header.glyph.isHidden, "no state at \(width)")
-        #expect(header.state.frame.width == header.state.fittingSize.width && header.state.frame.maxX <= header.more.frame.minX, "the state is cut or under ⋯ at \(width): \(header.state.frame)")
-        let before = try #require(try Self.ink(in: header, header.place.isHidden ? header.title.frame : header.place.frame), "no words before the state at \(width)")
+        #expect(header.state.frame.width == header.state.fittingSize.width && header.state.frame.maxX <= header.files.frame.minX, "the state is cut or under Files at \(width): \(header.state.frame)")
         let word = try #require(try Self.ink(in: header, header.state.frame), "no state's word at \(width)")
-        #expect(abs(Double(header.glyph.frame.minX) - before.upperBound - 10) <= 1.25, "the glyph is \(Double(header.glyph.frame.minX) - before.upperBound) pt after the words before it at \(width)")
+        if !header.place.isHidden {
+            let before = try #require(try Self.ink(in: header, header.place.frame), "no words before the state at \(width)")
+            #expect(abs(Double(header.glyph.frame.minX) - before.upperBound - 10) <= 1.25, "the glyph is \(Double(header.glyph.frame.minX) - before.upperBound) pt after the words before it at \(width)")
+        }
         #expect(abs(word.lowerBound - Double(header.glyph.frame.maxX) - 6) <= 1.25, "the state's word is \(word.lowerBound - Double(header.glyph.frame.maxX)) pt after its glyph at \(width)")
         if width > 1000 { #expect(!header.place.isHidden && header.place.frame.width == header.place.fittingSize.width && Double(header.glyph.frame.minX) < width / 2) }
         view.stopFollowing()
+    }
+
+    /// While the files panel shows, the bar's trailing 236 pt over it are its header: the panel's
+    /// surface, its separator up the bar's full height, the folder's name 14 pt past it, Files and
+    /// ⋯ at its end; the line is cut 12 pt before it. Closed, the line runs to Files.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func theBarHeadsTheFilesPanelUnderIt(_ name: String, _ look: Look) throws {
+        let long = String(repeating: "Claude Code · dock · harbor · started 10:14 AM · ", count: 6)
+        let header = try Self.bar((long, nil, .none), width: 900, look: look)
+        #expect(header.root.isHidden && header.place.frame.maxX <= header.files.alignmentRect(forFrame: header.files.frame).minX - 10 + 0.5, "\(name) closed: the line \(header.place.frame), Files \(header.files.frame)")
+        header.panel = FilesPanel.width
+        header.layoutSubtreeIfNeeded()
+        let segment = 900 - FilesPanel.width, files = header.files.alignmentRect(forFrame: header.files.frame), more = header.more.alignmentRect(forFrame: header.more.frame)
+        #expect(!header.root.isHidden && header.root.stringValue == FileTree.rootName && abs(Double(header.root.frame.minX) - segment - 14) < 0.5, "\(name): the folder's name at \(header.root.frame)")
+        #expect(Double(files.minX) > Double(header.root.frame.maxX) && Double(more.maxX) <= 900 - 12 + 0.5 && Double(files.minX) > segment, "\(name): Files \(files) and ⋯ \(more) are not in the panel's header")
+        #expect(Double(header.place.frame.maxX) <= segment - 12 + 0.5 && header.place.frame.width < header.place.fittingSize.width, "\(name): the line \(header.place.frame) is not cut before the panel's header")
+        let bitmap = try #require(header.bitmapImageRepForCachingDisplay(in: header.bounds))
+        header.cacheDisplay(in: header.bounds, to: bitmap)
+        let scale = Double(bitmap.pixelsWide) / 900
+        func colour(_ x: Double, _ y: Double) -> NSColor? { bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) }
+        func near(_ drawn: NSColor?, _ wanted: NSColor) -> Bool {
+            guard let drawn, let wanted = wanted.usingColorSpace(.sRGB) else { return false }
+            return abs(drawn.redComponent - wanted.redComponent) + abs(drawn.greenComponent - wanted.greenComponent) + abs(drawn.blueComponent - wanted.blueComponent) < 0.06
+        }
+        #expect(near(colour(segment + 4, 6), NSColor(Tint(look.surface))) && near(colour(segment - 4, 6), NSColor(look.canvas)), "\(name): the panel's header is not on the panel's surface")
+        for y in [2.0, ChatHeader.height / 2, ChatHeader.height - 4] {
+            #expect(!near(colour(segment, y), NSColor(Tint(look.surface))) && !near(colour(segment, y), NSColor(look.canvas)), "\(name): no separator at \(segment), \(y)")
+        }
+    }
+
+    /// A bar `width` wide saying `words`, laid out.
+    static func bar(_ words: (place: String, state: String?, mark: TabMark), width: Double, look: Look = .light) throws -> ChatHeader {
+        let header = ChatHeader(ink: ChatInk(look: look, mono: try LabelFont(directory: LookTests.fonts)))
+        header.frame = NSRect(x: 0, y: 0, width: width, height: ChatHeader.height)
+        header.show(place: words.place, state: words.state, mark: words.mark)
+        header.layoutSubtreeIfNeeded()
+        return header
     }
 
     /// The composer at rest is 4b's 93 pt with its 40 pt field; its placeholder's words start where
@@ -699,7 +739,7 @@ import Testing
         #expect(!view.rows.pinned && !view.rows.jump.isHidden, "the pane painted again is pinned to the bottom")
         let after = try #require(view.rows.live[row], "the row in sight was let go")
         #expect(after !== shown && abs(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) < 1, "the row in sight moved by \(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) pt")
-        #expect(view.composer.text == "Half a thought" && view.look == .dark && view.header.layer?.backgroundColor == NSColor(Look.dark.canvas).cgColor)
+        #expect(view.composer.text == "Half a thought" && view.look == .dark && view.layer?.backgroundColor == NSColor(Look.dark.canvas).cgColor)
         view.stopFollowing()
     }
 
@@ -719,17 +759,15 @@ import Testing
         view.stopFollowing()
     }
 
-    /// Invariant 5: a new chat says where it works, the composer below it; nothing in the header
-    /// but where.
+    /// Invariant 5: a new chat says where it works, the composer below it; nothing in the bar but
+    /// where.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func aNewChatSaysWhereItWillWork(_ name: String, _ look: Look) throws {
         let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
         #expect(!view.empty.isHidden && view.rows.isHidden, "\(name)")
         #expect(view.empty.title.stringValue == "Start a conversation in dock")
-        #expect(view.header.title.stringValue == "New chat" && view.header.place.stringValue == "in dock · harbor · Claude Code")
-        #expect(view.header.glyph.isHidden && view.header.state.isHidden)
+        #expect(view.headerWords.place == "in dock · harbor · Claude Code" && view.headerWords.state == nil && view.headerWords.mark == .none)
         #expect(view.composer.placeholder.stringValue == "Ask Claude Code to change, explain or build something in harbor")
-        #expect(view.header.layer?.backgroundColor == NSColor(look.canvas).cgColor)
     }
 
     /// The column is at most 600 pt and centred; at the least window the composer stays inside.

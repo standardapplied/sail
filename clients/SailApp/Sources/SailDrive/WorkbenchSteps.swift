@@ -68,6 +68,17 @@ extension Driver {
         if step.stripHits == true {
             return stripHits()
         }
+        if step.barFilesPress == true {
+            let shown = workbench.barShown, button = shown.files
+            guard !shown.hidden, button.isEnabled else { return (false, "the bar's Files is hidden or off: \(shown.words)") }
+            let middle = clickPoint(NSPoint(x: button.bounds.midX, y: button.bounds.midY), in: button)
+            mouse(.leftMouseDown, at: middle, clicks: 1)
+            mouse(.leftMouseUp, at: middle, clicks: 1)
+            return (true, "clicked at \(middle)")
+        }
+        if let words = step.barFiles {
+            return await barFiles(words, enabled: step.barFilesOff != true, within: step.seconds ?? 5)
+        }
         if let kind = step.contextMenu {
             return contextMenu(kind, at: step.at ?? 0, items: step.items, choose: step.choose)
         }
@@ -260,7 +271,7 @@ extension Driver {
         if let focused = workbench.focused, shell.window.isKeyWindow, shell.window.firstResponder !== focused.terminal {
             misses.append("the focused pane is not the first responder")
         }
-        let room = workbench.bounds.size
+        let room = workbench.room
         let (width, height) = (Double(room.width), Double(room.height))
         let frames = model.frames(in: room, scale: Double(shell.window.backingScaleFactor)).panes
         for id in tab.layout.leaves {
@@ -293,15 +304,16 @@ extension Driver {
     /// Scenario 17: the divider pressed at its middle and moved `by` points in `moves` moves,
     /// `interval` ms apart; the panes must follow each move.
     private func dragDivider(_ index: Int, by distance: Double, moves: Int, interval: Int) async -> (Bool, String) {
-        let dividers = workbench.model.frames(in: workbench.bounds.size, scale: Double(shell.window.backingScaleFactor)).dividers
+        let dividers = workbench.model.frames(in: workbench.room, scale: Double(shell.window.backingScaleFactor)).dividers
         guard dividers.indices.contains(index), let tab = workbench.model.selectedTab else { return (false, "no divider \(index)") }
+        let below = Double(workbench.bounds.height - workbench.room.height)
         let divider = dividers[index]
         let first = tab.layout.leaves.first.flatMap { workbench.panes[$0] }
         let before = first?.frame ?? .zero
         let start = (x: Double(divider.line.midX), y: Double(divider.line.midY))
         let along = divider.axis == .sideBySide
         func windowPoint(_ offset: Double) -> NSPoint {
-            clickPoint(NSPoint(x: start.x + (along ? offset : 0), y: start.y + (along ? 0 : offset)), in: workbench)
+            clickPoint(NSPoint(x: start.x + (along ? offset : 0), y: below + start.y + (along ? 0 : offset)), in: workbench)
         }
         mouse(.leftMouseDown, at: windowPoint(0), clicks: 1)
         var followed = 0
@@ -419,6 +431,29 @@ extension Driver {
         }
         let onTab = (hit === tab || hit?.isDescendant(of: tab) == true) && !tab.mouseDownCanMoveWindow
         return (onTab && said.allSatisfy(\.0), "a tab's middle hits \(hit.map { "\(type(of: $0))" } ?? "nothing"); " + said.map(\.1).joined(separator: "; "))
+    }
+
+    /// The bar's Files says `words` (the View item's title, or its reason while off), enabled or not
+    /// as asked, held pressed exactly while the files show, its panel's header over the panel; the
+    /// bar's line, Files and ⋯ inside the bar, apart; the terminals and a chat under it.
+    private func barFiles(_ words: String, enabled: Bool, within seconds: Double) async -> (Bool, String) {
+        let ok = await waitUntil(seconds) { let shown = self.workbench.barShown; return shown.words == words && shown.files.isEnabled == enabled && !shown.hidden && self.gridFits().fits }
+        workbench.layoutSubtreeIfNeeded()
+        let shown = workbench.barShown, grid = gridFits()
+        let apart = shown.parts.allSatisfy { shown.bounds.contains($0) } && zip(shown.parts, shown.parts.dropFirst()).allSatisfy { !$0.intersects($1) }
+        let headed = shown.panel == shown.panelBelow && shown.held == (shown.panelBelow != nil)
+        return (ok && apart && headed && shown.under,
+                "Files says \(shown.words), enabled \(shown.files.isEnabled), held \(shown.held); the line, Files and ⋯ at \(shown.parts) in \(shown.bounds); the panel's header \(shown.panel.map { "\($0) pt" } ?? "none") over a panel \(shown.panelBelow.map { "\($0) pt" } ?? "not shown"); the tab under the bar \(shown.under); \(grid.said)")
+    }
+
+    /// The focused terminal told its program the grid its view holds now: the bar and the files
+    /// panel took their room before the size was reported, never after.
+    private func gridFits() -> (fits: Bool, said: String) {
+        guard let terminal = workbench.focused?.terminal else { return (true, "no terminal in front") }
+        let scale = Double(shell.window.backingScaleFactor), largest = TerminalSession.largestGrid
+        let fitted = terminal.metrics.grid(fitting: PixelSize(width: max(1, Int((Double(terminal.bounds.width) * scale).rounded())), height: max(1, Int((Double(terminal.bounds.height) * scale).rounded()))))
+        let columns = min(fitted.columns, largest.columns), rows = min(fitted.rows, largest.rows)
+        return (terminal.grid?.columns == columns && terminal.grid?.rows == rows, "the terminal \(terminal.bounds.size) told \(terminal.grid.map(\.description) ?? "nothing"), its view holds \(columns)x\(rows)")
     }
 
     /// The most memory the process has held resident so far, in MB.

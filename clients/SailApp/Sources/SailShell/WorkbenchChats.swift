@@ -35,11 +35,7 @@ extension WorkbenchView {
             self?.keepSoon()
         }
         view.onFocus = { [weak self] in self?.focusClicked(id) }
-        view.onMore = { [weak self] in
-            guard let self, let tab = model.tab(holding: id) else { return nil }
-            return tabMenu(for: tab.id)
-        }
-        view.tabTitle = model.title(of: tab.id)
+        view.onHeader = { [weak self] in self?.showBar() }
         chats[id] = view
         tabView(tab.id).addPane(view)
         chatPerson = signedIn()?.handle ?? chatPerson
@@ -118,10 +114,11 @@ extension WorkbenchView {
         chats.values.forEach { $0.paint(look) }
     }
 
-    /// The chat in front's words, every label and text of it: what the drive reads.
+    /// The chat in front's words, every label and text of it and of the bar over it: what the
+    /// drive reads.
     package var chatWords: [String] {
         guard let chat = model.focusedPane.flatMap({ chats[$0.id] }) else { return [] }
-        return Self.words(in: chat)
+        return Self.words(in: bar) + Self.words(in: chat)
     }
 
     private static func words(in view: NSView) -> [String] {

@@ -5,15 +5,15 @@ import SailControls
 import SailLook
 import SailWorkbench
 
-/// A chat in its tab's room: the header, the conversation in its column, and the composer at its
-/// foot; a new chat says where it will work until its first message. Every read is told at once,
+/// A chat in its tab's room under the tab's bar: the conversation in its column and the composer
+/// at its foot; a new chat says where it will work until its first message. What the bar says of
+/// it is ``headerWords``. Every read is told at once,
 /// so its tab's mark keeps up wherever the pane is; what changed is drawn at most once a display
 /// frame, and only while it is in sight: a pane out of sight draws when it shows again.
 @MainActor
 final class ChatPane: NSView {
     let id: PaneID
     let conversation: ChatConversation
-    private(set) var header: ChatHeader
     let rows: ConversationView
     private(set) var composer: ComposerView
     private(set) var empty: EmptyChat
@@ -24,10 +24,8 @@ final class ChatPane: NSView {
     private let readers: ChatReaders
     private var frameLink: CADisplayLink?
     private var ticker: Timer?
-    /// The tab's title as the strip names it.
-    var tabTitle = Workbench.newChat {
-        didSet { if tabTitle != oldValue { showHeader() } }
-    }
+    /// What the tab's bar says of it: where it runs and since when, its state's word and mark.
+    private(set) var headerWords = (place: "", state: String?.none, mark: TabMark.none)
 
     /// How many times it drew: once a display frame at most, however many reads came.
     private(set) var draws = 0
@@ -38,7 +36,8 @@ final class ChatPane: NSView {
     var onRead: @MainActor (ChatPane) -> Void = { _ in }
     var onDraft: @MainActor (String) -> Void = { _ in }
     var onFocus: @MainActor () -> Void = {}
-    var onMore: @MainActor () -> NSMenu? = { nil }
+    /// Told when ``headerWords`` changed.
+    var onHeader: @MainActor () -> Void = {}
     var now: @MainActor () -> Date = { Date() }
 
     var isDimmed = false {
@@ -56,7 +55,7 @@ final class ChatPane: NSView {
         self.readers = readers
         self.titles = titles
         ink = ChatInk(look: look, mono: mono)
-        (header, empty, composer) = Self.parts(conversation, ink: ink, titles: titles)
+        (empty, composer) = Self.parts(conversation, ink: ink, titles: titles)
         rows = ConversationView(ink: ink)
         banner = Card(look: look)
         super.init(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
@@ -67,7 +66,7 @@ final class ChatPane: NSView {
         addSubview(banner)
         NSLayoutConstraint.activate([
             banner.centerXAnchor.constraint(equalTo: centerXAnchor),
-            banner.topAnchor.constraint(equalTo: topAnchor, constant: ChatHeader.height + Look.Space.m),
+            banner.topAnchor.constraint(equalTo: topAnchor, constant: Look.Space.m),
             banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
         ])
         scrim.wantsLayer = true
@@ -92,11 +91,11 @@ final class ChatPane: NSView {
         return (project, name)
     }
 
-    /// The header, the empty state and the composer, in `ink`.
-    private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (ChatHeader, EmptyChat, ComposerView) {
+    /// The empty state and the composer, in `ink`.
+    private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (EmptyChat, ComposerView) {
         let workspace = Self.workspace(conversation.place), harness = conversation.agent.display
         return (
-            ChatHeader(harness: harness, ink: ink), EmptyChat(harness, workspace: workspace, ink: ink, titles: titles),
+            EmptyChat(harness, workspace: workspace, ink: ink, titles: titles),
             ComposerView(ink: ink, placeholder: "Ask \(harness) to change, explain or build something in \(workspace.project)")
         )
     }
@@ -104,15 +103,13 @@ final class ChatPane: NSView {
     /// The parts placed under the banner and told what to do, the composer holding `draft`; the
     /// ground painted.
     private func place(draft: String) {
-        for view in [empty, composer, header] as [NSView] {
+        for view in [empty, composer] as [NSView] {
             addSubview(view, positioned: .below, relativeTo: banner)
         }
         composer.text = draft
         composer.onDraft = { [weak self] text in self?.drafted(text) }
         composer.onSend = { [weak self] text in self?.send(text) }
         composer.onStop = { [weak self] in self?.stop() }
-        header.more.target = self
-        header.more.action = #selector(openMore)
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
         scrim.layer?.backgroundColor = NSColor(ink.look.canvas).withAlphaComponent(TerminalPane.dimming).cgColor
         needsLayout = true
@@ -125,8 +122,8 @@ final class ChatPane: NSView {
         let held = holdsKeys
         let draft = composer.text
         ink = ChatInk(look: look, mono: ink.mono)
-        [header, empty, composer].forEach { $0.removeFromSuperview() }
-        (header, empty, composer) = Self.parts(conversation, ink: ink, titles: titles)
+        [empty, composer].forEach { $0.removeFromSuperview() }
+        (empty, composer) = Self.parts(conversation, ink: ink, titles: titles)
         place(draft: draft)
         rows.paint(ink)
         banner.look = look
@@ -223,13 +220,13 @@ final class ChatPane: NSView {
 
     private func showHeader() {
         let workspace = Self.workspace(conversation.place), harness = conversation.agent.display
-        guard conversation.chat != nil else {
-            return header.show(title: Workbench.newChat, place: ChatWords.opening(workspace: workspace.name, project: workspace.project, harness: harness), state: nil, mark: .none)
-        }
-        header.show(
-            title: tabTitle, place: ChatWords.place(harness: harness, workspace: workspace.name, project: workspace.project, started: conversation.model.rows.first?.at),
-            state: conversation.stateWord, mark: ChatStateMark.mark(conversation.model.state)
-        )
+        let words = conversation.chat == nil
+            ? (place: ChatWords.opening(workspace: workspace.name, project: workspace.project, harness: harness), state: String?.none, mark: TabMark.none)
+            : (place: ChatWords.place(harness: harness, workspace: workspace.name, project: workspace.project, started: conversation.model.rows.first?.at),
+               state: conversation.stateWord, mark: ChatStateMark.mark(conversation.model.state))
+        guard words != headerWords else { return }
+        headerWords = words
+        onHeader()
     }
 
     /// The person's draft, kept by the tab; an unsent message whose words left it let go.
@@ -272,11 +269,6 @@ final class ChatPane: NSView {
         Task { [weak self] in await self?.conversation.stop() }
     }
 
-    @objc private func openMore() {
-        guard let menu = onMore() else { return }
-        menu.popUp(positioning: nil, at: NSPoint(x: header.more.frame.minX, y: header.more.frame.maxY), in: header)
-    }
-
     /// The end did not come: the tab stays, saying so, offering to end it again or to close it
     /// anyway, which leaves the chat running.
     func showUnended(_ why: SailError, endAgain: @escaping @MainActor () -> Void, closeAnyway: @escaping @MainActor () -> Void) {
@@ -298,11 +290,10 @@ final class ChatPane: NSView {
     override func layout() {
         super.layout()
         let width = Double(bounds.width), height = Double(bounds.height)
-        header.frame = NSRect(x: 0, y: 0, width: width, height: ChatHeader.height)
         let side = (width <= ConversationView.narrow ? 12.0 : 24) - ComposerView.room
         let composerHeight = composer.fit(width - 2 * side)
         composer.frame = NSRect(x: side, y: height - composerHeight, width: width - 2 * side, height: composerHeight)
-        let body = NSRect(x: 0, y: ChatHeader.height + 1, width: width, height: max(0, height - composerHeight - ChatHeader.height - 1))
+        let body = NSRect(x: 0, y: 0, width: width, height: max(0, height - composerHeight))
         if rows.frame != body { rows.frame = body }
         empty.frame = body
         scrim.frame = bounds
