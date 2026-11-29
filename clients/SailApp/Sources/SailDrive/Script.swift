@@ -755,4 +755,17 @@ struct Step: Decodable {
     var chatDeliver: Bool?
     /// A chat is in front, or not, within `seconds` (10 by default).
     var chatInFront: Bool?
+    /// The button of this title on the newest card of the chat in front that offers one, clicked
+    /// with real mouse events, within `seconds` (10 by default).
+    var chatPress: String?
+    /// The last call the chat server took that is not a read had this JSON body, within `seconds`.
+    var chatPosted: String?
+    /// The chat in front's mode of this label chosen from its composer's mode menu.
+    var chatMode: String?
+    /// The chat in front's mode menu is dimmed (true) or offered (false), within `seconds`.
+    var chatModeDimmed: Bool?
+    /// The chat in front's mode menu shot open over it, the whole screen, in both looks.
+    var chatModeMenuShot: String?
+    /// The chat in front's composer holds these words, as if typed over what it held.
+    var chatDraft: String?
 }

@@ -10,13 +10,16 @@ import SailWorkbench
 /// so its tab's mark keeps up wherever the pane is; what changed is drawn at most once a display
 /// frame, and only while it is in sight: a pane out of sight draws when it shows again.
 @MainActor
-final class ChatPane: NSView {
+final class ChatPane: NSView, CardHost {
     let id: PaneID
     let conversation: ChatConversation
     private(set) var header: ChatHeader
     let rows: ConversationView
     private(set) var composer: ComposerView
     private(set) var empty: EmptyChat
+    private(set) var skills: SkillsList
+    /// The / list was opened with Skills, not by "/" typed.
+    private var skillsAsked = false
     let banner: Card
     private let scrim = Scrim()
     private var ink: ChatInk
@@ -56,11 +59,12 @@ final class ChatPane: NSView {
         self.readers = readers
         self.titles = titles
         ink = ChatInk(look: look, mono: mono)
-        (header, empty, composer) = Self.parts(conversation, ink: ink, titles: titles)
+        (header, empty, composer, skills) = Self.parts(conversation, ink: ink, titles: titles)
         rows = ConversationView(ink: ink)
         banner = Card(look: look)
         super.init(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
         wantsLayer = true
+        rows.host = self
         addSubview(rows)
         banner.translatesAutoresizingMaskIntoConstraints = false
         banner.isHidden = true
@@ -92,25 +96,26 @@ final class ChatPane: NSView {
         return (project, name)
     }
 
-    /// The header, the empty state and the composer, in `ink`.
-    private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (ChatHeader, EmptyChat, ComposerView) {
+    /// The header, the empty state, the composer and its / list, in `ink`.
+    private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (ChatHeader, EmptyChat, ComposerView, SkillsList) {
         let workspace = Self.workspace(conversation.place), harness = conversation.agent.display
-        return (
-            ChatHeader(harness: harness, ink: ink), EmptyChat(harness, workspace: workspace, ink: ink, titles: titles),
-            ComposerView(ink: ink, placeholder: "Ask \(harness) to change, explain or build something in \(workspace.project)")
-        )
+        return (ChatHeader(harness: harness, ink: ink), EmptyChat(harness, workspace: workspace, ink: ink, titles: titles), ComposerView(ink: ink), SkillsList(ink: ink))
     }
 
     /// The parts placed under the banner and told what to do, the composer holding `draft`; the
     /// ground painted.
     private func place(draft: String) {
-        for view in [empty, composer, header] as [NSView] {
+        for view in [empty, composer, header, skills] as [NSView] {
             addSubview(view, positioned: .below, relativeTo: banner)
         }
         composer.text = draft
         composer.onDraft = { [weak self] text in self?.drafted(text) }
         composer.onSend = { [weak self] text in self?.send(text) }
         composer.onStop = { [weak self] in self?.stop() }
+        composer.onSkills = { [weak self] in self?.askSkills() }
+        composer.onKey = { [weak self] key in self?.skillsKey(key) ?? false }
+        composer.mode.onChoose = { [weak self] mode in self?.setMode(mode) }
+        skills.onPick = { [weak self] command in self?.pick(command) }
         header.more.target = self
         header.more.action = #selector(openMore)
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
@@ -125,8 +130,8 @@ final class ChatPane: NSView {
         let held = holdsKeys
         let draft = composer.text
         ink = ChatInk(look: look, mono: ink.mono)
-        [header, empty, composer].forEach { $0.removeFromSuperview() }
-        (header, empty, composer) = Self.parts(conversation, ink: ink, titles: titles)
+        [header, empty, composer, skills].forEach { $0.removeFromSuperview() }
+        (header, empty, composer, skills) = Self.parts(conversation, ink: ink, titles: titles)
         place(draft: draft)
         rows.paint(ink)
         banner.look = look
@@ -232,12 +237,73 @@ final class ChatPane: NSView {
         )
     }
 
-    /// The person's draft, kept by the tab; an unsent message whose words left it let go.
+    /// The person's draft, kept by the tab; an unsent message whose words left it let go; the /
+    /// list following what is typed after "/".
     private func drafted(_ text: String) {
         onDraft(text)
         let before = conversation.notices, after = conversation.draft(text)
         if after != text { composer.text = after }
         if conversation.notices != before { changed() }
+        listSkills()
+    }
+
+    /// The / list while "/" and a name are being typed, or Skills opened it: what the session names
+    /// that holds what was typed.
+    private func listSkills() {
+        let typed = ChatWords.slash(composer.text)
+        skills.show(typed != nil || skillsAsked ? conversation.named(typed ?? "") : [])
+        needsLayout = true
+    }
+
+    private func askSkills() {
+        skillsAsked.toggle()
+        focusField()
+        listSkills()
+    }
+
+    /// ↑↓, ⏎, ⇥ and Escape are the / list's while it shows.
+    private func skillsKey(_ key: Selector) -> Bool {
+        guard !skills.isHidden else { return false }
+        switch key {
+        case #selector(NSResponder.moveUp(_:)): skills.move(-1)
+        case #selector(NSResponder.moveDown(_:)): skills.move(1)
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)): skills.pick()
+        case #selector(NSResponder.cancelOperation(_:)):
+            skillsAsked = false
+            listSkills()
+        default: return false
+        }
+        return true
+    }
+
+    /// "/name " in the field in place of what was typed after "/", or before its words.
+    private func pick(_ command: ChatCommand) {
+        skillsAsked = false
+        composer.text = ChatWords.naming(command.name, in: composer.text)
+        focusField()
+    }
+
+    private func setMode(_ mode: String) {
+        Task { [weak self] in await self?.conversation.setMode(mode) }
+    }
+
+    /// Denies request `id` with the composer's words, none when it is blank; they leave the field,
+    /// and come back to it, still empty, when the denial was not taken.
+    func deny(_ id: String) {
+        let words = composer.text.allSatisfy(\.isWhitespace) ? nil : composer.text
+        if words != nil { composer.text = "" }
+        Task { [weak self] in
+            guard let self, !(await conversation.answer(id, with: .deny(words))), let words, composer.text.isEmpty else { return }
+            composer.text = words
+        }
+    }
+
+    /// Try Again: `text` sent again as a new message, the field left as it is.
+    func sendAgain(_ text: String) {
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await conversation.send(text, following: readers)
+        }
     }
 
     private func showComposer() {
@@ -246,7 +312,10 @@ final class ChatPane: NSView {
         let model = conversation.model
         let ended = model.gone.map(\.message) ?? (model.ended ? ChatWords.ended : nil)
         let queued = model.queued.map(\.text) + model.sending.filter(\.queued).map(\.text)
-        composer.show(conversation.composer, mode: conversation.modeWords, queued: queued, line: line(), ended: ended)
+        let offers = conversation.composer
+        composer.show(offers, placeholder: conversation.placeholder, skills: model.session != nil, queued: queued, line: line(), ended: ended)
+        composer.mode.show(conversation.modes, mode: conversation.mode, changes: offers.changesMode)
+        listSkills()
     }
 
     /// The notices as one quiet line each, in the error ink while one says a refusal.
@@ -260,6 +329,7 @@ final class ChatPane: NSView {
     /// Sends `text`; words that come back go into the field only while it is still empty. The pane
     /// is kept across a change of look, so they come back to the field in sight.
     private func send(_ text: String) {
+        skillsAsked = false
         composer.text = ""
         Task { [weak self] in
             guard let self else { return }
@@ -305,6 +375,8 @@ final class ChatPane: NSView {
         let body = NSRect(x: 0, y: ChatHeader.height + 1, width: width, height: max(0, height - composerHeight - ChatHeader.height - 1))
         if rows.frame != body { rows.frame = body }
         empty.frame = body
+        let box = composer.box.frame.offsetBy(dx: composer.frame.minX, dy: composer.frame.minY), listHeight = skills.height
+        skills.frame = NSRect(x: Double(box.minX), y: max(ChatHeader.height, Double(box.minY) - 6 - listHeight), width: min(SkillsList.width, Double(box.width)), height: listHeight)
         scrim.frame = bounds
     }
 }

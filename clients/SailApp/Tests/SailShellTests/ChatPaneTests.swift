@@ -12,7 +12,8 @@ import Testing
 /// A chat pane over a ChatDesk: what it draws, how it streams and scrolls, what its composer offers.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct ChatPaneTests {
     static let dock = Place.workspace(project: "harbor", name: "dock")
-    static let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat, modeLabel: "Asks first")
+    static let modes = (try? Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: Exchange("workspace-agents-dock").body)))?.offered.first?.chat?.modes
+    static let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat, chatModes: modes)
     static let five = "00000000-0000-7000-8000-000000000005"
 
     static func client(_ transport: any Transport) -> SailClient {
@@ -464,13 +465,13 @@ import Testing
         let box = { view.convert(composer.box.frame, from: composer.box.superview) }
         let working = Double(box().minY - view.convert(view.rows.working.words.frame, from: view.rows.working).maxY)
         view.stopFollowing()
-        composer.show(offered, mode: nil, queued: [], line: ("Reconnecting", Look.light.textTertiary, nil), ended: nil)
+        composer.show(offered, placeholder: "", skills: false, queued: [], line: ("Reconnecting", Look.light.textTertiary, nil), ended: nil)
         Self.settle(view)
         let notice = Double(box().minY - view.convert(composer.notice.frame, from: composer).maxY)
         #expect(abs(notice - working) <= 1, "the line ends \(notice) pt above the box, the working line \(working) pt")
         let start = try #require(try Self.ink(in: composer, composer.notice.frame))
         #expect(composer.notice.alignment != .center && abs(start.lowerBound - Double(composer.box.frame.minX)) <= 1, "the line's words start at \(start.lowerBound), the box at \(composer.box.frame.minX)")
-        composer.show(offered, mode: nil, queued: [], line: nil, ended: ChatWords.ended)
+        composer.show(offered, placeholder: "", skills: false, queued: [], line: nil, ended: ChatWords.ended)
         Self.settle(view)
         let column = composer.box.frame, words = composer.notice.frame
         #expect(abs(words.midX - column.midX) < 0.5 && words.minY >= 12)
@@ -535,10 +536,10 @@ import Testing
         let composer = view.composer
         #expect(composer.send.title == "Send" && !composer.send.isEnabled && composer.stop.isHidden)
         let field = try #require(composer.field.enclosingScrollView)
-        #expect(composer.send.superview === field.superview && composer.send.frame.minY >= field.frame.maxY - 1 && composer.mode.frame.minY >= field.frame.maxY - 1, "the bar is not under the field (4b): field \(field.frame), Send \(composer.send.frame)")
+        #expect(composer.send.superview === field.superview && composer.send.frame.minY >= field.frame.maxY - 1 && composer.mode.button.frame.minY >= field.frame.maxY - 1, "the bar is not under the field (4b): field \(field.frame), Send \(composer.send.frame)")
         composer.text = "Run the tests"
         #expect(composer.send.isEnabled)
-        #expect(composer.mode.stringValue == "Asks first" && !composer.mode.isHidden)
+        #expect(composer.mode.button.title == "Asks first" && !composer.mode.button.isHidden)
         desk.turnOpen(Self.five, true)
         try desk.append("text", to: Self.five)
         #expect(await RunnerTabTests.until { view.conversation.model.turnOpen })
@@ -578,24 +579,35 @@ import Testing
         view.stopFollowing()
     }
 
-    /// The composer says New session's mode in its words while the chat is in that mode, and nothing
-    /// once another mode is in force, whose words it was not given.
-    @Test func theModeIsSaidWhileTheChatIsInIt() async throws {
+    /// The mode menu (4g) says the mode in force in the person's words and offers the chat's own
+    /// modes, each with what it does and the harness's name for it, the one in force checked; a
+    /// choice puts the chat in it and the log's word shows; mid-turn it is dimmed, saying why. Skills
+    /// and the mode keep clear of the controls, each dropped whole where it does not fit.
+    @Test func theModeMenuChangesTheModeBetweenTurns() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
-        #expect(!view.composer.mode.isHidden && view.composer.mode.stringValue == "Asks first", "the mode \(String(describing: view.conversation.model.mode)) was said as \(view.composer.mode.stringValue)")
-        try desk.append("mode_changed", to: Self.five, ["mode": "plan"])
-        #expect(await RunnerTabTests.until { view.composer.mode.isHidden }, "another mode was said in New session's words")
+        let mode = view.composer.mode, menu = try #require(mode.button.menu)
+        #expect(menu.items.map(\.title) == ["Asks first", "Edits freely", "Plans first"] && menu.items.map(\.subtitle) == Self.modes?.map(\.about))
+        #expect(menu.items.map { $0.attributedTitle?.string } == ["Asks first  default", "Edits freely  acceptEdits", "Plans first  plan"])
+        #expect(menu.items.filter { $0.state == .on }.map(\.title) == [mode.button.title] && mode.button.isEnabled && mode.button.why == nil)
+        mode.chose(menu.items[2])
+        #expect(await RunnerTabTests.until { mode.button.title == "Plans first" }, "the mode chosen is not said: \(mode.button.title)")
+        #expect(desk.requests.last { $0.method == .put }.flatMap { $0.body.map { String(decoding: $0, as: UTF8.self) } } == #"{"mode":"plan"}"#)
+        #expect(mode.button.menu?.items.filter { $0.state == .on }.map(\.title) == ["Plans first"])
+        try desk.append("text", to: Self.five)
+        #expect(await RunnerTabTests.until { !mode.button.isEnabled })
+        #expect(mode.button.why == ChatWords.modeWaits)
         view.stopFollowing()
         for width in [160.0, 240.0, 480.0] {
-            let composer = try Self.pane(desk, chat: nil, size: NSSize(width: width, height: 500)).composer, mode = composer.mode
+            let composer = try Self.pane(desk, chat: nil, size: NSSize(width: width, height: 500)).composer
             let controls = ([composer.send, composer.stop, composer.newLine] as [NSView]).filter { !$0.isHidden }.map { Double($0.frame.minX) }.min() ?? .infinity
-            #expect(mode.isHidden || (mode.frame.width == mode.fittingSize.width && Double(mode.frame.maxX) <= controls), "the mode is cut or under a control at \(width) pt: \(mode.frame)")
+            let tools = [composer.skills, composer.mode.button].filter { !$0.isHidden }.map { $0.alignmentRect(forFrame: $0.frame) }
+            #expect(tools.allSatisfy { Double($0.maxX) <= controls }, "a tool is under a control at \(width) pt: \(tools)")
             let hint = composer.placeholder, whole = Double(hint.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: hint.frame.width, height: 1000)).height ?? 0)
             #expect(whole <= Double(hint.frame.height) + 0.5, "the placeholder is cut at \(width) pt: \(whole) pt of words in \(hint.frame.height)")
         }
-        #expect(try Self.pane(desk, chat: nil, size: NSSize(width: 160, height: 500)).composer.mode.isHidden, "the mode was not dropped whole where it cannot fit")
+        #expect(try Self.pane(desk, chat: nil, size: NSSize(width: 160, height: 500)).composer.mode.button.isHidden, "the mode was not dropped whole where it cannot fit")
     }
 
     /// ⏎ sends and clears the field; ⇧⏎ makes a new line; ⏎ while an input method composes sends

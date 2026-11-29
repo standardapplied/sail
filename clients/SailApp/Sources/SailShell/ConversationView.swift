@@ -45,6 +45,8 @@ final class ConversationView: NSView {
     private var rowsHeight = 0.0
     /// How many row views were made: what holds it to a screen's worth.
     private(set) var made = 0
+    /// What its cards answer through.
+    weak var host: CardHost?
 
     init(ink: ChatInk) {
         self.ink = ink
@@ -119,6 +121,9 @@ final class ConversationView: NSView {
                 view.removeFromSuperview()
                 live[index] = nil
             }
+        }
+        for (index, view) in live where view.refresh() {
+            measured[index] = false
         }
         if said?.row != held {
             for index in [held, said?.row].compactMap(\.self) where index < measured.count {
@@ -280,7 +285,7 @@ final class ConversationView: NSView {
     }
 
     private func make(_ index: Int) -> RowView {
-        let view = RowView.make(rows[index], ink: ink)
+        let view = RowView.make(rows[index], ink: ink, host: host)
         made += 1
         live[index] = view
         document.addSubview(view)
@@ -323,7 +328,9 @@ final class ConversationView: NSView {
         case let .said(words): return (Double(words.count) / (perLine * SaidRow.share)).rounded(.up) * 22 + 18
         case let .text(text): return text.blocks.blocks.reduce(0.0) { $0 + Self.estimate($1, perLine: perLine) + ChatInk.gap }
         case .tool: return ToolRow.height
-        case .request, .note, .failed: return 18
+        case let .request(request) where request.asksOnACard: return 160
+        case .failed: return 80
+        case .request, .note: return 18
         }
     }
 

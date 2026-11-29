@@ -9,9 +9,12 @@ import Synchronization
 /// (``turnOpen(_:_:)``: it decides no turn itself), opens a new chat of its own session, says a
 /// turn is stopping while the test holds it open, and ends a chat (`POST /v1/sessions/{id}:end` or
 /// ``end(_:)``). It drops every held read as a restart does, answers every call as an ended sign-in
-/// (401), and answers a chat gone as not found (404), each in a golden's words. Seeded from
-/// `chat-items*.json` goldens; every item it logs starts as the server's own of its type, in
-/// `chat/items.json`. Any other route is unreachable through it.
+/// (401), and answers a chat gone as not found (404), each in a golden's words. It takes an answer
+/// to a request held, logged as `answered` by its person, and refuses one answered or withdrawn
+/// already, or Always where none is offered; it puts a chat in a mode between turns, logged as
+/// `mode_set`, and refuses one while a turn is open. Seeded from `chat-items*.json` goldens;
+/// every item it logs starts as the server's own of its type, in `chat/items.json`. Any other
+/// route is unreachable through it.
 public final class ChatDesk: Transport, Sendable {
     private struct Chat {
         var items: [(seq: Int64, json: Data)] = []
@@ -38,17 +41,20 @@ public final class ChatDesk: Transport, Sendable {
 
     /// A call the app makes of a chat, which a test can have refused once.
     public enum Call: Hashable, Sendable {
-        case open, send, interrupt, end
+        case open, send, interrupt, end, answer, mode
     }
 
     private let state = Mutex(State())
     /// What stamps each item it logs, the goldens' own time where nil.
     private let now: (@Sendable () -> Date)?
+    /// Who answers and changes modes through it.
+    public let person: String
 
-    /// Holding the chats `goldens` read, each by the session its path names, in order; each item
-    /// stamped by `now` where given, as a live server stamps it.
-    public init(_ goldens: String..., now: (@Sendable () -> Date)? = nil) throws {
+    /// Holding the chats `goldens` read, each by the session its path names, in order, their items
+    /// up to seq `last`; each item stamped by `now` where given, as a live server stamps it.
+    public init(_ goldens: String..., through last: Int64 = .max, person: String = "dana", now: (@Sendable () -> Date)? = nil) throws {
         self.now = now
+        self.person = person
         for name in goldens {
             let exchange = try Exchange(name)
             guard let session = exchange.path.split(separator: "/").dropFirst(2).first.map(String.init),
@@ -58,7 +64,7 @@ public final class ChatDesk: Transport, Sendable {
             state.withLock { state in
                 if state.chats[session] == nil { state.chats[session] = Chat() }
             }
-            for item in items {
+            for item in items where Int64(item["seq"] as? Int ?? 0) <= last {
                 try log(in: session) { _, _ in item }
             }
             if page["ended"] as? Bool == true { end(session) }
@@ -185,6 +191,8 @@ public final class ChatDesk: Transport, Sendable {
         case (.post, .end):
             end(route.session)
             return HTTPResponse(status: 204, body: Data())
+        case let (.post, .answer(id)): return try answer(id, request, in: route.session)
+        case (.put, .mode): return try mode(request, in: route.session)
         default: throw .unreachable("ChatDesk answers no \(request.route)")
         }
     }
@@ -237,6 +245,45 @@ public final class ChatDesk: Transport, Sendable {
             let written = try Self.written("message")
             let message = try log(in: session) { chat, seq in Self.item(written, seq: seq, ["text": text, "queued": chat.turnOpen]) }
             return Self.ok(["queued": message.queued ?? false, "schema_version": 1, "seq": message.seq])
+        } catch {
+            throw .unsendable("\(error)")
+        }
+    }
+
+    /// Logs the answer `request` gives request `id` as its person's, refusing it as the server does
+    /// for a chat ended, a request answered or withdrawn, and Always where none is offered.
+    private func answer(_ id: String, _ request: HTTPRequest, in session: String) throws(SailError) -> HTTPResponse {
+        let body = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let items = state.withLock { state in (state.chats[session]?.items ?? []).compactMap { try? JSONSerialization.jsonObject(with: $0.json) as? [String: Any] } }
+        let asked = items.first { $0["id"] as? String == id && $0["type"] as? String != "withdrawn" }
+        if state.withLock({ $0.chats[session]?.ended == true }) { return Self.recorded("refusal-chat-answer-ended") }
+        if items.contains(where: { $0["type"] as? String == "answered" && $0["request"] as? String == id }) { return Self.recorded("refusal-chat-request-answered") }
+        if items.contains(where: { $0["type"] as? String == "withdrawn" && $0["id"] as? String == id }) { return Self.recorded("refusal-chat-request-withdrawn") }
+        if body["decision"] as? String == "allow_always", (asked?["always"] as? [Any])?.isEmpty != false { return Self.recorded("refusal-chat-always-not-offered-redirect") }
+        var fields: [String: any Sendable] = ["request": id, "decision": body["decision"] as? String ?? "", "by": person]
+        if let message = body["message"] as? String { fields["message"] = message }
+        if let answers = body["answers"] as? [String: [String: Any]] {
+            fields["answers"] = answers.keys.sorted().map { question -> [String: any Sendable] in
+                let given = answers[question] ?? [:]
+                var answer: [String: any Sendable] = ["question": question, "chosen": given["chosen"] as? [String] ?? []]
+                if let own = given["own"] as? String { answer["own"] = own }
+                return answer
+            }
+        }
+        return try logged("answered", fields, in: session)
+    }
+
+    /// Logs the mode `request` names as its person's, refusing it while a turn is open.
+    private func mode(_ request: HTTPRequest, in session: String) throws(SailError) -> HTTPResponse {
+        if state.withLock({ $0.chats[session]?.turnOpen == true }) { return Self.recorded("refusal-chat-mode-turn-open") }
+        let mode = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["mode"] as? String ?? ""
+        return try logged("mode_set", ["mode": mode, "by": person], in: session)
+    }
+
+    /// Logs an item of `type` with `fields` in chat `session`, answered with its seq as the server answers.
+    private func logged(_ type: String, _ fields: [String: any Sendable], in session: String) throws(SailError) -> HTTPResponse {
+        do {
+            return Self.ok(["schema_version": 1, "seq": try append(type, to: session, fields)])
         } catch {
             throw .unsendable("\(error)")
         }
@@ -330,6 +377,8 @@ public final class ChatDesk: Transport, Sendable {
             case interrupt
             case end
             case open
+            case answer(String)
+            case mode
         }
 
         let session: String
@@ -342,6 +391,8 @@ public final class ChatDesk: Transport, Sendable {
             case .interrupt: .interrupt
             case .end: .end
             case .open: .open
+            case .answer: .answer
+            case .mode: .mode
             }
         }
 
@@ -362,6 +413,8 @@ public final class ChatDesk: Transport, Sendable {
                 guard let after else { throw .unreachable("ChatDesk reads a chat after a seq: \(request.route)") }
                 (session, what) = (segments[2], .read(after: after))
             case ["chat", "messages"]: (session, what) = (segments[2], .send)
+            case let tail where tail.count == 3 && tail[0] == "chat" && tail[1] == "requests": (session, what) = (segments[2], .answer(tail[2]))
+            case ["chat", "mode"]: (session, what) = (segments[2], .mode)
             case ["chat:interrupt"]: (session, what) = (segments[2], .interrupt)
             case [] where segments[2].hasSuffix(":end"): (session, what) = (String(segments[2].dropLast(":end".count)), .end)
             default: throw .unreachable("ChatDesk answers no \(request.route)")

@@ -257,7 +257,9 @@ public struct ChatModel: Sendable {
 
     private mutating func close(_ id: String, _ closed: Request.Closed) {
         guard let row = requests[id] else { return closeUnread(closed) }
+        let drawn = row < drawnRows
         changeRequest(at: row) {
+            if case let .answered(answered) = closed { $0.elsewhere = drawn && $0.sending.map { .known($0.decision) != answered.decision } ?? true }
             $0.closed = closed
             $0.sending = nil
         }

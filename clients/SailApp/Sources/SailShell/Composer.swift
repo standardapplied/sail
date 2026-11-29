@@ -3,11 +3,11 @@ import SailChat
 import SailControls
 import SailLook
 
-/// The composer at the conversation's foot (4b, 1d): a field that grows to eight lines and then
-/// scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method is composing); Send the one
-/// primary, Queue while a turn is open; Stop (⌘.) while one is, Stopping after; the mode in words;
-/// above it the queued messages, and one quiet line for what went wrong. Gone once the chat ended,
-/// a line in its place.
+/// The composer at the conversation's foot (4b, 1d, 4g): a field that grows to eight lines and
+/// then scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method is composing); Send the
+/// one primary, Queue while a turn is open; Stop (⌘.) while one is, Stopping after; Skills and the
+/// mode menu at its foot's start, each shown only where it fits whole; above it the queued
+/// messages, and one quiet line for what went wrong. Gone once the chat ended, a line in its place.
 @MainActor
 final class ComposerView: NSView {
     static let width = 548.0, foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 13.0, top: 11.0, bottom: 4.0), bar = 36.0, least = 40.0
@@ -21,7 +21,8 @@ final class ComposerView: NSView {
     let placeholder = Words.wrapping()
     let send: SailButton
     let stop: SailButton
-    let mode = NSTextField(labelWithString: "")
+    let skills: SailButton
+    let mode: ModeMenu
     let newLine = NSTextField(labelWithString: "⇧⏎ new line")
     /// The line above it: a refusal, a message that may have been sent, Reconnecting; or, ended,
     /// what stands in its place.
@@ -39,12 +40,18 @@ final class ComposerView: NSView {
     var onSend: @MainActor (String) -> Void = { _ in }
     var onStop: @MainActor () -> Void = {}
     var onDraft: @MainActor (String) -> Void = { _ in }
+    var onSkills: @MainActor () -> Void = {}
+    /// A key the field's ⏎, arrows or Escape would act on, offered first to what floats over the
+    /// composer: true when that took it.
+    var onKey: @MainActor (Selector) -> Bool = { _ in false }
 
-    init(ink: ChatInk, placeholder words: String) {
+    init(ink: ChatInk) {
         self.ink = ink
         field = ComposerField()
         send = SailButton("Send", kind: .primary, size: .small, look: ink.look, target: nil, action: nil)
         stop = SailButton("Stop", kind: .secondary, size: .small, look: ink.look, target: nil, action: nil)
+        skills = SailButton("Skills", kind: .quiet, size: .small, icon: .slash, look: ink.look, target: nil, action: nil)
+        mode = ModeMenu(ink: ink)
         super.init(frame: .zero)
         box.wantsLayer = true
         box.layer?.cornerRadius = 8
@@ -65,9 +72,6 @@ final class ComposerView: NSView {
         fieldScroll.autohidesScrollers = true
         fieldScroll.scrollerStyle = .overlay
         fieldScroll.drawsBackground = false
-        placeholder.attributedStringValue = NSAttributedString(string: words, attributes: [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.textTertiary), .paragraphStyle: Self.lines(ink)])
-        mode.font = .systemFont(ofSize: Look.Step.footnote.points, weight: .medium)
-        mode.textColor = NSColor(ink.look.textSecondary)
         newLine.font = ink.codeFont(10.5)
         newLine.textColor = NSColor(ink.look.textTertiary)
         notice.font = .systemFont(ofSize: Look.Step.footnote.points)
@@ -77,9 +81,11 @@ final class ComposerView: NSView {
         send.hint("⏎", through: field, mono: ink.mono)
         stop.target = self
         stop.action = #selector(stopPressed)
+        skills.target = self
+        skills.action = #selector(skillsPressed)
         addSubview(notice)
         addSubview(box)
-        for view in [fieldScroll, placeholder, mode, newLine, stop, send] as [NSView] {
+        for view in [fieldScroll, placeholder, skills, mode.button, newLine, stop, send] as [NSView] {
             box.addSubview(view)
         }
         paintEdge()
@@ -114,10 +120,10 @@ final class ComposerView: NSView {
         }
     }
 
-    /// What it offers now, from `composer`; `mode` in its words, or nil; `queued` the messages
-    /// waiting above it; `line` what is said above it; `ended` the words in its place once the
-    /// chat ended or is gone.
-    func show(_ composer: Composer, mode words: String?, queued: [String], line: (words: String, tone: Tint, tip: String?)?, ended: String?) {
+    /// What it offers now, from `composer`; `placeholder` what its words do; Skills while `skills`;
+    /// `queued` the messages waiting above it; `line` what is said above it; `ended` the words in
+    /// its place once the chat ended or is gone. The mode menu is shown on its own (``mode``).
+    func show(_ composer: Composer, placeholder words: String, skills offered: Bool, queued: [String], line: (words: String, tone: Tint, tip: String?)?, ended: String?) {
         closed = ended != nil
         box.isHidden = closed
         let verb = composer.verb
@@ -133,9 +139,10 @@ final class ComposerView: NSView {
             stopKeyed = true
         }
         stop.fly(composer.stop == .stopping ? "Stopping" : nil)
-        mode.stringValue = words ?? ""
-        modeSaid = words != nil
-        mode.isHidden = !modeSaid
+        if placeholder.stringValue != words {
+            placeholder.attributedStringValue = NSAttributedString(string: words, attributes: [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.textTertiary), .paragraphStyle: Self.lines(ink)])
+        }
+        skillsOffered = offered
         showChips(queued)
         if let ended {
             notice.attributedStringValue = Draw.text(ended, ink.mono.font(Look.Step.caption.points) as NSFont, ink.look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true)
@@ -213,13 +220,18 @@ final class ComposerView: NSView {
             trailing -= Double(size.width) + 2
             newLine.frame = NSRect(x: trailing, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))
         }
-        let size = mode.fittingSize
-        mode.isHidden = !modeSaid || Double(size.width) > trailing - 22
-        mode.frame = NSRect(x: 14, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))
+        var leading = 6.0
+        for (tool, offered) in [(skills, skillsOffered), (mode.button, !mode.offers.isEmpty)] {
+            let size = tool.intrinsicContentSize
+            tool.isHidden = !offered || leading + Double(size.width) > trailing - 8
+            guard !tool.isHidden else { continue }
+            tool.frame = tool.frame(forAlignmentRect: NSRect(x: leading, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height)))
+            leading += Double(size.width) + 2
+        }
     }
 
-    /// The mode has words to say; they show where they fit whole, else not at all (4o).
-    private var modeSaid = false
+    /// Skills is offered: the chat's session item came, naming them.
+    private var skillsOffered = false
 
     @objc func sendPressed() {
         guard send.isEnabled else { return }
@@ -229,6 +241,10 @@ final class ComposerView: NSView {
 
     @objc func stopPressed() {
         onStop()
+    }
+
+    @objc func skillsPressed() {
+        onSkills()
     }
 
     func textChanged() {
@@ -287,7 +303,9 @@ extension ComposerView: NSTextViewDelegate {
     /// ⏎ sends and ⇧⏎ (or ⌥⏎) makes a new line; nothing sends while an input method composes,
     /// which takes ⏎ itself.
     func textView(_ view: NSTextView, doCommandBy command: Selector) -> Bool {
-        guard command == #selector(NSResponder.insertNewline(_:)), !view.hasMarkedText() else { return false }
+        guard !view.hasMarkedText() else { return false }
+        if onKey(command) { return true }
+        guard command == #selector(NSResponder.insertNewline(_:)) else { return false }
         if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
             view.insertNewlineIgnoringFieldEditor(nil)
             return true

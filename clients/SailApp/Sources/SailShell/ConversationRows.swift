@@ -14,12 +14,19 @@ class RowView: Fitted {
         false
     }
 
-    static func make(_ row: ChatModel.Row, ink: ChatInk) -> RowView {
+    /// Shows what it depends on beyond its row as the chat stands now: true when its height changed.
+    func refresh() -> Bool {
+        false
+    }
+
+    static func make(_ row: ChatModel.Row, ink: ChatInk, host: CardHost?) -> RowView {
         let view: RowView = switch row.kind {
         case .said: SaidRow(ink: ink)
         case .text: TextRow(ink: ink)
         case .tool: ToolRow(ink: ink)
-        case .request, .note, .failed: LineRow(ink: ink)
+        case let .request(request) where request.asksOnACard: RequestCard(ink: ink, host: host)
+        case .failed: FailedCard(ink: ink, host: host)
+        case .request, .note: LineRow(ink: ink, host: host)
         }
         _ = view.show(row)
         return view
@@ -190,16 +197,18 @@ final class ToolRow: RowView {
 }
 
 /// One quiet line in its own words: Sail's, a retry, a stop, a compaction, a refusal, an item that
-/// could not be read, a failed turn's words in the error ink, or a request the agent holds, its
-/// needs-you glyph before it while it is open.
+/// could not be read; a request answered, withdrawn or not answered, folded in the person's words;
+/// or a request this app cannot read, its needs-you glyph before it while it is open.
 @MainActor
 final class LineRow: RowView {
     let text = MessageText(NSAttributedString())
     let glyph: StateGlyph
     private let ink: ChatInk
+    private weak var host: CardHost?
 
-    init(ink: ChatInk) {
+    init(ink: ChatInk, host: CardHost?) {
         self.ink = ink
+        self.host = host
         glyph = StateGlyph(side: 8, look: ink.look)
         super.init(frame: .zero)
         addSubview(glyph)
@@ -215,10 +224,10 @@ final class LineRow: RowView {
         let said: (words: String, ink: Tint, open: Bool)
         switch row.kind {
         case let .note(note): said = (ChatWords.note(note), ink.look.textTertiary, false)
-        case let .failed(failed): said = (failed.words, Tint(ink.look.error), false)
-        case let .request(request):
-            let asked = ChatWords.request(request)
-            said = (asked.words, asked.open ? ink.look.textSecondary : ink.look.textTertiary, asked.open)
+        case let .request(request) where !request.asksOnACard:
+            let conversation = host?.conversation
+            let folded = ChatWords.folded(request, harness: conversation?.agent.display ?? "", person: conversation?.person())
+            said = request.closed == nil ? (ChatWords.unreadable, ink.look.textSecondary, true) : (folded, ink.look.textTertiary, false)
         default: return false
         }
         let font = NSFont.systemFont(ofSize: Look.Step.footnote.points)

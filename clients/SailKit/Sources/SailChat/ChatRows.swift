@@ -85,6 +85,9 @@ extension ChatModel {
         public internal(set) var closed: Closed?
         public internal(set) var sending: ChatAnswer?
         public internal(set) var refusal: SailError?
+        /// Answered while its card was drawn, with an answer this Mac was not sending: on another
+        /// Mac, or by another person. A log read whole (a chat opened again) says none was.
+        public internal(set) var elsewhere = false
 
         public var id: String? {
             switch asked {
