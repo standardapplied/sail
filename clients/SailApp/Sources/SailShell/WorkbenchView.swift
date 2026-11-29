@@ -938,7 +938,7 @@ public final class WorkbenchView: NSView {
             item.representedObject = entry.id
             item.state = entry.selected ? .on : .off
             item.toolTip = entry.title
-            item.image = entry.chat ? TabIcon.chat(entry.mark) : TabIcon.terminal
+            item.image = entry.chat ? TabIcon.chat(entry.mark, look: look) : TabIcon.terminal
             return item
         }
     }

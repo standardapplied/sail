@@ -12,15 +12,16 @@ import Testing
 /// Chats as tabs of the workbench: started from New session, bound by their first message, marked
 /// in the strip, ended by ⌘W, and read only as whoever is signed in.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct WorkbenchChatTests {
-    /// The workbench with its chats on `desk`, signed in as uday, in a window.
-    static func bench(_ desk: ChatDesk, who: Who = Who("uday")) async throws -> (WorkbenchView, NSWindow, FakeRunnerDoor, FakeRunnerDoor) {
+    /// The workbench with its chats on `desk`, signed in as uday, in the person's front window, its
+    /// This Mac tab beside whatever a test opens.
+    static func bench(_ desk: ChatDesk, who: Who = Who("uday")) async throws -> (WorkbenchView, KeyWindow, FakeRunnerDoor, FakeRunnerDoor) {
         let (local, runner) = (try FakeRunnerDoor(thisMac: true), try FakeRunnerDoor(person: "uday"))
         let bench = try await ReattachTests.workbench(local: local, runner: runner, who: who)
         let calls = ChatPaneTests.client(desk)
         bench.chatClient = { who.handle == nil ? nil : calls }
         bench.chatReader = { who.handle == nil ? nil : calls }
         bench.standingChanged()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.contentView = bench
         window.orderFront(nil)
         return (bench, window, local, runner)
@@ -28,6 +29,14 @@ import Testing
 
     static func chat(_ bench: WorkbenchView) -> ChatPane? {
         bench.model.focusedPane.flatMap { bench.chats[$0.id] }
+    }
+
+    static func button(_ bench: WorkbenchView, _ tab: TabID) -> TabButton? {
+        bench.strip.tabs.first { $0.id == tab }
+    }
+
+    static func holds(_ bench: WorkbenchView, _ tab: TabID) -> Bool {
+        bench.model.tabs.contains { $0.id == tab }
     }
 
     /// Scenario 1: a chat started from New session opens a new chat tab, its field holding the
@@ -47,9 +56,9 @@ import Testing
         #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
         let session = try #require(bench.model.focusedPane?.session)
         #expect(desk.chats == [session])
-        #expect(await RunnerTabTests.until { bench.strip.tabs.first?.label.stringValue == "Which tests cover the berths?" })
+        #expect(await RunnerTabTests.until { Self.button(bench, tab.id)?.label.stringValue == "Which tests cover the berths?" })
         #expect(bench.model.focusedPane?.draft == "", "the sent message stayed in the draft")
-        let button = try #require(bench.strip.tabs.first)
+        let button = try #require(Self.button(bench, tab.id))
         #expect(button.chat && button.label.lineBreakMode == .byTruncatingTail)
     }
 
@@ -89,7 +98,7 @@ import Testing
         let (bench, window, local, runner) = try await Self.bench(desk)
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
-        let chat = try #require(Self.chat(bench))
+        let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
         chat.composer.text = "Fix the berths"
         chat.composer.sendPressed()
         #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
@@ -102,12 +111,12 @@ import Testing
         let words = WorkspacesViewTests.found(NSTextField.self, in: content).map(\.stringValue)
         #expect(words.contains("Close this chat?") && words.contains { $0.hasPrefix("Claude Code’s turn stops") || $0.hasPrefix("Claude Code's turn stops") })
         window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
-        #expect(!desk.requests.contains { $0.path.hasSuffix(":end") } && bench.model.tabs.count == 1)
+        #expect(!desk.requests.contains { $0.path.hasSuffix(":end") } && Self.holds(bench, tab))
         try desk.append("turn_ended", to: session)
         #expect(await RunnerTabTests.until { Self.chat(bench)?.conversation.model.turnOpen == false })
         bench.closePane(nil)
         #expect(window.attachedSheet == nil, "⌘W between turns asked")
-        #expect(await RunnerTabTests.until { bench.model.tabs.isEmpty })
+        #expect(await RunnerTabTests.until { !Self.holds(bench, tab) })
         #expect(desk.requests.filter { $0.path.hasSuffix(":end") }.count == 1)
     }
 
@@ -117,8 +126,9 @@ import Testing
         let (bench, window, local, runner) = try await Self.bench(desk)
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let tab = try #require(bench.model.selectedTab).id
         bench.closePane(nil)
-        #expect(await RunnerTabTests.until { bench.model.tabs.isEmpty })
+        #expect(await RunnerTabTests.until { !Self.holds(bench, tab) })
         #expect(desk.requests.isEmpty)
     }
 
@@ -138,16 +148,16 @@ import Testing
         who.handle = nil
         bench.standingChanged()
         #expect(await RunnerTabTests.until { desk.held == 0 }, "a reader still follows after the sign-out")
-        #expect(bench.chats.isEmpty && bench.model.tabs.isEmpty)
+        #expect(bench.chats.isEmpty && bench.model.panes.values.allSatisfy { $0.form == .terminal })
         let session = try #require(desk.chats.first)
         try desk.append("text", to: session)
         let asked = desk.requests.count
         who.handle = "uday"
         bench.standingChanged()
-        #expect(await RunnerTabTests.until { Self.chat(bench)?.conversation.model.last == 2 })
+        #expect(await RunnerTabTests.until { bench.chats.values.first?.conversation.model.last == 2 })
         let after = desk.requests.dropFirst(asked).compactMap { $0.path.split(separator: "?after=").dropFirst().first }.first
         #expect(after == "1", "the reader asked after \(String(describing: after)), not its last seq")
-        #expect(Self.chat(bench)?.conversation.model.rows.first?.kind == .said("Fix the berths"))
+        #expect(bench.chats.values.first?.conversation.model.rows.first?.kind == .said("Fix the berths"))
     }
 
     /// The draft is the tab's: kept in the model as typed, and with the arrangement.

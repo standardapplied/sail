@@ -113,30 +113,28 @@ final class StateGlyph: NSView {
         }
     }
 
-    /// `mark` as a still image `side` points square, drawn in `look`, for a menu item's slot.
-    static func image(_ mark: TabMark, side: Double, look: Look) -> NSImage {
-        NSImage(size: NSSize(width: side, height: side), flipped: false) { box in
-            let paint = paint(mark, look: look)
-            let stroke = side <= 9 ? 2.0 : 1.5
-            let path = mark == .ended ? NSBezierPath(roundedRect: box, xRadius: 2, yRadius: 2) : NSBezierPath(ovalIn: paint.ring == nil ? box : box.insetBy(dx: stroke / 2, dy: stroke / 2))
-            if let fill = paint.fill {
-                NSColor(fill).setFill()
-                path.fill()
-            }
-            if let ring = paint.ring {
-                NSColor(ring).setStroke()
-                path.lineWidth = stroke
-                path.stroke()
-            }
-            if mark == .working {
-                let arc = NSBezierPath()
-                arc.appendArc(withCenter: NSPoint(x: side / 2, y: side / 2), radius: (side - stroke) / 2, startAngle: 45, endAngle: 135)
-                arc.lineWidth = stroke
-                NSColor(Tint(look.info)).setStroke()
-                arc.stroke()
-            }
-            return true
+    /// The side of the mark in a menu item's slot.
+    static let menuSide = 8.0
+
+    /// `mark` still, drawn into the current context in `box`, in `look`: a menu item's slot.
+    static func draw(_ mark: TabMark, in box: NSRect, look: Look) {
+        let paint = paint(mark, look: look), side = Double(box.width), stroke = side <= 9 ? 2.0 : 1.5
+        let path = mark == .ended ? NSBezierPath(roundedRect: box, xRadius: 2, yRadius: 2) : NSBezierPath(ovalIn: paint.ring == nil ? box : box.insetBy(dx: stroke / 2, dy: stroke / 2))
+        if let fill = paint.fill {
+            NSColor(fill).setFill()
+            path.fill()
         }
+        if let ring = paint.ring {
+            NSColor(ring).setStroke()
+            path.lineWidth = stroke
+            path.stroke()
+        }
+        guard mark == .working else { return }
+        let arc = NSBezierPath()
+        arc.appendArc(withCenter: NSPoint(x: Double(box.midX), y: Double(box.midY)), radius: (side - stroke) / 2, startAngle: 45, endAngle: 135)
+        arc.lineWidth = stroke
+        NSColor(Tint(look.info)).setStroke()
+        arc.stroke()
     }
 }
 

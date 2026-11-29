@@ -344,44 +344,35 @@ enum TabIcon {
     static let slot = 10.0
     static let terminal = listed("terminal")
 
-    /// A chat's: its mark in the slot in its colours, then the chat icon in the menu's text ink,
-    /// drawn as the menu draws it, in its appearance; not a template, so the mark keeps its colour.
-    static func chat(_ mark: TabMark) -> NSImage {
-        let configuration = NSImage.SymbolConfiguration(pointSize: Look.Step.callout.points, weight: .regular)
-        let icon = NSImage(systemSymbolName: "bubble.left", accessibilityDescription: nil)?.withSymbolConfiguration(configuration) ?? NSImage()
-        let size = NSSize(width: slot + Look.Space.s + Double(icon.size.width), height: max(Double(icon.size.height), slot))
-        return NSImage(size: size, flipped: false) { box in
-            let look = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? Look.dark : Look.light
-            let side = 8.0
-            StateGlyph.image(mark, side: side, look: look).draw(in: NSRect(x: (slot - side) / 2, y: (Double(box.height) - side) / 2, width: side, height: side))
-            let tinted = NSImage(size: icon.size, flipped: false) { inner in
-                icon.draw(in: inner)
-                NSColor.labelColor.set()
-                inner.fill(using: .sourceAtop)
-                return true
-            }
-            tinted.draw(in: NSRect(x: slot + Look.Space.s, y: (Double(box.height) - Double(icon.size.height)) / 2, width: Double(icon.size.width), height: Double(icon.size.height)))
-            return true
+    /// A chat's: its mark in the slot in its colours, then the chat icon in `look`'s text ink; not a
+    /// template, so the mark keeps its colour.
+    static func chat(_ mark: TabMark, look: Look) -> NSImage {
+        let icon = symbol("bubble.left"), size = size(icon)
+        return MarkImage.drawn(size) {
+            let box = iconBox(icon, in: size)
+            icon.draw(in: box)
+            NSColor(look.text).set()
+            box.fill(using: .sourceAtop)
+            StateGlyph.draw(mark, in: NSRect(x: (slot - StateGlyph.menuSide) / 2, y: (Double(size.height) - StateGlyph.menuSide) / 2, width: StateGlyph.menuSide, height: StateGlyph.menuSide), look: look)
         }
     }
 
-    private static func listed(_ symbol: String) -> NSImage {
+    private static func listed(_ name: String) -> NSImage {
+        let icon = symbol(name), size = size(icon)
+        return MarkImage.drawn(size, template: true) { icon.draw(in: iconBox(icon, in: size)) }
+    }
+
+    private static func symbol(_ name: String) -> NSImage {
         let configuration = NSImage.SymbolConfiguration(pointSize: Look.Step.callout.points, weight: .regular)
-        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) ?? NSImage()
-        let size = NSSize(width: slot + Look.Space.s + Double(icon.size.width), height: max(Double(icon.size.height), slot))
-        let image = NSImage(size: size)
-        guard let bitmap = NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int((Double(size.width) * 2).rounded(.up)), pixelsHigh: Int((Double(size.height) * 2).rounded(.up)),
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-        ) else { return image }
-        bitmap.size = size
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
-        icon.draw(in: NSRect(x: slot + Look.Space.s, y: (Double(size.height) - Double(icon.size.height)) / 2, width: Double(icon.size.width), height: Double(icon.size.height)))
-        NSGraphicsContext.restoreGraphicsState()
-        image.addRepresentation(bitmap)
-        image.isTemplate = true
-        return image
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) ?? NSImage()
+    }
+
+    private static func size(_ icon: NSImage) -> NSSize {
+        NSSize(width: slot + Look.Space.s + Double(icon.size.width), height: max(Double(icon.size.height), slot))
+    }
+
+    private static func iconBox(_ icon: NSImage, in size: NSSize) -> NSRect {
+        NSRect(x: slot + Look.Space.s, y: (Double(size.height) - Double(icon.size.height)) / 2, width: Double(icon.size.width), height: Double(icon.size.height))
     }
 }
 

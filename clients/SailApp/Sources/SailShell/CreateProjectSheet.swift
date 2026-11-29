@@ -17,7 +17,7 @@ import SailLook
 @MainActor
 package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
     static let width = 600.0, inset = 12.0
-    static let padding = (top: 22.0, sides: 24.0, bottom: 18.0), gap = 14.0, inner = 7.0, rowGap = 8.0
+    static let padding = (top: 22.0, sides: 24.0, bottom: 18.0), gap = 14.0, inner = 7.0, rowGap = 8.0, sizesHeight = 30.0
     static let footer = (vertical: 14.0, sides: 16.0), buttonGap = 8.0
     /// A column narrower than this puts each path under its URL.
     static let sideBySide = 480.0
@@ -56,7 +56,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
     package private(set) var checks: [AgentCheck] = []
     /// Try Again under AGENTS while the harnesses could not be listed: asks them again.
     package let agentsAgain: SailButton
-    package let sizes: SizeSegments
+    package let sizes: Segments<NewProject.Size>
     package let custom: [(part: NewProject.Part, field: SailTextField)]
     package let cancel: SailButton
     package let create: SailButton
@@ -96,7 +96,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         name = SailTextField(label: "Name", placeholder: "", help: NewProject.nameHelp, look: look, mono: mono)
         addRepo = LinkButton("Add Repository", look: look, target: nil, action: nil)
         agentsAgain = SailButton("Try Again", kind: .secondary, size: .small, look: look, target: nil, action: nil)
-        sizes = SizeSegments(look: look)
+        sizes = Segments(NewProject.Size.allCases, chosen: .medium, step: .footnote, look: look, said: \.rawValue)
         custom = [(NewProject.Part.cores, "Cores"), (.memory, "Memory (GB)"), (.disk, "Disk (GB)")].map { part, label in
             (part: part, field: SailTextField(label: label, placeholder: "", look: look, mono: mono))
         }
@@ -295,8 +295,8 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         sizeLabel.attributedStringValue = eyebrow("Size")
         var y = layout.place(sizeLabel, x: x, y: y, width: width) + Self.inner
         sizes.chosen = model.size
-        sizes.frame = layout.mirrored(NSRect(x: x, y: y, width: width, height: SizeSegments.height))
-        y += SizeSegments.height + Self.inner
+        sizes.frame = layout.mirrored(NSRect(x: x, y: y, width: width, height: Self.sizesHeight))
+        y += Self.sizesHeight + Self.inner
         let customised = model.size == .custom, third = ((width - 2 * Self.rowGap) / 3).rounded(.down)
         var bottom = y
         for (at, (part, field)) in custom.enumerated() {
@@ -550,70 +550,5 @@ package final class AgentCheck: NSView {
         guard isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         checked.toggle()
         onToggle(checked)
-    }
-}
-
-/// SIZE's segmented control (`.seg`): a 2 pt inset track on the canvas in a 1 pt edge, four equal
-/// segments in SF 12 medium, the chosen one on a surface thumb in its own edge. A click chooses,
-/// while it is enabled.
-@MainActor
-package final class SizeSegments: NSView {
-    static let height = 30.0, pad = 2.0
-
-    var look: Look {
-        didSet { needsDisplay = true }
-    }
-
-    package var chosen = NewProject.Size.medium {
-        didSet { if chosen != oldValue { needsDisplay = true } }
-    }
-
-    var onChoose: @MainActor (NewProject.Size) -> Void = { _ in }
-    var isEnabled = true
-
-    init(look: Look) {
-        self.look = look
-        super.init(frame: .zero)
-    }
-
-    @available(*, unavailable)
-    package required init?(coder: NSCoder) {
-        nil
-    }
-
-    package override var isFlipped: Bool {
-        true
-    }
-
-    /// Each size's segment, Small at the leading end.
-    package var rects: [NSRect] {
-        let sizes = NewProject.Size.allCases, width = (Double(bounds.width) - 2 * Self.pad) / Double(sizes.count)
-        let laid = sizes.indices.map { NSRect(x: Self.pad + Double($0) * width, y: Self.pad, width: width, height: Double(bounds.height) - 2 * Self.pad) }
-        guard userInterfaceLayoutDirection == .rightToLeft else { return laid }
-        return laid.map { NSRect(x: Double(bounds.width) - Double($0.maxX), y: Double($0.minY), width: Double($0.width), height: Double($0.height)) }
-    }
-
-    package override func draw(_: NSRect) {
-        Draw.box(bounds, radius: Look.contentRadius, fill: Tint(look.canvas), edge: look.separatorStrong)
-        for (size, rect) in zip(NewProject.Size.allCases, rects) {
-            let on = size == chosen
-            if on { Draw.box(rect, radius: Look.innerRadius, fill: Tint(look.surface), edge: look.separatorStrong) }
-            let words = NSAttributedString(string: size.rawValue, attributes: [
-                .font: NSFont.systemFont(ofSize: Look.Step.footnote.points, weight: .medium), .foregroundColor: NSColor(on ? look.text : look.textSecondary),
-            ])
-            let measure = words.size()
-            words.draw(at: NSPoint(x: Double(rect.midX) - Double(measure.width) / 2, y: Double(rect.midY) - Double(measure.height) / 2))
-        }
-    }
-
-    package override func mouseDown(with _: NSEvent) {}
-
-    package override func mouseUp(with event: NSEvent) {
-        let at = convert(event.locationInWindow, from: nil)
-        guard isEnabled, let index = rects.firstIndex(where: { $0.contains(at) }) else { return }
-        let size = NewProject.Size.allCases[index]
-        guard size != chosen else { return }
-        chosen = size
-        onChoose(size)
     }
 }

@@ -35,15 +35,17 @@ import Testing
         #expect(started.first??.form == .chat && started.first??.mode == "default")
     }
 
-    /// Both: the harness that opens both ways has a Form, Chat or Terminal; choosing Chat starts a chat.
+    /// Both: the harness that opens both ways has a Form, Chat and Terminal as segments (4k), its
+    /// first form chosen; a click on Chat offers the chat modes and starts a chat.
     @Test func bothOffersAFormForEachHarness() async throws {
         let (view, window, panel) = try await Self.opened("both")
         defer { window.orderOut(nil) }
         #expect(panel.view.words.contains(NewSessionWords.form) && panel.view.words.contains(NewSessionWords.shell), "offered \(panel.view.words)")
-        let form = try #require(NewSessionChatTests.button(titled: ["Chat", "Terminal"], in: panel.view))
-        let menu = try #require(form.menu)
-        let chat = try #require(menu.items.firstIndex { $0.title == "Chat" })
-        menu.performActionForItem(at: chat)
+        let form = try #require(panel.view.formSwitch)
+        #expect(form.choices == [.terminal, .chat] && form.chosen == .terminal && form.frame.height == ButtonSize.small.height)
+        let chat = form.rects[1]
+        form.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: NSPoint(x: chat.midX, y: chat.midY), in: form))
+        #expect(panel.view.formSwitch?.chosen == .chat && panel.view.formSwitch !== form, "the panel did not choose Chat")
         var started: [AgentStart?] = []
         view.onStart = { start, _, _ in started.append(start) }
         try NewSessionPanelTests.press(panel.view.primary)
@@ -66,10 +68,5 @@ import Testing
         defer { window.orderOut(nil) }
         #expect(panel.view.words.contains(NewSessionWords.noChat), "said \(panel.view.words)")
         #expect(panel.view.primary == nil)
-    }
-
-    static func button(titled titles: [String], in view: NSView) -> SailButton? {
-        if let button = view as? SailButton, titles.contains(button.title), button.menu != nil { return button }
-        return view.subviews.lazy.compactMap { button(titled: titles, in: $0) }.first
     }
 }

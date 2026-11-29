@@ -510,6 +510,8 @@ package final class NewSessionView: NSView {
     package private(set) var modes: SailButton?
     /// A harness of one mode's mode, said as a value; nil otherwise.
     package private(set) var modeValue: NSTextField?
+    /// The chosen harness's Chat and Terminal, for a person who works in both.
+    package private(set) var formSwitch: Segments<SessionForm>?
     /// Learn more under Sign in's line, while what a person must do first is not yet said.
     package private(set) var learnMore: LinkButton?
     /// The chosen harness's Sign in pop-up: its own sign-in, the person's key, Store a Key; nil
@@ -607,6 +609,7 @@ package final class NewSessionView: NSView {
         secondary = nil
         modes = nil
         modeValue = nil
+        formSwitch = nil
         learnMore = nil
         signIn = nil
         warned = nil
@@ -880,18 +883,16 @@ package final class NewSessionView: NSView {
         return y + ButtonSize.small.height
     }
 
-    /// "Form" and its pop-up, Chat or Terminal, for a person who works in both; where the line ends.
+    /// "Form" and its segments, Chat and Terminal (4k), for a person who works in both; where the
+    /// line ends.
     private func formLine(_ forms: [SessionForm], form: SessionForm, x: Double, after: Double, y: Double, room: Double) -> Double {
         placeLabel(NewSessionWords.form, x: x, y: y)
-        let menu = NSMenu()
-        for each in forms {
-            let item = NSMenuItem(title: NewSessionWords.form(each), action: #selector(choseForm(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = each.rawValue
-            item.state = each == form ? .on : .off
-            menu.addItem(item)
-        }
-        _ = popUp(NewSessionWords.form(form), menu: menu, name: NewSessionWords.form, x: after, y: y, room: room)
+        let segments = Segments(forms, chosen: form, step: .micro, look: look, said: NewSessionWords.form)
+        segments.userInterfaceLayoutDirection = direction
+        segments.frame = mirrored(NSRect(x: after, y: y, width: min(Double(segments.fittingSize.width), room), height: ButtonSize.small.height))
+        segments.onChoose = { [weak self] form in self?.on(.form(form)) }
+        addSubview(segments)
+        formSwitch = segments
         return y + ButtonSize.small.height
     }
 
@@ -1040,11 +1041,6 @@ package final class NewSessionView: NSView {
     @objc private func choseWay(_ item: NSMenuItem) {
         guard let way = (item.representedObject as? String).flatMap(Way.init(rawValue:)) else { return }
         on(.way(way))
-    }
-
-    @objc private func choseForm(_ item: NSMenuItem) {
-        guard let form = (item.representedObject as? String).flatMap(SessionForm.init(rawValue:)) else { return }
-        on(.form(form))
     }
 
     @objc private func choseMode(_ item: NSMenuItem) {

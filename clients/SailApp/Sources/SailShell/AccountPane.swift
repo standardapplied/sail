@@ -44,12 +44,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     /// What a group drew from its call.
     package private(set) var passkeys = AccountPage.Answered<[OwnPasskey]>()
     package private(set) var keys = AccountPage.Answered<KeyLists>()
-    /// How the person works with agents (4l): what New session offers.
-    package private(set) var howYouWork = AccountPage.Answered<Preferences>()
-    let workFrame = ListFrame(look: .light)
-    private(set) var workRow: AccountRowView
-    /// Chat, Terminal or Both, the person's choice checked.
-    let workChoice: SailButton
     /// Why a removal of a row was refused, by the row's id, said under it.
     package private(set) var refusals: [String: [String]] = [:]
     /// The groups' last load and a person's last action: what a test awaits.
@@ -134,8 +128,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         passkeyMark = BrandMark(.drawing(label: nil), side: 28, look: look, mono: labels)
         keyMark = BrandMark(.drawing(label: nil), side: 28, look: look, mono: labels)
         planeRow = AccountRowView(.icon(.cloud), title: "", mono: true, direction: .leftToRight, look: look, labels: labels)
-        workRow = AccountRowView(.icon(.terminal), title: "", direction: .leftToRight, look: look, labels: labels)
-        workChoice = SailButton("Change", kind: .secondary, size: .small, popUp: true, look: look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
         super.init(frame: .zero)
         compose()
         show()
@@ -242,7 +234,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { [weak self] in await self?.takePasskeys(from: client, in: load) }
                 group.addTask { [weak self] in await self?.takeKeys(from: client, in: load) }
-                group.addTask { [weak self] in await self?.takeWork(from: client, in: load) }
             }
             guard let self, isLatest(load), keysAfter == load.number else { return }
             keysAfter = nil
@@ -256,10 +247,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
 
     private func takePasskeys(from client: SailClient, in load: (number: Int, era: Int)) async {
         await take(\.passkeys, in: load) { () async throws(SailError) in try await client.send(.passkeys).passkeys }
-    }
-
-    private func takeWork(from client: SailClient, in load: (number: Int, era: Int)) async {
-        await take(\.howYouWork, in: load) { () async throws(SailError) in try await client.send(.preferences) }
     }
 
     /// The harnesses' and the keys' answers, drawn together.
@@ -429,7 +416,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             era += 1
             passkeys = .init()
             keys = .init()
-            howYouWork = .init()
             refusals = [:]
             removing = []
             signInLines = []
@@ -446,7 +432,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         role.isHidden = content.role == nil
         email.attributedStringValue = words((try? standing?.whoami.get())?.email ?? "", .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary, cut: true)
         showPlane(content.plane)
-        showWork()
         relist()
         showGroup(passkeys, frame: passkeyFrame, list: passkeyList, mark: passkeyMark, said: passkeySaid, note: passkeyNote, extra: nil)
         showGroup(keys, frame: keyFrame, list: keyList, mark: keyMark, said: keySaid, note: keyNote, extra: storedLine)
@@ -492,50 +477,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         signInAgain.isHidden = ending?.soon != true
         signInAgain.isEnabled = !flow.isActing
         planeRow.controls = planeControls.map(\.intrinsicContentSize)
-    }
-
-    /// How you work's row: the person's choice and what it opens, Change offering the three; the
-    /// row waits for its answer, and a failure says why in its place.
-    private func showWork() {
-        let form: FormPreference? = if case let .known(form)? = howYouWork.value?.sessionForm { form } else { nil }
-        let detail = howYouWork.failure?.joined(separator: " ") ?? form.map(AccountPage.works) ?? ""
-        workRow.removeFromSuperview()
-        workRow = AccountRowView(.icon(.terminal), title: form.map(AccountPage.form) ?? "", detail: detail, warns: howYouWork.failure != nil, direction: userInterfaceLayoutDirection, look: look, labels: labels)
-        workFrame.addSubview(workRow, positioned: .below, relativeTo: nil)
-        let menu = NSMenu()
-        for each in FormPreference.allCases {
-            let item = NSMenuItem(title: AccountPage.form(each), action: #selector(choseForm(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = each.rawValue
-            item.state = each == form ? .on : .off
-            menu.addItem(item)
-        }
-        workChoice.menu = menu
-        workChoice.isEnabled = howYouWork.value != nil
-        workRow.controls = [workChoice.intrinsicContentSize]
-    }
-
-    /// The person chose `form`: put to the server, the row saying its answer.
-    @objc private func choseForm(_ item: NSMenuItem) {
-        guard let form = (item.representedObject as? String).flatMap(FormPreference.init(rawValue:)), let client = flow.client() else { return }
-        let load = (number: loads, era: era)
-        acting = Task { [weak self] in
-            await self?.take(\.howYouWork, in: load) { () async throws(SailError) in
-                try await client.send(try .setPreferences(Preferences(sessionForm: .known(form))))
-            }
-        }
-        show()
-    }
-
-    /// How you work's row inside its frame, `width` wide; its height.
-    private func layWork(width: Double) -> Double {
-        let lead = 1 + RowStyle.list.leading, rowWidth = rowWidth(in: width, actions: 0), fit = workRow.fit(width: rowWidth)
-        let height = Self.height(of: fit), top = 1 + (height - fit.height) / 2
-        workRow.frame = mirrored(NSRect(x: lead, y: top, width: rowWidth, height: fit.height), inWidth: width + 2)
-        if let box = fit.controls.first {
-            workChoice.frame = mirrored(workChoice.frame(forAlignmentRect: box.offsetBy(dx: lead, dy: top)), inWidth: width + 2)
-        }
-        return height
     }
 
     /// The control plane row's controls, in order from its words: Sign In Again when shown, the pill.
@@ -669,8 +610,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         disc.look = look
         for view in [role, state] { view.look = look }
         for button in [signInAgain, signOut] { button.look = look }
-        for frame in [planeFrame, workFrame, passkeyFrame, keyFrame] { frame.look = look }
-        workChoice.look = look
+        for frame in [planeFrame, passkeyFrame, keyFrame] { frame.look = look }
         for list in [passkeyList, keyList] { list.look = look }
         for mark in [passkeyMark, keyMark] { mark.look = look }
         eyebrows.forEach { $0.textColor = NSColor(look.textSecondary) }
@@ -685,10 +625,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         wantsLayer = true
         scroll.documentView = page
         addSubview(scroll)
-        eyebrows = ["Control plane", "Passkeys", "Keys", "How you work"].map { eyebrow($0, mono: mono) }
+        eyebrows = ["Control plane", "Passkeys", "Keys"].map { eyebrow($0, mono: mono) }
         planeFrame.height = nil
-        workFrame.height = nil
-        workFrame.addSubview(workChoice)
         planeFrame.addSubview(state)
         planeFrame.addSubview(signInAgain)
         passkeyFrame.addSubview(passkeyMark)
@@ -704,7 +642,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             label.lineBreakMode = .byTruncatingTail
         }
         for label in [passkeySaid, keySaid, outSaid] { label.isSelectable = true }
-        let views: [NSView] = [disc, heading, handle, role, email] + eyebrows + [planeFrame, workFrame, passkeyFrame, passkeySaid, passkeyNote, keyFrame, keySaid, keyNote, outWords, outNote, outSaid, signOut]
+        let views: [NSView] = [disc, heading, handle, role, email] + eyebrows + [planeFrame, passkeyFrame, passkeySaid, passkeyNote, keyFrame, keySaid, keyNote, outWords, outNote, outSaid, signOut]
         views.forEach(page.addSubview)
         signInAgain.target = self
         signInAgain.action = #selector(signInAgainNow(_:))
@@ -761,7 +699,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         }
         y += Self.disc + Self.groupGap
         y = group(eyebrows[0], frame: planeFrame, y: y, x: x, width: width, put: put) { inner in self.layPlane(width: inner) } + Self.groupGap
-        y = group(eyebrows[3], frame: workFrame, y: y, x: x, width: width, put: put) { inner in self.layWork(width: inner) } + Self.groupGap
         y = group(eyebrows[1], frame: passkeyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(passkeyList, in: passkeyFrame, mark: passkeyMark, width: inner) }
         y = notes([passkeySaid, passkeyNote], y: y, x: x, width: width, put: put, line: line) + Self.groupGap
         y = group(eyebrows[2], frame: keyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(keyList, in: keyFrame, mark: keyMark, width: inner) }

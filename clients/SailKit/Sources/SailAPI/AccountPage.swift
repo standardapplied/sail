@@ -176,24 +176,6 @@ public enum AccountPage {
     /// What a group drew from its call: nothing yet (its first answer awaited, the drawing mark in
     /// its place), its last answer, and why its last call failed, said in place: the last answer is
     /// kept, dimmed, until a call answers again.
-    /// A way of working with agents, as How you work names it.
-    public static func form(_ form: FormPreference) -> String {
-        switch form {
-        case .chat: "Chat"
-        case .terminal: "Terminal"
-        case .both: "Both"
-        }
-    }
-
-    /// What New session offers for it, in a line.
-    public static func works(_ form: FormPreference) -> String {
-        switch form {
-        case .chat: "New sessions are chats."
-        case .terminal: "New sessions are terminals."
-        case .both: "Choose a chat or a terminal for each session."
-        }
-    }
-
     public struct Answered<Value: Equatable & Sendable>: Equatable, Sendable {
         public private(set) var value: Value?
         public private(set) var failure: [String]?
