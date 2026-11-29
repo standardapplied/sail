@@ -1260,7 +1260,7 @@
   {"name": "acc-first-load-answered", "releaseAnswers": "GET /v1/passkeys"},
   {"name": "acc-the-passkeys", "pane": "Sail for Mac · This Mac · last used "},
   {"name": "acc-the-header-is-the-name-and-the-email", "pane": "Uday\nuday@example.com\n127.0.0.1:7979\n"},
-  {"name": "acc-the-keys", "pane": "Claude Code · No key\nCodex CLI · API key “work”\n"},
+  {"name": "acc-the-keys", "pane": "Claude Code · No key\nCodex CLI · API key “work”"},
   {"name": "acc-a-key-row-hovered", "accountRow": ["keys", "Codex CLI", "hover"]},
   {"name": "acc-signed-in-and-connected", "accountShot": "account"},
   {"name": "acc-right-to-left", "accountRightToLeft": true},
