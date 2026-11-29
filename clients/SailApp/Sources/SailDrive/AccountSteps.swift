@@ -278,7 +278,8 @@ extension Driver {
         let segments = shell.account.workChoice
         shell.account.layoutSubtreeIfNeeded()
         segments.scrollToVisible(segments.bounds)
-        return (segments.visibleRect == segments.bounds, "How you work's segments show \(segments.visibleRect) of \(segments.bounds)")
+        let shown = segments.visibleRect.intersection(segments.bounds)
+        return (shown == segments.bounds, "How you work's segments show \(shown) of \(segments.bounds)")
     }
 
     /// The window in both looks at 1024, 1276 and 1600 × 800, then at its least frame, then as it
