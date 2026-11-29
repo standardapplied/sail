@@ -238,7 +238,8 @@ final class LineRow: RowView {
 }
 
 /// What the turn is doing now, under the last row (1a): three dots, the open step in its words
-/// and what it acts on in mono, and how long it has run.
+/// and what it acts on in mono, and how long it has run. The dots are a wait, so they take the
+/// house spinner's ink, as every wait in the app does; status tones are the state glyph's.
 @MainActor
 final class WorkingLine: Fitted {
     let words = NSTextField(labelWithString: "")
@@ -259,7 +260,7 @@ final class WorkingLine: Fitted {
         for (index, dot) in dots.enumerated() {
             dot.frame = CGRect(x: Double(index) * 8, y: 8, width: 5, height: 5)
             dot.cornerRadius = 2.5
-            dot.backgroundColor = NSColor(Tint(ink.look.info)).cgColor
+            dot.backgroundColor = NSColor(SpinnerInk.plain(ink.look).arc).cgColor
             layer?.addSublayer(dot)
         }
         for view in [words, target, time] {
