@@ -158,6 +158,23 @@ import Testing
         #expect(walked >= 4)
     }
 
+    /// How wide `image` draws: the columns holding ink, read at 2 px a point.
+    static func inkWidth(_ image: NSImage) -> Double {
+        let size = image.size, scale = 2.0
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(Double(size.width) * scale), pixelsHigh: Int(Double(size.height) * scale), bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { return 0 }
+        bitmap.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        image.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        let inked = (0 ..< bitmap.pixelsWide).filter { x in (0 ..< bitmap.pixelsHigh).contains { (bitmap.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.5 } }
+        guard let first = inked.first, let last = inked.last else { return 0 }
+        return Double(last - first + 1) / scale
+    }
+
     /// A: the title bar is transparent over a full-size content view, the platform's buttons in
     /// place; under it the rail is clear over the chrome, one flat fill, and the row beside it in the
     /// account's surface, or for "This Mac" in the tabs' `chrome` (the layers' own colours; the drive
@@ -179,15 +196,23 @@ import Testing
         let content = try #require(window.contentView)
         #expect(window.contentLayoutRect.height < content.bounds.height, "\(name): the content view does not reach under the title bar")
         #expect(shell.rail.layer?.backgroundColor == NSColor.clear.cgColor, "\(name): the rail hides the chrome")
-        shell.select(.terminals)
-        let chosen = try #require(shell.rail.bar(.terminals))
+        shell.select(.sessions)
+        let chosen = try #require(shell.rail.bar(.sessions))
         #expect(!chosen.isHidden && chosen.layer?.backgroundColor == NSColor(look.accent).cgColor, "\(name): the rail's chosen item has no accent bar, as a tab's")
         #expect(shell.rail.drawnMarks == [.accentLine], "\(name): the rail's chosen item draws \(shell.rail.drawnMarks), not one accent bar on ink")
         shell.window.contentView?.layoutSubtreeIfNeeded()
         let wash = try #require(shell.rail.chosenWash)
-        #expect(near(wash.size.width, Rail.item) && near(wash.size.height, Rail.item) && wash.colour == NSColor(Tint(look.chromeWash)).cgColor, "\(name): the rail's chosen wash is \(wash)")
+        #expect(near(wash.size.width, Rail.wash) && near(wash.size.height, Rail.wash) && wash.colour == NSColor(Tint(look.chromeWash)).cgColor, "\(name): the rail's chosen wash is \(wash)")
+        let washed = try #require(shell.rail.wash(.sessions)).frame
+        #expect(near(washed.minX, 12) && near(Rail.width - washed.maxX, 12), "\(name): the chosen wash \(washed) keeps no 12 pt of chrome from the rail's sides")
+        let sessions = try #require(shell.rail.button(.sessions))
+        #expect(sessions.toolTip == "Sessions" && NSImage(systemSymbolName: "apple.terminal.on.rectangle", accessibilityDescription: nil) != nil, "\(name): the rail's second item is \(sessions.toolTip ?? "")")
+        #expect(sessions.image === SymbolInk.image("apple.terminal.on.rectangle", points: 17, weight: .regular, colour: look.railChosen.ink, accessibility: "Sessions"), "\(name): Sessions is not the stacked terminals")
+        let widths = Rail.Item.allCases.compactMap { shell.rail.button($0)?.image.map(Self.inkWidth) }
+        let neighbours = [widths.first, widths.last].compactMap(\.self), drawn = widths.count == 3 ? widths[1] : 0
+        #expect(drawn <= (neighbours.max() ?? 0) + 0.5 && drawn >= (neighbours.min() ?? 0) - 0.5, "\(name): the rail's icons draw \(widths) pt wide")
         #expect(near(wash.button.height - (wash.insets.top + wash.insets.bottom), Rail.item), "\(name): the button's frame \(wash.button) is not its 42 pt alignment rect and insets \(wash.insets)")
-        for item in [Rail.Item.account, .terminals] {
+        for item in [Rail.Item.account, .sessions] {
             shell.select(item)
             #expect(content.layer?.backgroundColor == NSColor(look.chrome).cgColor, "\(name) \(item): the band under the title bar is not the chrome")
         }
