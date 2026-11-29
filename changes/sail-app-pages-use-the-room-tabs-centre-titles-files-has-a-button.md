@@ -1,0 +1,2 @@
+- **Pages use the room.** A project's page and This Mac take the window's width, the page's padding each side; only Account stays a centred column.
+- **Tab titles are centred.** A tab's title sits in the middle of its tab at every width, the chat icon and state mark where they were.

@@ -428,12 +428,12 @@ import Testing
         }
     }
 
-    /// The line under the title is one line at every width: a Mac's name of 120 characters takes all
+    /// The line under the title is one line at every width: a Mac's name of 240 characters takes all
     /// the room the buttons leave, less the design's 20 pt, cut at its tail with the whole name as
     /// its tooltip, at 1276 and 1024 pt windows and at the narrowest card.
     @Test func theLedeIsOneLineWhereItFits() throws {
-        let name = String(String(repeating: "Uday’s MacBook Pro, the one upstairs, ", count: 4).prefix(120))
-        try #require(name.count == 120)
+        let name = String(String(repeating: "Uday’s MacBook Pro, the one upstairs, ", count: 8).prefix(240))
+        try #require(name.count == 240)
         let font = NSFont.systemFont(ofSize: Look.Step.callout.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
         for width in [1276.0 - Rail.width - 4 - LeftPanel.width.standard, 1024 - Rail.width - 4 - LeftPanel.width.standard, Self.narrowestCard] {
             let (local, shown) = try Self.local(width: width, Self.shells)
@@ -960,13 +960,13 @@ import Testing
         #expect(!view.local.narrow && view.local.frame.minX >= -0.5 && view.local.frame.maxX <= view.bounds.maxX + 0.5, "the page \(view.local.frame) in \(view.bounds)")
     }
 
-    /// Every page of the app's sections is built from the one skeleton, so none can be drawn its own
-    /// way: each page of Workspaces (every view of the section but its panel, the panel's shadow and
-    /// its card) is drawn in a ``PageColumn``, and at the drive's width, the owner's 1276 pt window
-    /// and a wider one, a project's page, This Mac's and Account each put their head and their
-    /// content in the column ``PageColumn/frame(width:)`` gives them: at most 720 pt, centred. This
-    /// Mac's head stands exactly where a project's does, its New Shell ending where New Workspace ends.
-    @Test func everyPageIsBuiltFromOneSkeleton() async throws {
+    /// Every page of Workspaces is built from the one skeleton and takes the room it is given: each
+    /// page (every view of the section but its panel, the panel's shadow and its card) is drawn in a
+    /// ``PageColumn``, and at the drive's width, the owner's 1276 pt window and a wider one, a
+    /// project's page and This Mac's put their head and their content across the page, its padding
+    /// each side, This Mac's head exactly where a project's is, its New Shell ending where New
+    /// Workspace ends. Account alone is a column at most 720 pt wide, centred (owner, 29 Nov).
+    @Test func aWorkspacesPageTakesTheWidthAndAccountIsACentredColumn() async throws {
         for window in [1024.0, 1276, 1600] {
             let width = window - Rail.width - 4
             let server = RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")])
@@ -993,14 +993,15 @@ import Testing
             #expect(near(at(view.local.newShell), at(view.project.newWorkspace)), "\(window) pt: New Shell ends at \(at(view.local.newShell)), New Workspace at \(at(view.project.newWorkspace))")
             let (account, accountWindow) = try await AccountPaneTests.signedIn(try Desk(AccountPaneTests.goldens), width: width)
             defer { accountWindow.orderOut(nil) }
-            let column = PageColumn.frame(width: Double(account.scroll.contentSize.width))
-            #expect(near(account.disc.frame.minX, column.x) && near(account.planeFrame.frame.minX, column.x) && near(account.planeFrame.frame.width, column.width), "\(window) pt: Account's column \(account.planeFrame.frame), the skeleton's \(column)")
+            let room = Double(account.scroll.contentSize.width), wide = min(720, room - 2 * PageColumn.padding.sides), x = (room - wide) / 2
+            #expect(near(account.disc.frame.minX, x) && near(account.planeFrame.frame.minX, x) && near(account.planeFrame.frame.width, wide), "\(window) pt: Account's column \(account.planeFrame.frame), wanted at \(x) wide \(wide)")
         }
     }
 
-    /// Where `head` and `content` stand in their page's skeleton, each held to its column.
+    /// Where `head` and `content` stand in their page's skeleton, each across the page, its padding
+    /// each side.
     static func inColumn(_ page: PageColumn, head: NSView, content: NSView, window: Double) throws -> (head: NSRect, content: NSRect) {
-        let column = PageColumn.frame(width: Double(page.bounds.width))
+        let column = (x: PageColumn.padding.sides, width: Double(page.bounds.width) - 2 * PageColumn.padding.sides)
         let frame = try #require(content.enclosingScrollView?.superview ?? content.superview)
         let drawn = (head: page.convert(head.alignmentRect(forFrame: head.frame), from: head.superview), content: page.convert(frame.frame, from: frame.superview))
         #expect(near(drawn.head.minX, column.x) && near(drawn.head.minY, PageColumn.padding.top), "\(window) pt: \(type(of: page.superview))'s head at \(drawn.head.origin), the column at \(column.x)")

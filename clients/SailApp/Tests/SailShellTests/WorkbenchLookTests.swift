@@ -88,11 +88,11 @@ import Testing
         #expect(pressed == TabID(2), "VoiceOver's press selects no tab")
     }
 
-    /// A tab's title starts at its leading inset, as frame 1e sets titles, at three widths, with the
-    /// close button shown (the pointer on the tab) and hidden; a title too long for the tab is cut in
-    /// the middle, clear of the close button and the zoom mark.
+    /// A tab's title is centred in it at three widths, with the close button shown (the pointer on
+    /// the tab) and hidden; a title too long for the tab is cut in the middle, filling the room from
+    /// its leading inset, clear of the close button and the zoom mark.
     @Test(arguments: [100.0, 180.0, 240.0])
-    func aTabsTitleStartsAtItsLeadingInset(_ width: Double) throws {
+    func aTabsTitleIsCentredClearOfItsButtons(_ width: Double) throws {
         let hover = try #require(NSEvent.otherEvent(
             with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
         ))
@@ -105,7 +105,8 @@ import Testing
                 tab.layoutSubtreeIfNeeded()
                 let label = tab.label.alignmentRect(forFrame: tab.label.frame)
                 #expect(tab.close.isHidden == !hovered)
-                #expect(abs(Double(label.minX) - TabButton.titleInset) <= 0.5, "\(title) at \(width) pt, hovered \(hovered): the title starts at \(label.minX)")
+                #expect(abs(label.midX - tab.bounds.midX) <= 0.5, "\(title) at \(width) pt, hovered \(hovered): the title's middle at \(label.midX), the tab's at \(tab.bounds.midX)")
+                #expect(title == "api" || abs(Double(label.minX) - TabButton.titleInset) <= 0.5, "\(title) at \(width) pt, hovered \(hovered): the cut title starts at \(label.minX)")
                 #expect(label.minX >= tab.close.frame.maxX - 1 && label.maxX <= tab.bounds.maxX - TabButton.titleInset + 1, "\(title) at \(width) pt overlaps the close button or the zoom mark: \(label)")
             }
             #expect(tab.label.lineBreakMode == .byTruncatingMiddle)

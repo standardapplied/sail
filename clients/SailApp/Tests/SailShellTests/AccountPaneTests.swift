@@ -569,7 +569,7 @@ actor Desk: Transport {
     @Test func signOutStandsWhereAPagePutsItsAction() async throws {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
         defer { window.orderOut(nil) }
-        let column = PageColumn.frame(width: Double(pane.scroll.contentSize.width)), button = pane.signOut.alignmentRect(forFrame: pane.signOut.frame)
+        let column = AccountPane.column(width: Double(pane.scroll.contentSize.width)), button = pane.signOut.alignmentRect(forFrame: pane.signOut.frame)
         #expect(near(button.maxX, column.x + column.width) && near(button.midY, pane.disc.frame.midY), "Sign Out at \(button), the column ends at \(column.x + column.width), the disc's middle at \(pane.disc.frame.midY)")
         #expect(button.maxY < pane.planeFrame.frame.minY && pane.heading.frame.maxX <= button.minX, "Sign Out \(button) is not in the head over \(pane.planeFrame.frame)")
     }

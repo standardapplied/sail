@@ -2,23 +2,22 @@ import AppKit
 import SailControls
 import SailLook
 
-/// The one skeleton every page of the app's sections is drawn in, so none is drawn its own way: a
-/// column at most ``widest`` wide, centred in the page with its padding around it, the page's head
-/// and everything under it sharing that column, each part spanning it. The head is the page's
+/// The one skeleton every page of Workspaces is drawn in, so none is drawn its own way: a column
+/// across the page with its padding around it, the page's head and everything under it sharing
+/// that column, each part spanning it. The head is the page's
 /// title in Newsreader and at most one line under it at the leading edge, its buttons at the
 /// trailing edge, 20 pt between them (the design's `.ph`); the foot, a keycap tall, its count at the
 /// leading edge and its keys at the trailing edge. A Workspaces page is drawn in this view, pinned
-/// to its edges; the Account page, laid out by arithmetic, takes its column from
-/// ``frame(width:)``. A stack's width alignment holds no part to the column by itself: This Mac's
-/// head, never pinned to it, hugged its words and stood at the right of a wide window.
+/// to its edges. A stack's width alignment holds no part to the column by itself: This Mac's head,
+/// never pinned to it, hugged its words and stood at the right of a wide window.
 @MainActor
 package final class PageColumn: NSView {
-    package static let padding = (top: 26.0, sides: 32.0, bottom: 20.0), widest = 720.0, listGap = 18.0, footGap = 12.0
+    package static let padding = (top: 26.0, sides: 32.0, bottom: 20.0), listGap = 18.0, footGap = 12.0
     /// The room between the name's column and the buttons (the design's `.ph` gap), and between two
     /// buttons (`.ph-acts`, `.acts`): the stacks place the buttons' boxes, not their halos.
     static let headGap = 20.0, buttonGap = 6.0
-    /// How hard the column fills the page up to ``widest``: over what its words hug, under the
-    /// window's own size, so a page wider than the column never pulls the window narrower.
+    /// How hard the column fills the page: over what its words hug, under the window's own size, so
+    /// a column wider than its page never pulls the window narrower.
     static let fills = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 10)
 
     package let title = NSTextField(labelWithString: "")
@@ -33,10 +32,9 @@ package final class PageColumn: NSView {
     private let column = NSStackView()
     private var spans: [NSLayoutConstraint] = []
 
-    /// The column of a page `width` wide: at most ``widest``, centred, the padding beside it at least.
+    /// The column of a page `width` wide: the page less its padding each side.
     package static func frame(width: Double) -> (x: Double, width: Double) {
-        let column = min(widest, max(width - 2 * padding.sides, 1))
-        return ((width - column) / 2, column)
+        (padding.sides, max(width - 2 * padding.sides, 1))
     }
 
     init(buttons shown: [NSView]) {
@@ -60,7 +58,7 @@ package final class PageColumn: NSView {
         let spans = column.widthAnchor.constraint(equalTo: widthAnchor, constant: -2 * Self.padding.sides)
         spans.priority = Self.fills
         NSLayoutConstraint.activate([
-            column.centerXAnchor.constraint(equalTo: centerXAnchor), spans, column.widthAnchor.constraint(lessThanOrEqualToConstant: Self.widest),
+            column.centerXAnchor.constraint(equalTo: centerXAnchor), spans,
             column.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -2 * Self.padding.sides),
             column.topAnchor.constraint(equalTo: topAnchor, constant: Self.padding.top), above,
         ])
