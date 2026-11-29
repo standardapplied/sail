@@ -642,6 +642,35 @@ import Testing
         #expect(shown && (bar.layer?.animation(forKey: Motion.pulseKey) != nil) == !Motion.shared.reduced)
     }
 
+    /// The mark is Mast's, number for number (`icons.tsx` `Logo`, `Loading.tsx`): in Mast's
+    /// 100-unit box the sigma 80,28 14,28 50,58 14,88 80,88 at 15 and the flare 32,8 to 68,8 at 7.
+    /// Drawing, that box is the mark's side; still, it stands 25 units in on its 150-unit tile.
+    /// Either way it is moved 3 units right, so its ink (6.5 to 87.5 across Mast's box) is centred.
+    @Test(arguments: [44.0, 28.0])
+    func theMarkIsMastsNumberForNumber(_ side: Double) throws {
+        let sigma: [CGPoint] = [CGPoint(x: 80, y: 28), CGPoint(x: 14, y: 28), CGPoint(x: 50, y: 58), CGPoint(x: 14, y: 88), CGPoint(x: 80, y: 88)]
+        let flare: [CGPoint] = [CGPoint(x: 32, y: 8), CGPoint(x: 68, y: 8)]
+        func points(_ path: CGPath?) -> [CGPoint] {
+            var found: [CGPoint] = []
+            path?.applyWithBlock { element in
+                if [.moveToPoint, .addLineToPoint].contains(element.pointee.type) { found.append(element.pointee.points[0]) }
+            }
+            return found
+        }
+        func same(_ drawn: [CGPoint], _ mast: [CGPoint], scale: Double, inset: Double) -> Bool {
+            drawn.count == mast.count && zip(drawn, mast).allSatisfy { abs($0.x - ($1.x + inset + 3) * scale) < 1e-9 && abs($0.y - ($1.y + inset) * scale) < 1e-9 }
+        }
+        for (presentation, scale, inset) in [(BrandMark.Presentation.drawing(label: nil), side / 100, 0.0), (.still, side / 150, 25.0)] {
+            let mark = BrandMark(presentation, side: side, look: .light, mono: try Self.mono())
+            #expect(same(points(mark.sigma.path), sigma, scale: scale, inset: inset), "\(presentation) sigma: \(points(mark.sigma.path))")
+            #expect(same(points(mark.line.path), flare, scale: scale, inset: inset), "\(presentation) flare: \(points(mark.line.path))")
+            #expect(abs(mark.sigma.lineWidth - 15 * scale) < 1e-9 && abs(mark.line.lineWidth - 7 * scale) < 1e-9, "\(presentation) strokes \(mark.sigma.lineWidth), \(mark.line.lineWidth)")
+            #expect(mark.sigma.lineCap == .round && mark.sigma.lineJoin == .round && mark.line.lineCap == .round)
+        }
+        let still = BrandMark(.still, side: side, look: .light, mono: try Self.mono())
+        #expect(still.tile.path?.boundingBox == CGRect(x: 0, y: 0, width: side, height: side) && !still.tile.isHidden)
+    }
+
     static func until(_ seconds: Double, _ condition: () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(seconds)
         while !condition() {

@@ -192,31 +192,27 @@ extension ControlsTests {
         }
     }
 
-    /// The design's mark at 44 pt: the 34/150 tile in `inverse` under the sigma in `onInverse`, or no
-    /// tile and the sigma in `textSecondary`; the line in the accent; 14 and 6 of 150 with round caps
-    /// and joins; the line above the sigma as drawn, not under it.
+    /// The mark at 44 pt: the 34/150 tile in `inverse` under the sigma in `onInverse`, or no tile and
+    /// the sigma in `textSecondary`; the line in the accent; round caps and joins (its numbers are
+    /// Mast's, ``theMarkIsMastsNumberForNumber(_:)``); the line above the sigma as drawn, not under it.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theMarkIsSailsMark(_ name: String, _ look: Look) throws {
-        let scale = 44.0 / 150
         for presentation in [BrandMark.Presentation.still, .drawing(label: nil)] {
             let mark = BrandMark(presentation, look: look, mono: try Self.mono())
             let window = Self.shown(mark)
             defer { window.orderOut(nil) }
             let still = presentation == .still
             #expect(mark.tile.isHidden == !still, "\(name) \(presentation): the tile is \(mark.tile.isHidden ? "hidden" : "shown")")
-            let tile = try #require(mark.tile.path), sigma = try #require(mark.sigma.path), line = try #require(mark.line.path)
+            let tile = try #require(mark.tile.path), lineY = still ? 33 * 44.0 / 150 : 8 * 44.0 / 100
             #expect(mark.tile.fillColor == NSColor(Tint(look.inverse)).cgColor && near(tile.boundingBox, CGRect(x: 0, y: 0, width: 44, height: 44)))
             #expect(mark.sigma.strokeColor == (still ? NSColor(Tint(look.onInverse)).cgColor : NSColor(look.textSecondary).cgColor), "\(name) \(presentation): the sigma's ink")
             #expect(mark.line.strokeColor == NSColor(Tint(look.accent)).cgColor, "\(name) \(presentation): the line is not the accent")
-            #expect(near(sigma.boundingBox, CGRect(x: 39 * scale, y: 53 * scale, width: 72 * scale, height: 60 * scale)))
-            #expect(near(line.boundingBox, CGRect(x: 57 * scale, y: 33 * scale, width: 36 * scale, height: 0)))
-            #expect(abs(Double(mark.sigma.lineWidth) - 14 * scale) < 1e-9 && abs(Double(mark.line.lineWidth) - 6 * scale) < 1e-9)
             for shape in [mark.sigma, mark.line] {
                 #expect(shape.lineCap == .round && shape.lineJoin == .round && shape.fillColor == nil)
             }
             window.orderOut(nil)
             let canvas = NSColor.white, accent = Self.channels(Tint(look.accent))
-            let top = Self.colour(mark, on: canvas, at: NSPoint(x: 22, y: 33 * scale), scale: 2), bottom = Self.colour(mark, on: canvas, at: NSPoint(x: 22, y: 44 - 33 * scale), scale: 2)
+            let top = Self.colour(mark, on: canvas, at: NSPoint(x: 22, y: lineY), scale: 2), bottom = Self.colour(mark, on: canvas, at: NSPoint(x: 22, y: 44 - lineY), scale: 2)
             #expect(top.near(accent) && !bottom.near(accent), "\(name) \(presentation): the line is drawn at \(top) above and \(bottom) below (flipped \(mark.stage.contentsAreFlipped()), stage \(mark.stage.frame), glyph \(mark.glyph.frame))")
         }
     }

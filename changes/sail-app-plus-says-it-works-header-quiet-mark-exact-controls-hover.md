@@ -1,3 +1,4 @@
 - **Every + that opens New session says it is working.** The + on a workspace in the side panel now shows the same spinner as the + on the project page while the app asks what can start there.
 - **A chat's header is quiet when the chat waits on you.** "Your turn" and its green dot are gone from the header; Working, Needs you, Error and Ended still show their mark and word, and the tab's marks are unchanged.
 - **The working dots are drawn in the theme's ink.** The three dots under a working chat are drawn in the same ink as every other spinner in the app, not in the teal used for status.
+- **Sail's mark is Mast's, exactly.** The loading mark and the welcome's mark now use Mast's sigma: the same path, stroke widths and short line. The sigma's horizontal strokes had been drawn about 9% too long and both strokes slightly too thin. The loading mark is also drawn at Mast's size, so at the same frame it is half as large again.
