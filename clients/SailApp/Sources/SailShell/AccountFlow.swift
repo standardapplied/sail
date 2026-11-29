@@ -92,9 +92,22 @@ public final class AccountFlow {
     /// The API as the person signed in, nil when no one is or the vault cannot say. Whichever of its
     /// calls finds the session ended has who is signed in asked (``sessionEnded(_:)``).
     func client() -> SailClient? {
+        signedIn(account.client(at:ended:))
+    }
+
+    /// What reads a chat as the person signed in, on the long-poll transport, nil as for
+    /// ``client()``: a held read that finds the session ended joins the calls that found it in one
+    /// hand-over.
+    func reader() -> SailClient? {
+        signedIn(account.reader(at:ended:))
+    }
+
+    private func signedIn(
+        _ make: (ControlPlane, @escaping @Sendable () -> Void) throws(AccountRefusal) -> SailClient?
+    ) -> SailClient? {
         guard let standing else { return nil }
         let signIn = signIns
-        return try? account.client(at: standing.controlPlane) { [weak self] in
+        return try? make(standing.controlPlane) { [weak self] in
             Task { @MainActor in self?.sessionEnded(signIn) }
         }
     }

@@ -167,13 +167,16 @@ func signInExchanges() throws -> [Exchange] {
     static let plane = try! ControlPlane(address: "http://127.0.0.1:7979")
 
     /// A flow at the drive's control plane, or `at` another, reached on this Mac, holding a session
-    /// as `fde`.
+    /// as `fde`, a chat's reads going to `polls`.
     static func flow(
-        remembering fde: String, _ transport: any Transport, sheet: Gate? = nil, asked: Gate? = nil, defaults: UserDefaults = ReattachTests.defaults(),
-        lasts: TimeInterval = 3600, now: @escaping @MainActor () -> Date = { Date() }, at reached: ControlPlane = plane
+        remembering fde: String, _ transport: any Transport, polls: any Transport = RecordedServer([]), sheet: Gate? = nil, asked: Gate? = nil,
+        defaults: UserDefaults = ReattachTests.defaults(), lasts: TimeInterval = 3600, now: @escaping @MainActor () -> Date = { Date() },
+        at reached: ControlPlane = plane
     ) -> AccountFlow {
         SignInMemory(defaults).reached(reached)
-        let account = Account(authenticator: Signs(sheet: sheet, asked: asked), vault: OneSession(fde: fde, lasts: lasts)) { _ in transport }
+        let account = Account(
+            authenticator: Signs(sheet: sheet, asked: asked), vault: OneSession(fde: fde, lasts: lasts), connect: { _ in transport }, longPoll: { _ in polls }
+        )
         return AccountFlow(account: account, memory: SignInMemory(defaults), now: now)
     }
 
@@ -183,6 +186,38 @@ func signInExchanges() throws -> [Exchange] {
         flow.signIn(at: plane) { refused = $0 }
         await flow.underWay?.value
         return refused
+    }
+
+    /// A chat's readers and every other call are one sign-in: two reads held on the long-poll
+    /// transport and a call that find the session ended together are one hand-over, one check of
+    /// who is signed in; each reader carries the session, and reaches only the long-poll transport.
+    @Test func twoHeldReadsAndACallFindingTheSessionEndedAreOneHandOver() async throws {
+        let unsigned = try Exchange("refusal-invalid-bearer-token")
+        let projects = Exchange(method: "GET", path: "/v1/projects", status: unsigned.status, body: unsigned.body)
+        let calls = Held(RecordedServer([try Exchange("whoami"), projects]), holding: "whoami", after: 1)
+        let desk = try ChatDesk("chat-items")
+        let flow = Self.flow(remembering: "uday", calls, polls: desk)
+        await flow.refresh()
+        let readers = [try #require(flow.reader()), try #require(flow.reader())], client = try #require(flow.client())
+        let chat = "00000000-0000-7000-8000-000000000005"
+        let reads = readers.map { reader in Task { try await reader.send(.chat(chat, after: 5)) } }
+        await desk.holding(2)
+        desk.signOut()
+        for read in reads {
+            await #expect(throws: SailError.signIn(.ended)) { try await read.awaited }
+        }
+        try #require(await RunnerTabTests.until { flow.ending != nil }, "the held read handed nothing over")
+        let ending = flow.ending
+        await calls.arrived(during: ending)
+        await #expect(throws: SailError.signIn(.ended)) { try await client.send(.projects) }
+        await withCheckedContinuation { (told: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { told.resume() } }
+        #expect(flow.ending == ending, "the call's end asked a check of its own")
+        calls.release()
+        await ending?.value
+        #expect(calls.routes.filter { $0 == "GET /v1/whoami" }.count == 2, "\(calls.routes)")
+        #expect(desk.requests.map(\.route) == Array(repeating: "GET /v1/sessions/\(chat)/chat?after=5", count: 2))
+        #expect(desk.requests.allSatisfy { $0.headers["Authorization"] == "Bearer tok-uday" })
+        #expect(!calls.routes.contains { $0.contains("/chat") })
     }
 
     @Test func aRefusedSignInDuringACheckLeavesTheCheckSignedIn() async throws {

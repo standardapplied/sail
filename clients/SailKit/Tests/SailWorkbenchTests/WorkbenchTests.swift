@@ -550,8 +550,8 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct ChatTabTests {
     static let dock = Place.workspace(project: "harbor", name: "dock")
     static let pier = Place.workspace(project: "harbor", name: "pier")
-    static let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "plan")
-    static let codex = AgentStart(harness: "codex", display: "Codex CLI", mode: "default", inside: true)
+    static let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "plan", form: .chat)
+    static let codex = AgentStart(harness: "codex", display: "Codex CLI", mode: "default", inside: true, form: .chat)
     static let room = CGSize(width: 1001, height: 601)
     static let least = CGSize(width: 110, height: 70)
 
@@ -596,8 +596,9 @@ import Testing
         var bench = Workbench()
         let shell = bench.newTab(session: "app-shell", place: Self.dock)
         #expect(Self.likeFront(bench, chatFirst: true) == .terminal(Self.dock, agent: nil))
-        bench.newTab(session: "app-agent", place: Self.pier, agent: Self.codex)
-        #expect(Self.likeFront(bench) == .terminal(Self.pier, agent: Self.codex))
+        let codex = Self.codex.opened(as: .terminal)
+        bench.newTab(session: "app-agent", place: Self.pier, agent: codex)
+        #expect(Self.likeFront(bench) == .terminal(Self.pier, agent: codex))
         let mac = bench.newTab(session: "mac-1", place: .thisMac(folder: "/home/u"))
         bench.setFolder("file://mac/srv/app", of: mac)
         #expect(Self.likeFront(bench, chatFirst: true) == .terminal(.thisMac(folder: "/srv/app"), agent: nil))
@@ -759,6 +760,24 @@ import Testing
         #expect(bench.selected == front)
         #expect(bench.tabs.dropFirst(2).map { bench.title(of: $0.id) } == ["New chat", "hi", "hi 2", "hi 3", "hi 4"], "the listed titles, the idle chat's none")
         #expect(bench.adopt(listing: listing, in: Self.dock, for: "uday").isEmpty && bench.selected == front && bench.tabs.count == 7)
+    }
+
+    /// A pane and the harness it runs say one form: an adopted chat's harness opens as a chat and an
+    /// adopted terminal's as a terminal; a new chat's, moved or bound, opens as a chat whatever start
+    /// it was given.
+    @Test func aPaneAndItsAgentSayOneForm() throws {
+        var bench = Workbench()
+        let made = bench.adopt(listing: try Self.listing(), in: Self.dock, for: "uday")
+        let adopted = made.compactMap { bench.panes[$0] }
+        try #require(adopted.count == 6)
+        #expect(adopted.map { $0.agent?.form } == [.terminal] + Array(repeating: .chat, count: 5))
+        #expect(adopted.allSatisfy { $0.agent?.form == $0.form.session })
+        let fresh = bench.newChat(in: Self.dock, agent: Self.claude.opened(as: .terminal))
+        #expect(bench.panes[fresh]?.agent == Self.claude)
+        bench.move(newChat: fresh, to: Self.pier, agent: Self.codex.opened(as: .terminal))
+        #expect(bench.panes[fresh]?.agent == Self.codex)
+        bench.bind(fresh, to: Self.chatID("05"))
+        #expect(bench.panes[fresh]?.form == .chat && bench.panes[fresh]?.agent?.form == .chat)
     }
 
     /// A chat started on another Mac is one last tab; with no tab before, the first adopted is
@@ -975,18 +994,22 @@ import Testing
         #expect(Self.sessions(restored) == Self.sessions(bench) && restored.tabs.allSatisfy { $0.name == nil })
     }
 
-    /// A kept chat that names no harness, or a chat on this Mac, is not whole: it is dropped and
-    /// stops nothing, run in a process of its own so a stop fails this test by name.
+    /// A kept chat that names no harness, a chat on this Mac, or one whose harness opens as a
+    /// terminal is not whole: it is dropped and stops nothing, run in a process of its own so a stop
+    /// fails this test by name.
     @Test func aKeptChatThatIsNotWholeNeverStopsTheApp() async {
         await #expect(processExitsWith: .success) {
             let dock = Place.workspace(project: "harbor", name: "dock")
-            let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "plan")
+            let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "plan", form: .chat)
+            let terminal = claude.opened(as: .terminal)
             let broken = Arrangement(tabs: [
+                .init(name: nil, focused: "w", layout: .pane(session: "w", place: dock, agent: terminal, form: .chat)),
+                .init(name: nil, focused: "v", layout: .pane(session: "v", place: dock, agent: claude, form: .terminal)),
                 .init(name: nil, focused: "x", layout: .pane(session: "x", place: dock, form: .chat)),
                 .init(name: nil, focused: "y", layout: .pane(session: "y", place: .thisMac(folder: "/"), agent: claude, form: .newChat)),
                 .init(name: nil, focused: "z", layout: .pane(session: "z", place: dock, agent: claude, form: .chat)),
             ], selected: 0)
-            let restored = Workbench.restore(broken, live: ["x", "y", "z"], home: "/")
+            let restored = Workbench.restore(broken, live: ["v", "w", "x", "y", "z"], home: "/")
             exit(restored.panes.values.map(\.session) == ["z"] && restored.tabs.count == 1 ? 0 : 3)
         }
     }
