@@ -1052,22 +1052,33 @@ import Testing
     /// past every other kind's.
     /// Learn more was measured as the panel opened: with what a person must do first said in as
     /// many sentences as wrap past every other look's slack, opening it at the design's window and
-    /// the least keeps the box's top, the box in the page and the rows as they showed.
-    @Test func learnMoreOpenedWasMeasured() async throws {
-        let more = String(repeating: "First turn it on in ChatGPT's security settings. ", count: 8)
+    /// the least keeps the box's top, the box in the page and the rows as they showed, unless the
+    /// box already stands as high as the page lets it: there the page cannot hold that look whole,
+    /// and only the rows give. Eight sentences sit at the edge of the least window's page, so which
+    /// holds depends on the screen's text; sixteen are more than it holds on any screen.
+    @Test(arguments: [8, 16]) func learnMoreOpenedWasMeasured(_ sentences: Int) async throws {
+        let more = String(repeating: "First turn it on in ChatGPT's security settings. ", count: sentences)
         let answer = try Exchange("workspace-agents-dock-signed-out").altered(at: ["offered", 1, "sign_in", "more", 0, "text"], to: more)
         for (width, height) in Self.windows {
             let (view, window) = try await Self.atTheTop(answer, width: width, height: height)
             defer { window.orderOut(nil) }
             let panel = try await Self.open("dock", in: view)
             try Self.press(try Self.down(), in: window)
-            let top = panel.popover.frame.maxY, rows = panel.view.list.frame.height
+            let top = panel.popover.frame.maxY, rows = panel.view.list.frame.height, highest = try Self.highest(view, in: window)
             try Self.press(try #require(panel.view.learnMore, "no Learn more: \(panel.view.words)"))
             var faults = Self.misplaced(panel, in: view, top: top, "Learn more opened")
             if panel.view.learnMore != nil || !panel.view.words.contains(where: { $0.count > 200 }) { faults.append("Learn more opened nothing: \(panel.view.words)") }
-            if abs(panel.view.list.frame.height - rows) > 0.5 { faults.append("the rows show \(panel.view.list.frame.height) pt of the \(rows) they opened with") }
-            #expect(faults.isEmpty, "at \(width) × \(height): \(faults.joined(separator: "\n"))")
+            if abs(panel.view.list.frame.height - rows) > 0.5, top < highest - 0.5 { faults.append("the rows show \(panel.view.list.frame.height) pt of the \(rows) they opened with, the box's top at \(top) under the page's highest, \(highest)") }
+            if sentences == 16, width == Self.windows[1].0, top < highest - 0.5 { faults.append("said in \(sentences) sentences, the box's top is \(top), not the page's highest, \(highest)") }
+            #expect(faults.isEmpty, "\(sentences) sentences at \(width) × \(height): \(faults.joined(separator: "\n"))")
         }
+    }
+
+    /// As high as the panel's top may stand over `view`'s page: inside the page, and never so high
+    /// that its shadow's room reaches over the screen's menu bar.
+    static func highest(_ view: WorkspacesView, in window: NSWindow) throws -> Double {
+        let screen = try #require(window.screen, "the window is on no screen")
+        return min(Double(NewSessionPanel.shows(view.project, in: window).maxY) - NewSessionPanel.inset, Double(screen.visibleFrame.maxY) - Popover.room)
     }
 
     static func wordy(_ sentences: Int) throws -> Exchange {
