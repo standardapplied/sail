@@ -509,8 +509,13 @@ final class FilesPanel: NSView {
                 if refused == nil { session?.reconnectNow() }
                 refresh()
             }
+        case .openSettings:
+            NSWorkspace.shared.open(Self.privacySettings)
         }
     }
+
+    /// Privacy & Security › Files and Folders, where the person lets Sail into a folder.
+    static let privacySettings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!
 
     /// Laid out right to left (or back), its line and rows are drawn so again, each row made anew.
     override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
@@ -814,6 +819,7 @@ final class FilesLineView: NSView {
         let title = switch line?.action {
         case .tryAgain: "Try Again"
         case .start: starting ? "Starting" : "Start"
+        case .openSettings: LocalWords.openSettings
         case nil: ""
         }
         button.isHidden = line?.action == nil
