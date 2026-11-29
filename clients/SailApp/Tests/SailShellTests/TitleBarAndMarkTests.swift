@@ -347,7 +347,11 @@ import Testing
         let fade = StripFade()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView?.addSubview(fade)
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        CATransaction.flush()
         fade.chrome = Look.dark.chrome
+        CATransaction.flush()
         #expect(fade.layer?.animationKeys()?.isEmpty ?? true, "the fade animates to its new chrome: \(fade.layer?.animationKeys() ?? [])")
         #expect(fade.solid.left == NSColor(Look.dark.chrome).cgColor)
     }
