@@ -99,7 +99,6 @@ public final class WorkbenchView: NSView {
     /// Who the chats were read as, which a sign-out keeps them for.
     var chatPerson: String?
     /// A new chat's mode in words, as New session said it.
-    var chatModes: [PaneID: String] = [:]
 
     convenience init(fonts directory: URL, helper: String?, look: Look, defaults: UserDefaults = .standard) throws(ShellError) {
         let host: LocalHost
@@ -660,7 +659,7 @@ public final class WorkbenchView: NSView {
                 startInWorkspace(agent, project: project, name: name)
             })
         }
-        if let agent, agent.form == .chat { return openChat(agent, project: project, name: name, mode: nil) }
+        if let agent, agent.form == .chat { return openChat(agent, project: project, name: name) }
         openTab(in: .workspace(project: project, name: name), agent: agent)
     }
 

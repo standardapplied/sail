@@ -12,7 +12,7 @@ import Testing
 /// A chat pane over a ChatDesk: what it draws, how it streams and scrolls, what its composer offers.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct ChatPaneTests {
     static let dock = Place.workspace(project: "harbor", name: "dock")
-    static let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat)
+    static let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat, modeLabel: "Asks first")
     static let five = "00000000-0000-7000-8000-000000000005"
 
     static func client(_ transport: any Transport) -> SailClient {
@@ -29,7 +29,7 @@ import Testing
         readers.signedIn(calls)
         let conversation = ChatConversation(chat: chat, place: dock, agent: claude) { calls }
         let view = ChatPane(
-            pane, conversation: conversation, readers: readers, mode: "Asks first", look: look, mono: try LabelFont(directory: LookTests.fonts),
+            pane, conversation: conversation, readers: readers, look: look, mono: try LabelFont(directory: LookTests.fonts),
             titles: try TitleFont(directory: LookTests.fonts)
         )
         view.frame = NSRect(origin: .zero, size: size)

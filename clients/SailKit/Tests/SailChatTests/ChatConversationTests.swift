@@ -105,27 +105,47 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         #expect(watched.conversation.chat == nil && posts(desk, ending: "/messages") == 0)
         let body = try JSONSerialization.jsonObject(with: try Exchange("refusal-workspace-stopped").body) as? [String: Any]
         let message = try #require((body?["error"] as? [String: Any])?["message"] as? String)
-        #expect(watched.conversation.notice == .refused(message))
+        #expect(watched.conversation.notices == [.refused(message)])
         #expect(await watched.conversation.send("Fix the berths", following: readers) == nil)
-        #expect(watched.conversation.notice == nil && posts(desk, ending: "/messages") == 1)
+        #expect(watched.conversation.notices.isEmpty && posts(desk, ending: "/messages") == 1)
         watched.conversation.stopFollowing()
     }
 
-    /// A send refused once the chat is open puts the text back and keeps the chat: the next send
-    /// opens nothing, so nothing is opened or sent twice.
+    /// A send refused once the chat is open puts the text back into an empty draft and says the
+    /// server's words; the next send lets it go and opens nothing, so nothing is opened or sent twice.
     @Test func aRefusedSendKeepsTheChatAndTheText() async throws {
         let desk = try ChatDesk(), readers = ChatReaders()
         desk.refuse(.send, as: "refusal-chat-ended")
         let watched = Watched(conversation(desk, readers: readers))
-        #expect(await watched.conversation.send("Fix the berths", following: readers) == "Fix the berths")
-        #expect(watched.conversation.chat != nil && watched.conversation.model.sending.isEmpty)
-        guard case .refused? = watched.conversation.notice else {
-            Issue.record("the refusal is not said: \(String(describing: watched.conversation.notice))")
-            return
-        }
         #expect(await watched.conversation.send("Fix the berths", following: readers) == nil)
+        #expect(watched.conversation.chat != nil && watched.conversation.model.sending.isEmpty)
+        let reason = try #require(watched.conversation.model.unsent.first?.reason.description)
+        #expect(watched.conversation.draft("") == "Fix the berths")
+        #expect(watched.conversation.notices == [.refused(reason)])
+        #expect(await watched.conversation.send("Fix the berths", following: readers) == nil)
+        #expect(watched.conversation.notices.isEmpty && watched.conversation.draft("") == "")
         #expect(posts(desk, ending: "/chats") == 1 && posts(desk, ending: "/messages") == 2)
         watched.conversation.stopFollowing()
+    }
+
+    /// Words typed since a send was refused are never overwritten: the refused message keeps its
+    /// line with its own words; words put back and then edited away let the message go.
+    @Test func aRefusedSendNeverOverwritesWordsTypedSince() async throws {
+        let desk = try ChatDesk(), readers = ChatReaders()
+        desk.refuse(.send, as: "refusal-chat-ended")
+        let watched = Watched(conversation(desk, readers: readers))
+        _ = await watched.conversation.send("Fix the berths", following: readers)
+        let reason = try #require(watched.conversation.model.unsent.first?.reason.description)
+        #expect(watched.conversation.draft("And the piers") == "And the piers")
+        #expect(watched.conversation.notices == [.notSent(text: "Fix the berths", reason: reason)])
+        #expect(watched.conversation.draft("") == "", "a message offered once came back later")
+        let again = Watched(conversation(desk, readers: readers))
+        desk.refuse(.send, as: "refusal-chat-ended")
+        _ = await again.conversation.send("Fix the berths", following: readers)
+        #expect(again.conversation.draft("") == "Fix the berths")
+        #expect(again.conversation.draft("Fix the") == "Fix the" && again.conversation.model.unsent.isEmpty && again.conversation.notices.isEmpty)
+        watched.conversation.stopFollowing()
+        again.conversation.stopFollowing()
     }
 
     /// A pane gone before its chat opened (its tab closed, a sign-out) binds nothing and sends nothing.
@@ -138,16 +158,22 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         #expect(readers.following.isEmpty)
     }
 
-    /// An answer lost on its way back, the message taken after all: one message, the draft left
-    /// empty, and one line saying it may have been sent.
+    /// An answer lost on its way back, the message taken after all: one message and one line
+    /// saying it may have been sent; its words, put back while it seemed refused, leave the draft
+    /// as the log says it, and words typed over them stay.
     @Test func aSendWhoseAnswerIsLostIsOneMessageAndOneLine() async throws {
         let desk = try ChatDesk("chat-items"), lossy = LosesAnswers(desk), readers = ChatReaders()
         let watched = Watched(conversation(lossy, chat: five, readers: readers))
-        watched.conversation.follow(readers)
-        await watched.until { $0.model.last == 5 }
         lossy.lose(1)
         _ = await watched.conversation.send("Fix the berths", following: readers)
-        await watched.until { $0.notice == .maybeSent }
+        #expect(watched.conversation.draft("") == "Fix the berths")
+        watched.conversation.follow(readers)
+        await watched.until { $0.model.unsent.first?.maybeSent == true }
+        #expect(watched.conversation.draft("Fix the berths") == "")
+        guard case .maybeSent? = watched.conversation.notices.first else {
+            Issue.record("the maybe is not said: \(watched.conversation.notices)")
+            return
+        }
         #expect(watched.conversation.model.rows.filter { $0.kind == .said("Fix the berths") }.count == 1)
         #expect(posts(desk, ending: "/messages") == 1)
         watched.conversation.stopFollowing()
@@ -212,14 +238,14 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         await watched.until { $0.model.last == 5 }
         await desk.holding(1)
         desk.restart()
-        await watched.until { $0.notice != nil }
-        guard case .reconnecting? = watched.conversation.notice else {
+        await watched.until { !$0.notices.isEmpty }
+        guard case .reconnecting? = watched.conversation.notices.first else {
             Issue.record("not reconnecting")
             return
         }
         await desk.holding(1)
         desk.boundPasses()
-        await watched.until { $0.notice == nil }
+        await watched.until { $0.notices.isEmpty }
         await desk.holding(1)
         desk.erase(five)
         await watched.until { $0.model.gone != nil }

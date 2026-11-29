@@ -20,7 +20,6 @@ final class ChatPane: NSView {
     private let scrim = Scrim()
     private let ink: ChatInk
     private let readers: ChatReaders
-    private let modeWords: String?
     private var frameLink: CADisplayLink?
     private var ticker: Timer?
     /// The tab's title as the strip names it.
@@ -47,13 +46,11 @@ final class ChatPane: NSView {
         ink.look
     }
 
-    /// `conversation`, read by its one reader among `readers`, its draft `draft`, its mode said
-    /// `mode` where the app knows its words.
-    init(_ pane: Pane, conversation: ChatConversation, readers: ChatReaders, mode: String?, look: Look, mono: LabelFont, titles: TitleFont) {
+    /// `conversation`, read by its one reader among `readers`, its draft the pane's.
+    init(_ pane: Pane, conversation: ChatConversation, readers: ChatReaders, look: Look, mono: LabelFont, titles: TitleFont) {
         id = pane.id
         self.conversation = conversation
         self.readers = readers
-        modeWords = mode
         ink = ChatInk(look: look, mono: mono)
         header = ChatHeader(harness: conversation.agent.display, ink: ink)
         rows = ConversationView(ink: ink)
@@ -80,7 +77,7 @@ final class ChatPane: NSView {
         scrim.layer?.backgroundColor = NSColor(look.canvas).withAlphaComponent(TerminalPane.dimming).cgColor
         addSubview(scrim)
         composer.text = pane.draft
-        composer.onDraft = { [weak self] text in self?.onDraft(text) }
+        composer.onDraft = { [weak self] text in self?.drafted(text) }
         composer.onSend = { [weak self] text in self?.send(text) }
         composer.onStop = { [weak self] in self?.stop() }
         header.more.target = self
@@ -188,20 +185,50 @@ final class ChatPane: NSView {
         )
     }
 
+    /// The person's draft, kept by the tab; an unsent message whose words left it let go.
+    private func drafted(_ text: String) {
+        onDraft(text)
+        let before = conversation.notices, after = conversation.draft(text)
+        if after != text { composer.text = after }
+        if conversation.notices != before { changed() }
+    }
+
     private func showComposer() {
+        let draft = conversation.draft(composer.text)
+        if draft != composer.text { composer.text = draft }
         let model = conversation.model
         let ended = model.gone.map(\.message) ?? (model.ended ? "Chat ended" : nil)
         let queued = model.queued.map(\.text) + model.sending.filter(\.queued).map(\.text)
         composer.show(conversation.composer, mode: modeWords, queued: queued, line: line(), ended: ended)
     }
 
+    /// The mode in its words from New session, while the chat is still in that mode.
+    var modeWords: String? {
+        let agent = conversation.agent
+        return conversation.model.mode.map { $0 == agent.mode } ?? true ? agent.modeLabel : nil
+    }
+
+    /// The notices as one quiet line each, in the error ink while one says a refusal.
     private func line() -> (words: String, tone: Tint, tip: String?)? {
-        switch conversation.notice {
-        case let .refused(words)?: (words, Tint(look.error), nil)
-        case .maybeSent?: ("Your message may have been sent", look.textSecondary, nil)
-        case let .reconnecting(why)?: ("Reconnecting", look.textTertiary, why)
-        case nil: nil
+        let said = conversation.notices.map { Self.said($0, look: look) }, tips = said.compactMap(\.tip)
+        guard let first = said.first else { return nil }
+        let tone = said.contains { $0.tone == Tint(look.error) } ? Tint(look.error) : first.tone
+        return (said.map(\.words).joined(separator: "\n"), tone, tips.isEmpty ? nil : tips.joined(separator: "\n"))
+    }
+
+    static func said(_ notice: ChatConversation.Notice, look: Look) -> (words: String, tone: Tint, tip: String?) {
+        switch notice {
+        case let .refused(words): (words, Tint(look.error), nil)
+        case let .notSent(text, reason): ("Not sent: “\(short(text))”. \(reason)", Tint(look.error), text)
+        case let .maybeSent(reason): ("May have been sent: \(reason)", look.textSecondary, nil)
+        case let .reconnecting(why): ("Reconnecting", look.textTertiary, why)
         }
+    }
+
+    /// A message's first line, cut past 40 characters.
+    static func short(_ text: String) -> String {
+        let first = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
+        return first.count > 40 ? String(first.prefix(39)) + "…" : first
     }
 
     private func send(_ text: String) {

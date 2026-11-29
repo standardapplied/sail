@@ -7,11 +7,13 @@ import SailWorkbench
 /// through the client of whoever is signed in now, so a call never outlives the sign-in.
 @MainActor
 public final class ChatConversation {
-    /// The one quiet line above the composer: a refused open or send in the server's words, a
-    /// message that may have been taken after all, or a read that failed, until it is no longer so.
+    /// A quiet line above the composer: a refused open, or a refused send whose words are back in
+    /// the draft, in the server's words; a send refused while the draft held other words, with its
+    /// own; one that may have been taken after all; a read that failed. Each until it is no longer so.
     public enum Notice: Equatable, Sendable {
         case refused(String)
-        case maybeSent
+        case notSent(text: String, reason: String)
+        case maybeSent(String)
         case reconnecting(String)
     }
 
@@ -23,6 +25,9 @@ public final class ChatConversation {
     /// The first message is opening the chat.
     public private(set) var opening = false
     private var refusal: String?
+    /// The unsent message whose words went back into the draft, and every one offered to it.
+    private var restored: Int?
+    private var offered: Set<Int> = []
     private var following: Task<Void, Never>?
     private let client: @MainActor () -> SailClient?
 
@@ -47,11 +52,39 @@ public final class ChatConversation {
         return model.composer
     }
 
-    public var notice: Notice? {
-        if let refusal { return .refused(refusal) }
-        if model.unsent?.maybeSent == true { return .maybeSent }
-        if let unsent = model.unsent { return .refused(unsent.reason.description) }
-        return model.trouble.map { .reconnecting($0.description) }
+    public var notices: [Notice] {
+        let unsent = model.unsent.map { entry -> Notice in
+            if entry.maybeSent { return .maybeSent(entry.reason.description) }
+            return entry.id == restored ? .refused(entry.reason.description) : .notSent(text: entry.text, reason: entry.reason.description)
+        }
+        return (refusal.map { [.refused($0)] } ?? []) + unsent + (model.trouble.map { [.reconnecting($0.description)] } ?? [])
+    }
+
+    /// The draft once the unsent messages are taken into account: the words of a refused send put
+    /// back while the draft is empty, never over words typed since; taken out again when that send
+    /// turns out maybe sent while the draft still holds them; the message dismissed once its words
+    /// leave the draft.
+    public func draft(_ draft: String) -> String {
+        var draft = draft
+        if let id = restored {
+            if let entry = model.unsent.first(where: { $0.id == id }), entry.text == draft {
+                if entry.maybeSent {
+                    draft = ""
+                    restored = nil
+                }
+            } else {
+                model.dismiss(id)
+                restored = nil
+            }
+        }
+        for entry in model.unsent where !offered.contains(entry.id) {
+            offered.insert(entry.id)
+            if !entry.maybeSent, restored == nil, draft.isEmpty {
+                draft = entry.text
+                restored = entry.id
+            }
+        }
+        return draft
     }
 
     /// Whether ending it asks first: only while a turn is open.
@@ -89,26 +122,29 @@ public final class ChatConversation {
         model.drawn()
     }
 
-    /// Says `text`, opening the chat first for a new chat, then following it with `readers`. The
-    /// text the draft gets back: all of it when nothing was taken, nil when it was or may have been.
+    /// Says `text`, opening the chat first for a new chat, then following it with `readers`; the
+    /// earlier unsent messages are let go. The text the draft gets back when nothing was asked of
+    /// the chat; a refused or lost send is in ``ChatModel/unsent``, for ``draft(_:)``.
     public func send(_ text: String, following readers: ChatReaders) async -> String? {
         guard !text.allSatisfy(\.isWhitespace), let client = client() else { return text }
         refusal = nil
+        for entry in model.unsent {
+            model.dismiss(entry.id)
+        }
+        restored = nil
         guard let chat = try? await opened(on: client, following: readers) else {
             onChange()
             return text
         }
         let id = model.send(text)
         onChange()
-        let back: String?
         do throws(SailError) {
             model.sent(id, try await client.send(.send(text, chat: chat)))
-            back = nil
         } catch {
-            back = model.notSent(id, error)
+            model.notSent(id, error)
         }
         onChange()
-        return model.unsent?.maybeSent == true ? nil : back
+        return nil
     }
 
     /// The chat to send in: this one, or for a new chat the one its first message opens now.

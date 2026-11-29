@@ -10,9 +10,8 @@ import SailWorkbench
 extension WorkbenchView {
     /// A new chat in workspace `name` of `project` with `agent`, its tab selected and its field
     /// given the keys, its mode said in `mode`.
-    func openChat(_ agent: AgentStart, project: String, name: String, mode: String?) {
+    func openChat(_ agent: AgentStart, project: String, name: String) {
         let id = model.newChat(in: .workspace(project: project, name: name), agent: agent)
-        chatModes[id] = mode
         if let pane = model.panes[id], makeChat(pane) == nil { model.close(id) }
         apply()
         chats[id]?.focusField()
@@ -27,7 +26,7 @@ extension WorkbenchView {
             chat: pane.form == .chat ? pane.session : nil, place: pane.place, agent: agent, model: parked.removeValue(forKey: pane.session) ?? ChatModel()
         ) { [weak self] in self?.chatClient() }
         let id = pane.id
-        let view = ChatPane(pane, conversation: conversation, readers: readers, mode: chatModes[id], look: look, mono: labels, titles: titles)
+        let view = ChatPane(pane, conversation: conversation, readers: readers, look: look, mono: labels, titles: titles)
         conversation.onOpened = { [weak self] chat in self?.bind(id, to: chat) ?? false }
         view.onDrawn = { [weak self] view in self?.drawn(view) }
         view.onDraft = { [weak self] text in
@@ -85,7 +84,6 @@ extension WorkbenchView {
 
     func removeChat(_ view: ChatPane) {
         view.stopFollowing()
-        chatModes[view.id] = nil
         model.close(view.id)
         view.removeFromSuperview()
         chats[view.id] = nil
@@ -140,7 +138,7 @@ extension WorkbenchView {
     func repaintChats() {
         for (id, view) in chats {
             guard let pane = model.panes[id], let tab = model.tab(holding: id) else { continue }
-            let made = ChatPane(pane, conversation: view.conversation, readers: readers, mode: chatModes[id], look: look, mono: labels, titles: titles)
+            let made = ChatPane(pane, conversation: view.conversation, readers: readers, look: look, mono: labels, titles: titles)
             made.onDrawn = view.onDrawn
             made.onDraft = view.onDraft
             made.onFocus = view.onFocus
