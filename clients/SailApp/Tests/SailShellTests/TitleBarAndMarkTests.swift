@@ -341,6 +341,17 @@ import Testing
         }
     }
 
+    /// A change of look recolours the fades at once: a frame taken right after it shows the new
+    /// chrome, not a fade between the two.
+    @Test func aChangeOfLookRecoloursTheFadesAtOnce() throws {
+        let fade = StripFade()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView?.addSubview(fade)
+        fade.chrome = Look.dark.chrome
+        #expect(fade.layer?.animationKeys()?.isEmpty ?? true, "the fade animates to its new chrome: \(fade.layer?.animationKeys() ?? [])")
+        #expect(fade.solid.left == NSColor(Look.dark.chrome).cgColor)
+    }
+
     /// The leading fade is solid over the title of the tab past it: a long title, set from the
     /// tab's leading inset as frame 1e sets titles, ends under the fade's solid part, so no tail of
     /// it shows beside the window buttons.

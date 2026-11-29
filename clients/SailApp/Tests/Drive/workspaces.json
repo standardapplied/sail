@@ -1407,6 +1407,8 @@
   {"name": "c-the-answer", "chatAppend": {"type": "text", "fields": {"text": "Here is the check:\n\n```kotlin\nassert(Berth.MAX_LENGTH == 20)\n```\n\n- `BerthTest` checks sizes and limits\n- `PierTest` checks which berths each pier lists\n\n| Test | Covers |\n| --- | --- |\n| BerthTest | sizes |\n| PierTest | piers |\n\nBoth run with `./gradlew test`.\n"}}},
   {"name": "c-the-turn-ends", "chatAppend": {"type": "turn_ended"}},
   {"name": "c-queued-delivered", "chatDeliver": true},
+  {"name": "c-queued-in", "chatSays": ["Use too large rather than too big"]},
+  {"name": "c-queued-turn-ends", "chatAppend": {"type": "turn_ended"}},
   {"name": "c-between-turns", "chatTurn": false},
   {"name": "c-your-turn", "chatSays": ["Your turn", "COVERS"]},
   {"name": "c-your-turn-shown", "shot": "chat-your-turn"},

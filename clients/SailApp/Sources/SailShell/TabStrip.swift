@@ -301,7 +301,13 @@ final class StripFade: NSView {
     /// inset of the tab past it, so no part of that tab's title shows there; the trailing fade shows
     /// the next title's first letters fading out, which read as more.
     var solidPart = 0.4 {
-        didSet { if solidPart != oldValue { gradient.locations = [0, NSNumber(value: solidPart), 1] } }
+        didSet {
+            guard solidPart != oldValue else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            gradient.locations = [0, NSNumber(value: solidPart), 1]
+            CATransaction.commit()
+        }
     }
 
     init() {
@@ -329,11 +335,16 @@ final class StripFade: NSView {
         return (left, right)
     }
 
+    /// Its colours set at once: a layer it hosts would otherwise fade them in, and a change of look
+    /// showed a fade between the two chromes for a quarter of a second.
     private func draw() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         let solid = NSColor(chrome).cgColor, clear = NSColor(chrome).withAlphaComponent(0).cgColor
         gradient.colors = [solid, solid, clear]
         gradient.startPoint = CGPoint(x: solidOnTheLeft ? 0 : 1, y: 0.5)
         gradient.endPoint = CGPoint(x: solidOnTheLeft ? 1 : 0, y: 0.5)
+        CATransaction.commit()
     }
 }
 
