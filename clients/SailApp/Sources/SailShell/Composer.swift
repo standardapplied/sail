@@ -264,12 +264,13 @@ final class ComposerView: NSView {
     }
 
     /// The focus halo around the box, as the house fields draw theirs (4b's 3 pt ring), or the
-    /// ended line's rules either side of its words (A7's `.endl`), each a hairline on whole pixels.
+    /// ended line's rules either side of its words (A7's `.endl`), each a hairline on whole pixels,
+    /// the gap counted from the words, not the label's padding around them.
     override func draw(_: NSRect) {
         if let divider {
             NSColor(ink.look.separator).setFill()
-            let gap = 12.0, y = divider.y - Look.hairline / 2
-            for (from, to) in [(divider.from, Double(notice.frame.minX) - gap), (Double(notice.frame.maxX) + gap, divider.to)] where to > from {
+            let gap = 12.0, y = divider.y - Look.hairline / 2, words = notice.frame.insetBy(dx: ChatInk.labelPadding, dy: 0)
+            for (from, to) in [(divider.from, Double(words.minX) - gap), (Double(words.maxX) + gap, divider.to)] where to > from {
                 backingAlignedRect(NSRect(x: from, y: y, width: to - from, height: Look.hairline), options: .alignAllEdgesNearest).fill()
             }
         }

@@ -183,7 +183,7 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
 
     /// A send that fails takes the messages queued behind it back unsent, in the order sent, so
     /// none reaches the chat ahead of it: the first's words come back to the draft, the next says
-    /// its own line.
+    /// its own line, and its words come back once the first's have gone.
     @Test func aFailedSendTakesTheMessagesQueuedBehindItBack() async throws {
         let desk = try ChatDesk("chat-items"), gate = HoldingDesk(desk, holding: "/messages"), readers = ChatReaders()
         let watched = Watched(conversation(gate, chat: five, readers: readers))
@@ -198,10 +198,14 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         #expect(watched.conversation.model.unsent.map(\.text) == ["Fix the berths", "And the piers"] && watched.conversation.model.sending.isEmpty)
         #expect(watched.conversation.draft("") == "Fix the berths")
         #expect(watched.conversation.notices == [.refused(reason), .notSent(text: "And the piers", reason: reason)])
+        #expect(await watched.conversation.send("Fix the berths", following: readers) == nil)
+        #expect(watched.conversation.draft("") == "And the piers", "the message queued behind the failed one was lost")
+        #expect(await watched.conversation.send("And the piers", following: readers) == nil)
+        #expect(said(desk) == ["Fix the berths", "Fix the berths", "And the piers"] && watched.conversation.model.unsent.isEmpty)
     }
 
     /// A message queued is posted as whoever is signed in when its turn to go comes, and not at all
-    /// once no one is or the pane is gone: it is unsent.
+    /// once no one is or the pane is gone: it is unsent, for a reason still true once signed in again.
     @Test func aQueuedMessageGoesNoFurtherThanTheSignInOrThePane() async throws {
         let desk = try ChatDesk("chat-items"), readers = ChatReaders()
         for leaving in ["signs out", "closes"] {
@@ -217,7 +221,76 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
             _ = await first.value
             #expect(said(desk).dropFirst(before) == ["Fix the berths"], "the queued message was posted after the person \(leaving)")
             #expect(watched.conversation.model.unsent.map(\.text) == ["And the piers"] && watched.conversation.model.sending.map(\.text) == ["Fix the berths"], "\(leaving)")
+            #expect(watched.conversation.model.unsent.map(\.reason.description) == [Self.signInEnded], "\(leaving)")
         }
+    }
+
+    static let signInEnded = "Your sign-in ended before it was sent."
+
+    /// Send pressed with no one signed in keeps its words as unsent, for the draft once signed in
+    /// again; nothing is posted, and an end asked meanwhile says no one is signed in. Blank words
+    /// are no message: they stay in the draft.
+    @Test func aSendWithNoOneSignedInKeepsItsWordsForTheSignIn() async throws {
+        let desk = try ChatDesk("chat-items")
+        var signedIn: SailClient?
+        let watched = Watched(ChatConversation(chat: five, place: dock, agent: claude) { signedIn })
+        #expect(await watched.conversation.send(" \n", following: ChatReaders()) == " \n" && watched.conversation.model.unsent.isEmpty)
+        #expect(await watched.conversation.send("Fix the berths", following: ChatReaders()) == nil, "the words went back to a pane the sign-out removed")
+        #expect(watched.conversation.notices == [.notSent(text: "Fix the berths", reason: Self.signInEnded)])
+        #expect(await watched.conversation.end() == .signIn(.signedOut))
+        signedIn = client(desk)
+        #expect(watched.conversation.draft("") == "Fix the berths")
+        #expect(watched.conversation.notices == [.refused(Self.signInEnded)] && desk.requests.isEmpty)
+    }
+
+    /// Each state the chat is in says its word in the header; an idle chat says none.
+    @Test(arguments: ChatState.allCases) func eachStateIsSaidInTheHeader(state: ChatState) async throws {
+        let desk = try ChatDesk(), readers = ChatReaders()
+        let logged: [ChatState: [String]] = [.working: ["message"], .needsYou: ["message", "permission"], .yourTurn: ["message", "turn_ended"], .error: ["message", "failed", "turn_ended"], .ended: ["message"]]
+        for type in logged[state] ?? [] {
+            try desk.append(type, to: "c")
+        }
+        if state == .ended { desk.end("c") }
+        let watched = Watched(conversation(desk, chat: "c", readers: readers))
+        watched.conversation.follow(readers)
+        await watched.until { $0.model.state == state }
+        let words: [ChatState: String] = [.working: "Working", .needsYou: "Needs you", .yourTurn: "Your turn", .error: "Error", .ended: "Ended"]
+        #expect(watched.conversation.stateWord == words[state])
+        watched.conversation.stopFollowing()
+    }
+
+    /// A second message while the first opens the new chat opens nothing and gets its words back;
+    /// the composer offers no send meanwhile, and a new chat follows nothing until it is open.
+    @Test func aSecondSendWhileTheChatOpensGetsItsWordsBack() async throws {
+        let desk = try ChatDesk(), gate = HoldingDesk(desk, holding: "/chats"), readers = ChatReaders()
+        let watched = Watched(conversation(gate, readers: readers))
+        watched.conversation.follow(readers)
+        #expect(readers.following.isEmpty, "a new chat followed a chat before it opened")
+        let first = Task { await watched.conversation.send("Fix the berths", following: readers) }
+        await gate.holding()
+        #expect(watched.conversation.composer.verb == nil, "the composer offers a send while the chat opens")
+        #expect(await watched.conversation.send("And the piers", following: readers) == "And the piers")
+        gate.release()
+        #expect(await first.value == nil)
+        #expect(posts(desk, ending: "/chats") == 1 && said(desk) == ["Fix the berths"])
+        watched.conversation.stopFollowing()
+    }
+
+    /// A conversation let go is not kept by its reader: the next read finds it gone, and the
+    /// reader stops there.
+    @Test func aConversationLetGoIsNotKeptByItsReader() async throws {
+        let desk = try ChatDesk("chat-items"), readers = ChatReaders()
+        var held: ChatConversation? = conversation(desk, chat: five, readers: readers)
+        held?.follow(readers)
+        await desk.holding(1)
+        weak var gone = held
+        held = nil
+        #expect(gone == nil, "its reader keeps a conversation let go")
+        try desk.append("text", to: five)
+        while !readers.following.isEmpty, !Task.isCancelled {
+            await Task.yield()
+        }
+        #expect(readers.following.isEmpty, "the reader of a conversation let go reads on")
     }
 
     /// A second close while the end is asked waits for that answer: one `:end`.

@@ -476,6 +476,9 @@ import Testing
         #expect(abs(words.midX - column.midX) < 0.5 && words.minY >= 12)
         let font = composer.notice.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
         #expect(composer.notice.stringValue == "CHAT ENDED" && font.map { Double($0.pointSize) } == Look.Step.caption.points && font?.isFixedPitch == true, "“Chat ended” is not in the eyebrow's type: \(String(describing: font))")
+        let letters = try #require(try Self.ink(in: composer, words))
+        let rule = try #require(try Self.ink(in: composer, NSRect(x: column.minX, y: words.minY, width: CGFloat(letters.lowerBound) - column.minX, height: words.height)))
+        #expect(abs(letters.lowerBound - rule.upperBound - 12) <= 1, "the rule ends \(letters.lowerBound - rule.upperBound) pt before “Chat ended”, not A7's 12")
         let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
         composer.cacheDisplay(in: composer.bounds, to: bitmap)
         let scale = Double(bitmap.pixelsWide) / Double(composer.bounds.width), x = Int((Double(column.minX) + 20) * scale)

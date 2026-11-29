@@ -139,9 +139,11 @@ final class ChatPane: NSView {
         conversation.follow(readers)
     }
 
-    /// Reads no more and draws no more: the pane is gone.
+    /// Reads no more and draws no more: the pane is gone, and what its conversation hears after is
+    /// for the pane that takes it back.
     func stopFollowing() {
         conversation.stopFollowing()
+        conversation.onChange = {}
         frameLink?.invalidate()
         frameLink = nil
         ticker?.invalidate()

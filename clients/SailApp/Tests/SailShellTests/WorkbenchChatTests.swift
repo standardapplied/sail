@@ -352,6 +352,54 @@ import Testing
         let back = try #require(bench.chats.values.first, "the chat did not come back")
         #expect(back.conversation.model.unsent.map(\.text) == ["And the piers"] && !back.conversation.model.sending.contains { $0.text == "And the piers" }, "the queued message came back \(back.conversation.model.sending.map(\.text)), unsent \(back.conversation.model.unsent.map(\.text))")
         #expect(posts(desk, ending: "/messages") == 1, "a message queued at the sign-out was sent")
+        #expect(back.conversation.notices == [.refused(ChatWords.signInEnded)] && back.composer.text == "And the piers", "the chat that came back says \(back.conversation.notices)")
+    }
+
+    /// A message being posted as the sign-in ends and refused after: the same person's sign-in
+    /// brings the chat back with its words in the field and nothing left sending.
+    @Test func aMessagePostedAsTheSignInEndsComesBackWithItsWords() async throws {
+        let desk = try ChatDesk(), who = Who("uday"), gate = HoldingDesk(desk, holding: "/messages")
+        let (bench, window, local, runner) = try await Self.bench(desk, who: who)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        let calls = ChatPaneTests.client(gate)
+        bench.chatClient = { who.handle == nil ? nil : calls }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        await gate.holding()
+        who.handle = nil
+        bench.standingChanged()
+        desk.refuse(.send, as: "refusal-authentication-failed")
+        gate.release()
+        #expect(await RunnerTabTests.until { chat.conversation.model.sending.isEmpty && posts(desk, ending: "/messages") == 1 })
+        who.handle = "uday"
+        bench.standingChanged()
+        let back = try #require(bench.chats.values.first, "the chat did not come back")
+        #expect(back.composer.text == "Fix the berths" && back.conversation.model.sending.isEmpty, "the chat came back holding \(back.composer.text), sending \(back.conversation.model.sending.map(\.text))")
+    }
+
+    /// Send pressed as the sign-in ends loses nothing: nothing is posted, and the same person's
+    /// sign-in brings the chat back with the words in its field.
+    @Test func aSendPressedAsTheSignInEndsLosesNothing() async throws {
+        let desk = try ChatDesk(), who = Who("uday")
+        let (bench, window, local, runner) = try await Self.bench(desk, who: who)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        chat.composer.text = "Which tests cover the berths?"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat && posts(desk, ending: "/messages") == 1 && chat.conversation.model.sending.isEmpty })
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        who.handle = nil
+        bench.standingChanged()
+        #expect(await RunnerTabTests.until { chat.conversation.model.unsent.map(\.text) == ["Fix the berths"] }, "the words pressed as the sign-in ended were not kept")
+        who.handle = "uday"
+        bench.standingChanged()
+        let back = try #require(bench.chats.values.first, "the chat did not come back")
+        #expect(back.composer.text == "Fix the berths" && posts(desk, ending: "/messages") == 1, "the chat came back holding \(back.composer.text)")
+        #expect(back.conversation.notices == [.refused(ChatWords.signInEnded)])
     }
 
     /// The draft is the tab's: kept in the model as typed, and with the arrangement.

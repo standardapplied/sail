@@ -18,14 +18,14 @@ extension WorkbenchView {
         chats[id]?.focusField()
     }
 
-    /// The view for chat or new chat `pane`, following its chat; the model a sign-out parked for
-    /// it taken back, so it reads on from its last seq.
+    /// The view for chat or new chat `pane`, following its chat; the conversation a sign-out parked
+    /// for it taken back, so it reads on from its last seq.
     @discardableResult
     func makeChat(_ pane: Pane) -> ChatPane? {
         guard pane.converses, let tab = model.tab(holding: pane.id), let agent = pane.agent, pane.place.onRunner else { return nil }
-        let conversation = ChatConversation(
-            chat: pane.form == .chat ? pane.session : nil, place: pane.place, agent: agent, model: parked.removeValue(forKey: pane.session) ?? ChatModel()
-        ) { [weak self] in self?.chatClient() }
+        let conversation = parked.removeValue(forKey: pane.session) ?? ChatConversation(chat: pane.form == .chat ? pane.session : nil, place: pane.place, agent: agent) { [weak self] in
+            self?.chatClient()
+        }
         let id = pane.id
         let view = ChatPane(pane, conversation: conversation, readers: readers, look: look, mono: labels, titles: titles)
         conversation.onOpened = { [weak self] chat in self?.bind(id, to: chat) ?? false }
@@ -66,13 +66,13 @@ extension WorkbenchView {
         keepSoon()
     }
 
-    /// Chat `view` leaves the window with its sign-in, its chat running on: what it read is kept,
-    /// its queued messages unsent, for that person's sign-in to bring back, reading on from its
-    /// last seq.
+    /// Chat `view` leaves the window with its sign-in, its chat running on: its conversation is
+    /// kept, its queued messages unsent, for that person's sign-in to bring back, reading on from
+    /// its last seq.
     func park(_ view: ChatPane) {
         let session = model.panes[view.id]?.session ?? ""
         removeChat(view)
-        parked[session] = view.conversation.model
+        parked[session] = view.conversation
     }
 
     func removeChat(_ view: ChatPane) {

@@ -739,17 +739,17 @@ final class TableBlock: Fitted {
         grid.rows = rows.count
     }
 
-    /// The lines from `start` on their columns' stops, or every line when the columns changed or
+    /// The lines from `from` on their columns' stops, or every line when the columns changed or
     /// the head is among them.
-    private func style(from start: Int, every: Bool) {
+    private func style(from: Int, every: Bool) {
         guard let storage = text.textStorage else { return }
-        let body = min(storage.mutableString.range(of: "\n").location, storage.length), start = every || start <= body ? 0 : start
+        let body = min(storage.mutableString.range(of: "\n").location, storage.length), start = every || from <= body ? 0 : from
         if start == 0 {
             restyled += 1
             storage.addAttribute(.paragraphStyle, value: style(Self.lines.head, in: Self.cell.head), range: NSRange(location: 0, length: body))
         }
-        let rows = max(start, body)
-        if rows < storage.length { storage.addAttribute(.paragraphStyle, value: style(Self.lines.row, in: Self.cell.row), range: NSRange(location: rows, length: storage.length - rows)) }
+        let firstRow = max(start, body)
+        if firstRow < storage.length { storage.addAttribute(.paragraphStyle, value: style(Self.lines.row, in: Self.cell.row), range: NSRange(location: firstRow, length: storage.length - firstRow)) }
     }
 
     /// `cells` as one line, each after a tab; the columns widened to hold them, `widened` set when

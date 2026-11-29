@@ -94,8 +94,9 @@ public final class WorkbenchView: NSView {
     /// sign-in on its long-poll transport.
     var chatClient: @MainActor () -> SailClient? = { nil }
     var chatReader: @MainActor () -> SailClient? = { nil }
-    /// What each chat read, kept while its sign-in is away, by its session.
-    var parked: [String: ChatModel] = [:]
+    /// Each chat's conversation, kept while its sign-in is away, by its session: what it read, and
+    /// the answers to what it asked, which come back with it.
+    var parked: [String: ChatConversation] = [:]
     /// Who the chats were read as, which a sign-out keeps them for.
     var chatPerson: String?
 
