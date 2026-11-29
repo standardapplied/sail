@@ -7,9 +7,9 @@ import SailWorkbench
 /// through the client of whoever is signed in now, so a call never outlives the sign-in.
 @MainActor
 public final class ChatConversation {
-    /// A quiet line above the composer: a refused open, or a refused send whose words are back in
-    /// the draft, in the server's words; a send refused while the draft held other words, with its
-    /// own; one that may have been taken after all; a read that failed. Each until it is no longer so.
+    /// A quiet line above the composer: a refused open or send whose words are back in the draft,
+    /// in the server's words; a send refused while the draft held other words, with its own; one
+    /// that may have been taken after all; a read that failed. Each until it is no longer so.
     public enum Notice: Equatable, Sendable {
         case refused(String)
         case notSent(text: String, reason: String)
@@ -24,11 +24,13 @@ public final class ChatConversation {
     public let agent: AgentStart
     /// The first message is opening the chat.
     public private(set) var opening = false
-    private var refusal: String?
     /// The unsent message whose words went back into the draft, and every one offered to it: put
     /// back, or passed over for words typed there, never one waiting behind the one put back.
     private var restored: Int?
     private var offered: Set<Int> = []
+    /// The draft holds words put back, or the person's edit of them: the messages behind wait for
+    /// it to empty, so each comes back in turn.
+    private var holding = false
     private var following: Task<Void, Never>?
     /// The messages waiting for the one being posted, so the chat takes them in the order sent.
     private var outbox: [(id: Int, text: String)] = []
@@ -40,7 +42,8 @@ public final class ChatConversation {
     /// Something it draws changed.
     public var onChange: @MainActor () -> Void = {}
     /// The first message opened `chat`: the pane is bound to it, or false when the pane is gone,
-    /// and the message is then not sent.
+    /// and the message is then kept unsent, its sign-in ended: only a pane a sign-out removed
+    /// comes back to say so.
     public var onOpened: @MainActor (String) -> Bool = { _ in true }
 
     public init(chat: String?, place: Place, agent: AgentStart, client: @escaping @MainActor () -> SailClient?) {
@@ -62,13 +65,13 @@ public final class ChatConversation {
             if entry.maybeSent { return .maybeSent(entry.reason.description) }
             return entry.id == restored ? .refused(entry.reason.description) : .notSent(text: entry.text, reason: entry.reason.description)
         }
-        return (refusal.map { [.refused($0)] } ?? []) + unsent + (model.trouble.map { [.reconnecting($0.description)] } ?? [])
+        return unsent + (model.trouble.map { [.reconnecting($0.description)] } ?? [])
     }
 
     /// The draft once the unsent messages are taken into account: the words of a refused send put
-    /// back while the draft is empty, never over words typed since; taken out again when that send
-    /// turns out maybe sent while the draft still holds them; the message dismissed once its words
-    /// leave the draft.
+    /// back while the draft is empty, never over words typed since, the next only once the words
+    /// put back or their edit have left; taken out again when that send turns out maybe sent while
+    /// the draft still holds them; the message dismissed once its words leave the draft.
     public func draft(_ draft: String) -> String {
         var draft = draft
         if let id = restored {
@@ -82,11 +85,13 @@ public final class ChatConversation {
                 restored = nil
             }
         }
-        for entry in model.unsent where !offered.contains(entry.id) && restored == nil {
+        if draft.isEmpty { holding = false }
+        for entry in model.unsent where !offered.contains(entry.id) && !holding {
             offered.insert(entry.id)
             if !entry.maybeSent, draft.isEmpty {
                 draft = entry.text
                 restored = entry.id
+                holding = true
             }
         }
         return draft
@@ -138,25 +143,26 @@ public final class ChatConversation {
         model.drawn()
     }
 
-    /// Says `text`, opening the chat first for a new chat, then following it with `readers`; the
-    /// unsent message whose words were put back is let go. A message sent while another is being
-    /// posted waits for it, its send returning at once, so the chat logs them in the order they
-    /// were sent; one that fails takes those behind it with it, each posted as whoever is signed in
-    /// by then. The text the draft gets back when nothing was asked of the chat; a refused or lost
-    /// send, or one with no one signed in, is in ``ChatModel/unsent``, for ``draft(_:)``.
+    /// Says `text`, the draft emptied of it, opening the chat first for a new chat, then following
+    /// it with `readers`; the unsent messages offered to the draft and not in it now are let go. A
+    /// message sent while another is being posted waits for it, its send returning at once, so the
+    /// chat logs them in the order they were sent; one that fails takes those behind it with it,
+    /// each posted as whoever is signed in by then. The text the draft gets back for blank words
+    /// and while the chat opens; a refused open or send, a lost one, or one with no one signed in
+    /// is in ``ChatModel/unsent``, for ``draft(_:)``, so a pane a sign-out removed loses nothing.
     public func send(_ text: String, following readers: ChatReaders) async -> String? {
-        guard !text.allSatisfy(\.isWhitespace) else { return text }
-        refusal = nil
-        if let restored { model.dismiss(restored) }
-        restored = nil
-        guard let client = client() else {
-            model.notSent(model.send(text), Self.signInEnded)
+        guard !text.allSatisfy(\.isWhitespace), chat != nil || !opening else { return text }
+        for entry in model.unsent where offered.contains(entry.id) && entry.id != restored {
+            model.dismiss(entry.id)
+        }
+        let chat: String
+        do throws(SailError) {
+            guard let client = client() else { throw Self.signInEnded }
+            chat = try await opened(on: client, following: readers)
+        } catch {
+            model.notSent(model.send(text), error)
             onChange()
             return nil
-        }
-        guard let chat = try? await opened(on: client, following: readers) else {
-            onChange()
-            return text
         }
         outbox.append((model.send(text), text))
         onChange()
@@ -180,20 +186,14 @@ public final class ChatConversation {
     /// The chat to send in: this one, or for a new chat the one its first message opens now.
     private func opened(on client: SailClient, following readers: ChatReaders) async throws(SailError) -> String {
         if let chat { return chat }
-        guard !opening, case let .workspace(project, name) = place else { throw .unsendable("the chat is opening") }
+        guard case let .workspace(project, name) = place else { throw .unsendable("a chat is in a workspace on the runner") }
         opening = true
         onChange()
         defer { opening = false }
-        let opened: ChatOpened
-        do throws(SailError) {
-            opened = try await client.send(.openChat(agent.chat, workspace: name, project: project))
-        } catch {
-            refusal = error.description
-            throw error
-        }
+        let opened = try await client.send(.openChat(agent.chat, workspace: name, project: project))
         guard onOpened(opened.session) else {
             _ = try? await client.send(.endChat(opened.session))
-            throw .unsendable("the pane is gone")
+            throw Self.signInEnded
         }
         chat = opened.session
         follow(readers)
