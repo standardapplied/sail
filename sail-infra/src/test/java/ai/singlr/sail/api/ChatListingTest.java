@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -196,11 +197,13 @@ class ChatListingTest {
    * Invariant 1: through generated chats, each a seeded run of sends (with no id, a new id or one
    * already taken), recorded lines, stops, exits, a process that stops taking what it is written
    * and restarts, whether a turn is open as the items alone say it is what the listing says after
-   * every step, and a send of an id already taken logs nothing.
+   * every step, and a send of an id already taken logs nothing. Each chat is ended before the next
+   * begins, so a restart starts a process for that chat alone, the one its steps speak through.
    */
   @Test
   @Timeout(value = 300, unit = TimeUnit.SECONDS)
   void aTurnIsOpenByItsItemsAloneWhenTheListingSaysSoThroughGeneratedChats() throws Exception {
+    var ran = new TreeMap<String, Integer>();
     for (var seed = 1; seed <= 30; seed++) {
       var random = new Random(seed);
       var session = bench.samsChat();
@@ -245,10 +248,30 @@ class ChatListingTest {
           assertTrue(host.deliverWaiting().join(ChatBench.PATIENCE));
           trace.add("restarts");
         }
-        quiet();
+        ran.merge(
+            trace.getLast().startsWith("{") ? "said" : trace.getLast().split(" ")[0],
+            1,
+            Integer::sum);
+        try {
+          quiet();
+        } catch (AssertionError stuck) {
+          throw new AssertionError(String.join("\n", trace), stuck);
+        }
         sameTurn(session, trace);
       }
+      as(
+          "sam",
+          () -> {
+            host.end(session);
+            return null;
+          });
+      quiet();
     }
+    assertEquals(
+        List.of("again", "exits", "interrupt", "restarts", "said", "send", "stops"),
+        List.copyOf(ran.keySet()),
+        "every kind of step ran: " + ran);
+    assertTrue(ran.values().stream().allMatch(count -> count >= 10), "each ten times: " + ran);
   }
 
   /** Every process started so far has read all it said, and one that ended is done with. */
