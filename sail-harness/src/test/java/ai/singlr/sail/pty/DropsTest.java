@@ -5,6 +5,16 @@
 
 package ai.singlr.sail.pty;
 
+import static ai.singlr.sail.pty.DropFrames.bytes;
+import static ai.singlr.sail.pty.DropFrames.deflated;
+import static ai.singlr.sail.pty.DropFrames.end;
+import static ai.singlr.sail.pty.DropFrames.file;
+import static ai.singlr.sail.pty.DropFrames.folder;
+import static ai.singlr.sail.pty.DropFrames.into;
+import static ai.singlr.sail.pty.DropFrames.keep;
+import static ai.singlr.sail.pty.DropFrames.sent;
+import static ai.singlr.sail.pty.DropFrames.sha256;
+import static ai.singlr.sail.pty.DropFrames.writes;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -19,8 +29,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,13 +36,11 @@ import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
-import java.util.zip.Deflater;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,12 +66,13 @@ class DropsTest {
   private Path home;
   private Path workspace;
   private final List<String> lines = new CopyOnWriteArrayList<>();
-  private final CountDownLatch expired = new CountDownLatch(1);
   private final AtomicReference<UnaryOperator<String>> edit =
       new AtomicReference<>(UnaryOperator.identity());
+  private final AtomicReference<String> unstartable = new AtomicReference<>();
   private final List<Process> processes = new CopyOnWriteArrayList<>();
   private final List<Thread> serving = new CopyOnWriteArrayList<>();
   private final List<Pipe> pipes = new CopyOnWriteArrayList<>();
+  private FileScripts files;
   private Drops drops;
 
   @BeforeEach
@@ -92,11 +99,14 @@ class DropsTest {
   }
 
   private Drops drops(Duration resumable) {
-    var files =
+    files =
         new FileScripts(
             command -> {
               var edited = new ArrayList<>(command);
               var at = edited.indexOf("-c") + 1;
+              if (edited.get(at).equals(unstartable.get())) {
+                throw new IOException("Error: the workspace could not be reached");
+              }
               edited.set(at, edit.get().apply(edited.get(at)));
               var process =
                   new ProcessBuilder(edited).redirectError(ProcessBuilder.Redirect.DISCARD).start();
@@ -114,13 +124,9 @@ class DropsTest {
                 Duration.ofSeconds(20)),
             home.toString());
     return new Drops(
-        files,
         resumable,
         (event, person, container, counts) -> {
           lines.add(event + " " + person + " " + container + " " + counts);
-          if (event.equals("drop-expired")) {
-            expired.countDown();
-          }
         });
   }
 
@@ -131,25 +137,40 @@ class DropsTest {
     final Drops.Place place;
 
     Client(String person, String session) throws IOException {
+      this(person, session, writes(() -> null));
+    }
+
+    Client(String person, String session, FilesConnection.Writes writes) throws IOException {
       pipes.add(pipe);
-      place = new Drops.Place(CONTAINER, person, writes(), name -> name.equals(session), said::add);
+      place =
+          new Drops.Place(
+              person,
+              new FilesConnection(
+                  files, CONTAINER, "dock", said::add, () -> null, ended -> {}, writes, null),
+              name -> name.equals(session),
+              said::add);
     }
 
     void begin(PtyMessage.DropBegin begin) {
-      serve(() -> drops.begin(pipe.source(), begin, place));
+      serve(begin);
     }
 
     void resume(String transfer) {
-      serve(() -> drops.resume(pipe.source(), new PtyMessage.DropResume(transfer), place));
+      serve(new PtyMessage.DropResume(transfer));
     }
 
-    private void serve(Served body) {
+    /** Serves the drop {@code first} begins or resumes on a thread of its own, as a host does. */
+    private void serve(PtyMessage first) {
       var thread =
           Thread.ofVirtual()
               .start(
                   () -> {
                     try {
-                      body.run();
+                      if (first instanceof PtyMessage.DropResume resumed) {
+                        drops.resume(pipe.source(), resumed, place);
+                      } else {
+                        drops.begin(pipe.source(), (PtyMessage.DropBegin) first, place);
+                      }
                     } catch (InterruptedException stopped) {
                       Thread.currentThread().interrupt();
                     }
@@ -182,48 +203,6 @@ class DropsTest {
     }
   }
 
-  @FunctionalInterface
-  private interface Served {
-    void run() throws InterruptedException;
-  }
-
-  private static FilesConnection.Writes writes() {
-    var lock = new FilesConnection.WorkspaceLock();
-    return new FilesConnection.Writes(
-        lock, ConcurrentHashMap.newKeySet(), () -> null, Duration.ZERO, Duration.ZERO);
-  }
-
-  private static PtyMessage.DropBegin into(Path folder, long items, long bytes, DropItem... tops) {
-    return new PtyMessage.DropBegin(folder.toString(), "", items, bytes, List.of(tops));
-  }
-
-  private static DropItem keep(String name) {
-    return new DropItem(name, DropClash.KEEP_BOTH);
-  }
-
-  private static PtyMessage.DropEntry file(String path, String content) {
-    return new PtyMessage.DropEntry(path, false, false, 1_700_000_000L, content.length());
-  }
-
-  private static PtyMessage.DropEntry folder(String path) {
-    return new PtyMessage.DropEntry(path, true, false, 1_700_000_000L, 0);
-  }
-
-  private static PtyMessage[] sent(PtyMessage.DropEntry entry, String content) {
-    var bytes = content.getBytes(StandardCharsets.UTF_8);
-    return new PtyMessage[] {
-      entry, new PtyMessage.DropBytes(false, bytes), new PtyMessage.DropFileEnd(sha256(bytes))
-    };
-  }
-
-  private static byte[] sha256(byte[] bytes) {
-    try {
-      return MessageDigest.getInstance("SHA-256").digest(bytes);
-    } catch (NoSuchAlgorithmException absent) {
-      throw new IllegalStateException(absent);
-    }
-  }
-
   private List<String> stages() throws IOException {
     try (var all = Files.walk(home)) {
       return all.map(Path::getFileName)
@@ -234,7 +213,7 @@ class DropsTest {
   }
 
   private List<String> names(Path folder) throws IOException {
-    try (Stream<Path> listed = Files.list(folder)) {
+    try (var listed = Files.list(folder)) {
       return listed.map(path -> path.getFileName().toString()).sorted().toList();
     }
   }
@@ -251,13 +230,13 @@ class DropsTest {
     var exec = new PtyMessage.DropEntry("docs/run.sh", false, true, 1_600_000_000L, 5);
     var chunked = big.getBytes(StandardCharsets.UTF_8);
     client.send(folder("docs"), folder("docs/deep"));
-    client.send(sent(exec, "echo!"));
     client.send(
         new PtyMessage.DropEntry("docs/deep/big.txt", false, false, 1_700_000_000L, chunked.length),
         new PtyMessage.DropBytes(false, Arrays.copyOf(chunked, PtyMessage.DROP_CHUNK)),
         new PtyMessage.DropBytes(
             true, deflated(Arrays.copyOfRange(chunked, PtyMessage.DROP_CHUNK, chunked.length))),
         new PtyMessage.DropFileEnd(sha256(chunked)));
+    client.send(sent(exec, "echo!"));
     client.send(sent(file("report.pdf", "pdf"), "pdf"));
     client.send(new PtyMessage.DropEnd());
     assertEquals(new PtyMessage.DropLanded(List.of("docs", "report.pdf")), client.answer());
@@ -283,8 +262,10 @@ class DropsTest {
     assertEquals(List.of(), stages());
     assertEquals(0, drops.underWay());
     assertEquals(
-        List.of("drop-landed uday acme-dock items=5 bytes=" + bytes + " ms="),
-        lines.stream().map(line -> line.replaceAll("ms=[0-9]+$", "ms=")).toList());
+        List.of("drop-landed uday acme-dock items=5 bytes=" + bytes + " ms= hash_ms= wait_ms="),
+        lines.stream()
+            .map(line -> line.replaceAll(" (ms|hash_ms|wait_ms)=[0-9]+", " $1="))
+            .toList());
   }
 
   @Test
@@ -365,6 +346,224 @@ class DropsTest {
         List.of(folder("a"), new PtyMessage.DropEnd()),
         FilesRefusal.FAILED,
         "The drop's frames were out of order: the drop ended before every entry it declared came.");
+    assertBroken(
+        into(workspace, 2, 1, keep("a"), keep("b")),
+        List.of(folder("a"), file("a/x", "x"), bytes("x"), end("x"), new PtyMessage.DropEnd()),
+        "the drop ended before every entry it declared came");
+    assertBroken(
+        into(workspace, 4, 0, keep("a")),
+        List.of(folder("a"), folder("a/b"), folder("a/c"), folder("a/b/d")),
+        "an entry came before its folder");
+    assertBroken(
+        into(workspace, 2, 0, keep("a")),
+        List.of(folder("a"), folder("a")),
+        "a top-level item came twice");
+    assertBroken(
+        into(workspace, 1, 1, keep("a")),
+        List.of(new PtyMessage.DropEntry("a", true, false, 0, 1)),
+        "a folder came with bytes");
+    assertBroken(
+        into(workspace, 1, 0, keep("a")),
+        List.of(folder("a"), folder("a/b")),
+        "more entries came than the drop declared");
+    assertBroken(
+        into(workspace, 2, 2, keep("a"), keep("b")),
+        List.of(file("a", "x"), file("b", "x")),
+        "an entry came before the last file's end");
+    assertBroken(
+        into(workspace, 1, 0, keep("a")),
+        List.of(new PtyMessage.DropFileEnd(new byte[32])),
+        "a file ended before all its bytes came");
+    assertBroken(
+        into(workspace, 1, 1, keep("a")),
+        List.of(file("a", "x"), bytes("xy")),
+        "a file came with more bytes than it declared");
+    assertBroken(
+        into(workspace, 1, 3, keep("a")),
+        List.of(file("a", "abc"), new PtyMessage.DropBytes(true, new byte[] {(byte) 0xff})),
+        "a deflated chunk was not deflate");
+    var whole = deflated("abc".getBytes(StandardCharsets.UTF_8));
+    assertBroken(
+        into(workspace, 1, 3, keep("a")),
+        List.of(
+            file("a", "abc"),
+            new PtyMessage.DropBytes(true, Arrays.copyOf(whole, whole.length - 1))),
+        "a deflated chunk was not whole, or held more than a chunk");
+    assertBroken(
+        into(workspace, 1, 0, keep("a"), keep("a")),
+        List.of(),
+        "a top-level item was declared twice");
+    assertBroken(
+        new PtyMessage.DropBegin(workspace.toString(), "", 1, 0, List.of()),
+        List.of(),
+        "its top-level items are not among its entries");
+    assertEquals(List.of(), stages());
+  }
+
+  @Test
+  void aFileSentTwiceInOneFolderLandsNothing() throws Exception {
+    assertRefused(
+        into(workspace, 3, 2, keep("a")),
+        List.of(
+            folder("a"),
+            file("a/x", "x"),
+            bytes("x"),
+            end("x"),
+            file("a/x", "x"),
+            bytes("x"),
+            end("x"),
+            new PtyMessage.DropEnd()),
+        FilesRefusal.FAILED,
+        "The workspace did not take the drop; nothing was added.");
+    assertEquals(List.of(), stages());
+  }
+
+  @Test
+  void aWorkspaceThatCannotStageOrLandADropRefusesItAndLeavesNothing() throws Exception {
+    unstartable.set(FileScripts.DROP_STAGE);
+    assertRefused(
+        into(workspace, 1, 0, keep("a")),
+        List.of(),
+        FilesRefusal.FAILED,
+        "The workspace could not be reached; try again.");
+    unstartable.set(FileScripts.STUCK);
+    assertRefused(
+        into(workspace, 1, 0, keep("a")),
+        List.of(),
+        FilesRefusal.FAILED,
+        "Sail could not ask whether a save in dock is still ending, so nothing was changed; try"
+            + " again.");
+    unstartable.set(null);
+    var file = Files.writeString(workspace.resolve("notes.md"), "n");
+    assertRefused(
+        into(file, 1, 0, keep("a")),
+        List.of(),
+        FilesRefusal.NOT_A_FOLDER,
+        "The drop's folder " + file + " cannot take it: not_a_folder.");
+    edit.set(
+        script -> script.replace("printf 'ready\\0%s\\0%s\\0'", "printf 'ready\\0'; exit 0 #"));
+    assertRefused(
+        into(workspace, 1, 0, keep("a")),
+        List.of(),
+        FilesRefusal.FAILED,
+        "The workspace did not stage the drop; try again.");
+    edit.set(script -> script.replace("gone=$stage/gone", "exit 1"));
+    assertRefused(
+        into(workspace, 1, 0, keep("a")),
+        List.of(folder("a"), new PtyMessage.DropEnd()),
+        FilesRefusal.FAILED,
+        "The drop could not be put in place; nothing more was added.");
+    assertEquals(List.of("notes.md"), names(workspace));
+    assertEquals(List.of(), stages());
+  }
+
+  @Test
+  void aDropLandsOnlyWhileThePersonMayStillChangeTheWorkspaceUnderItsLock() throws Exception {
+    assertLandingRefused(
+        new FilesConnection.Writes(
+            new FilesConnection.WorkspaceLock(),
+            ConcurrentHashMap.newKeySet(),
+            () -> null,
+            Duration.ZERO,
+            Duration.ZERO,
+            FilesConnection.WorkspaceLock::new),
+        FilesRefusal.FAILED,
+        "The workspace's files were closed meanwhile; drop again.");
+    assertLandingRefused(
+        writes(() -> new PtyMessage.Err("You no longer own dock.")),
+        FilesRefusal.NOT_PERMITTED,
+        "You no longer own dock.");
+    assertLandingRefused(
+        writes(
+            () -> {
+              throw new IOException("the control plane is away");
+            }),
+        FilesRefusal.FAILED,
+        "Sail could not ask whether you may still change the workspace's files; try again.");
+  }
+
+  /**
+   * A save stuck in the workspace holds back a drop's landing as it holds back every write there:
+   * refused in the stuck save's words, nothing landed; once its process has ended, the next drop
+   * lands.
+   */
+  @Test
+  void aSaveStuckInTheWorkspaceHoldsBackADropsLandingAsItDoesAWrite() throws Exception {
+    var temporary = Files.writeString(home.resolve(FileScripts.SAVING + "Stuck00001.part"), "x");
+    assertTrue(temporary.toFile().setLastModified(1_700_000_000_000L));
+    var holder = FileWritesTest.holding(temporary);
+    processes.add(holder);
+    var writes = writes(() -> null);
+    var client = new Client("uday", "", writes);
+    client.begin(into(workspace, 1, 1, keep("a.txt")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(sent(file("a.txt", "a"), "a"));
+    client.send(new PtyMessage.DropEnd());
+    assertEquals(
+        new PtyMessage.FilesRefused(
+            0,
+            FilesRefusal.FAILED,
+            "A save in dock has not ended since Sail ended it: a process there still holds "
+                + temporary
+                + "; when it ends, or once that file is removed, writes resume. Nothing was"
+                + " changed."),
+        client.answer());
+    awaitNoDrop();
+    assertEquals(List.of(), names(workspace));
+    holder.destroyForcibly();
+    holder.onExit().get(10, TimeUnit.SECONDS);
+    var again = new Client("uday", "", writes);
+    again.begin(into(workspace, 1, 1, keep("a.txt")));
+    assertInstanceOf(PtyMessage.DropReady.class, again.next());
+    again.send(sent(file("a.txt", "a"), "a"));
+    again.send(new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), again.answer());
+    assertEquals(List.of(temporary.getFileName().toString()), stages());
+  }
+
+  /**
+   * While a drop streams into a repository, its stage holds what has come but git never shows or
+   * adds it: the stage's own {@code .gitignore} is written before its first byte. Once landed, the
+   * file is a plain untracked file like any other.
+   */
+  @Test
+  void aDropsStageNeverShowsInTheRepositorysGitStatusWhileItStreams() throws Exception {
+    git("init", "-q");
+    var client = new Client("uday", "");
+    var content = "x".repeat(20_000);
+    client.begin(into(workspace, 2, content.length(), keep("src")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(folder("src"), file("src/a.txt", content), bytes(content.substring(0, 15_000)));
+    while (staged("a.txt").isEmpty()) {
+      Thread.onSpinWait();
+    }
+    assertEquals("", git("status", "--porcelain", "--untracked-files=all"));
+    assertEquals("", git("add", "--all", "--dry-run"));
+    client.send(bytes(content.substring(15_000)), end(content), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("src")), client.answer());
+    assertEquals("?? src/a.txt\n", git("status", "--porcelain", "--untracked-files=all"));
+  }
+
+  @Test
+  void aResumeThatSendsAnotherEntryThanTheOneUnderWayIsRefused() throws Exception {
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 4, keep("a.txt")));
+    var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
+    client.send(file("a.txt", "aaaa"), bytes("aa"));
+    client.lose();
+    awaitLine("drop-lost uday acme-dock bytes=2");
+    var again = new Client("uday", "");
+    again.resume(transfer);
+    assertEquals(new PtyMessage.DropProgress(0, 2), again.next());
+    again.send(file("a.txt", "aaaaa"));
+    assertEquals(
+        new PtyMessage.FilesRefused(
+            0,
+            FilesRefusal.FAILED,
+            "The drop's frames were out of order: the entry sent again on resuming is not the one"
+                + " under way."),
+        again.answer());
+    awaitNoDrop();
     assertEquals(List.of(), stages());
   }
 
@@ -376,7 +575,7 @@ class DropsTest {
         FilesRefusal.OUTSIDE_HOME,
         "A drop lands in a folder of the home.");
     assertRefused(
-        into(workspace, Drop.ITEMS + 1, 0, keep("a")),
+        into(workspace, DropDeclared.ITEMS + 1, 0, keep("a")),
         List.of(),
         FilesRefusal.TOO_LARGE,
         "A drop holds 1 to 100000 items.");
@@ -393,12 +592,12 @@ class DropsTest {
         FilesRefusal.NOT_PERMITTED,
         "A drop into a session lands in a live session of your own.");
     assertRefused(
-        new PtyMessage.DropBegin("", "mine", Drop.SESSION_ITEMS + 1, 0, List.of(keep("a"))),
+        new PtyMessage.DropBegin("", "mine", DropDeclared.SESSION_ITEMS + 1, 0, List.of(keep("a"))),
         List.of(),
         FilesRefusal.TOO_LARGE,
         "A drop holds 1 to 32 items.");
     assertRefused(
-        new PtyMessage.DropBegin("", "mine", 1, Drop.SESSION_BYTES + 1, List.of(keep("a"))),
+        new PtyMessage.DropBegin("", "mine", 1, DropDeclared.SESSION_BYTES + 1, List.of(keep("a"))),
         List.of(),
         FilesRefusal.TOO_LARGE,
         "A drop into a session holds up to 256 MB.");
@@ -455,7 +654,7 @@ class DropsTest {
     var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
     client.send(file("a.txt", "aaaa"));
     client.lose();
-    assertTrue(expired.await(30, TimeUnit.SECONDS));
+    awaitLine("drop-expired uday acme-dock bytes=0");
     assertEquals(List.of(), stages());
     var again = new Client("uday", "");
     again.resume(transfer);
@@ -539,13 +738,49 @@ class DropsTest {
       client.send(frames.toArray(PtyMessage[]::new));
       first = client.answer();
     }
-    var refused = assertInstanceOf(PtyMessage.FilesRefused.class, first);
-    assertEquals(kind, refused.kind());
+    assertEquals(kind, assertInstanceOf(PtyMessage.FilesRefused.class, first).kind());
     if (message != null) {
-      assertEquals(message, refused.message());
+      assertEquals(message, ((PtyMessage.FilesRefused) first).message());
     }
     awaitNoDrop();
     assertFalse(Files.exists(workspace.resolve("a")));
+  }
+
+  private void assertBroken(PtyMessage.DropBegin begin, List<PtyMessage> frames, String why)
+      throws Exception {
+    assertRefused(
+        begin, frames, FilesRefusal.FAILED, "The drop's frames were out of order: " + why + ".");
+  }
+
+  private void assertLandingRefused(
+      FilesConnection.Writes writes, FilesRefusal kind, String message) throws Exception {
+    var client = new Client("uday", "", writes);
+    client.begin(into(workspace, 1, 0, keep("a")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(folder("a"), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.FilesRefused(0, kind, message), client.answer());
+    awaitNoDrop();
+    assertEquals(List.of(), names(workspace));
+    assertEquals(List.of(), stages());
+  }
+
+  private List<Path> staged(String name) throws IOException {
+    try (var all = Files.walk(workspace)) {
+      return all.filter(path -> path.toString().contains("/" + FileScripts.SAVING))
+          .filter(path -> path.getFileName().toString().equals(name))
+          .toList();
+    }
+  }
+
+  private String git(String... args) throws IOException, InterruptedException {
+    var command = new ArrayList<>(List.of("git", "-C", workspace.toString()));
+    command.addAll(List.of(args));
+    var process =
+        new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+    processes.add(process);
+    var out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    assertEquals(0, process.waitFor());
+    return out;
   }
 
   private void awaitNoDrop() {
@@ -558,15 +793,5 @@ class DropsTest {
     while (!lines.contains(line)) {
       Thread.onSpinWait();
     }
-  }
-
-  private static byte[] deflated(byte[] raw) {
-    var deflater = new Deflater(1, true);
-    deflater.setInput(raw);
-    deflater.finish();
-    var out = new byte[raw.length + 1024];
-    var length = deflater.deflate(out);
-    deflater.end();
-    return Arrays.copyOf(out, length);
   }
 }

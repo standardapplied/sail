@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.pty;
 
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -16,12 +17,17 @@ import java.util.concurrent.TimeUnit;
  * its own, behind a hand-off of at most {@link #HELD} pieces, so the host hashes the next chunk
  * while the workspace takes the last one. A full hand-off blocks {@link #put}, which stops the
  * socket being read, so a slow disk slows the sender through TCP and the host holds at most {@link
- * #HELD} pieces and the one being written.
+ * #HELD} pieces and the one being written. Small pieces (a tar header, a small file) are gathered
+ * into writes of up to {@link #GATHERED} bytes, flushed whenever nothing more is held, so a tree of
+ * many small files costs the pipe a write per {@link #GATHERED}, not three per file.
  */
 final class DropIntake {
 
   /** The most pieces held for the workspace: four chunks of 512 KiB, 2 MiB. */
   static final int HELD = 4;
+
+  /** The most bytes of small pieces gathered into one write. */
+  static final int GATHERED = 64 << 10;
 
   private static final byte[] END = new byte[0];
 
@@ -64,6 +70,16 @@ final class DropIntake {
     }
   }
 
+  /** The next piece held, what was gathered written first when there is none yet. */
+  private byte[] next(OutputStream out) throws IOException, InterruptedException {
+    var piece = pieces.poll();
+    if (piece == null) {
+      out.flush();
+      piece = pieces.take();
+    }
+    return piece;
+  }
+
   private void requireWriting() throws IOException {
     if (failed != null) {
       throw failed;
@@ -71,11 +87,10 @@ final class DropIntake {
   }
 
   private void write() {
-    try {
-      for (var piece = pieces.take(); piece != END; piece = pieces.take()) {
-        input.write(piece);
+    try (var out = new BufferedOutputStream(input, GATHERED)) {
+      for (var piece = next(out); piece != END; piece = next(out)) {
+        out.write(piece);
       }
-      input.close();
     } catch (IOException broken) {
       failed = broken;
     } catch (InterruptedException stopped) {

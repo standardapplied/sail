@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -33,6 +34,7 @@ class DropIntakeTest {
     final CountDownLatch writing = new CountDownLatch(1);
     final ByteArrayOutputStream taken = new ByteArrayOutputStream();
     boolean closed;
+    int writes;
 
     @Override
     public void write(int b) {
@@ -48,6 +50,7 @@ class DropIntakeTest {
         throw new IOException("stopped");
       }
       taken.write(bytes, offset, length);
+      writes++;
     }
 
     @Override
@@ -67,7 +70,9 @@ class DropIntakeTest {
                 () -> {
                   try {
                     for (var i = 0; i < 10; i++) {
-                      intake.put(new byte[] {(byte) i});
+                      var chunk = new byte[PtyMessage.DROP_CHUNK];
+                      Arrays.fill(chunk, (byte) i);
+                      intake.put(chunk);
                       handed.incrementAndGet();
                     }
                     intake.finish();
@@ -85,8 +90,32 @@ class DropIntakeTest {
     assertEquals(DropIntake.HELD + 1, handed.get(), "one being written and four held, no more");
     input.go.countDown();
     reader.join();
-    assertArrayEquals(new byte[] {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, input.taken.toByteArray());
+    var taken = input.taken.toByteArray();
+    assertEquals(10 * PtyMessage.DROP_CHUNK, taken.length);
+    for (var i = 0; i < 10; i++) {
+      assertEquals(i, taken[i * PtyMessage.DROP_CHUNK]);
+      assertEquals(i, taken[(i + 1) * PtyMessage.DROP_CHUNK - 1]);
+    }
     assertEquals(true, input.closed);
+  }
+
+  /**
+   * Small pieces held while the input is busy reach it gathered: the first alone, the three held
+   * behind it in one write.
+   */
+  @Test
+  void smallPiecesHeldWhileTheInputIsBusyReachItInOneWrite() throws Exception {
+    var input = new Held();
+    var intake = new DropIntake(input);
+    intake.put(new byte[] {0});
+    input.writing.await();
+    intake.put(new byte[] {1});
+    intake.put(new byte[] {2});
+    intake.put(new byte[] {3});
+    input.go.countDown();
+    intake.finish();
+    assertArrayEquals(new byte[] {0, 1, 2, 3}, input.taken.toByteArray());
+    assertEquals(2, input.writes);
   }
 
   @Test
@@ -104,7 +133,6 @@ class DropIntakeTest {
                 throw new IOException("the workspace's tar ended");
               }
             });
-    intake.put(new byte[] {1});
     var failed =
         assertThrows(
             IOException.class,

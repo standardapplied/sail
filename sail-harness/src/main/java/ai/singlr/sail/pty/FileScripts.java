@@ -645,11 +645,15 @@ final class FileScripts {
    * $3} is {@code session} (a session's drops folder): resolved in the home, a folder; then its
    * stages left more than two minutes ago that no process holds removed; then the disk asked for
    * the room (the bytes free printed for a full one). It makes the stage, a hidden folder of a
-   * save's temporary's shape, which no listing or watch shows and no name Sail makes can take, says
-   * {@code ready}, the stage and the bytes free, and unpacks the rest of its input there with
-   * {@code tar} as the dev user, owning nothing it was told and keeping no mode beyond the umask's.
-   * It says {@code staged} once tar has ended well, and leaves the stage for {@link #DROP_LAND};
-   * otherwise it removes the stage, printing the bytes free when the disk filled.
+   * save's temporary's shape, which no listing or watch shows and no name Sail makes can take,
+   * holding a {@code .gitignore} of {@code *} before anything else, so git never shows or adds what
+   * it holds, and the folder {@code d} the drop unpacks in. It says {@code ready}, the stage and
+   * the bytes free, and unpacks the rest of its input with {@code tar} in {@code d}, its working
+   * folder, as the dev user, owning nothing it was told and keeping no mode beyond the umask's.
+   * Once tar has ended well it says {@code staged} and waits there until it is ended, so the stage
+   * is held, and never swept, from before its first byte until {@link #DROP_LAND} has landed it;
+   * otherwise it removes the stage, printing the bytes free when the disk filled. No process ever
+   * holds the stage itself open, so it is never taken for a stuck save ({@link #STUCK}).
    */
   static final String DROP_STAGE =
       RESOLVE
@@ -671,26 +675,28 @@ final class FileScripts {
           [ "${room:-0}" -ge "$size" ] || { printf '%%s\\0' "${room:-0}"; exit 42; }
           stage=$(mktemp -d --suffix=.part -- "$dir/%2$sXXXXXXXXXX" 2>/dev/null) || exit 21
           trap 'rm -rf --one-file-system -- "$stage"' EXIT
+          printf '*\\n' > "$stage/.gitignore" && mkdir -- "$stage/d" && cd -- "$stage/d" || exit 21
           printf 'ready\\0%%s\\0%%s\\0' "$stage" "$room"
           umask 022
-          if ! tar -x -f - -C "$stage" --no-same-owner --no-same-permissions --keep-old-files 2>/dev/null; then
+          if ! tar -x -f - --no-same-owner --no-same-permissions --keep-old-files 2>/dev/null; then
             room=$(free)
             [ "${room:-0}" -lt 1048576 ] && { printf '%%s\\0' "${room:-0}"; exit 42; }
             exit 43
           fi
           trap - EXIT
           printf 'staged\\0'
+          exec sleep infinity
           """
               .formatted(TEMPORARY_SHAPE, SAVING);
 
   /**
    * Lands a staged drop: the folder, its stage and then each top-level item's name and answer
    * ({@code keep_both} or {@code replace}) read on standard input. Each item is renamed from the
-   * stage into the folder whole, never over a name ({@code mv -n}, checked by inode); where its
-   * name is taken, {@code replace} first moves what is there into the stage, and {@code keep_both}
-   * tries "name 2", "name 3" and on, before a file's extension, as Finder does. It prints each
-   * item's name as it landed, syncs the folder's filesystem once, and removes the stage with what
-   * it replaced.
+   * stage's {@code d} into the folder whole, on the folder's own filesystem, never over a name
+   * ({@code mv -n}, checked by inode); where its name is taken, {@code replace} first moves what is
+   * there into the stage, once the item is found staged, and {@code keep_both} tries "name 2",
+   * "name 3" and on, before a file's extension, as Finder does. It prints each item's name as it
+   * landed, syncs the folder's filesystem once, and removes the stage with what it replaced.
    */
   static final String DROP_LAND =
       RESOLVE
@@ -701,16 +707,17 @@ final class FileScripts {
           [ -d "$at" ] || exit 24
           dir=$at
           case $stage in "$dir"/%1$s) ;; *) exit 1 ;; esac
-          [ -d "$stage" ] && [ ! -L "$stage" ] || exit 1
-          gone=$(mktemp -d --suffix=.part -- "$stage/%2$sXXXXXXXXXX") || exit 1
+          [ -d "$stage" ] && [ ! -L "$stage" ] && [ -d "$stage/d" ] && [ ! -L "$stage/d" ] || exit 1
+          gone=$stage/gone
+          mkdir -- "$gone" || exit 1
           replaced=0
           while IFS= read -r -d '' name && IFS= read -r -d '' clash; do
-            src=$stage/$name
+            src=$stage/d/$name
+            inode=$(stat -c %%d:%%i -- "$src") || exit 1
             if [ "$clash" = replace ] && there "$dir/$name"; then
               replaced=$((replaced + 1))
               mv -nT -- "$dir/$name" "$gone/$replaced" 2>/dev/null || exit 1
             fi
-            inode=$(stat -c %%d:%%i -- "$src") || exit 1
             final=$name n=1
             until ! there "$dir/$final" && mv -nT -- "$src" "$dir/$final" 2>/dev/null \\
                 && [ "$(stat -c %%d:%%i -- "$dir/$final" 2>/dev/null)" = "$inode" ] && ! there "$src"; do
@@ -728,7 +735,7 @@ final class FileScripts {
           rm -rf --one-file-system -- "$stage"
           exit 0
           """
-              .formatted(TEMPORARY_SHAPE, SAVING);
+              .formatted(TEMPORARY_SHAPE);
 
   private final UploadCopy.Processes processes;
   private final UploadCopy.Place place;

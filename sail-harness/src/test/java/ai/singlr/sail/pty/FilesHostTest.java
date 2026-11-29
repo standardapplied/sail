@@ -28,6 +28,7 @@ import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -386,6 +387,75 @@ class FilesHostTest {
     }
     assertEquals(List.of(), entered, "a files ticket enters nothing, so starts nothing");
     assertEquals(List.of(), commands, "and runs nothing in a workspace");
+  }
+
+  /**
+   * A drop on a files connection is served by the host's drops: into the tree it lands and stays;
+   * into a session's drops folder only for a live session of that workspace the person may attach,
+   * and that folder leaves with the session.
+   */
+  @Test
+  void aDropLandsInTheTreeOrInALiveSessionsDropsFolderWhichLeavesWithTheSession() throws Exception {
+    try (var mady = unix("tok-mady")) {
+      PtyWire.write(
+          mady, new PtyMessage.Create("in-dock", List.of(), "/tmp", "acme", "", 80, 24, "dock"));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
+      PtyWire.write(
+          mady, new PtyMessage.Create("in-spare", List.of(), "/tmp", "acme", "", 80, 24, "spare"));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
+    }
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("a.txt")), dropped(home.toString(), "", "a.txt"));
+    assertEquals("abc", Files.readString(home.resolve("a.txt")));
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("shot.png")), dropped("", "in-dock", "shot.png"));
+    var drops = home.resolve(DropStage.DROPS).resolve("in-dock");
+    assertEquals("abc", Files.readString(drops.resolve("shot.png")));
+    for (var session : List.of("in-spare", "nowhere")) {
+      assertEquals(
+          new PtyMessage.FilesRefused(
+              0,
+              PtyMessage.FilesRefusal.NOT_PERMITTED,
+              "A drop into a session lands in a live session of your own."),
+          dropped("", session, "shot.png"));
+    }
+    try (var mady = unix("tok-mady")) {
+      PtyWire.write(mady, new PtyMessage.Kill("in-dock"));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
+    }
+    while (Files.exists(drops)) {
+      Thread.onSpinWait();
+    }
+    assertTrue(Files.exists(home.resolve("a.txt")), "a drop into the tree stays");
+  }
+
+  /** Drops {@code name} of three bytes on a files connection of mady's: the host's last answer. */
+  private PtyMessage dropped(String folder, String session, String name) throws Exception {
+    try (var files = open("tok-mady")) {
+      PtyWire.write(
+          files,
+          new PtyMessage.DropBegin(
+              folder,
+              session,
+              1,
+              3,
+              List.of(new PtyMessage.DropItem(name, PtyMessage.DropClash.KEEP_BOTH))));
+      var ready = next(files);
+      if (!(ready instanceof PtyMessage.DropReady)) {
+        return ready;
+      }
+      var bytes = "abc".getBytes(StandardCharsets.UTF_8);
+      PtyWire.write(files, new PtyMessage.DropEntry(name, false, false, 0, 3));
+      PtyWire.write(files, new PtyMessage.DropBytes(false, bytes));
+      PtyWire.write(files, new PtyMessage.DropFileEnd(sha256(bytes)));
+      PtyWire.write(files, new PtyMessage.DropEnd());
+      while (true) {
+        var answer = next(files);
+        if (!(answer instanceof PtyMessage.DropProgress)) {
+          return answer;
+        }
+      }
+    }
   }
 
   @Test

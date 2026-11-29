@@ -146,11 +146,6 @@ final class FilesConnection {
       super.unlock();
       freed.run();
     }
-
-    /** Whether a save's process that outlived its kill may still be writing in the workspace. */
-    boolean stuck() {
-      return held != null;
-    }
   }
 
   /**
@@ -298,6 +293,16 @@ final class FilesConnection {
   /** What the connection's writes are given, which a drop on it lands under. */
   Writes writes() {
     return writes;
+  }
+
+  /** The scripts its workspace's files are read and written by. */
+  FileScripts files() {
+    return files;
+  }
+
+  /** Its workspace's container. */
+  String container() {
+    return container;
   }
 
   void list(PtyMessage.FilesList m) throws InterruptedException {
@@ -1270,31 +1275,12 @@ final class FilesConnection {
       unless(running, refused(request, FilesRefusal.FAILED));
       return false;
     }
-    var held = writes.lock().held;
-    if (held != null) {
-      try {
-        if (released(held, Duration.ZERO)) {
-          writes.lock().held = null;
-        }
-      } catch (InterruptedException interrupted) {
-        Thread.currentThread().interrupt();
-      }
-    }
-    if (writes.lock().stuck()) {
+    var stuck = stuckSave();
+    if (stuck != null) {
       if (script != null) {
         script.cut();
       }
-      unless(
-          running,
-          new PtyMessage.FilesRefused(
-              request.id(),
-              FilesRefusal.FAILED,
-              "A save in "
-                  + workspace
-                  + " has not ended since Sail ended it: a process there still holds "
-                  + FileNames.shown(writes.lock().held)
-                  + "; when it ends, or once that file is removed, writes resume. Nothing was"
-                  + " changed."));
+      unless(running, new PtyMessage.FilesRefused(request.id(), FilesRefusal.FAILED, stuck));
       return false;
     }
     PtyMessage.Err refusal;
@@ -1333,27 +1319,60 @@ final class FilesConnection {
    * refuses the write, and the next write asks again.
    */
   private boolean askedOnce(Request request, Running running) {
+    var unasked = askedOnce();
+    if (unasked != null) {
+      unless(running, new PtyMessage.FilesRefused(request.id(), FilesRefusal.FAILED, unasked));
+    }
+    return unasked == null;
+  }
+
+  /**
+   * Asks the workspace for a save stuck there once for its lock, as {@link #askedOnce(Request,
+   * Running)} does for a request and a drop does before it is staged: null once it was asked, now
+   * or before; else the sentence saying it could not be.
+   */
+  String askedOnce() {
     var lock = writes.lock();
     synchronized (lock.asking) {
       if (lock.asked) {
-        return true;
+        return null;
       }
       try {
         lock.held = stuckIn();
         lock.asked = true;
-        return true;
+        return null;
       } catch (IOException unasked) {
-        unless(
-            running,
-            new PtyMessage.FilesRefused(
-                request.id(),
-                FilesRefusal.FAILED,
-                "Sail could not ask whether a save in "
-                    + workspace
-                    + " is still ending, so nothing was changed; try again."));
-        return false;
+        return "Sail could not ask whether a save in "
+            + workspace
+            + " is still ending, so nothing was changed; try again.";
       }
     }
+  }
+
+  /**
+   * The sentence a write in the workspace is refused in while a save there is stuck, its process
+   * asked again first: null when none is. Asked by a holder of the write lock, a request's as a
+   * drop's landing.
+   */
+  String stuckSave() {
+    var held = writes.lock().held;
+    if (held != null) {
+      try {
+        if (released(held, Duration.ZERO)) {
+          writes.lock().held = null;
+        }
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    }
+    held = writes.lock().held;
+    return held == null
+        ? null
+        : "A save in "
+            + workspace
+            + " has not ended since Sail ended it: a process there still holds "
+            + FileNames.shown(held)
+            + "; when it ends, or once that file is removed, writes resume. Nothing was changed.";
   }
 
   /** A save's {@code temporary} as {@link Writes#saving} holds it: its container's, then it. */

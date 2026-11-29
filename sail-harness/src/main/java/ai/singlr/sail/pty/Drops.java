@@ -35,15 +35,19 @@ final class Drops {
   static final Duration PROGRESS_EVERY = Duration.ofMillis(250);
 
   /**
-   * Where a drop is served: its workspace's container, the person's handle, the files connection's
-   * writes, whether a session is the person's own to drop into, and how to answer.
+   * Where a drop is served: the person's handle, the files connection it lands as a write of,
+   * whether a session is the person's own to drop into, and how to answer.
    */
   record Place(
-      String container,
       String person,
-      FilesConnection.Writes writes,
+      FilesConnection connection,
       Predicate<String> session,
-      Consumer<PtyMessage> reply) {}
+      Consumer<PtyMessage> reply) {
+
+    String container() {
+      return connection.container();
+    }
+  }
 
   /** A drop and who may resume it, with the cut that waits while no connection serves it. */
   private record Held(Drop drop, String container, String person, CompletableFuture<Void> cut) {}
@@ -54,15 +58,13 @@ final class Drops {
     void line(String event, String person, String container, String counts);
   }
 
-  private final FileScripts files;
   private final Duration resumable;
   private final Log log;
   private final Map<String, Held> held = new HashMap<>();
   private final SecureRandom random = new SecureRandom();
   private int serving;
 
-  Drops(FileScripts files, Duration resumable, Log log) {
-    this.files = files;
+  Drops(Duration resumable, Log log) {
     this.resumable = resumable;
     this.log = log;
   }
@@ -76,7 +78,7 @@ final class Drops {
     }
     Drop drop;
     try {
-      drop = Drop.begin(begin, files, place.container(), place.session());
+      drop = Drop.begin(begin, place.connection(), place.session());
     } catch (Drop.Refused refused) {
       release();
       refuse(place, refused);
@@ -164,17 +166,19 @@ final class Drops {
 
   private void landed(Drop drop, Place place, long started) throws InterruptedException {
     try {
-      var names = drop.land(place.writes());
+      var names = drop.land(place.connection());
       place.reply().accept(new PtyMessage.DropLanded(names));
       log.line(
           "drop-landed",
           place.person(),
           place.container(),
-          "items=%d bytes=%d ms=%d"
+          "items=%d bytes=%d ms=%d hash_ms=%d wait_ms=%d"
               .formatted(
                   drop.declared().items(),
                   drop.bytes(),
-                  TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)));
+                  TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
+                  TimeUnit.NANOSECONDS.toMillis(drop.hashing()),
+                  TimeUnit.NANOSECONDS.toMillis(drop.waiting())));
       release();
     } catch (Drop.Refused refused) {
       refuse(place, refused);

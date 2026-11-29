@@ -423,7 +423,6 @@ public final class PtySessionHost implements AutoCloseable {
     this.uploads = uploads;
     this.drops =
         new Drops(
-            files,
             Drops.RESUMABLE,
             (event, person, container, counts) -> log(event, person, container, counts));
     this.files = files;
@@ -1450,20 +1449,14 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   /**
-   * What the host does as a session ends: its uploads leave its container, and an agent's login
-   * file, should its wrapper never have read it (a profile that never returned, a kill, a stop in
-   * that window), is withdrawn.
-   */
-  /**
    * Where a drop on files connection {@code files} is served: a session it lands in must be live,
    * in the connection's workspace, and one its person may attach.
    */
   private Drops.Place dropPlace(SocketChannel channel, Served files) {
-    var container = files.project() + "-" + files.workspace();
+    var container = files.connection().container();
     return new Drops.Place(
-        container,
         files.who().fde(),
-        files.connection().writes(),
+        files.connection(),
         name -> {
           var session = sessions.get(name);
           var landed =
@@ -1493,14 +1486,19 @@ public final class PtySessionHost implements AutoCloseable {
                   files.start(
                       container,
                       FileScripts.REMOVE,
-                      files.home() + "/" + Drop.DROPS + "/" + origin.name())) {
+                      files.home() + "/" + DropStage.DROPS + "/" + origin.name())) {
                 var unused = removing.status();
               } catch (IOException unreachable) {
-                log("drops-forget-failed", origin.ownerFde(), origin.name(), "unreachable");
+                log("drops-forget-failed", origin.ownerFde(), container, "unreachable");
               }
             });
   }
 
+  /**
+   * What the host does as a session ends: its uploads and drops leave its container, and an agent's
+   * login file, should its wrapper never have read it (a profile that never returned, a kill, a
+   * stop in that window), is withdrawn.
+   */
   private void ended(PtySession.Origin origin) {
     forgetDrops(origin);
     uploads.ended(origin);
