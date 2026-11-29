@@ -139,6 +139,8 @@ import Testing
         try desk.append("mode_changed", to: Self.five, ["mode": "plan"])
         #expect(await RunnerTabTests.until { view.composer.mode.isHidden }, "another mode was said in New session's words")
         view.stopFollowing()
+        let narrow = try Self.pane(desk, chat: nil, size: NSSize(width: 240, height: 500))
+        #expect(narrow.composer.mode.isHidden, "the mode was cut to \(narrow.composer.mode.frame.width) pt in a 240 pt pane, not dropped whole")
     }
 
     /// ⏎ sends and clears the field; ⇧⏎ makes a new line; ⏎ while an input method composes sends
