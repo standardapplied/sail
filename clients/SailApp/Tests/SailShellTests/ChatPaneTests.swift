@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import SailAPI
-import SailControls
+@testable import SailControls
 import SailChat
 import SailKitTestSupport
 import SailLook
@@ -358,16 +358,26 @@ import Testing
         view.stopFollowing()
     }
 
-    /// The working dots are the house spinner's ink in each look, as every wait in the app is drawn,
-    /// never a status tone; a change of look repaints them.
+    /// The working dots are the accent in each look, as every wait in the app is drawn, never the
+    /// info tone; a change of look repaints them.
     @Test func theWorkingDotsAreTheSpinnersInkInEachLook() throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, look: .light)
         for look in [Look.light, .dark] {
             view.paint(look)
-            let ink = NSColor(SpinnerInk.plain(look).arc).cgColor
+            let ink = NSColor(Tint(look.accent)).cgColor
             #expect(view.rows.working.dots.allSatisfy { $0.backgroundColor == ink }, "the dots are \(view.rows.working.dots.map(\.backgroundColor)) in \(look.palette.isDark ? "dark" : "light")")
             #expect(!view.rows.working.dots.contains { $0.backgroundColor == NSColor(Tint(look.info)).cgColor })
         }
+    }
+
+    /// A chat's working glyph, the tab's and the header's and a menu's, turns in the accent, as every
+    /// wait does; needs you keeps the error ink, a filled dot, apart from the working ring.
+    @Test(arguments: [Look.light, .dark])
+    func theWorkingGlyphTurnsInTheAccent(_ look: Look) throws {
+        let glyph = StateGlyph(side: 9, look: look)
+        glyph.mark = .working
+        #expect(glyph.ring.arc.strokeColor == NSColor(Tint(look.accent)).cgColor && !glyph.ring.layer.isHidden)
+        #expect(StateGlyph.paint(.working, look: look).ring == SpinnerInk.working(look).track && StateGlyph.paint(.needsYou, look: look).fill == Tint(look.error))
     }
 
     /// The open call is said once, on the working line with what it acts on (1a); its row waits

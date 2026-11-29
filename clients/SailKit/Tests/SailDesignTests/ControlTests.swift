@@ -78,7 +78,8 @@ import Testing
         let look = Look.dark
         #expect(ButtonPaint(.primary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: Tint(look.onAccent, alpha: 0.35), arc: Tint(look.onAccent)))
         #expect(ButtonPaint(.destructive, ButtonState(busy: true), look: look).spinner.arc == Tint(look.onError))
-        #expect(ButtonPaint(.secondary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: look.separatorStrong, arc: look.text))
+        #expect(ButtonPaint(.secondary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: look.separatorStrong, arc: Tint(look.accent)))
+        #expect(SpinnerInk.working(look) == SpinnerInk(track: look.separatorStrong, arc: Tint(look.accent)), "a wait turns in the accent (the owner, 29 Nov)")
     }
 
     @Test func sizesAreTheSheets() {

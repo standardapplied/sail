@@ -31,8 +31,11 @@ public struct SpinnerInk: Equatable, Sendable {
         self.arc = arc
     }
 
-    public static func plain(_ look: Look) -> SpinnerInk {
-        SpinnerInk(track: look.separatorStrong, arc: look.text)
+    /// A wait in progress wherever it turns or pulses, a spinner, a chat's working glyph and dots:
+    /// the accent on the strong hairline (the owner, 29 Nov). A filled button's own spinner is in
+    /// its label's ink instead, so it reads on the fill.
+    public static func working(_ look: Look) -> SpinnerInk {
+        SpinnerInk(track: look.separatorStrong, arc: Tint(look.accent))
     }
 }
 
@@ -116,13 +119,13 @@ public struct ButtonPaint: Equatable, Sendable {
             spinner = SpinnerInk(track: Tint(look.onError, alpha: 0.35), arc: Tint(look.onError))
         case .secondary:
             (fill, edge, label, bold) = (pressed ? look.fillPressed : Tint(look.surface), hovered ? look.text : look.separatorStrong, look.text, false)
-            spinner = .plain(look)
+            spinner = .working(look)
         case .quiet:
             (fill, edge, label, bold) = (pressed ? look.fillPressed : hovered ? look.fillHover : nil, nil, hovered ? look.text : look.textSecondary, false)
-            spinner = .plain(look)
+            spinner = .working(look)
         case .destructiveQuiet:
             (fill, edge, label, bold) = (Tint(look.surface), hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), false)
-            spinner = .plain(look)
+            spinner = .working(look)
         }
         opacity = state.enabled ? 1 : 0.45
         halo = state.focused && state.enabled ? Halo(ring: look.focusHalo, gap: Tint(look.canvas), gapWidth: 1) : nil
