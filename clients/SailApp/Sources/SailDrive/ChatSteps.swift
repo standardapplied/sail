@@ -125,7 +125,8 @@ extension Driver {
         if step.chatScrollTop == true {
             return shell.thisMac.scrollChatToTop() ? (true, "scrolled to the top") : (false, "no chat in front")
         }
-        if step.chatCardTop == true {
+        if let top = step.chatCardTop {
+            guard top else { return shell.thisMac.chatJumpToLatest() ? (true, "back at the newest row") : (false, "no chat in front") }
             return shell.thisMac.scrollChatToNewestCard() ? (true, "the newest card's top in sight") : (false, "no card in front to scroll to")
         }
         if step.chatDeliver == true {

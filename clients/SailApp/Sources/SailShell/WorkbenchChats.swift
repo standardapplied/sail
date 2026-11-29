@@ -145,6 +145,12 @@ extension WorkbenchView {
         return card.scrollToVisible(NSRect(x: 0, y: -12, width: 1, height: 1))
     }
 
+    /// The chat in front's conversation back at its newest row, following it: false with no chat.
+    package func chatJumpToLatest() -> Bool {
+        frontChat?.rows.jumpToLatest()
+        return frontChat != nil
+    }
+
     /// The chat in front's mode menu, as its button.
     package var modeButton: NSButton? {
         frontChat?.composer.mode.button

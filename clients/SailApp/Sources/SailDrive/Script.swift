@@ -746,7 +746,8 @@ struct Step: Decodable {
     var chatSays: [String]?
     /// The chat in front's conversation scrolled to its top.
     var chatScrollTop: Bool?
-    /// The newest card of the chat in front scrolled to the top of the conversation in sight.
+    /// The newest card of the chat in front scrolled to the top of the conversation in sight (true),
+    /// or the conversation back at its newest row, following it again (false).
     var chatCardTop: Bool?
     /// So many chats were ended on the server (`:end`), within `seconds` (10 by default).
     var chatEnds: Int?
