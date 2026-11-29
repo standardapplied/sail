@@ -193,11 +193,84 @@ public enum AccountPage {
             case let .success(value):
                 self.value = value
                 failure = nil
-            case let .failure(.refused(refusal)):
-                failure = refusal.lines
             case let .failure(error):
-                failure = [error.said(at: place)]
+                failure = AccountPage.lines(error, at: place)
             }
+        }
+    }
+
+    /// `error` as said where it happened: the server's words, or the control plane at `place` failing.
+    public static func lines(_ error: SailError, at place: String) -> [String] {
+        if case let .refused(refusal) = error { return refusal.lines }
+        return [error.said(at: place)]
+    }
+
+    /// How you work's row (4l), and its choices as it names them, which New session's Form names
+    /// its forms by.
+    public static let howYouWork = "How you work"
+
+    public static func form(_ form: FormPreference) -> String {
+        switch form {
+        case .chat: "Chat"
+        case .terminal: "Terminal"
+        case .both: "Both"
+        }
+    }
+
+    /// How you work: the server's choice, the one shown while its save is under way, and why the
+    /// last save failed, which puts the server's choice back. A value this app does not know is no
+    /// choice, never sent over until the person chooses.
+    public struct HowYouWork: Equatable, Sendable {
+        public private(set) var answered = Answered<Preferences>()
+        public private(set) var saving: FormPreference?
+        public private(set) var refused: [String] = []
+        /// How many saves were asked: a load asked before the latest is not taken.
+        public private(set) var saves = 0
+
+        public init() {}
+
+        public var chosen: FormPreference? {
+            if let saving { return saving }
+            guard case let .known(form)? = answered.value?.sessionForm else { return nil }
+            return form
+        }
+
+        /// Whether a choice can be made: the server's is shown, and no save is under way.
+        public var choosable: Bool {
+            answered.value != nil && saving == nil
+        }
+
+        /// What is said under the group: why the last save failed, else why the last load did.
+        public var said: [String] {
+            refused.isEmpty ? answered.failure ?? [] : refused
+        }
+
+        /// `form` chosen: what to keep, or nil when nothing is to be sent.
+        public mutating func choose(_ form: FormPreference) -> Preferences? {
+            guard choosable, form != chosen else { return nil }
+            saving = form
+            refused = []
+            saves += 1
+            return Preferences(sessionForm: .known(form))
+        }
+
+        public mutating func saved(_ answer: Result<Preferences, SailError>, at place: String) {
+            saving = nil
+            switch answer {
+            case .success: answered.take(answer, at: place)
+            case let .failure(error): refused = AccountPage.lines(error, at: place)
+            }
+        }
+
+        /// The last save's refusal done with, as the page's other refusals are once out of view.
+        public mutating func forgetRefusal() {
+            refused = []
+        }
+
+        /// A load's answer, asked when ``saves`` stood at `asked`.
+        public mutating func loaded(_ answer: Result<Preferences, SailError>, asked: Int, at place: String) {
+            guard asked == saves, saving == nil else { return }
+            answered.take(answer, at: place)
         }
     }
 }

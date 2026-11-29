@@ -486,7 +486,7 @@ actor Desk: Transport {
     }
 
     static let ticket = "enr_0123456789abcdef0123456789abcdef"
-    static let goldens = ["whoami", "passkeys", "agents", "logins-no-default"]
+    static let goldens = ["whoami", "passkeys", "agents", "logins-no-default", "preferences"]
     static let month: TimeInterval = 30 * 86_400
 
     /// The pane over a flow at the drive's control plane, or `at` another, holding a session as `fde`
@@ -595,7 +595,7 @@ actor Desk: Transport {
         defer { window.orderOut(nil) }
         let font = NSFont.systemFont(ofSize: Look.Step.footnote.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
         let rows = try Self.rows(pane)
-        try #require(rows.count == 6, "\(rows.count) rows: \(pane.text)")
+        try #require(rows.count == 7, "\(rows.count) rows: \(pane.text)")
         for row in rows {
             #expect(Double(row.detail.frame.height) < 1.5 * line, "\(row.title.stringValue): \"\(row.detail.stringValue)\" is \(row.detail.frame.height) pt high in \(row.detail.frame.width) pt")
         }
@@ -606,21 +606,21 @@ actor Desk: Transport {
     @Test func noLineExplainsThePage() async throws {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
         defer { window.orderOut(nil) }
-        let framed: [NSView] = [pane.planeFrame, pane.passkeyFrame, pane.keyFrame, pane.signOut]
+        let framed: [NSView] = [pane.planeFrame, pane.passkeyFrame, pane.keyFrame, pane.workFrame, pane.signOut]
         let loose = WorkspacesViewTests.found(NSTextField.self, in: pane).filter { label in
             !label.isHiddenOrHasHiddenAncestor && !framed.contains { label.isDescendant(of: $0) }
         }
         #expect(Set(loose.map(\.stringValue)) == ["Uday", "uday@example.com"], "the page says \(loose.map(\.stringValue))")
     }
 
-    /// Sign Out, then three groups in order, and no primary button anywhere, a row chosen or not:
-    /// Sign Out is secondary, with its icon.
+    /// Sign Out, then four groups in order, How you work last as in 4l, and no primary button
+    /// anywhere, a row chosen or not: Sign Out is secondary, with its icon.
     @Test(arguments: [Look.light, .dark])
     func fourGroupsInOrderAndNoPrimary(_ look: Look) async throws {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens), look: look)
         defer { window.orderOut(nil) }
-        let tops = [pane.signOut, pane.planeFrame, pane.passkeyFrame, pane.keyFrame].map { Double($0.frame.minY) }
-        #expect(tops == tops.sorted() && Set(tops).count == 4, "the groups stand at \(tops)")
+        let tops = [pane.signOut, pane.planeFrame, pane.passkeyFrame, pane.keyFrame, pane.workFrame].map { Double($0.frame.minY) }
+        #expect(tops == tops.sorted() && Set(tops).count == 5, "the groups stand at \(tops)")
         for list in [pane.passkeyList, pane.keyList] {
             for entry in list.entries {
                 guard case let .item(item) = entry, !item.inert else { continue }
@@ -978,7 +978,7 @@ actor Desk: Transport {
                 return WorkspacesViewTests.found(AccountRowView.self, in: row).first
             }
         }
-        return [pane.planeRow] + listed
+        return [pane.planeRow] + listed + [pane.workRow]
     }
 
     /// Every group's tile, and the words after it, stand on one line at the frame's leading inset,
@@ -995,7 +995,7 @@ actor Desk: Transport {
         if rightToLeft { Self.direct(pane) }
         pane.show()
         let rows = try Self.rows(pane)
-        try #require(rows.count == 6, "\(pane.text)")
+        try #require(rows.count == 7, "\(pane.text)")
         let frame = pane.planeFrame.convert(pane.planeFrame.bounds, to: pane), inset = 1 + RowStyle.list.leading
         let edge = rightToLeft ? Double(frame.maxX) - inset : Double(frame.minX) + inset
         let tiles = rows.map { row in row.convert(row.tileBox, to: pane) }.map { Double(rightToLeft ? $0.maxX : $0.minX) }
@@ -1131,7 +1131,7 @@ actor Desk: Transport {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
         defer { window.orderOut(nil) }
         let rows = try Self.rows(pane)
-        try #require(rows.count == 6, "\(pane.text)")
+        try #require(rows.count == 7, "\(pane.text)")
         for row in rows {
             #expect(!row.title.isSelectable && !row.detail.isSelectable, "\(row.title.stringValue)'s words can be selected")
         }
@@ -1214,11 +1214,11 @@ actor Desk: Transport {
         pane.show()
         window.setContentSize(NSSize(width: width, height: Double(ShellApp.leastFrame.height)))
         let rows = try Self.rows(pane)
-        try #require(rows.count == 6 && pane.ending?.soon == (state != "connected") && !pane.signInAgain.isHidden == (state != "connected"), "\(pane.text)")
+        try #require(rows.count == 7 && pane.ending?.soon == (state != "connected") && !pane.signInAgain.isHidden == (state != "connected"), "\(pane.text)")
         #expect(pane.planeRow.title.stringValue == "sail.standardapplied.com" && pane.planeRow.detail.stringValue == pane.ending?.said)
         let cut = rows.flatMap(Self.cut)
         #expect(cut.isEmpty, "cut short: \(cut)")
-        for (row, group) in zip(rows, [pane.planeFrame] + [ListFrame](repeating: pane.passkeyFrame, count: 2) + [ListFrame](repeating: pane.keyFrame, count: 3)) {
+        for (row, group) in zip(rows, [pane.planeFrame] + [ListFrame](repeating: pane.passkeyFrame, count: 2) + [ListFrame](repeating: pane.keyFrame, count: 3) + [pane.workFrame]) {
             let box = row.convert(row.bounds, to: group)
             #expect(group.bounds.contains(box), "\(row.title.stringValue) at \(box) runs out of its group's \(group.bounds)")
             let tile = row.tileBox, title = row.title.frame, detail = row.detail.frame

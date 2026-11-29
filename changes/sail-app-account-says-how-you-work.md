@@ -1,0 +1,1 @@
+- **Account says how you work.** Account's How you work row chooses Chat, Terminal or Both, kept by the control plane. New session offers that choice the next time it opens.

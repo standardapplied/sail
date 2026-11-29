@@ -3,8 +3,9 @@ import AppKit
 import SailLook
 import Testing
 
-/// The segmented control New session's Form and New project's Size share: equal segments as wide
-/// as the longest word, mirrored right to left, a click choosing another while it is enabled.
+/// The segmented control New session's Form, New project's Size and How you work share: equal
+/// segments as wide as the longest word, mirrored right to left, a click choosing another while it
+/// is enabled, its words faint while it is not.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct SegmentsTests {
     static func segments() -> Segments<String> {
         let segments = Segments(["Terminal", "Chat"], chosen: "Terminal", step: .micro, height: 22, look: .light) { $0 }
@@ -45,5 +46,34 @@ import Testing
         segments.isEnabled = true
         try Self.click(segments, 1)
         #expect(told == ["Chat"] && segments.chosen == "Chat")
+    }
+
+    /// The darkest ink `segments` draws over its track, as a brightness from 0 to 1: its rounded
+    /// corners' clear pixels are no ink.
+    static func darkest(_ segments: Segments<String>) throws -> Double {
+        let image = try #require(segments.bitmapImageRepForCachingDisplay(in: segments.bounds))
+        segments.cacheDisplay(in: segments.bounds, to: image)
+        let inks = (0 ..< image.pixelsWide).flatMap { x in (0 ..< image.pixelsHigh).compactMap { y in image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) } }.filter { $0.alphaComponent > 0.99 }.map(\.brightnessComponent)
+        return Double(inks.min() ?? 1)
+    }
+
+    /// Disabled, it says so: its words fainter than any it draws enabled.
+    @Test func aDisabledControlDrawsItsWordsFaint() throws {
+        let segments = Self.segments(), enabled = try Self.darkest(segments)
+        segments.isEnabled = false
+        let disabled = try Self.darkest(segments)
+        #expect(disabled > enabled + 0.15, "enabled its darkest ink is \(enabled), disabled \(disabled)")
+    }
+
+    /// Turned off or on, it is drawn again: nothing else draws it again when only that changes.
+    @Test func turnedOffOrOnItIsDrawnAgain() {
+        let segments = Self.segments(), window = NSWindow(contentRect: segments.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView?.addSubview(segments)
+        segments.display()
+        segments.isEnabled = false
+        #expect(segments.needsDisplay, "disabled, it was not drawn again")
+        segments.display()
+        segments.isEnabled = true
+        #expect(segments.needsDisplay, "enabled again, it was not drawn again")
     }
 }
