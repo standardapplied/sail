@@ -21,6 +21,21 @@ import picocli.CommandLine;
 
 class MainTest {
 
+  /**
+   * The process's JDK is set before anything reads it: platform pollers, and an API that keeps a
+   * connection no request is using ten minutes.
+   */
+  @Test
+  void theJdkIsSetForPlatformPollersAndAnApiThatKeepsAnIdleConnectionTenMinutes() {
+    Main.configureTheJdk();
+
+    assertEquals(
+        List.of("SYSTEM_THREADS", "600"),
+        List.of(
+            System.getProperty("jdk.pollerMode"),
+            System.getProperty("sun.net.httpserver.idleInterval")));
+  }
+
   private static CommandLine withCapturedErr(StringWriter err) {
     var cmd = new CommandLine(new Sail());
     cmd.setErr(new PrintWriter(err));
