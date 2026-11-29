@@ -390,6 +390,7 @@ import Testing
         chat.composer.text = "Which tests cover the berths?"
         chat.composer.sendPressed()
         #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat && posts(desk, ending: "/messages") == 1 && chat.conversation.model.sending.isEmpty })
+        #expect(await RunnerTabTests.until { chat.composer.sendAllowed }, "the composer, drawn at the next frame, offers no send for the open chat")
         chat.composer.text = "Fix the berths"
         chat.composer.sendPressed()
         who.handle = nil
