@@ -191,7 +191,7 @@ import Testing
         #expect(work.chosen == nil && !work.choosable && work.said.isEmpty)
         #expect(work.choose(.both) == nil, "a choice was sent before the server's was shown")
         work.loaded(.failure(.unreachable("lost")), asked: work.saves, at: "sail.example.com")
-        #expect(work.chosen == nil && !work.choosable && work.said == "Sail cannot reach the control plane at sail.example.com.")
+        #expect(work.chosen == nil && !work.choosable && work.said == ["Sail cannot reach the control plane at sail.example.com."])
         work.loaded(.success(try Self.preferences("chat")), asked: work.saves, at: "sail.example.com")
         #expect(work.chosen == .chat && work.choosable && work.said.isEmpty)
         #expect(AccountPage.howYouWork == "How you work" && FormPreference.allCases.map(AccountPage.form) == ["Chat", "Terminal", "Both"])
@@ -209,20 +209,22 @@ import Testing
         #expect(work.chosen == .terminal && work.choosable && work.said.isEmpty)
     }
 
-    /// A refused or failed save puts the server's choice back and says why in one line, until the
-    /// next choice.
+    /// A refused or failed save puts the server's choice back and says why, until the next choice
+    /// or until forgotten, the load's failure said again then.
     @Test func aFailedSavePutsTheChoiceBackAndSaysWhy() throws {
         var work = AccountPage.HowYouWork()
         work.loaded(.success(try Self.preferences("chat")), asked: work.saves, at: "sail.example.com")
         _ = work.choose(.both)
         work.saved(.failure(try Self.refusal("refusal-invalid-request-preferences-value")), at: "sail.example.com")
-        #expect(work.chosen == .chat && work.choosable && work.said == "session_form is chat, terminal or both.")
+        #expect(work.chosen == .chat && work.choosable && work.said == ["session_form is chat, terminal or both."])
         _ = work.choose(.terminal)
         #expect(work.said.isEmpty)
         work.saved(.failure(.unexpected(route: "PUT /v1/me/preferences", status: 502)), at: "sail.example.com")
-        #expect(work.chosen == .chat && work.said == "The control plane at sail.example.com answered with an error (502).")
+        #expect(work.chosen == .chat && work.said == ["The control plane at sail.example.com answered with an error (502)."])
         work.loaded(.failure(.unreachable("lost")), asked: work.saves, at: "sail.example.com")
-        #expect(work.said == "The control plane at sail.example.com answered with an error (502).", "the save's refusal gave way to the load's")
+        #expect(work.said == ["The control plane at sail.example.com answered with an error (502)."], "the save's refusal gave way to the load's")
+        work.forgetRefusal()
+        #expect(work.said == ["Sail cannot reach the control plane at sail.example.com."] && work.chosen == .chat, "the save's refusal outlived its forgetting")
     }
 
     /// A value the server sends that this app does not know is no choice, and is not sent over until

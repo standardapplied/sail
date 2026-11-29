@@ -205,7 +205,8 @@ public enum AccountPage {
         return [error.said(at: place)]
     }
 
-    /// How you work's row (4l), and its choices as it names them.
+    /// How you work's row (4l), and its choices as it names them, which New session's Form names
+    /// its forms by.
     public static let howYouWork = "How you work"
 
     public static func form(_ form: FormPreference) -> String {
@@ -239,9 +240,9 @@ public enum AccountPage {
             answered.value != nil && saving == nil
         }
 
-        /// What the row says under its name: why the last save failed, else why the last load did.
-        public var said: String {
-            (refused.isEmpty ? answered.failure ?? [] : refused).joined(separator: " ")
+        /// What is said under the group: why the last save failed, else why the last load did.
+        public var said: [String] {
+            refused.isEmpty ? answered.failure ?? [] : refused
         }
 
         /// `form` chosen: what to keep, or nil when nothing is to be sent.
@@ -259,6 +260,11 @@ public enum AccountPage {
             case .success: answered.take(answer, at: place)
             case let .failure(error): refused = AccountPage.lines(error, at: place)
             }
+        }
+
+        /// The last save's refusal done with, as the page's other refusals are once out of view.
+        public mutating func forgetRefusal() {
+            refused = []
         }
 
         /// A load's answer, asked when ``saves`` stood at `asked`.

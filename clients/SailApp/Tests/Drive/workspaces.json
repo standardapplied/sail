@@ -1388,7 +1388,7 @@
   {"name": "h-both-chosen", "pane": "How you work · Both"},
   {"name": "h-both-shown", "shot": "account-how-you-work"},
   {"name": "h-the-least-window", "leastWindow": true},
-  {"name": "h-how-you-work-in-sight", "howYouWork": "Both"},
+  {"name": "h-how-you-work-in-sight", "howYouWorkInSight": true},
   {"name": "h-both-shown-least", "shot": "account-how-you-work-least"},
   {"name": "h-both-kept-by-the-server", "golden": ["GET /v1/me/preferences", "preferences-set"]},
   {"name": "h-the-designs-size-again", "window": [1024, 684]},

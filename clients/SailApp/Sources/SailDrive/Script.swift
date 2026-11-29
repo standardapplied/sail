@@ -131,6 +131,8 @@ struct Step: Decodable {
     /// How you work's segment saying these words clicked, once it takes a choice; done once the
     /// server kept it.
     var howYouWork: String?
+    /// How you work's segments scrolled into sight, as a person scrolls to them.
+    var howYouWorkInSight: Bool?
     /// From now on a sign-in ends this many days from now: the recorded sign-in's answer with its
     /// `expires_at` moved.
     var sessionEndsIn: Double?

@@ -14,7 +14,8 @@ import SailWorkbench
 /// passkeys and your keys, each a list of the server's rows asked at once and drawn as its own
 /// answer lands, the drawing mark in the frame until its first answer, the last answer dimmed while
 /// the call that drew it fails, each refusal said where it happened. How you work (4l), after the
-/// keys as in 4l: one row with Chat, Terminal and Both as segments, the server's choice chosen. No button here is primary. Signed out it shows nothing: the welcome is on Workspaces. Laid out whole by
+/// keys as in 4l: one row with Chat, Terminal and Both as segments, the server's choice chosen,
+/// what failed said under it as under the other groups. No button here is primary. Signed out it shows nothing: the welcome is on Workspaces. Laid out whole by
 /// arithmetic in the page skeleton's column (``PageColumn/frame(width:)``), scrolling, mirrored
 /// right to left.
 @MainActor
@@ -98,7 +99,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     private(set) var banner: Banner?
     let workFrame = ListFrame(look: .light)
     private(set) var workRow: AccountRowView
-    package let workChoice: Segments<FormPreference?>
+    package let workChoice: Segments<FormPreference>
+    let workSaid = Words.wrapping()
     let passkeyFrame: ListFrame
     package let passkeyList: SailList
     let passkeyMark: BrandMark
@@ -126,8 +128,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         keyMark = BrandMark(.drawing(label: nil), side: 28, look: look, mono: labels)
         planeRow = AccountRowView(.icon(.cloud), title: "", mono: true, direction: .leftToRight, look: look, labels: labels)
         planeHead = Self.head(AccountPage.controlPlane, look: look, labels: labels)
-        workRow = AccountRowView(.icon(.terminal), title: AccountPage.howYouWork, direction: .leftToRight, look: look, labels: labels)
-        workChoice = Segments(FormPreference.allCases.map(Optional.some), chosen: nil, step: .footnote, height: ButtonSize.small.height, look: look) { $0.map(AccountPage.form) ?? "" }
+        workRow = AccountRowView(.icon(.layers), title: AccountPage.howYouWork, direction: .leftToRight, look: look, labels: labels)
+        workChoice = Segments(FormPreference.allCases, chosen: nil, step: .footnote, height: ButtonSize.small.height, look: look, said: AccountPage.form)
         super.init(frame: .zero)
         compose()
         show()
@@ -161,6 +163,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         loading?.cancel()
         refusals = [:]
         storedLine = nil
+        howYouWork.forgetRefusal()
     }
 
     // MARK: What it says
@@ -202,7 +205,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         lines += passkeys.failure ?? []
         lines += keyRows.flatMap { row in ["\(row.display) · \(rowDetail(row.id, row.detail))"] + (refusals[row.id] ?? []) }
         lines += (keys.failure ?? []) + [storedLine].compactMap { $0 }
-        lines += [howYouWork.chosen.map { "\(AccountPage.howYouWork) · \(AccountPage.form($0))" } ?? AccountPage.howYouWork, howYouWork.said]
+        lines += [howYouWork.chosen.map { "\(AccountPage.howYouWork) · \(AccountPage.form($0))" } ?? AccountPage.howYouWork] + howYouWork.said
         return (lines + signOutLines).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -231,13 +234,14 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         if !keepingSaid {
             refusals = [:]
             storedLine = nil
+            howYouWork.forgetRefusal()
         }
-        let load = (number: loads, era: era)
+        let load = (number: loads, era: era), saves = howYouWork.saves
         loading = Task { [weak self] in
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { [weak self] in await self?.takePasskeys(from: client, in: load) }
                 group.addTask { [weak self] in await self?.takeKeys(from: client, in: load) }
-                group.addTask { [weak self] in await self?.takeWork(from: client, in: load) }
+                group.addTask { [weak self] in await self?.takeWork(from: client, in: load, asked: saves) }
             }
         }
     }
@@ -257,9 +261,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         }
     }
 
-    /// How you work's answer, which a save asked since it was outdates.
-    private func takeWork(from client: SailClient, in load: (number: Int, era: Int)) async {
-        let asked = howYouWork.saves
+    /// How you work's answer, dropped when a save was asked since: `asked` saves were when the load began.
+    private func takeWork(from client: SailClient, in load: (number: Int, era: Int), asked: Int) async {
         await takeAnswer(in: load) { () async throws(SailError) in try await client.send(.preferences) } then: {
             howYouWork.loaded($0, asked: asked, at: place)
         }
@@ -394,8 +397,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
 
     /// The person chose `form` in How you work: kept by the server, the row drawn from its answer,
     /// the server's choice put back when it fails.
-    private func choose(_ form: FormPreference?) {
-        guard let form, let client = flow.client(), let kept = howYouWork.choose(form) else { return show() }
+    private func choose(_ form: FormPreference) {
+        guard let client = flow.client(), let kept = howYouWork.choose(form) else { return show() }
         let era = self.era
         show()
         acting = Task { [weak self] in
@@ -476,14 +479,16 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         planeRow.controls = planeControls.map(\.intrinsicContentSize)
     }
 
-    /// How you work's row: its segments the server's choice, or the one being saved, and why a load
-    /// or a save failed in its detail, in the warning ink; its frame dimmed as a group's is.
+    /// How you work's row: its segments the server's choice, or the one being saved, taking no click
+    /// until a choice can be made; its frame dimmed as a group's is, and why a load or a save failed
+    /// said under it.
     private func showWork() {
-        let said = howYouWork.said
         workRow.removeFromSuperview()
-        workRow = AccountRowView(.icon(.terminal), title: AccountPage.howYouWork, detail: said, warns: !said.isEmpty, direction: userInterfaceLayoutDirection, look: look, labels: labels)
+        workRow = AccountRowView(.icon(.layers), title: AccountPage.howYouWork, direction: userInterfaceLayoutDirection, look: look, labels: labels)
         workFrame.addSubview(workRow, positioned: .below, relativeTo: nil)
         workFrame.alphaValue = howYouWork.answered.dimmed ? Self.dimmed : 1
+        workSaid.attributedStringValue = refusalWords(howYouWork.said, look: look, scale: scale)
+        workSaid.isHidden = howYouWork.said.isEmpty
         workChoice.chosen = howYouWork.chosen
         workChoice.isEnabled = howYouWork.choosable
         workChoice.userInterfaceLayoutDirection = userInterfaceLayoutDirection
@@ -654,7 +659,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             label.maximumNumberOfLines = 1
             label.lineBreakMode = .byTruncatingTail
         }
-        let views: [NSView] = [disc, heading, email, signOut, outSaid, planeFrame, passkeyFrame, passkeySaid, keyFrame, keySaid, workFrame]
+        let views: [NSView] = [disc, heading, email, signOut, outSaid, planeFrame, passkeyFrame, passkeySaid, keyFrame, keySaid, workFrame, workSaid]
         views.forEach(page.addSubview)
         signInAgain.target = self
         signInAgain.action = #selector(signInAgainNow(_:))
@@ -713,6 +718,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         y = group(keyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(keyList, in: keyFrame, mark: keyMark, width: inner) }
         y = said(keySaid, y: y, x: x, width: width, put: put, line: line) + Self.groupGap
         y = group(workFrame, y: y, x: x, width: width, put: put) { inner in self.lay(self.workRow, controls: [self.workChoice], width: inner, y: 1) }
+        y = said(workSaid, y: y, x: x, width: width, put: put, line: line)
         return y + PageColumn.padding.bottom
     }
 

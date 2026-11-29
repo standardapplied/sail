@@ -406,7 +406,7 @@ public enum NewSessionWords {
     public static let noChat = "Nothing here opens as a chat."
 
     public static func formWord(_ form: SessionForm) -> String {
-        form == .chat ? "Chat" : "Terminal"
+        AccountPage.form(form == .chat ? .chat : .terminal)
     }
 
     /// `forms` in the order the Form line shows them, Chat before Terminal (4k), whatever order

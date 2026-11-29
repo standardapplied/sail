@@ -2,8 +2,8 @@ import AppKit
 import SailLook
 
 /// A segmented control (`.seg`, `.fsw`): a 2 pt inset track on the canvas in a 1 pt edge, equal
-/// segments in medium type, the chosen one on a surface thumb in its own edge. A click chooses,
-/// while it is enabled.
+/// segments in medium type, the chosen one, if any, on a surface thumb in its own edge. A click
+/// chooses while it is enabled; disabled, its words are in the tertiary ink.
 @MainActor
 package final class Segments<Choice: Equatable>: NSView {
     package static var pad: Double {
@@ -15,18 +15,20 @@ package final class Segments<Choice: Equatable>: NSView {
     }
 
     package let choices: [Choice]
-    package var chosen: Choice {
+    package var chosen: Choice? {
         didSet { if chosen != oldValue { needsDisplay = true } }
     }
 
     package var onChoose: @MainActor (Choice) -> Void = { _ in }
-    package var isEnabled = true
+    package var isEnabled = true {
+        didSet { if isEnabled != oldValue { needsDisplay = true } }
+    }
     private let said: (Choice) -> String
     private let step: Look.Step
     private let height: Double
 
-    /// `choices`, `chosen` among them, said in `step`'s size, `height` tall.
-    package init(_ choices: [Choice], chosen: Choice, step: Look.Step, height: Double, look: Look, said: @escaping (Choice) -> String) {
+    /// `choices`, `chosen` among them or none, said in `step`'s size, `height` tall.
+    package init(_ choices: [Choice], chosen: Choice?, step: Look.Step, height: Double, look: Look, said: @escaping (Choice) -> String) {
         self.choices = choices
         self.chosen = chosen
         self.step = step
@@ -68,7 +70,7 @@ package final class Segments<Choice: Equatable>: NSView {
         for (choice, rect) in zip(choices, rects) {
             let on = choice == chosen
             if on { Draw.box(rect, radius: Look.innerRadius, fill: Tint(look.surface), edge: look.separatorStrong) }
-            let words = NSAttributedString(string: said(choice), attributes: [.font: font, .foregroundColor: NSColor(on ? look.text : look.textSecondary)])
+            let words = NSAttributedString(string: said(choice), attributes: [.font: font, .foregroundColor: NSColor(!isEnabled ? look.textTertiary : on ? look.text : look.textSecondary)])
             let measure = words.size()
             words.draw(at: NSPoint(x: Double(rect.midX) - Double(measure.width) / 2, y: Double(rect.midY) - Double(measure.height) / 2))
         }
