@@ -193,6 +193,30 @@ import Testing
         view.stopFollowing()
     }
 
+    /// Scrolled up, a narrower window that rewraps every row above keeps the row at the top of the
+    /// view where it was.
+    @Test func scrolledUpTheRowInSightStaysAsTheRowsAboveRewrap() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        for index in 1 ... 120 {
+            try desk.append("message", to: Self.five, ["text": "Message \(index), long enough to take a line or two in the column."])
+        }
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 125 })
+        Self.settle(view)
+        let clip = view.rows.scroll.contentView
+        clip.scroll(to: NSPoint(x: 0, y: 2000))
+        view.rows.scroll.reflectScrolledClipView(clip)
+        Self.settle(view)
+        let top = Double(clip.bounds.minY) + 1
+        let (row, shown) = try #require(view.rows.live.first { Double($0.value.frame.minY) <= top && Double($0.value.frame.maxY) > top })
+        let offset = Double(clip.bounds.minY) - Double(shown.frame.minY)
+        view.frame.size.width = 420
+        Self.settle(view)
+        let after = try #require(view.rows.live[row], "the row in sight was let go")
+        #expect(abs(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) < 1, "the row in sight moved by \(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) pt")
+        view.stopFollowing()
+    }
+
     /// Ten thousand rows cost a screen of row views, at the bottom and scrolled to the top.
     @Test func tenThousandRowsMakeAScreenOfViews() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
