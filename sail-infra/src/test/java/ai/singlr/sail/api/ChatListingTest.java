@@ -710,16 +710,26 @@ class ChatListingTest {
     }
   }
 
+  /**
+   * What the workspace was asked so far besides a login file's withdrawal, which an ended process
+   * makes on a thread of its own, at any time after its end.
+   */
+  private long askedBesidesWithdrawals() {
+    synchronized (bench.incus) {
+      return bench.incus.invocations().size() - withdrawals();
+    }
+  }
+
   private String stateOf(String session) {
     var starts = bench.processes.starts.size();
-    var commands = bench.incus.invocations().size();
+    var commands = askedBesidesWithdrawals();
     var row =
         listed("sam", "try").stream()
             .filter(each -> each.get("name").equals(session))
             .findFirst()
             .orElseThrow();
     assertEquals(starts, bench.processes.starts.size(), "the listing starts no process");
-    assertEquals(commands, bench.incus.invocations().size(), "the listing asks no workspace");
+    assertEquals(commands, askedBesidesWithdrawals(), "the listing asks no workspace");
     return (String) row.get("state");
   }
 
