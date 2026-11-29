@@ -1930,9 +1930,15 @@ direct_terminal() {
 # handshake inside) and on one kept connection (warm), at p50 and p95; beside them a TCP handshake
 # alone; and the server keeps an idle connection ten minutes: its Keep-Alive to an HTTP/1.0 request
 # says so, and the kept connection is still open after 90 s idle, where the JDK closes one at 30.
-readonly AGENTS_TIMED='import http.client, select, socket, sys, time
+# Each call waits at most 5 s and the whole script 600 s, so it ends well inside the check's limit
+# and privately always puts main's listeners back; a connection the server reset reads as closed.
+readonly AGENTS_TIMED='import http.client, select, signal, socket, sys, time
 ip, path, token = sys.argv[1], sys.argv[2], sys.stdin.readline().strip()
-calls, idle = 30, 90
+calls, idle, wait, bound = 30, 90, 5, 600
+def over(signum, frame):
+    raise SystemExit("the row did not end within %d s, each call bounded to %d s" % (bound, wait))
+signal.signal(signal.SIGALRM, over)
+signal.alarm(bound)
 def took(conn):
     started = time.monotonic()
     conn.request("GET", path, headers={"Authorization": "Bearer " + token})
@@ -1942,17 +1948,17 @@ def took(conn):
         raise SystemExit("the agents route answered HTTP %d: %r" % (answer.status, body[:300]))
     return (time.monotonic() - started) * 1000
 def cold():
-    conn = http.client.HTTPConnection(ip, 7071, timeout=30)
+    conn = http.client.HTTPConnection(ip, 7071, timeout=wait)
     try:
         return took(conn)
     finally:
         conn.close()
 def handshake():
     started = time.monotonic()
-    socket.create_connection((ip, 7071), timeout=30).close()
+    socket.create_connection((ip, 7071), timeout=wait).close()
     return (time.monotonic() - started) * 1000
 def keep_alive():
-    conn = socket.create_connection((ip, 7071), timeout=30)
+    conn = socket.create_connection((ip, 7071), timeout=wait)
     conn.sendall(b"GET /v1/health HTTP/1.0\r\nConnection: keep-alive\r\n\r\n")
     head = b""
     while b"\r\n\r\n" not in head:
@@ -1964,7 +1970,10 @@ def keep_alive():
     said = [line.split(b":", 1)[1].strip().decode() for line in head.split(b"\r\n") if line.lower().startswith(b"keep-alive:")]
     return said[0] if said else "none"
 def still_open(conn):
-    return not select.select([conn.sock], [], [], 0)[0] or conn.sock.recv(1, socket.MSG_PEEK) != b""
+    try:
+        return not select.select([conn.sock], [], [], 0)[0] or conn.sock.recv(1, socket.MSG_PEEK) != b""
+    except OSError:
+        return False
 def at(samples, percent):
     ordered = sorted(samples)
     return ordered[-(-len(ordered) * percent // 100) - 1]
@@ -1972,7 +1981,7 @@ for _ in range(3):
     cold()
 colds = [cold() for _ in range(calls)]
 handshakes = [handshake() for _ in range(calls)]
-warm = http.client.HTTPConnection(ip, 7071, timeout=30)
+warm = http.client.HTTPConnection(ip, 7071, timeout=wait)
 took(warm)
 warms = [took(warm) for _ in range(calls)]
 time.sleep(idle)

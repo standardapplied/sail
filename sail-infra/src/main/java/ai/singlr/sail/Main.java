@@ -38,9 +38,12 @@ public final class Main {
    * keeps it 30 s: a person who reads or types in a terminal for a few minutes and then presses +
    * finds the app's connection still open, so the press pays no new handshake; and a request the
    * app sends on a connection it kept is seldom met by the server closing it just then, which fails
-   * a request that is not safe to repeat. An idle connection is a socket and nothing more, the JDK
-   * keeps at most 200 of them idle, and it never bounded a request being read, so a longer wait
-   * widens nothing a client could already hold.
+   * a request that is not safe to repeat. Each listener keeps at most 200 connections idle after an
+   * answer and closes any more at once. A connection accepted that has sent no byte yet has no such
+   * cap and is now held this long too, not 30 s; that widens nothing a peer could not already do,
+   * since the JDK never bounds how long a request takes to be read, so one byte sent holds a
+   * connection for good. The native image reads it at run time ({@code --initialize-at-run-time} of
+   * the JDK server's two classes, in sail-infra's pom), as the JVM does.
    */
   static final Duration API_IDLE = Duration.ofMinutes(10);
 
@@ -65,7 +68,7 @@ public final class Main {
     System.exit(exitCode);
   }
 
-  /** Sets the JDK's settings for this process, before anything reads them. */
+  /** Sets the JDK's settings for this process, before it serves or polls anything. */
   static void configureTheJdk() {
     System.setProperty("jdk.pollerMode", POLLER_MODE);
     System.setProperty("sun.net.httpserver.idleInterval", Long.toString(API_IDLE.toSeconds()));

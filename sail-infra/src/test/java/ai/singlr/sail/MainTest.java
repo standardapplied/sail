@@ -13,8 +13,10 @@ import ai.singlr.sail.access.Refusal;
 import ai.singlr.sail.api.ApiException;
 import ai.singlr.sail.api.ErrorCode;
 import ai.singlr.sail.authority.WriteRefused;
+import ai.singlr.sail.engine.Child;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
@@ -22,18 +24,21 @@ import picocli.CommandLine;
 class MainTest {
 
   /**
-   * The process's JDK is set before anything reads it: platform pollers, and an API that keeps a
-   * connection no request is using ten minutes.
+   * A process {@link Main} sets up serves HTTP keeping a connection no request uses for the API's
+   * idle time, not the JDK's 30 s: its server says {@code timeout=600} to an HTTP/1.0 keep-alive
+   * request. Asked of a JVM of its own, so this one is left as it was; that the native image keeps
+   * the connection that long is {@code NativeFleetIT}'s to prove.
    */
   @Test
-  void theJdkIsSetForPlatformPollersAndAnApiThatKeepsAnIdleConnectionTenMinutes() {
-    Main.configureTheJdk();
+  void aServerInAProcessMainSetsUpKeepsAnIdleConnectionTenMinutes() throws Exception {
+    var probe =
+        new ProcessBuilder(
+            Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+            "-cp",
+            System.getProperty("java.class.path"),
+            IdleProbe.class.getName());
 
-    assertEquals(
-        List.of("SYSTEM_THREADS", "600"),
-        List.of(
-            System.getProperty("jdk.pollerMode"),
-            System.getProperty("sun.net.httpserver.idleInterval")));
+    assertEquals(new Child.Ended(0, "timeout=600\n", ""), Child.run(probe));
   }
 
   private static CommandLine withCapturedErr(StringWriter err) {

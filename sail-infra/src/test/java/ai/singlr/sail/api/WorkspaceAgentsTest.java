@@ -356,6 +356,34 @@ class WorkspaceAgentsTest {
   }
 
   /**
+   * A name no workspace could have is refused as the other workspace doors refuse it, naming the
+   * rule, and one too long for Incus to hold is not found; Incus is asked of neither.
+   */
+  @Test
+  void aNameNoWorkspaceCouldHaveIsRefusedAndOneIncusCouldNotHoldIsNotFound() throws Exception {
+    var dotted = ask(sam, "acme-a.b");
+    var underscored = ask(sam, "acme-a_b");
+    var overlong = ask(sam, "acme-" + "w".repeat(60));
+
+    assertEquals(
+        List.of(422, "invalid_request", 422, "invalid_request", 404, "not_found"),
+        List.of(
+            dotted.status(),
+            dotted.code(),
+            underscored.status(),
+            underscored.code(),
+            overlong.status(),
+            overlong.code()),
+        List.of(dotted, underscored, overlong).toString());
+    assertEquals(
+        "Invalid workspace name: 'a.b'. Must match [a-z0-9][a-z0-9-]*, as a project name does.",
+        ((Map<?, ?>) dotted.body().get("error")).get("message"));
+    assertTrue(
+        incus.invocations().stream().noneMatch(command -> command.startsWith("incus")),
+        "Incus is asked nothing: " + incus.invocations());
+  }
+
+  /**
    * The agents route says each harness's two ways in as the workspace route says them, from the
    * same declarations: its sign-in without whether a workspace holds it, and its kinds.
    */
