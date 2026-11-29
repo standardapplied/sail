@@ -302,7 +302,8 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         #expect(watched.conversation.notices == [.refused(Self.signInEnded)] && desk.requests.isEmpty)
     }
 
-    /// Each state the chat is in says its word in the header; an idle chat says none.
+    /// Each state the chat is in says its word in the header; an idle chat says none, nor one whose
+    /// turn ended, waiting on the person who is looking at it.
     @Test(arguments: ChatState.allCases) func eachStateIsSaidInTheHeader(state: ChatState) async throws {
         let desk = try ChatDesk(), readers = ChatReaders()
         let logged: [ChatState: [String]] = [.working: ["message"], .needsYou: ["message", "permission"], .yourTurn: ["message", "turn_ended"], .error: ["message", "failed", "turn_ended"], .ended: ["message"]]
@@ -313,7 +314,7 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         let watched = Watched(conversation(desk, chat: "c", readers: readers))
         watched.conversation.follow(readers)
         await watched.until { $0.model.state == state }
-        let words: [ChatState: String] = [.working: "Working", .needsYou: "Needs you", .yourTurn: "Your turn", .error: "Error", .ended: "Ended"]
+        let words: [ChatState: String] = [.working: "Working", .needsYou: "Needs you", .error: "Error", .ended: "Ended"]
         #expect(watched.conversation.stateWord == words[state])
         watched.conversation.stopFollowing()
     }
@@ -507,7 +508,7 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         await watched.until { $0.working?.words == "Working" }
         try desk.append("turn_ended", to: chat)
         await watched.until { $0.working == nil }
-        #expect(watched.conversation.stateWord == "Your turn")
+        #expect(watched.conversation.model.state == .yourTurn && watched.conversation.stateWord == nil)
         watched.conversation.stopFollowing()
     }
 

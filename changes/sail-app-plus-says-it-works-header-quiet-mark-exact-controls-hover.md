@@ -1,1 +1,2 @@
 - **Every + that opens New session says it is working.** The + on a workspace in the side panel now shows the same spinner as the + on the project page while the app asks what can start there.
+- **A chat's header is quiet when the chat waits on you.** "Your turn" and its green dot are gone from the header; Working, Needs you, Error and Ended still show their mark and word, and the tab's marks are unchanged.

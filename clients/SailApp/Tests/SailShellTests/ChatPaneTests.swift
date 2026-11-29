@@ -392,6 +392,8 @@ import Testing
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 600))
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("message", to: Self.five)
+        #expect(await RunnerTabTests.until { view.conversation.model.state == .working })
         Self.settle(view)
         let header = view.header
         #expect(!header.state.isHidden && !header.glyph.isHidden, "no state at \(width)")
@@ -716,6 +718,23 @@ import Testing
         view.rows.scroll.contentView.scroll(to: .zero)
         view.rows.scroll.reflectScrolledClipView(view.rows.scroll.contentView)
         #expect(view.rows.live.count < 120 && view.rows.live.keys.contains(0))
+        view.stopFollowing()
+    }
+
+    /// A chat waiting on the person in front of it says no state in its header, neither glyph nor
+    /// word; working again, it says so.
+    @Test func aChatWaitingOnThePersonSaysNoState() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("turn_ended", to: Self.five)
+        #expect(await RunnerTabTests.until { view.conversation.model.state == .yourTurn }, "the turn did not end")
+        Self.settle(view)
+        #expect(view.header.glyph.isHidden && view.header.state.isHidden, "an idle chat's header says \(view.header.state.stringValue)")
+        try desk.append("message", to: Self.five)
+        #expect(await RunnerTabTests.until { view.conversation.model.state == .working }, "the turn did not open")
+        Self.settle(view)
+        #expect(!view.header.glyph.isHidden && view.header.glyph.mark == .working && view.header.state.stringValue == "Working")
         view.stopFollowing()
     }
 

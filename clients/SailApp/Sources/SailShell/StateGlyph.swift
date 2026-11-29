@@ -126,17 +126,16 @@ final class StateGlyph: NSView {
     }
 }
 
-/// The mark a chat's state shows in its header, where the person is looking: its turn's end as
-/// an unseen turn's green, since the header is the chat shown.
+/// The mark a chat's state shows in its header, where the person is looking: none while the chat
+/// waits on them, idle or its turn ended, which they see.
 enum ChatStateMark {
     static func mark(_ state: ChatState?) -> TabMark {
         switch state {
         case .needsYou?: .needsYou
         case .working?: .working
-        case .yourTurn?: .unseenTurn
         case .error?: .error
         case .ended?: .ended
-        case .idle?, nil: .none
+        case .yourTurn?, .idle?, nil: .none
         }
     }
 }

@@ -84,8 +84,12 @@ extension Driver {
             return (true, "the chat server ended the sign-in")
         }
         if let words = step.chatSays {
-            let said = await waitUntil(step.seconds ?? 10) { words.allSatisfy { word in self.shell.thisMac.chatWords.contains { $0.contains(word) } } }
-            return (said, said ? "says \(words)" : "says \(shell.thisMac.chatWords), not \(words)")
+            let unsaid = step.chatSaysNot ?? []
+            let said = await waitUntil(step.seconds ?? 10) {
+                let shown = self.shell.thisMac.chatWords
+                return words.allSatisfy { word in shown.contains { $0.contains(word) } } && !unsaid.contains { word in shown.contains { $0.contains(word) } }
+            }
+            return (said, said ? "says \(words), none of \(unsaid)" : "says \(shell.thisMac.chatWords), not \(words) without \(unsaid)")
         }
         if step.chatScrollTop == true {
             return shell.thisMac.scrollChatToTop() ? (true, "scrolled to the top") : (false, "no chat in front")

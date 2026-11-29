@@ -744,6 +744,8 @@ struct Step: Decodable {
     var chatSignOut: Bool?
     /// The chat in front says each of these, within `seconds` (10 by default).
     var chatSays: [String]?
+    /// With `chatSays`: the chat in front says none of these.
+    var chatSaysNot: [String]?
     /// The chat in front's conversation scrolled to its top.
     var chatScrollTop: Bool?
     /// So many chats were ended on the server (`:end`), within `seconds` (10 by default).
