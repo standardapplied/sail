@@ -9,35 +9,36 @@ import Testing
 /// Every clickable control the shell draws by hand answers the pointer as the shared controls do:
 /// the hover fill under it (a quiet button's, Mast's `--surface-hover`), the pressed fill while
 /// held where it has a press of its own, an ink edge on a bordered one; nothing while disabled.
+/// The pointer is put over each through its ``Hover``, as the window server's events reach it.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct HoverTests {
-    static func pointer(_ type: NSEvent.EventType) throws -> NSEvent {
-        try #require(NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
-    }
-
-    /// A tab under the pointer stands on the hover fill, its title in ink; it leaves both behind.
+    /// A tab under the pointer shows its × and nothing else: no fill, its title as it was.
     @Test(arguments: [Look.light, .dark])
-    func aTabUnderThePointerStandsOnTheHoverFill(_ look: Look) throws {
+    func aTabUnderThePointerShowsOnlyItsClose(_ look: Look) throws {
         let tab = TabButton(id: TabID(1), look: look)
         tab.show(TabStrip.Item(id: TabID(1), title: "harbor · dock", zoomed: false), selected: false, look: look)
-        #expect(tab.drawnInk.fill == nil && tab.layer?.backgroundColor == NSColor.clear.cgColor && tab.label.textColor == NSColor(look.textSecondary))
-        tab.mouseEntered(with: try Self.pointer(.mouseEntered))
-        #expect(tab.drawnInk.fill == look.fillHover && tab.layer?.backgroundColor == NSColor(look.fillHover).cgColor && tab.label.textColor == NSColor(look.text))
-        tab.mouseExited(with: try Self.pointer(.mouseExited))
-        #expect(tab.drawnInk.fill == nil && tab.label.textColor == NSColor(look.textSecondary))
+        #expect(tab.close.isHidden && tab.drawnInk.fill == nil && tab.label.textColor == NSColor(look.textSecondary))
+        Hover.put(over: tab, true)
+        #expect(!tab.close.isHidden, "the pointer over the tab did not show its ×")
+        #expect(tab.drawnInk.fill == nil && tab.layer?.backgroundColor == NSColor.clear.cgColor && tab.label.textColor == NSColor(look.textSecondary), "a hovered tab took a fill or ink")
+        Hover.put(over: tab, false)
+        #expect(tab.close.isHidden)
     }
 
-    /// The strip's + and a tab's × take a quiet button's fills, under the pointer and pressed.
+    /// The strip's +, All Tabs and a tab's × take a quiet button's fills, under the pointer and
+    /// pressed by a click, which highlights the cell, not the button.
     @Test func theStripsButtonsTakeAQuietButtonsFills() throws {
         let look = Look.dark, strip = TabStrip(look: look, mono: try LabelFont(directory: LookTests.fonts))
         for button in [strip.add, strip.count, TabButton(id: TabID(1), look: look).close] {
             button.paint(look)
             #expect(button.layer?.backgroundColor == NSColor.clear.cgColor)
-            button.mouseEntered(with: try Self.pointer(.mouseEntered))
+            Hover.put(over: button, true)
             #expect(button.layer?.backgroundColor == NSColor(look.fillHover).cgColor, "\(button.toolTip ?? "")")
-            button.isHighlighted = true
-            #expect(button.layer?.backgroundColor == NSColor(look.fillPressed).cgColor)
-            button.isHighlighted = false
-            button.mouseExited(with: try Self.pointer(.mouseExited))
+            let cell = try #require(button.cell)
+            cell.highlight(true, withFrame: button.bounds, in: button)
+            #expect(button.layer?.backgroundColor == NSColor(look.fillPressed).cgColor, "\(button.toolTip ?? ""): a click's press drew no pressed fill")
+            cell.highlight(false, withFrame: button.bounds, in: button)
+            #expect(button.layer?.backgroundColor == NSColor(look.fillHover).cgColor, "\(button.toolTip ?? ""): let go, the press stayed")
+            Hover.put(over: button, false)
             #expect(button.layer?.backgroundColor == NSColor.clear.cgColor)
         }
     }
@@ -49,21 +50,42 @@ import Testing
         rail.show(.workspaces)
         let sessions = try #require(rail.button(.sessions) as? RailButton), workspaces = try #require(rail.button(.workspaces) as? RailButton)
         #expect(rail.wash(.sessions)?.layer?.backgroundColor == NSColor.clear.cgColor)
-        sessions.mouseEntered(with: try Self.pointer(.mouseEntered))
-        workspaces.mouseEntered(with: try Self.pointer(.mouseEntered))
+        Hover.put(over: sessions, true)
+        Hover.put(over: workspaces, true)
         #expect(rail.wash(.sessions)?.layer?.backgroundColor == NSColor(look.fillHover).cgColor, "the item under the pointer is not washed")
         #expect(rail.wash(.workspaces)?.layer?.backgroundColor == NSColor(Tint(look.chromeWash)).cgColor, "the chosen item lost its wash")
-        sessions.mouseExited(with: try Self.pointer(.mouseExited))
+        let cell = try #require(sessions.cell)
+        cell.highlight(true, withFrame: sessions.bounds, in: sessions)
+        #expect(rail.wash(.sessions)?.layer?.backgroundColor == NSColor(look.fillPressed).cgColor, "a click's press drew no pressed fill")
+        cell.highlight(false, withFrame: sessions.bounds, in: sessions)
+        Hover.put(over: sessions, false)
         #expect(rail.wash(.sessions)?.layer?.backgroundColor == NSColor.clear.cgColor)
     }
 
-    /// A New Session row under the pointer stands on the hover fill, as a list's row does.
+    /// A New Session row under the pointer stands on the hover fill with a row's rounded corners,
+    /// as a sidebar's row does: its corner bare, its middle filled.
     @Test func aNewSessionRowUnderThePointerStandsOnTheHoverFill() throws {
         let look = Look.light
         let row = NewSessionRow(.shell, name: "Shell", line: "", tile: .icon(.terminal), chosen: false, off: false, look: look, mono: try LabelFont(directory: LookTests.fonts), direction: .leftToRight)
+        row.frame = NSRect(x: 0, y: 0, width: 240, height: NewSessionView.row)
         #expect(row.fill == nil)
-        row.mouseEntered(with: try Self.pointer(.mouseEntered))
+        Hover.put(over: row, true)
         #expect(row.fill == look.fillHover)
+        let image = try #require(row.bitmapImageRepForCachingDisplay(in: row.bounds))
+        row.cacheDisplay(in: row.bounds, to: image)
+        let scale = Double(image.pixelsWide) / Double(row.bounds.width)
+        func alpha(_ x: Double, _ y: Double) -> Double {
+            Double(image.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? 0)
+        }
+        #expect(alpha(0, 0) == 0 && alpha(200, NewSessionView.row / 2) > 0, "the fill's corner is \(alpha(0, 0)) opaque, its middle \(alpha(200, NewSessionView.row / 2))")
+    }
+
+    /// The + saying "Asking" is in flight and does not answer the pointer.
+    @Test func aPlusInFlightDoesNotAnswerThePointer() {
+        let plus = SailButton(icon: .plus, label: "New Session", kind: .quiet, size: .row, look: .light, target: nil, action: nil)
+        plus.fly(NewSessionWords.asking)
+        Hover.put(over: plus, true)
+        #expect(plus.paint.fill == nil && plus.paint.label == Look.light.textSecondary, "the + in flight took \(plus.paint)")
     }
 
     /// An agent's check under the pointer turns its edge to ink, as a bordered control's; disabled,
@@ -71,7 +93,7 @@ import Testing
     @Test func anAgentsCheckUnderThePointerTurnsItsEdgeToInk() throws {
         let look = Look.light, check = AgentCheck("Claude Code", look: look)
         #expect(check.edge == look.separatorStrong)
-        check.mouseEntered(with: try Self.pointer(.mouseEntered))
+        Hover.put(over: check, true)
         #expect(check.edge == look.text)
         check.isEnabled = false
         #expect(check.edge == look.separatorStrong, "a disabled check answers the pointer")

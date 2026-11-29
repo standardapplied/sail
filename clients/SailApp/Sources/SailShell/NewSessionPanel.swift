@@ -693,7 +693,10 @@ package final class NewSessionView: NSView {
             let line = offer.map { NewSessionWords.line($0, way: panel.way(of: $0.harness) ?? .signIn) } ?? NewSessionWords.shellLine(workspace)
             let tile: NewSessionRow.Tile = offer.map { .monogram(NewSessionWords.monogram($0.display)) } ?? .icon(.terminal)
             let chosen = panel.chosen == choice
-            let row = NewSessionRow(choice, name: panel.name(of: choice), line: line, tile: tile, chosen: chosen, off: offer?.refusal != nil, look: look, mono: mono, direction: direction)
+            let row = NewSessionRow(
+                choice, name: panel.name(of: choice), line: line, tile: tile, chosen: chosen, off: offer?.refusal != nil, look: look, mono: mono, direction: direction,
+                pointer: { [weak self] in self?.pointerNow }
+            )
             row.onChoose = { [weak self] in self?.on(.choose(choice)) }
             row.frame = NSRect(x: Self.listInset, y: top, width: inner - 2 * Self.listInset, height: Self.row)
             row.lay()
@@ -725,9 +728,7 @@ package final class NewSessionView: NSView {
     }
 
     private var pointerNow: NSPoint? {
-        if let pointer { return pointer() }
-        guard let window, NSApplication.shared.isActive, (window.parent ?? window).isKeyWindow else { return nil }
-        return window.mouseLocationOutsideOfEventStream
+        pointer.map { $0() } ?? Hover.pointer(in: window)
     }
 
     /// The row under the pointer hovered and no other, where the pointer is known.
@@ -1133,17 +1134,19 @@ package final class NewSessionRow: NSView {
     private let look: Look
     private let mono: LabelFont
     private let direction: NSUserInterfaceLayoutDirection
-    /// Under the pointer: on the hover fill, its name at full weight, its tile outlined in ink.
-    package var hovered = false {
-        didSet {
-            guard hovered != oldValue else { return }
-            named()
-            lay()
-            needsDisplay = true
-        }
+    private var hover: Hover?
+    /// Under the pointer: on the hover fill, its name at full weight, its tile outlined in ink. Its
+    /// panel sets it where it knows the pointer is.
+    package var hovered: Bool {
+        get { hover?.inside == true }
+        set { Hover.put(over: self, newValue) }
     }
 
-    init(_ choice: NewSession.Choice, name words: String, line said: String, tile: Tile, chosen: Bool, off: Bool, look: Look, mono: LabelFont, direction: NSUserInterfaceLayoutDirection) {
+    /// `pointer`, where its panel knows the pointer is.
+    init(
+        _ choice: NewSession.Choice, name words: String, line said: String, tile: Tile, chosen: Bool, off: Bool, look: Look, mono: LabelFont, direction: NSUserInterfaceLayoutDirection,
+        pointer: (@MainActor () -> NSPoint?)? = nil
+    ) {
         self.choice = choice
         self.words = words
         self.tile = tile
@@ -1161,7 +1164,11 @@ package final class NewSessionRow: NSView {
         setAccessibilityLabel(said.isEmpty ? words : "\(words), \(said)")
         setAccessibilityValue(chosen ? 1 : 0)
         named()
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        hover = Hover(over: self, pointer: pointer) { [weak self] in
+            self?.named()
+            self?.lay()
+            self?.needsDisplay = true
+        }
     }
 
     @available(*, unavailable)
@@ -1208,7 +1215,7 @@ package final class NewSessionRow: NSView {
     }
 
     package override func draw(_: NSRect) {
-        if let fill { Draw.box(bounds, radius: 0, fill: fill, edge: nil) }
+        if let fill { Draw.box(bounds, radius: Look.smallRadius, fill: fill, edge: nil) }
         let ink = off ? look.textTertiary : well.ink
         let box = mirrored(NSRect(x: Self.inset, y: (Double(bounds.height) - Self.tile) / 2, width: Self.tile, height: Self.tile))
         Draw.box(box, radius: Look.contentRadius, fill: well.fill, edge: well.edge)
@@ -1221,14 +1228,6 @@ package final class NewSessionRow: NSView {
         }
         guard chosen else { return }
         Draw.icon(.check, in: mirrored(NSRect(x: Double(bounds.width) - Self.gap - Self.check, y: (Double(bounds.height) - Self.check) / 2, width: Self.check, height: Self.check)), ink: Tint(look.accent))
-    }
-
-    package override func mouseEntered(with _: NSEvent) {
-        hovered = true
-    }
-
-    package override func mouseExited(with _: NSEvent) {
-        hovered = false
     }
 
     package override func mouseDown(with _: NSEvent) {}

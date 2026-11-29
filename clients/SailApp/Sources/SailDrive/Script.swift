@@ -763,7 +763,7 @@ struct Step: Decodable {
     /// A chat is in front, or not, within `seconds` (10 by default).
     var chatInFront: Bool?
     /// The pointer put over the control in the window that says this (a button's title or tooltip,
-    /// a tab's title), within `seconds` (5 by default), held there through changes of look; "" gives
-    /// it back.
+    /// a tab's title, the open user menu's Appearance segment), within `seconds` (5 by default),
+    /// held there through changes of look; "" gives it back.
     var pointerOver: String?
 }

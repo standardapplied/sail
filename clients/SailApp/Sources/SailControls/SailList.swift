@@ -126,12 +126,10 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         }
     }
 
-    /// Where the pointer is in the window while the app is active and its window key; nil, not
-    /// known. Tests place it (`pointer`).
-    private var pointerNow: NSPoint? {
-        if let pointer { return pointer() }
-        guard let window, NSApplication.shared.isActive, window.isKeyWindow else { return nil }
-        return window.mouseLocationOutsideOfEventStream
+    /// Where the pointer is in the window (``Hover/pointer(in:)``); nil, not known. Tests and the
+    /// drive place it (`pointer`).
+    var pointerNow: NSPoint? {
+        pointer.map { $0() } ?? Hover.pointer(in: window)
     }
 
     package var pointer: (@MainActor () -> NSPoint?)?
@@ -684,7 +682,7 @@ final class SailRowView: NSTableRowView {
     private(set) var look: Look
     private(set) var item: SailList.Item?
     private var first: Bool
-    private var hoverArea: NSTrackingArea?
+    private var hover: Hover?
     /// The progress line along its foot, when its paint asks for one.
     private(set) var line: ProgressLine?
 
@@ -693,12 +691,10 @@ final class SailRowView: NSTableRowView {
         line?.frame = NSRect(x: 0, y: Double(bounds.height) - ProgressLine.height, width: Double(bounds.width), height: ProgressLine.height)
     }
 
-    var hovered = false {
-        didSet {
-            guard hovered != oldValue else { return }
-            refresh()
-            (superview as? SailList)?.hoverMoved()
-        }
+    /// Under the pointer; its list sets it where it knows the pointer is.
+    var hovered: Bool {
+        get { hover?.inside == true }
+        set { Hover.put(over: self, newValue) }
     }
 
     init(rowStyle: RowStyle, look: Look, item: SailList.Item?, first: Bool) {
@@ -711,6 +707,10 @@ final class SailRowView: NSTableRowView {
         // work for every row that scrolls in (the round's sampled stacks spent the hold there).
         wantsLayer = true
         canDrawSubviewsIntoLayer = true
+        hover = Hover(over: self, pointer: { [weak self] in (self?.superview as? SailList)?.pointerNow }) { [weak self] in
+            self?.refresh()
+            (self?.superview as? SailList)?.hoverMoved()
+        }
         configure(look: look, item: item, first: first)
     }
 
@@ -874,22 +874,6 @@ final class SailRowView: NSTableRowView {
         edge.stroke()
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
-        addTrackingArea(area)
-        hoverArea = area
-    }
-
-    override func mouseEntered(with _: NSEvent) {
-        hovered = true
-    }
-
-    override func mouseExited(with _: NSEvent) {
-        hovered = false
-    }
-
     override func menu(for _: NSEvent) -> NSMenu? {
         guard let item, !item.actions.isEmpty else { return nil }
         return RowMenu(item.actions, look: look)
@@ -897,11 +881,11 @@ final class SailRowView: NSTableRowView {
 }
 
 /// A group head's words: mono capitals 20 pt in (14 pt in a sidebar, as the design's panel draws
-/// its heads), after its icon when it has one, the count 8 pt after them (in a sidebar, at its rows'
-/// trailing end), on the line the browser puts a 10 pt line in the row's middle; its action, the
-/// one subview it may hold, 8 pt before the count. In a sidebar what sits at its end keeps its
-/// place and the words yield: where they would come within 8 pt of the count, or of its action,
-/// they are cut in their middle, and its tooltip says them whole.
+/// its heads), after its icon when it has one, a list's count 8 pt after them, on the line the
+/// browser puts a 10 pt line in the row's middle. A sidebar's head counts nothing; its action, the
+/// one subview it may hold, ends where its rows' actions end, and the words yield to it: where they
+/// would come within 8 pt of it, or of that end, they are cut in their middle, and its tooltip says
+/// them whole.
 @MainActor
 package final class HeadCell: NSView {
     package static let countGap = 8.0
@@ -914,12 +898,13 @@ package final class HeadCell: NSView {
     private let hairline: Bool
     /// Where it starts, its icon or else its words: a list's leading inset, or a sidebar's 14 pt.
     package let leading: Double
-    /// How far before its trailing edge the count ends, nil for the count after the words.
-    private let trailing: Double?
+    /// How far before its trailing edge a sidebar's rows end, where its action ends; nil in a list.
+    package let trailing: Double?
     /// Its words whole, on hover while they are cut.
     package let tooltip: Tooltip
 
     package init(_ title: String, count: Int?, icon: LineIcon?, at inset: (leading: Double, trailing: Double?), look: Look, mono: LabelFont, hairline: Bool, action: NSView? = nil) {
+        precondition(inset.trailing == nil ? action == nil : count == nil, "a list's head holds no action and a sidebar's no count")
         leading = inset.leading
         trailing = inset.trailing
         self.icon = icon
@@ -955,21 +940,20 @@ package final class HeadCell: NSView {
         leading + (icon == nil ? 0 : Self.iconSide + Self.iconGap)
     }
 
-    /// Its action placed 8 pt before the count, or where the count would end with none, at the
-    /// width it is given.
+    /// Its action placed at its rows' actions' end, at the width it is given.
     override package func resizeSubviews(withOldSize _: NSSize) {
-        guard let action = subviews.first else { return }
-        let size = action.intrinsicContentSize, top = hairline ? 1.0 : 0, count = countFrame, gap = count.width > 0 ? Self.countGap : 0
-        let x = userInterfaceLayoutDirection == .rightToLeft ? Double(count.maxX) + gap : Double(count.minX) - gap - Double(size.width)
+        guard let action = subviews.first, let trailing else { return }
+        let size = action.intrinsicContentSize, top = hairline ? 1.0 : 0
+        let x = userInterfaceLayoutDirection == .rightToLeft ? trailing : Double(bounds.width) - trailing - Double(size.width)
         action.frame = action.frame(forAlignmentRect: NSRect(x: x, y: top + (Double(bounds.height) - top - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height)))
     }
 
-    /// Its words as drawn: whole, or in a sidebar cut in their middle to end 8 pt before what
-    /// sits at its end, its count or what it holds beside it, whichever comes first.
+    /// Its words as drawn: whole, or in a sidebar cut in their middle to end 8 pt before its
+    /// action, or before its rows' end with none.
     package var fitted: NSAttributedString {
         guard let trailing else { return title }
         let width = Double(bounds.width), rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        let end = subviews.map { rightToLeft ? width - Double($0.frame.maxX) : Double($0.frame.minX) }.reduce(width - trailing - Double(count.size().width), min)
+        let end = subviews.map { rightToLeft ? width - Double($0.frame.maxX) : Double($0.frame.minX) }.reduce(width - trailing, min)
         return title.cutInTheMiddle(to: end - Self.countGap - words)
     }
 
@@ -978,10 +962,9 @@ package final class HeadCell: NSView {
         band(from: words, width: Double(fitted.size().width))
     }
 
-    /// The band its count takes: at its end in a sidebar, else 8 pt after its words.
+    /// The band its count takes, 8 pt after its words.
     package var countFrame: NSRect {
-        let width = Double(count.size().width)
-        return band(from: trailing.map { Double(bounds.width) - $0 - width } ?? words + Double(title.size().width) + Self.countGap, width: width)
+        band(from: words + Double(title.size().width) + Self.countGap, width: Double(count.size().width))
     }
 
     /// Its whole height, `width` wide, starting `start` from its leading edge: mirrored right to left.
@@ -1279,8 +1262,9 @@ final class RowActions: NSView {
 }
 
 /// A row's menu, its actions in order with a separator before each group: a destructive one
-/// (Delete, Remove) in the look's error ink, and in the highlight's own text colour while it is
-/// highlighted, where red on the selection reads badly. The menu is AppKit's, so its highlight is the
+/// (Delete, Remove) in the look's error ink, in the highlight's own text colour while it is
+/// highlighted, where red on the selection reads badly, and in the disabled ink while it cannot
+/// be done, as AppKit greys no title that carries its own colour. The menu is AppKit's, so its highlight is the
 /// system's accent, not the look's; its words are always its action's, set whole each time, since
 /// clearing an attributed title clears the title with it.
 @MainActor
@@ -1311,13 +1295,19 @@ final class RowMenu: NSMenu, NSMenuDelegate {
     private func paint(highlighted: NSMenuItem?) {
         for item in items {
             guard let action = (item.representedObject as? Run)?.action, action.destructive else { continue }
-            let colour = item === highlighted ? NSColor.selectedMenuItemTextColor : ink
+            let colour = !action.enabled() ? NSColor.disabledControlTextColor : item === highlighted ? NSColor.selectedMenuItemTextColor : ink
             item.attributedTitle = NSAttributedString(string: action.title, attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: colour])
         }
     }
 
     func menu(_: NSMenu, willHighlight item: NSMenuItem?) {
         paint(highlighted: item)
+    }
+
+    /// Opened again, as a row's ⋯ opens the one menu it keeps, it starts at rest: it may have
+    /// closed with an item highlighted and no word that the highlight went.
+    func menuWillOpen(_: NSMenu) {
+        paint(highlighted: nil)
     }
 }
 
@@ -1375,7 +1365,7 @@ final class ProgressLine: NSView, Marked {
     static let height = 2.0, reach = 0.94, seconds = 3.0
 
     let bar = CALayer()
-    /// Teal, as the Creating pill: something under way, not an action.
+    /// The working ink, as every wait (``SpinnerInk/working(_:)``).
     let ink: Tint
     private let look: Look
 
@@ -1386,7 +1376,7 @@ final class ProgressLine: NSView, Marked {
 
     init(look: Look) {
         self.look = look
-        ink = Tint(look.info)
+        ink = SpinnerInk.working(look).arc
         super.init(frame: .zero)
         wantsLayer = true
         bar.backgroundColor = NSColor(ink).cgColor

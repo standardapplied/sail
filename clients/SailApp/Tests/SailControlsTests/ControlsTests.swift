@@ -67,9 +67,9 @@ import Testing
 
     static func state(_ button: SailButton, _ name: String) throws {
         switch name {
-        case "hovered": button.mouseEntered(with: try entered())
+        case "hovered": Hover.put(over: button, true)
         case "pressed":
-            button.mouseEntered(with: try entered())
+            Hover.put(over: button, true)
             button.highlight(true)
         case "disabled": button.isEnabled = false
         default: break
@@ -193,9 +193,6 @@ import Testing
         #expect(icon.accessibilityLabel() == "List Again" && icon.intrinsicContentSize == NSSize(width: 32, height: 32) && icon.tooltip != nil && icon.toolTip == nil)
         button.title = "Start and Open"
         #expect(button.accessibilityLabel() == "Start and Open", "VoiceOver reads the old title")
-        _ = Self.sized(button)
-        button.updateTrackingAreas()
-        #expect(button.trackingAreas.contains { $0.rect == button.box && $0.owner === button }, "hover is not tracked on the box")
     }
 
     /// The icon leads the label by 6 pt and the hint trails it by 8, the three centred in the
@@ -318,13 +315,58 @@ import Testing
         #expect(Set(widths).count == 3, "the Open's width does not change with each state: \(widths)")
     }
 
-    /// A button answers the pointer while the app is active, in a panel that never takes the keys
-    /// too (New Session's Start and pop-ups), not only in the key window.
-    @Test func aButtonAnswersThePointerInAPanelThatNeverTakesTheKeys() {
-        let button = Self.sized(SailButton("Start", kind: .primary, look: .light, target: nil, action: nil))
-        button.updateTrackingAreas()
-        let options = button.trackingAreas.map(\.options)
-        #expect(options.count == 1 && options.allSatisfy { $0.contains(.activeInActiveApp) && !$0.contains(.activeInKeyWindow) }, "\(options)")
+    /// A pointer event in the window at `point` of `view`.
+    static func pointer(_ type: NSEvent.EventType, at point: NSPoint, in view: NSView) throws -> NSEvent {
+        let at = view.convert(point, to: nil), number = view.window?.windowNumber ?? 0
+        if type == .mouseMoved {
+            return try #require(NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+        }
+        return try #require(NSEvent.enterExitEvent(with: type, location: at, modifierFlags: [], timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+    }
+
+    /// A button in a panel that never takes the keys (New Session's Start and pop-ups) answers the
+    /// pointer over its box, and only there, not in its halo's room; the app giving up being active
+    /// takes it off, as leaving does.
+    @Test func aButtonAnswersThePointerInAPanelThatNeverTakesTheKeys() throws {
+        let look = Look.light, button = Self.sized(SailButton("Start", kind: .quiet, look: look, target: nil, action: nil))
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        defer { panel.orderOut(nil) }
+        panel.contentView?.addSubview(button)
+        panel.orderFront(nil)
+        try #require(!panel.isKeyWindow)
+        let hover = try #require(Hover.of(button)), box = button.box
+        hover.mouseEntered(with: try Self.pointer(.mouseEntered, at: NSPoint(x: box.midX, y: box.midY), in: button))
+        #expect(button.hovered && button.paint.fill == look.fillHover, "a button in a panel without the keys did not answer the pointer: \(button.paint)")
+        hover.mouseMoved(with: try Self.pointer(.mouseMoved, at: NSPoint(x: box.minX - 1, y: box.midY), in: button))
+        #expect(!button.hovered && button.paint.fill == nil, "the halo's room answered the pointer")
+        hover.mouseMoved(with: try Self.pointer(.mouseMoved, at: NSPoint(x: box.midX, y: box.midY), in: button))
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        #expect(!button.hovered, "the app gave up being active and the button kept its hover")
+        hover.mouseEntered(with: try Self.pointer(.mouseEntered, at: NSPoint(x: box.midX, y: box.midY), in: button))
+        hover.mouseExited(with: try Self.pointer(.mouseExited, at: .zero, in: button))
+        #expect(!button.hovered)
+    }
+
+    /// A control hidden under the pointer gives its hover up, and shown again does not come back
+    /// already lit, where the pointer is elsewhere: a tab's ×, a row's +.
+    @Test func aControlHiddenUnderThePointerComesBackAtRest() throws {
+        let look = Look.light, window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let button = Self.sized(SailButton(icon: .plus, label: "New Session", kind: .quiet, size: .row, look: look, target: nil, action: nil))
+        let plain = PointerButton(frame: NSRect(x: 100, y: 0, width: 20, height: 20))
+        window.contentView?.addSubview(button)
+        window.contentView?.addSubview(plain)
+        for control in [button, plain] as [NSView] {
+            Hover.put(over: control, true)
+            #expect(Hover.of(control)?.inside == true)
+            control.isHidden = true
+            #expect(Hover.of(control)?.inside == false, "\(type(of: control)) hidden kept its hover")
+            control.isHidden = false
+            #expect(Hover.of(control)?.inside == false, "\(type(of: control)) came back lit")
+        }
+        #expect(button.paint.fill == nil && plain.wash(look) == nil)
+        Hover.put(over: plain, true)
+        plain.removeFromSuperview()
+        #expect(!plain.hovered, "a control taken out of its window kept its hover")
     }
 
     /// A row under the pointer stands on the hover fill inside its margins, at its corners, in each
@@ -355,13 +397,49 @@ import Testing
     @Test func aPointerButtonTakesAQuietButtonsFills() throws {
         let look = Look.light, button = PointerButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
         #expect(button.wash(look) == nil)
-        button.mouseEntered(with: try Self.entered())
+        Hover.put(over: button, true)
         #expect(button.wash(look) == look.fillHover)
         button.highlight(true)
         #expect(button.wash(look) == look.fillPressed)
         button.highlight(false)
         button.isEnabled = false
         #expect(button.wash(look) == nil, "a disabled button answers the pointer")
+    }
+
+    /// A click's own path, the cell highlighted by AppKit's tracking and let go when the pointer is
+    /// dragged off, tells the button each time, which draws the pressed fill and then gives it up.
+    @Test func aPointerButtonPressedByAClickLetsGoWhenDraggedOff() throws {
+        final class Told: PointerButton {
+            var washes: [Tint?] = []
+            override func pointerChanged() {
+                washes.append(wash(.light))
+            }
+        }
+        let look = Look.light, button = Told(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+        let cell = try #require(button.cell as? NSButtonCell)
+        Hover.put(over: button, true)
+        button.washes = []
+        cell.highlight(true, withFrame: button.bounds, in: button)
+        #expect(button.washes.last == look.fillPressed, "the click's highlight drew \(button.washes)")
+        cell.highlight(false, withFrame: button.bounds, in: button)
+        #expect(button.washes.last == look.fillHover && button.wash(look) == look.fillHover, "dragged off, the press stayed: \(button.washes)")
+    }
+
+    /// A spinner on its own turns in the working ink, the accent on the strong hairline, in each
+    /// look and when the look changes.
+    @Test func aSpinnerTurnsInTheAccent() {
+        let spinner = Spinner(look: .light)
+        for look in [Look.light, .dark] {
+            spinner.look = look
+            #expect(spinner.ring.arc.strokeColor == NSColor(Tint(look.accent)).cgColor && spinner.ring.track.strokeColor == NSColor(look.separatorStrong).cgColor, "the spinner turns in \(String(describing: spinner.ring.arc.strokeColor))")
+        }
+    }
+
+    /// The progress line along a creating row's foot is the wait's own ink, the accent, in each look.
+    @Test(arguments: [Look.light, .dark])
+    func theProgressLineIsTheAccent(_ look: Look) {
+        let line = ProgressLine(look: look)
+        #expect(line.ink == Tint(look.accent) && line.bar.backgroundColor == NSColor(Tint(look.accent)).cgColor, "the line is \(line.ink)")
     }
 
     /// A destructive menu item (Delete, Remove) says its words at rest, in the error ink, and
@@ -381,6 +459,12 @@ import Testing
             menu.menu(menu, willHighlight: copy)
             #expect(delete.title == "Delete" && said(copy).0 == "Copy Name")
         }
+        menu.menu(menu, willHighlight: delete)
+        menu.menuWillOpen(menu)
+        #expect(said(delete) == ("Delete", NSColor(Tint(look.error))), "\(name): closed while highlighted, Delete opens again as \(said(delete))")
+        let account = RowMenu([SailList.Action("Remove", destructive: true, enabled: { false }) {}], look: look), remove = try #require(account.items.first)
+        account.menuWillOpen(account)
+        #expect(said(remove) == ("Remove", NSColor.disabledControlTextColor), "\(name): a Remove that cannot be done reads \(said(remove))")
     }
 
     /// The label is drawn, centred in the box within a point.
@@ -505,7 +589,7 @@ import Testing
     func aHoveredFieldsEdgeIsInk(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
         let field = try Self.field(look)
-        field.mouseEntered(with: try Self.entered())
+        Hover.put(over: field, true)
         let edge = Self.colour(field, on: canvas, at: NSPoint(x: field.box.minX + 0.5, y: field.box.midY), scale: 2)
         let surface = NSColor(Tint(look.surface))
         #expect(Self.tells(edge, Self.swatch(canvas, [surface, NSColor(look.text)], scale: 2), from: Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)),
@@ -707,14 +791,27 @@ import Testing
         #expect(shown && (bar.layer?.animation(forKey: Motion.pulseKey) != nil) == !Motion.shared.reduced)
     }
 
-    /// The mark is Mast's, number for number (`icons.tsx` `Logo`, `Loading.tsx`): in Mast's
-    /// 100-unit box the sigma 80,28 14,28 50,58 14,88 80,88 at 15 and the flare 32,8 to 68,8 at 7.
-    /// Drawing, that box is the mark's side; still, it stands 25 units in on its 150-unit tile.
-    /// Either way it is moved 3 units right, so its ink (6.5 to 87.5 across Mast's box) is centred.
+    /// Mast's `Logo` (`icons.tsx`) as its source writes it: the view box, the sigma's path and
+    /// stroke, the flare's line and stroke.
+    static let mastLogo = (viewBox: "0 0 100 100", sigma: "M 80 28 L 14 28 L 50 58 L 14 88 L 80 88", sigmaWidth: "15", flare: "32 8 68 8", flareWidth: "7")
+
+    /// The numbers in Mast's words, its path's letters left out.
+    static func numbers(_ words: String) -> [Double] {
+        words.split(separator: " ").compactMap { Double($0) }
+    }
+
+    /// The mark is Mast's, number for number and where Mast draws it, read from Mast's own words
+    /// (``mastLogo``), never from the mark's code. Drawing, Mast's box is the mark's side; still, it
+    /// stands 25 units in on the 150-unit tile, which is Sail's own.
     @Test(arguments: [44.0, 28.0])
     func theMarkIsMastsNumberForNumber(_ side: Double) throws {
-        let sigma: [CGPoint] = [CGPoint(x: 80, y: 28), CGPoint(x: 14, y: 28), CGPoint(x: 50, y: 58), CGPoint(x: 14, y: 88), CGPoint(x: 80, y: 88)]
-        let flare: [CGPoint] = [CGPoint(x: 32, y: 8), CGPoint(x: 68, y: 8)]
+        func points(_ words: String) -> [CGPoint] {
+            let numbers = Self.numbers(words)
+            return stride(from: 0, to: numbers.count, by: 2).map { CGPoint(x: numbers[$0], y: numbers[$0 + 1]) }
+        }
+        let logo = Self.mastLogo, box = Self.numbers(logo.viewBox)[2], sigma = points(logo.sigma), flare = points(logo.flare)
+        let strokes = (sigma: Self.numbers(logo.sigmaWidth)[0], flare: Self.numbers(logo.flareWidth)[0])
+        try #require(sigma.count == 5 && flare.count == 2 && box == 100)
         func points(_ path: CGPath?) -> [CGPoint] {
             var found: [CGPoint] = []
             path?.applyWithBlock { element in
@@ -723,13 +820,13 @@ import Testing
             return found
         }
         func same(_ drawn: [CGPoint], _ mast: [CGPoint], scale: Double, inset: Double) -> Bool {
-            drawn.count == mast.count && zip(drawn, mast).allSatisfy { abs($0.x - ($1.x + inset + 3) * scale) < 1e-9 && abs($0.y - ($1.y + inset) * scale) < 1e-9 }
+            drawn.count == mast.count && zip(drawn, mast).allSatisfy { abs($0.x - ($1.x + inset) * scale) < 1e-9 && abs($0.y - ($1.y + inset) * scale) < 1e-9 }
         }
-        for (presentation, scale, inset) in [(BrandMark.Presentation.drawing(label: nil), side / 100, 0.0), (.still, side / 150, 25.0)] {
+        for (presentation, scale, inset) in [(BrandMark.Presentation.drawing(label: nil), side / box, 0.0), (.still, side / 150, 25.0)] {
             let mark = BrandMark(presentation, side: side, look: .light, mono: try Self.mono())
             #expect(same(points(mark.sigma.path), sigma, scale: scale, inset: inset), "\(presentation) sigma: \(points(mark.sigma.path))")
             #expect(same(points(mark.line.path), flare, scale: scale, inset: inset), "\(presentation) flare: \(points(mark.line.path))")
-            #expect(abs(mark.sigma.lineWidth - 15 * scale) < 1e-9 && abs(mark.line.lineWidth - 7 * scale) < 1e-9, "\(presentation) strokes \(mark.sigma.lineWidth), \(mark.line.lineWidth)")
+            #expect(abs(mark.sigma.lineWidth - strokes.sigma * scale) < 1e-9 && abs(mark.line.lineWidth - strokes.flare * scale) < 1e-9, "\(presentation) strokes \(mark.sigma.lineWidth), \(mark.line.lineWidth)")
             #expect(mark.sigma.lineCap == .round && mark.sigma.lineJoin == .round && mark.line.lineCap == .round)
         }
         let still = BrandMark(.still, side: side, look: .light, mono: try Self.mono())

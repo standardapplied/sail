@@ -158,11 +158,12 @@ extension ControlsTests {
         #expect(animated().isEmpty, "out of its window, the mark keeps \(animated())")
     }
 
-    /// The mark is centred by what it draws, wherever its view stands and however wide: the sigma on
-    /// whole backing pixels, 44 pt, its centre the view's within half a backing pixel; and the sigma's
-    /// ink and the label's (its capitals, not the letter-spacing after the last) each about the view's
-    /// centre, as AppKit draws them at 1x and 2x, within half a backing pixel, or half a drawn pixel
-    /// where that is coarser.
+    /// The mark is placed by what it draws, wherever its view stands and however wide: the sigma on
+    /// whole backing pixels, 44 pt, its box's centre the view's within half a backing pixel; the
+    /// label's ink (its capitals, not the letter-spacing after the last) about the view's centre, and
+    /// the sigma's where Mast's stands in its box, its 14 to 80 stroked at 15 (``mastLogo``), as
+    /// AppKit draws them at 1x and 2x, within half a backing pixel, or half a drawn pixel where that
+    /// is coarser.
     @Test(arguments: [(0.0, 203.0), (0.5, 203.0), (0.0, 440.0), (0.5, 441.0)])
     func theMarkIsCentredByWhatItDraws(_ x: Double, _ width: Double) throws {
         let mark = BrandMark(.drawing(label: "Asking who is signed in"), look: .light, mono: try Self.mono())
@@ -183,11 +184,15 @@ extension ControlsTests {
             edges.allSatisfy { $0 == $0.rounded() } && Double(sigma.width) == 44 * pixels && abs(Double(sigma.midX - whole.midX)) <= 0.5,
             "at \(x) and \(width) pt wide the sigma's backing pixels are \(sigma), the view's \(whole)"
         )
-        let bands = [("sigma", NSRect(x: 0, y: 0, width: x + width, height: 44)), ("label", NSRect(x: 0, y: 44, width: x + width, height: height - 44))]
+        let across = stride(from: 0, to: Self.numbers(Self.mastLogo.sigma).count, by: 2).map { Self.numbers(Self.mastLogo.sigma)[$0] }
+        let stroke: Double = Self.numbers(Self.mastLogo.sigmaWidth)[0], left: Double = (across.min() ?? 0) - stroke / 2, right: Double = (across.max() ?? 0) + stroke / 2
+        let sigmaOff: Double = (left + right) / 2 * 44 / 100 - 22
+        let sigmaBand = NSRect(x: 0, y: 0, width: x + width, height: 44), labelBand = NSRect(x: 0, y: 44, width: x + width, height: height - 44)
+        let bands: [(String, NSRect, Double)] = [("sigma", sigmaBand, sigmaOff), ("label", labelBand, 0)]
         for scale in [1.0, 2.0] {
-            for (name, band) in bands {
+            for (name, band, off) in bands {
                 let ink = try #require(backdrop.ink(in: band, darkerThan: 3 * (255 - 16), scale: scale), "at \(scale)x the \(name) drew nothing")
-                #expect(abs(Double(ink.midX) - centre) <= 0.5 / min(pixels, scale), "at \(x) and \(width) pt wide, drawn at \(scale)x, the \(name)'s ink \(ink) is centred \(Double(ink.midX) - centre) from the view's")
+                #expect(abs(Double(ink.midX) - centre - off) <= 0.5 / min(pixels, scale), "at \(x) and \(width) pt wide, drawn at \(scale)x, the \(name)'s ink \(ink) is \(Double(ink.midX) - centre) from the view's centre, not \(off)")
             }
         }
     }

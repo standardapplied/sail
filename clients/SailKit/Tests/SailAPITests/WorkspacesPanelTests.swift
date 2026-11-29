@@ -64,7 +64,7 @@ import Testing
     /// no other row does.
     @Test func thePanelsRowSaysWhatStartsInItIsBeingAsked() throws {
         var model = try Self.model()
-        model.askingAgentsIn = "dock"
+        model.askingAgentsIn = ("harbor", "dock")
         let yours = try #require(Self.project("harbor", in: model)?.holds?.yours), lines = try #require(WorkspacesModelTests.table(model)).yours
         #expect(yours.map(\.askingAgents) == [true, false] && yours.map(\.askingAgents) == lines.map(\.askingAgents), "the panel and the page disagree")
         model.askingAgentsIn = nil

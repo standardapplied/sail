@@ -96,7 +96,7 @@ package final class LeftPanel: NSView {
         scroll = QuietScrollView(look: look)
         skeletons = [70.0, 52, 88, 60, 74].map { (tile: Skeleton(width: TilePaint.side, height: TilePaint.side, look: look), name: Skeleton(width: $0, look: look)) }
         tryAgain = SailButton("Try Again", kind: .quiet, size: .small, look: look, target: nil, action: nil)
-        createProject = SailButton(icon: .plus, label: "Create Project", kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        createProject = SailButton(icon: .plus, label: "Create Project", kind: .quiet, size: .row, look: look, target: nil, action: nil)
         super.init(frame: .zero)
         createProject.isHidden = true
         createProject.target = self

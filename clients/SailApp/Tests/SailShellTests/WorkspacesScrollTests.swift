@@ -339,10 +339,11 @@ import Testing
             head.userInterfaceLayoutDirection = direction
             let said = "\(host) at \(width) pt"
             try #require(head.accessibilityLabel() == host && head.bounds.width > 0, "\(said): the head says \(head.accessibilityLabel() ?? "nothing") in \(head.bounds)")
-            #expect(head.countFrame.width == 0 && panel.list.entries.contains { if case .head(host, nil, _, _) = $0 { true } else { false } }, "\(said): the head counts its projects")
-            let whole = host.uppercased(), fitted = head.fitted.string, title = head.titleFrame, count = head.countFrame
-            let room = rightToLeft ? Double(title.minX) - Double(count.maxX) - HeadCell.countGap : Double(count.minX) - HeadCell.countGap - Double(title.maxX)
-            #expect(room > -0.5, "\(said): the host at \(title) runs within \(HeadCell.countGap) pt of the count at \(count)")
+            #expect(panel.list.entries.contains { if case .head(host, nil, _, _) = $0 { true } else { false } }, "\(said): the head counts its projects")
+            let whole = host.uppercased(), fitted = head.fitted.string, title = head.titleFrame, trailing = try #require(head.trailing)
+            let end = rightToLeft ? trailing : Double(head.bounds.width) - trailing
+            let room = rightToLeft ? Double(title.minX) - end - HeadCell.countGap : end - HeadCell.countGap - Double(title.maxX)
+            #expect(room > -0.5, "\(said): the host at \(title) runs within \(HeadCell.countGap) pt of the head's end at \(end)")
             #expect((fitted != whole) == cut, "\(said): drawn as \(fitted) in \(title.width) pt")
             if cut {
                 let ends = fitted.components(separatedBy: "\u{2026}")
@@ -350,9 +351,9 @@ import Testing
                 #expect(room < glyph, "\(said): \(room) pt left unused beside \(fitted)")
             }
             #expect(head.tooltip.text == host && head.tooltip.shows == cut, "\(said): the tooltip says \(head.tooltip.text), \(head.tooltip.shows ? "shown" : "not shown")")
-            let gap = rightToLeft ? (Double(count.maxX), Double(title.minX)) : (Double(title.maxX), Double(count.minX))
-            #expect(!Self.inks(head, from: gap.0, to: gap.1, rightToLeft: rightToLeft), "\(said): ink between the host's \(title) and the count's \(count)")
-            let control = NSView(frame: NSRect(x: rightToLeft ? Double(count.maxX) + HeadCell.countGap : Double(count.minX) - HeadCell.countGap - 20, y: 0, width: 20, height: Double(head.bounds.height)))
+            let gap = rightToLeft ? (end, Double(title.minX)) : (Double(title.maxX), end)
+            #expect(!Self.inks(head, from: gap.0, to: gap.1, rightToLeft: rightToLeft), "\(said): ink between the host's \(title) and the head's end at \(end)")
+            let control = NSView(frame: NSRect(x: rightToLeft ? end + HeadCell.countGap : end - HeadCell.countGap - 20, y: 0, width: 20, height: Double(head.bounds.height)))
             head.addSubview(control)
             let beside = head.titleFrame
             let besideRoom = rightToLeft ? Double(beside.minX) - Double(control.frame.maxX) : Double(control.frame.minX) - Double(beside.maxX)

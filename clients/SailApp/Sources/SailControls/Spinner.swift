@@ -10,7 +10,7 @@ package final class SpinnerRing {
 
     package let layer = CALayer()
     let arc = CAShapeLayer()
-    private let track = CAShapeLayer()
+    let track = CAShapeLayer()
     private let period: Double
 
     package init(size: Double = SpinnerRing.size, width: Double = SpinnerRing.width, period: Double = Look.Timing.turn) {

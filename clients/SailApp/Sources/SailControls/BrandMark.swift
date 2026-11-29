@@ -1,14 +1,15 @@
 import AppKit
 import SailLook
 
-/// Sail's mark, Mast's number for number (`icons.tsx` `Logo`, `Loading.tsx`): in a 100-unit box
-/// the sigma at 15 with round caps and joins, and the short line over it at 7 in the accent, moved
-/// right so its ink is centred (``across``). Still, it stands 25 units in on its 150-unit tile
-/// (34-unit corners) turned over to ink, as the welcome draws it. Drawing, its box is the mark's side, as Mast's loader's is; it has no tile and stands
-/// for a wait that owns a view or a card: the sigma in secondary ink draws itself and leaves while
-/// the line flares, Mast's loading mark (`Look.Timing.draw`), with an optional label under it in the
-/// eyebrow face that is also what VoiceOver says. A button keeps its spinner; a row, `Spinner`. Under Reduce Motion the
-/// drawing mark holds still, whole, following `Motion` live.
+/// Sail's mark, Mast's number for number and where Mast draws it (`icons.tsx` `Logo`,
+/// `Loading.tsx`): in a 100-unit box the sigma at 15 with round caps and joins, and the short line
+/// over it at 7 in the accent. Still, that box stands 25 units in on its 150-unit tile (34-unit
+/// corners) turned over to ink, as the welcome draws it. Drawing, the box is the mark's side, as
+/// Mast's loader's is; it has no tile and stands for a wait that owns a view or a card: the sigma
+/// in secondary ink draws itself and leaves while the line flares, Mast's loading mark
+/// (`Look.Timing.draw`), with an optional label under it in the eyebrow face that is also what
+/// VoiceOver says. A button keeps its spinner; a row, `Spinner`. Under Reduce Motion the drawing
+/// mark holds still, whole, following `Motion` live.
 @MainActor
 public final class BrandMark: NSView {
     public enum Presentation: Equatable, Sendable {
@@ -20,9 +21,6 @@ public final class BrandMark: NSView {
     static let box = 100.0, sigmaStroke = 15.0, lineStroke = 7.0, tileBox = 150.0, tileRadius = 34.0
     static let sigmaPoints: [CGPoint] = [CGPoint(x: 80, y: 28), CGPoint(x: 14, y: 28), CGPoint(x: 50, y: 58), CGPoint(x: 14, y: 88), CGPoint(x: 80, y: 88)]
     static let linePoints: [CGPoint] = [CGPoint(x: 32, y: 8), CGPoint(x: 68, y: 8)]
-    /// How far right the mark stands of Mast's box so its ink is centred: the sigma, the wider of
-    /// the two strokes, spans its top stroke, 80 to 14, whose middle is 3 units left of the box's.
-    static let across = box / 2 - (sigmaPoints[0].x + sigmaPoints[1].x) / 2
     static let drawKey = "draw"
 
     public var look: Look {
@@ -54,7 +52,7 @@ public final class BrandMark: NSView {
         addSubview(glyph)
         glyph.layer?.addSublayer(stage)
         let unit = side / (presentation == .still ? Self.tileBox : Self.box), inset = presentation == .still ? (Self.tileBox - Self.box) / 2 : 0
-        let scale = CGAffineTransform(scaleX: unit, y: unit).translatedBy(x: inset + Self.across, y: inset), corner = Self.tileRadius * unit
+        let scale = CGAffineTransform(scaleX: unit, y: unit).translatedBy(x: inset, y: inset), corner = Self.tileRadius * unit
         tile.path = CGPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side), cornerWidth: corner, cornerHeight: corner, transform: nil)
         let sigmaPath = CGMutablePath(), linePath = CGMutablePath()
         sigmaPath.addLines(between: Self.sigmaPoints, transform: scale)

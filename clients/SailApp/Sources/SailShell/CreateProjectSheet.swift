@@ -511,8 +511,9 @@ package final class AgentCheck: NSView {
 
     var onToggle: @MainActor (Bool) -> Void = { _ in }
     package let label: String
-    package private(set) var hovered = false {
-        didSet { if hovered != oldValue { needsDisplay = true } }
+    private var hover: Hover?
+    package var hovered: Bool {
+        hover?.inside == true
     }
 
     /// Its tile's edge now: a secondary button's.
@@ -524,6 +525,7 @@ package final class AgentCheck: NSView {
         self.label = label
         self.look = look
         super.init(frame: .zero)
+        hover = Hover(over: self) { [weak self] in self?.needsDisplay = true }
     }
 
     @available(*, unavailable)
@@ -550,20 +552,6 @@ package final class AgentCheck: NSView {
         let size = words.size(), room = Double(bounds.width) - 3 * Self.padding - Self.box
         let textX = leftToRight ? Self.padding * 2 + Self.box : Double(bounds.width) - Self.padding * 2 - Self.box - min(Double(size.width), room)
         words.draw(with: NSRect(x: textX, y: (Double(bounds.height) - Double(size.height)) / 2, width: room, height: Double(size.height)), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-    }
-
-    package override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
-    }
-
-    package override func mouseEntered(with _: NSEvent) {
-        hovered = true
-    }
-
-    package override func mouseExited(with _: NSEvent) {
-        hovered = false
     }
 
     package override func mouseDown(with _: NSEvent) {}

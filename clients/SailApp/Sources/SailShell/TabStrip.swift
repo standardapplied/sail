@@ -417,7 +417,11 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     /// The selected tab's mark: a 2 pt bar along its bottom edge in `accent`, as the rail's
     /// bar marks its chosen item and Mast underlines its active tab.
     let bar = NSView()
-    private(set) var hovering = false
+    private var hover: Hover?
+    /// The pointer is over it: its × shows.
+    var hovering: Bool {
+        hover?.inside == true
+    }
     private var grabbedAt: (pointer: Double, origin: Double)?
     private var cancelled = false
 
@@ -435,6 +439,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         close.target = self
         close.action = #selector(closeTab)
         bar.wantsLayer = true
+        hover = Hover(over: self) { [weak self] in self?.paint() }
         for view in [label, close, zoomMark, unendedMark, icon, glyph, bar] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
@@ -521,22 +526,6 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     override public func hitTest(_ point: NSPoint) -> NSView? {
         guard let hit = super.hitTest(point) else { return nil }
         return hit === close || field.map { hit.isDescendant(of: $0) } == true ? hit : self
-    }
-
-    override public func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
-    }
-
-    override public func mouseEntered(with _: NSEvent) {
-        hovering = true
-        paint()
-    }
-
-    override public func mouseExited(with _: NSEvent) {
-        hovering = false
-        paint()
     }
 
     override public func mouseDown(with event: NSEvent) {
@@ -653,7 +642,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         bar.layer?.backgroundColor = NSColor(ink.bar).cgColor
         bar.isHidden = !isSelected || renaming
         let loud = isSelected || mark == .needsYou || mark == .unseenTurn
-        label.textColor = NSColor(mark == .ended ? look.textTertiary : loud || hovering ? look.text : look.textSecondary)
+        label.textColor = NSColor(mark == .ended ? look.textTertiary : loud ? look.text : look.textSecondary)
         let font = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: loud ? .semibold : .regular)
         if label.font != font { label.font = font }
         close.paint(look)
@@ -718,11 +707,11 @@ public final class RingedButton: PointerButton {
 }
 
 extension TabButton: Marked {
-    /// What the tab draws now: the surface while renamed, the hover fill under the pointer; the
-    /// rename's ring and the chosen bar in the accent.
+    /// What the tab draws now: the surface while renamed; the rename's ring and the chosen bar in
+    /// the accent. Under the pointer only its × shows.
     var drawnInk: (fill: Tint?, edge: Tint, bar: Tint) {
         let renaming = field != nil
-        return (renaming ? Tint(look.surface) : hovering ? look.fillHover : nil, Tint(look.accent), Tint(look.accent))
+        return (renaming ? Tint(look.surface) : nil, Tint(look.accent), Tint(look.accent))
     }
 
     package var drawnMarks: [Mark] {

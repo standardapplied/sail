@@ -408,7 +408,7 @@ import Testing
 
     /// The header says place and state as one phrase (1a): the state's glyph 10 pt after
     /// the ink of where it runs, its word's ink 6 pt after the glyph; short of room, where it runs
-    /// gives way and the state stays whole.
+    /// gives way and the state stays whole, and only then does its tooltip say the line whole.
     @Test(arguments: [1276.0, 420.0, 300.0])
     func theHeaderSaysItsStateAfterWhereItRuns(_ width: Double) async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 600))
@@ -428,6 +428,9 @@ import Testing
         #expect(abs(Double(header.glyph.frame.minX) - before.upperBound - 10) <= 1.25, "the glyph is \(Double(header.glyph.frame.minX) - before.upperBound) pt after the words before it at \(width)")
         #expect(abs(word.lowerBound - Double(header.glyph.frame.maxX) - 6) <= 1.25, "the state's word is \(word.lowerBound - Double(header.glyph.frame.maxX)) pt after its glyph at \(width)")
         if width > 1000 { #expect(!header.place.isHidden && header.place.frame.width == header.place.fittingSize.width && Double(header.glyph.frame.minX) < width / 2) }
+        let cut = Double(header.place.fittingSize.width) > Double(header.place.frame.width) + 0.5
+        #expect(header.place.toolTip == nil && header.placeTip.text == header.place.stringValue && header.placeTip.shows == cut, "at \(width), cut \(cut), the line's tooltip shows \(header.placeTip.shows)")
+        #expect(width > 1000 ? !cut : width < 400 ? cut : true, "at \(width) the line is cut \(cut)")
         view.stopFollowing()
     }
 

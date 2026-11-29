@@ -91,8 +91,8 @@ public struct ButtonState: Equatable, Sendable {
     }
 }
 
-/// How a button of `kind` is drawn in `state`: no hover or press while disabled, no press while in
-/// flight; hover on a bordered kind turns its edge to ink (Mast), or to the error colour on a
+/// How a button of `kind` is drawn in `state`: no hover or press while disabled or in flight;
+/// hover on a bordered kind turns its edge to ink (Mast), or to the error colour on a
 /// destructive-quiet one, which takes no pressed fill; a quiet one takes the hover fill, Mast's
 /// icon button's, and every quiet control drawn by hand takes its fill from here.
 public struct ButtonPaint: Equatable, Sendable {
@@ -105,7 +105,7 @@ public struct ButtonPaint: Equatable, Sendable {
     public let spinner: SpinnerInk
 
     public init(_ kind: ButtonKind, _ state: ButtonState, look: Look) {
-        let hovered = state.enabled && (state.hovered || state.pressed && !state.busy)
+        let hovered = state.enabled && !state.busy && (state.hovered || state.pressed)
         let pressed = state.enabled && state.pressed && !state.busy
         func by(_ rest: RGB, _ hover: RGB, _ press: RGB) -> Tint {
             Tint(pressed ? press : hovered ? hover : rest)
@@ -252,7 +252,8 @@ public struct PillSize: Equatable, Sendable {
     }
 }
 
-/// How a pill is drawn: its label and edge inks, a dashed edge, and its dot, filled or hollow.
+/// How a pill is drawn: its label and edge inks, a dashed edge, and its dot, filled or hollow; the
+/// dot of one under way, which pulses, in the working ink, as every wait.
 public struct PillPaint: Equatable, Sendable {
     public let text: Tint
     public let edge: Tint
@@ -268,7 +269,7 @@ public struct PillPaint: Equatable, Sendable {
         hollow = state == .stopped || state == .notCreated || state == .ended
         dot = switch state {
         case .running: Tint(look.success)
-        case .starting, .stopping, .deleting, .creating, .building: Tint(look.info)
+        case .starting, .stopping, .deleting, .creating, .building: SpinnerInk.working(look).arc
         case .paused, .noTemplate: Tint(look.warning)
         case .incomplete, .buildFailed, .error: Tint(look.error)
         case .stopped, .notCreated, .unknown, .ended: look.textTertiary

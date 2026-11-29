@@ -188,6 +188,20 @@ import Testing
         #expect(list.onKey?(try Self.arrow(124)) == true && Self.ids(view.panel).contains("harbor/dock") && list.chosen == "harbor", "→ on shut harbor did not open it")
     }
 
+    /// The head's + (Create Project) and a workspace row's + stand on one centre line.
+    @Test func theHeadsPlusAndARowsPlusShareACentreLine() async throws {
+        let (view, window, _, _) = try await Self.shown()
+        defer { window.orderOut(nil) }
+        view.person = WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "127.0.0.1", creates: true)
+        view.panel.list.choose("harbor/dock")
+        view.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let head = view.panel.createProject, row = try #require(try Self.cell("harbor/dock", in: view.panel).cell.plus)
+        try #require(!head.isHiddenOrHasHiddenAncestor && !row.isHiddenOrHasHiddenAncestor, "the head's + shown \(!head.isHidden), the row's \(!row.isHidden)")
+        let centres = [head, row].map { Double(($0.superview?.convert($0.alignmentRect(forFrame: $0.frame), to: nil) ?? .zero).midX) }
+        #expect(abs(centres[0] - centres[1]) < 0.5, "the head's + is centred at \(centres[0]), the row's at \(centres[1])")
+    }
+
     /// 1 and the Ruling: one + at a time, the row's under the pointer, else the chosen row's; the +
     /// whose popover is open is drawn pressed and stays while the pointer moves on.
     @Test func onePlusShowsAtATime() async throws {

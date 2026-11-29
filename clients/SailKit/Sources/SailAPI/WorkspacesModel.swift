@@ -371,8 +371,9 @@ public struct WorkspacesModel: Sendable {
     public var person: Person
     /// The harness the person started last, by its name: their own rows offer to start it again.
     public var lastStarted: String?
-    /// The workspace whose agents route is being asked, for its New Session panel.
-    public var askingAgentsIn: String?
+    /// The workspace whose agents route is being asked, for its New Session panel, by its project
+    /// and its name: another project's workspace of the same name is not asked.
+    public var askingAgentsIn: (project: String, workspace: String)?
     /// The control plane's project chosen, kept while This Mac is shown in its place.
     public private(set) var chosen: String?
     /// This Mac is shown, not ``chosen``.
@@ -1097,7 +1098,7 @@ public struct WorkspacesModel: Sendable {
             name: row.name, instance: row.instance, state: row.state, creating: false, mine: mine, owner: owner, chosen: shown && row.name == chosenRow,
             primary: underWay == nil ? primary : nil, why: row.whyNotOpened(for: person.handle, admin: person.admin),
             menu: underWay == nil ? entry + agents + [.copyName] + acts : [.copyName],
-            sessions: shown && mine && row.state == .known(.running) ? sessions[row.name] ?? 0 : 0, busy: underWay, askingAgents: shown && row.name == askingAgentsIn
+            sessions: shown && mine && row.state == .known(.running) ? sessions[row.name] ?? 0 : 0, busy: underWay, askingAgents: shown && askingAgentsIn.map { $0.project == project && $0.workspace == row.name } == true
         )
     }
 

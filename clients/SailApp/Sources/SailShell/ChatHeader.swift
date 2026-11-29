@@ -14,13 +14,18 @@ final class ChatHeader: NSView {
     let glyph: StateGlyph
     let state = NSTextField(labelWithString: "")
     let more: SailButton
+    /// The line whole, on hover while it is cut.
+    let placeTip: Tooltip
     private let ink: ChatInk
 
     init(ink: ChatInk) {
         self.ink = ink
         glyph = StateGlyph(side: 10, look: ink.look)
         more = SailButton(icon: .more, label: "More", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
+        placeTip = Tooltip("", look: ink.look, mono: nil)
         super.init(frame: .zero)
+        placeTip.onlyWhenCut = true
+        placeTip.attach(to: place, saying: "")
         wantsLayer = true
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
         place.font = .systemFont(ofSize: Look.Step.callout.points)
@@ -44,7 +49,7 @@ final class ChatHeader: NSView {
 
     func show(place where: String, state word: String?, mark: TabMark) {
         place.stringValue = `where`
-        place.toolTip = `where`
+        placeTip.text = `where`
         state.stringValue = word ?? ""
         state.isHidden = word == nil
         glyph.mark = mark
