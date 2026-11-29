@@ -40,11 +40,13 @@ package final class LocalProjectView: NSView {
         return shell + " " + title.dropFirst(numbered.count)
     }
 
-    /// This Mac as its person knows it: `computer`, its name as System Settings shows it ("Uday’s
-    /// MacBook Pro"), or `host` when it has none.
+    /// This Mac as its person knows it: `computer`, its name in System Settings › General › About
+    /// ("Uday’s MacBook Pro"), or, with none, `host` without its ".local"; nothing when neither says one.
     static func name(computer: String?, host: String) -> String {
-        guard let computer, !computer.trimmingCharacters(in: .whitespaces).isEmpty else { return host }
-        return computer
+        let computer = computer?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard computer.isEmpty else { return computer }
+        let host = host.trimmingCharacters(in: .whitespaces)
+        return host.hasSuffix(".local") ? String(host.dropLast(".local".count)) : host
     }
 
     /// The name under the title, read from the system's configuration, never asked of the network,

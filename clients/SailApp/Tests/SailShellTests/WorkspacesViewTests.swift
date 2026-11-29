@@ -428,28 +428,28 @@ import Testing
         }
     }
 
-    /// The line under the title is one line at every width: a Mac's name far wider than its room
-    /// takes all the room the buttons leave, less the design's 20 pt, cut at its tail with the whole
-    /// name as its tooltip, at the app's designed width (a 1180 pt window) and the drive's (1024);
-    /// gone at the narrowest card.
+    /// The line under the title is one line at every width: a Mac's name of 120 characters takes all
+    /// the room the buttons leave, less the design's 20 pt, cut at its tail with the whole name as
+    /// its tooltip, at 1276 and 1024 pt windows and at the narrowest card.
     @Test func theLedeIsOneLineWhereItFits() throws {
-        let name = String(repeating: "Uday’s MacBook Pro, the one on the desk upstairs, ", count: 4)
+        let name = String(String(repeating: "Uday’s MacBook Pro, the one upstairs, ", count: 4).prefix(120))
+        try #require(name.count == 120)
         let font = NSFont.systemFont(ofSize: Look.Step.callout.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
-        for window in [1180.0, 1024] {
-            let (local, shown) = try Self.local(width: window - Rail.width - 4 - LeftPanel.width.standard, Self.shells)
+        for width in [1276.0 - Rail.width - 4 - LeftPanel.width.standard, 1024 - Rail.width - 4 - LeftPanel.width.standard, Self.narrowestCard] {
+            let (local, shown) = try Self.local(width: width, Self.shells)
             defer { shown.orderOut(nil) }
             local.macName = name
             local.layoutSubtreeIfNeeded()
             let skeleton = local.skeleton, lede = skeleton.lede, words = skeleton.words.frame, buttons = skeleton.buttons.frame
             let cut = (lede.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode
-            #expect(!lede.isHidden && cut == .byTruncatingTail && lede.maximumNumberOfLines == 1 && lede.toolTip == name, "\(window) pt: cut \(String(describing: cut)), tip \(lede.toolTip ?? "none")")
-            #expect(abs(Double(lede.frame.height) - line) < line / 2, "\(window) pt: the line is \(lede.frame.height) pt high in \(words.width) pt, not one line")
-            #expect(Double(lede.attributedStringValue.size().width) > Double(words.width), "\(window) pt: the name fits whole in \(words.width) pt")
-            #expect(abs(Double(buttons.minX - words.maxX) - PageColumn.headGap) < 0.5, "\(window) pt: the words end \(buttons.minX - words.maxX) pt before the buttons")
+            #expect(!lede.isHidden && cut == .byTruncatingTail && lede.maximumNumberOfLines == 1 && lede.toolTip == name, "\(width) pt: cut \(String(describing: cut)), tip \(lede.toolTip ?? "none")")
+            #expect(abs(Double(lede.frame.height) - line) < line / 2, "\(width) pt: the line is \(lede.frame.height) pt high in \(words.width) pt, not one line")
+            #expect(Double(lede.attributedStringValue.size().width) > Double(words.width), "\(width) pt: the name fits whole in \(words.width) pt")
+            #expect(abs(Double(buttons.minX - words.maxX) - PageColumn.headGap) < 0.5, "\(width) pt: the words end \(buttons.minX - words.maxX) pt before the buttons")
         }
         let (local, shown) = try Self.local(width: Self.narrowestCard, Self.shells)
         defer { shown.orderOut(nil) }
-        #expect(local.skeleton.lede.isHidden && local.newShell.isHidden && !local.newShellIcon.isHidden)
+        #expect(local.narrow && local.newShell.isHidden && !local.newShellIcon.isHidden)
     }
 
     /// A refused name keeps its box at 250 pt with the refusal under it across the column, and
@@ -985,6 +985,10 @@ import Testing
             let local = try Self.inColumn(view.local.skeleton, head: view.local.skeleton.title, content: view.local.list, window: window)
             let sameColumn = near(local.content.minX, project.content.minX) && near(local.content.minY, project.content.minY) && near(local.content.width, project.content.width)
             #expect(near(local.head.origin, project.head.origin) && sameColumn, "\(window) pt: This Mac's head \(local.head) over \(local.content), a project's \(project.head) over \(project.content)")
+            view.local.macName = ""
+            view.layoutSubtreeIfNeeded()
+            let nameless = try Self.inColumn(view.local.skeleton, head: view.local.skeleton.title, content: view.local.list, window: window)
+            #expect(view.local.skeleton.lede.isHidden && near(nameless.content.minY, project.content.minY), "\(window) pt: with no name This Mac's list starts at \(nameless.content.minY), a project's at \(project.content.minY)")
             let at = { (part: NSView) in view.convert(part.alignmentRect(forFrame: part.frame), from: part.superview).maxX }
             #expect(near(at(view.local.newShell), at(view.project.newWorkspace)), "\(window) pt: New Shell ends at \(at(view.local.newShell)), New Workspace at \(at(view.project.newWorkspace))")
             let (account, accountWindow) = try await AccountPaneTests.signedIn(try Desk(AccountPaneTests.goldens), width: width)
@@ -1118,7 +1122,8 @@ import Testing
     @Test func theLedeNamesTheMacAsItsPersonKnowsIt() async throws {
         let host = "sjc22-be111-e287622e-f4b6-4261-bb25-c670db5e7ab5-76B03C2DC9B2.local", computer = "Uday’s MacBook Pro"
         #expect(LocalProjectView.name(computer: computer, host: host) == computer)
-        #expect([nil, "", " "].allSatisfy { LocalProjectView.name(computer: $0, host: host) == host })
+        #expect([nil, "", " "].allSatisfy { LocalProjectView.name(computer: $0, host: host) == String(host.dropLast(".local".count)) })
+        #expect(LocalProjectView.name(computer: nil, host: "studio") == "studio" && LocalProjectView.name(computer: " ", host: "") == "")
         let (view, window, _) = try await Self.listed()
         defer { window.orderOut(nil) }
         view.panel.onChoose(WorkspacesModel.thisMac)

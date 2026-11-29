@@ -142,7 +142,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         self.page = page
         drawn = .page(page)
         ages = nil
-        skeleton.name(page.name, lede: page.lede, narrow: narrow, look: look, titleFont: titleFont)
+        skeleton.name(page.name, lede: narrow ? "" : page.lede, narrow: narrow, look: look, titleFont: titleFont)
         let building = if case .build = page.body { true } else { false }
         listAgain.isHidden = building
         newWorkspace.isHidden = narrow || building
