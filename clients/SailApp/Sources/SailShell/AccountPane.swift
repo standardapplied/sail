@@ -97,12 +97,12 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     let passkeyFrame: ListFrame
     package let passkeyList: SailList
     let passkeyMark: BrandMark
-    let passkeySaid = NSTextField(wrappingLabelWithString: "")
+    let passkeySaid = Words.wrapping()
     let keyFrame: ListFrame
     package let keyList: SailList
     let keyMark: BrandMark
-    let keySaid = NSTextField(wrappingLabelWithString: "")
-    let outSaid = NSTextField(wrappingLabelWithString: "")
+    let keySaid = Words.wrapping()
+    let outSaid = Words.wrapping()
 
     init(flow: AccountFlow, look: Look, title: TitleFont, labels: LabelFont) {
         self.flow = flow
@@ -540,7 +540,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     }
 
     private static func wrapped(_ said: NSAttributedString, width: Double) -> NSTextField {
-        let field = NSTextField(wrappingLabelWithString: "")
+        let field = Words.wrapping()
         field.attributedStringValue = said
         field.preferredMaxLayoutWidth = width
         return field
@@ -763,7 +763,7 @@ final class AccountRowView: NSView {
 
     let mark: Mark
     let title = NSTextField(labelWithString: "")
-    let detail = NSTextField(wrappingLabelWithString: "")
+    let detail = Words.wrapping()
     /// Its controls by size, at its trailing edge or under its words: its own button's, or those its
     /// view lays out.
     var controls: [NSSize] = [] {
@@ -796,7 +796,6 @@ final class AccountRowView: NSView {
         style.alignment = direction == .rightToLeft ? .right : .left
         let ink = warns ? Tint(look.warning) : look.textTertiary
         detail.attributedStringValue = NSAttributedString(string: said, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.footnote.points), .foregroundColor: NSColor(ink), .paragraphStyle: style])
-        detail.isSelectable = false
         [title, detail].forEach(addSubview)
         setAccessibilityElement(false)
     }
