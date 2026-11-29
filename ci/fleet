@@ -147,7 +147,10 @@ Usage:
                                 20 checked saves of 100 KB held to 300 ms at p95), with the
                                 link from client and each stage a drop passes on main (incus
                                 exec's input, tar -x, one sync, sha256sum) measured into the
-                                report, refused a
+                                report, and a drop from client of one 1 GiB file, 10,000 small
+                                files, 200 of 5 MB, a cut one resumed and one left past 2
+                                minutes, each judged against the slower of the link and the
+                                stages, beside the save and the terminal upload of today, refused a
                                 delete while a command runs in it, and deleted with force; a second
                                 is created and stopped,
                                 apply --all leaves both and the template alone; with acme's repos set
@@ -1921,7 +1924,7 @@ print("incus exec input into cat: %s" % rate(GIB, start, end))
 with tarfile.open(os.path.join(work, "big.tar"), "w", format=tarfile.PAX_FORMAT) as tar:
     tar.add(big, arcname="big")
 start, extracted, synced, summed = inside(LAND, os.path.join(work, "big.tar"))
-print("one 1 GiB file: into tar -x %s, then sync -f %s, then sha256sum %s; whole %s" % (rate(GIB, start, extracted), took(extracted, synced), took(synced, summed), rate(GIB, start, summed)))
+print("one 1 GiB file: into tar -x %s, then sync -f %s, then sha256sum %s; whole %s; tar -x and sync %s" % (rate(GIB, start, extracted), took(extracted, synced), took(synced, summed), rate(GIB, start, summed), rate(GIB, start, synced)))
 small = os.path.join(work, "small")
 for folder in range(400):
     os.makedirs(os.path.join(small, "d%d" % folder))
@@ -1931,7 +1934,7 @@ for folder in range(400):
 with tarfile.open(os.path.join(work, "small.tar"), "w", format=tarfile.PAX_FORMAT) as tar:
     tar.add(small, arcname="small")
 start, extracted, synced, summed = inside(LAND, os.path.join(work, "small.tar"))
-print("10,000 files of 4 KiB: into tar -x %s, then sync -f %s, then sha256sum %s; whole %s" % (took(start, extracted), took(extracted, synced), took(synced, summed), took(start, summed)))
+print("10,000 files of 4 KiB: into tar -x %s, then sync -f %s, then sha256sum %s; whole %s; tar -x and sync %s" % (took(start, extracted), took(extracted, synced), took(synced, summed), took(start, summed), took(start, synced)))
 subprocess.run(["rm", "-rf", work], check=True)'
 
 # The link's own rate, the ceiling a drop is held to: one TCP stream of 1 GiB from the sender to
@@ -1965,6 +1968,303 @@ for _ in range(256):
     conn.sendall(block)
 conn.close()'
 
+# From the client, over HOST's private door with HANDLE's token, as the app drops: today's save of
+# 20 MiB and terminal upload of 64 MiB timed first, then a drop of one 1 GiB file with the echo of
+# keys typed meanwhile in a terminal of the same workspace, of 10,000 files of 4 KiB in 400 folders,
+# of 200 files of 5 MB, one cut after a whole file and resumed on a new ticket, and one cut and left
+# past the runner's 2 minutes. Each is judged against the slower of the link's one stream and tar -x
+# and sync of the same payload in that workspace, given as its arguments (MB/s, MB/s, ms).
+readonly DROP_ROWS='import hashlib, json, os, socket, struct, sys, threading, time, urllib.request
+ip, workspace = sys.argv[1], sys.argv[2]
+link, one, many = float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
+token = sys.stdin.readline().strip()
+MIB, GIB, CHUNK = 1 << 20, 1 << 30, 512 << 10
+def text(value):
+    raw = value.encode() if isinstance(value, str) else value
+    return struct.pack(">i", len(raw)) + raw
+def frame(kind, payload=b""):
+    return struct.pack(">i", 1 + len(payload)) + bytes([kind]) + payload
+def exactly(conn, count):
+    data = bytearray()
+    while len(data) < count:
+        more = conn.recv(count - len(data))
+        if not more:
+            raise ConnectionError("the host closed the connection")
+        data += more
+    return bytes(data)
+def read(conn):
+    payload = exactly(conn, struct.unpack(">i", exactly(conn, 4))[0])
+    return payload[0], payload[1:]
+def field(payload, at):
+    size = struct.unpack(">i", payload[at:at + 4])[0]
+    return payload[at + 4:at + 4 + size], at + 4 + size
+def ticket(action):
+    asked = urllib.request.Request(
+        "http://%s:7071/v1/terminal/tickets" % ip,
+        data=json.dumps({"action": action, "project": "acme", "workspace": workspace}).encode(),
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(asked, timeout=30))["ticket"]
+def opened(action):
+    conn = socket.create_connection((ip, 7072), timeout=300)
+    conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    conn.sendall(b"SAILPTY8")
+    if exactly(conn, 8) != b"SAILPTY8":
+        raise SystemExit("not a sail pty host")
+    conn.sendall(frame(9, text(ticket(action))))
+    kind, payload = read(conn)
+    if kind != 32:
+        raise SystemExit("a %s ticket was not welcomed: frame %d %r" % (action, kind, payload[:200]))
+    return conn
+def p95(samples):
+    ordered = sorted(samples)
+    return ordered[-(-len(ordered) * 95 // 100) - 1]
+def ms(since):
+    return (time.monotonic() - since) * 1000
+def mbs(size, millis):
+    return size / (millis / 1000) / 1e6
+block = os.urandom(4 * MIB)
+def content(size, at=0):
+    while at < size:
+        piece = min(CHUNK, size - at, len(block) - at % len(block))
+        yield block[at % len(block):at % len(block) + piece]
+        at += piece
+class Drop:
+    def __init__(self, folder, tops):
+        self.folder, self.tops, self.entries = folder, tops, []
+    def file(self, path, size):
+        self.entries.append((path, False, size))
+    def folder_(self, path):
+        self.entries.append((path, True, 0))
+    def begin(self):
+        size = sum(entry[2] for entry in self.entries)
+        tops = b"".join(text(top) + text("keep_both") for top in self.tops)
+        return frame(62, text(self.folder) + text("") + struct.pack(">qqi", len(self.entries), size, len(self.tops)) + tops), size
+    def send(self, conn, start=(0, 0), until=None):
+        sent = 0
+        for index, (path, folder, size) in enumerate(self.entries):
+            if index < start[0]:
+                continue
+            conn.sendall(frame(64, text(path) + bytes([folder, 0]) + struct.pack(">qq", 1700000000, size)))
+            if folder:
+                continue
+            digest = hashlib.sha256()
+            for at, piece in zip(range(0, size, CHUNK), content(size)):
+                digest.update(piece)
+                if index == start[0] and at < start[1]:
+                    continue
+                if until is not None and sent >= until:
+                    return False
+                conn.sendall(frame(65, b"\x00" + text(piece)))
+                sent += len(piece)
+            conn.sendall(frame(66, text(digest.digest())))
+        conn.sendall(frame(68))
+        return True
+def answer(conn, progress=None):
+    while True:
+        kind, payload = read(conn)
+        if kind == 67:
+            if progress is not None:
+                progress.append(struct.unpack(">qq", payload[:16]))
+            continue
+        return kind, payload
+def landed(conn, what):
+    kind, payload = answer(conn)
+    if kind != 69:
+        raise SystemExit("%s was answered frame %d %r" % (what, kind, payload[:300]))
+def ready(conn, what):
+    kind, payload = read(conn)
+    if kind != 63:
+        raise SystemExit("%s was answered frame %d %r" % (what, kind, payload[:300]))
+    return field(payload, 0)[0].decode()
+def dropped(drop, what):
+    started = time.monotonic()
+    conn = opened("files")
+    begin, size = drop.begin()
+    conn.sendall(begin)
+    ready(conn, what)
+    first = ms(started)
+    drop.send(conn)
+    landed(conn, what)
+    took = ms(started)
+    conn.close()
+    return size, took, first
+terminal = opened("open")
+create = text("fleet-drop") + struct.pack(">i", 0) + text("/home/dev") + text("acme") + text("")
+terminal.sendall(frame(1, create + struct.pack(">ii", 80, 24) + text(workspace) + text("") + text("") + b"\x00"))
+terminal.sendall(frame(2, text("fleet-drop") + b"\x01" + text("") + b"\x01"))
+seq = [0]
+def typed(line, done):
+    seq[0] += 1
+    raw = (line + "; echo " + done + "-$((40+2))\r").encode()
+    terminal.sendall(frame(3, struct.pack(">qi", seq[0], len(raw)) + raw))
+    seen = b""
+    while (done + "-42").encode() not in seen:
+        kind, payload = read(terminal)
+        if kind == 31:
+            raise SystemExit("the terminal was refused: %r" % payload[:300])
+        if kind == 20:
+            seen += payload[12:]
+    return seen
+def echoes(count, stop=None):
+    samples = []
+    while len(samples) < count and not (stop and stop.is_set()):
+        seq[0] += 1
+        started = time.monotonic()
+        terminal.sendall(frame(3, struct.pack(">qi", seq[0], 1) + b"x"))
+        while True:
+            kind, payload = read(terminal)
+            if kind == 20 and b"x" in payload[12:]:
+                break
+        samples.append(ms(started))
+        time.sleep(0.02)
+    seq[0] += 1
+    terminal.sendall(frame(3, struct.pack(">qi", seq[0], 1) + b"\x15"))
+    return samples
+typed("rm -rf /home/dev/fleet-drop*", "cleared")
+files = opened("files")
+body = os.urandom(20 * MIB)
+started = time.monotonic()
+files.sendall(frame(45, struct.pack(">i", 1) + text("/home/dev/fleet-drop-save.bin") + text("absent") + text("") + struct.pack(">q", len(body))))
+sent, acked = 0, 0
+while acked < len(body):
+    while sent < len(body) and sent - acked < 2 * 65536:
+        files.sendall(frame(13, struct.pack(">iq", 1, sent) + text(body[sent:sent + 65536])))
+        sent = min(sent + 65536, len(body))
+    kind, payload = read(files)
+    if kind == 35:
+        acked = struct.unpack(">q", payload[4:12])[0]
+    elif kind != 54:
+        raise SystemExit("the 20 MiB save was answered frame %d %r" % (kind, payload[:300]))
+files.sendall(frame(14, struct.pack(">i", 1) + text(hashlib.sha256(body).digest())))
+while True:
+    kind, payload = read(files)
+    if kind == 56:
+        break
+    if kind not in (35, 54):
+        raise SystemExit("the 20 MiB save ended frame %d %r" % (kind, payload[:300]))
+saved = mbs(len(body), ms(started))
+files.close()
+print("before, the save today of 20 MiB (FilesWrite, 64 KiB chunks, two awaiting their acknowledgement): %.1f MB/s" % saved)
+upload = os.urandom(64 * MIB)
+started = time.monotonic()
+terminal.sendall(frame(12, struct.pack(">i", 7) + text("fleet-drop-upload.bin") + struct.pack(">q", len(upload))))
+sent, acked = 0, 0
+while True:
+    while sent < len(upload) and sent - acked < 2 * 32768:
+        terminal.sendall(frame(13, struct.pack(">iq", 7, sent) + text(upload[sent:sent + 32768])))
+        sent = min(sent + 32768, len(upload))
+    if acked == len(upload):
+        break
+    kind, payload = read(terminal)
+    if kind == 35:
+        acked = struct.unpack(">q", payload[4:12])[0]
+    elif kind in (31, 37):
+        raise SystemExit("the 64 MiB upload was refused: frame %d %r" % (kind, payload[:300]))
+terminal.sendall(frame(14, struct.pack(">i", 7) + text(hashlib.sha256(upload).digest())))
+while True:
+    kind, payload = read(terminal)
+    if kind == 36:
+        break
+    if kind == 37:
+        raise SystemExit("the 64 MiB upload was refused at its end: %r" % payload[:300])
+uploaded = mbs(len(upload), ms(started))
+print("before, the terminal upload today of 64 MiB (PutBegin, 32 KiB chunks, two awaiting their acknowledgement): %.1f MB/s" % uploaded)
+idle = echoes(50)
+big = Drop("/home/dev", ["fleet-drop-big.bin"])
+big.file("fleet-drop-big.bin", GIB)
+stop = threading.Event()
+busy = []
+typing = threading.Thread(target=lambda: busy.extend(echoes(1000, stop)))
+typing.start()
+size, took, first = dropped(big, "the 1 GiB drop")
+stop.set()
+typing.join()
+floor = min(link, one)
+print("P1 one 1 GiB file: %.0f MB/s in %.0f ms; the one stream of the link %.0f MB/s, the tar -x in the workspace and sync %.0f MB/s, so the floor is 80%% of %.0f MB/s" % (mbs(size, took), took, link, one, floor))
+print("P4 first byte: the ticket asked, presented and the drop staged, DropReady after %.0f ms (budget 250, ceiling 500)" % first)
+print("P10 the echo of a key in a terminal of the same workspace: p95 %.0f ms idle, %.0f ms during the 1 GiB drop over %d keys (budget +20, ceiling +50)" % (p95(idle), p95(busy), len(busy)))
+print("gain: the drop moves %.0fx the save today and %.0fx the terminal upload today" % (mbs(size, took) / saved, mbs(size, took) / uploaded))
+failed = []
+if mbs(size, took) < 0.8 * floor:
+    failed.append("P1 under 80% of its floor")
+if first > 500:
+    failed.append("P4 over 500 ms")
+if not busy or p95(busy) > p95(idle) + 50:
+    failed.append("P10 over its ceiling")
+tree = Drop("/home/dev", ["fleet-drop-many"])
+tree.folder_("fleet-drop-many")
+for folder in range(400):
+    tree.folder_("fleet-drop-many/d%d" % folder)
+    for item in range(25):
+        tree.file("fleet-drop-many/d%d/f%d" % (folder, item), 4096)
+size, took, _ = dropped(tree, "the 10,000-file drop")
+bound = max(size / (link * 1e6) * 1000, many)
+print("P2 10,000 files of 4 KiB in 400 folders: %.0f ms; the bytes alone over the link %.0f ms, the tar -x in the workspace and sync %.0f ms (budget +2 s, ceiling +5 s over the slower)" % (took, size / (link * 1e6) * 1000, many))
+if took > bound + 5000:
+    failed.append("P2 over its ceiling")
+mixed = Drop("/home/dev", ["fleet-drop-mixed"])
+mixed.folder_("fleet-drop-mixed")
+for item in range(200):
+    mixed.file("fleet-drop-mixed/f%d.bin" % item, 5000000)
+size, took, _ = dropped(mixed, "the 200-file drop")
+print("P3 200 files of 5 MB: %.0f MB/s in %.0f ms against the floor 80%% of %.0f MB/s" % (mbs(size, took), took, floor))
+if mbs(size, took) < 0.8 * floor:
+    failed.append("P3 under 80% of its floor")
+cut = Drop("/home/dev", ["fleet-drop-cut"])
+cut.folder_("fleet-drop-cut")
+cut.file("fleet-drop-cut/whole.bin", 16 * MIB)
+cut.file("fleet-drop-cut/open.bin", 48 * MIB)
+conn = opened("files")
+begin, size = cut.begin()
+conn.sendall(begin)
+transfer = ready(conn, "the drop to cut")
+cut.send(conn, until=32 * MIB)
+held = (0, 0)
+while held[0] < 2 or held[1] == 0:
+    kind, payload = read(conn)
+    if kind != 67:
+        raise SystemExit("the drop to cut was answered frame %d %r" % (kind, payload[:300]))
+    held = struct.unpack(">qq", payload[:16])
+conn.shutdown(socket.SHUT_RDWR)
+conn.close()
+started = time.monotonic()
+again = opened("files")
+again.sendall(frame(71, text(transfer)))
+kind, payload = read(again)
+if kind != 67:
+    raise SystemExit("the resume was answered frame %d %r" % (kind, payload[:300]))
+entry, received = struct.unpack(">qq", payload[:16])
+cut.send(again, start=(entry, received))
+landed(again, "the resumed drop")
+again.close()
+print("P9 a connection cut after 32 MiB of 64 MiB resumes on a new ticket at entry %d, %d bytes held of it, landed %.0f ms after" % (entry, received, ms(started)))
+if entry != 2 or received < held[1]:
+    failed.append("P9 resumed from entry %d, not inside the file under way past the whole one" % entry)
+lost = Drop("/home/dev", ["fleet-drop-lost.bin"])
+lost.file("fleet-drop-lost.bin", 16 * MIB)
+conn = opened("files")
+begin, _ = lost.begin()
+conn.sendall(begin)
+transfer = ready(conn, "the drop to lose")
+lost.send(conn, until=8 * MIB)
+conn.shutdown(socket.SHUT_RDWR)
+conn.close()
+time.sleep(130)
+again = opened("files")
+again.sendall(frame(71, text(transfer)))
+kind, payload = read(again)
+again.close()
+stages = typed("echo stages-$(ls -a /home/dev | grep -c \"^[.]sail-save-\")-left", "counted")
+left = stages.split(b"stages-")[-1].split(b"-left")[0] if b"-left" in stages else b"?"
+print("P9 a connection cut and left past 2 minutes: the resume answered frame %d %r, %s stages left, %s" % (kind, field(payload, 4)[0].decode(errors="replace") if kind == 55 else "", left.decode(errors="replace"), "nothing added" if b"fleet-drop-lost" not in typed("ls /home/dev", "listed") else "the file was added"))
+if kind != 55 or field(payload, 4)[0] != b"not_resumable" or left != b"0":
+    failed.append("P9 a drop past 2 minutes left something or resumed")
+typed("rm -rf /home/dev/fleet-drop*", "removed")
+seq[0] += 1
+terminal.sendall(frame(3, struct.pack(">qi", seq[0], 5) + b"exit\r"))
+if failed:
+    raise SystemExit("; ".join(failed))'
+
 readonly CLOSE_PRIVATELY='handle=$1 api=$2 terminal=$3 status=0
 sudo sail host config set api-listen "$api" > /dev/null || status=1
 sudo sail host config set terminal-listen "$terminal" > /dev/null || status=1
@@ -1983,7 +2283,13 @@ exit $status'
 # (main) each have their box to themselves when they call this, in a group and in the serial gate
 # alike.
 direct_terminal() {
-  local run=$1 host=$2 from=$3 handle=$4 workspace=${5:-} ip before token status=0
+  privately "$1" "$2" "$3" "$4" sail-direct-terminal.py "$DIRECT_TERMINAL" "${5:-}"
+}
+
+# From box FROM, over HOST's private API and terminal door opened for HANDLE and closed after:
+# python3 runs SCRIPT, saved as NAME, with HOST's private address and ARGS, HANDLE's token on its input.
+privately() {
+  local run=$1 host=$2 from=$3 handle=$4 name=$5 script=$6 args=${7:-} ip before token status=0
   ip=$(internal_ip "$run" "$host")
   [[ -n $ip ]] || { echo "$host has no address"; return 1; }
   before=$(on "$run" "$host" "sudo sail host status --json" | python3 -I -c "$LISTEN_SETTINGS") || before=""
@@ -1994,8 +2300,8 @@ direct_terminal() {
     echo "no token for $handle"
     status=1
   else
-    on "$run" "$from" "cat > /tmp/sail-direct-terminal.py" <<< "$DIRECT_TERMINAL" || status=1
-    [[ $status == 0 ]] && { on "$run" "$from" "python3 /tmp/sail-direct-terminal.py $ip $workspace" <<< "$token" || status=1; }
+    on "$run" "$from" "cat > /tmp/$name" <<< "$script" || status=1
+    [[ $status == 0 ]] && { on "$run" "$from" "python3 /tmp/$name $ip $args" <<< "$token" || status=1; }
   fi
   on "$run" "$host" "cat > /tmp/sail-close-privately && bash /tmp/sail-close-privately $handle $before" <<< "$CLOSE_PRIVATELY" || status=1
   return $status
@@ -2007,6 +2313,25 @@ drop_stages() {
   on "$run" "$host" "cat > /tmp/sail-drop-stages.py" <<< "$DROP_STAGES" || return 1
   said=$(on "$run" "$host" "sudo python3 -I /tmp/sail-drop-stages.py $workspace") || return 1
   printf '%s\n' "$said" | sed "s/^/drop stages on $host: /" | tee -a "$(log_dir "$run")/report.txt"
+}
+
+# The drop rows from FROM into WORKSPACE (a workspace name, its container CONTAINER) on HOST as
+# HANDLE, judged against the link and the stages measured before them, each line into the report;
+# then the host's own account of the 1 GiB drop: how fast its reading thread inflated and hashed,
+# and how long it waited for the workspace to take the bytes.
+drop_rows() {
+  local run=$1 host=$2 from=$3 handle=$4 workspace=$5 container=$6 report link one many said landed status=0
+  report="$(log_dir "$run")/report.txt"
+  link=$(sed -n "s|^link from $from to $host: one TCP stream: .*, \([0-9]*\) MB/s, round trip.*|\1|p" "$report" | tail -n 1)
+  one=$(sed -n "s|^drop stages on $host: one 1 GiB file: .*; tar -x and sync \([0-9]*\) MB/s.*|\1|p" "$report" | tail -n 1)
+  many=$(sed -n "s|^drop stages on $host: 10,000 files of 4 KiB: .*; tar -x and sync \([0-9]*\) ms|\1|p" "$report" | tail -n 1)
+  [[ -n $link && -n $one && -n $many ]] || { echo "the link and the stages were not measured first: '$link' '$one' '$many'"; return 1; }
+  said=$(privately "$run" "$host" "$from" "$handle" sail-drop-rows.py "$DROP_ROWS" "$workspace $link $one $many") || status=1
+  printf '%s\n' "$said" | grep -E '^(before|P[0-9]+|gain)' | sed "s/^/drop on $host: /" | tee -a "$report"
+  [[ $status == 0 ]] || { printf '%s\n' "$said" | tail -n 5; return 1; }
+  landed=$(on "$run" "$host" "sudo journalctl --since '-30min' --no-pager -o cat" | grep -F "pty-host: drop-landed " | grep -F "session=$container " | grep -F "bytes=1073741824 " | tail -n 1)
+  [[ $landed =~ ms=([0-9]+)\ hash_ms=([0-9]+)\ wait_ms=([0-9]+) ]] || { echo "the host logged no landing of the 1 GiB drop: '$landed'"; return 1; }
+  echo "drop stages on $host, after: the 1 GiB drop took ${BASH_REMATCH[1]} ms on the host; its reading thread inflated and hashed for ${BASH_REMATCH[2]} ms ($(( 1073741824 / 1000 / (BASH_REMATCH[2] > 0 ? BASH_REMATCH[2] : 1) )) MB/s) and waited ${BASH_REMATCH[3]} ms for the workspace to take the bytes" | tee -a "$report"
 }
 
 # The link from FROM to HOST: one TCP stream of 1 GiB and the round trip, into the report.
@@ -2936,6 +3261,8 @@ storage() {
     link_rate "$run" main client
   check "$run" "the stages of a drop into eng's workspace on main are measured: incus exec's input, tar -x of one 1 GiB file and of 10,000 small files, one sync, sha256sum where they landed" \
     drop_stages "$run" main acme-eng-own
+  check "$run" "from client, eng drops into her workspace on main: one 1 GiB file and 200 of 5 MB at 80% or more of the slower of the link and tar -x with one sync there, 10,000 small files within 5 s of the slower, the first byte under 500 ms, a key's echo meanwhile under 50 ms more at p95, a cut connection resumed past its whole file, and one left past 2 minutes leaving nothing; today's save and terminal upload timed first" \
+    drop_rows "$run" main client eng eng-own acme-eng-own
   check "$run" "a command is left running in eng's workspace, as an open terminal would be" \
     on "$run" main "sudo sh -c 'nohup incus exec acme-eng-own -- sleep 600 > /dev/null 2>&1 &'"
   check "$run" "eng's delete without force is refused while it runs, naming what runs in it" \
