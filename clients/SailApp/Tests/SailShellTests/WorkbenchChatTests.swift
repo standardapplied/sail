@@ -379,6 +379,31 @@ import Testing
         #expect(back.composer.text == "Fix the berths" && back.conversation.model.sending.isEmpty, "the chat came back holding \(back.composer.text), sending \(back.conversation.model.sending.map(\.text))")
     }
 
+    /// A new chat's first message opening its chat as the sign-in ends: nothing is sent, the chat
+    /// opened for the pane gone is ended, and the same person's sign-in brings the new chat back
+    /// with the words in its field.
+    @Test func aFirstMessageOpeningAsTheSignInEndsComesBackWithItsWords() async throws {
+        let desk = try ChatDesk(), who = Who("uday"), gate = HoldingDesk(desk, holding: "/chats")
+        let (bench, window, local, runner) = try await Self.bench(desk, who: who)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        let calls = ChatPaneTests.client(gate)
+        bench.chatClient = { who.handle == nil ? nil : calls }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        await gate.holding()
+        who.handle = nil
+        bench.standingChanged()
+        gate.release()
+        #expect(await RunnerTabTests.until { posts(desk, ending: ":end") == 1 && !chat.conversation.opening })
+        who.handle = "uday"
+        bench.standingChanged()
+        let back = try #require(bench.chats.values.first, "the chat did not come back")
+        #expect(back.composer.text == "Fix the berths" && posts(desk, ending: "/messages") == 0, "the chat came back holding \(back.composer.text)")
+        #expect(back.conversation.notices == [.refused(ChatWords.signInEnded)], "the chat that came back says \(back.conversation.notices)")
+    }
+
     /// Send pressed as the sign-in ends loses nothing: nothing is posted, and the same person's
     /// sign-in brings the chat back with the words in its field.
     @Test func aSendPressedAsTheSignInEndsLosesNothing() async throws {
