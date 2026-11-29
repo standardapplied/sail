@@ -271,7 +271,7 @@ import Testing
         let disk = Scratch()
         let home = disk.folder("home"), sail = disk.folder("home/sail"), other = disk.folder("home/other")
         let panel = Panel(sail, home: home)
-        await panel.until { $0.admissions == 1 }
+        await panel.until { $0.tree.rootKnown }
         panel.files.send([.filesWatch([WatchedPath(path: FileName(sail), version: "old"), WatchedPath(path: FileName(sail), version: "older"), WatchedPath(path: FileName(other), version: "old")])])
         panel.beats.beat()
         await panel.until { $0.heard.contains { if case .filesChanged = $0 { true } else { false } } }
