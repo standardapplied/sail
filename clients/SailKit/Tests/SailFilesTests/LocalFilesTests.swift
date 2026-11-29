@@ -332,11 +332,11 @@ import Testing
         let files = LocalFiles(folder: sail, named: "~/sail", home: home)
         var events = files.events.makeAsyncIterator()
         files.start()
-        let asks: [(Int32, String)] = [(1, "/docs"), (2, "/pipe"), (3, "/none"), (4, "/out"), (5, "/../outside/secret"), (6, "/shut"), (7, "/loop"), (8, "")]
+        let asks: [(Int32, String)] = [(1, "/docs"), (2, "/pipe"), (3, "/none"), (4, "/out"), (5, "/../outside/secret"), (6, "/shut"), (7, "/loop"), (8, ""), (13, "/" + String(repeating: "a", count: 300))]
         files.send(asks.map { .filesRead(id: $0.0, path: FileName(sail + $0.1), offset: 0, length: 10) } + [.filesRead(id: 9, path: FileName(sail + "/shut"), offset: -1, length: 10)])
         files.send([.filesStat(id: 10, path: FileName(sail + "/none")), .filesStat(id: 11, path: FileName(sail + "/out")), .filesStat(id: 12, path: FileName(sail + "/loop"))])
         var said: [Int32: String] = [:]
-        while said.count < 12, let event = await events.next() {
+        while said.count < 13, let event = await events.next() {
             if case let .frame(.filesRefused(id, _, message)) = event { said[id] = message }
         }
         files.close()
@@ -347,6 +347,7 @@ import Testing
         #expect(said[6] == "Sail may not read shut." && said[7] == "~/sail/loop leads back to itself." && said[12] == said[7])
         #expect(said[8] == "~/sail is a folder, so it is listed, not read.")
         #expect(said[9] == "A read starts at 0 or later and takes 0 bytes or more.")
+        #expect(said[13] == "Sail could not read ~/sail/\(String(repeating: "a", count: 300)).", "a name too long for the disk was said otherwise")
         #expect(said[1] == "~/sail/docs is a folder, so it is listed, not read.")
     }
 

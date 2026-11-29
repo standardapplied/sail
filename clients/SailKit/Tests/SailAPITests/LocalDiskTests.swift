@@ -58,6 +58,13 @@ import Testing
         #expect(!LocalDisk.isVolumeRoot(Array(disk.folder("plain").utf8)) && !LocalDisk.isVolumeRoot(Array((disk.path + "/gone").utf8)))
     }
 
+    /// A Mac's data volume is a disk of its own; `/Users`, firmlinked onto it from the start-up
+    /// disk, is a folder.
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: "/System/Volumes/Data/private")))
+    func aMacsDataVolumeIsADiskAndItsFirmlinkedFoldersAreNot() {
+        #expect(LocalDisk.isVolumeRoot(Array("/System/Volumes/Data".utf8)) && !LocalDisk.isVolumeRoot(Array("/Users".utf8)))
+    }
+
     @Test func aFileIsReadByItsDescriptor() throws {
         let disk = Scratch()
         let file = disk.file("notes.md", "hello, disk")
