@@ -189,9 +189,9 @@ extension Driver {
             return (reached, "the mode menu is \(bench.modeButton?.isEnabled == true ? "offered" : "dimmed")")
         }
         if let name = step.chatModeMenuShot {
-            guard let button = bench.modeButton, button.menu != nil else { return (false, "no mode menu in front") }
+            guard bench.modeButton?.menu != nil else { return (false, "no mode menu in front") }
             return await inBothLooks(name) { file in
-                guard let menu = button.menu, let shot = Shot.begin(.menu, to: file) else { return }
+                guard let button = bench.modeButton, button.window != nil, let menu = button.menu, let shot = Shot.begin(.menu, to: file) else { return }
                 menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
                 MenuOpener.shared.open(button)
                 await shot.taken()

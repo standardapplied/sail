@@ -769,7 +769,8 @@ struct Step: Decodable {
     var chatMode: String?
     /// The chat in front's mode menu is dimmed (true) or offered (false), within `seconds`.
     var chatModeDimmed: Bool?
-    /// The chat in front's mode menu shot open over it, the whole screen, in both looks.
+    /// The chat in front's mode menu shot open over it, the whole screen, in both looks; its button
+    /// taken anew in each, since a change of look makes the composer again.
     var chatModeMenuShot: String?
     /// The chat in front's composer holds these words, as if typed over what it held.
     var chatDraft: String?

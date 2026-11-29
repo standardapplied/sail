@@ -196,6 +196,11 @@ import Testing
         let eyebrow = card.eyebrow
         #expect(Double(eyebrow.attributedStringValue.size().width) <= Double(eyebrow.frame.width), "the eyebrow is cut: \(eyebrow.stringValue) in \(eyebrow.frame.width) pt")
         #expect(eyebrow.stringValue == "NEEDS YOU", "a narrow card's eyebrow is not short (4o): \(eyebrow.stringValue)")
+        card.frame.size.height = card.fit(140)
+        card.foot.layoutSubtreeIfNeeded()
+        let boxes = card.foot.buttons.map { $0.alignmentRect(forFrame: $0.frame) }
+        #expect(boxes.allSatisfy { card.foot.bounds.contains($0) }, "a button runs out of a 140 pt card: \(boxes) in \(card.foot.bounds)")
+        #expect(zip(boxes, boxes.dropFirst()).allSatisfy { !$0.intersects($1) }, "buttons overlap in a 140 pt card: \(boxes)")
         view.stopFollowing()
     }
 
