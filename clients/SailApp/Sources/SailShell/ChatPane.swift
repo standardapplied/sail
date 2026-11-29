@@ -281,24 +281,19 @@ final class ChatPane: NSView {
     }
 }
 
-/// A new chat before its first message (1d): the harness's chip, where it will work, and one line.
+/// A new chat before its first message (1d): the harness's chip and where it will work; the
+/// composer's placeholder says what to ask.
 @MainActor
 final class EmptyChat: NSView {
     let chip: HarnessChip
     let title = Words.wrapping()
-    let line = Words.wrapping()
 
     init(_ harness: String, workspace: (project: String, name: String), ink: ChatInk, titles: TitleFont) {
         chip = HarnessChip(NewSessionWords.monogram(harness), ink: ink, large: true)
         super.init(frame: .zero)
         title.attributedStringValue = ink.centred("Start a conversation in \(workspace.name)", titles.font(.title2) as NSFont, ink.look.text, line: 1.2)
-        line.attributedStringValue = ink.centred(
-            "\(harness) works in \(workspace.project)’s files on the runner. Ask it to change, explain or build something.", .systemFont(ofSize: Look.Step.callout.points),
-            ink.look.textSecondary, line: 1.5
-        )
-        for view in [chip, title, line] as [NSView] {
-            addSubview(view)
-        }
+        addSubview(chip)
+        addSubview(title)
     }
 
     @available(*, unavailable)
@@ -314,13 +309,9 @@ final class EmptyChat: NSView {
         super.layout()
         let width = min(520, Double(bounds.width)) - 52, start = (Double(bounds.width) - width) / 2
         let titleHeight = Double(title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 30)
-        let lineHeight = Double(line.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 20)
-        let total = HarnessChip.large + 14 + titleHeight + 14 + lineHeight
-        var y = (Double(bounds.height) - total) / 2
+        var y = (Double(bounds.height) - HarnessChip.large - 14 - titleHeight) / 2
         chip.frame = NSRect(x: (Double(bounds.width) - chip.width) / 2, y: y, width: chip.width, height: HarnessChip.large)
         y += HarnessChip.large + 14
         title.frame = NSRect(x: start, y: y, width: width, height: titleHeight)
-        y += titleHeight + 14
-        line.frame = NSRect(x: start, y: y, width: width, height: lineHeight)
     }
 }
