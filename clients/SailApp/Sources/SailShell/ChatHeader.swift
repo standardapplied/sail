@@ -58,8 +58,9 @@ final class ChatHeader: NSView {
         needsLayout = true
     }
 
-    /// Laid out from the leading edge: the title at most 420 pt, then where it runs, which gives way
-    /// first, cut at its end; the state and ⋯ at the trailing edge, whole.
+    /// Laid out from the leading edge as one phrase (1a): the title at most 420 pt, where it runs,
+    /// then 10 pt on the state's glyph and word; where it runs gives way first, cut at its end, and
+    /// the state stays whole. ⋯ alone at the trailing edge.
     override func layout() {
         super.layout()
         let width = Double(bounds.width), middle = Self.height / 2
@@ -70,25 +71,21 @@ final class ChatHeader: NSView {
         let moreSize = more.intrinsicContentSize
         let moreX = width - 12 - Double(moreSize.width)
         more.frame = more.frame(forAlignmentRect: NSRect(x: moreX, y: middle - Double(moreSize.height) / 2, width: Double(moreSize.width), height: Double(moreSize.height)))
-        var trailing = moreX - 10
-        if !state.isHidden {
-            let stateWidth = Double(state.fittingSize.width)
-            trailing -= stateWidth
-            place(state, x: trailing, width: stateWidth)
-            trailing -= 6
-        }
-        if !glyph.isHidden {
-            trailing -= glyph.side
-            glyph.frame = NSRect(x: trailing, y: middle - glyph.side / 2, width: glyph.side, height: glyph.side)
-            trailing -= 10
-        }
+        let glyphWidth = glyph.isHidden ? 0 : glyph.side, stateWidth = state.isHidden ? 0 : Double(state.fittingSize.width)
+        let stateRoom = glyphWidth + stateWidth + (glyphWidth > 0 && stateWidth > 0 ? 6 : 0), end = moreX - 10 - (stateRoom > 0 ? stateRoom + 10 : 0)
         chip.frame = NSRect(x: 16, y: middle - HarnessChip.height / 2, width: chip.width, height: HarnessChip.height)
         let start = 16 + chip.width + 10
-        let titleWidth = min(Double(title.fittingSize.width), 420, max(0, trailing - start))
+        let titleWidth = min(Double(title.fittingSize.width), 420, max(0, end - start))
         place(title, x: start, width: titleWidth)
-        let placeStart = start + titleWidth + 10
-        place(self.place, x: placeStart, width: trailing - placeStart)
-        self.place.isHidden = trailing - placeStart < 40
+        let placeStart = start + titleWidth + 10, placeWidth = min(Double(self.place.fittingSize.width), end - placeStart)
+        self.place.isHidden = placeWidth < 40
+        place(self.place, x: placeStart, width: placeWidth)
+        var x = self.place.isHidden ? start + titleWidth + 10 : placeStart + placeWidth + 10
+        if !glyph.isHidden {
+            glyph.frame = NSRect(x: x, y: middle - glyph.side / 2, width: glyph.side, height: glyph.side)
+            x += glyph.side + 6
+        }
+        if !state.isHidden { place(state, x: x, width: stateWidth) }
     }
 
     override func draw(_: NSRect) {

@@ -35,6 +35,16 @@ import Testing
         #expect(started.first??.form == .chat && started.first??.mode == "default")
     }
 
+    /// Someone else signed in is offered terminals until the server says how they work: the last
+    /// person's way of working is not theirs.
+    @Test func anotherPersonIsOfferedTerminalsUntilTheServerSays() async throws {
+        let (view, window, _) = try await Self.opened("chat")
+        defer { window.orderOut(nil) }
+        #expect(view.preference == .chat)
+        view.person = WorkspacesModel.Person(handle: "dana", admin: false, confirmed: true, controlPlane: view.person.controlPlane)
+        #expect(view.preference == .terminal, "the last person's way of working was kept for another")
+    }
+
     /// Both: the harness that opens both ways has a Form, Chat and Terminal as segments (4k), its
     /// first form chosen; a click on Chat offers the chat modes and starts a chat.
     @Test func bothOffersAFormForEachHarness() async throws {

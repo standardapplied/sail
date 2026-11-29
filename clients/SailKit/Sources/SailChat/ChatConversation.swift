@@ -29,6 +29,11 @@ public final class ChatConversation {
     private var restored: Int?
     private var offered: Set<Int> = []
     private var following: Task<Void, Never>?
+    /// The messages waiting for the one being posted, so the chat takes them in the order sent.
+    private var outbox: [(id: Int, text: String)] = []
+    private var posting = false
+    /// The end asked of the server, which a second close waits for rather than asking again.
+    private var ending: Task<SailError?, Never>?
     private let client: @MainActor () -> SailClient?
 
     /// Something it draws changed.
@@ -123,8 +128,10 @@ public final class ChatConversation {
     }
 
     /// Says `text`, opening the chat first for a new chat, then following it with `readers`; the
-    /// earlier unsent messages are let go. The text the draft gets back when nothing was asked of
-    /// the chat; a refused or lost send is in ``ChatModel/unsent``, for ``draft(_:)``.
+    /// earlier unsent messages are let go. A message sent while another is being posted waits for
+    /// it, its send returning at once, so the chat logs them in the order they were sent. The text
+    /// the draft gets back when nothing was asked of the chat; a refused or lost send is in
+    /// ``ChatModel/unsent``, for ``draft(_:)``.
     public func send(_ text: String, following readers: ChatReaders) async -> String? {
         guard !text.allSatisfy(\.isWhitespace), let client = client() else { return text }
         refusal = nil
@@ -136,14 +143,20 @@ public final class ChatConversation {
             onChange()
             return text
         }
-        let id = model.send(text)
+        outbox.append((model.send(text), text))
         onChange()
-        do throws(SailError) {
-            model.sent(id, try await client.send(.send(text, chat: chat)))
-        } catch {
-            model.notSent(id, error)
+        guard !posting else { return nil }
+        posting = true
+        defer { posting = false }
+        while !outbox.isEmpty {
+            let (id, said) = outbox.removeFirst()
+            do throws(SailError) {
+                model.sent(id, try await client.send(.send(said, chat: chat)))
+            } catch {
+                model.notSent(id, error)
+            }
+            onChange()
         }
-        onChange()
         return nil
     }
 
@@ -161,7 +174,10 @@ public final class ChatConversation {
             refusal = error.description
             throw error
         }
-        guard onOpened(opened.session) else { throw .unsendable("the pane is gone") }
+        guard onOpened(opened.session) else {
+            _ = try? await client.send(.endChat(opened.session))
+            throw .unsendable("the pane is gone")
+        }
         chat = opened.session
         follow(readers)
         return opened.session
@@ -181,9 +197,18 @@ public final class ChatConversation {
     }
 
     /// Ends the chat on the server, its process and the chat for good: nil once it confirms (or the
-    /// chat is already gone there), else why not. A new chat ends with no call.
+    /// chat is already gone there), else why not. A new chat ends with no call; a close while the
+    /// end is asked waits for that answer, and only one not confirmed is asked again.
     public func end() async -> SailError? {
         guard let chat else { return nil }
+        let asked = ending ?? Task { await ended(chat) }
+        ending = asked
+        let refused = await asked.value
+        if refused != nil, ending == asked { ending = nil }
+        return refused
+    }
+
+    private func ended(_ chat: String) async -> SailError? {
         guard let client = client() else { return .signIn(.signedOut) }
         do throws(SailError) {
             _ = try await client.send(.endChat(chat))
@@ -208,14 +233,33 @@ public final class ChatConversation {
         }
     }
 
-    /// The working line while a turn is open and not waiting on the person: the open step in its
-    /// words and since when, else "Working" since the turn's last row began.
-    public var working: (words: String, since: Date)? {
+    /// What the working line says: the open step's words and what it acts on, and since when; the
+    /// open call's row, which the line speaks for while it runs (1a), so the row waits until it
+    /// closes.
+    public struct Working: Equatable, Sendable {
+        public let words: String
+        public let target: String
+        public let since: Date
+        public let row: Int?
+    }
+
+    /// The working line while a turn is open and not waiting on the person: the open step, else
+    /// "Working" since the person's message.
+    public var working: Working? {
         guard model.turnOpen, !model.ended, model.state != .needsYou else { return nil }
-        for row in model.rows.reversed() {
-            if case let .tool(tool) = row.kind, tool.state == .running { return (tool.call.words, row.at) }
-            if case .said = row.kind { return ("Working", row.at) }
+        for (index, row) in model.rows.enumerated().reversed() {
+            if case let .tool(tool) = row.kind, tool.state == .running {
+                return Working(words: tool.call.words, target: ChatWords.target(tool.call.detail), since: row.at, row: index)
+            }
+            if case .said = row.kind { return Working(words: ChatWords.working, target: "", since: row.at, row: nil) }
         }
-        return ("Working", model.rows.last?.at ?? Date())
+        return Working(words: ChatWords.working, target: "", since: model.rows.last?.at ?? Date(), row: nil)
+    }
+
+    /// The mode in New session's words while the chat is still in the mode it started in; none
+    /// once another is in force, whose words New session did not give.
+    public var modeWords: String? {
+        if let mode = model.mode, mode != agent.mode { return nil }
+        return agent.modeLabel
     }
 }

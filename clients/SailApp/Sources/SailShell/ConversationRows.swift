@@ -85,7 +85,7 @@ final class SaidRow: RowView {
 @MainActor
 final class TextRow: RowView {
     let blocks: BlockStack
-    private let clipped = NSTextField(labelWithString: "Cut for length")
+    private let clipped = NSTextField(labelWithString: ChatWords.clipped)
     private var settled = 0
     private var open = 0
     private let ink: ChatInk
@@ -182,12 +182,11 @@ final class ToolRow: RowView {
     override func show(_ row: ChatModel.Row) -> Bool {
         guard case let .tool(tool) = row.kind else { return false }
         words.stringValue = tool.call.words
-        target.stringValue = Self.target(tool.call.detail)
+        target.stringValue = ChatWords.target(tool.call.detail)
         toolTip = target.stringValue.isEmpty ? nil : target.stringValue
-        let steps = tool.rows.count
-        meta.stringValue = tool.state == .failed ? "failed" : steps > 0 ? "\(steps) \(steps == 1 ? "step" : "steps")" : ""
+        meta.stringValue = ChatWords.outcome(tool)
         meta.textColor = NSColor(tool.state == .failed ? Tint(ink.look.error) : ink.look.textTertiary)
-        mark.image = SymbolInk.image(Self.symbol(tool.call.kind), points: 11, weight: .regular, colour: ink.look.textTertiary, accessibility: tool.call.words)
+        mark.image = SymbolInk.image(ChatWords.symbol(tool.call.kind), points: 11, weight: .regular, colour: ink.look.textTertiary, accessibility: tool.call.words)
         return true
     }
 
@@ -209,32 +208,6 @@ final class ToolRow: RowView {
         place(target, x: start, width: width - start - (metaWidth > 0 ? metaWidth + 8 : 0))
         place(meta, x: width - metaWidth, width: metaWidth)
         return Self.height
-    }
-
-    /// What a call acted on, as its detail names it: the command, the file, the search, the address.
-    static func target(_ detail: ChatDetail) -> String {
-        switch detail {
-        case let .command(command): command.line ?? ""
-        case let .edit(changes): changes.first?.path.map { changes.count > 1 ? "\($0) and \(changes.count - 1) more" : $0 } ?? ""
-        case let .read(read): read.path ?? ""
-        case let .search(search): [search.what.map { "“\($0)”" }, search.where.map { "in \($0)" }].compactMap(\.self).joined(separator: " ")
-        case let .fetch(fetch): fetch.address ?? ""
-        case let .other(other): other.name
-        case .unknown: ""
-        }
-    }
-
-    static func symbol(_ kind: Open<ChatToolKind>) -> String {
-        switch kind {
-        case .known(.command): "terminal"
-        case .known(.edit): "pencil"
-        case .known(.read): "doc.text"
-        case .known(.search): "magnifyingglass"
-        case .known(.web): "globe"
-        case .known(.agent): "person.2"
-        case .known(.mcp): "puzzlepiece"
-        default: "wrench.adjustable"
-        }
     }
 }
 
@@ -263,9 +236,11 @@ final class LineRow: RowView {
     override func show(_ row: ChatModel.Row) -> Bool {
         let said: (words: String, ink: Tint, open: Bool)
         switch row.kind {
-        case let .note(note): said = (Self.words(note), ink.look.textTertiary, false)
+        case let .note(note): said = (ChatWords.note(note), ink.look.textTertiary, false)
         case let .failed(failed): said = (failed.words, Tint(ink.look.error), false)
-        case let .request(request): said = Self.words(request, look: ink.look)
+        case let .request(request):
+            let asked = ChatWords.request(request)
+            said = (asked.words, asked.open ? ink.look.textSecondary : ink.look.textTertiary, asked.open)
         default: return false
         }
         let font = NSFont.systemFont(ofSize: Look.Step.footnote.points)
@@ -282,59 +257,25 @@ final class LineRow: RowView {
         glyph.frame.origin = NSPoint(x: 2, y: 9 - glyph.side / 2)
         return height
     }
-
-    static func words(_ note: ChatModel.Note) -> String {
-        switch note {
-        case let .told(words): words
-        case let .retrying(retrying): "Busy, retrying in \(max(1, (retrying.delayMs + 999) / 1000)) s (attempt \(retrying.attempt) of \(retrying.attempts))"
-        case .compacted: "Earlier messages summarised to make room"
-        case .stopped: "Stopped"
-        case let .refused(refused): refused.words
-        case let .unreadable(unreadable): unreadable.tooLarge ? "Too large to show" : "This item could not be read"
-        case .undecodable: "This item could not be read"
-        }
-    }
-
-    static func words(_ request: ChatModel.Request, look: Look) -> (words: String, ink: Tint, open: Bool) {
-        let asked: String = switch request.asked {
-        case let .permission(permission): permission.words
-        case let .question(question): question.questions.first?.question ?? question.questions.first?.header ?? "A question"
-        case .plan: "A plan to approve"
-        case .unreadable: "A request this app cannot read"
-        }
-        guard let closed = request.closed else { return (asked, look.textSecondary, true) }
-        let how: String = switch closed {
-        case let .answered(answered):
-            switch answered.decision {
-            case .known(.allow): "allowed"
-            case .known(.allowAlways): "always allowed"
-            case .known(.deny): "denied"
-            default: "answered"
-            }
-        case .withdrawn: "withdrawn"
-        case .ended: "not answered"
-        case .refused: "answered elsewhere"
-        }
-        return ("\(asked) · \(how)", look.textTertiary, false)
-    }
 }
 
-/// What the turn is doing now, under the last row: three dots, the open step in its words, and
-/// how long it has run.
+/// What the turn is doing now, under the last row (1a): three dots, the open step in its words
+/// and what it acts on in mono, and how long it has run.
 @MainActor
 final class WorkingLine: Fitted {
     let words = NSTextField(labelWithString: "")
+    let target = NSTextField(labelWithString: "")
     let time = NSTextField(labelWithString: "")
-    private let dots: [CALayer] = (0 ..< 3).map { _ in CALayer() }
-    private let ink: ChatInk
+    let dots: [CALayer] = (0 ..< 3).map { _ in CALayer() }
 
     init(ink: ChatInk) {
-        self.ink = ink
         super.init(frame: .zero)
         wantsLayer = true
         words.font = .systemFont(ofSize: 12.5)
         words.textColor = NSColor(ink.look.textSecondary)
-        words.lineBreakMode = .byTruncatingTail
+        target.font = ink.codeFont(11.5)
+        target.textColor = NSColor(ink.look.textSecondary)
+        target.lineBreakMode = .byTruncatingTail
         time.font = ink.codeFont(11)
         time.textColor = NSColor(ink.look.textTertiary)
         for (index, dot) in dots.enumerated() {
@@ -343,8 +284,10 @@ final class WorkingLine: Fitted {
             dot.backgroundColor = NSColor(Tint(ink.look.info)).cgColor
             layer?.addSublayer(dot)
         }
-        addSubview(words)
-        addSubview(time)
+        for view in [words, target, time] {
+            addSubview(view)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(pulse), name: Motion.changed, object: nil)
     }
 
     @available(*, unavailable)
@@ -352,30 +295,31 @@ final class WorkingLine: Fitted {
         nil
     }
 
-    static let pulse = "pulse"
+    func show(_ working: ChatConversation.Working, now: Date) {
+        words.stringValue = working.words
+        target.stringValue = working.target
+        target.isHidden = working.target.isEmpty
+        time.stringValue = ChatWords.elapsed(since: working.since, now: now)
+        pulse()
+    }
 
-    func show(_ said: String, since: Date, now: Date) {
-        words.stringValue = said
-        let seconds = max(0, Int(now.timeIntervalSince(since)))
-        time.stringValue = seconds >= 3600 ? String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60) : String(format: "%d:%02d", seconds / 60, seconds % 60)
+    @objc private func pulse() {
         for (index, dot) in dots.enumerated() {
-            guard dot.animation(forKey: Self.pulse) == nil, !Motion.shared.reduced else { continue }
-            let pulse = CABasicAnimation(keyPath: "opacity")
-            pulse.fromValue = 1
-            pulse.toValue = 0.25
-            pulse.duration = Look.Timing.pulse / 2
-            pulse.beginTime = CACurrentMediaTime() + Double(index) * 0.2
-            pulse.autoreverses = true
-            pulse.repeatCount = .infinity
-            dot.add(pulse, forKey: Self.pulse)
+            Motion.pulse(dot, true, begin: Double(index) * 0.2)
         }
     }
 
     override func fit(_ width: Double) -> Double {
         let start = 3 * 8 + 1.0, timeWidth = Double(time.fittingSize.width)
-        let wordsWidth = min(Double(words.fittingSize.width), width - start - timeWidth - 9)
-        words.frame = NSRect(x: start, y: 2, width: max(0, wordsWidth), height: Double(words.fittingSize.height))
-        time.frame = NSRect(x: start + wordsWidth + 9, y: 3, width: timeWidth, height: Double(time.fittingSize.height))
+        let wordsWidth = min(Double(words.fittingSize.width), max(0, width - start - timeWidth - 9))
+        words.frame = NSRect(x: start, y: 2, width: wordsWidth, height: Double(words.fittingSize.height))
+        var end = start + wordsWidth
+        if !target.isHidden {
+            let targetWidth = min(Double(target.fittingSize.width), max(0, width - end - 6 - timeWidth - 9))
+            target.frame = NSRect(x: end + 6, y: 3, width: targetWidth, height: Double(target.fittingSize.height))
+            end += 6 + targetWidth
+        }
+        time.frame = NSRect(x: end + 9, y: 3, width: timeWidth, height: Double(time.fittingSize.height))
         return 22
     }
 }

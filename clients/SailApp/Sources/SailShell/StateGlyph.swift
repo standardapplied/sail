@@ -20,18 +20,21 @@ final class StateGlyph: NSView {
     let side: Double
     private let shape = CAShapeLayer()
     private let halo = CAShapeLayer()
-    private let arc = CAShapeLayer()
+    /// Working's ring and its turning quarter, the house spinner's at this size, at 1b's pace.
+    let ring: SpinnerRing
 
     init(side: Double, look: Look) {
         self.side = side
         self.look = look
+        ring = SpinnerRing(size: side, width: Self.stroke(side), period: 0.9)
         super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
         wantsLayer = true
         layer?.masksToBounds = false
-        for part in [halo, shape, arc] {
+        for part in [halo, shape] {
             part.frame = bounds
             layer?.addSublayer(part)
         }
+        layer?.addSublayer(ring.layer)
         NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: nil)
         paint()
     }
@@ -50,56 +53,30 @@ final class StateGlyph: NSView {
     }
 
     /// The stroke of a ring or an arc: 2 pt at a tab's size and under, 1.5 pt larger.
-    var stroke: Double {
+    static func stroke(_ side: Double) -> Double {
         side <= 9 ? 2 : 1.5
     }
 
-    var isTurning: Bool {
-        arc.animation(forKey: Self.turnKey) != nil
-    }
-
     @objc private func motionChanged() {
-        paint()
+        ring.turn(mark == .working)
     }
 
     private func paint() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let box = CGRect(x: 0, y: 0, width: side, height: side)
-        let ring = CGPath(ellipseIn: box.insetBy(dx: stroke / 2, dy: stroke / 2), transform: nil)
-        let paint = Self.paint(mark, look: look)
-        shape.path = mark == .ended ? CGPath(roundedRect: box, cornerWidth: 2, cornerHeight: 2, transform: nil) : mark == .none ? nil : mark == .error || mark == .working ? ring : CGPath(ellipseIn: box, transform: nil)
+        let box = CGRect(x: 0, y: 0, width: side, height: side), paint = Self.paint(mark, look: look)
+        shape.path = mark == .working ? nil : Self.shape(mark, in: box)
         shape.fillColor = paint.fill.map { NSColor($0).cgColor }
         shape.strokeColor = paint.ring.map { NSColor($0).cgColor }
-        shape.lineWidth = stroke
+        shape.lineWidth = Self.stroke(side)
         let reach = side <= 9 ? 2.0 : 3.0
         halo.path = mark == .needsYou ? CGPath(ellipseIn: box.insetBy(dx: -reach, dy: -reach), transform: nil) : nil
         halo.fillColor = NSColor(Tint(look.error, alpha: 0.22)).cgColor
-        let quarter = CGMutablePath()
-        quarter.addArc(center: CGPoint(x: side / 2, y: side / 2), radius: (side - stroke) / 2, startAngle: .pi / 4, endAngle: 3 * .pi / 4, clockwise: false)
-        arc.path = mark == .working ? quarter : nil
-        arc.fillColor = nil
-        arc.strokeColor = NSColor(Tint(look.info)).cgColor
-        arc.lineWidth = stroke
-        arc.lineCap = .butt
-        arc.isGeometryFlipped = false
-        arc.isGeometryFlipped = arc.contentsAreFlipped()
         CATransaction.commit()
-        turn(mark == .working)
+        ring.paint(SpinnerInk(track: Tint(look.info, alpha: 0.3), arc: Tint(look.info)))
+        ring.place(at: CGPoint(x: side / 2, y: side / 2), hidden: mark != .working)
+        ring.turn(mark == .working)
     }
-
-    private func turn(_ on: Bool) {
-        guard on, !Motion.shared.reduced else { return arc.removeAnimation(forKey: Self.turnKey) }
-        guard !isTurning else { return }
-        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
-        turn.fromValue = 0
-        turn.toValue = -2 * Double.pi
-        turn.duration = 0.9
-        turn.repeatCount = .infinity
-        arc.add(turn, forKey: Self.turnKey)
-    }
-
-    static let turnKey = "turn"
 
     /// What `mark` draws in `look`: its fill and its ring.
     static func paint(_ mark: TabMark, look: Look) -> (fill: Tint?, ring: Tint?) {
@@ -113,28 +90,39 @@ final class StateGlyph: NSView {
         }
     }
 
+    /// `mark`'s still shape in `box`: a dot, a ring (error, and working's track), a square.
+    static func shape(_ mark: TabMark, in box: CGRect) -> CGPath? {
+        let stroke = Self.stroke(Double(box.width))
+        switch mark {
+        case .none: return nil
+        case .ended: return CGPath(roundedRect: box, cornerWidth: 2, cornerHeight: 2, transform: nil)
+        case .error, .working: return CGPath(ellipseIn: box.insetBy(dx: stroke / 2, dy: stroke / 2), transform: nil)
+        case .needsYou, .unseenTurn: return CGPath(ellipseIn: box, transform: nil)
+        }
+    }
+
     /// The side of the mark in a menu item's slot.
     static let menuSide = 8.0
 
     /// `mark` still, drawn into the current context in `box`, in `look`: a menu item's slot.
     static func draw(_ mark: TabMark, in box: NSRect, look: Look) {
-        let paint = Self.paint(mark, look: look), side = Double(box.width), stroke = side <= 9 ? 2.0 : 1.5
-        let path = mark == .ended ? NSBezierPath(roundedRect: box, xRadius: 2, yRadius: 2) : NSBezierPath(ovalIn: paint.ring == nil ? box : box.insetBy(dx: stroke / 2, dy: stroke / 2))
+        guard let context = NSGraphicsContext.current?.cgContext, let path = shape(mark, in: box) else { return }
+        let paint = Self.paint(mark, look: look), stroke = Self.stroke(Double(box.width))
+        context.setLineWidth(stroke)
+        context.addPath(path)
         if let fill = paint.fill {
-            NSColor(fill).setFill()
-            path.fill()
-        }
-        if let ring = paint.ring {
-            NSColor(ring).setStroke()
-            path.lineWidth = stroke
-            path.stroke()
+            context.setFillColor(NSColor(fill).cgColor)
+            context.fillPath()
+        } else if let ring = paint.ring {
+            context.setStrokeColor(NSColor(ring).cgColor)
+            context.strokePath()
         }
         guard mark == .working else { return }
-        let arc = NSBezierPath()
-        arc.appendArc(withCenter: NSPoint(x: Double(box.midX), y: Double(box.midY)), radius: (side - stroke) / 2, startAngle: 45, endAngle: 135)
-        arc.lineWidth = stroke
-        NSColor(Tint(look.info)).setStroke()
-        arc.stroke()
+        context.translateBy(x: box.minX, y: box.minY)
+        context.addPath(SpinnerRing.quarter(size: Double(box.width), width: stroke))
+        context.setStrokeColor(NSColor(Tint(look.info)).cgColor)
+        context.strokePath()
+        context.translateBy(x: -box.minX, y: -box.minY)
     }
 }
 

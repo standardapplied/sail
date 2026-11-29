@@ -127,7 +127,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         planeRow = AccountRowView(.icon(.cloud), title: "", mono: true, direction: .leftToRight, look: look, labels: labels)
         planeHead = Self.head(AccountPage.controlPlane, look: look, labels: labels)
         workRow = AccountRowView(.icon(.terminal), title: AccountPage.howYouWork, direction: .leftToRight, look: look, labels: labels)
-        workChoice = Segments(FormPreference.allCases.map(Optional.some), chosen: nil, step: .footnote, look: look) { $0.map(AccountPage.form) ?? "" }
+        workChoice = Segments(FormPreference.allCases.map(Optional.some), chosen: nil, step: .footnote, height: ButtonSize.small.height, look: look) { $0.map(AccountPage.form) ?? "" }
         super.init(frame: .zero)
         compose()
         show()
@@ -487,7 +487,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         workChoice.chosen = howYouWork.chosen
         workChoice.isEnabled = howYouWork.choosable
         workChoice.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-        workRow.controls = [NSSize(width: workChoice.fittingSize.width, height: ButtonSize.small.height)]
+        workRow.controls = [workChoice.fittingSize]
     }
 
     /// The control plane row's controls: Sign In Again, while shown.

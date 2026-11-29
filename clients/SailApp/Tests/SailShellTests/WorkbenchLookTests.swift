@@ -613,15 +613,14 @@ import Testing
     }
 
     /// W2 and scenario 33: the workbench adds a pane's view in one place, `TabView.addPane`,
-    /// called once, when a terminal pane is made, and for a chat pane when it is made and when a
-    /// change of look makes it again; nothing else it adds is a pane (the tab view's divider before
-    /// its file pane is a divider).
+    /// called once when a terminal pane is made and once when a chat pane is; nothing else it adds
+    /// is a pane (the tab view's divider before its file pane is a divider).
     @Test func aPanesViewIsAddedOnlyToItsTabsView() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources/SailShell")
         let source = try String(contentsOf: sources.appending(path: "WorkbenchView.swift"), encoding: .utf8)
         let chats = try String(contentsOf: sources.appending(path: "WorkbenchChats.swift"), encoding: .utf8)
-        #expect(chats.matches(of: /addSubview\(/).isEmpty && chats.matches(of: /\.addPane\(/).count == 2, "a chat pane is added other than when it is made or made again")
+        #expect(chats.matches(of: /addSubview\(/).isEmpty && chats.matches(of: /\.addPane\(/).count == 1, "a chat pane is added other than when it is made")
         let added = source.matches(of: /addSubview\((\w+)/).map { String($0.output.1) }
         #expect(Set(added) == ["room", "empty", "banner", "pane", "divider", "fileDivider"], "\(added)")
         #expect(added.filter { $0 == "pane" }.count == 1)

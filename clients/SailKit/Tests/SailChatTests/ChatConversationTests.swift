@@ -35,6 +35,67 @@ final class LosesAnswers: Transport, Sendable {
     }
 }
 
+/// A desk that holds the first call to a path ending in `suffix` until let go, and counts the
+/// calls to such a path that reached it.
+final class Gate: Transport, Sendable {
+    private struct State {
+        var arrived = 0
+        var held: CheckedContinuation<Void, Never>?
+        var watcher: CheckedContinuation<Void, Never>?
+    }
+
+    private let desk: ChatDesk
+    private let suffix: String
+    private let state = Mutex(State())
+
+    init(_ desk: ChatDesk, holding suffix: String) {
+        self.desk = desk
+        self.suffix = suffix
+    }
+
+    var arrived: Int {
+        state.withLock { $0.arrived }
+    }
+
+    /// Returns once the first such call is held.
+    func holding() async {
+        await withCheckedContinuation { (watching: CheckedContinuation<Void, Never>) in
+            let now = state.withLock { state in
+                if state.held == nil { state.watcher = watching }
+                return state.held != nil
+            }
+            if now { watching.resume() }
+        }
+    }
+
+    func release() {
+        state.withLock { state in
+            defer { state.held = nil }
+            return state.held
+        }?.resume()
+    }
+
+    func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
+        if request.path.hasSuffix(suffix) {
+            await withCheckedContinuation { (holding: CheckedContinuation<Void, Never>) in
+                let (held, watcher) = state.withLock { state -> (Bool, CheckedContinuation<Void, Never>?) in
+                    state.arrived += 1
+                    guard state.arrived == 1 else { return (false, nil) }
+                    state.held = holding
+                    defer { state.watcher = nil }
+                    return (true, state.watcher)
+                }
+                if held { watcher?.resume() } else { holding.resume() }
+            }
+        }
+        return try await desk.send(request)
+    }
+
+    func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
+        try await desk.open(request)
+    }
+}
+
 /// A conversation as a test watches it: every change it tells, awaited until what the test needs
 /// holds, or the suite's time limit ends the wait.
 @MainActor final class Watched {
@@ -156,6 +217,56 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         _ = await watched.conversation.send("Fix the berths", following: readers)
         #expect(watched.conversation.chat == nil && posts(desk, ending: "/messages") == 0)
         #expect(readers.following.isEmpty)
+        #expect(posts(desk, ending: ":end") == 1, "the chat the server opened for a pane gone is left running")
+    }
+
+    /// Two messages sent within one round trip reach the chat in the order sent: the second waits
+    /// for the first's answer, its send returning at once.
+    @Test func messagesReachTheChatInTheOrderSent() async throws {
+        let desk = try ChatDesk("chat-items"), gate = Gate(desk, holding: "/messages"), readers = ChatReaders()
+        let watched = Watched(conversation(gate, chat: five, readers: readers))
+        let first = Task { await watched.conversation.send("Fix the berths", following: readers) }
+        await gate.holding()
+        #expect(await watched.conversation.send("And the piers", following: readers) == nil)
+        #expect(gate.arrived == 1, "the second message was posted while the first was")
+        gate.release()
+        #expect(await first.value == nil)
+        let said = desk.requests.filter { $0.path.hasSuffix("/messages") }.compactMap { request in
+            request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["text"] as? String
+        }
+        #expect(said == ["Fix the berths", "And the piers"])
+        #expect(watched.conversation.model.unsent.isEmpty)
+    }
+
+    /// A second close while the end is asked waits for that answer: one `:end`.
+    @Test func aSecondCloseWhileEndingAsksNothingMore() async throws {
+        let desk = try ChatDesk("chat-items"), gate = Gate(desk, holding: ":end"), readers = ChatReaders()
+        let watched = Watched(conversation(gate, chat: five, readers: readers))
+        let first = Task { await watched.conversation.end() }
+        await gate.holding()
+        let second = Task { await watched.conversation.end() }
+        gate.release()
+        let (one, two) = (await first.value, await second.value)
+        #expect(one == nil && two == nil)
+        #expect(posts(desk, ending: ":end") == 1)
+    }
+
+    /// The composer says New session's words for the mode while the chat is in that mode, none
+    /// while another is in force, and the words again once the chat is back in it.
+    @Test func theModeIsSaidInNewSessionsWordsWhileTheChatIsInIt() async throws {
+        let desk = try ChatDesk("chat-items"), readers = ChatReaders(), calls = client(desk)
+        readers.signedIn(calls)
+        let agent = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat, modeLabel: "Asks first")
+        let watched = Watched(ChatConversation(chat: five, place: dock, agent: agent) { calls })
+        #expect(watched.conversation.modeWords == "Asks first")
+        watched.conversation.follow(readers)
+        try desk.append("mode_changed", to: five, ["mode": "plan"])
+        await watched.until { $0.model.mode == "plan" }
+        #expect(watched.conversation.modeWords == nil)
+        try desk.append("mode_changed", to: five, ["mode": "default"])
+        await watched.until { $0.model.mode == "default" }
+        #expect(watched.conversation.modeWords == "Asks first")
+        watched.conversation.stopFollowing()
     }
 
     /// An answer lost on its way back, the message taken after all: one message and one line
@@ -223,8 +334,10 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         #expect(await watched.conversation.end() == nil && posts(desk, ending: ":end") == 1)
         await watched.until { $0.model.ended }
         #expect(!watched.conversation.asksBeforeEnding && watched.conversation.composer.verb == nil)
+        #expect(await watched.conversation.end() == nil && posts(desk, ending: ":end") == 1, "a chat ended was asked to end again")
         desk.erase(five)
-        #expect(await watched.conversation.end() == nil, "a chat gone on the server is not ended again")
+        let gone = ChatConversation(chat: five, place: dock, agent: claude) { calls }
+        #expect(await gone.end() == nil && posts(desk, ending: ":end") == 2, "a chat gone on the server is not ended")
         let fresh = conversation(desk, readers: readers)
         #expect(await fresh.end() == nil && posts(desk, ending: ":end") == 2)
     }
@@ -263,7 +376,8 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         #expect(watched.conversation.working?.words == "Working" && watched.conversation.stateWord == "Working")
         try desk.append("tool", to: chat, ["words": "Run ./gradlew test", "id": "t1"])
         await watched.until { $0.working?.words != "Working" }
-        #expect(watched.conversation.working?.words == "Run ./gradlew test")
+        #expect(watched.conversation.working?.words == "Run ./gradlew test" && watched.conversation.working?.target == "./gradlew test")
+        #expect(watched.conversation.working?.row == watched.conversation.model.rows.count - 1, "the working line does not speak for the open call's row")
         try desk.append("tool_done", to: chat, ["id": "t1"])
         await watched.until { $0.working?.words == "Working" }
         try desk.append("permission", to: chat)

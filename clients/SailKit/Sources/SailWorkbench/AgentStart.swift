@@ -405,7 +405,7 @@ public enum NewSessionWords {
     /// What a person who works in chats alone is told where no harness of the workspace chats.
     public static let noChat = "Nothing here opens as a chat."
 
-    public static func form(_ form: SessionForm) -> String {
+    public static func formWord(_ form: SessionForm) -> String {
         form == .chat ? "Chat" : "Terminal"
     }
     /// What VoiceOver hears as the Mode pop-up's name where the chosen mode is risky; the words under

@@ -99,6 +99,15 @@ extension Driver {
             let all = await waitUntil(step.seconds ?? 10) { Set(marks).isSubset(of: shown()) }
             return (all, "the strip marks \(shown().sorted()), \(marks) wanted")
         }
+        if let most = step.newTabsUntilAFadeDot {
+            let strip = shell.thisMac.strip
+            for _ in 0 ..< most where !strip.dotsOnTheFades.before {
+                shell.thisMac.newTab(nil)
+                strip.layoutSubtreeIfNeeded()
+            }
+            let shown = await waitUntil(step.seconds ?? 5) { strip.dotsOnTheFades.before }
+            return (shown, shown ? "a dot on the leading fade" : "no dot on the leading fade after \(most) new tabs")
+        }
         if let count = step.chatEnds {
             let ended = await waitUntil(step.seconds ?? 10) { desk.requests.filter { $0.path.hasSuffix(":end") }.count == count }
             return (ended, "\(desk.requests.filter { $0.path.hasSuffix(":end") }.count) ended, \(count) wanted")

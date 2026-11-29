@@ -24,9 +24,9 @@ public final class Motion {
         }
     }
 
-    /// `layer` pulsing between full and a quarter opacity every 1.2 s, or still at full while motion
-    /// is reduced or `on` is false.
-    static func pulse(_ layer: CALayer?, _ on: Bool, low: Double = 0.25) {
+    /// `layer` pulsing between full and a quarter opacity every 1.2 s, `begin` seconds after its
+    /// fellows, or still at full while motion is reduced or `on` is false.
+    package static func pulse(_ layer: CALayer?, _ on: Bool, low: Double = 0.25, begin: Double = 0) {
         guard on, !shared.reduced else {
             layer?.removeAnimation(forKey: pulseKey)
             return
@@ -39,8 +39,9 @@ public final class Motion {
         pulse.autoreverses = true
         pulse.repeatCount = .infinity
         pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        if begin > 0 { pulse.beginTime = CACurrentMediaTime() + begin }
         layer?.add(pulse, forKey: pulseKey)
     }
 
-    static let pulseKey = "pulse"
+    package static let pulseKey = "pulse"
 }
