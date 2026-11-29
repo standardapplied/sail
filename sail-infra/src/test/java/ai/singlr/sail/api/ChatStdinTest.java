@@ -77,7 +77,7 @@ class ChatStdinTest {
 
   /** Sam's chat on this host, its process having said {@code lines} to the first message. */
   private FakeAgentProcess.Fake asked(String session, String... lines) {
-    as("sam", () -> host.send(session, "hi"));
+    as("sam", () -> host.send(session, "hi", null));
     var fake = bench.processes.latest();
     fake.says(lines);
     fake.settle();
@@ -106,7 +106,7 @@ class ChatStdinTest {
         assertTimeoutPreemptively(
             RETURNS, () -> as("sam", () -> host.answers().interrupt(session)).toMap());
     var next =
-        assertTimeoutPreemptively(RETURNS, () -> as("sam", () -> host.send(session, "next")));
+        assertTimeoutPreemptively(RETURNS, () -> as("sam", () -> host.send(session, "next", null)));
     fake.awaitBlockedWrite();
     bench.clock.advance(Duration.ofMinutes(5));
     assertTimeoutPreemptively(RETURNS, host::sweep);
@@ -208,7 +208,7 @@ class ChatStdinTest {
         });
     var session = chat();
 
-    as("sam", () -> host.send(session, "hi"));
+    as("sam", () -> host.send(session, "hi", null));
     assertTrue(answered.await(20, TimeUnit.SECONDS), "the turn was never answered");
     var fake = bench.processes.latest();
     assertTimeoutPreemptively(
@@ -230,7 +230,7 @@ class ChatStdinTest {
   /**
    * A message whose taking Sail cannot record ends its process at once: an answer handed after it
    * is never written, its turn is cut in words that say what happened, and the message, never
-   * marked handed, goes to the next process.
+   * marked handed, goes to the next process, its turn opened there by its {@code delivered}.
    */
   @Test
   void aMessageWhoseTakingCannotBeRecordedEndsItsProcessAndItsTurnIsCutSayingSo() throws Exception {
@@ -261,7 +261,7 @@ class ChatStdinTest {
         });
     var session = chat();
 
-    as("sam", () -> host.send(session, "hi"));
+    as("sam", () -> host.send(session, "hi", null));
     assertTrue(asked.await(20, TimeUnit.SECONDS), "the harness never asked");
     var allowed = answer(session, REQUEST, ALLOW);
     answered.countDown();
@@ -272,8 +272,9 @@ class ChatStdinTest {
     assertEquals(Map.of("seq", 4L), allowed);
     assertEquals(List.of(LiveStream.userMessage("hi")), fake.written, "the answer never written");
     assertEquals(
-        List.of("message", "session", "permission", "answered", "told", "interrupted"),
+        List.of("message", "session", "permission", "answered", "told", "interrupted", "delivered"),
         bench.kinds(session));
+    assertEquals(1L, ((Number) bench.items(session).get(6).get("message")).longValue());
     assertEquals(
         "Claude Code was restarted; your message was sent again.",
         bench.items(session).get(4).get("words"));
@@ -281,14 +282,15 @@ class ChatStdinTest {
   }
 
   /**
-   * A waiting message whose hand-over cannot be recorded whole is marked handed nowhere: Sail hands
-   * it to the next process, as its words say.
+   * A waiting message whose hand-over cannot be recorded is marked handed nowhere, and never
+   * written: the process that could not record it is ended, and Sail hands it to the next, its turn
+   * opened there.
    */
   @Test
   void aWaitingMessageWhoseHandOverCannotBeRecordedWholeIsHandedAgain() throws Exception {
     var session = chat();
     var fake = asked(session, INIT);
-    as("sam", () -> host.send(session, "next"));
+    as("sam", () -> host.send(session, "next", null));
     bench.db.execute(
         "CREATE TRIGGER no_delivered BEFORE INSERT ON chat_items WHEN NEW.kind = 'delivered'"
             + " BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
@@ -301,13 +303,13 @@ class ChatStdinTest {
         });
 
     fake.says(ENDS);
-    over(fake);
     assertTrue(handedAgain.await(20, TimeUnit.SECONDS), "the message never went to the next");
 
-    assertEquals(
-        List.of(LiveStream.userMessage("hi"), LiveStream.userMessage("next")), fake.written);
+    assertEquals(List.of(LiveStream.userMessage("hi")), fake.written);
     assertEquals(List.of(LiveStream.userMessage("next")), bench.processes.latest().written);
     assertEquals(2, bench.processes.starts.size());
+    assertEquals(
+        List.of("message", "session", "message", "turn_ended", "delivered"), bench.kinds(session));
   }
 
   /** However many of its lines are refused, a process is ended once. */
@@ -344,7 +346,7 @@ class ChatStdinTest {
     host.close();
     host = bench.restarted(new ProcessEnd.Grace(BRIEF, BRIEF, RETURNS, BRIEF));
     var session = chat();
-    as("sam", () -> host.send(session, "hi"));
+    as("sam", () -> host.send(session, "hi", null));
     var fake = bench.processes.latest();
     var events = new CopyOnWriteArrayList<String>();
     var next = new CountDownLatch(1);

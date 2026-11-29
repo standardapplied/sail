@@ -686,6 +686,7 @@ let refusalsOfRoutesNotYetCalled: Set<String> = [
     "refusal-chat-always-not-offered", "refusal-chat-always-not-offered-redirect",
     "refusal-chat-answer-not-a-choice",
     "refusal-chat-request-withdrawn", "refusal-chat-answer-ended",
+    "refusal-chat-client-id-invalid", "refusal-chat-client-id-taken",
     "refusal-invalid-request-preferences-value", "refusal-invalid-request-preferences-field",
 ]
 
@@ -697,6 +698,7 @@ let answersOfRoutesNotYetCalled: Set<String> = [
     "chat-mode-kept", "chat-request-denied", "chat-request-allowed-always", "chat-request-allowed",
     "chat-question-answered", "chat-plan-approved", "chat-stopping", "chat-not-stopping", "chat-mode-set",
     "chat-items-answered",
+    "chat-message-sent-as", "chat-message-sent-again", "chat-items-sent-again", "chat-items-self-started",
     "preferences", "preferences-set",
 ]
 

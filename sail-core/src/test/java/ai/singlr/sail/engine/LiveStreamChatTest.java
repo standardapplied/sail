@@ -346,17 +346,11 @@ class LiveStreamChatTest {
   void aResultIsTheTurnsOwnCostTokensAndTime() {
     assertEquals(
         new Step.Result(
-            false, null, "done", false, false, null, new TurnEnded(0.000301485, 23708, 86, 940)),
+            false, null, "done", false, null, new TurnEnded(0.000301485, 23708, 86, 940)),
         read("02b-relay-stdio", 138));
     assertEquals(
         new Step.Result(
-            false,
-            null,
-            "",
-            false,
-            false,
-            null,
-            new TurnEnded(0.0011170400000000001, 20069, 640, 3446)),
+            false, null, "", false, null, new TurnEnded(0.0011170400000000001, 20069, 640, 3446)),
         read("05d-compact", 20));
   }
 
@@ -368,7 +362,6 @@ class LiveStreamChatTest {
             "error_during_execution",
             "",
             true,
-            false,
             null,
             new TurnEnded(0.000268005, 11014, 81, 2849)),
         read("04a-cancel-request-by-interrupt", 24));
@@ -378,7 +371,6 @@ class LiveStreamChatTest {
             "error_during_execution",
             "",
             true,
-            false,
             null,
             new TurnEnded(0.00036863, 11011, 283, 2081)),
         read("04c-interrupt-while-streaming-text", 82));
@@ -396,7 +388,6 @@ class LiveStreamChatTest {
             null,
             "The background `sleep 30` finished with exit code 0.",
             false,
-            true,
             null,
             new TurnEnded(0.00017991, 12746, 20, 1147)),
         read("04b-set-permission-mode-and-background-task", 159));
@@ -410,7 +401,6 @@ class LiveStreamChatTest {
             null,
             "Invalid API key · Fix external API key",
             false,
-            false,
             new LoginOutcome.Refused(),
             new TurnEnded(null, 0, 0, 286)),
         read("06a-invalid-key", 6));
@@ -419,7 +409,6 @@ class LiveStreamChatTest {
             true,
             null,
             "Not logged in · Please run /login",
-            false,
             false,
             new LoginOutcome.Undelivered(),
             new TurnEnded(null, 0, 0, 182)),
@@ -430,7 +419,6 @@ class LiveStreamChatTest {
             null,
             "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in"
                 + " a moment. If it persists, check your inference gateway (127.0.0.1:18529).",
-            false,
             false,
             null,
             new TurnEnded(null, 0, 0, 1935)),
@@ -468,7 +456,7 @@ class LiveStreamChatTest {
   @Test
   void aTurnWhoseModelsNameNoCostHasNone() {
     assertEquals(
-        new Step.Result(false, null, "ok", false, false, null, new TurnEnded(null, 3, 1, 0)),
+        new Step.Result(false, null, "ok", false, null, new TurnEnded(null, 3, 1, 0)),
         LiveStream.read(
             "{\"type\":\"result\",\"is_error\":false,\"result\":\"ok\","
                 + "\"model_usage_since_last_result\":{\"a\":{\"inputTokens\":3,"
@@ -741,7 +729,7 @@ class LiveStreamChatTest {
   @Test
   void aModelThatNamesNoCostAddsItsTokensAndNoDollars() {
     assertEquals(
-        new Step.Result(false, null, "ok", false, false, null, new TurnEnded(0.5, 7, 2, 0)),
+        new Step.Result(false, null, "ok", false, null, new TurnEnded(0.5, 7, 2, 0)),
         LiveStream.read(
             "{\"type\":\"result\",\"is_error\":false,\"result\":\"ok\","
                 + "\"model_usage_since_last_result\":{\"a\":{\"inputTokens\":3,"

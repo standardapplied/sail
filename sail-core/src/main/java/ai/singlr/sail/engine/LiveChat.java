@@ -103,14 +103,12 @@ public final class LiveChat {
   }
 
   /**
-   * How a turn ended: begun by Claude Code itself, stopped by a person or failed, then what it
-   * cost. A stopped turn is flagged an error by Claude Code, and is no failure.
+   * How a turn ended: stopped by a person or failed, then what it cost. A stopped turn is flagged
+   * an error by Claude Code, and is no failure. Who began it is said at its start ({@link
+   * ChatItem.SelfStarted}), never here.
    */
   private static List<ChatItem> ended(Step.Result result) {
     var items = new ArrayList<ChatItem>();
-    if (result.selfStarted()) {
-      items.add(new ChatItem.SelfStarted());
-    }
     if (result.interrupted()) {
       items.add(new ChatItem.Interrupted());
     } else if (result.error()) {

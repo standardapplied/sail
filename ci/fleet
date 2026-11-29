@@ -818,11 +818,12 @@ echo "state only: $state; empty: $empty; held: $held; removed: $gone"
 
 # A chat as the app holds one, on the API as a client calls it: the opener stores the fleet's key
 # (read from root's file, on the request's input, never a command line) and makes it her default,
-# opens a chat with Claude Code in her workspace, sends one message and reads the items to its turn's
-# end, each once and in order; a read from 0 again gives the same items, and one from the last seq
-# none; another member is told there is no such chat of theirs; the end answers 204, the chat then
-# says it ended and takes no message. The chat is ended, the login removed, the key file and both
-# tokens gone, whatever failed.
+# opens a chat with Claude Code in her workspace, sends one message under the id her client made for
+# it, sends it again under that id and is answered as the first time, and reads the items to its
+# turn's end, each once and in order, the message among them once and carrying its id; a read from 0
+# again gives the same items, and one from the last seq none; another member is told there is no
+# such chat of theirs; the end answers 204, the chat then says it ended and takes no message. The
+# chat is ended, the login removed, the key file and both tokens gone, whatever failed.
 readonly CHAT_WALK='set -u
 handle=$1 project=$2 workspace=$3 other=$4
 api=http://127.0.0.1:7070
@@ -849,8 +850,17 @@ status=$(call "$token" POST /v1/logins/claude-code/fleet-chat:use)
 status=$(call "$token" POST "/v1/projects/$project/workspaces/$workspace/chats" "{\"harness\":\"claude-code\",\"mode\":\"default\"}")
 [ "$status" = 201 ] || fail "the chat did not open: HTTP $status"
 session=$(python3 -I -c "import json; print(json.load(open(\"/tmp/chat.json\"))[\"session\"])")
-status=$(call "$token" POST "/v1/sessions/$session/chat/messages" "{\"text\":\"Reply with the single word pong and nothing else.\"}")
+sent_as=$(python3 -I -c "import uuid; print(uuid.uuid4())")
+pong="{\"text\":\"Reply with the single word pong and nothing else.\",\"client_id\":\"$sent_as\"}"
+answered() { python3 -I -c "import json; sent = json.load(open(\"/tmp/chat.json\")); print(sent[\"seq\"], sent[\"queued\"])"; }
+status=$(call "$token" POST "/v1/sessions/$session/chat/messages" "$pong")
 [ "$status" = 200 ] || fail "the message was not taken: HTTP $status"
+first=$(answered)
+status=$(call "$token" POST "/v1/sessions/$session/chat/messages" "$pong")
+[ "$status" = 200 ] || fail "the message sent again under its id was refused: HTTP $status"
+again=$(answered)
+[ "$again" = "$first" ] || fail "the message sent again under its id was answered $again, not $first"
+echo "sent: $first; again: $again"
 echo "[]" > /tmp/chat-items.json
 after=0 turn=no
 for attempt in $(seq 1 12); do
@@ -878,8 +888,10 @@ print(\"items: \" + \" \".join(i[\"type\"] for i in items))
 print(\"said: \" + said.strip()[:80])
 failed = [i for i in items if i[\"type\"] == \"failed\"]
 modes = [i.get(\"mode\") for i in items if i[\"type\"] == \"session\"]
-sys.exit(0 if not failed and \"pong\" in said.casefold() and modes and modes[0] == \"default\" else 1)
-" || fail "the agent did not answer pong in Asks first, or its turn failed"
+messages = [i.get(\"client_id\") for i in items if i[\"type\"] == \"message\"]
+print(\"messages: %d, under %s\" % (len(messages), messages))
+sys.exit(0 if not failed and \"pong\" in said.casefold() and modes and modes[0] == \"default\" and messages == [sys.argv[1]] else 1)
+" "$sent_as" || fail "the agent did not answer pong in Asks first, its turn failed, or the message sent twice under its id is not one message carrying it"
 status=$(read_from "$token" 0)
 [ "$status" = 200 ] || fail "a read from 0 again was refused: HTTP $status"
 python3 -I -c "import json, sys; sys.exit(0 if json.load(open(\"/tmp/chat.json\"))[\"items\"] == json.load(open(\"/tmp/chat-items.json\")) else 1)" ||
@@ -2792,7 +2804,7 @@ storage() {
     signed_in_follows_the_file "$run" main eng acme eng-own
   check "$run" "main holds the fleet's Claude Code key where only root reads it, for eng's chat" \
     place_secret "$run" main fleet-anthropic-key anthropic
-  check "$run" "eng chats with Claude Code in eng-own on main through main's API with the fleet's key: one message, its items read to the turn's end each once, a reconnect from 0 and from the last seq losing and repeating nothing, client told there is no such chat of hers, then the chat ended and taking no message; the key, the login and the tokens removed after" \
+  check "$run" "eng chats with Claude Code in eng-own on main through main's API with the fleet's key: one message, sent again under the id her client made for it and answered as the first time, its items read to the turn's end each once with the message among them once carrying its id, a reconnect from 0 and from the last seq losing and repeating nothing, client told there is no such chat of hers, then the chat ended and taking no message; the key, the login and the tokens removed after" \
     chat_walks "$run" main eng acme eng-own client
   check "$run" "main holds the fleet's Claude Code key where only root reads it, for eng's answers" \
     place_secret "$run" main fleet-anthropic-key anthropic

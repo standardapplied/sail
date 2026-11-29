@@ -247,24 +247,69 @@ public final class ChatHost implements AutoCloseable {
   }
 
   /**
-   * Sends {@code text} to the caller's chat {@code session}: logged, then handed to the process
-   * that holds its conversation, started when none does; held, and said to be, while a turn is open
-   * or the process is ending. Its line is waited for once the chat's lock is let go.
+   * Sends {@code text} to the caller's chat {@code session}, under the id the caller's client made
+   * for it ({@code clientId}, null for none): logged, then handed to the process that holds its
+   * conversation, started when none does; held, and said to be, while a turn is open or the process
+   * is ending. A send under an id the chat's log already holds, ended or not, is answered as that
+   * one was, and nothing is logged, handed or started: the id is looked for under the chat's lock,
+   * so of two sends of it at once one is logged. Its line is waited for once the lock is let go.
+   *
+   * @throws IllegalArgumentException for an id that is not a UUID in lower case
+   * @throws ApiException {@code conflict} for other words under an id the chat took
    */
-  public Sent send(String session, String text) {
+  public Sent send(String session, String text, String clientId) {
     Strings.requireNonBlank(text, "text");
+    if (clientId != null) {
+      requireClientId(clientId);
+    }
     var chat = yours(session);
     ChatProcess process;
     Sent sent;
     synchronized (lock(session)) {
+      var first =
+          clientId == null
+              ? Optional.<ChatStore.Item>empty()
+              : store.byClientId(session, MESSAGE, clientId);
+      if (first.isPresent()) {
+        return again(first.get(), text, clientId);
+      }
       if (ended(session)) {
         throw ChatAnswers.ended(chat, "message");
       }
       process = holder(store.find(session).orElseThrow());
-      sent = process.send(text, ChatAnswers.ended(chat, "message"));
+      sent = process.send(text, clientId, ChatAnswers.ended(chat, "message"));
     }
     process.written();
     return sent;
+  }
+
+  /**
+   * What a send of {@code text} under {@code clientId} is answered with, the chat having logged
+   * {@code first} under it: what that send was.
+   *
+   * @throws ApiException {@code conflict} when {@code first} said other words
+   */
+  private static Sent again(ChatStore.Item first, String text, String clientId) {
+    var said = ChatLog.fields(first);
+    if (!text.equals(said.get("text"))) {
+      throw new ApiException(
+          ErrorCode.CONFLICT,
+          "This chat already took a message with client_id " + clientId + ", in other words.",
+          "Make a new client_id for each new message.");
+    }
+    return new Sent(first.seq(), Boolean.TRUE.equals(said.get("queued")));
+  }
+
+  /**
+   * @throws IllegalArgumentException unless {@code clientId} is a UUID in lower case
+   */
+  private static void requireClientId(String clientId) {
+    try {
+      Ids.requireUuid(clientId);
+    } catch (IllegalArgumentException malformed) {
+      throw new IllegalArgumentException(
+          "client_id is the id the client made for this message: a UUID in lower case.", malformed);
+    }
   }
 
   private boolean ended(String session) {

@@ -16,14 +16,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * One chat's log, as its host writes it: each entry, an agent's {@link ChatItem} or Sail's own
  * ({@link ChatWire.Own}), appended in order and its chat's waiting readers woken; the text of one
  * block gathered for a {@link LiveMembers#DELTA_WINDOW} into one entry; and what a turn left open
  * read back from the log ({@link #open}), so a turn's end and a cut turn close exactly that,
- * whether its process is still here or a restart took it. A turn's end and a cut are each logged
- * whole or not at all, with the turn closed in the same write: a crash never logs one twice.
+ * whether its process is still here or a restart took it. A turn opens with an item, in the write
+ * that marks it open ({@link #opens}), and its end and a cut are each logged whole or not at all,
+ * with the turn closed in the same write: whether a turn is open is what the items alone say, and a
+ * crash never logs an end twice.
  */
 final class ChatLog {
 
@@ -159,25 +162,28 @@ final class ChatLog {
         mode);
   }
 
-  /** A turn opened, or ended. */
-  void turn(boolean open) {
-    store.turn(session, open);
+  /**
+   * Logs {@code start}, the item a turn opens with (a message handed at once, a message handed
+   * after it waited, or the agent beginning one itself), with the turn marked open in the same
+   * write, the text being gathered first; returns the number it was logged as.
+   */
+  synchronized long opens(Record start) {
+    flush();
+    var seq = new AtomicLong();
+    store.together(
+        () -> {
+          seq.set(append(start));
+          store.turn(session, true);
+        });
+    return seq.get();
   }
 
   /**
-   * The person's message logged at {@code seq} went to the harness, with its {@code delivered} item
-   * when it had waited ({@code queued}): both or neither, so one not recorded whole is handed
+   * The person's message logged at {@code seq} went to the harness: one not recorded so is handed
    * again.
    */
-  synchronized void handed(long seq, boolean queued) {
-    flush();
-    store.together(
-        () -> {
-          store.handed(session, seq);
-          if (queued) {
-            append(new ChatWire.Delivered(seq));
-          }
-        });
+  void handed(long seq) {
+    store.handed(session, seq);
   }
 
   /**
@@ -244,7 +250,7 @@ final class ChatLog {
         () -> {
           closeOpen();
           append(ended);
-          turn(false);
+          store.turn(session, false);
         });
   }
 
@@ -265,7 +271,7 @@ final class ChatLog {
           }
           closeOpen();
           append(new ChatItem.Interrupted());
-          turn(false);
+          store.turn(session, false);
         });
   }
 

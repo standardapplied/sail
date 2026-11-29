@@ -1,0 +1,18 @@
+{
+  "request": {
+    "body": {
+      "client_id": "00000000-0000-7000-8000-000000000023",
+      "text": "hi"
+    },
+    "method": "POST",
+    "path": "/v1/sessions/00000000-0000-7000-8000-000000000022/chat/messages"
+  },
+  "response": {
+    "body": {
+      "queued": false,
+      "schema_version": 1,
+      "seq": 1
+    },
+    "status": 200
+  }
+}

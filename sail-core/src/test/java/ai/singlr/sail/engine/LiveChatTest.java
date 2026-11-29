@@ -465,8 +465,9 @@ class LiveChatTest {
         List.of(new ChatItem.Interrupted(), new TurnEnded(0.000268005, 11014, 81, 2849)),
         shown("04a-cancel-request-by-interrupt", 24));
     assertEquals(
-        List.of(new ChatItem.SelfStarted(), new TurnEnded(0.00017991, 12746, 20, 1147)),
-        shown("04b-set-permission-mode-and-background-task", 159));
+        List.of(new TurnEnded(0.00017991, 12746, 20, 1147)),
+        shown("04b-set-permission-mode-and-background-task", 159),
+        "a turn Claude Code began itself is said so at its start, by its host, never at its end");
   }
 
   @Test
