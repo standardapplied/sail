@@ -30,19 +30,22 @@ public struct QuestionDraft: Equatable, Sendable {
         chosen[index, default: []].formSymmetricDifference([label])
     }
 
-    public mutating func write(_ words: String, in index: Int) {
+    /// Other's words on question `index`, which choose Other as they are typed.
+    public mutating func write(_ words: String, in index: Int, multiple: Bool) {
         own[index] = words
+        if !others.contains(index) { choose(nil, in: index, multiple: multiple) }
     }
 
     /// The answer to `question`, one per question named by its text: the labels chosen in the
-    /// question's order and the own words under Other, as typed; nil while one has neither.
+    /// question's order; with Other, its words as typed after them, as own words, since the server
+    /// takes labels or own words, never both; nil while one has neither.
     public func answer(_ question: ChatItem.Question) -> ChatAnswer? {
         var answers: [String: ChatAnswer.Given] = [:]
         for (index, asked) in question.questions.enumerated() {
             let labels = asked.choices.compactMap(\.label).filter { chosen[index, default: []].contains($0) }
             let words = others.contains(index) ? own[index] ?? "" : nil
             guard words.map({ !$0.allSatisfy(\.isWhitespace) }) ?? !labels.isEmpty else { return nil }
-            answers[Self.key(asked)] = ChatAnswer.Given(chosen: labels, own: words)
+            answers[Self.key(asked)] = words.map { ChatAnswer.Given(own: (labels + [$0]).joined(separator: ", ")) } ?? ChatAnswer.Given(chosen: labels)
         }
         return .answer(answers)
     }
@@ -60,7 +63,7 @@ public struct ChatCommand: Equatable, Sendable {
 }
 
 extension ChatWords {
-    public static let alwaysKeeps = "Always Allow keeps this:"
+    public static let alwaysKeeps = "What Always Allow keeps"
     public static let modeWaits = "Change it once this turn ends"
 
     /// A card's eyebrow: that it needs the person, and what the agent asks.
@@ -68,8 +71,7 @@ extension ChatWords {
         let what = switch asked {
         case let .permission(permission): "wants to \(verb(permission.kind))"
         case .question: "has a question"
-        case .plan: "has a plan"
-        case .unreadable: "asks"
+        default: "has a plan"
         }
         return "\(needsYou) · \(harness) \(what)"
     }
@@ -126,27 +128,57 @@ extension ChatWords {
         }
     }
 
-    /// A request closed, folded into one line in the person's words: how it was answered and, when
-    /// not by this person on this Mac, by whom; withdrawn; or not answered.
-    public static func folded(_ request: ChatModel.Request, harness: String, person: String?) -> String {
+    /// A request closed, folded into one row: what it asked in its own words, and how it closed.
+    public struct Folded: Equatable, Sendable {
+        public let asked: String
+        public let outcome: String
+
+        public var line: String {
+            [asked, outcome].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+    }
+
+    /// A request closed, folded into one row in the person's words: what it asked (a question's
+    /// answers by their headers; a plan as the plan), then how it was answered and, when not by this
+    /// person on this Mac, by whom; withdrawn; or not answered.
+    public static func folded(_ request: ChatModel.Request, harness: String, person: String?) -> Folded {
+        let asked = title(request.asked)
         switch request.closed {
         case let .answered(answered)?:
             let who = answered.by != person ? answered.by : request.elsewhere ? "\(answered.by) on another Mac" : nil
-            return ([outcome(answered, plan: request.isPlan)] + [who].compactMap(\.self)).joined(separator: " · ")
-        case .withdrawn?: return "\(harness) no longer waits for this"
-        case .ended?, .refused?, nil: return "Not answered"
+            if case let .question(question) = request.asked, answered.decision == .known(.answer) {
+                return Folded(asked: given(answered.answers ?? [], to: question), outcome: who ?? "")
+            }
+            let outcome = ([outcome(answered, plan: request.isPlan)] + [who].compactMap(\.self)).joined(separator: " · ")
+            return Folded(asked: request.isPlan ? "" : asked, outcome: outcome)
+        case .withdrawn?: return Folded(asked: asked, outcome: "\(harness) no longer waits for this")
+        case .ended?, .refused?, nil: return Folded(asked: asked, outcome: "Not answered")
         }
+    }
+
+    private static func title(_ asked: ChatModel.Request.Asked) -> String {
+        switch asked {
+        case let .permission(permission): permission.words
+        case let .question(question): question.questions.first.map { $0.header ?? QuestionDraft.key($0) } ?? ""
+        case .plan: "Plan"
+        case .unreadable: unreadable
+        }
+    }
+
+    /// Each answer after its question's header, or its text where it has none.
+    private static func given(_ answers: [ChatItem.Answer], to question: ChatItem.Question) -> String {
+        answers.map { answer in
+            let header = question.questions.first { QuestionDraft.key($0) == answer.question }?.header ?? answer.question
+            return "\(header): " + (answer.chosen + [answer.own].compactMap(\.self)).joined(separator: ", ")
+        }.joined(separator: " · ")
     }
 
     private static func outcome(_ answered: ChatItem.Answered, plan: Bool) -> String {
         let said = answered.message.map { ": \($0)" } ?? ""
         switch answered.decision {
-        case .known(.allow): return plan ? "Approved" : "Allowed"
+        case .known(.allow): return plan ? "Plan approved" : "Allowed"
         case .known(.allowAlways): return "Always allowed"
         case .known(.deny): return (plan ? "Kept planning" : "Not allowed") + said
-        case .known(.answer):
-            let given = (answered.answers ?? []).map { ($0.chosen + [$0.own].compactMap(\.self)).joined(separator: ", ") }
-            return "Answered: " + given.joined(separator: "; ")
         default: return "Answered"
         }
     }

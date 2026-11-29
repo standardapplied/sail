@@ -746,6 +746,8 @@ struct Step: Decodable {
     var chatSays: [String]?
     /// The chat in front's conversation scrolled to its top.
     var chatScrollTop: Bool?
+    /// The newest card of the chat in front scrolled to the top of the conversation in sight.
+    var chatCardTop: Bool?
     /// So many chats were ended on the server (`:end`), within `seconds` (10 by default).
     var chatEnds: Int?
     /// The strip's tabs between them show each of these marks, within `seconds` (10 by default).
@@ -760,8 +762,8 @@ struct Step: Decodable {
     var chatDeliver: Bool?
     /// A chat is in front, or not, within `seconds` (10 by default).
     var chatInFront: Bool?
-    /// The button of this title on the newest card of the chat in front that offers one, clicked
-    /// with real mouse events, within `seconds` (10 by default).
+    /// The button of this title, or the line opening what it names, on the newest card of the chat
+    /// in front that offers one, clicked with real mouse events, within `seconds` (10 by default).
     var chatPress: String?
     /// The last call the chat server took that is not a read had this JSON body, within `seconds`.
     var chatPosted: String?

@@ -58,7 +58,6 @@ import Testing
         #expect(ChatWords.always(always) == always.always[0].words.joined(separator: " ") && always.always[0].words.count == 3)
         #expect(ChatWords.asking(try asked(12), harness: "Claude Code") == "Needs you · Claude Code has a question")
         #expect(ChatWords.asking(try asked(14), harness: "Claude Code") == "Needs you · Claude Code has a plan")
-        #expect(ChatWords.asking(.unreadable, harness: "Claude Code") == "Needs you · Claude Code asks")
         #expect(model.card(4)?.asksOnACard == false && ChatModel.Request(asked: .unreadable).asksOnACard == false)
         let verbs = (ChatToolKind.allCases.map(Open.known) + [.unknown("teleport")]).map(ChatWords.verb)
         #expect(verbs == ["run a command", "edit a file", "read a file", "search", "fetch a page", "use a tool", "use a tool", "use a tool", "use a tool"])
@@ -88,11 +87,11 @@ import Testing
     /// Each decision posts the golden's body exactly, untrimmed words and all; the card is sending
     /// until the log answers it, then folds into one row in the person's words.
     @Test(arguments: [
-        ("chat-request-allowed", Int64(8), Press.answer(ids.allow, .allow), "Allowed"),
-        ("chat-request-allowed-always", 6, .answer(ids.always, .allowAlways), "Always allowed"),
-        ("chat-request-denied", 4, .words("use the existing spinner instead"), "Not allowed: use the existing spinner instead"),
-        ("chat-question-answered", 12, .question, "Answered: Red, Blue; teal, but only on weekends"),
-        ("chat-plan-approved", 14, .answer("00000000-0000-7000-8000-000000000013", .allow), "Approved"),
+        ("chat-request-allowed", Int64(8), Press.answer(ids.allow, .allow), "Create probe-c.txt via xargs touch · Allowed"),
+        ("chat-request-allowed-always", 6, .answer(ids.always, .allowAlways), "Create empty always.txt file · Always allowed"),
+        ("chat-request-denied", 4, .words("use the existing spinner instead"), "Write twice to twice.txt via printf · Not allowed: use the existing spinner instead"),
+        ("chat-question-answered", 12, .question, "Colors: Red, Blue · Size: teal, but only on weekends"),
+        ("chat-plan-approved", 14, .answer("00000000-0000-7000-8000-000000000013", .allow), "Plan approved"),
     ])
     func eachDecisionPostsTheGoldensBodyExactly(golden: String, seq: Int64, press: Press, folded: String) async throws {
         let desk = try ChatDesk("chat-items-answered", through: seq)
@@ -113,14 +112,14 @@ import Testing
             draft.choose("Blue", in: 0, multiple: true)
             draft.choose(nil, in: 1, multiple: false)
             #expect(draft.answer(question) == nil, "Other with no words answered")
-            draft.write("teal, but only on weekends", in: 1)
+            draft.write("teal, but only on weekends", in: 1, multiple: false)
             conversation.drafts[id] = draft
             #expect(await conversation.answer(id, with: try #require(conversation.drafts[id]?.answer(question))))
         }
         #expect(try Self.posted(desk, as: golden))
         await watched.until { Self.request($0, seq)?.closed != nil }
         let request = try #require(Self.request(conversation, seq))
-        #expect(ChatWords.folded(request, harness: "Claude Code", person: "dana") == folded && !request.asksOnACard)
+        #expect(ChatWords.folded(request, harness: "Claude Code", person: "dana").line == folded && !request.asksOnACard)
         #expect(conversation.model.held.isEmpty)
         conversation.stopFollowing()
     }
@@ -212,30 +211,34 @@ import Testing
 
     static func folded(_ items: [(type: String, fields: [String: any Sendable])], answering answer: ChatAnswer? = nil) async throws -> String? {
         let model = try await read(items, answering: answer)
-        return model.request(at: 0).map { ChatWords.folded($0, harness: "Claude Code", person: "dana") }
+        return model.request(at: 0).map { ChatWords.folded($0, harness: "Claude Code", person: "dana").line }
     }
 
-    /// An outcome says who answered when it is not this Mac's answer: the person on another Mac
-    /// while the card was drawn, or another person; a log read whole names neither; a plan approved
-    /// or kept planning; withdrawn; a turn ended unanswered.
+    /// An outcome says what was asked in its own words and who answered when it is not this Mac's
+    /// answer: the person on another Mac while the card was drawn, or another person; a log read
+    /// whole names neither; a question's answers by its headers; a plan approved or kept planning;
+    /// withdrawn; a turn ended unanswered.
     @Test func anOutcomeSaysWhoAnsweredWhenItWasNotThisMac() async throws {
         let allow: [String: any Sendable] = ["request": "req-2", "decision": "allow"]
         var whole = ChatModel()
         whole.take(try page("chat-items-answered").items, ended: false)
-        #expect(whole.card(8).map { ChatWords.folded($0, harness: "Claude Code", person: "dana") } == "Allowed")
-        #expect(whole.card(8).map { ChatWords.folded($0, harness: "Claude Code", person: "uday") } == "Allowed · dana")
-        #expect(try await Self.folded([("permission", [:]), ("answered", allow)], answering: .allow) == "Allowed")
-        #expect(try await Self.folded([("permission", [:]), ("answered", allow)]) == "Allowed · dana on another Mac")
-        #expect(try await Self.folded([("permission", [:]), ("answered", allow.merging(["by": "ana"]) { $1 })]) == "Allowed · ana")
-        #expect(try await Self.folded([("permission", [:]), ("answered", ["request": "req-2", "decision": "deny"])], answering: .allow) == "Not allowed · dana on another Mac")
-        #expect(try await Self.folded([("permission", [:]), ("answered", ["request": "req-2", "decision": "deny"])], answering: .deny(nil)) == "Not allowed")
-        #expect(try await Self.folded([("permission", [:]), ("answered", ["request": "req-2", "decision": "shrug"])], answering: .allow) == "Answered · dana on another Mac")
-        #expect(try await Self.folded([("plan", [:]), ("answered", ["request": "req-4", "decision": "allow"])], answering: .allow) == "Approved")
+        #expect(whole.card(8).map { ChatWords.folded($0, harness: "Claude Code", person: "dana").line } == "Create probe-c.txt via xargs touch · Allowed")
+        #expect(whole.card(8).map { ChatWords.folded($0, harness: "Claude Code", person: "uday") } == ChatWords.Folded(asked: "Create probe-c.txt via xargs touch", outcome: "Allowed · dana"))
+        #expect(whole.card(12).map { ChatWords.folded($0, harness: "Claude Code", person: "uday") } == ChatWords.Folded(asked: "Colors: Red, Blue · Size: teal, but only on weekends", outcome: "dana"))
+        #expect(try await Self.folded([("permission", [:]), ("answered", allow)], answering: .allow) == "Run the tests · Allowed")
+        #expect(try await Self.folded([("permission", [:]), ("answered", allow)]) == "Run the tests · Allowed · dana on another Mac")
+        #expect(try await Self.folded([("permission", [:]), ("answered", allow.merging(["by": "ana"]) { $1 })]) == "Run the tests · Allowed · ana")
+        #expect(try await Self.folded([("permission", [:]), ("answered", ["request": "req-2", "decision": "deny"])], answering: .allow) == "Run the tests · Not allowed · dana on another Mac")
+        #expect(try await Self.folded([("permission", [:]), ("answered", ["request": "req-2", "decision": "deny"])], answering: .deny(nil)) == "Run the tests · Not allowed")
+        #expect(try await Self.folded([("permission", [:]), ("answered", ["request": "req-2", "decision": "shrug"])], answering: .allow) == "Run the tests · Answered · dana on another Mac")
+        #expect(try await Self.folded([("permission", [:]), ("withdrawn", ["id": "req-2"])]) == "Run the tests · Claude Code no longer waits for this")
+        #expect(try await Self.folded([("plan", [:]), ("answered", ["request": "req-4", "decision": "allow"])], answering: .allow) == "Plan approved")
         #expect(try await Self.folded([("plan", [:]), ("answered", ["request": "req-4", "decision": "deny", "message": "smaller steps"])], answering: .deny("smaller steps")) == "Kept planning: smaller steps")
         #expect(try await Self.folded([("plan", [:]), ("answered", ["request": "req-4", "decision": "deny"])], answering: .deny(nil)) == "Kept planning")
-        #expect(try await Self.folded([("plan", [:]), ("withdrawn", ["id": "req-4"])]) == "Claude Code no longer waits for this")
-        #expect(try await Self.folded([("question", [:]), ("turn_ended", [:])]) == "Not answered")
-        #expect(try await Self.folded([("question", [:])]) == "Not answered")
+        #expect(try await Self.folded([("plan", [:]), ("withdrawn", ["id": "req-4"])]) == "Plan · Claude Code no longer waits for this")
+        #expect(try await Self.folded([("question", [:]), ("answered", ["request": "req-3", "decision": "answer", "answers": [["question": "Which size?", "chosen": ["Large"]] as [String: any Sendable]]])]) == "Which size?: Large · dana on another Mac")
+        #expect(try await Self.folded([("question", [:]), ("turn_ended", [:])]) == "Which size? · Not answered")
+        #expect(try await Self.folded([("question", [:])]) == "Which size? · Not answered")
     }
 
     /// A question card's choices: one of a single choice, Other in place of it; several of a
@@ -253,16 +256,21 @@ import Testing
         draft.choose("Large", in: 1, multiple: false)
         #expect(!draft.chose("Small", in: 1) && draft.chose("Large", in: 1) && draft.answer(question) == nil)
         draft.choose("Green", in: 0, multiple: true)
-        draft.choose(nil, in: 0, multiple: true)
-        draft.write(" plaid ", in: 0)
-        #expect(draft.answer(question) == .answer(["Which colors?": .init(chosen: ["Green"], own: " plaid "), "Which size?": .init(chosen: ["Large"])]))
+        draft.write(" plaid ", in: 0, multiple: true)
+        #expect(draft.answer(question) == .answer(["Which colors?": .init(own: "Green,  plaid "), "Which size?": .init(chosen: ["Large"])]), "labels and own words, which the server refuses together")
         draft.choose("Green", in: 0, multiple: true)
         draft.choose(nil, in: 0, multiple: true)
         #expect(!draft.chose("Green", in: 0) && !draft.chose(nil, in: 0) && draft.answer(question) == nil && draft.words(in: 0) == " plaid ")
         draft.choose(nil, in: 1, multiple: false)
         draft.choose(nil, in: 0, multiple: true)
-        draft.write("  ", in: 1)
+        draft.write("  ", in: 1, multiple: false)
         #expect(draft.chose(nil, in: 1) && !draft.chose("Large", in: 1) && draft.answer(question) == nil, "blank own words answered")
+        draft.write("teal", in: 1, multiple: false)
+        draft.write("teal, on weekends", in: 1, multiple: false)
+        draft.write("x", in: 0, multiple: true)
+        #expect(draft.chose(nil, in: 0), "typing under a chosen Other took it away")
+        draft.write("xy", in: 0, multiple: true)
+        #expect(draft.chose(nil, in: 1) && draft.chose(nil, in: 0) && draft.words(in: 1) == "teal, on weekends", "typing under Other did not keep Other chosen")
         let unnamed = try JSONDecoder().decode(ChatItem.Asked.self, from: Data(#"{"header":"Size","choices":[],"multi_select":false,"clipped":false}"#.utf8))
         let bare = try JSONDecoder().decode(ChatItem.Asked.self, from: Data(#"{"choices":[],"multi_select":false,"clipped":false}"#.utf8))
         #expect(QuestionDraft.key(unnamed) == "Size" && QuestionDraft.key(bare) == "")
@@ -309,8 +317,8 @@ import Testing
         conversation.stopFollowing()
     }
 
-    /// Try Again is offered on the chat's last failure while no turn is open, and sends the message
-    /// before it again.
+    /// Try Again is offered while the chat's last turn failed, on that failure, and sends the message
+    /// that began it again; not once a later turn ended well, nor for a turn the agent began itself.
     @Test func tryAgainSendsTheLastMessageAgain() async throws {
         let desk = try ChatDesk()
         for (type, fields) in [("message", ["text": "Fix the berths"]), ("retrying", [:]), ("failed", [:]), ("turn_ended", [:])] as [(String, [String: any Sendable])] {
@@ -325,7 +333,110 @@ import Testing
         #expect(await conversation.send("Fix the berths", following: readers) == nil && said(desk) == ["Fix the berths"])
         await watched.until { $0.model.turnOpen }
         #expect(conversation.retry(rows[failed]) == nil)
+        try desk.append("text", to: six)
+        try desk.append("turn_ended", to: six)
+        await watched.until { !$0.model.turnOpen }
+        #expect(conversation.model.state == .yourTurn && conversation.retry(rows[failed]) == nil, "Try Again stayed on a failure a later turn passed")
         conversation.stopFollowing()
+        let started = try ChatDesk()
+        for (type, fields) in [("message", ["text": "Fix the berths"]), ("turn_ended", [:]), ("self_started", [:]), ("failed", [:]), ("turn_ended", [:])] as [(String, [String: any Sendable])] {
+            try started.append(type, to: six, fields)
+        }
+        let (itself, _) = Self.following(started)
+        await itself.until { $0.model.last == 5 }
+        let row = try #require(itself.conversation.model.rows.last)
+        #expect(itself.conversation.model.state == .error && itself.conversation.retry(row) == nil, "Try Again sends a message that did not begin the failed turn")
+        for (type, fields) in [("message", ["text": "Fix the piers"]), ("failed", [:]), ("turn_ended", [:])] as [(String, [String: any Sendable])] {
+            try started.append(type, to: six, fields)
+        }
+        await itself.until { $0.model.last == 8 }
+        #expect(itself.conversation.retry(try #require(itself.conversation.model.rows.last)) == "Fix the piers", "a turn the person began after one the agent began offers no Try Again")
+        itself.conversation.stopFollowing()
+    }
+
+    /// Several labels and Other's words go as the person's own words, the labels first, as the
+    /// harness reads several choices: the server refuses labels and own words together.
+    @Test func aMultipleChoiceWithOtherSendsTheLabelsInTheOwnWords() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 12)
+        let (watched, _) = Self.following(desk)
+        let conversation = watched.conversation, id = "00000000-0000-7000-8000-000000000012"
+        await watched.until { Self.request($0, 12) != nil }
+        guard case let .question(question)? = Self.request(conversation, 12)?.asked else {
+            Issue.record("no question at 12")
+            return
+        }
+        let both = ChatAnswer.answer(["Which colors?": .init(chosen: ["Red"], own: "teal"), "Which size?": .init(chosen: ["Large"])])
+        #expect(await conversation.answer(id, with: both) == false)
+        #expect(Self.request(conversation, 12)?.refusal.flatMap(ChatWords.refusal) == "An answer to a question is the labels chosen or the person's own words, not both.")
+        var draft = QuestionDraft()
+        draft.choose("Red", in: 0, multiple: true)
+        draft.write("teal", in: 0, multiple: true)
+        draft.choose("Large", in: 1, multiple: false)
+        #expect(await conversation.answer(id, with: try #require(draft.answer(question))))
+        #expect(Self.body(Self.call(desk)?.body) == ["decision": "answer", "answers": ["Which colors?": ["chosen": [String](), "own": "Red, teal"], "Which size?": ["chosen": ["Large"]]]] as NSDictionary)
+        await watched.until { Self.request($0, 12)?.closed != nil }
+        #expect(Self.request(conversation, 12).map { ChatWords.folded($0, harness: "Claude Code", person: "dana").line } == "Colors: Red, teal · Size: Large")
+        conversation.stopFollowing()
+    }
+
+    /// A request being answered, or answered, takes no second answer, in the pane's order: the
+    /// second press comes before the card is drawn again; the first answer folds as this Mac's.
+    @Test func aRequestBeingAnsweredTakesNoSecondAnswer() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 8), gate = HoldingDesk(desk, holding: "/requests/\(Self.ids.allow)")
+        let (watched, _) = Self.following(gate)
+        let conversation = watched.conversation
+        await watched.until { $0.model.held.count == 1 }
+        let first = Task { await conversation.answer(Self.ids.allow, with: .allow) }
+        await gate.holding()
+        #expect(await conversation.answer(Self.ids.allow, with: .deny(nil)) == false)
+        #expect(gate.arrived == 1, "a second answer was sent while the first was")
+        gate.release()
+        #expect(await first.value)
+        await watched.until { Self.request($0, 8)?.closed != nil }
+        #expect(Self.request(conversation, 8).map { ChatWords.folded($0, harness: "Claude Code", person: "dana").line } == "Create probe-c.txt via xargs touch · Allowed")
+        #expect(await conversation.answer(Self.ids.allow, with: .allow) == false && gate.arrived == 1, "an answered request was answered again")
+        conversation.stopFollowing()
+    }
+
+    /// The composer's words go to the oldest request held that takes them: past a question of two
+    /// questions to the permission after it.
+    @Test func theComposersWordsPassAQuestionThatTakesNone() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 12)
+        try desk.append("permission", to: six)
+        let (watched, _) = Self.following(desk)
+        await watched.until { $0.model.held.count == 2 }
+        #expect(watched.conversation.redirect == .deny("req-2") && watched.conversation.composer.verb == .send)
+        watched.conversation.stopFollowing()
+    }
+
+    /// A mode the harness refuses is not the mode in force: the menu goes back to the one before;
+    /// a refusal of another request, or after the harness took the mode, changes nothing.
+    @Test func aModeTheHarnessRefusesGoesBackToTheOneBefore() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 19)
+        let (watched, _) = Self.following(desk)
+        let conversation = watched.conversation
+        await watched.until { $0.model.last == 19 }
+        await conversation.setMode("plan")
+        await watched.until { $0.mode == "plan" }
+        let refused = "That mode is not one this chat has."
+        try desk.append("refused", to: six, ["id": "mode-\(conversation.model.last)", "words": refused])
+        await watched.until { $0.model.last == 21 }
+        #expect(conversation.mode == "default", "the menu says a mode the harness refused")
+        await conversation.setMode("acceptEdits")
+        await watched.until { $0.mode == "acceptEdits" }
+        let asked = conversation.model.last
+        try desk.append("refused", to: six, ["id": "another", "words": refused])
+        try desk.append("mode_changed", to: six, ["mode": "acceptEdits"])
+        try desk.append("refused", to: six, ["id": "mode-\(asked)", "words": refused])
+        await watched.until { $0.model.last == asked + 3 }
+        #expect(conversation.mode == "acceptEdits")
+        conversation.stopFollowing()
+    }
+
+    /// Always Allow is offered exactly where the card has its words.
+    @Test func alwaysIsOfferedOnlyWithWords() throws {
+        let permission = try JSONDecoder().decode(ChatItem.Permission.self, from: Data(#"{"id":"p","call":"c","kind":"command","words":"Run","detail":{"type":"teleport"},"always":[{"words":[]}],"clipped":false}"#.utf8))
+        #expect(!ChatModel.Request(asked: .permission(permission)).offersAlways && ChatWords.always(permission) == nil)
     }
 
     /// "/" lists the session's skills, then its other commands, as the person types; nothing before

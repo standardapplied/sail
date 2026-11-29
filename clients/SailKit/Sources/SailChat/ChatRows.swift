@@ -98,10 +98,10 @@ extension ChatModel {
             }
         }
 
-        /// Whether Always is offered: only where the harness suggests a rule.
+        /// Whether Always is offered: only where the harness suggests a rule the card can word.
         public var offersAlways: Bool {
             guard case let .permission(permission) = asked else { return false }
-            return !permission.always.isEmpty
+            return ChatWords.always(permission) != nil
         }
     }
 

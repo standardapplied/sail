@@ -43,6 +43,13 @@ import Testing
         view.rows.live.sorted { $0.key < $1.key }.compactMap { ($0.value as? LineRow)?.text.string }
     }
 
+    /// The disclosure of what Always Allow keeps on `card`, opened.
+    static func opened(_ card: RequestCard) throws -> MessageText {
+        let always = try #require(card.always, "no disclosure of what Always Allow keeps")
+        always.toggle()
+        return try #require(card.parts.compactMap { $0 as? MessageText }.first { !$0.isHidden && $0.string.hasPrefix("Allow") })
+    }
+
     static func titles(_ buttons: [SailButton]) -> [String] {
         buttons.map(\.title)
     }
@@ -58,20 +65,31 @@ import Testing
     }
 
     /// A permission card (2a, 4c) says needs you and what kind of call, its words, its command in
-    /// mono and every sentence Always Allow keeps; Allow the one primary, Always Allow only where
-    /// offered, Don't Allow at the end; nothing invented where the harness gave no reason. While it
-    /// waits the composer says its words tell the agent what to do instead.
+    /// mono, and one quiet line that opens every sentence Always Allow keeps in place, its code plain
+    /// secondary mono; Allow the one primary, Always Allow only where offered, Don't Allow at the
+    /// end; nothing invented where the harness gave no reason. While it waits the composer says its
+    /// words tell the agent what to do instead, and its Send is secondary.
     @Test(arguments: [Look.light, Look.dark]) func aPermissionCardSaysWhatTheAgentWantsToDo(look: Look) async throws {
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 6), to: 6, look: look)
         let card = try #require(Self.cards(view).first)
         #expect(card.eyebrow.stringValue == "NEEDS YOU · CLAUDE CODE WANTS TO RUN A COMMAND")
-        let words = card.parts.map { ChatPaneTests.words(in: $0) }
-        #expect(words.first == "Create empty always.txt file" && words.contains("touch always.txt"))
-        let always = try #require(words.first { $0.hasPrefix(ChatWords.alwaysKeeps) })
-        #expect(always.contains("Allow this exact command: touch always.txt, also when") && always.hasSuffix("It stays for the rest of this chat."))
+        let words = card.parts.filter { !$0.isHidden }.map { ChatPaneTests.words(in: $0) }
+        #expect(words == ["Create empty always.txt file", "touch always.txt", ChatWords.alwaysKeeps], "\(words)")
+        let always = try Self.opened(card)
+        #expect(always.string.hasPrefix("Allow this exact command: touch always.txt, also when") && always.string.hasSuffix("It stays for the rest of this chat."))
+        let code = (always.string as NSString).range(of: "touch always.txt")
+        #expect(always.textStorage?.attribute(ChatInk.code, at: code.location, effectiveRange: nil) == nil, "the kept words' code is a chip")
+        #expect((always.textStorage?.attribute(.font, at: code.location, effectiveRange: nil) as? NSFont)?.isFixedPitch == true)
+        #expect(always.textStorage?.attribute(.foregroundColor, at: code.location, effectiveRange: nil) as? NSColor == NSColor(look.textSecondary))
+        try #require(card.always).toggle()
+        #expect(card.parts.filter { !$0.isHidden }.count == 3, "the kept words did not close")
+        #expect(view.composer.send.kind == .secondary, "two primaries while the card waits")
         #expect(Self.titles(card.foot.leading) == ["Allow", "Always Allow"] && Self.titles(card.foot.trailing) == ["Don’t Allow"])
         #expect(card.foot.buttons.filter { $0.kind == .primary }.map(\.title) == ["Allow"] && !card.foot.buttons.contains { $0.isDefault })
         #expect(view.composer.placeholder.stringValue == "Or tell Claude Code what to do instead")
+        card.pressed(try #require(card.foot.buttons.first { $0.title == "Always Allow" }))
+        #expect(await RunnerTabTests.until { Self.cards(view).isEmpty }, "Always Allow with its words closed did not answer")
+        #expect(view.composer.send.kind == .primary, "Send stayed secondary with no card waiting")
         view.stopFollowing()
         let redirect = try await Self.pane(try ChatDesk("chat-items-answered", through: 10), to: 10, look: look)
         let plain = try #require(Self.cards(redirect).first)
@@ -89,11 +107,11 @@ import Testing
     /// another press until the log answers, which folds the card into one line in the person's
     /// words; the words a denial carries leave the field.
     @Test(arguments: [
-        ("chat-request-allowed", Int64(8), Press.button("Allow"), "Allowed"),
-        ("chat-request-allowed-always", 6, .button("Always Allow"), "Always allowed"),
-        ("chat-request-denied", 4, .words("use the existing spinner instead", button: "Don’t Allow"), "Not allowed: use the existing spinner instead"),
-        ("chat-question-answered", 12, .question, "Answered: Red, Blue; teal, but only on weekends"),
-        ("chat-plan-approved", 14, .button("Approve"), "Approved"),
+        ("chat-request-allowed", Int64(8), Press.button("Allow"), "Create probe-c.txt via xargs touch · Allowed"),
+        ("chat-request-allowed-always", 6, .button("Always Allow"), "Create empty always.txt file · Always allowed"),
+        ("chat-request-denied", 4, .words("use the existing spinner instead", button: "Don’t Allow"), "Write twice to twice.txt via printf · Not allowed: use the existing spinner instead"),
+        ("chat-question-answered", 12, .question, "Colors: Red, Blue · Size: teal, but only on weekends"),
+        ("chat-plan-approved", 14, .button("Approve"), "Plan approved"),
     ])
     func eachPressPostsTheGoldensBody(golden: String, seq: Int64, press: Press, folded: String) async throws {
         let desk = try ChatDesk("chat-items-answered", through: seq)
@@ -117,8 +135,9 @@ import Testing
             card.choices[4].onChoose()
             #expect(card.choices[0].chosen && card.choices[1].chosen && card.choices[4].chosen && answer.isEnabled)
             let other = try #require(card.choices[6].field)
-            other.field.stringValue = "teal, but only on weekends"
-            card.choices[6].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: other.field))
+            #expect(!other.isBordered && !other.isBezeled && !other.drawsBackground, "Other's field is a box in its row")
+            other.stringValue = "teal, but only on weekends"
+            card.choices[6].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: other))
             #expect(card.choices[6].chosen && !card.choices[4].chosen && answer.isEnabled, "typing under Other did not choose it in place of Small")
             card.pressed(answer)
         }
@@ -140,7 +159,24 @@ import Testing
         card.pressed(deny)
         #expect(gate.arrived == 1, "a second press was sent while the first was")
         gate.release()
-        #expect(await RunnerTabTests.until { Self.lines(view).last == "Allowed" }, "\(Self.lines(view))")
+        #expect(await RunnerTabTests.until { Self.lines(view).last == "Create probe-c.txt via xargs touch · Allowed" }, "\(Self.lines(view))")
+        view.stopFollowing()
+    }
+
+    /// A denial's words not taken come back only into an empty field: words typed while it was
+    /// sent stay.
+    @Test func aRefusedDenialsWordsNeverReplaceWordsTypedSince() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 10), gate = HoldingDesk(desk, holding: "/requests/\(Self.ids.stamp)")
+        desk.refuse(.answer, as: "refusal-chat-request-withdrawn")
+        let view = try await Self.pane(gate, to: 10)
+        let card = try #require(Self.cards(view).first)
+        view.composer.text = "not now"
+        card.pressed(try #require(card.foot.buttons.first { $0.title == "Don’t Allow" }))
+        await gate.holding()
+        view.composer.text = "something else"
+        gate.release()
+        #expect(await RunnerTabTests.until { Self.cards(view).first?.refusal?.isHidden == false })
+        #expect(view.composer.text == "something else", "the denial's words replaced words typed since: \(view.composer.text)")
         view.stopFollowing()
     }
 
@@ -171,22 +207,30 @@ import Testing
         #expect(Self.cards(view).count == 2)
         let second = try #require(Self.cards(view).last)
         second.pressed(try #require(second.foot.buttons.first { $0.title == "Don’t Allow" }))
-        #expect(await RunnerTabTests.until { Self.lines(view).last == "Not allowed" && Self.cards(view).count == 1 }, "\(Self.lines(view))")
+        #expect(await RunnerTabTests.until { Self.lines(view).last == "Run the tests · Not allowed" && Self.cards(view).count == 1 }, "\(Self.lines(view))")
         try desk.append("answered", to: Self.six, ["request": Self.ids.stamp, "decision": "allow", "by": "dana"])
-        #expect(await RunnerTabTests.until { Self.lines(view).suffix(2) == ["Allowed · dana on another Mac", "Not allowed"] }, "\(Self.lines(view))")
+        #expect(await RunnerTabTests.until { Self.lines(view).suffix(2) == ["Write current date into stamp.txt · Allowed · dana on another Mac", "Run the tests · Not allowed"] }, "\(Self.lines(view))")
         try desk.append("permission", to: Self.six, ["id": "req-9"])
         try desk.append("withdrawn", to: Self.six, ["id": "req-9"])
-        #expect(await RunnerTabTests.until { Self.lines(view).last == "Claude Code no longer waits for this" }, "\(Self.lines(view))")
+        #expect(await RunnerTabTests.until { Self.lines(view).last == "Run the tests · Claude Code no longer waits for this" }, "\(Self.lines(view))")
+        view.layoutSubtreeIfNeeded()
+        let folds = view.rows.live.sorted { $0.key < $1.key }.compactMap { $0.value as? LineRow }.suffix(3)
+        let text = try #require(folds.last?.text.textStorage), asked = ("Run the tests" as NSString).length
+        #expect(text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textSecondary) && text.attribute(.foregroundColor, at: asked + 3, effectiveRange: nil) as? NSColor == NSColor(Look.light.textTertiary), "a fold's words and outcome are one ink")
+        let tops = folds.map { Double($0.frame.minY) }
+        #expect(zip(tops, tops.dropFirst()).allSatisfy { $1 - $0 == ToolRow.height + ConversationView.toolGap }, "folds are not at the tool rows' pitch: \(tops)")
         view.stopFollowing()
     }
 
-    /// The longest Always Allow sentence of the goldens wraps whole, never cut, at the least window
-    /// and at 380 pt, and the card's buttons stay inside it; its eyebrow is short there (4o).
+    /// The longest Always Allow sentence of the goldens, opened, wraps whole, never cut, at the least
+    /// window and at 380 pt, and the card's buttons stay inside it; its eyebrow is whole at the least
+    /// window, at the label's tracking, and short at 380 pt (4o).
     @Test(arguments: [416.0, 380]) func theLongestAlwaysSentenceWrapsWhole(width: Double) async throws {
         #expect(width == 380 || width == Double(ShellApp.leastFrame.width) - Rail.width - 4, "416 pt is no longer the least window's chat")
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 6), to: 6, width: width)
         let card = try #require(Self.cards(view).first)
-        let always = try #require(card.parts.compactMap { $0 as? MessageText }.first { $0.string.hasPrefix(ChatWords.alwaysKeeps) })
+        let always = try Self.opened(card)
+        view.layoutSubtreeIfNeeded()
         let layout = try #require(always.layoutManager), container = try #require(always.textContainer)
         layout.ensureLayout(for: container)
         let glyphs = layout.glyphRange(for: container), used = layout.usedRect(for: container)
@@ -195,7 +239,8 @@ import Testing
         #expect(card.bounds.contains(always.frame) && card.foot.buttons.allSatisfy { card.foot.bounds.contains($0.alignmentRect(forFrame: $0.frame)) })
         let eyebrow = card.eyebrow
         #expect(Double(eyebrow.attributedStringValue.size().width) <= Double(eyebrow.frame.width), "the eyebrow is cut: \(eyebrow.stringValue) in \(eyebrow.frame.width) pt")
-        #expect(eyebrow.stringValue == "NEEDS YOU", "a narrow card's eyebrow is not short (4o): \(eyebrow.stringValue)")
+        let short = width == 380
+        #expect(eyebrow.stringValue == (short ? "NEEDS YOU" : "NEEDS YOU · CLAUDE CODE WANTS TO RUN A COMMAND"), "the eyebrow is not whole where it fits, short where not (4o): \(eyebrow.stringValue) at \(width) pt")
         card.frame.size.height = card.fit(140)
         card.foot.layoutSubtreeIfNeeded()
         let boxes = card.foot.buttons.map { $0.alignmentRect(forFrame: $0.frame) }
@@ -210,10 +255,12 @@ import Testing
         let card = try #require(Self.cards(view).first)
         try #require(card.choices.count == 7)
         card.choices[1].onChoose()
+        #expect(view.composer.send.kind == .secondary, "Queue is a second primary under the card's Answer")
         view.paint(.dark)
         view.layoutSubtreeIfNeeded()
         let again = try #require(Self.cards(view).first)
         #expect(again !== card && again.choices[1].chosen && !again.choices[0].chosen)
+        #expect(again.choices.allSatisfy { $0.layer?.borderWidth == 0 || $0.chosen }, "a choice not chosen is boxed")
         view.stopFollowing()
     }
 
@@ -227,6 +274,13 @@ import Testing
         view.composer.text = "smaller steps"
         card.pressed(try #require(card.foot.buttons.first { $0.title == "Keep Planning" }))
         #expect(await RunnerTabTests.until { Self.lines(view).last == "Kept planning: smaller steps" }, "\(Self.lines(view))")
+        let opened = try ChatDesk("chat-items-answered", through: 6)
+        let always = try await Self.pane(opened, to: 6)
+        _ = try Self.opened(try #require(Self.cards(always).first))
+        always.paint(.dark)
+        always.layoutSubtreeIfNeeded()
+        #expect(Self.cards(always).first?.parts.contains { ($0 as? MessageText)?.string.hasPrefix("Allow") == true && !$0.isHidden } == true, "the kept words closed when the card was made again")
+        always.stopFollowing()
         view.stopFollowing()
     }
 
@@ -241,8 +295,13 @@ import Testing
         #expect(await RunnerTabTests.until { view.conversation.model.session != nil })
         view.layoutSubtreeIfNeeded()
         #expect(!view.composer.skills.isHidden && !view.skills.isHidden && view.skills.listed.map(\.name) == ["code-review", "simplify", "compact"])
+        #expect(view.composer.skills.held, "Skills is not pressed while its list is open")
         view.composer.text = "/re"
         #expect(view.skills.listed.map(\.name) == ["code-review"])
+        view.composer.field.setMarkedText("べ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(!view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:))) && !view.skills.isHidden, "⏎ was taken from the input method by the list")
+        view.composer.field.unmarkText()
+        view.composer.text = "/re"
         #expect(view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:))))
         #expect(view.composer.text == "/code-review " && view.skills.isHidden && view.conversation.model.sending.isEmpty)
         view.composer.text = "the berths"
@@ -254,6 +313,13 @@ import Testing
         view.composer.skillsPressed()
         #expect(view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.cancelOperation(_:))) && view.skills.isHidden)
         #expect(!view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.moveDown(_:))), "the arrows went to a hidden list")
+        view.layoutSubtreeIfNeeded()
+        #expect(!view.composer.skills.held && view.skills.frame.height > 0 && view.skills.hitTest(NSPoint(x: view.skills.frame.midX, y: view.skills.frame.midY)) == nil, "the hidden list takes clicks")
+        view.composer.text = "/co"
+        #expect(!view.skills.isHidden)
+        desk.end(Self.six)
+        #expect(await RunnerTabTests.until { view.composer.closed }, "the chat did not end")
+        #expect(view.skills.isHidden, "the list floats over an ended chat")
         view.stopFollowing()
     }
 
@@ -273,6 +339,10 @@ import Testing
         #expect(await RunnerTabTests.until { desk.requests.contains { $0.path.hasSuffix("/messages") } })
         #expect(view.composer.text == "half typed")
         #expect(await RunnerTabTests.until { card.foot.buttons.isEmpty }, "Try Again stayed while a turn was open")
+        try desk.append("text", to: Self.six)
+        try desk.append("turn_ended", to: Self.six)
+        #expect(await RunnerTabTests.until { view.conversation.model.state == .yourTurn && view.drawPending == false })
+        #expect(card.foot.buttons.isEmpty, "Try Again came back on a failure a later turn passed")
         view.stopFollowing()
     }
 }

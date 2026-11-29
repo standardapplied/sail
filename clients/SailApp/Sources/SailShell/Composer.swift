@@ -5,9 +5,11 @@ import SailLook
 
 /// The composer at the conversation's foot (4b, 1d, 4g): a field that grows to eight lines and
 /// then scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method is composing); Send the
-/// one primary, Queue while a turn is open; Stop (⌘.) while one is, Stopping after; Skills and the
-/// mode menu at its foot's start, each shown only where it fits whole; above it the queued
-/// messages, and one quiet line for what went wrong. Gone once the chat ended, a line in its place.
+/// one primary, Queue while a turn is open, each secondary and the field without its halo while a
+/// card waits, whose button is then the one primary; Stop (⌘.) while one is, Stopping after;
+/// Skills and the mode menu at its foot's start, each shown only where it fits whole; above it the
+/// queued messages, and one quiet line for what went wrong. Gone once the chat ended, a line in
+/// its place.
 @MainActor
 final class ComposerView: NSView {
     static let width = 548.0, foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 13.0, top: 11.0, bottom: 4.0), bar = 36.0, least = 40.0
@@ -36,6 +38,8 @@ final class ComposerView: NSView {
     private var holder: HolderWatch?
     /// Whether it is gone, the chat ended or gone: the line says so in its place.
     private(set) var closed = false
+    /// A card waits on the person: its button is the one primary and its ring the one ring.
+    private var answering = false
 
     var onSend: @MainActor (String) -> Void = { _ in }
     var onStop: @MainActor () -> Void = {}
@@ -121,12 +125,15 @@ final class ComposerView: NSView {
     }
 
     /// What it offers now, from `composer`; `placeholder` what its words do; Skills while `skills`;
-    /// `queued` the messages waiting above it; `line` what is said above it; `ended` the words in
-    /// its place once the chat ended or is gone. The mode menu is shown on its own (``mode``).
-    func show(_ composer: Composer, placeholder words: String, skills offered: Bool, queued: [String], line: (words: String, tone: Tint, tip: String?)?, ended: String?) {
+    /// whether a card is `answering`; `queued` the messages waiting above it; `line` what is said
+    /// above it; `ended` the words in its place once the chat ended or is gone. The mode menu is
+    /// shown on its own (``mode``).
+    func show(_ composer: Composer, placeholder words: String, skills offered: Bool, answering: Bool, queued: [String], line: (words: String, tone: Tint, tip: String?)?, ended: String?) {
         closed = ended != nil
         box.isHidden = closed
         let verb = composer.verb
+        self.answering = answering
+        send.kind = answering ? .secondary : .primary
         send.title = verb == .queue ? "Queue" : "Send"
         newLine.stringValue = verb == .queue ? "⏎ queue" : "⇧⏎ new line"
         sendAllowed = verb != nil
@@ -290,7 +297,7 @@ final class ComposerView: NSView {
                 backingAlignedRect(NSRect(x: from, y: y, width: to - from, height: Look.hairline), options: .alignAllEdgesNearest).fill()
             }
         }
-        guard !closed, KeyHolder.holds(field) else { return }
+        guard !closed, !answering, KeyHolder.holds(field) else { return }
         Draw.halo(Halo(ring: ink.look.focusHalo, gap: nil, gapWidth: 0), around: box.frame, radius: 8)
     }
 }

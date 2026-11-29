@@ -260,9 +260,17 @@ final class ConversationView: NSView {
         rowsHeight = y
     }
 
+    /// Tool rows and folded requests one after another read as one list, at the tool rows' pitch.
     private func spacing(after index: Int) -> Double {
-        guard case .tool = rows[index].kind, index + 1 < rows.count, case .tool = rows[index + 1].kind else { return Self.gap }
-        return Self.toolGap
+        index + 1 < rows.count && Self.listed(rows[index].kind) && Self.listed(rows[index + 1].kind) ? Self.toolGap : Self.gap
+    }
+
+    static func listed(_ kind: ChatModel.Kind) -> Bool {
+        switch kind {
+        case .tool: true
+        case let .request(request): request.closed != nil && !request.asksOnACard
+        default: false
+        }
     }
 
     /// The rows a screen above and below what is in sight; made, shown and laid out, each view

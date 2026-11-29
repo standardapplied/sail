@@ -125,6 +125,9 @@ extension Driver {
         if step.chatScrollTop == true {
             return shell.thisMac.scrollChatToTop() ? (true, "scrolled to the top") : (false, "no chat in front")
         }
+        if step.chatCardTop == true {
+            return shell.thisMac.scrollChatToNewestCard() ? (true, "the newest card's top in sight") : (false, "no card in front to scroll to")
+        }
         if step.chatDeliver == true {
             let seqs = desk.queued(in: newest)
             for seq in seqs {
@@ -166,7 +169,7 @@ extension Driver {
     private func performAnswers(_ step: Step, _ desk: ChatDesk) async -> (Bool, String)? {
         let bench = shell.thisMac
         if let title = step.chatPress {
-            let found = { bench.cardButton(title) }
+            let found = { bench.cardControl(title) }
             guard await waitUntil(step.seconds ?? 10, { found() != nil }), let button = found() else { return (false, "no card offers \(title): \(shell.thisMac.chatWords)") }
             let clicked = await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
             return (clicked, "\(clicked ? "clicked" : "could not click") \(title)")

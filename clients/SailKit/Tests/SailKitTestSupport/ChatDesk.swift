@@ -251,7 +251,8 @@ public final class ChatDesk: Transport, Sendable {
     }
 
     /// Logs the answer `request` gives request `id` as its person's, refusing it as the server does
-    /// for a chat ended, a request answered or withdrawn, and Always where none is offered.
+    /// for a chat ended, a request answered or withdrawn, Always where none is offered, and an
+    /// answer to a question naming labels and own words both.
     private func answer(_ id: String, _ request: HTTPRequest, in session: String) throws(SailError) -> HTTPResponse {
         let body = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         let items = state.withLock { state in (state.chats[session]?.items ?? []).compactMap { try? JSONSerialization.jsonObject(with: $0.json) as? [String: Any] } }
@@ -262,6 +263,9 @@ public final class ChatDesk: Transport, Sendable {
         if body["decision"] as? String == "allow_always", (asked?["always"] as? [Any])?.isEmpty != false { return Self.recorded("refusal-chat-always-not-offered-redirect") }
         var fields: [String: any Sendable] = ["request": id, "decision": body["decision"] as? String ?? "", "by": person]
         if let message = body["message"] as? String { fields["message"] = message }
+        if let answers = body["answers"] as? [String: [String: Any]], answers.values.contains(where: { ($0["chosen"] as? [Any])?.isEmpty == false && $0["own"] != nil }) {
+            return Self.ok(["error": ["code": "invalid_request", "field_errors": [Any](), "message": "An answer to a question is the labels chosen or the person's own words, not both."], "schema_version": 1], status: 422)
+        }
         if let answers = body["answers"] as? [String: [String: Any]] {
             fields["answers"] = answers.keys.sorted().map { question -> [String: any Sendable] in
                 let given = answers[question] ?? [:]
@@ -270,20 +274,23 @@ public final class ChatDesk: Transport, Sendable {
                 return answer
             }
         }
-        return try logged("answered", fields, in: session)
+        return try logged("answered", in: session) { _ in fields }
     }
 
-    /// Logs the mode `request` names as its person's, refusing it while a turn is open.
+    /// Logs the mode `request` names as its person's, asked of the chat's process as the request
+    /// "mode-" and the item's seq, refusing it while a turn is open.
     private func mode(_ request: HTTPRequest, in session: String) throws(SailError) -> HTTPResponse {
         if state.withLock({ $0.chats[session]?.turnOpen == true }) { return Self.recorded("refusal-chat-mode-turn-open") }
         let mode = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["mode"] as? String ?? ""
-        return try logged("mode_set", ["mode": mode, "by": person], in: session)
+        return try logged("mode_set", in: session) { ["mode": mode, "by": person, "request": "mode-\($0)"] }
     }
 
-    /// Logs an item of `type` with `fields` in chat `session`, answered with its seq as the server answers.
-    private func logged(_ type: String, _ fields: [String: any Sendable], in session: String) throws(SailError) -> HTTPResponse {
+    /// Logs an item of `type` with the `fields` of its seq in chat `session`, answered with its seq
+    /// as the server answers.
+    private func logged(_ type: String, in session: String, _ fields: (Int64) -> [String: any Sendable]) throws(SailError) -> HTTPResponse {
         do {
-            return Self.ok(["schema_version": 1, "seq": try append(type, to: session, fields)])
+            let item = try Self.written(type)
+            return Self.ok(["schema_version": 1, "seq": try log(in: session) { _, seq in Self.item(item, seq: seq, fields(seq)) }.seq])
         } catch {
             throw .unsendable("\(error)")
         }

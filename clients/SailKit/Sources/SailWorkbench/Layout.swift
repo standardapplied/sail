@@ -48,6 +48,12 @@ public enum Place: Hashable, Codable, Sendable {
         }
     }
 
+    /// The project and workspace a session here is in; empty on this Mac.
+    public var names: (project: String, name: String) {
+        guard case let .workspace(project, name) = self else { return ("", "") }
+        return (project, name)
+    }
+
     /// Whether a session here is on a runner, which every runner-or-local decision asks.
     public var onRunner: Bool {
         if case .workspace = self { true } else { false }

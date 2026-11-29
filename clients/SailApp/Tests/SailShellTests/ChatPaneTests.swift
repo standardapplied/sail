@@ -407,7 +407,7 @@ import Testing
 
     /// The composer at rest is 4b's 93 pt with its 40 pt field; its placeholder's words start where
     /// typed words do and sit on their baseline; focused, the house halo is drawn outside its
-    /// accent edge.
+    /// accent edge, but not while a card waits, whose ring is then the one ring.
     @Test func theComposerRestsAtItsHeightAndShowsItsHalo() throws {
         let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil)
         let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
@@ -442,12 +442,18 @@ import Testing
         #expect(hinted.y >= 0 && abs(hinted.y - typed.y) <= 1, "the placeholder's words top at \(hinted.y) px, typed words at \(typed.y): not one baseline")
         composer.text = ""
         window.makeFirstResponder(composer.field)
-        composer.layoutSubtreeIfNeeded()
-        let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
-        composer.cacheDisplay(in: composer.bounds, to: bitmap)
-        let scale = Double(bitmap.pixelsWide) / Double(composer.bounds.width), box = composer.box.frame
-        let halo = bitmap.colorAt(x: Int((Double(box.minX) - 1.5) * scale), y: Int(Double(box.midY) * scale))?.usingColorSpace(.sRGB)
-        #expect((halo?.alphaComponent ?? 0) > 0.2 && (halo?.redComponent ?? 0) > (halo?.blueComponent ?? 1), "no halo outside the focused composer: \(String(describing: halo))")
+        func halo() throws -> NSColor? {
+            composer.layoutSubtreeIfNeeded()
+            let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
+            composer.cacheDisplay(in: composer.bounds, to: bitmap)
+            let scale = Double(bitmap.pixelsWide) / Double(composer.bounds.width), box = composer.box.frame
+            return bitmap.colorAt(x: Int((Double(box.minX) - 1.5) * scale), y: Int(Double(box.midY) * scale))?.usingColorSpace(.sRGB)
+        }
+        let focused = try halo()
+        #expect((focused?.alphaComponent ?? 0) > 0.2 && (focused?.redComponent ?? 0) > (focused?.blueComponent ?? 1), "no halo outside the focused composer: \(String(describing: focused))")
+        composer.show(view.conversation.composer, placeholder: "", skills: false, answering: true, queued: [], line: nil, ended: nil)
+        let answering = try halo()
+        #expect((answering?.alphaComponent ?? 0) < 0.1, "the composer's halo rings beside a card's while it waits: \(String(describing: answering))")
     }
 
     /// The line above the composer starts its words at the box's edge and ends as far above the
@@ -465,13 +471,13 @@ import Testing
         let box = { view.convert(composer.box.frame, from: composer.box.superview) }
         let working = Double(box().minY - view.convert(view.rows.working.words.frame, from: view.rows.working).maxY)
         view.stopFollowing()
-        composer.show(offered, placeholder: "", skills: false, queued: [], line: ("Reconnecting", Look.light.textTertiary, nil), ended: nil)
+        composer.show(offered, placeholder: "", skills: false, answering: false, queued: [], line: ("Reconnecting", Look.light.textTertiary, nil), ended: nil)
         Self.settle(view)
         let notice = Double(box().minY - view.convert(composer.notice.frame, from: composer).maxY)
         #expect(abs(notice - working) <= 1, "the line ends \(notice) pt above the box, the working line \(working) pt")
         let start = try #require(try Self.ink(in: composer, composer.notice.frame))
         #expect(composer.notice.alignment != .center && abs(start.lowerBound - Double(composer.box.frame.minX)) <= 1, "the line's words start at \(start.lowerBound), the box at \(composer.box.frame.minX)")
-        composer.show(offered, placeholder: "", skills: false, queued: [], line: nil, ended: ChatWords.ended)
+        composer.show(offered, placeholder: "", skills: false, answering: false, queued: [], line: nil, ended: ChatWords.ended)
         Self.settle(view)
         let column = composer.box.frame, words = composer.notice.frame
         #expect(abs(words.midX - column.midX) < 0.5 && words.minY >= 12)
@@ -598,6 +604,9 @@ import Testing
         #expect(await RunnerTabTests.until { mode.button.title == "Plans first" }, "the mode chosen is not said: \(mode.button.title)")
         #expect(desk.requests.last { $0.method == .put }.flatMap { $0.body.map { String(decoding: $0, as: UTF8.self) } } == #"{"mode":"plan"}"#)
         #expect(checked() == ["plan"])
+        try desk.append("refused", to: Self.five, ["id": "mode-\(view.conversation.model.last)", "words": "That mode is not one this chat has."])
+        #expect(await RunnerTabTests.until { mode.button.title == "Asks first" }, "the menu says a mode the harness refused: \(mode.button.title)")
+        #expect(checked() == ["default"])
         try desk.append("text", to: Self.five)
         #expect(await RunnerTabTests.until { !mode.button.isEnabled })
         #expect(mode.button.why == ChatWords.modeWaits)

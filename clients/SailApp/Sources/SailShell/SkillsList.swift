@@ -4,8 +4,8 @@ import SailControls
 import SailLook
 
 /// The / list (4h): the session's skills, then its other commands, under their eyebrows, the row
-/// chosen turned over to ink as a menu's is; ↑↓ move, ⏎ or a click picks, and past eight rows it
-/// scrolls. It floats over the conversation on the pop surface and shadow; the field keeps the keys.
+/// chosen in the soft accent fill; ↑↓ move, ⏎ or a click picks, and past eight rows it scrolls. It
+/// floats over the conversation on the pop surface and shadow; the field keeps the keys.
 @MainActor
 final class SkillsList: NSView {
     static let row = 28.0, head = 26.0, pad = 5.0, width = 360.0, most = 8.0
@@ -103,21 +103,21 @@ final class SkillsList: NSView {
         onPick(listed[chosen])
     }
 
-    /// Each row's slash and name, the chosen one turned over to ink.
+    /// Each row's slash and name in ink, the chosen one in the soft accent fill.
     private func paintChosen() {
-        let mark = ink.look.menuHighlight
         for (index, row) in rows.enumerated() {
-            let on = index == chosen, words = on ? mark.ink : ink.look.text
-            let said = NSMutableAttributedString(string: "/  ", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor(on ? mark.ink : ink.look.textTertiary)])
-            said.append(NSAttributedString(string: listed[index].name, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor(words)]))
+            let said = NSMutableAttributedString(string: "/  ", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor(ink.look.textTertiary)])
+            said.append(NSAttributedString(string: listed[index].name, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor(ink.look.text)]))
             (row.subviews.first as? NSTextField)?.attributedStringValue = said
-            row.layer?.backgroundColor = on ? NSColor(mark.fill ?? Tint(ink.look.inverse)).cgColor : nil
+            row.layer?.backgroundColor = index == chosen ? NSColor(ink.look.fillSelected).cgColor : nil
         }
     }
 
-    /// Clicks are the list's, a row's picking it; the wheel scrolls it.
+    /// Clicks are the list's while it shows, a row's picking it; the wheel scrolls it. Hidden, it
+    /// takes none: this replaces AppKit's own hit test, which is what passes over a hidden view.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
+        guard !isHidden, frame.contains(point) else { return nil }
+        return self
     }
 
     override func scrollWheel(with event: NSEvent) {

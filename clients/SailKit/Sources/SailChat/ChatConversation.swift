@@ -45,6 +45,8 @@ public final class ChatConversation {
 
     /// What the person chose on each question card held, by request.
     public var drafts: [String: QuestionDraft] = [:]
+    /// The permissions whose words Always Allow keeps the person opened.
+    public var disclosed: Set<String> = []
     /// Who is signed in, whose answers given on another Mac are said so.
     public var person: @MainActor () -> String? = { nil }
 
@@ -81,22 +83,19 @@ public final class ChatConversation {
     }
 
     public var redirect: Redirect? {
-        let waiting = model.held.lazy.compactMap { self.model.request(at: $0) }.first { $0.sending == nil }
-        guard let waiting, let id = waiting.id else { return nil }
-        switch waiting.asked {
-        case .permission, .plan: return .deny(id)
-        case let .question(question) where question.questions.count == 1: return .own(id, question: QuestionDraft.key(question.questions[0]))
-        default: return nil
+        for request in model.held.compactMap(model.request(at:)) where request.sending == nil {
+            switch request.asked {
+            case let .permission(permission): return .deny(permission.id)
+            case let .plan(plan): return .deny(plan.id)
+            case let .question(question) where question.questions.count == 1: return .own(question.id, question: QuestionDraft.key(question.questions[0]))
+            default: continue
+            }
         }
+        return nil
     }
 
     public var placeholder: String {
-        ChatWords.placeholder(redirect, harness: agent.display, project: Self.project(of: place))
-    }
-
-    private static func project(of place: Place) -> String {
-        guard case let .workspace(project, _) = place else { return "" }
-        return project
+        ChatWords.placeholder(redirect, harness: agent.display, project: place.names.project)
     }
 
     public var notices: [Notice] {
@@ -284,10 +283,11 @@ public final class ChatConversation {
     }
 
     /// Answers request `id` with `answer`, as the person pressed it: sending until the log says it
-    /// was answered; false, the server's words on its card, when it was not taken.
+    /// was answered; false, the server's words on its card, when it was not taken; false at once
+    /// for one closed or being answered, which a second press reaches before its card is drawn.
     @discardableResult
     public func answer(_ id: String, with answer: ChatAnswer) async -> Bool {
-        guard let chat, let client = client() else { return false }
+        guard let chat, let request = model.request(id), request.closed == nil, request.sending == nil, let client = client() else { return false }
         model.answer(id, with: answer)
         onChange()
         do throws(SailError) {
@@ -327,11 +327,11 @@ public final class ChatConversation {
         onChange()
     }
 
-    /// What Try Again on failed turn `row` sends: the last message before it, while it is the
-    /// chat's last failure and no turn is open.
+    /// What Try Again on failed turn `row` sends: the last message before it, while the chat's last
+    /// turn failed, on that failure, and a message of the person's began it.
     public func retry(_ row: ChatModel.Row) -> String? {
         let rows = model.rows
-        guard !model.turnOpen, !model.ended, let last = rows.lastIndex(where: { if case .failed = $0.kind { true } else { false } }), rows[last].id == row.id else { return nil }
+        guard model.state == .error, !model.selfStarted, let last = rows.lastIndex(where: { if case .failed = $0.kind { true } else { false } }), rows[last].id == row.id else { return nil }
         return rows[..<last].lazy.reversed().compactMap { if case let .said(text) = $0.kind { text } else { nil } }.first
     }
 

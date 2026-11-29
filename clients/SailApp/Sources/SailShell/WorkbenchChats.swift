@@ -128,9 +128,21 @@ extension WorkbenchView {
         model.focusedPane.flatMap { chats[$0.id] }
     }
 
-    /// The button titled `title` on the newest card of the chat in front that offers one.
-    package func cardButton(_ title: String) -> NSButton? {
-        frontChat?.rows.live.sorted { $0.key < $1.key }.compactMap { ($0.value as? CardRow)?.foot.buttons.first { $0.title == title } }.last
+    /// The button titled `title`, or the line opening what it names, on the newest card of the
+    /// chat in front that offers one.
+    package func cardControl(_ title: String) -> NSView? {
+        frontChat?.rows.live.sorted { $0.key < $1.key }.compactMap { _, row -> NSView? in
+            guard let card = row as? CardRow else { return nil }
+            if let always = (card as? RequestCard)?.always, always.words.string == title { return always }
+            return card.foot.buttons.first { $0.title == title }
+        }.last
+    }
+
+    /// The newest card of the chat in front scrolled to the top of the conversation in sight:
+    /// false with none.
+    package func scrollChatToNewestCard() -> Bool {
+        guard let card = frontChat?.rows.live.sorted(by: { $0.key < $1.key }).compactMap({ $0.value as? CardRow }).last else { return false }
+        return card.scrollToVisible(NSRect(x: 0, y: -12, width: 1, height: 1))
     }
 
     /// The chat in front's mode menu, as its button.

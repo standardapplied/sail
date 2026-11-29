@@ -20,6 +20,8 @@ public struct ChatModel: Sendable {
     /// Stop was asked, until the turn closes.
     public private(set) var stopping = false
     public private(set) var mode: String?
+    /// The last turn was begun by the agent itself, not by a message of the person's.
+    public private(set) var selfStarted = false
     public private(set) var session: ChatItem.Session?
     /// The first line with words of the person's first message, as the server titles a chat.
     public private(set) var title: String?
@@ -38,6 +40,8 @@ public struct ChatModel: Sendable {
     private var drawnRows = 0
     private var endings: [ChatItemType] = []
     private var requests: [String: Int] = [:]
+    /// The change of mode asked of the chat's process and the mode before it, until it answers.
+    private var modeAsked: (request: String, before: String?)?
     var tools: [String: Slot] = [:]
     private var sends = 0
     private var spoke = false
@@ -99,6 +103,10 @@ public struct ChatModel: Sendable {
             verb: unanswerable ? nil : turnOpen ? .queue : .send,
             stop: turnOpen ? stopping ? .stopping : .stop : nil,
             changesMode: !turnOpen)
+    }
+
+    public func request(_ id: String) -> Request? {
+        requests[id].flatMap(request(at:))
     }
 
     public func request(at row: Int) -> Request? {
@@ -204,10 +212,18 @@ public struct ChatModel: Sendable {
                 append(Row(id: message.id, at: message.at, kind: .said(message.text)))
             }
             turnOpen = true
+            selfStarted = false
         case let .answered(answered): close(answered.request, .answered(answered))
         case let .withdrawn(withdrawn): close(withdrawn.id, .withdrawn)
-        case let .modeSet(set): mode = set.mode
-        case let .modeChanged(changed): mode = changed.mode
+        case let .modeSet(set):
+            modeAsked = set.request.map { ($0, mode) }
+            mode = set.mode
+        case let .modeChanged(changed):
+            modeAsked = nil
+            mode = changed.mode
+        case let .refused(refused):
+            if let asked = modeAsked, refused.id == asked.request { (mode, modeAsked) = (asked.before, nil) }
+            draw(item)
         case let .session(session):
             self.session = session
             mode = session.mode ?? mode
@@ -218,7 +234,7 @@ public struct ChatModel: Sendable {
         case let .question(question): hold(.question(question), item)
         case let .plan(plan): hold(.plan(plan), item)
         case let .undecodable(type, _) where Self.asks(type): hold(.unreadable, item)
-        case .selfStarted: turnOpen = true
+        case .selfStarted: (turnOpen, selfStarted) = (true, true)
         case .interrupted:
             draw(item)
             end(.interrupted)
@@ -244,7 +260,7 @@ public struct ChatModel: Sendable {
             queued.append(Queued(id: item.seq, at: item.at, text: message.text))
         } else {
             append(Row(id: item.seq, at: item.at, kind: .said(message.text)))
-            turnOpen = true
+            (turnOpen, selfStarted) = (true, false)
         }
     }
 

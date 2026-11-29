@@ -91,14 +91,9 @@ final class ChatPane: NSView, CardHost {
         true
     }
 
-    static func workspace(_ place: Place) -> (project: String, name: String) {
-        guard case let .workspace(project, name) = place else { return ("", "") }
-        return (project, name)
-    }
-
     /// The header, the empty state, the composer and its / list, in `ink`.
     private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (ChatHeader, EmptyChat, ComposerView, SkillsList) {
-        let workspace = Self.workspace(conversation.place), harness = conversation.agent.display
+        let workspace = conversation.place.names, harness = conversation.agent.display
         return (ChatHeader(harness: harness, ink: ink), EmptyChat(harness, workspace: workspace, ink: ink, titles: titles), ComposerView(ink: ink), SkillsList(ink: ink))
     }
 
@@ -227,7 +222,7 @@ final class ChatPane: NSView, CardHost {
     }
 
     private func showHeader() {
-        let workspace = Self.workspace(conversation.place), harness = conversation.agent.display
+        let workspace = conversation.place.names, harness = conversation.agent.display
         guard conversation.chat != nil else {
             return header.show(title: Workbench.newChat, place: ChatWords.opening(workspace: workspace.name, project: workspace.project, harness: harness), state: nil, mark: .none)
         }
@@ -247,11 +242,12 @@ final class ChatPane: NSView, CardHost {
         listSkills()
     }
 
-    /// The / list while "/" and a name are being typed, or Skills opened it: what the session names
-    /// that holds what was typed.
+    /// The / list while "/" and a name are being typed, or Skills opened it, and the chat has not
+    /// ended: what the session names that holds what was typed; Skills pressed while it shows.
     private func listSkills() {
         let typed = ChatWords.slash(composer.text)
-        skills.show(typed != nil || skillsAsked ? conversation.named(typed ?? "") : [])
+        skills.show(!composer.closed && (typed != nil || skillsAsked) ? conversation.named(typed ?? "") : [])
+        composer.skills.held = !skills.isHidden
         needsLayout = true
     }
 
@@ -298,6 +294,12 @@ final class ChatPane: NSView, CardHost {
         }
     }
 
+    /// A card's height changed: it is measured again at the next draw.
+    func resized() {
+        drawPending = true
+        drawSoon()
+    }
+
     /// Try Again: `text` sent again as a new message, the field left as it is.
     func sendAgain(_ text: String) {
         Task { [weak self] in
@@ -313,7 +315,7 @@ final class ChatPane: NSView, CardHost {
         let ended = model.gone.map(\.message) ?? (model.ended ? ChatWords.ended : nil)
         let queued = model.queued.map(\.text) + model.sending.filter(\.queued).map(\.text)
         let offers = conversation.composer
-        composer.show(offers, placeholder: conversation.placeholder, skills: model.session != nil, queued: queued, line: line(), ended: ended)
+        composer.show(offers, placeholder: conversation.placeholder, skills: model.session != nil, answering: !model.held.isEmpty, queued: queued, line: line(), ended: ended)
         composer.mode.show(conversation.modes, mode: conversation.mode, changes: offers.changesMode)
         listSkills()
     }

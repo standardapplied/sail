@@ -197,8 +197,9 @@ final class ToolRow: RowView {
 }
 
 /// One quiet line in its own words: Sail's, a retry, a stop, a compaction, a refusal, an item that
-/// could not be read; a request answered, withdrawn or not answered, folded in the person's words;
-/// or a request this app cannot read, its needs-you glyph before it while it is open.
+/// could not be read; a request answered, withdrawn or not answered, folded into what it asked in
+/// the secondary ink and how it closed in the tertiary, as tall as a tool row it lists with; or a
+/// request this app cannot read, its needs-you glyph before it while it is open.
 @MainActor
 final class LineRow: RowView {
     let text = MessageText(NSAttributedString())
@@ -221,28 +222,39 @@ final class LineRow: RowView {
     }
 
     override func show(_ row: ChatModel.Row) -> Bool {
-        let said: (words: String, ink: Tint, open: Bool)
+        let font = NSFont.systemFont(ofSize: Look.Step.footnote.points), said = NSMutableAttributedString()
+        var open = false
+        func add(_ words: String, _ tint: Tint) {
+            said.append(NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(tint), .paragraphStyle: ink.style(font, line: 1.5)]))
+        }
         switch row.kind {
-        case let .note(note): said = (ChatWords.note(note), ink.look.textTertiary, false)
+        case let .note(note): add(ChatWords.note(note), ink.look.textTertiary)
+        case let .request(request) where request.closed == nil && !request.asksOnACard:
+            add(ChatWords.unreadable, ink.look.textSecondary)
+            open = true
         case let .request(request) where !request.asksOnACard:
             let conversation = host?.conversation
             let folded = ChatWords.folded(request, harness: conversation?.agent.display ?? "", person: conversation?.person())
-            said = request.closed == nil ? (ChatWords.unreadable, ink.look.textSecondary, true) : (folded, ink.look.textTertiary, false)
+            add(folded.asked, ink.look.textSecondary)
+            add((folded.asked.isEmpty || folded.outcome.isEmpty ? "" : " · ") + folded.outcome, ink.look.textTertiary)
         default: return false
         }
-        let font = NSFont.systemFont(ofSize: Look.Step.footnote.points)
-        text.show(NSAttributedString(string: said.words, attributes: [.font: font, .foregroundColor: NSColor(said.ink), .paragraphStyle: ink.style(font, line: 1.5)]))
-        glyph.mark = said.open ? .needsYou : .none
-        glyph.isHidden = !said.open
+        text.show(said)
+        listed = ConversationView.listed(row.kind)
+        glyph.mark = open ? .needsYou : .none
+        glyph.isHidden = !open
         return true
     }
 
+    /// A folded request, as tall as a tool row and its words centred on it.
+    private var listed = false
+
     override func fit(_ width: Double) -> Double {
         let lead = glyph.isHidden ? 0.0 : 16
-        let height = text.fit(max(1, width - lead))
-        text.frame.origin = NSPoint(x: lead, y: 0)
+        let height = text.fit(max(1, width - lead)), row = listed ? max(ToolRow.height, height) : height
+        text.frame.origin = NSPoint(x: lead, y: (row - height) / 2)
         glyph.frame.origin = NSPoint(x: 2, y: 9 - glyph.side / 2)
-        return height
+        return row
     }
 }
 

@@ -5,23 +5,26 @@ import SailControls
 import SailLook
 
 /// What a card needs of its pane: the conversation it answers in; a denial carrying the composer's
-/// words; and a message sent again.
+/// words; a message sent again; and a draw, which measures again a card whose height changed.
 @MainActor
 protocol CardHost: AnyObject {
     var conversation: ChatConversation { get }
     func deny(_ id: String)
     func sendAgain(_ text: String)
+    func resized()
 }
 
 /// A card on the conversation's column (2a, 4c, 4i): the surface in content corners under a
-/// hairline, its parts one under the other at 12 pt sides, and a footer of buttons that wrap when
-/// they run out of room. Needs you edges it in the error's ink and its 3 pt ring.
+/// hairline, its parts one under the other at 12 pt sides, each its own room above it, and a footer
+/// of buttons that wrap when they run out of room. Needs you edges it in the error's ink and its
+/// 3 pt ring.
 @MainActor
 class CardRow: RowView {
     static let pad = 12.0, gap = 8.0
     let ink: ChatInk
     weak var host: CardHost?
     private(set) var parts: [NSView] = []
+    private var room: [Double] = []
     let foot = CardFoot()
     private let ring = CALayer()
 
@@ -53,9 +56,11 @@ class CardRow: RowView {
         ring.isHidden = !needs
     }
 
-    func setParts(_ views: [NSView]) {
+    /// `views` as its parts, each `room` below the one shown before it, the card's gap by default.
+    func setParts(_ views: [NSView], room: [Double]? = nil) {
         parts.forEach { $0.removeFromSuperview() }
         parts = views
+        self.room = room ?? views.map { _ in Self.gap }
         parts.forEach(addSubview)
     }
 
@@ -69,32 +74,30 @@ class CardRow: RowView {
         MessageText(attributed(words, font, tint, line: line))
     }
 
-    /// Its parts from `top` with `gap` between, at the sides' padding, then the footer under its
-    /// hairline; its height.
+    /// Its parts shown from `top`, each its room below the one before, at the sides' padding, then
+    /// the footer under its hairline, and the ring around it all; its height.
     override func fit(_ width: Double) -> Double {
-        ring.frame = bounds.insetBy(dx: -3, dy: -3)
-        let inner = max(1, width - 2 * Self.pad), shown = parts.filter { !$0.isHidden }
-        var y = top
-        for (index, part) in shown.enumerated() {
+        let inner = max(1, width - 2 * Self.pad)
+        var y = top, first = true
+        for (part, room) in zip(parts, room) where !part.isHidden {
+            y += first ? 0 : room
+            first = false
             let height = Self.height(of: part, inner)
             part.frame = NSRect(x: Self.pad, y: y, width: inner, height: height)
-            y += height + (index == shown.count - 1 ? 0 : Self.gap)
+            y += height
         }
-        guard !foot.isHidden else { return y + Self.pad }
-        y += foot.plain ? Self.gap : Self.pad
-        let footHeight = foot.fit(width)
-        foot.frame = NSRect(x: 0, y: y, width: width, height: footHeight)
-        return y + footHeight
+        y += foot.isHidden ? Self.pad : foot.plain ? Self.gap : Self.pad
+        if !foot.isHidden {
+            foot.frame = NSRect(x: 0, y: y, width: width, height: foot.fit(width))
+            y += Double(foot.frame.height)
+        }
+        ring.frame = NSRect(x: -3, y: -3, width: width + 6, height: y + 6)
+        return y
     }
 
     /// Where its parts start.
     var top: Double {
         Self.pad
-    }
-
-    override func layout() {
-        super.layout()
-        ring.frame = bounds.insetBy(dx: -3, dy: -3)
     }
 
     static func height(of view: NSView, _ width: Double) -> Double {
@@ -170,10 +173,11 @@ final class CardFoot: Fitted {
 }
 
 /// A request the agent holds, as a card (4c, 4d, 2a): needs you and what it asks in the eyebrow;
-/// a permission's words, what it acts on in mono, why, and every sentence Always Allow keeps; each
-/// question with its choices and Other; a plan in Markdown. Its decisions in the footer, the first
-/// the one primary. Pressed, that button stays down and none takes a press until the log answers
-/// it; refused, the server's words above the footer, or in its place once the request closed.
+/// a permission's words, what it acts on in mono, why, and one quiet line that opens every
+/// sentence Always Allow keeps in place, whole; each question with its choices and Other; a plan
+/// in Markdown. Its decisions in the footer, the first the one primary. Pressed, that button stays
+/// down until the log answers it, the conversation taking no second answer; refused, the server's
+/// words above the footer, or in its place once the request closed.
 @MainActor
 final class RequestCard: CardRow {
     private(set) var request: ChatModel.Request?
@@ -182,6 +186,8 @@ final class RequestCard: CardRow {
     /// The eyebrow whole, and short where the card is too narrow for it (4o).
     private var eyebrows = (whole: NSAttributedString(), short: NSAttributedString())
     private(set) var refusal: MessageText?
+    private(set) var always: Disclosure?
+    private var keeps: MessageText?
     private(set) var choices: [ChoiceRow] = []
     private var answerButton: SailButton?
     private var chosen: [ChatDecision: SailButton] = [:]
@@ -204,16 +210,27 @@ final class RequestCard: CardRow {
         refusal?.show(attributed(words ?? "", .systemFont(ofSize: 12.5), Tint(ink.look.error)))
         let font = ink.mono.font(Look.Step.caption.points, .medium) as NSFont, tint = open ? Tint(ink.look.error) : ink.look.textTertiary
         func inked(_ words: String) -> NSAttributedString {
-            Draw.text(words, font, tint, tracking: Look.Tracking.eyebrow, upper: true)
+            Draw.text(words, font, tint, tracking: Look.Tracking.label, upper: true)
         }
         eyebrows = (inked(ChatWords.asking(request.asked, harness: harness)), inked(ChatWords.needsYou))
         foot.isHidden = !open
         for (kind, button) in chosen {
             button.held = request.sending?.decision == kind
         }
-        refreshAnswer()
+        refreshChoices()
+        _ = refresh()
         edge(needs: open)
         glyph.isHidden = !open
+        return true
+    }
+
+    /// What Always Allow keeps, opened or closed as the person left it: true when that changed.
+    override func refresh() -> Bool {
+        guard let keeps, let id = request?.id else { return false }
+        let open = host?.conversation.disclosed.contains(id) == true
+        always?.open = open
+        guard keeps.isHidden == open else { return false }
+        keeps.isHidden = !open
         return true
     }
 
@@ -223,49 +240,59 @@ final class RequestCard: CardRow {
 
     private func build(_ request: ChatModel.Request) {
         let titleFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
-        var views: [NSView] = []
-        (choices, chosen, answerButton) = ([], [:], nil)
+        var views: [NSView] = [], room: [Double] = []
+        func add(_ view: NSView, below space: Double = Self.gap) {
+            views.append(view)
+            room.append(space)
+        }
+        (choices, chosen, answerButton, always, keeps) = ([], [:], nil, nil, nil)
         switch request.asked {
         case let .permission(permission):
-            views.append(said(permission.words, titleFont, ink.look.text))
+            add(said(permission.words, titleFont, ink.look.text))
             let lines = ChatWords.detail(permission.detail)
-            if !lines.isEmpty { views.append(DetailBox(lines.joined(separator: "\n"), ink: ink)) }
-            if let reason = permission.reason { views.append(said(reason, .systemFont(ofSize: 13), ink.look.textSecondary)) }
-            if let always = ChatWords.always(permission) { views.append(alwaysKeeps(always)) }
+            if !lines.isEmpty { add(DetailBox(lines.joined(separator: "\n"), ink: ink)) }
+            if let reason = permission.reason { add(said(reason, .systemFont(ofSize: 13), ink.look.textSecondary)) }
+            if let sentences = ChatWords.always(permission) {
+                let line = Disclosure(ChatWords.alwaysKeeps, ink: ink), words = MessageText(ink.inline(sentences, .systemFont(ofSize: 12), ink: ink.look.textTertiary, line: 1.5, code: ink.look.textSecondary))
+                line.onToggle = { [weak self] in self?.toggleKeeps() }
+                words.isHidden = true
+                (always, keeps) = (line, words)
+                add(line)
+                add(words, below: 4)
+            }
             foot.show(leading: [button("Allow", .primary, .allow)] + (request.offersAlways ? [button("Always Allow", .secondary, .allowAlways)] : []), trailing: [button("Don’t Allow", .quiet, .deny)])
         case let .question(question):
             for (index, asked) in question.questions.enumerated() {
-                if let header = asked.header, header != asked.question { views.append(said(header, .systemFont(ofSize: 12, weight: .semibold), ink.look.textSecondary)) }
-                if let words = asked.question { views.append(said(words, titleFont, ink.look.text)) }
+                let header = asked.header.flatMap { $0 == asked.question ? nil : $0 }
+                if let header { add(said(header, .systemFont(ofSize: 12, weight: .semibold), ink.look.textSecondary), below: 20) }
+                if let words = asked.question { add(said(words, titleFont, ink.look.text), below: header == nil ? 20 : 4) }
                 let rows = asked.choices.map { ChoiceRow(label: $0.label, about: $0.about, multiple: asked.multiSelect, ink: ink) } + [ChoiceRow(label: nil, about: nil, multiple: asked.multiSelect, ink: ink)]
-                for row in rows {
-                    row.onChoose = { [weak self] in self?.choose(row.label, in: index, multiple: asked.multiSelect) }
-                    row.onWords = { [weak self] words in self?.write(words, in: index, multiple: asked.multiSelect) }
+                for (at, row) in rows.enumerated() {
+                    row.onChoose = { [weak self] in self?.change(question.id) { $0.choose(row.label, in: index, multiple: asked.multiSelect) } }
+                    row.onWords = { [weak self] words in self?.change(question.id) { $0.write(words, in: index, multiple: asked.multiSelect) } }
+                    add(row, below: at == 0 ? 6 : 2)
                 }
                 choices += rows
-                views += rows as [NSView]
             }
             let answer = button("Answer", .primary, .answer)
             answerButton = answer
             foot.show(leading: [], trailing: [answer])
         case let .plan(plan):
-            views.append(BlockStack(MessageBlocks(plan.plan).blocks, ink: ink))
+            add(BlockStack(MessageBlocks(plan.plan).blocks, ink: ink))
             foot.show(leading: [button("Approve", .primary, .allow)], trailing: [button("Keep Planning", .quiet, .deny)])
         case .unreadable: break
         }
         let refused = MessageText(NSAttributedString())
         refusal = refused
-        setParts(views + [refused])
-        refreshChoices()
+        add(refused)
+        setParts(views, room: room)
     }
 
-    /// "Always Allow keeps this:" in its own ink, then every sentence whole, wrapping.
-    private func alwaysKeeps(_ sentences: String) -> MessageText {
-        let font = NSFont.systemFont(ofSize: 12), words = NSMutableAttributedString(string: ChatWords.alwaysKeeps + " ", attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor(ink.look.textSecondary), .paragraphStyle: ink.style(font, line: 1.5),
-        ])
-        words.append(ink.inline(sentences, font, ink: ink.look.textTertiary, line: 1.5))
-        return MessageText(words)
+    /// Opens or closes what Always Allow keeps; pressing Always Allow never waits on it.
+    private func toggleKeeps() {
+        guard let id = request?.id, let host else { return }
+        host.conversation.disclosed.formSymmetricDifference([id])
+        host.resized()
     }
 
     private func button(_ title: String, _ kind: ButtonKind, _ answer: ChatDecision) -> SailButton {
@@ -276,7 +303,7 @@ final class RequestCard: CardRow {
     }
 
     @objc func pressed(_ button: SailButton) {
-        guard let request, let id = request.id, request.sending == nil, request.closed == nil, let kind = button.identifier.flatMap({ ChatDecision(rawValue: $0.rawValue) }), let host else { return }
+        guard let request, let id = request.id, let kind = button.identifier.flatMap({ ChatDecision(rawValue: $0.rawValue) }), let host else { return }
         let answer: ChatAnswer
         switch kind {
         case .allow: answer = .allow
@@ -289,18 +316,9 @@ final class RequestCard: CardRow {
         Task { await host.conversation.answer(id, with: answer) }
     }
 
-    private func choose(_ label: String?, in index: Int, multiple: Bool) {
-        guard let id = request?.id, let host else { return }
-        host.conversation.drafts[id, default: QuestionDraft()].choose(label, in: index, multiple: multiple)
-        refreshChoices()
-    }
-
-    private func write(_ words: String, in index: Int, multiple: Bool) {
-        guard let id = request?.id, let host else { return }
-        var draft = host.conversation.drafts[id] ?? QuestionDraft()
-        draft.write(words, in: index)
-        if !draft.chose(nil, in: index) { draft.choose(nil, in: index, multiple: multiple) }
-        host.conversation.drafts[id] = draft
+    private func change(_ id: String, _ edit: (inout QuestionDraft) -> Void) {
+        guard let host else { return }
+        edit(&host.conversation.drafts[id, default: QuestionDraft()])
         refreshChoices()
     }
 
@@ -315,12 +333,7 @@ final class RequestCard: CardRow {
             }
             at += asked.choices.count + 1
         }
-        refreshAnswer()
-    }
-
-    private func refreshAnswer() {
-        guard let request, case let .question(question) = request.asked, let id = request.id else { return }
-        answerButton?.isEnabled = (host?.conversation.drafts[id] ?? QuestionDraft()).answer(question) != nil
+        answerButton?.isEnabled = draft.answer(question) != nil
     }
 
     /// Under the eyebrow, 10 pt from the card's top and 6 pt above the parts (`.chd`, `.cbd`).
@@ -339,18 +352,18 @@ final class RequestCard: CardRow {
     }
 }
 
-/// One choice of a question (4d): its mark, a ring for one choice and a box for several, its
-/// label and what it means under it, in a bordered row the whole of which chooses; chosen, edged
-/// and marked in the accent. Other takes the person's words in a field of its own, which chooses
-/// it as they type.
+/// One choice of a question (4d): its mark at the leading edge, a ring for one choice and a box for
+/// several, its label and what it means under it, the whole row choosing; chosen, in the soft
+/// accent fill under an accent hairline, unboxed otherwise. Other's second line is the person's own
+/// words, typed in place, which choose it.
 @MainActor
 final class ChoiceRow: Fitted {
-    static let pad = (x: 12.0, y: 9.0), mark = 14.0
+    static let pad = (x: 10.0, y: 7.0), mark = 14.0
     let label: String?
     let multiple: Bool
     let name: MessageText
     let about: MessageText?
-    let field: SailTextField?
+    let field: NSTextField?
     private(set) var chosen = false
     private let ink: ChatInk
     var onChoose: @MainActor () -> Void = {}
@@ -363,17 +376,16 @@ final class ChoiceRow: Fitted {
         let font = NSFont.systemFont(ofSize: 13, weight: .semibold), small = NSFont.systemFont(ofSize: 12)
         name = MessageText(NSAttributedString(string: label ?? "Other", attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: 1.4)]))
         self.about = about.map { MessageText(NSAttributedString(string: $0, attributes: [.font: small, .foregroundColor: NSColor(ink.look.textSecondary), .paragraphStyle: ink.style(small, line: 1.4)])) }
-        field = label == nil ? SailTextField(label: nil, placeholder: "Type your own answer", size: .small, look: ink.look, mono: ink.mono) : nil
+        field = label == nil ? Self.ownWords(ink) : nil
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Look.contentRadius
-        layer?.borderWidth = Look.hairline
         for text in [name, self.about].compactMap(\.self) {
             text.isSelectable = false
             addSubview(text)
         }
         if let field {
-            field.field.delegate = self
+            field.delegate = self
             addSubview(field)
         }
         show(chosen: false, words: "")
@@ -384,17 +396,32 @@ final class ChoiceRow: Fitted {
         nil
     }
 
+    /// Other's second line: a field with no box, its placeholder in the secondary ink.
+    private static func ownWords(_ ink: ChatInk) -> NSTextField {
+        let field = NSTextField(string: ""), font = NSFont.systemFont(ofSize: 12)
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = font
+        field.textColor = NSColor(ink.look.text)
+        field.placeholderAttributedString = NSAttributedString(string: "Type your own answer", attributes: [.font: font, .foregroundColor: NSColor(ink.look.textSecondary)])
+        field.cell?.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        return field
+    }
+
     func show(chosen: Bool, words: String) {
         self.chosen = chosen
-        if let field, field.field.stringValue != words { field.field.stringValue = words }
-        layer?.borderColor = NSColor(chosen ? Tint(ink.look.accent) : ink.look.separatorStrong).cgColor
-        layer?.backgroundColor = NSColor(chosen ? Tint(ink.look.accent, alpha: 0.06) : Tint(ink.look.surface)).cgColor
+        if let field, field.stringValue != words { field.stringValue = words }
+        layer?.borderWidth = chosen ? Look.hairline : 0
+        layer?.borderColor = NSColor(Tint(ink.look.accent)).cgColor
+        layer?.backgroundColor = chosen ? NSColor(ink.look.fillSelected).cgColor : nil
         needsDisplay = true
     }
 
     override func mouseDown(with _: NSEvent) {
         onChoose()
-        if let field { window?.makeFirstResponder(field.field) }
+        if let field { window?.makeFirstResponder(field) }
     }
 
     /// A click anywhere but in Other's field chooses.
@@ -418,24 +445,21 @@ final class ChoiceRow: Fitted {
             y += 1 + about.fit(inner)
         }
         if let field {
-            let height = FieldSize.small.height + 2 * Look.haloRoom
-            field.frame = NSRect(x: start - Look.haloRoom, y: y + 6 - Look.haloRoom, width: inner + 2 * Look.haloRoom, height: height)
-            y += 6 + FieldSize.small.height
+            let height = Double(field.fittingSize.height)
+            field.frame = NSRect(x: start - 2, y: y + 1, width: inner + 2, height: height)
+            y += 1 + height
         }
         return y + Self.pad.y
     }
 
     /// Its mark: a ring, filled in the accent with a dot when chosen; a box, filled with a check.
     override func draw(_: NSRect) {
-        let box = NSRect(x: Self.pad.x, y: Self.pad.y + 2.5, width: Self.mark, height: Self.mark), radius = multiple ? 3.5 : Self.mark / 2
-        Draw.box(box, radius: radius, fill: chosen ? Tint(ink.look.accent) : nil, edge: chosen ? nil : ink.look.separatorStrong)
+        let box = NSRect(x: Self.pad.x, y: Self.pad.y + 2.5, width: Self.mark, height: Self.mark)
+        guard !multiple else { return Draw.checkBox(box, checked: chosen, radius: 3.5, look: ink.look) }
+        Draw.box(box, radius: Self.mark / 2, fill: chosen ? Tint(ink.look.accent) : nil, edge: chosen ? nil : ink.look.separatorStrong)
         guard chosen else { return }
-        if multiple {
-            Draw.icon(.check, in: box.insetBy(dx: 1, dy: 1), ink: Tint(ink.look.onAccent))
-        } else {
-            NSColor(ink.look.onAccent).setFill()
-            NSBezierPath(ovalIn: box.insetBy(dx: 4.5, dy: 4.5)).fill()
-        }
+        NSColor(ink.look.onAccent).setFill()
+        NSBezierPath(ovalIn: box.insetBy(dx: 4.5, dy: 4.5)).fill()
     }
 }
 
@@ -443,6 +467,57 @@ extension ChoiceRow: NSTextFieldDelegate {
     func controlTextDidChange(_ note: Notification) {
         guard let field = note.object as? NSTextField else { return }
         onWords(field.stringValue)
+    }
+}
+
+/// A line that opens what it names in place (`›` What Always Allow keeps): quiet, its chevron
+/// turning down while open; a click anywhere on it opens or closes.
+@MainActor
+final class Disclosure: Fitted {
+    let words: MessageText
+    private let ink: ChatInk
+    var onToggle: @MainActor () -> Void = {}
+    var open = false {
+        didSet { if open != oldValue { needsDisplay = true } }
+    }
+
+    init(_ title: String, ink: ChatInk) {
+        self.ink = ink
+        let font = NSFont.systemFont(ofSize: 12)
+        words = MessageText(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(ink.look.textTertiary), .paragraphStyle: ink.style(font, line: 1.5)]))
+        super.init(frame: .zero)
+        words.isSelectable = false
+        addSubview(words)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    func toggle() {
+        onToggle()
+    }
+
+    override func mouseDown(with _: NSEvent) {
+        toggle()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        frame.contains(point) ? self : nil
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .arrow)
+    }
+
+    override func fit(_ width: Double) -> Double {
+        words.frame.origin = NSPoint(x: 14, y: 0)
+        return words.fit(max(1, width - 14))
+    }
+
+    override func draw(_: NSRect) {
+        Draw.disclosure(open: open, in: NSRect(x: 0, y: (Double(bounds.height) - 10) / 2, width: 10, height: 10), ink: ink.look.textTertiary, rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
     }
 }
 
