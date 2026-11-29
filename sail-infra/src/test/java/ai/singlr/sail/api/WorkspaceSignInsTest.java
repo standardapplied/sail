@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.ContainerExec;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
@@ -31,8 +32,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Whether a workspace holds a harness's own sign-in: as the harness's own status command says by
- * its exit, nothing it prints read; run as the dev user in one command for every harness, and
- * nothing said when the workspace does not answer.
+ * its exit, nothing it prints read; run as the dev user in one login shell for every harness, side
+ * by side, each bounded, and nothing said when the workspace does not answer.
  */
 class WorkspaceSignInsTest {
 
@@ -44,18 +45,20 @@ class WorkspaceSignInsTest {
   @TempDir Path bin;
 
   /**
-   * {@link WorkspaceSignIns#HELD} run here by {@code sh} for {@link #HARNESSES}, {@code home} its
-   * {@code $HOME} and {@code bin} the harnesses' binaries on its {@code PATH}.
+   * {@link WorkspaceSignIns#HELD} run here by a login {@code bash} for {@link #HARNESSES}, {@code
+   * home} its {@code $HOME}, whose profile alone puts {@code bin}, the harnesses' binaries, on its
+   * {@code PATH}, as a harness's installer leaves a workspace: the lines it printed, sorted.
    */
   private String heldHere() throws Exception {
-    var command = new ArrayList<>(List.of("sh", "-c", WorkspaceSignIns.HELD, "sail-sign-ins"));
+    Files.writeString(home.resolve(".profile"), "PATH=\"" + bin + ":$PATH\"\n");
+    var command = new ArrayList<>(List.of("bash", "-lc", WorkspaceSignIns.HELD, "sail-sign-ins"));
     for (var harness : HARNESSES) {
       command.add(harness.yamlName());
       command.add(harness.signIn().status());
     }
     var process = new ProcessBuilder(command).redirectErrorStream(true);
     process.environment().put("HOME", home.toString());
-    process.environment().put("PATH", bin + ":/usr/bin:/bin");
+    process.environment().put("PATH", "/usr/bin:/bin");
     var started = process.start();
     if (!started.waitFor(30, TimeUnit.SECONDS)) {
       started.destroyForcibly();
@@ -63,7 +66,7 @@ class WorkspaceSignInsTest {
     }
     var said = new String(started.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     assertEquals(0, started.exitValue(), said);
-    return said;
+    return said.lines().sorted().map(line -> line + "\n").reduce("", String::concat);
   }
 
   /** A binary {@code name} in {@code bin} that runs {@code script}. */
@@ -108,6 +111,32 @@ class WorkspaceSignInsTest {
     binary("claude", "echo 'Not logged in. Run claude auth login to authenticate.'\nexit 1\n");
 
     assertEquals("", heldHere());
+  }
+
+  /** Both signed in, both are said. */
+  @Test
+  @EnabledOnOs(OS.LINUX)
+  void everyHarnessSignedInIsSaid() throws Exception {
+    binary("claude", "exit 0\n");
+    binary("codex", "exit 0\n");
+
+    assertEquals("claude-code\ncodex\n", heldHere());
+  }
+
+  /**
+   * A status that hangs costs only its own harness, within its bound: the others are still said,
+   * and the read ends well inside {@link WorkspaceSignIns#TIMEOUT}.
+   */
+  @Test
+  @EnabledOnOs(OS.LINUX)
+  void aStatusThatHangsCostsOnlyItsOwnHarness() throws Exception {
+    binary("claude", "exec sleep 30\n");
+    binary("codex", "exit 0\n");
+    var started = System.nanoTime();
+
+    assertEquals("codex\n", heldHere());
+    var took = Duration.ofNanos(System.nanoTime() - started);
+    assertTrue(took.compareTo(WorkspaceSignIns.TIMEOUT) < 0, "the read took " + took);
   }
 
   /** A harness the workspace does not hold is not signed in, and the read still answers. */
@@ -179,8 +208,8 @@ class WorkspaceSignInsTest {
             ContainerExec.asDevUser(
                 "acme-try",
                 List.of(
-                    "sh",
-                    "-c",
+                    "bash",
+                    "-lc",
                     WorkspaceSignIns.HELD,
                     "sail-sign-ins",
                     "claude-code",

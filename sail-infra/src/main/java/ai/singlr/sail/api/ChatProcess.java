@@ -234,7 +234,8 @@ final class ChatProcess {
       stopAsked = null;
       return handNext();
     }
-    log.log((Record) (inside && item instanceof ChatItem.Failed failed ? failed.inside() : item));
+    log.log(
+        (Record) (inside && item instanceof ChatItem.Failed failed ? failed.onOwnSignIn() : item));
     return 0;
   }
 

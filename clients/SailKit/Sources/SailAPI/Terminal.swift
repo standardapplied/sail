@@ -105,10 +105,11 @@ public struct RunnerSessions: Codable, Equatable, Sendable {
         }
     }
 
-    /// The live sessions `handle` opened, in the listing's order (newest first): what a person's
-    /// terminals in a workspace are, for its count, its Stop and Delete questions and its Open.
+    /// The live sessions `handle` opened, in the listing's order (newest first), a harness's own
+    /// sign-in left out: what a person's terminals in a workspace are, for its count, its Stop and
+    /// Delete questions and its Open, which adopts them as tabs.
     public func live(for handle: String) -> [RunnerSession] {
-        sessions.filter { $0.live && $0.opener == handle }
+        sessions.filter { $0.live && $0.opener == handle && $0.agent?.signIn != true }
     }
 }
 
@@ -157,12 +158,21 @@ public struct RunnerAgent: Codable, Equatable, Sendable {
     public let display: String
     public let mode: String
     public let login: String
+    /// Whether it runs the harness's own sign-in, a chat's, which is never a terminal of the
+    /// person's; nil from a server that does not say.
+    public let signIn: Bool?
 
-    public init(harness: String, display: String, mode: String, login: String) {
+    public init(harness: String, display: String, mode: String, login: String, signIn: Bool = false) {
         self.harness = harness
         self.display = display
         self.mode = mode
         self.login = login
+        self.signIn = signIn
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case harness, display, mode, login
+        case signIn = "sign_in"
     }
 }
 

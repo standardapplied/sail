@@ -627,7 +627,7 @@ public final class FakeRunnerDoor: Sendable {
             let sessions = state.made.enumerated().reversed().compactMap { index, name -> RunnerSession? in
                 let live = state.live.contains(name)
                 guard live || state.ended[name] != nil else { return nil }
-                let agent = made[name].flatMap { $0.agent.isNone ? nil : RunnerAgent(harness: $0.agent.harness, display: Self.displays[$0.agent.harness] ?? $0.agent.harness, mode: $0.agent.mode, login: $0.agent.inside ? "inside" : "stored") }
+                let agent = made[name].flatMap { $0.agent.isNone ? nil : RunnerAgent(harness: $0.agent.harness, display: Self.displays[$0.agent.harness] ?? $0.agent.harness, mode: $0.agent.mode, login: $0.agent.inside ? "inside" : "stored", signIn: $0.agent.signIn) }
                 return RunnerSession(
                     name: name, live: live, attached: state.attached[name]?.count ?? 0, writer: "", opener: person ?? "",
                     command: [], agent: agent, createdAt: Date(timeIntervalSince1970: Double(index)), endedReason: state.ended[name]
@@ -653,6 +653,29 @@ public final class FakeRunnerDoor: Sendable {
             state.writers[session] = nil
             state.ended[session] = reason
         }
+    }
+
+    /// Session `session`'s program exits, as the host tells it: every connection attached hears it
+    /// ended in `reason`, and it is listed ended so.
+    public func exit(_ session: String, saying reason: String) {
+        let connections = state.withLock { state in
+            state.live.removeAll { $0 == session }
+            state.writers[session] = nil
+            state.ended[session] = reason
+            return state.attached[session] ?? []
+        }
+        connections.forEach { answer(.sessionEnded(reason: reason), on: $0) }
+    }
+
+    /// Whether a connection is attached to `session`, which then hears what it prints.
+    public func attached(_ session: String) -> Bool {
+        state.withLock { !($0.attached[session] ?? []).isEmpty }
+    }
+
+    /// The live sessions made to run a harness's own sign-in, oldest first.
+    public var signIns: [String] {
+        let made = creates.withLock { $0.made }
+        return sessions.filter { made[$0]?.agent.signIn == true }
     }
 
     /// `fde` takes `session`'s keyboard, as its person's other Mac or an admin does: every connection

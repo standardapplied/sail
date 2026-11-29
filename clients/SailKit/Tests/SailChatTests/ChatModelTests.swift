@@ -135,7 +135,8 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         #expect(state([written], through: 19) == .needsYou)
         #expect(state([written], through: 23) == .yourTurn)
         #expect(state([written], through: 30) == .working)
-        #expect(state([written]) == .error)
+        #expect(state([written], through: 31) == .error)
+        #expect(state([written]) == .yourTurn, "a signed-out turn needs the person only when its turn ends after it")
     }
 
     /// Invariant 3 against the server itself: the log of each chat the listing golden names is the
@@ -493,7 +494,8 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
     @Test func theServersItemsAreTheRowsAViewDraws() throws {
         var model = ChatModel()
         model.take(.page(try written()))
-        #expect(model.rows.map(\.id) == [1, 3, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27, 28, 29, 30])
+        #expect(model.rows.map(\.id) == [1, 3, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27, 28, 29, 30, 32])
+        #expect(model.rows.last?.kind == .signedOut(ChatModel.SignedOut(message: "hi")), "a signed-out turn names the message it was sent for")
         #expect(model.rows[1].kind == .note(.told("Sail restarted, so the turn stopped.")))
         #expect(model.text(2)?.blocks.blocks == [.paragraph("Reading the file.")] && model.text(3)?.under == "toolu_sub")
         #expect(model.tool(10)?.state == .done && model.tool(10)?.done?.output == "BUILD SUCCESSFUL" && model.tool(11)?.state == .running)

@@ -1,6 +1,6 @@
 import SailAPI
 
-/// One message of the `SAILPTY7` terminal protocol, in either direction: the host's `PtyMessage`.
+/// One message of the `SAILPTY8` terminal protocol, in either direction: the host's `PtyMessage`.
 /// The client sends the requests and receives the notifications; both are modelled so every frame
 /// round-trips through ``FrameCodec``.
 public enum Frame: Equatable, Sendable {
@@ -344,10 +344,11 @@ public struct SessionAgent: Equatable, Sendable {
     public var inside: Bool
     public var signIn: Bool
 
+    /// A sign-in is always `inside`: nothing is handed to it.
     public init(harness: String, mode: String, inside: Bool = false, signIn: Bool = false) {
         self.harness = harness
         self.mode = mode
-        self.inside = inside
+        self.inside = inside || signIn
         self.signIn = signIn
     }
 
@@ -355,7 +356,7 @@ public struct SessionAgent: Equatable, Sendable {
 
     /// A session of `harness`'s own sign-in, in no mode and with nothing handed over.
     public static func signIn(_ harness: String) -> SessionAgent {
-        SessionAgent(harness: harness, mode: "", inside: true, signIn: true)
+        SessionAgent(harness: harness, mode: "", signIn: true)
     }
 
     /// Whether this names no harness: a session that runs a command.

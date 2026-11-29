@@ -26,6 +26,7 @@ extension WorkbenchView {
         let conversation = parked.removeValue(forKey: pane.session) ?? ChatConversation(chat: pane.form == .chat ? pane.session : nil, place: pane.place, agent: agent) { [weak self] in
             self?.chatClient()
         }
+        conversation.signIn = signIns
         let id = pane.id
         let view = ChatPane(pane, conversation: conversation, readers: readers, look: look, mono: labels, titles: titles)
         conversation.onOpened = { [weak self] chat in self?.bind(id, to: chat) ?? false }
@@ -128,6 +129,13 @@ extension WorkbenchView {
         guard !view.isHidden else { return [] }
         let own: [String] = if let field = view as? NSTextField { [field.stringValue] } else if let text = view as? NSTextView { [text.string] } else if let button = view as? SailButton { [button.busyWord ?? button.title] } else { [] }
         return own + view.subviews.flatMap(words)
+    }
+
+    /// The chat in front's signed-out line's Sign In pressed: false where no line in sight offers it.
+    package func pressSignInOnTheLine() -> Bool {
+        let row = model.focusedPane.flatMap { chats[$0.id] }?.rows.live.values.compactMap { $0 as? SignedOutRow }.first
+        guard let button = row?.signIn, !button.isHidden else { return false }
+        return button.sendAction(button.action, to: button.target)
     }
 
     /// The chat in front's conversation scrolled to its top: false with no chat in front.

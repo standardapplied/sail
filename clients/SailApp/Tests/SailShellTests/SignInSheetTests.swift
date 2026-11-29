@@ -1,0 +1,175 @@
+import AppKit
+import Foundation
+import SailAPI
+import SailChat
+import SailKitTestSupport
+import SailLook
+@testable import SailShell
+import SailWorkbench
+import Testing
+
+/// A chat signs its person in where they are: the sheet over the window runs the harness's own
+/// sign-in in a small terminal, opens the first link it prints once, closes once the workspace
+/// holds a sign-in and the message waiting is sent; a signed-out turn is one quiet line with Sign
+/// In; Cancel, a failed sign-in, a change of look, a sign-out and a closed tab each leave the
+/// window as the person expects.
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct SignInSheetTests {
+    private static let asked = "Which tests cover the berths?"
+    private static let link = URL(string: "https://claude.com/cai/oauth/authorize?code=true&state=s")!
+    private static let dock = SignInFlow.Workspace(place: .workspace(project: "harbor", name: "dock"), harness: "claude-code")
+
+    /// A new chat in dock, its workspace's sign-in read, every page it opens kept in `opened`.
+    private static func chat(_ bench: WorkbenchView, opened: Box) async throws -> ChatPane {
+        bench.openSignInPage = { opened.links.append($0) }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(WorkbenchChatTests.chat(bench))
+        #expect(await RunnerTabTests.until { bench.signIns.word(of: Self.dock) != nil })
+        return chat
+    }
+
+    @MainActor final class Box {
+        var links: [URL] = []
+    }
+
+    private static func send(_ chat: ChatPane, _ text: String) {
+        chat.composer.text = text
+        chat.composer.sendPressed()
+    }
+
+    private static func said(_ desk: ChatDesk) -> [String] {
+        desk.requests.filter { $0.path.hasSuffix("/messages") }.compactMap { request in
+            request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["text"] as? String
+        }
+    }
+
+    private static func signedOutRow(_ chat: ChatPane) -> SignedOutRow? {
+        chat.rows.live.values.compactMap { $0 as? SignedOutRow }.first
+    }
+
+    /// Frames A and C: Send in a workspace that holds no sign-in opens the sheet over the window,
+    /// the message waiting in the composer; the terminal runs the harness's own sign-in and holds
+    /// the keyboard, Open Sign-In Page off until it prints a link, which opens once by itself and
+    /// again when pressed; its end with the workspace signed in closes the sheet and sends the
+    /// message, leaving the composer.
+    @Test func aFirstMessageWaitsForTheSignInAndIsSentOnceSignedIn() async throws {
+        let desk = try ChatDesk(), opened = Box()
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        let (bench, window, local, runner) = try await WorkbenchChatTests.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        let chat = try await Self.chat(bench, opened: opened)
+        Self.send(chat, Self.asked)
+        #expect(await RunnerTabTests.until { bench.signInSheet != nil && chat.composer.text == Self.asked })
+        let sheet = try #require(bench.signInSheet)
+        #expect(window.attachedSheet === sheet)
+        #expect(Array(sheet.words.prefix(4)) == ["Sign in to Claude Code", "Sign in in your browser, then paste the code here.", "Cancel", "Open Sign-In Page"])
+        #expect(!sheet.primary.isEnabled && sheet.primary.keyEquivalent.isEmpty && sheet.cancel.frame.minX < sheet.primary.frame.minX)
+        #expect(await RunnerTabTests.until { runner.signIns.count == 1 })
+        let session = try #require(runner.signIns.first)
+        #expect(await RunnerTabTests.until { runner.attached(session) })
+        #expect(sheet.firstResponder === sheet.terminal.terminal, "the sign-in's terminal does not hold the keyboard")
+        #expect(desk.chats.isEmpty && Self.said(desk).isEmpty, "a message went to a workspace that holds no sign-in")
+        runner.print(session, "If the browser didn't open, visit: \(Self.link.absoluteString)\r\nPaste code here if prompted > ")
+        #expect(await RunnerTabTests.until { opened.links == [Self.link] && sheet.primary.isEnabled })
+        runner.print(session, "\r\nhttps://example.com/another\r\n")
+        sheet.primary.sendAction(sheet.primary.action, to: sheet.primary.target)
+        #expect(opened.links == [Self.link, Self.link], "the page opened by itself again, or not when asked")
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        runner.exit(session, saying: "exited(0)")
+        #expect(await RunnerTabTests.until { bench.signInSheet == nil && window.attachedSheet == nil })
+        #expect(await RunnerTabTests.until { Self.said(desk) == [Self.asked] && chat.composer.text.isEmpty })
+        #expect(desk.chats.count == 1)
+    }
+
+    /// Frames B, D1, D2 and C2: a turn that comes back signed out is one quiet line with Sign In,
+    /// the chat needing its person, and opens the sheet by itself; Cancel ends the sign-in's
+    /// session and leaves the line asking; its Sign In opens the sheet again; a sign-in that ended
+    /// unsigned offers Try Again, which runs a new one; a change of look repaints the sheet; signed
+    /// in, the message is sent again below the line, which asks no more.
+    @Test func aSignedOutTurnIsALineWhoseSignInSendsTheMessageAgain() async throws {
+        let desk = try ChatDesk(), opened = Box()
+        let (bench, window, local, runner) = try await WorkbenchChatTests.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        let chat = try await Self.chat(bench, opened: opened)
+        Self.send(chat, Self.asked)
+        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
+        let session = try #require(bench.model.focusedPane?.session)
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        try desk.append("signed_out", to: session)
+        try desk.append("turn_ended", to: session)
+        #expect(await RunnerTabTests.until { bench.signInSheet != nil })
+        #expect(await RunnerTabTests.until { Self.signedOutRow(chat) != nil && conversationState(chat) == "Needs you" })
+        let row = try #require(Self.signedOutRow(chat))
+        #expect(row.words.stringValue == "Not signed in to Claude Code" && !row.signIn.isHidden && row.signIn.title == "Sign In")
+        #expect(chat.rows.live.values.compactMap { $0 as? LineRow }.allSatisfy { $0.text.string != "Not logged in · Please run /login" })
+        #expect(await RunnerTabTests.until { runner.signIns.count == 1 })
+        let first = try #require(runner.signIns.first)
+        bench.signInSheet?.cancel.sendAction(bench.signInSheet?.cancel.action, to: bench.signInSheet?.cancel.target)
+        #expect(await RunnerTabTests.until { bench.signInSheet == nil && runner.kills.contains(first) })
+        #expect(!row.signIn.isHidden, "the line stopped asking after a cancel")
+        #expect(bench.pressSignInOnTheLine())
+        #expect(await RunnerTabTests.until { runner.signIns.last.map { $0 != first } == true })
+        let second = try #require(runner.signIns.last), sheet = try #require(bench.signInSheet)
+        runner.exit(second, saying: "exited(1)")
+        #expect(await RunnerTabTests.until { sheet.primary.title == "Try Again" && sheet.primary.isEnabled })
+        bench.look = .dark
+        #expect(sheet.look == .dark && sheet.primary.look == .dark && sheet.terminal.look == .dark)
+        sheet.primary.sendAction(sheet.primary.action, to: sheet.primary.target)
+        #expect(await RunnerTabTests.until { runner.signIns.last.map { $0 != second && $0 != first } == true })
+        #expect(sheet.primary.title == "Open Sign-In Page" && bench.signInSheet === sheet)
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        runner.exit(try #require(runner.signIns.last), saying: "exited(0)")
+        #expect(await RunnerTabTests.until { bench.signInSheet == nil && Self.said(desk) == [Self.asked, Self.asked] })
+        #expect(await RunnerTabTests.until { row.signIn.isHidden || Self.signedOutRow(chat)?.signIn.isHidden == true })
+    }
+
+    private func conversationState(_ chat: ChatPane) -> String? {
+        chat.conversation.stateWord
+    }
+
+    /// The sheet goes when no chat waits on it any more: Sail signed out, or the chat's tab closed;
+    /// the chat that comes back with the sign-in still asks on its line. The harness's word opens
+    /// the sheet and is never sent.
+    @Test func aSignOutOrAClosedTabPutsTheSheetAway() async throws {
+        let desk = try ChatDesk(), opened = Box(), who = Who("uday")
+        let (bench, window, local, runner) = try await WorkbenchChatTests.bench(desk, who: who)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        let chat = try await Self.chat(bench, opened: opened)
+        Self.send(chat, Self.asked)
+        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
+        let session = try #require(bench.model.focusedPane?.session)
+        try desk.append("signed_out", to: session)
+        try desk.append("turn_ended", to: session)
+        #expect(await RunnerTabTests.until { bench.signInSheet != nil })
+        who.handle = nil
+        bench.standingChanged()
+        #expect(await RunnerTabTests.until { bench.signInSheet == nil && window.attachedSheet == nil })
+        who.handle = "uday"
+        bench.standingChanged()
+        let back = try #require(bench.chats.values.first, "the chat did not come back with its person's sign-in")
+        bench.focus(back.id)
+        #expect(await RunnerTabTests.until { Self.signedOutRow(back)?.signIn.isHidden == false })
+        #expect(bench.signInSheet == nil, "the sheet opened again for a turn read back after the sign-in")
+        #expect(await RunnerTabTests.until { back.composer.sendAllowed })
+        Self.send(back, "/login")
+        #expect(await RunnerTabTests.until { bench.signInSheet != nil })
+        #expect(back.composer.text.isEmpty && Self.said(desk) == [Self.asked])
+        bench.removeChat(back)
+        #expect(await RunnerTabTests.until { bench.signInSheet == nil })
+    }
+
+    /// Where the harness declares no sign-in word (a runner with no terminal door, or a server from
+    /// before) nothing opens: the word and the message are sent, and a failed turn is drawn as
+    /// before.
+    @Test func whereNoSignInIsDeclaredNothingOpens() async throws {
+        let desk = try ChatDesk(), opened = Box()
+        desk.agents(as: "workspace-agents-dock-no-terminal-door")
+        let (bench, window, local, runner) = try await WorkbenchChatTests.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.openSignInPage = { opened.links.append($0) }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(WorkbenchChatTests.chat(bench))
+        Self.send(chat, "/login")
+        #expect(await RunnerTabTests.until { Self.said(desk) == ["/login"] })
+        #expect(bench.signInSheet == nil && runner.signIns.isEmpty)
+    }
+}

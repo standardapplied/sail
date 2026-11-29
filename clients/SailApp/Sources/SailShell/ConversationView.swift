@@ -45,6 +45,9 @@ final class ConversationView: NSView {
     private var rowsHeight = 0.0
     /// How many row views were made: what holds it to a screen's worth.
     private(set) var made = 0
+    /// The harness's name, which a signed-out line names, and what its Sign In does.
+    var harness = ""
+    var onSignIn: @MainActor () -> Void = {}
 
     init(ink: ChatInk) {
         self.ink = ink
@@ -280,7 +283,7 @@ final class ConversationView: NSView {
     }
 
     private func make(_ index: Int) -> RowView {
-        let view = RowView.make(rows[index], ink: ink)
+        let view = RowView.make(rows[index], ink: ink, harness: harness, signIn: { [weak self] in self?.onSignIn() })
         made += 1
         live[index] = view
         document.addSubview(view)
@@ -324,6 +327,7 @@ final class ConversationView: NSView {
         case let .text(text): return text.blocks.blocks.reduce(0.0) { $0 + Self.estimate($1, perLine: perLine) + ChatInk.gap }
         case .tool: return ToolRow.height
         case .request, .note, .failed: return 18
+        case .signedOut: return SignedOutRow.height
         }
     }
 

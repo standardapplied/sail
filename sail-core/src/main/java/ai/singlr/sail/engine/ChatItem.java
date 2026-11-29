@@ -372,7 +372,7 @@ public sealed interface ChatItem {
      * gave the harness: a login it refused or never saw there is that sign-in ended or never made
      * ({@link SignedOut}), not a login Sail handed over; any other failure is itself.
      */
-    public ChatItem inside() {
+    public ChatItem onOwnSignIn() {
       return login instanceof LoginOutcome.Refused || login instanceof LoginOutcome.Undelivered
           ? new SignedOut()
           : this;

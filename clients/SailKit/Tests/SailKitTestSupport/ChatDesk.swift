@@ -11,7 +11,8 @@ import Synchronization
 /// ``end(_:)``). It drops every held read as a restart does, answers every call as an ended sign-in
 /// (401), and answers a chat gone as not found (404), each in a golden's words. Seeded from
 /// `chat-items*.json` goldens; every item it logs starts as the server's own of its type, in
-/// `chat/items.json`. Any other route is unreachable through it.
+/// `chat/items.json`. It answers a workspace's agents as a golden says them (``agents(as:)``), what
+/// a chat reads of its harness's sign-in. Any other route is unreachable through it.
 public final class ChatDesk: Transport, Sendable {
     private struct Chat {
         var items: [(seq: Int64, json: Data)] = []
@@ -34,6 +35,7 @@ public final class ChatDesk: Transport, Sendable {
         var watchers: [(count: Int, waiter: CheckedContinuation<Void, Never>)] = []
         var opened = 0
         var refusing: [Call: String] = [:]
+        var agents = "workspace-agents-dock-signed-in"
     }
 
     /// A call the app makes of a chat, which a test can have refused once.
@@ -135,6 +137,11 @@ public final class ChatDesk: Transport, Sendable {
         answer { $0.session == session }
     }
 
+    /// A workspace's agents are answered as the golden `name` from now on.
+    public func agents(as name: String) {
+        state.withLock { $0.agents = name }
+    }
+
     /// The next `call` is refused as the golden `name` answers.
     public func refuse(_ call: Call, as name: String) {
         state.withLock { $0.refusing[call] = name }
@@ -173,8 +180,9 @@ public final class ChatDesk: Transport, Sendable {
 
     public func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
         state.withLock { $0.requests.append(request) }
-        let route = try Route(request)
         if state.withLock({ $0.signedOut }) { return Self.signedOut }
+        if request.method == .get, request.path.hasSuffix("/agents") { return Self.recorded(state.withLock { $0.agents }) }
+        let route = try Route(request)
         if let call = route.call, let refusal = state.withLock({ $0.refusing.removeValue(forKey: call) }) { return Self.recorded(refusal) }
         if case .open = route.what { return opened() }
         guard state.withLock({ $0.chats[route.session] != nil }) else { return Self.notFound }

@@ -11,6 +11,7 @@ import static ai.singlr.sail.harness.HarnessUsageTest.fixture;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import ai.singlr.sail.engine.LiveStream;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -167,6 +168,28 @@ class HarnessLoginOutcomeTest {
   @MethodSource("ordinary")
   void anythingElseIsAnOrdinaryEnd(Harness harness, String report) {
     assertEquals(Optional.empty(), harness.loginOutcome(report));
+  }
+
+  /**
+   * "Failed to authenticate" is a refused login only with no status: with a 403 (a request the
+   * organization or region does not allow) or a key's credit, a new sign-in mends nothing.
+   */
+  @Test
+  void failedToAuthenticateWithAStatusOtherThan401IsNoRefusedLogin() {
+    assertEquals(
+        Optional.empty(),
+        LiveStream.loginOutcome(
+            "Failed to authenticate. API Error: 403 Request not allowed", 403L));
+    assertEquals(
+        Optional.empty(),
+        LiveStream.loginOutcome(
+            "Failed to authenticate: your claude.ai login expired. Claude Code tried your saved"
+                + " Claude Console API key instead, but it doesn't have enough credit.",
+            400L));
+    assertEquals(
+        Optional.of(new LoginOutcome.Refused()),
+        LiveStream.loginOutcome(
+            "Failed to authenticate: OAuth session expired and could not be refreshed", null));
   }
 
   /**

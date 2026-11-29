@@ -19,19 +19,23 @@ import java.util.concurrent.TimeoutException;
 
 /**
  * Which harnesses' own sign-ins a running workspace holds, as each harness's own status command
- * says by its exit ({@link ai.singlr.sail.harness.SignIn#status}), run as its dev user in one
- * command for them all, as a chat's process runs: nothing a status prints is read, so no account's
- * name or address leaves the workspace, and Sail opens no harness's store.
+ * says by its exit ({@link ai.singlr.sail.harness.SignIn#status}), run as its dev user in one login
+ * shell for them all, as every lookup of a harness is, since its installer puts it where only the
+ * profile's {@code PATH} finds it: nothing a status prints is read, so no account's name or address
+ * leaves the workspace, and Sail opens no harness's store. Read afresh on each ask, so a sign-in
+ * made in a person's own terminal shows at the next.
  */
 final class WorkspaceSignIns {
 
   /**
    * Run with pairs of arguments, a harness's name and its status command: prints the name of each
-   * harness whose status exits 0, its own output and errors thrown away and its input empty.
+   * harness whose status exits 0, its own output and errors thrown away and its input empty; the
+   * statuses run side by side, each within 3 seconds, so the read costs about its slowest and one
+   * that hangs costs only its own harness.
    */
   static final String HELD =
-      "while [ $# -gt 1 ]; do sh -c \"$2\" < /dev/null > /dev/null 2>&1 && echo \"$1\";"
-          + " shift 2; done; exit 0";
+      "while [ $# -gt 1 ]; do ( timeout 3 sh -c \"$2\" < /dev/null > /dev/null 2>&1"
+          + " && echo \"$1\" ) & shift 2; done; wait; exit 0";
 
   /** How long the read waits on its workspace before the route answers without it. */
   static final Duration TIMEOUT = Duration.ofSeconds(5);
@@ -51,7 +55,7 @@ final class WorkspaceSignIns {
     if (harnesses.isEmpty()) {
       return Optional.of(Set.of());
     }
-    var command = new ArrayList<>(List.of("sh", "-c", HELD, "sail-sign-ins"));
+    var command = new ArrayList<>(List.of("bash", "-lc", HELD, "sail-sign-ins"));
     var names = new ArrayList<String>();
     for (var harness : harnesses) {
       names.add(harness.yamlName());

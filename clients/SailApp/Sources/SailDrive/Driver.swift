@@ -48,6 +48,8 @@ final class Driver {
     var panes4: [String: Double] = [:]
     /// The session `remember` kept.
     var remembered: String?
+    /// Every sign-in page the app opened, in order, the browser left alone.
+    var signInPages: [URL] = []
     /// The top line `markTop` kept.
     var markedTop: String?
     /// The view `hold` kept, and how many refreshes it had made then.
@@ -129,6 +131,7 @@ final class Driver {
         goesOn = script.goesOn == true
         self.out = out
         askedAtStart = passkey.asked
+        shell.thisMac.openSignInPage = { [weak self] in self?.signInPages.append($0) }
     }
 
     /// The focused pane of Terminals, which the terminal steps act on.
@@ -254,7 +257,7 @@ final class Driver {
         "press", "modifiers", "menuItem", "contextMenu", "choose", "arrangement", "at", "fontPoints", "items", "seconds", "name",
         "pasteLogin", "loginSheetSays", "loginSheetIs", "loginSheetClick", "pasteboardHolds", "setPasteboard", "holdAnswers", "unreachable",
         "projectSheetType", "projectSheetClick", "projectSheetIs", "projectSheetReturnTwice", "goldenRenamed", "createAsked", "projects", "noRows", "templateRead", "window", "leastWindow",
-        "accountShot", "accountSays",
+        "accountShot", "accountSays", "signInSays", "signInPrints", "signInEnds", "signInPress", "signInOpened", "signInTyped", "chatSays", "chatAppend",
     ]
 
     /// The step's keys that are set.

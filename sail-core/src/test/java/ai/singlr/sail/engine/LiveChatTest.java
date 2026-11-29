@@ -483,11 +483,11 @@ class LiveChatTest {
     var other = (ChatItem.Failed) shown("05e-api-retry", 8).getFirst();
 
     assertEquals(new LoginOutcome.Undelivered(), notLoggedIn.login());
-    assertEquals(new ChatItem.SignedOut(), notLoggedIn.inside());
+    assertEquals(new ChatItem.SignedOut(), notLoggedIn.onOwnSignIn());
     assertEquals(new LoginOutcome.Refused(), expired.login());
-    assertEquals(new ChatItem.SignedOut(), expired.inside());
-    assertEquals(limited, limited.inside());
-    assertEquals(other, other.inside());
+    assertEquals(new ChatItem.SignedOut(), expired.onOwnSignIn());
+    assertEquals(limited, limited.onOwnSignIn());
+    assertEquals(other, other.onOwnSignIn());
   }
 
   @Test

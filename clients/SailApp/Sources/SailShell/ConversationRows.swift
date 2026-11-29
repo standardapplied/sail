@@ -14,12 +14,14 @@ class RowView: Fitted {
         false
     }
 
-    static func make(_ row: ChatModel.Row, ink: ChatInk) -> RowView {
+    /// The view for `row`; a signed-out line names `harness` and its Sign In does `signIn`.
+    static func make(_ row: ChatModel.Row, ink: ChatInk, harness: String, signIn: @escaping @MainActor () -> Void) -> RowView {
         let view: RowView = switch row.kind {
         case .said: SaidRow(ink: ink)
         case .text: TextRow(ink: ink)
         case .tool: ToolRow(ink: ink)
         case .request, .note, .failed: LineRow(ink: ink)
+        case .signedOut: SignedOutRow(ink: ink, harness: harness, signIn: signIn)
         }
         _ = view.show(row)
         return view
@@ -233,6 +235,60 @@ final class LineRow: RowView {
         let height = text.fit(max(1, width - lead))
         text.frame.origin = NSPoint(x: lead, y: 0)
         glyph.frame.origin = NSPoint(x: 2, y: 9 - glyph.side / 2)
+        return height
+    }
+}
+
+/// A turn that found the harness's own sign-in missing (B, C2), in place of the harness's words:
+/// one quiet line naming the harness, its Sign In beside it while the line still asks.
+@MainActor
+final class SignedOutRow: RowView {
+    static let height = ButtonSize.small.height, icon = 14.0, line = 18.0
+
+    let words = NSTextField(labelWithString: "")
+    let signIn: SailButton
+    private let mark = NSImageView()
+    private let action: @MainActor () -> Void
+
+    init(ink: ChatInk, harness: String, signIn action: @escaping @MainActor () -> Void) {
+        self.action = action
+        signIn = SailButton(ChatWords.signIn, kind: .secondary, size: .small, look: ink.look, target: nil, action: nil)
+        super.init(frame: .zero)
+        words.font = .systemFont(ofSize: Look.Step.footnote.points)
+        words.textColor = NSColor(ink.look.textSecondary)
+        words.stringValue = ChatWords.signedOut(harness)
+        mark.image = SymbolInk.image("person.crop.circle", points: 12, weight: .regular, colour: ink.look.textTertiary, accessibility: words.stringValue)
+        signIn.target = self
+        signIn.action = #selector(pressed)
+        for view in [mark, words, signIn] as [NSView] {
+            addSubview(view)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func show(_ row: ChatModel.Row) -> Bool {
+        guard case let .signedOut(out) = row.kind else { return false }
+        signIn.isHidden = !out.asks
+        return true
+    }
+
+    @objc private func pressed() {
+        action()
+    }
+
+    override func fit(_ width: Double) -> Double {
+        let height = signIn.isHidden ? Self.line : Self.height, middle = height / 2
+        let iconSize = Double(mark.fittingSize.height), wordsSize = words.fittingSize
+        mark.frame = NSRect(x: 0, y: middle - iconSize / 2, width: Self.icon, height: iconSize)
+        let wordsWidth = min(Double(wordsSize.width), max(0, width - Self.icon - 8))
+        words.frame = NSRect(x: Self.icon + 8, y: middle - Double(wordsSize.height) / 2, width: wordsWidth, height: Double(wordsSize.height))
+        let button = signIn.intrinsicContentSize
+        signIn.frame = NSRect(x: Self.icon + 8 + wordsWidth + 10, y: middle - Double(button.height) / 2, width: Double(button.width), height: Double(button.height))
+            .insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom)
         return height
     }
 }

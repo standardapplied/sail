@@ -1458,7 +1458,7 @@ public final class PtySessionHost implements AutoCloseable {
   /**
    * Refuses an agent {@code m} names that cannot start as asked: with a command beside it, outside
    * a workspace, of a harness Sail does not know, in a mode the harness does not take, or, for its
-   * own sign-in, in any mode or with a login handed over.
+   * own sign-in, in any mode.
    */
   private static void requireValidAgent(PtyMessage.Create m) {
     if (m.agent().none()) {
@@ -1474,9 +1474,8 @@ public final class PtySessionHost implements AutoCloseable {
     var harness = Harnesses.of(m.agent().harness());
     if (!m.agent().signIn()) {
       harness.interactive(m.agent().mode());
-    } else if (!m.agent().inside() || !m.agent().mode().isEmpty()) {
-      throw new IllegalArgumentException(
-          harness.displayName() + "'s own sign-in runs in no mode and with no login handed to it.");
+    } else if (!m.agent().mode().isEmpty()) {
+      throw new IllegalArgumentException(harness.displayName() + "'s own sign-in runs in no mode.");
     }
   }
 

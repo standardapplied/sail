@@ -190,17 +190,33 @@ public final class Screen: Sendable {
         }
     }
 
+    /// The viewport's lines as plain text, each read whole across the rows it is soft-wrapped
+    /// over, as a program printed it. Reading it leaves the next frame's changes as they were.
+    public func lines() throws(ScreenError) -> String {
+        try read { (parts: Parts, _: Wait) throws(ScreenError) in
+            try Self.refresh(parts)
+            return Self.lines(of: parts.cache.rows)
+        }
+    }
+
     /// `rows` as plain text.
     public static func text(of rows: [ScreenFrame.Row]) -> String {
-        let lines = rows.map { row in
-            String(row.cells.compactMap { cell -> String? in
-                switch cell.width {
-                case .spacerTail, .spacerHead: nil
-                case .narrow, .wide: cell.grapheme.isEmpty ? " " : cell.grapheme
-                }
-            }.joined().reversed().drop { $0 == " " }.reversed())
-        }
+        let lines = rows.map { String(characters(of: $0).reversed().drop { $0 == " " }.reversed()) }
         return lines.reversed().drop(while: \.isEmpty).reversed().joined(separator: "\n")
+    }
+
+    /// `rows` as plain text, a row soft-wrapped onto the next joined to it.
+    public static func lines(of rows: [ScreenFrame.Row]) -> String {
+        rows.map { characters(of: $0) + ($0.wrapped ? "" : "\n") }.joined()
+    }
+
+    private static func characters(of row: ScreenFrame.Row) -> String {
+        row.cells.compactMap { cell -> String? in
+            switch cell.width {
+            case .spacerTail, .spacerHead: nil
+            case .narrow, .wide: cell.grapheme.isEmpty ? " " : cell.grapheme
+            }
+        }.joined()
     }
 
     /// The bytes `key` sends, encoded by libghostty-vt from the terminal's modes as they are now

@@ -42,4 +42,25 @@ import Testing
         #expect(TerminalURL.find(in: "src/a.ts:4 ftp://example.com example.com", at: 32) == nil)
         #expect(TerminalURL.find(in: "", at: 1) == nil && TerminalURL.find(in: "https://x.y", at: 0) == nil)
     }
+
+    /// The first `https` address a sign-in printed, as the terminal's own links read one; never
+    /// a plain `http` one.
+    @Test func theFirstSecureAddressIsTheSignInsLink() {
+        let printed = "Opening browser to sign in…\nIf the browser didn't open, visit: \("https://claude.com/cai/oauth/authorize?code=true&state=s").\nPaste code here if prompted >"
+        #expect(TerminalURL.firstSecure(in: printed) == URL(string: "https://claude.com/cai/oauth/authorize?code=true&state=s")!)
+        #expect(TerminalURL.firstSecure(in: "see http://example.com then https://a.example/x") == URL(string: "https://a.example/x"))
+        #expect(TerminalURL.firstSecure(in: "http://example.com only") == nil)
+        #expect(TerminalURL.firstSecure(in: "https:// nothing") == nil)
+    }
+
+    /// A sign-in's link wider than the terminal is soft-wrapped over its rows and read whole from
+    /// the screen's lines, never cut where a row ends; the rows' own text is unchanged.
+    @Test func aLinkWrappedOverRowsIsReadWholeFromTheScreensLines() throws {
+        let screen = try Screen(size: GridSize(columns: 20, rows: 6), scrollbackBytes: 0, palette: .dark)
+        let link = "https://claude.com/cai/oauth/authorize?code=true&state=s"
+        _ = screen.feed(Array("visit:\r\n\(link)\r\nPaste code here >".utf8))
+        #expect(try TerminalURL.firstSecure(in: screen.lines()) == URL(string: link))
+        #expect(try screen.lines().hasPrefix("visit:" + String(repeating: " ", count: 14) + "\n" + link))
+        #expect(try screen.text().hasPrefix("visit:\nhttps://claude.com/c\nai/"))
+    }
 }

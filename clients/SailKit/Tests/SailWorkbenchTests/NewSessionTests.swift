@@ -58,6 +58,9 @@ import Testing
         #expect(start.signIn && start.display == "Claude Code")
         let kept = try JSONDecoder().decode(AgentStart.self, from: JSONEncoder().encode(start))
         #expect(!kept.signIn && kept.wire == SessionAgent(harness: "claude-code", mode: "", inside: true))
+        let pane = Pane.signIn(start, in: .workspace(project: "harbor", name: "dock"))
+        #expect(pane.agent == start && pane.form == .terminal && pane.session.hasPrefix(Place.runnerSessions))
+        #expect(NewSessionWords.starting(start, in: "harbor · dock") == "Starting Claude Code's sign-in in harbor · dock")
     }
 
     @Test func startSendsExactlyTheChosenHarnessAndModeAndNoCommand() throws {

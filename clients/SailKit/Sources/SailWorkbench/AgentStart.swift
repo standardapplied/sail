@@ -540,8 +540,10 @@ public enum NewSessionWords {
     public static let asking = "Asking"
     public static let openShell = "Open Shell"
 
-    /// What an agent tab says while its host composes it and hands its key over.
+    /// What an agent tab says while its host composes it and hands its key over; a sign-in's
+    /// terminal, what it starts.
     public static func starting(_ start: AgentStart, in place: String) -> String {
-        start.inside ? "Starting \(start.display) in \(place)" : "Starting \(start.display) in \(place), with your key"
+        if start.signIn { return "Starting \(start.display)'s sign-in in \(place)" }
+        return start.inside ? "Starting \(start.display) in \(place)" : "Starting \(start.display) in \(place), with your key"
     }
 }

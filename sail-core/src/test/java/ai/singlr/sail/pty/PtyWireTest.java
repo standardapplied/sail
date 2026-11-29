@@ -728,13 +728,12 @@ class PtyWireTest {
 
     var v2 = pipe();
     var v2Reply = pipe();
-    v2.sink().write(ByteBuffer.wrap("SAILPTY6".getBytes(StandardCharsets.US_ASCII)));
+    v2.sink().write(ByteBuffer.wrap("SAILPTY7".getBytes(StandardCharsets.US_ASCII)));
     var skew =
         assertThrows(IOException.class, () -> PtyWire.handshake(v2.source(), v2Reply.sink()));
     assertTrue(
-        skew.getMessage().contains("v7"),
-        "a v6 peer, which knows no files frames and no files ticket, is refused by name: "
-            + skew.getMessage());
+        skew.getMessage().contains("v8"),
+        "a v7 peer, whose agent carries no sign-in, is refused by name: " + skew.getMessage());
   }
 
   @Test

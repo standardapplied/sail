@@ -25,6 +25,7 @@ import Testing
         #expect(try decoded(wire) == create)
         #expect(Array(wire.suffix(2)) == [1, 1], "inside, then the sign-in, end the frame")
         #expect(SessionAgent.signIn("claude-code") == SessionAgent(harness: "claude-code", mode: "", inside: true, signIn: true))
+        #expect(SessionAgent(harness: "claude-code", mode: "", signIn: true).inside, "a sign-in handed a login was made")
     }
 
     @Test func theGoldenFramesCarryTheirFieldsInOrder() throws {
@@ -271,7 +272,7 @@ import Testing
     @Test func theHandshakeIsTheHostsMagicAndAnyOtherIsAnotherProtocol() throws {
         #expect(Handshake.magic == (try Goldens.magic()))
         try Handshake.check(peer: Goldens.magic())
-        for other in ["SAILPTY6", "SAILPTY8", "SAIL"] {
+        for other in ["SAILPTY7", "SAILPTY9", "SAIL"] {
             #expect(throws: TerminalWireError.otherProtocol) { try Handshake.check(peer: Array(other.utf8)) }
         }
         #expect(throws: TerminalWireError.otherProtocol) { try Handshake.check(peer: Goldens.magic() + [0x33]) }

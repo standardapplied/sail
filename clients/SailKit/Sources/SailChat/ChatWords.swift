@@ -15,6 +15,24 @@ public enum ChatWords {
     /// Why a message the sign-in ended was not sent, still true once signed in again.
     public static let signInEnded = "Your sign-in ended before it was sent."
 
+    /// The line a turn that found the harness's own sign-in missing says, in place of the
+    /// harness's words, which name a command a chat cannot run.
+    public static func signedOut(_ display: String) -> String {
+        "Not signed in to \(display)"
+    }
+
+    /// The sign-in sheet's title.
+    public static func signInTitle(_ display: String) -> String {
+        "Sign in to \(display)"
+    }
+
+    /// The sign-in sheet's one line above its terminal.
+    public static let signInLine = "Sign in in your browser, then paste the code here."
+    public static let signIn = "Sign In"
+    public static let openSignInPage = "Open Sign-In Page"
+    public static let tryAgain = "Try Again"
+    public static let cancel = "Cancel"
+
     /// A note row's one line.
     public static func note(_ note: ChatModel.Note) -> String {
         switch note {

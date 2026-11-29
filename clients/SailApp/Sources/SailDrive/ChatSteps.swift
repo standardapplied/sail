@@ -116,10 +116,52 @@ extension Driver {
             let shown = await waitUntil(step.seconds ?? 5) { strip.dotsOnTheFades.before }
             return (shown, shown ? "a dot on the leading fade" : "no dot on the leading fade after \(most) new tabs")
         }
+        if let signIn = await performSignIn(step) {
+            return signIn
+        }
         if let count = step.chatEnds {
             let ended = await waitUntil(step.seconds ?? 10) { desk.requests.filter { $0.path.hasSuffix(":end") }.count == count }
             return (ended, "\(desk.requests.filter { $0.path.hasSuffix(":end") }.count) ended, \(count) wanted")
         }
         return nil
+    }
+
+    /// The sign-in steps: the sheet read and pressed, the harness's sign-in on the drive's runner
+    /// door printing, typed into and ending, the signed-out line's Sign In.
+    private func performSignIn(_ step: Step) async -> (Bool, String)? {
+        let sheet = { self.shell.thisMac.signInSheet }
+        if let words = step.signInSays {
+            let said = await waitUntil(step.seconds ?? 10) { words.allSatisfy { word in (sheet()?.words ?? []).contains { $0.contains(word) } } }
+            return (said, "the sign-in sheet says \(sheet()?.words ?? []), not \(words)")
+        }
+        if let title = step.signInPress {
+            guard let button = [sheet()?.cancel, sheet()?.primary].compactMap(\.self).first(where: { $0.title == title && $0.isEnabled }) else {
+                return (false, "the sign-in sheet offers no \(title) to press")
+            }
+            button.sendAction(button.action, to: button.target)
+            return (true, "pressed \(title)")
+        }
+        if let count = step.signInOpened {
+            let opened = await waitUntil(step.seconds ?? 10) { self.signInPages.count == count }
+            return (opened, "opened \(signInPages.map(\.absoluteString))")
+        }
+        if step.chatSignIn == true {
+            return shell.thisMac.pressSignInOnTheLine() ? (true, "pressed the line's Sign In") : (false, "no signed-out line offers Sign In")
+        }
+        guard step.signInPrints != nil || step.signInEnds != nil || step.signInTyped != nil else { return nil }
+        guard let door = GoldenDesk.door, let session = door.signIns.last else { return (false, "no sign-in runs on the runner") }
+        guard await waitUntil(step.seconds ?? 10, { door.attached(session) }) else { return (false, "the sheet never attached to \(session)") }
+        if let text = step.signInPrints {
+            door.print(session, text.replacingOccurrences(of: "\n", with: "\r\n"))
+            return (true, "\(session) printed \(text.count) characters")
+        }
+        if let reason = step.signInEnds {
+            door.exit(session, saying: reason)
+            return (true, "\(session) ended \(reason)")
+        }
+        let wanted = Array((step.signInTyped ?? "").utf8)
+        let typed = await waitUntil(step.seconds ?? 10) { door.typed(into: session).suffix(wanted.count).elementsEqual(wanted) }
+        if typed { door.print(session, step.signInTyped ?? "") }
+        return (typed, "the sign-in was typed \(String(decoding: door.typed(into: session).suffix(80), as: UTF8.self).debugDescription)")
     }
 }

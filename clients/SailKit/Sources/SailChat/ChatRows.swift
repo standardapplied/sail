@@ -19,6 +19,16 @@ extension ChatModel {
         case note(Note)
         /// The turn failed: the error card's words.
         case failed(ChatItem.Failed)
+        /// The turn found the harness's own sign-in missing or ended.
+        case signedOut(SignedOut)
+    }
+
+    /// A turn that found the harness's own sign-in missing or ended: the message it was sent for,
+    /// nil where none is drawn, which a sign-in sends again; and whether it still asks for one,
+    /// until a message is said after it.
+    public struct SignedOut: Equatable, Sendable {
+        public let message: String?
+        public internal(set) var asks = true
     }
 
     /// The agent's text, consecutive `text` items joined, a new paragraph after a blank line, read
@@ -132,10 +142,31 @@ extension ChatModel {
         case let .refused(refused): append(Row(id: item.seq, at: item.at, kind: .note(.refused(refused))))
         case let .unreadable(unreadable): append(Row(id: item.seq, at: item.at, kind: .note(.unreadable(unreadable))))
         case let .failed(failed): append(Row(id: item.seq, at: item.at, kind: .failed(failed)))
+        case .signedOut: append(Row(id: item.seq, at: item.at, kind: .signedOut(SignedOut(message: lastSaid))))
         case let .undecodable(type, _) where !Self.asks(type):
             append(Row(id: item.seq, at: item.at, kind: .note(.undecodable)))
         default: break
         }
+    }
+
+    /// The words of the last message drawn, nil before any.
+    private var lastSaid: String? {
+        rows.last { if case .said = $0.kind { true } else { false } }.flatMap { row in
+            if case let .said(text) = row.kind { text } else { nil }
+        }
+    }
+
+    /// The signed-out row that still asks for a sign-in, nil when none does.
+    public var signInAsked: Int? {
+        rows.lastIndex { if case let .signedOut(out) = $0.kind { out.asks } else { false } }
+    }
+
+    /// A message said: the signed-out row asking before it asks no more, its line kept.
+    mutating func settleSignIn() {
+        guard let row = signInAsked, case var .signedOut(out) = rows[row].kind else { return }
+        out.asks = false
+        rows[row].kind = .signedOut(out)
+        touch(row)
     }
 
     /// Whether an item of `type` asks the person something.

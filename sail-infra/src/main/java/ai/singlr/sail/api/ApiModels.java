@@ -140,7 +140,8 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
           "agent",
           agent.none()
               ? null
-              : WorkspaceSessionsResponse.agent(agent.harness(), agent.mode(), agent.inside()));
+              : WorkspaceSessionsResponse.agent(
+                  agent.harness(), agent.mode(), agent.inside(), agent.signIn()));
       m.put("created_at", DateTimeUtils.format(createdAt));
       if (endedReason != null) m.put("ended_reason", endedReason);
       return m;
@@ -152,8 +153,12 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
     return new WorkspaceSessionsResponse(sessions, chats);
   }
 
-  /** The agent a session runs: its harness, as a person reads its name, its mode and its login. */
-  static Map<String, Object> agent(String harness, String mode, boolean inside) {
+  /**
+   * The agent a session runs: its harness, as a person reads its name, its mode and its login, and
+   * whether it runs the harness's own sign-in ({@code sign_in}), which is a chat's and never a tab
+   * of the person's.
+   */
+  static Map<String, Object> agent(String harness, String mode, boolean inside, boolean signIn) {
     return Map.of(
         "harness",
         harness,
@@ -162,7 +167,9 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
         "mode",
         mode,
         "login",
-        inside ? "inside" : "stored");
+        inside ? "inside" : "stored",
+        "sign_in",
+        signIn);
   }
 
   @Override

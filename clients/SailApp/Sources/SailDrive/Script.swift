@@ -760,4 +760,19 @@ struct Step: Decodable {
     var chatDeliver: Bool?
     /// A chat is in front, or not, within `seconds` (10 by default).
     var chatInFront: Bool?
+    /// The chat in front's signed-out line's Sign In pressed.
+    var chatSignIn: Bool?
+    /// The sign-in sheet says each of these, its terminal's text among them, within `seconds` (10
+    /// by default).
+    var signInSays: [String]?
+    /// The harness's sign-in the runner runs prints this, each line break a terminal's.
+    var signInPrints: String?
+    /// The harness's sign-in ends as its host says it ends: `exited(0)`, `exited(1)`.
+    var signInEnds: String?
+    /// The sign-in sheet's button of this title pressed, Cancel, Open Sign-In Page or Try Again.
+    var signInPress: String?
+    /// So many sign-in pages were opened in the browser, within `seconds` (10 by default).
+    var signInOpened: Int?
+    /// The sign-in's terminal was typed exactly this; then it shows it, as the harness echoes it.
+    var signInTyped: String?
 }

@@ -1,0 +1,302 @@
+import Foundation
+import SailAPI
+@testable import SailChat
+import SailKitTestSupport
+import SailWorkbench
+import Testing
+
+/// A window's chats through their harness's own sign-in, each conversation called as its pane
+/// calls it: made, followed and its sign-in read, then each Send with the field emptied first and
+/// what comes back put into it, and the draft looked at as the pane draws. A message to a
+/// workspace known to hold no sign-in waits in the draft; the harness's word is never sent; a turn
+/// this pane sent coming back signed out opens the sheet by itself. One sheet at a time, every chat
+/// of its workspace waiting on it; it opens the first link a run printed once, closes only once the
+/// workspace holds a sign-in, and then each message held is sent; a cancel leaves each where it was.
+/// Whether a sign-in's reads go through the gate yet.
+@MainActor private final class Gated {
+    var on = false
+}
+
+@MainActor @Suite(.timeLimit(.minutes(1))) struct SignInFlowTests {
+    private static let link = URL(string: "https://claude.com/cai/oauth/authorize?code=true&state=s")!
+    private static let asked = "Which tests cover the berths?"
+
+    /// A pane's conversation made in `place` and followed as `makeChat` and the pane do, its
+    /// workspace's sign-in read.
+    private func made(_ transport: any Transport, _ flow: SignInFlow, readers: ChatReaders, chat: String? = nil, in place: Place = dock) async -> Watched {
+        let client = client(transport)
+        readers.signedIn(client)
+        let conversation = ChatConversation(chat: chat, place: place, agent: claude) { client }
+        conversation.signIn = flow
+        let watched = Watched(conversation)
+        conversation.follow(readers)
+        await conversation.readSignIn()
+        return watched
+    }
+
+    /// A chat server whose workspace holds no sign-in of its harness.
+    private static func signedOut() throws -> ChatDesk {
+        let desk = try ChatDesk()
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        return desk
+    }
+
+    private func flow(_ transport: any Transport) -> SignInFlow {
+        let client = client(transport)
+        return SignInFlow { client }
+    }
+
+    /// Send as the pane presses it: the field emptied, `text` sent, what comes back put into the
+    /// empty field; what the field then holds.
+    private func pressed(_ conversation: ChatConversation, _ text: String, following readers: ChatReaders) async -> String {
+        let field = conversation.draft("")
+        let back = await conversation.send(text, following: readers)
+        return field.isEmpty ? back ?? "" : field
+    }
+
+    private func signedOut(_ asks: Bool, _ message: String?) -> ChatModel.Kind {
+        var out = ChatModel.SignedOut(message: message)
+        out.asks = asks
+        return .signedOut(out)
+    }
+
+    /// Frame A: the first Send in a workspace known to hold no sign-in opens the sheet titled by
+    /// the harness, nothing opened or sent, the message waiting in the field; once the sign-in
+    /// ended with the workspace signed in, the sheet closes, the chat opens and the message is sent,
+    /// leaving the field; the next message goes as any does.
+    @Test func aMessageToAWorkspaceSignedOutWaitsInTheDraftAndIsSentOnceSignedIn() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        let watched = await made(desk, flow, readers: readers)
+        let conversation = watched.conversation
+        #expect(await pressed(conversation, Self.asked, following: readers) == Self.asked)
+        let sheet = try #require(flow.sheet)
+        #expect(sheet.workspace == SignInFlow.Workspace(place: dock, harness: "claude-code") && sheet.display == "Claude Code" && sheet.stage == .signingIn(link: nil))
+        #expect(posts(desk, ending: "/chats") == 0 && said(desk).isEmpty, "a message went to a workspace that holds no sign-in")
+        #expect(conversation.draft(Self.asked) == Self.asked)
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        await flow.ended()
+        #expect(flow.sheet == nil)
+        await watched.until { $0.model.rows.contains { $0.kind == .said(Self.asked) } }
+        #expect(said(desk) == [Self.asked] && posts(desk, ending: "/chats") == 1)
+        #expect(conversation.draft(Self.asked) == "", "the words sent stayed in the field")
+        #expect(conversation.draft("Next") == "Next")
+        #expect(await pressed(conversation, "Next", following: readers) == "")
+        #expect(flow.sheet == nil && said(desk) == [Self.asked, "Next"])
+        conversation.stopFollowing()
+    }
+
+    /// The harness's sign-in word opens the sheet and is never sent, signed in or not; only the
+    /// word itself does; a cancel closes the sheet.
+    @Test func theSignInWordOpensTheSheetAndIsNeverSent() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        let conversation = await made(desk, flow, readers: readers).conversation
+        #expect(await pressed(conversation, "  /login\n", following: readers) == "")
+        #expect(flow.sheet?.stage == .signingIn(link: nil) && posts(desk, ending: "/chats") == 0)
+        flow.cancel()
+        #expect(flow.sheet == nil)
+        #expect(await pressed(conversation, "/login please", following: readers) == "")
+        #expect(said(desk) == ["/login please"] && flow.sheet == nil)
+        conversation.stopFollowing()
+    }
+
+    /// Frames B and C2: a turn of the message this pane sent coming back signed out opens the sheet
+    /// by itself; signed in, the message is sent again in the same chat, the line staying below the
+    /// first and asking no more, the message said again below it.
+    @Test func aTurnThisPaneSentThatComesBackSignedOutOpensTheSheetByItself() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        let watched = await made(desk, flow, readers: readers)
+        let conversation = watched.conversation
+        #expect(await pressed(conversation, Self.asked, following: readers) == "")
+        let chat = try #require(conversation.chat)
+        try desk.append("signed_out", to: chat)
+        try desk.append("turn_ended", to: chat)
+        await watched.until { $0.model.state == .needsYou }
+        #expect(conversation.model.rows.map(\.kind) == [.said(Self.asked), signedOut(true, Self.asked)])
+        #expect(flow.sheet?.stage == .signingIn(link: nil), "the sheet did not open for the turn just sent")
+        await flow.ended()
+        await watched.until { $0.model.rows.count == 3 }
+        #expect(conversation.model.rows.map(\.kind) == [.said(Self.asked), signedOut(false, Self.asked), .said(Self.asked)])
+        #expect(said(desk) == [Self.asked, Self.asked] && posts(desk, ending: "/chats") == 1 && conversation.model.signInAsked == nil)
+        conversation.stopFollowing()
+    }
+
+    /// A signed-out turn read from before this pane sent anything, or of a message it did not send
+    /// last, opens nothing: its line's Sign In is there for it.
+    @Test func aSignedOutTurnFromBeforeOpensNothing() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        try desk.append("message", to: five, ["text": "From before"])
+        try desk.append("signed_out", to: five)
+        let watched = await made(desk, flow, readers: readers, chat: five)
+        await watched.until { $0.model.signInAsked != nil }
+        #expect(flow.sheet == nil)
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        await watched.conversation.readSignIn()
+        #expect(await pressed(watched.conversation, "Mine", following: readers) == "")
+        try desk.append("message", to: five, ["text": "Someone else's"])
+        try desk.append("signed_out", to: five)
+        await watched.until { $0.model.rows.count == 5 }
+        #expect(flow.sheet == nil, "a turn of a message this pane did not send last opened the sheet")
+        watched.conversation.stopFollowing()
+    }
+
+    /// Frame D1 and Cancel after A: a cancel leaves each message where it was, in the field or in
+    /// the chat under its line, which still asks; its Sign In opens the sheet again for its turn's
+    /// message, which is sent again once signed in.
+    @Test func aCancelLeavesEachMessageWhereItWas() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        let watched = await made(desk, flow, readers: readers)
+        let conversation = watched.conversation
+        #expect(await pressed(conversation, Self.asked, following: readers) == Self.asked)
+        flow.cancel()
+        #expect(flow.sheet == nil && conversation.draft(Self.asked) == Self.asked && said(desk).isEmpty)
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        await conversation.readSignIn()
+        #expect(await pressed(conversation, Self.asked, following: readers) == "")
+        let chat = try #require(conversation.chat)
+        try desk.append("signed_out", to: chat)
+        await watched.until { $0.model.signInAsked != nil }
+        flow.cancel()
+        #expect(conversation.model.signInAsked == 1 && said(desk) == [Self.asked])
+        conversation.signInAgain()
+        #expect(flow.sheet?.stage == .signingIn(link: nil))
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        await flow.ended()
+        await watched.until { $0.model.rows.count == 3 }
+        #expect(said(desk) == [Self.asked, Self.asked])
+        conversation.signInAgain()
+        #expect(flow.sheet == nil, "a line that asks no more signed in again")
+        conversation.stopFollowing()
+    }
+
+    /// Frame D2: a sign-in that ended with the workspace still signed out, or unknown, failed: the
+    /// sheet stays with the link printed; Try Again runs it once more, a new run whose own first
+    /// link opens; only the first link of a run opens; an end read after a Try Again or a cancel
+    /// does nothing.
+    @Test func aSignInThatEndsSignedOutFailsAndTriesAgain() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        #expect(!flow.printed(Self.link), "a link opened with no sheet up")
+        flow.retry()
+        flow.cancel()
+        await flow.ended()
+        #expect(flow.sheet == nil)
+        let conversation = await made(desk, flow, readers: readers).conversation
+        _ = await pressed(conversation, Self.asked, following: readers)
+        flow.retry()
+        #expect(flow.sheet?.run == 1, "a sign-in still running ran again")
+        #expect(flow.printed(Self.link) && !flow.printed(URL(string: "https://example.com")!))
+        #expect(flow.sheet?.link == Self.link)
+        await flow.ended()
+        #expect(flow.sheet?.stage == .failed(link: Self.link) && flow.sheet?.link == Self.link)
+        flow.retry()
+        #expect(flow.sheet?.stage == .signingIn(link: nil) && flow.sheet?.run == 2)
+        desk.agents(as: "workspace-agents-pier")
+        await flow.ended()
+        #expect(flow.sheet?.stage == .failed(link: nil), "a sign-in unknown closed the sheet")
+        let gate = HoldingDesk(desk, holding: "/agents")
+        let gated = Gated()
+        let held = SignInFlow { client(gated.on ? gate : desk) }
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        let other = await made(desk, held, readers: readers)
+        _ = await pressed(other.conversation, Self.asked, following: readers)
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        gated.on = true
+        let ending = Task { await held.ended() }
+        await gate.holding()
+        held.cancel()
+        gate.release()
+        await ending.value
+        #expect(held.sheet == nil && said(desk).isEmpty, "an end read after a cancel sent the message")
+        conversation.stopFollowing()
+        other.conversation.stopFollowing()
+    }
+
+    /// A second chat in the same workspace waits on the one sheet up; signed in, both go on, each
+    /// its own message; a chat in another workspace opens no second sheet.
+    @Test func twoChatsInAWorkspaceWaitOnOneSheetAndBothGoOn() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        let one = await made(desk, flow, readers: readers), two = await made(desk, flow, readers: readers)
+        let pier = await made(desk, flow, readers: readers, in: .workspace(project: "harbor", name: "pier"))
+        #expect(await pressed(one.conversation, "The berths", following: readers) == "The berths")
+        let sheet = flow.sheet
+        #expect(await pressed(two.conversation, "The piers", following: readers) == "The piers")
+        #expect(flow.sheet == sheet, "a second sheet opened for the same workspace")
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        await pier.conversation.readSignIn()
+        #expect(await pressed(pier.conversation, "/login", following: readers) == "")
+        #expect(flow.sheet == sheet && said(desk).isEmpty, "another workspace's sheet took this one's place")
+        await flow.ended()
+        await one.until { $0.model.rows.count == 1 }
+        await two.until { $0.model.rows.count == 1 }
+        #expect(Set(said(desk)) == ["The berths", "The piers"] && flow.sheet == nil)
+        for watched in [one, two, pier] {
+            watched.conversation.stopFollowing()
+        }
+    }
+
+    /// The tab closed or Sail signed out while the sheet is up: the chat waits no more, and the last
+    /// to go closes the sheet, nothing sent; the words wait in the draft the tab keeps.
+    @Test func theLastChatToGoClosesTheSheet() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        let one = await made(desk, flow, readers: readers), two = await made(desk, flow, readers: readers)
+        _ = await pressed(one.conversation, "The berths", following: readers)
+        _ = await pressed(two.conversation, "/login", following: readers)
+        one.conversation.stopFollowing()
+        #expect(flow.sheet != nil, "the sheet closed with a chat still waiting on it")
+        two.conversation.stopFollowing()
+        two.conversation.stopFollowing()
+        #expect(flow.sheet == nil)
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        await flow.ended()
+        #expect(said(desk).isEmpty)
+    }
+
+    /// Where the harness declares no word (no terminal door, or a server before chats signed people
+    /// in) nothing signs in: the word and every message are sent as before; a sign-in held with
+    /// nothing to send it with sends nothing.
+    @Test func whereTheHarnessDeclaresNoWordNothingSignsIn() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        desk.agents(as: "workspace-agents-dock-no-terminal-door")
+        let watched = await made(desk, flow, readers: readers), conversation = watched.conversation
+        #expect(await pressed(conversation, "/login", following: readers) == "")
+        #expect(await pressed(conversation, Self.asked, following: readers) == "")
+        let chat = try #require(conversation.chat)
+        try desk.append("signed_out", to: chat)
+        await watched.until { $0.model.signInAsked != nil }
+        conversation.signInAgain()
+        #expect(flow.sheet == nil && said(desk) == ["/login", Self.asked])
+        let unfollowed = ChatConversation(chat: nil, place: dock, agent: claude) { nil }
+        unfollowed.signIn = SignInFlow { nil }
+        await unfollowed.readSignIn()
+        unfollowed.signedIn(SignInFlow.Held(text: Self.asked, inDraft: false))
+        #expect(unfollowed.model.sending.isEmpty)
+        conversation.stopFollowing()
+    }
+
+    /// The signed-out row names the message its turn was sent for and asks for a sign-in until a
+    /// message is said after it, a queued one delivered included; such a turn needs the person,
+    /// whose sign-in alone mends it, and is no error.
+    @Test func aSignedOutTurnIsARowThatAsksUntilAMessageFollows() throws {
+        func items(_ list: String) throws -> ChatPage {
+            try SailJSON.decode(ChatPage.self, from: Data(#"{"ended": false, "items": [\#(list)]}"#.utf8), route: "chat")
+        }
+        let at = #""at": "2026-11-29T09:00:00.000Z""#
+        var model = ChatModel()
+        model.take(.page(try items(#"{"seq": 1, \#(at), "type": "signed_out"}"#)))
+        #expect(model.rows.map(\.kind) == [signedOut(true, nil)])
+        model.take(.page(try items("""
+        {"seq": 2, \(at), "type": "message", "text": "hi", "queued": false},
+        {"seq": 3, \(at), "type": "signed_out"},
+        {"seq": 4, \(at), "type": "turn_ended", "tokens_in": 0, "tokens_out": 0, "duration_ms": 99}
+        """)))
+        #expect(model.rows.map(\.kind) == [signedOut(false, nil), .said("hi"), signedOut(true, "hi")])
+        #expect(model.signInAsked == 2 && model.state == .needsYou)
+        model.drawn()
+        model.take(.page(try items("""
+        {"seq": 5, \(at), "type": "message", "text": "queued", "queued": true},
+        {"seq": 6, \(at), "type": "delivered", "message": 5}
+        """)))
+        #expect(model.signInAsked == nil && model.changed == [2])
+    }
+}

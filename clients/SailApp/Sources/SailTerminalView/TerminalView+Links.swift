@@ -89,6 +89,12 @@ extension TerminalView {
         showLink(at: linkPointer, command: NSEvent.modifierFlags.contains(.command))
     }
 
+    /// The first `https` address on the screen, each line read whole across its soft wraps, as a
+    /// sign-in prints its link; nil where there is none.
+    package var firstSecureLink: URL? {
+        (try? link?.screen.lines()).flatMap(TerminalURL.firstSecure(in:))
+    }
+
     /// The cell where `text` first starts in the text drawn, nil when it is not there: where the
     /// drive clicks.
     package func cell(of text: String) -> CellPoint? {

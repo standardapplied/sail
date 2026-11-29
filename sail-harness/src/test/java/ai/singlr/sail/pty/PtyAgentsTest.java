@@ -208,6 +208,30 @@ class PtyAgentsTest {
     }
   }
 
+  /**
+   * A sign-in is admitted as any agent is: in a workspace that is someone else's it is refused in
+   * the admission's words, before the workspace is entered.
+   */
+  @Test
+  void aSignInInSomeoneElsesWorkspaceIsRefused() throws Exception {
+    refusal =
+        Remedied.io(
+            "dock is ana's workspace, so uday cannot start Claude Code there.",
+            Remedy.NONE,
+            "forbidden");
+    try (var ignored = startHost();
+        var channel = connect()) {
+      assertEquals(
+          new PtyMessage.Err(
+              "dock is ana's workspace, so uday cannot start Claude Code there.",
+              Remedy.NONE,
+              "forbidden"),
+          ask(channel, agent("s", List.of(), "dock", PtyMessage.Agent.signIn("claude-code"))));
+      assertEquals(List.of("agent claude-code for uday"), calls);
+      assertEquals(List.of(), listed(channel));
+    }
+  }
+
   /** L6: a refusal is the admission's words and remedy, before the workspace is entered. */
   @Test
   void anAgentRefusedStartsNothingAndLeavesItsWorkspaceAsItWas() throws Exception {
@@ -316,24 +340,24 @@ class PtyAgentsTest {
                   "-lc",
                   "command -v claude > /dev/null 2>&1 || { echo \"Claude Code is not installed in"
                       + " this workspace: its template was built before the project installed"
-                      + " it.\"; exit 127; }; exec claude auth login")),
+                      + " it.\"; exit 127; }; timeout --foreground 15m claude auth login; ended=$?;"
+                      + " [ $ended -eq 124 ] && echo \"The sign-in waited 15 minutes for a code,"
+                      + " so it stopped.\"; exit $ended")),
           awaitArgv());
     }
   }
 
   /**
-   * A sign-in runs in no mode and with no login handed to it, and beside no command: anything else
-   * is refused before anything is asked, entered or handed over.
+   * A sign-in runs in no mode, and beside no command: anything else is refused before anything is
+   * asked, entered or handed over. A sign-in is always inside: one that says otherwise cannot be
+   * made.
    */
   @Test
-  void aSignInInAModeOrWithALoginOrACommandIsRefused() throws Exception {
+  void aSignInInAModeOrWithACommandIsRefused() throws Exception {
     try (var ignored = startHost();
         var channel = connect()) {
-      var refused =
-          new PtyMessage.Err(
-              "Claude Code's own sign-in runs in no mode and with no login handed to it.");
       assertEquals(
-          refused,
+          new PtyMessage.Err("Claude Code's own sign-in runs in no mode."),
           ask(
               channel,
               agent(
@@ -341,11 +365,7 @@ class PtyAgentsTest {
                   List.of(),
                   "dock",
                   new PtyMessage.Agent("claude-code", "default", true, true))));
-      assertEquals(
-          refused,
-          ask(
-              channel,
-              agent("s", List.of(), "dock", new PtyMessage.Agent("claude-code", "", false, true))));
+      assertTrue(new PtyMessage.Agent("claude-code", "", false, true).inside());
       assertEquals(
           new PtyMessage.Err("A session runs a harness or a command, not both."),
           ask(
@@ -529,7 +549,7 @@ class PtyAgentsTest {
     while (System.nanoTime() < deadline) {
       if (Files.exists(argv())) {
         var lines = Files.readAllLines(argv());
-        if (!lines.isEmpty() && lines.getLast().contains("exec claude")) {
+        if (!lines.isEmpty() && lines.getLast().contains(" claude ")) {
           return lines;
         }
       }

@@ -805,6 +805,14 @@ import Testing
         #expect(!other.panes.values.contains { $0.session == Self.chatID("17") } && other.tabs.count == 5)
     }
 
+    /// A live harness's own sign-in, a chat's sheet's, is never adopted as a tab of the person's.
+    @Test func aSignInSessionIsNeverAdopted() throws {
+        var bench = Workbench()
+        let listing = try Self.listing(altered: [(["sessions", 6, "agent", "sign_in"], true), (["sessions", 6, "agent", "mode"], "")])
+        bench.adopt(listing: listing, in: Self.dock, for: "uday")
+        #expect(!bench.panes.values.contains { $0.session == "app-1f2e3d4c" } && bench.tabs.count == 5)
+    }
+
     /// Scenario 9: a turn that ends while its tab is not in front marks an unseen turn until the
     /// tab is selected; one that ends in front of a window that is not key, until it is key.
     @Test func aTurnEndedOutOfSightIsUnseenUntilShown() throws {

@@ -79,13 +79,26 @@ public final class SessionLogin {
     return List.of("bash", "-lc", String.join("; ", steps));
   }
 
+  /** How long a sign-in waits for its person before it ends, freeing its session's place. */
+  static final String SIGN_IN_BOUND = "15m";
+
   /**
    * What a session of {@code harness}'s own sign-in runs in its workspace, as {@code bash -lc}
    * takes it: its {@link ai.singlr.sail.harness.SignIn#command}, with nothing of a login, which the
-   * person completes in the session. A harness its workspace does not hold says so and ends 127.
+   * person completes in the session, within {@link #SIGN_IN_BOUND}, so one abandoned ends and says
+   * why. A harness its workspace does not hold says so and ends 127.
    */
   public static List<String> signIn(Harness harness) {
-    return List.of("bash", "-lc", installed(harness) + "; exec " + harness.signIn().command());
+    return List.of(
+        "bash",
+        "-lc",
+        installed(harness)
+            + "; timeout --foreground "
+            + SIGN_IN_BOUND
+            + " "
+            + harness.signIn().command()
+            + "; ended=$?; [ $ended -eq 124 ] && echo \"The sign-in waited 15 minutes for a code, so"
+            + " it stopped.\"; exit $ended");
   }
 
   /** The command the session shows as running: the harness's own, never what started it. */
