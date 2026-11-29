@@ -653,9 +653,9 @@ final class FileScripts {
    * Once tar has ended well it says {@code staged} and stays there, saying a NUL each second until
    * its output is closed, so the stage is held, and never swept, from before its first byte until
    * {@link #DROP_LAND} has landed it, and the run ends on its own once the host lets it go, however
-   * its exec is ended;
-   * otherwise it removes the stage, printing the bytes free when the disk filled. No process ever
-   * holds the stage itself open, so it is never taken for a stuck save ({@link #STUCK}).
+   * its exec is ended; otherwise it removes the stage, printing the bytes free when the disk
+   * filled. No process ever holds the stage itself open, so it is never taken for a stuck save
+   * ({@link #STUCK}).
    */
   static final String DROP_STAGE =
       RESOLVE

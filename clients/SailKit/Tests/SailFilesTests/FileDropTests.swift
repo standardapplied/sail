@@ -195,6 +195,23 @@ import Testing
         ))
     }
 
+    /// Progress is what the runner holds: the bytes of every entry it said it holds whole, and those
+    /// it holds of the next; an entry's end the writer sent is kept only until the runner holds it.
+    @Test func progressIsWhatTheRunnerHoldsNotWhatWasSent() {
+        let totals = DropWalk.Totals(items: 3, bytes: 900, skipped: 0, tops: [])
+        var ledger = DropLedger()
+        ledger.sent(entry: 1, bytes: 0)
+        ledger.sent(entry: 2, bytes: 600)
+        ledger.sent(entry: 3, bytes: 900)
+        ledger.held(entry: 1, received: 250)
+        #expect(ledger.progress(totals, resuming: false) == FileDrop.Progress(items: 1, bytes: 250, totalItems: 3, totalBytes: 900, resuming: false))
+        ledger.held(entry: 2, received: 100)
+        #expect(ledger.progress(totals, resuming: true) == FileDrop.Progress(items: 2, bytes: 700, totalItems: 3, totalBytes: 900, resuming: true))
+        ledger.resume(entry: 2, bytes: 600)
+        ledger.held(entry: 2, received: 40)
+        #expect(ledger.progress(totals, resuming: false).bytes == 640)
+    }
+
     /// The seam's speed on this machine, printed for a reader and never judged: CryptoKit and
     /// Compression on a Mac, SailKit's own hash and no compression on Linux, whose debug build is
     /// slow, so it hashes less there.

@@ -79,7 +79,7 @@ public final class FileDrop: Sendable {
     private let alarm: Alarm
     private let sink: AsyncStream<Progress>.Continuation
     private let state = Mutex(State())
-    private let ledger = Mutex(Ledger())
+    private let ledger = Mutex(DropLedger())
 
     private struct State {
         var cancelled = false
@@ -424,7 +424,7 @@ private final class Answers: Sendable {
 /// What the runner holds of a drop, from its progress and what was sent: each entry's end as its
 /// writer sent it, kept only until the runner says it holds it; and the link's rate, from how fast
 /// the runner's bytes rise and how many of them went deflated.
-private struct Ledger {
+struct DropLedger {
     private var ends: [(entry: Int64, bytes: Int64)] = []
     private var head = 0
     private var entry: Int64 = 0
