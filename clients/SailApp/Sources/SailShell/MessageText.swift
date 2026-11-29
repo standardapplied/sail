@@ -33,6 +33,13 @@ struct ChatInk {
         return style
     }
 
+    /// `text` centred, lines `line` times its size.
+    func centred(_ text: String, _ font: NSFont, _ ink: Tint, line: Double) -> NSAttributedString {
+        let centred = style(font, line: line).mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+        centred.alignment = .center
+        return NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor(ink), .paragraphStyle: centred])
+    }
+
     /// `markdown`'s inline Markdown in `font`: strong, emphasis, strikethrough, code, and a link only
     /// to `http`, `https` or `mailto`, its address in its tooltip; an image is its link, never
     /// fetched; nothing is read as HTML.

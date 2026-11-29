@@ -70,15 +70,17 @@ final class ConversationView: NSView {
         return ((width - column) / 2, column)
     }
 
-    /// Draws `model`'s rows appended and changed since it last drew, the messages sending from
+    /// Draws `model`'s rows past those it holds and those changed since it last drew (a view made
+    /// for a model drawn before draws every row), the messages sending from
     /// this Mac after them, and the working line, as `working` says it, at `now`.
     func draw(_ model: ChatModel, working said: (words: String, since: Date)?, now: Date) {
+        let held = heights.count
         rows = model.rows
-        for index in model.appended {
+        for index in held ..< rows.count {
             heights.append(estimate(rows[index]))
             measured.append(false)
         }
-        for index in model.changed where index < rows.count {
+        for index in model.changed where index < held {
             measured[index] = false
             if let view = live[index], !view.show(rows[index]) {
                 view.removeFromSuperview()
