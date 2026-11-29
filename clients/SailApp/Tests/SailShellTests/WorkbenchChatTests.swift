@@ -145,6 +145,49 @@ import Testing
         #expect(desk.requests.filter { $0.path.hasSuffix(":end") }.count == 1)
     }
 
+    /// Close answered after the look changed under the question (the chat's pane made again) still
+    /// ends the chat and the tab goes.
+    @Test func closeAnsweredAfterTheLookChangedStillEndsTheChat() async throws {
+        let desk = try ChatDesk("chat-items")
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
+        let session = try #require(bench.model.focusedPane?.session)
+        try desk.append("text", to: session)
+        #expect(await RunnerTabTests.until { Self.chat(bench)?.conversation.model.turnOpen == true })
+        bench.closePane(nil)
+        let sheet = try #require(window.attachedSheet, "⌘W on a working chat asked nothing")
+        bench.look = .dark
+        #expect(Self.chat(bench) !== chat, "the change of look made no new pane")
+        window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        #expect(await RunnerTabTests.until { !Self.holds(bench, tab) }, "the chat's tab stayed")
+        #expect(desk.requests.filter { $0.path.hasSuffix(":end") }.count == 1)
+    }
+
+    /// A turn that ends while its chat's tab is behind another is unseen: the pane, out of sight,
+    /// draws at once rather than waiting for a frame that does not come.
+    @Test func aTurnEndedBehindAnotherTabIsUnseen() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab).id
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
+        let session = try #require(bench.model.focusedPane?.session)
+        try desk.append("text", to: session)
+        #expect(await RunnerTabTests.until { bench.model.mark(of: tab) == .working })
+        bench.newTab(nil)
+        #expect(await RunnerTabTests.until { bench.model.selectedTab?.id != tab && chat.isHiddenOrHasHiddenAncestor })
+        try desk.append("turn_ended", to: session)
+        #expect(await RunnerTabTests.until { bench.model.mark(of: tab) == .unseenTurn }, "a turn ended behind another tab is not unseen")
+    }
+
     /// A new chat's tab closes with no call.
     @Test func aNewChatClosesWithNoCall() async throws {
         let desk = try ChatDesk()

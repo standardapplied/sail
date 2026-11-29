@@ -506,7 +506,8 @@ final class TableBlock: Fitted {
 
 @MainActor
 final class TableGrid: NSView {
-    private let cells: [[NSAttributedString]]
+    /// Its cells, each a label that can be selected and copied, row by row, the head first.
+    let cells: [[NSTextField]]
     private let alignments: [MessageBlocks.Table.Alignment]
     private let ink: ChatInk
     private var widths: [Double] = []
@@ -516,9 +517,18 @@ final class TableGrid: NSView {
         alignments = table.alignments
         let head = ink.codeFont(10)
         let body = NSFont.systemFont(ofSize: 12.5)
-        cells = [table.header.map { NSAttributedString(string: $0.uppercased(), attributes: [.font: head, .foregroundColor: NSColor(ink.look.textTertiary), .kern: 1.0]) }]
+        let words = [table.header.map { NSAttributedString(string: $0.uppercased(), attributes: [.font: head, .foregroundColor: NSColor(ink.look.textTertiary), .kern: 1.0]) }]
             + table.rows.map { $0.map { ink.inline($0, body, ink: ink.look.text, line: 1.4) } }
+        cells = words.map { row in
+            row.map { said in
+                let cell = Words.wrapping(copyable: true)
+                cell.attributedStringValue = said
+                cell.maximumNumberOfLines = 1
+                return cell
+            }
+        }
         super.init(frame: .zero)
+        cells.joined().forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -530,10 +540,27 @@ final class TableGrid: NSView {
         true
     }
 
+    /// Its size at least `width` wide, its cells laid out in it: a column as wide as its widest cell.
     func size(least width: Double) -> NSSize {
         let columns = cells.first?.count ?? 0
         widths = (0 ..< columns).map { column in
-            (cells.map { Double($0[column].size().width).rounded(.up) }.max() ?? 0) + 2 * TableBlock.cell.x
+            (cells.map { Double($0[column].fittingSize.width).rounded(.up) }.max() ?? 0) + 2 * TableBlock.cell.x
+        }
+        var y = 0.0
+        for (index, row) in cells.enumerated() {
+            let height = index == 0 ? TableBlock.cell.head : TableBlock.cell.row
+            var x = 0.0
+            for (column, cell) in row.enumerated() {
+                let room = widths[column] - 2 * TableBlock.cell.x, size = cell.fittingSize
+                let shift: Double = switch alignments[column] {
+                case .right: room - Double(size.width)
+                case .center: (room - Double(size.width)) / 2
+                case .left, .none: 0
+                }
+                cell.frame = NSRect(x: x + TableBlock.cell.x + max(0, shift), y: y + (height - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height))
+                x += widths[column]
+            }
+            y += height
         }
         let rows = Double(cells.count - 1) * TableBlock.cell.row
         return NSSize(width: max(width, widths.reduce(0, +)), height: TableBlock.cell.head + rows)
@@ -541,20 +568,8 @@ final class TableGrid: NSView {
 
     override func draw(_: NSRect) {
         var y = 0.0
-        for (index, row) in cells.enumerated() {
-            let height = index == 0 ? TableBlock.cell.head : TableBlock.cell.row
-            var x = 0.0
-            for (column, cell) in row.enumerated() {
-                let room = widths[column] - 2 * TableBlock.cell.x, size = cell.size()
-                let shift: Double = switch alignments[column] {
-                case .right: room - Double(size.width)
-                case .center: (room - Double(size.width)) / 2
-                case .left, .none: 0
-                }
-                cell.draw(at: NSPoint(x: x + TableBlock.cell.x + max(0, shift), y: y + (height - Double(size.height)) / 2))
-                x += widths[column]
-            }
-            y += height
+        for index in cells.indices {
+            y += index == 0 ? TableBlock.cell.head : TableBlock.cell.row
             NSColor(index == 0 ? ink.look.separator : ink.look.gridLine).setFill()
             NSRect(x: 0, y: y - Look.hairline, width: bounds.width, height: Look.hairline).fill()
         }

@@ -7,7 +7,8 @@ import SailWorkbench
 
 /// A chat in its tab's room: the header, the conversation in its column, and the composer at its
 /// foot; a new chat says where it will work until its first message. What changes is drawn at most
-/// once a display frame, only the rows appended and changed since it last drew.
+/// once a display frame, only the rows appended and changed since it last drew; out of sight, where
+/// no frame comes, at once, so its tab's mark keeps up.
 @MainActor
 final class ChatPane: NSView {
     let id: PaneID
@@ -125,7 +126,7 @@ final class ChatPane: NSView {
 
     private func changed() {
         drawPending = true
-        guard window != nil else { return drawNow() }
+        guard window != nil, !isHiddenOrHasHiddenAncestor else { return drawNow() }
         if frameLink == nil {
             let link = displayLink(target: self, selector: #selector(frameCame))
             link.add(to: .main, forMode: .common)

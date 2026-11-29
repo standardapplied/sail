@@ -8,7 +8,7 @@ final class DriveChats: Transport, Sendable {
     let desk: ChatDesk
 
     init() {
-        desk = (try? ChatDesk()) ?? DriveChats.unreadable()
+        desk = (try? ChatDesk(now: { Date() })) ?? DriveChats.unreadable()
     }
 
     private static func unreadable() -> ChatDesk {
@@ -81,6 +81,17 @@ extension Driver {
         }
         if step.chatScrollTop == true {
             return shell.thisMac.scrollChatToTop() ? (true, "scrolled to the top") : (false, "no chat in front")
+        }
+        if step.chatDeliver == true {
+            let seqs = desk.queued(in: newest)
+            for seq in seqs {
+                _ = try? desk.append("delivered", to: newest, ["message": seq])
+            }
+            return (!seqs.isEmpty, "delivered \(seqs) in \(newest)")
+        }
+        if let front = step.chatInFront {
+            let reached = await waitUntil(step.seconds ?? 10) { self.shell.thisMac.chatWords.isEmpty != front }
+            return (reached, "a chat is \(shell.thisMac.chatWords.isEmpty ? "not " : "")in front")
         }
         if let marks = step.tabMarks {
             let model = { self.shell.thisMac.model }

@@ -42,9 +42,13 @@ public final class ChatDesk: Transport, Sendable {
     }
 
     private let state = Mutex(State())
+    /// What stamps each item it logs, the goldens' own time where nil.
+    private let now: (@Sendable () -> Date)?
 
-    /// Holding the chats `goldens` read, each by the session its path names, in order.
-    public init(_ goldens: String...) throws {
+    /// Holding the chats `goldens` read, each by the session its path names, in order; each item
+    /// stamped by `now` where given, as a live server stamps it.
+    public init(_ goldens: String..., now: (@Sendable () -> Date)? = nil) throws {
+        self.now = now
         for name in goldens {
             let exchange = try Exchange(name)
             guard let session = exchange.path.split(separator: "/").dropFirst(2).first.map(String.init),
@@ -78,6 +82,13 @@ public final class ChatDesk: Transport, Sendable {
     public func append(_ type: String, to session: String, _ fields: [String: any Sendable] = [:]) throws -> Int64 {
         let item = try Self.written(type)
         return try log(in: session) { _, seq in Self.item(item, seq: seq, fields) }.seq
+    }
+
+    /// The seqs of the messages chat `session` logged while a turn was open, in order.
+    public func queued(in session: String) -> [Int64] {
+        state.withLock { state in
+            (state.chats[session]?.items ?? []).compactMap { (try? JSONDecoder().decode(Head.self, from: $0.json))?.queued == true ? $0.seq : nil }
+        }
     }
 
     /// Whether a turn is open in chat `session`, which it holds, so a message sent there is queued.
@@ -243,7 +254,9 @@ public final class ChatDesk: Transport, Sendable {
     private func log(in session: String, _ make: (Chat, Int64) -> [String: Any]) throws -> Head {
         let head = try state.withLock { state throws -> Head in
             var chat = state.chats[session] ?? Chat()
-            let json = try JSONSerialization.data(withJSONObject: make(chat, (chat.items.last?.seq ?? 0) + 1), options: .sortedKeys)
+            var item = make(chat, (chat.items.last?.seq ?? 0) + 1)
+            if let now { item["at"] = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(now()) }
+            let json = try JSONSerialization.data(withJSONObject: item, options: .sortedKeys)
             let head = try JSONDecoder().decode(Head.self, from: json)
             chat.items.append((head.seq, json))
             state.chats[session] = chat

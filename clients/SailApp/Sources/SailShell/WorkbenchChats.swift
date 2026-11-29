@@ -1,6 +1,7 @@
 import AppKit
 import SailAPI
 import SailChat
+import SailControls
 import SailTerminalView
 import SailWorkbench
 
@@ -110,23 +111,29 @@ extension WorkbenchView {
 
     /// Ends each chat on the server; its tab goes once the server confirms, else it stays, saying so
     /// and offering End Again and Close Anyway. A new chat closes with no call.
+    /// Each is found again by its pane and its conversation when the answer comes, so a pane made
+    /// again meanwhile (a change of look) is the one that goes or says so.
     func endChats(_ views: [ChatPane]) {
-        for view in views where chats[view.id] === view {
-            view.hideBanner()
+        for (id, conversation) in views.map({ ($0.id, $0.conversation) }) where chats[id]?.conversation === conversation {
+            chats[id]?.hideBanner()
             Task { [weak self] in
-                let refused = await view.conversation.end()
-                guard let self, chats[view.id] === view else { return }
+                let refused = await conversation.end()
+                guard let self, let view = chat(id, holding: conversation) else { return }
                 guard let refused else {
                     removeChat(view)
                     return apply()
                 }
                 view.showUnended(refused, endAgain: { [weak self] in self?.endChats([view]) }, closeAnyway: { [weak self] in
-                    guard let self, chats[view.id] === view else { return }
+                    guard let self, let view = chat(id, holding: conversation) else { return }
                     removeChat(view)
                     apply()
                 })
             }
         }
+    }
+
+    private func chat(_ id: PaneID, holding conversation: ChatConversation) -> ChatPane? {
+        chats[id].flatMap { $0.conversation === conversation ? $0 : nil }
     }
 
     /// The chats of `tab`.
@@ -163,7 +170,7 @@ extension WorkbenchView {
 
     private static func words(in view: NSView) -> [String] {
         guard !view.isHidden else { return [] }
-        let own: [String] = if let field = view as? NSTextField { [field.stringValue] } else if let text = view as? NSTextView { [text.string] } else { [] }
+        let own: [String] = if let field = view as? NSTextField { [field.stringValue] } else if let text = view as? NSTextView { [text.string] } else if let button = view as? SailButton { [button.busyWord ?? button.title] } else { [] }
         return own + view.subviews.flatMap(words)
     }
 

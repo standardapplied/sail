@@ -745,4 +745,8 @@ struct Step: Decodable {
     var chatEnds: Int?
     /// The strip's tabs between them show each of these marks, within `seconds` (10 by default).
     var tabMarks: [String]?
+    /// The newest chat's queued messages delivered, as the server logs them once its turn ends.
+    var chatDeliver: Bool?
+    /// A chat is in front, or not, within `seconds` (10 by default).
+    var chatInFront: Bool?
 }

@@ -43,6 +43,17 @@ import Testing
 
     /// Rows drawn once from the golden log: a view per row in sight, each made once, a draw with
     /// nothing new making none.
+    @Test func aTablesCellsAreTextThatCanBeCopied() throws {
+        let blocks = MessageBlocks.split("| Test | Covers |\n| :--- | ---: |\n| BerthTest | sizes |\n| PierTest | piers |\n")
+        let table = try #require(blocks.lazy.compactMap { if case let .table(table) = $0 { table } else { nil } }.first, "no table in \(blocks)")
+        let grid = TableGrid(table, ink: ChatInk(look: .light, mono: try LabelFont(directory: LookTests.fonts)))
+        let size = grid.size(least: 200)
+        #expect(grid.cells.joined().allSatisfy { $0.isSelectable && $0.superview === grid })
+        #expect(grid.cells.map { $0.map(\.stringValue) } == [["TEST", "COVERS"], ["BerthTest", "sizes"], ["PierTest", "piers"]])
+        let sizes = grid.cells[1][1], piers = grid.cells[2][1]
+        #expect(abs(Double(sizes.frame.maxX) - Double(piers.frame.maxX)) < 1 && Double(size.height) == TableBlock.cell.head + 2 * TableBlock.cell.row, "a right column is not aligned right")
+    }
+
     @Test func theGoldensRowsAreDrawnOnce() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         view.follow()
