@@ -15,7 +15,8 @@ import Testing
 /// window as the person expects.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct SignInSheetTests {
     private static let asked = "Which tests cover the berths?"
-    private static let link = URL(string: "https://claude.com/cai/oauth/authorize?code=true&state=s")!
+    /// A sign-in link as long as Claude Code's, which the sheet's terminal shows whole.
+    private static let link = URL(string: "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainference+user%3Asessions%3Aclaude_code+user%3Amcp_servers+user%3Afile_upload+user%3Aplugins+user%3Aprivacy_consents%3Awrite&code_challenge=Qm9hdHNJbkJlcnRoNEF0UGllcjRUaWRlVGFibGU&code_challenge_method=S256&state=VGlkZXNBdDVtaW51dGVzUGllcjRCZXJ0aHM")!
     private static let dock = SignInFlow.Workspace(place: .workspace(project: "harbor", name: "dock"), harness: "claude-code")
 
     /// A new chat in dock, its workspace's sign-in read, every page it opens kept in `opened`.
@@ -68,7 +69,7 @@ import Testing
         #expect(await RunnerTabTests.until { runner.attached(session) })
         #expect(sheet.firstResponder === sheet.terminal.terminal, "the sign-in's terminal does not hold the keyboard")
         #expect(desk.chats.isEmpty && Self.said(desk).isEmpty, "a message went to a workspace that holds no sign-in")
-        runner.print(session, "If the browser didn't open, visit: \(Self.link.absoluteString)\r\nPaste code here if prompted > ")
+        runner.print(session, "Opening browser to sign in…\r\nIf the browser didn't open, visit: \(Self.link.absoluteString)\r\nPaste code here if prompted > ")
         #expect(await RunnerTabTests.until { opened.links == [Self.link] && sheet.primary.isEnabled })
         runner.print(session, "\r\nhttps://example.com/another\r\n")
         sheet.primary.sendAction(sheet.primary.action, to: sheet.primary.target)

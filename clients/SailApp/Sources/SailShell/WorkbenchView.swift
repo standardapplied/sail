@@ -601,7 +601,7 @@ public final class WorkbenchView: NSView {
         return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && folder.boolValue
     }
 
-    var points: Double {
+    private var points: Double {
         focused?.terminal.fontPoints ?? FontLadder.standard
     }
 

@@ -41,7 +41,7 @@ extension WorkbenchView {
     /// sheet's, is told to the sign-in; nil when it cannot be made, no one signed in.
     private func signInTerminal(_ state: SignInFlow.Sheet) -> TerminalPane? {
         let start = AgentStart.signIn(state.workspace.harness, display: state.display)
-        guard let pane = try? terminal(.signIn(start, in: state.workspace.place), start: .open, points: points) else { return nil }
+        guard let pane = try? terminal(.signIn(start, in: state.workspace.place), start: .open, points: SignInSheet.points) else { return nil }
         pane.onEvent = { [weak self] view, event in
             guard case .phase(.ended) = event, let self, signInSheet?.terminal === view else { return }
             Task { await self.signIns.ended() }

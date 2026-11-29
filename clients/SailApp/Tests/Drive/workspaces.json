@@ -1429,6 +1429,7 @@
   {"name": "c-both-escape", "press": "escape"},
   {"name": "c-both-closed", "newSessionOpen": false},
   {"name": "c-works-in-chats", "golden": ["GET /v1/me/preferences", "preferences"]},
+  {"name": "si-no-key-stored", "golden": ["GET /v1/projects/harbor/workspaces/dock/agents", "workspace-agents-dock-no-login"]},
   {"name": "c-docks-plus", "panelPlus": "harbor/dock"},
   {"name": "c-new-session-offers-a-chat", "newSessionSays": ["New session in dock", "Claude Code"]},
   {"name": "si-new-session-says-when", "newSessionSays": ["You sign in when you send your first message."]},

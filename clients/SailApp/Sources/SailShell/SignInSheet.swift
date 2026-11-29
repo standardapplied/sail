@@ -12,6 +12,8 @@ import SailLook
 @MainActor
 package final class SignInSheet: NSPanel {
     static let width = 640.0, inset = 12.0, terminalHeight = 208.0
+    /// The small terminal's type, small enough that a sign-in's whole link stays in sight.
+    static let points = 11.0
     static let padding = (top: 20.0, sides: 22.0), gap = 12.0, lineGap = 4.0, footer = 14.0
 
     var look: Look {
