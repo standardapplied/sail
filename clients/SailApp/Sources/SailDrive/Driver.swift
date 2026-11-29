@@ -280,6 +280,9 @@ final class Driver {
         if let kit = await performKit(step) {
             return kit
         }
+        if let chat = await performChat(step) {
+            return chat
+        }
         if let typed = step.type {
             let text = typed.replacingOccurrences(of: "{private}", with: Self.privateFolder)
             for character in text {

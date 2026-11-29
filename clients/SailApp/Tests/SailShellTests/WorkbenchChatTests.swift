@@ -37,7 +37,8 @@ import Testing
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
         let chat = try #require(Self.chat(bench))
-        #expect(bench.model.focusedPane?.form == .newChat && bench.model.title(of: try #require(bench.model.selectedTab).id) == "New chat")
+        let tab = try #require(bench.model.selectedTab)
+        #expect(bench.model.focusedPane?.form == .newChat && bench.model.title(of: tab.id) == "New chat")
         #expect(chat.holdsKeys, "the new chat's field does not hold the keys")
         #expect(desk.requests.isEmpty, "a new chat called the server before its first message")
         chat.composer.text = "Which tests cover the berths?"
@@ -47,8 +48,8 @@ import Testing
         #expect(desk.chats == [session])
         #expect(await RunnerTabTests.until { bench.strip.tabs.first?.label.stringValue == "Which tests cover the berths?" })
         #expect(bench.model.focusedPane?.draft == "", "the sent message stayed in the draft")
-        let tab = try #require(bench.strip.tabs.first)
-        #expect(tab.chat && tab.label.lineBreakMode == .byTruncatingTail)
+        let button = try #require(bench.strip.tabs.first)
+        #expect(button.chat && button.label.lineBreakMode == .byTruncatingTail)
     }
 
     /// Invariant 7: the tab shows its chat's state at its trailing end and its form by its icon in
@@ -64,7 +65,8 @@ import Testing
         new.removeFromSuperview()
         bench.chats[id] = nil
         bench.model.bind(id, to: ChatPaneTests.five)
-        _ = try #require(bench.makeChat(try #require(bench.model.panes[id])))
+        let bound = try #require(bench.model.panes[id])
+        _ = try #require(bench.makeChat(bound))
         bench.apply()
         desk.turnOpen(ChatPaneTests.five, true)
         try desk.append("text", to: ChatPaneTests.five)
@@ -95,7 +97,8 @@ import Testing
         #expect(await RunnerTabTests.until { Self.chat(bench)?.conversation.model.turnOpen == true })
         bench.closePane(nil)
         let sheet = try #require(window.attachedSheet, "⌘W on a working chat asked nothing")
-        let words = WorkspacesViewTests.found(NSTextField.self, in: try #require(sheet.contentView)).map(\.stringValue)
+        let content = try #require(sheet.contentView)
+        let words = WorkspacesViewTests.found(NSTextField.self, in: content).map(\.stringValue)
         #expect(words.contains("Close this chat?") && words.contains { $0.hasPrefix("Claude Code’s turn stops") || $0.hasPrefix("Claude Code's turn stops") })
         window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
         #expect(!desk.requests.contains { $0.path.hasSuffix(":end") } && bench.model.tabs.count == 1)

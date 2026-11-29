@@ -172,7 +172,7 @@ import Testing
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func aNewChatSaysWhereItWillWork(_ name: String, _ look: Look) throws {
         let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
-        #expect(!view.empty.isHidden && view.rows.isHidden, name)
+        #expect(!view.empty.isHidden && view.rows.isHidden, "\(name)")
         #expect(view.empty.title.stringValue == "Start a conversation in dock")
         #expect(view.header.title.stringValue == "New chat" && view.header.place.stringValue == "in dock · harbor · Claude Code")
         #expect(view.header.glyph.isHidden && view.header.state.isHidden)

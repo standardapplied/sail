@@ -156,4 +156,24 @@ extension WorkbenchView {
             if held { made.focusField() }
         }
     }
+
+    /// The chat in front's words, every label and text of it: what the drive reads.
+    package var chatWords: [String] {
+        guard let chat = model.focusedPane.flatMap({ chats[$0.id] }) else { return [] }
+        return Self.words(in: chat)
+    }
+
+    private static func words(in view: NSView) -> [String] {
+        guard !view.isHidden else { return [] }
+        let own: [String] = if let field = view as? NSTextField { [field.stringValue] } else if let text = view as? NSTextView { [text.string] } else { [] }
+        return own + view.subviews.flatMap(words)
+    }
+
+    /// The chat in front's conversation scrolled to its top: false with no chat in front.
+    package func scrollChatToTop() -> Bool {
+        guard let chat = model.focusedPane.flatMap({ chats[$0.id] }) else { return false }
+        chat.rows.scroll.contentView.scroll(to: .zero)
+        chat.rows.scroll.reflectScrolledClipView(chat.rows.scroll.contentView)
+        return true
+    }
 }

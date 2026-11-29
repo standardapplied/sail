@@ -721,4 +721,25 @@ struct Step: Decodable {
         var risky: [String]?
         var unavailable: [String]?
     }
+    /// A chat item logged in the newest chat the drive's chat server holds: its type and the
+    /// fields given in place of the server's own.
+    var chatAppend: ChatAppend?
+    /// `chatAppend` this many times over, each a message: a long conversation.
+    var chatMany: Int?
+    /// A turn is open, or not, in the newest chat: a message sent meanwhile is queued.
+    var chatTurn: Bool?
+    /// The newest chat ended on the server.
+    var chatEnd: Bool?
+    /// The chat server restarts: every read it holds is dropped.
+    var chatRestart: Bool?
+    /// The chat server answers every read it holds with no items.
+    var chatBoundPasses: Bool?
+    /// The chat server ends the sign-in: every call answered as signed out.
+    var chatSignOut: Bool?
+    /// The chat in front says each of these, within `seconds` (10 by default).
+    var chatSays: [String]?
+    /// The chat in front's conversation scrolled to its top.
+    var chatScrollTop: Bool?
+    /// So many chats were ended on the server (`:end`), within `seconds` (10 by default).
+    var chatEnds: Int?
 }

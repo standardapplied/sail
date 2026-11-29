@@ -23,6 +23,7 @@ import Testing
         #expect(pane.workRow.title.stringValue == "Both")
         let put = await server.requests.last { $0.method == .put }
         #expect(put?.path == "/v1/me/preferences")
-        #expect(String(decoding: try #require(put?.body), as: UTF8.self).contains(#""session_form":"both""#))
+        let body = try #require(put?.body)
+        #expect(String(decoding: body, as: UTF8.self).contains(#""session_form":"both""#))
     }
 }

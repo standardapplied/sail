@@ -29,3 +29,63 @@ final class DriveChats: Transport, Sendable {
         try await desk.open(request)
     }
 }
+
+/// A chat item a step logs: its type and its fields, in place of the server's own.
+struct ChatAppend: Decodable {
+    var type: String
+    var fields: [String: String]?
+}
+
+extension Driver {
+    /// The chat steps, on the drive's chat server and the chat in front.
+    func performChat(_ step: Step) async -> (Bool, String)? {
+        let desk = GoldenDesk.chats.desk
+        let newest = desk.chats.last ?? ""
+        if let item = step.chatAppend {
+            do {
+                let seq = try desk.append(item.type, to: newest, (item.fields ?? [:]).mapValues { $0 as any Sendable })
+                return (true, "logged \(item.type) at \(seq) in \(newest)")
+            } catch {
+                return (false, "the chat server logged no \(item.type): \(error)")
+            }
+        }
+        if let count = step.chatMany {
+            for index in 1 ... max(count, 1) {
+                _ = try? desk.append("message", to: newest, ["text": "Message \(index) of a long conversation about the berths at pier 4."])
+            }
+            return (true, "logged \(count) messages in \(newest)")
+        }
+        if let open = step.chatTurn {
+            desk.turnOpen(newest, open)
+            return (true, "a turn \(open ? "open" : "closed") in \(newest)")
+        }
+        if step.chatEnd == true {
+            desk.end(newest)
+            return (true, "ended \(newest)")
+        }
+        if step.chatRestart == true {
+            desk.restart()
+            return (true, "the chat server restarted")
+        }
+        if step.chatBoundPasses == true {
+            desk.boundPasses()
+            return (true, "every held read answered empty")
+        }
+        if step.chatSignOut == true {
+            desk.signOut()
+            return (true, "the chat server ended the sign-in")
+        }
+        if let words = step.chatSays {
+            let said = await waitUntil(step.seconds ?? 10) { words.allSatisfy { word in self.shell.thisMac.chatWords.contains { $0.contains(word) } } }
+            return (said, said ? "says \(words)" : "says \(shell.thisMac.chatWords), not \(words)")
+        }
+        if step.chatScrollTop == true {
+            return shell.thisMac.scrollChatToTop() ? (true, "scrolled to the top") : (false, "no chat in front")
+        }
+        if let count = step.chatEnds {
+            let ended = await waitUntil(step.seconds ?? 10) { desk.requests.filter { $0.path.hasSuffix(":end") }.count == count }
+            return (ended, "\(desk.requests.filter { $0.path.hasSuffix(":end") }.count) ended, \(count) wanted")
+        }
+        return nil
+    }
+}
