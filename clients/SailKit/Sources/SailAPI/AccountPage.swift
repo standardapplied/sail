@@ -27,46 +27,40 @@ public enum AccountPage {
     }
 
     public static let thisMac = "This Mac"
+    /// The groups' list heads, and Try Again's word while a check is under way.
+    public static let controlPlane = "Control plane", passkeysHead = "Passkeys", keysHead = "Keys", trying = "Trying"
     /// A row's detail while its removal is under way.
     public static let removing = "Removing"
-    public static let passkeysNote =
-        "Passkeys sign you in. They live in your iCloud Keychain or on a security key; Sail holds none of them. A new one needs a ticket from your admin."
-    public static let keysNote =
-        "Each agent signs in with its own account inside the session, or with one API key you store here. A stored key also runs specs. Sail never shows a key again once stored."
-    public static let signOutNote = "Signing out ends nothing on the runner: your sessions keep running for your next sign-in."
-
-    public static func signedInHere(_ handle: String) -> String {
-        "Signed in on this Mac as @\(handle)."
-    }
 
     /// The control plane not answering, said in its group: what is so, then what to do.
     public static func unreachable(at host: String) -> [String] {
         ["Sail cannot reach \(host).", "Check that this Mac is on its network."]
     }
 
-    /// When the session ends: its day and time, and how long is left; under three days left it is
-    /// `soon`, said as when it ends; past its end, said as ended (the day, as the welcome says it),
-    /// and `soon`, so Sign In Again shows.
+    /// When the session ends: how long is left, and `until`, its day and time, for the line's
+    /// tooltip; under three days left it is `soon`; past its end, said as ended (the day, as the
+    /// welcome says it), and `soon`, so Sign In Again shows.
     public struct Ending: Equatable, Sendable {
         public let said: String
+        public let until: String?
         public let soon: Bool
 
-        public init(said: String, soon: Bool) {
+        public init(said: String, until: String?, soon: Bool) {
             self.said = said
+            self.until = until
             self.soon = soon
         }
     }
 
     public static func ending(_ until: Date, now: Date, clock: Clock = Clock()) -> Ending {
-        guard until > now else { return Ending(said: "Your sign-in ended on \(clock.day(until, year: false)).", soon: true) }
+        guard until > now else { return Ending(said: "Your sign-in ended on \(clock.day(until, year: false)).", until: nil, soon: true) }
         let days = Int((until.timeIntervalSince(now) / 86_400).rounded(.down))
         let left = switch days {
-        case 3...: "\(days) days left"
-        case 2: "ends in 2 days"
-        case 1: "ends in 1 day"
-        default: "ends within a day"
+        case 2...: "\(days) days left"
+        case 1: "1 day left"
+        default: "less than a day left"
         }
-        return Ending(said: "Signed in until \(clock.day(until)), \(clock.time(until)) · \(left)", soon: days < 3)
+        return Ending(said: "Signed in · \(left)", until: "Until \(clock.day(until)), \(clock.time(until))", soon: days < 3)
     }
 
     /// What a removal asks before it is sent.
@@ -81,12 +75,17 @@ public enum AccountPage {
     }
 
     /// A passkey of the caller's: its label, "This Mac" on the one this session signed in with, and
-    /// when it was added and last used.
+    /// when it was last used, or added before its first use.
     public struct PasskeyRow: Equatable, Sendable {
         public let id: String
         public let label: String
         public let thisMac: Bool
         public let detail: String
+
+        /// Its detail as its row says it: "This Mac · last used today" on this Mac's own.
+        public var said: String {
+            thisMac ? "\(AccountPage.thisMac) · \(AccountPage.lowered(detail))" : detail
+        }
 
         public var removing: Question {
             Question(
@@ -96,16 +95,14 @@ public enum AccountPage {
         }
     }
 
-    /// A row per passkey, in the server's order: "Added 12 November 2026 · last used today", the
-    /// day alone within this year, nothing of its use before its first.
+    /// A row per passkey, in the server's order: "Last used today", or "Added 12 November" before
+    /// its first use, the day alone within this year.
     public static func passkeyRows(_ passkeys: [OwnPasskey], now: Date, clock: Clock = Clock()) -> [PasskeyRow] {
         let calendar = clock.calendar
+        let day = { (date: Date) in clock.day(date, year: calendar.component(.year, from: date) != calendar.component(.year, from: now)) }
         return passkeys.map { passkey in
-            let used = passkey.lastUsedAt.map { last in
-                calendar.isDate(last, inSameDayAs: now) ? "today"
-                    : clock.day(last, year: calendar.component(.year, from: last) != calendar.component(.year, from: now))
-            }
-            let detail = "Added \(clock.day(passkey.createdAt))" + (used.map { " · last used \($0)" } ?? "")
+            let used = passkey.lastUsedAt.map { last in calendar.isDate(last, inSameDayAs: now) ? "today" : day(last) }
+            let detail = used.map { "Last used \($0)" } ?? "Added \(day(passkey.createdAt))"
             return PasskeyRow(id: passkey.id, label: passkey.label, thisMac: passkey.current, detail: detail)
         }
     }
@@ -150,18 +147,17 @@ public enum AccountPage {
         static let keepIt = "Sessions already running keep it until they end."
     }
 
-    /// A row per harness the server lists, in its order: its default key ("API key “default” · new
-    /// sessions and spec runs use it"), or "No key." ("No key in use." when it has keys) and how its
-    /// sessions sign in without one; then a row for each further key of it, not in use. A key of a
-    /// harness the server does not list has no row.
+    /// A row per harness the server lists, in its order: its default key ("API key “default”"), or
+    /// "No key"; then a row for each further key of it, not in use. A key of a harness the server
+    /// does not list has no row.
     public static func keyRows(_ agents: [KnownAgent], logins: [StoredLogin]) -> [KeyRow] {
         agents.flatMap { agent -> [KeyRow] in
             let declared = agent.declaration, signIn = agent.signIn?.name
             let kind = { (login: StoredLogin) in agent.kinds.first { $0.kind == login.kind }?.label ?? login.kind }
             let own = logins.filter { $0.harness == agent.name }
             let first = own.first(where: \.isDefault).map { login in
-                KeyRow(agent: declared, signIn: signIn, login: login.name, isDefault: true, detail: "\(kind(login)) “\(login.name)” · new sessions and spec runs use it")
-            } ?? KeyRow(agent: declared, signIn: signIn, login: nil, isDefault: false, detail: (own.isEmpty ? "No key." : "No key in use.") + (signIn.map { " Sessions sign in with \(lowered($0))." } ?? ""))
+                KeyRow(agent: declared, signIn: signIn, login: login.name, isDefault: true, detail: "\(kind(login)) “\(login.name)”")
+            } ?? KeyRow(agent: declared, signIn: signIn, login: nil, isDefault: false, detail: "No key")
             return [first] + own.filter { !$0.isDefault }.map { login in
                 KeyRow(agent: declared, signIn: signIn, login: login.name, isDefault: false, detail: "\(kind(login)) “\(login.name)” · not in use")
             }

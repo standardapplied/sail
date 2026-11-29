@@ -6,19 +6,19 @@ import SailTerminalView
 import SailWorkbench
 
 /// The Account view (`first-impressions-mockup.html`, section 2): a header (the initial's 52 pt
-/// disc, the name in Newsreader, `@handle`, the role as a plain pill, the email: the user menu's own
-/// name, handle and role), then four groups in the list frame, each under its eyebrow. The control
-/// plane: its address, when the session ends, and its state as a pill; out of reach, a banner in the
-/// group with Try Again; under three days left, the end in the warning ink and Sign In Again. Your
+/// disc, the name in Newsreader, the email under it, Sign Out at its trailing edge, where the
+/// other pages put their action), then three groups, each a list frame headed as every list is.
+/// The control plane: its address and how long the session has left (its end in the tooltip); out
+/// of reach, a banner in the group with Try Again, which reads Trying while a check is under way;
+/// under three days left, the end in the warning ink and Sign In Again. Your
 /// passkeys and your keys, each a list of the server's rows asked at once and drawn as its own
 /// answer lands, the drawing mark in the frame until its first answer, the last answer dimmed while
-/// the call that drew it fails, each refusal said where it happened. Then Sign Out, beside what it
-/// ends and what it does not. No button here is primary. Signed out it shows nothing: the welcome
-/// is on Workspaces. Laid out whole by arithmetic in a scrolling column, mirrored right to left.
+/// the call that drew it fails, each refusal said where it happened. No button here is primary. Signed out it shows nothing: the welcome is on Workspaces. Laid out whole by
+/// arithmetic in the page skeleton's column (``PageColumn/frame(width:)``), scrolling, mirrored
+/// right to left.
 @MainActor
 public final class AccountPane: NSView, NSMenuItemValidation {
-    package static let inset = (top: 36.0, sides: 48.0)
-    static let column = 640.0, groupGap = 28.0, headGap = 8.0, disc = 52.0, row = 56.0
+    static let groupGap = 28.0, headGap = 8.0, disc = 52.0, row = 56.0
     static let refusalPadding = 9.0, bannerFoot = 12.0, dimmed = 0.45
 
     /// The harnesses the server lists and the person's logins: what the Keys group is drawn from.
@@ -71,54 +71,46 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     private var era = 0
     /// How many loads were started: only the latest one's answers are taken.
     private var loads = 0
-    /// Keys was chosen as this load was started: the view goes to its keys once it has drawn them.
-    private var keysAfter: Int?
     /// What the control plane's banner says now: it is made again only when that changes.
     private var bannerLines: [String]?
     /// The lists' width their rows were made for.
     private var listedAt = 0.0
 
     private let titleFont: TitleFont
-    private let mono: TerminalFonts
     private let labels: LabelFont
     package let scroll: QuietScrollView
     private let page = AccountColumn()
-    let disc: Initial
+    package let disc: Initial
     let heading = NSTextField(labelWithString: "")
-    let handle = NSTextField(labelWithString: "")
-    let role: Pill
     let email = NSTextField(labelWithString: "")
-    /// The groups' mono eyebrows: the control plane, passkeys, keys.
-    package private(set) var eyebrows: [NSTextField] = []
     let planeFrame = ListFrame(look: .light)
+    /// Where the groups stand in the page: the control plane's frame, as wide as the column.
+    package var groups: NSRect {
+        planeFrame.frame
+    }
+    /// The control plane's list head, drawn as a list draws its own, and the hairline under it.
+    private(set) var planeHead: HeadCell
+    private let planeRule = NSView()
     private(set) var planeRow: AccountRowView
-    let state: Pill
     let signInAgain: SailButton
     private(set) var banner: Banner?
     let passkeyFrame: ListFrame
     package let passkeyList: SailList
     let passkeyMark: BrandMark
-    let passkeySaid = NSTextField(wrappingLabelWithString: "")
-    let passkeyNote = NSTextField(wrappingLabelWithString: AccountPage.passkeysNote)
+    let passkeySaid = Words.wrapping()
     let keyFrame: ListFrame
     package let keyList: SailList
     let keyMark: BrandMark
-    let keySaid = NSTextField(wrappingLabelWithString: "")
-    let keyNote = NSTextField(wrappingLabelWithString: AccountPage.keysNote)
-    let outWords = NSTextField(wrappingLabelWithString: "")
-    let outNote = NSTextField(wrappingLabelWithString: AccountPage.signOutNote)
-    let outSaid = NSTextField(wrappingLabelWithString: "")
+    let keySaid = Words.wrapping()
+    let outSaid = Words.wrapping()
 
-    init(flow: AccountFlow, look: Look, title: TitleFont, mono: TerminalFonts, labels: LabelFont) {
+    init(flow: AccountFlow, look: Look, title: TitleFont, labels: LabelFont) {
         self.flow = flow
         self.look = look
         titleFont = title
-        self.mono = mono
         self.labels = labels
         scroll = QuietScrollView(look: look)
         disc = Initial("", side: Self.disc, font: CTFontCreateCopyWithAttributes(title.font(.title1), 24, nil, nil) as NSFont, mark: \.headerAvatar, look: look)
-        role = Pill(plain: "", size: .small, look: look, mono: labels)
-        state = Pill(.running, look: look, mono: labels)
         signInAgain = SailButton("Sign In Again", kind: .secondary, size: .small, look: look, target: nil, action: nil)
         signOut = SailButton("Sign Out", kind: .secondary, icon: .out, look: look, target: nil, action: nil)
         passkeyList = SailList(rowStyle: .list, look: look, mono: labels)
@@ -128,6 +120,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         passkeyMark = BrandMark(.drawing(label: nil), side: 28, look: look, mono: labels)
         keyMark = BrandMark(.drawing(label: nil), side: 28, look: look, mono: labels)
         planeRow = AccountRowView(.icon(.cloud), title: "", mono: true, direction: .leftToRight, look: look, labels: labels)
+        planeHead = Self.head(AccountPage.controlPlane, look: look, labels: labels)
         super.init(frame: .zero)
         compose()
         show()
@@ -193,14 +186,16 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     public var text: String {
         guard let standing = flow.standing else { return "" }
         let content = flow.menuContent
-        var lines = [content.name, [content.handle, content.role, (try? standing.whoami.get())?.email].compactMap { $0 }.joined(separator: " · ")]
-        lines.append("\(content.address ?? "") · \(state.said)")
-        lines += [ending?.said ?? ""] + planeLines
-        lines += passkeyRows.flatMap { row in [[row.label, row.thisMac ? AccountPage.thisMac : nil, rowDetail(row.id, row.detail)].compactMap { $0 }.joined(separator: " · ")] + (refusals[row.id] ?? []) }
+        var lines = [content.name, (try? standing.whoami.get())?.email ?? ""]
+        let again: String? = banner?.action.map { $0.busyWord ?? $0.title }
+        lines += [content.address ?? "", ending?.said ?? ""]
+        lines += planeLines
+        lines += again.map { [$0] } ?? []
+        lines += passkeyRows.flatMap { row in ["\(row.label) · \(rowDetail(row.id, row.said))"] + (refusals[row.id] ?? []) }
         lines += passkeys.failure ?? []
         lines += keyRows.flatMap { row in ["\(row.display) · \(rowDetail(row.id, row.detail))"] + (refusals[row.id] ?? []) }
         lines += (keys.failure ?? []) + [storedLine].compactMap { $0 }
-        return (lines + [outWords.stringValue] + signOutLines).filter { !$0.isEmpty }.joined(separator: "\n")
+        return (lines + signOutLines).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     /// A row's detail: what it says, or that its removal is under way.
@@ -235,9 +230,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
                 group.addTask { [weak self] in await self?.takePasskeys(from: client, in: load) }
                 group.addTask { [weak self] in await self?.takeKeys(from: client, in: load) }
             }
-            guard let self, isLatest(load), keysAfter == load.number else { return }
-            keysAfter = nil
-            scrollNowToKeys()
         }
     }
 
@@ -382,26 +374,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         }
     }
 
-    /// Keys, from the user menu: the view at its keys, as far as the page scrolls, and again once
-    /// the groups asked as it was shown have answered.
-    func scrollToKeys() {
-        keysAfter = loads
-        scrollNowToKeys()
-    }
-
-    private func scrollNowToKeys() {
-        layoutSubtreeIfNeeded()
-        let top = Double(eyebrows[2].frame.minY) - Self.inset.top
-        let most = max(Double(page.frame.height) - Double(scroll.contentSize.height), 0)
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(top, 0), most)))
-        scroll.reflectScrolledClipView(scroll.contentView)
-    }
-
-    /// Where the view is scrolled to, for the tests and the drive.
-    package var scrolledTo: Double {
-        Double(scroll.contentView.bounds.minY)
-    }
-
     // MARK: Drawing
 
     private static func whose(_ standing: SignedIn) -> String {
@@ -424,19 +396,13 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             if who != nil { load() }
         }
         let content = flow.menuContent
-        eyebrows.forEach { $0.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left }
         heading.attributedStringValue = words(content.name, titleFont.font(.title1) as NSFont, look.text, cut: true)
         disc.name = content.name
-        handle.attributedStringValue = words(content.handle ?? "", labels.font(Look.Step.footnote.points) as NSFont, look.textSecondary, cut: true)
-        role.words = content.role
-        role.isHidden = content.role == nil
         email.attributedStringValue = words((try? standing?.whoami.get())?.email ?? "", .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary, cut: true)
         showPlane(content.plane)
         relist()
-        showGroup(passkeys, frame: passkeyFrame, list: passkeyList, mark: passkeyMark, said: passkeySaid, note: passkeyNote, extra: nil)
-        showGroup(keys, frame: keyFrame, list: keyList, mark: keyMark, said: keySaid, note: keyNote, extra: storedLine)
-        outWords.attributedStringValue = words(standing.map { AccountPage.signedInHere((try? $0.whoami.get())?.fde ?? $0.fde) } ?? "", .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary)
-        outNote.attributedStringValue = words(AccountPage.signOutNote, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary)
+        showGroup(passkeys, frame: passkeyFrame, list: passkeyList, mark: passkeyMark, said: passkeySaid, extra: nil)
+        showGroup(keys, frame: keyFrame, list: keyList, mark: keyMark, said: keySaid, extra: storedLine)
         outSaid.attributedStringValue = refusalWords(signOutLines, look: look, scale: scale)
         outSaid.isHidden = signOutLines.isEmpty
         signOut.isEnabled = !flow.isActing
@@ -448,12 +414,14 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         Double(window?.backingScaleFactor ?? 2)
     }
 
-    /// The control plane's row, its pill and Sign In Again, and its banner: the banner made again
-    /// only when what it says, or the look, changes, so a check keeps Try Again, and its focus.
+    /// The control plane's row, Sign In Again, and its banner: the banner made again only when what
+    /// it says, or the look, changes, so a check keeps Try Again, and its focus; Try Again reads
+    /// Trying while a check is under way.
     private func showPlane(_ plane: UserMenuContent.Plane?) {
         let ending = self.ending, lines = planeLines
         planeRow.removeFromSuperview()
         planeRow = AccountRowView(.icon(.cloud), title: place, mono: true, detail: ending?.said ?? "", warns: ending?.soon == true, direction: userInterfaceLayoutDirection, look: look, labels: labels)
+        planeRow.detail.toolTip = ending?.until
         planeFrame.addSubview(planeRow, positioned: .below, relativeTo: nil)
         if lines != bannerLines {
             bannerLines = lines
@@ -466,22 +434,17 @@ public final class AccountPane: NSView, NSMenuItemValidation {
                 return made
             }
         }
+        let trying = plane == .reconnecting ? AccountPage.trying : nil
+        if let again = banner?.action, again.busyWord != trying { again.fly(trying) }
         banner?.action?.isEnabled = !flow.busy
-        let (paint, words): (PillState, String) = switch plane {
-        case .reconnecting?: (.starting, UserMenuContent.Plane.reconnecting.said)
-        case .unreachable?: (.error, UserMenuContent.Plane.unreachable.said)
-        case .connected?, nil: (.running, UserMenuContent.Plane.connected.said)
-        }
-        state.state = paint
-        state.words = words
         signInAgain.isHidden = ending?.soon != true
         signInAgain.isEnabled = !flow.isActing
         planeRow.controls = planeControls.map(\.intrinsicContentSize)
     }
 
-    /// The control plane row's controls, in order from its words: Sign In Again when shown, the pill.
+    /// The control plane row's controls: Sign In Again, while shown.
     private var planeControls: [NSView] {
-        (signInAgain.isHidden ? [] : [signInAgain]) + [state]
+        signInAgain.isHidden ? [] : [signInAgain]
     }
 
     /// Remove in a row's ⋯ and on ⌘⌫: off while that row's removal is under way.
@@ -497,20 +460,20 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     }
 
     private var passkeyEntries: [SailList.Entry] {
-        passkeyRows.flatMap { row -> [SailList.Entry] in
+        [.head(AccountPage.passkeysHead, count: passkeys.value.map { _ in passkeyRows.count })] + passkeyRows.flatMap { row -> [SailList.Entry] in
             let remove = removal(of: row.id) { [weak self] in
                 self?.ask(row.removing, row: row.id) { (client) async throws(SailError) in _ = try await client.send(.removePasskey(row.id)) }
             }
-            let detail = rowDetail(row.id, row.detail), width = rowWidth(in: listWidth, actions: passkeyList.actionsColumn ?? 0)
-            let voice = [row.label, row.thisMac ? AccountPage.thisMac : nil, detail].compactMap { $0 }.joined(separator: ", ")
-            let made = { self.rowView(.icon(.fingerprint), title: row.label, tag: row.thisMac ? AccountPage.thisMac : nil, detail: detail, width: width) }
+            let detail = rowDetail(row.id, row.said), width = rowWidth(in: listWidth, actions: passkeyList.actionsColumn ?? 0)
+            let voice = "\(row.label), \(detail)"
+            let made = { self.rowView(.icon(.fingerprint), title: row.label, detail: detail, width: width) }
             let item = SailList.Item(id: row.id, name: row.label, voice: voice, content: made(), actions: [remove], height: made().height)
             return [.item(item)] + refused(row.id)
         }
     }
 
     private var keyEntries: [SailList.Entry] {
-        keyRows.flatMap { row -> [SailList.Entry] in
+        [.head(AccountPage.keysHead, count: keys.value.map { _ in keyRows.count })] + keyRows.flatMap { row -> [SailList.Entry] in
             let store = row.stores ? SailList.Action(row.login == nil ? "Add Key" : "Replace", run: { [weak self] in self?.storeKey(row) }) : nil
             var actions = [store].compactMap(\.self)
             if let asked = row.removing, let login = row.login {
@@ -530,8 +493,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
 
     /// A row of a list, made each time its list asks, `width` wide and as tall as that makes it: an
     /// always-shown button of its own runs `offer`.
-    private func rowView(_ mark: AccountRowView.Mark, title: String, tag: String? = nil, detail: String, offer: SailList.Action? = nil, width: Double) -> AccountRowView {
-        let row = AccountRowView(mark, title: title, tag: tag, detail: detail, direction: userInterfaceLayoutDirection, look: look, labels: labels)
+    private func rowView(_ mark: AccountRowView.Mark, title: String, detail: String, offer: SailList.Action? = nil, width: Double) -> AccountRowView {
+        let row = AccountRowView(mark, title: title, detail: detail, direction: userInterfaceLayoutDirection, look: look, labels: labels)
         if let offer {
             let run = Run(offer)
             let button = SailButton(offer.title, kind: .secondary, size: .small, icon: .plus, look: look, target: run, action: #selector(Run.go(_:)))
@@ -577,23 +540,20 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     }
 
     private static func wrapped(_ said: NSAttributedString, width: Double) -> NSTextField {
-        let field = NSTextField(wrappingLabelWithString: "")
+        let field = Words.wrapping()
         field.attributedStringValue = said
         field.preferredMaxLayoutWidth = width
         return field
     }
 
-    private func showGroup<Value>(_ answered: AccountPage.Answered<Value>, frame: ListFrame, list: SailList, mark: BrandMark, said: NSTextField, note: NSTextField, extra: String?) {
+    private func showGroup<Value>(_ answered: AccountPage.Answered<Value>, frame: ListFrame, list: SailList, mark: BrandMark, said: NSTextField, extra: String?) {
         mark.isHidden = !answered.waiting
-        list.isHidden = answered.value == nil
-        frame.isHidden = !answered.waiting && answered.value == nil
         frame.alphaValue = answered.dimmed ? Self.dimmed : 1
         let failure = answered.failure ?? []
         let told = NSMutableAttributedString(attributedString: refusalWords(failure, look: look, scale: scale))
         if let extra { told.append(words((failure.isEmpty ? "" : "\n") + extra, .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary)) }
         said.attributedStringValue = told
         said.isHidden = told.length == 0
-        note.attributedStringValue = words(note.stringValue, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary)
     }
 
     private func words(_ text: String, _ font: NSFont, _ ink: Tint, cut: Bool = false) -> NSAttributedString {
@@ -608,13 +568,15 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         layer?.backgroundColor = NSColor(look.canvas).cgColor
         scroll.look = look
         disc.look = look
-        for view in [role, state] { view.look = look }
+        planeRule.layer?.backgroundColor = NSColor(look.gridLine).cgColor
+        let head = Self.head(AccountPage.controlPlane, look: look, labels: labels)
+        head.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        planeFrame.replaceSubview(planeHead, with: head)
+        planeHead = head
         for button in [signInAgain, signOut] { button.look = look }
         for frame in [planeFrame, passkeyFrame, keyFrame] { frame.look = look }
         for list in [passkeyList, keyList] { list.look = look }
         for mark in [passkeyMark, keyMark] { mark.look = look }
-        eyebrows.forEach { $0.textColor = NSColor(look.textSecondary) }
-        page.look = look
         question?.look = look
         loginSheet?.look = look
         bannerLines = nil
@@ -625,10 +587,9 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         wantsLayer = true
         scroll.documentView = page
         addSubview(scroll)
-        eyebrows = ["Control plane", "Passkeys", "Keys"].map { eyebrow($0, mono: mono) }
         planeFrame.height = nil
-        planeFrame.addSubview(state)
-        planeFrame.addSubview(signInAgain)
+        planeRule.wantsLayer = true
+        for view in [planeHead, planeRule, signInAgain] as [NSView] { planeFrame.addSubview(view) }
         passkeyFrame.addSubview(passkeyMark)
         keyFrame.addSubview(keyMark)
         for list in [passkeyList, keyList] {
@@ -637,12 +598,11 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         }
         passkeyList.actionsColumn = actionsColumn([])
         keyList.actionsColumn = actionsColumn(["Replace"])
-        for label in [heading, handle, email] {
+        for label in [heading, email] {
             label.maximumNumberOfLines = 1
             label.lineBreakMode = .byTruncatingTail
         }
-        for label in [passkeySaid, keySaid, outSaid] { label.isSelectable = true }
-        let views: [NSView] = [disc, heading, handle, role, email] + eyebrows + [planeFrame, passkeyFrame, passkeySaid, passkeyNote, keyFrame, keySaid, keyNote, outWords, outNote, outSaid, signOut]
+        let views: [NSView] = [disc, heading, email, signOut, outSaid, planeFrame, passkeyFrame, passkeySaid, keyFrame, keySaid]
         views.forEach(page.addSubview)
         signInAgain.target = self
         signInAgain.action = #selector(signInAgainNow(_:))
@@ -666,14 +626,14 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     }
 
     private var columnWidth: Double {
-        min(Self.column, max(Double(scroll.contentSize.width) - 2 * Self.inset.sides, 1))
+        PageColumn.frame(width: Double(scroll.contentSize.width)).width
     }
 
     /// Every frame of the column, top to bottom, left to right then turned about the page's middle
     /// right to left; the column's height.
     private func lay() -> Double {
-        let width = columnWidth, x = Self.inset.sides
-        var y = Self.inset.top
+        let (x, width) = PageColumn.frame(width: Double(scroll.contentSize.width))
+        var y = PageColumn.padding.top
         let pageWidth = Double(page.bounds.width)
         func put(_ view: NSView, _ rect: NSRect) {
             let frame = mirrored(rect, inWidth: pageWidth)
@@ -682,65 +642,45 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         func line(_ label: NSTextField, width: Double) -> Double {
             Double(ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10000)).height ?? 0))
         }
+        let button = signOut.intrinsicContentSize
         put(disc, NSRect(x: x, y: y, width: Self.disc, height: Self.disc))
-        let text = x + Self.disc + Look.Space.l, textWidth = max(width - Self.disc - Look.Space.l, 1)
-        let headingHeight = line(heading, width: textWidth), sub = 5.0
-        let subHeight = max(Double(role.intrinsicContentSize.height), line(handle, width: textWidth))
+        put(signOut, signOut.frame(forAlignmentRect: NSRect(
+            x: x + width - Double(button.width), y: y + (Self.disc - Double(button.height)) / 2, width: Double(button.width), height: Double(button.height)
+        )))
+        let text = x + Self.disc + Look.Space.l, textWidth = max(width - Self.disc - Look.Space.l - Double(button.width) - PageColumn.headGap, 1)
+        let headingHeight = line(heading, width: textWidth)
+        let (sub, subHeight) = email.stringValue.isEmpty ? (0.0, 0.0) : (5.0, line(email, width: textWidth))
         let top = y + (Self.disc - headingHeight - sub - subHeight) / 2
         put(heading, NSRect(x: text, y: top, width: textWidth, height: headingHeight))
-        var subX = text
-        let subY = top + headingHeight + sub
-        for view in [handle, role, email] as [NSView] where !view.isHidden {
-            let wanted = (view as? NSTextField).map { Double(ceil($0.attributedStringValue.size().width)) + 4 } ?? Double(view.intrinsicContentSize.width)
-            let room = max(text + textWidth - subX, 0), shown = min(wanted, room)
-            let height = (view as? NSTextField).map { line($0, width: shown) } ?? Double(view.intrinsicContentSize.height)
-            put(view, NSRect(x: subX, y: subY + (subHeight - height) / 2, width: shown, height: height))
-            subX += shown + Look.Space.s
-        }
-        y += Self.disc + Self.groupGap
-        y = group(eyebrows[0], frame: planeFrame, y: y, x: x, width: width, put: put) { inner in self.layPlane(width: inner) } + Self.groupGap
-        y = group(eyebrows[1], frame: passkeyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(passkeyList, in: passkeyFrame, mark: passkeyMark, width: inner) }
-        y = notes([passkeySaid, passkeyNote], y: y, x: x, width: width, put: put, line: line) + Self.groupGap
-        y = group(eyebrows[2], frame: keyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(keyList, in: keyFrame, mark: keyMark, width: inner) }
-        y = notes([keySaid, keyNote], y: y, x: x, width: width, put: put, line: line) + Self.groupGap
-        let rule = y
-        y += 1 + 18
-        let button = signOut.intrinsicContentSize
-        let wordsWidth = max(width - Double(button.width) - Look.Space.l, 1)
-        let start = y
-        for label in [outWords, outNote, outSaid] where !label.isHidden {
-            let height = line(label, width: wordsWidth)
-            put(label, NSRect(x: x, y: y, width: wordsWidth, height: height))
-            y += height + 2
-        }
-        let buttonTop = start + max((y - start - Double(button.height)) / 2, 0)
-        put(signOut, signOut.frame(forAlignmentRect: NSRect(x: x + width - Double(button.width), y: buttonTop, width: Double(button.width), height: Double(button.height))))
-        page.rule = mirrored(NSRect(x: x, y: rule, width: width, height: 1), inWidth: pageWidth)
-        return max(y, buttonTop + Double(button.height)) + Self.inset.top
+        put(email, NSRect(x: text, y: top + headingHeight + sub, width: textWidth, height: subHeight))
+        y += Self.disc
+        y = said(outSaid, y: y, x: x, width: width, put: put, line: line) + Self.groupGap
+        y = group(planeFrame, y: y, x: x, width: width, put: put) { inner in self.layPlane(width: inner) } + Self.groupGap
+        y = group(passkeyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(passkeyList, in: passkeyFrame, mark: passkeyMark, width: inner) }
+        y = said(passkeySaid, y: y, x: x, width: width, put: put, line: line) + Self.groupGap
+        y = group(keyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(keyList, in: keyFrame, mark: keyMark, width: inner) }
+        y = said(keySaid, y: y, x: x, width: width, put: put, line: line)
+        return y + PageColumn.padding.bottom
     }
 
-    /// A group's eyebrow, then its frame holding what `inner` lays out at its width; where it ends.
-    private func group(_ eyebrow: NSTextField, frame: ListFrame, y: Double, x: Double, width: Double, put: (NSView, NSRect) -> Void, inner: (Double) -> Double) -> Double {
-        let eyebrowHeight = Double(ceil(eyebrow.fittingSize.height))
-        put(eyebrow, NSRect(x: x, y: y, width: width, height: eyebrowHeight))
-        var bottom = y + eyebrowHeight + Self.headGap
-        guard !frame.isHidden else { return bottom }
+    /// A group's frame holding what `inner` lays out at its width; where it ends.
+    private func group(_ frame: ListFrame, y: Double, x: Double, width: Double, put: (NSView, NSRect) -> Void, inner: (Double) -> Double) -> Double {
         let height = inner(width - 2)
-        put(frame, NSRect(x: x, y: bottom, width: width, height: height + 2))
-        bottom += height + 2
-        return bottom
+        put(frame, NSRect(x: x, y: y, width: width, height: height + 2))
+        return y + height + 2
     }
 
-    /// Lines under a group's frame, each wrapped to the column; where they end.
-    private func notes(_ labels: [NSTextField], y: Double, x: Double, width: Double, put: (NSView, NSRect) -> Void, line: (NSTextField, Double) -> Double) -> Double {
-        var y = y
-        for label in labels where !label.isHidden {
-            y += Self.headGap
-            let height = line(label, min(width, 560))
-            put(label, NSRect(x: x, y: y, width: min(width, 560), height: height))
-            y += height
-        }
-        return y
+    /// A list head as every list draws its own, for a group that is no list.
+    private static func head(_ title: String, look: Look, labels: LabelFont) -> HeadCell {
+        HeadCell(title, count: nil, icon: nil, at: (RowStyle.list.leading, nil), look: look, mono: labels, hairline: false)
+    }
+
+    /// What a group's answers said under its frame, wrapped to the column, while it says anything; where it ends.
+    private func said(_ label: NSTextField, y: Double, x: Double, width: Double, put: (NSView, NSRect) -> Void, line: (NSTextField, Double) -> Double) -> Double {
+        guard !label.isHidden else { return y }
+        let height = line(label, min(width, 560))
+        put(label, NSRect(x: x, y: y + Self.headGap, width: min(width, 560), height: height))
+        return y + Self.headGap + height
     }
 
     /// The control plane's row inside its frame, `width` wide, its controls where the row's
@@ -749,18 +689,21 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         func at(_ rect: NSRect) -> NSRect {
             mirrored(rect, inWidth: width + 2)
         }
+        let headed = RowStyle.list.head + 1
+        planeHead.frame = at(NSRect(x: 1, y: 1, width: width, height: RowStyle.list.head))
+        planeRule.frame = at(NSRect(x: 1, y: 1 + RowStyle.list.head, width: width, height: 1))
         let lead = 1 + RowStyle.list.leading, rowWidth = rowWidth(in: width, actions: 0), fit = planeRow.fit(width: rowWidth)
-        let height = Self.height(of: fit), top = 1 + (height - fit.height) / 2
+        let height = Self.height(of: fit), top = 1 + headed + (height - fit.height) / 2
         planeRow.frame = at(NSRect(x: lead, y: top, width: rowWidth, height: fit.height))
         for (control, box) in zip(planeControls, fit.controls) {
             control.frame = at(control.frame(forAlignmentRect: box.offsetBy(dx: lead, dy: top)))
         }
-        guard let banner else { return height }
+        guard let banner else { return headed + height }
         let start = RowStyle.list.leading + AccountRowView.tile + AccountRowView.gap, bannerWidth = max(width - start - RowStyle.list.trailing, 1)
         banner.frame = NSRect(x: 0, y: 0, width: bannerWidth, height: 10)
         let bannerHeight = Double(banner.intrinsicContentSize.height)
-        banner.frame = at(NSRect(x: 1 + start, y: 1 + height, width: bannerWidth, height: bannerHeight))
-        return height + bannerHeight + Self.bannerFoot
+        banner.frame = at(NSRect(x: 1 + start, y: 1 + headed + height, width: bannerWidth, height: bannerHeight))
+        return headed + height + bannerHeight + Self.bannerFoot
     }
 
     /// A row's height in its list: its words and controls between the page's 9 pt padding, at least
@@ -775,40 +718,27 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         max(width - 2 * RowStyle.list.margin - RowStyle.list.leading - RowStyle.list.trailing - actions, 1)
     }
 
-    /// A list's rows in its frame, which holds them at their height, or the drawing mark while its
-    /// first answer is awaited; their height.
+    /// A list's head and rows in its frame, which holds them at their height, and the drawing mark
+    /// under its head while its first answer is awaited; their height.
     private func layList(_ list: SailList, in frame: ListFrame, mark: BrandMark, width: Double) -> Double {
-        let height = list.isHidden ? Self.row : list.entries.indices.reduce(0.0) { $0 + Double(list.tableView(list, heightOfRow: $1)) }
+        let rows = list.entries.indices.reduce(0.0) { $0 + Double(list.tableView(list, heightOfRow: $1)) }
+        let height = rows + (mark.isHidden ? 0 : Self.row)
         if frame.height != height { frame.height = height }
-        mark.frame = NSRect(x: 1 + (width - 28) / 2, y: 1 + (Self.row - 28) / 2, width: 28, height: 28)
+        mark.frame = NSRect(x: 1 + (width - 28) / 2, y: 1 + rows + (Self.row - 28) / 2, width: 28, height: 28)
         return height
     }
 }
 
-/// The column the Account view scrolls: flipped, its views laid out by the view, a hairline over
-/// Sign Out.
+/// The column the Account view scrolls: flipped, its views laid out by the view.
 @MainActor
 final class AccountColumn: NSView {
-    var look = Look.light {
-        didSet { needsDisplay = true }
-    }
-
-    var rule = NSRect.zero {
-        didSet { if rule != oldValue { needsDisplay = true } }
-    }
-
     override var isFlipped: Bool {
         true
-    }
-
-    override func draw(_: NSRect) {
-        NSColor(look.separator).setFill()
-        rule.fill()
     }
 }
 
 /// A row of the Account view, as the page's `.li` draws it: a 28 pt tile in 6 pt corners holding an
-/// icon or a harness's monogram, the title (mono for an address) with a tag after it, the detail
+/// icon or a harness's monogram, the title (mono for an address), the detail
 /// under it in the tertiary ink (the warning's when it warns), and controls at its trailing edge
 /// whatever the pointer does: a button of its own (Add Key), or those its view lays out by
 /// ``fit(width:)`` (the control plane's pill and Sign In Again). Its words are read whole: the
@@ -833,8 +763,7 @@ final class AccountRowView: NSView {
 
     let mark: Mark
     let title = NSTextField(labelWithString: "")
-    let detail = NSTextField(wrappingLabelWithString: "")
-    let tagged: String?
+    let detail = Words.wrapping()
     /// Its controls by size, at its trailing edge or under its words: its own button's, or those its
     /// view lays out.
     var controls: [NSSize] = [] {
@@ -850,11 +779,10 @@ final class AccountRowView: NSView {
     private let mono: Bool
 
     init(
-        _ mark: Mark, title words: String, mono: Bool = false, tag: String? = nil, detail said: String = "", warns: Bool = false, direction: NSUserInterfaceLayoutDirection,
+        _ mark: Mark, title words: String, mono: Bool = false, detail said: String = "", warns: Bool = false, direction: NSUserInterfaceLayoutDirection,
         look: Look, labels: LabelFont
     ) {
         self.mark = mark
-        self.tagged = tag
         self.look = look
         self.labels = labels
         self.mono = mono
@@ -868,7 +796,6 @@ final class AccountRowView: NSView {
         style.alignment = direction == .rightToLeft ? .right : .left
         let ink = warns ? Tint(look.warning) : look.textTertiary
         detail.attributedStringValue = NSAttributedString(string: said, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.footnote.points), .foregroundColor: NSColor(ink), .paragraphStyle: style])
-        detail.isSelectable = false
         [title, detail].forEach(addSubview)
         setAccessibilityElement(false)
     }
@@ -899,9 +826,8 @@ final class AccountRowView: NSView {
         Double(ceil(title.attributedStringValue.size().height))
     }
 
-    /// The title's width with its tag after it.
     private var titleWidth: Double {
-        Double(ceil(title.attributedStringValue.size().width)) + (tagWords.map { Double(ceil($0.size().width)) + 18 } ?? 0)
+        Double(ceil(title.attributedStringValue.size().width))
     }
 
     private func detailHeight(_ width: Double) -> Double {
@@ -927,18 +853,6 @@ final class AccountRowView: NSView {
         return Fit(words: words, top: beside ? (height - block) / 2 : top, controls: boxes, height: height)
     }
 
-    private var tagWords: NSAttributedString? {
-        tagged.map { NSAttributedString(string: $0.uppercased(), attributes: [.font: labels.font(9.5) as NSFont, .foregroundColor: NSColor(look.textTertiary), .kern: 0.95]) }
-    }
-
-    /// The tag's box after the title's words.
-    var tagBox: NSRect? {
-        guard let tagWords else { return nil }
-        let size = tagWords.size(), words = Double(ceil(title.attributedStringValue.size().width))
-        let x = Self.tile + Self.gap + min(words, Double(title.frame.width)) + 8
-        return mirrored(NSRect(x: x, y: Double(title.frame.midY) - 8, width: Double(ceil(size.width)) + 10, height: 16))
-    }
-
     private func mirrored(_ rect: NSRect) -> NSRect {
         mirrored(rect, inWidth: Double(bounds.width))
     }
@@ -951,8 +865,7 @@ final class AccountRowView: NSView {
         if let offered, let box = fit.controls.first {
             offered.frame = offered.frame(forAlignmentRect: mirrored(box.offsetBy(dx: 0, dy: below)))
         }
-        let room = max(fit.words - (tagWords.map { Double(ceil($0.size().width)) + 18 } ?? 0), 1)
-        title.frame = mirrored(NSRect(x: start - 2, y: top, width: min(room, Double(ceil(title.attributedStringValue.size().width))) + 4, height: titleLine))
+        title.frame = mirrored(NSRect(x: start - 2, y: top, width: min(fit.words, titleWidth) + 4, height: titleLine))
         detail.frame = mirrored(NSRect(x: start - 2, y: top + titleLine + Self.lineGap, width: fit.words + 4, height: detailHeight(fit.words)))
         needsDisplay = true
     }
@@ -976,13 +889,6 @@ final class AccountRowView: NSView {
             let size = words.size()
             words.draw(at: NSPoint(x: Double(box.midX) - Double(size.width) / 2, y: Double(box.midY) - Double(size.height) / 2))
         }
-        guard let box = tagBox, let tagWords else { return }
-        let edge = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 2.5, yRadius: 2.5)
-        NSColor(look.separator).setStroke()
-        edge.lineWidth = 1
-        edge.stroke()
-        let size = tagWords.size()
-        tagWords.draw(at: NSPoint(x: Double(box.midX) - Double(size.width) / 2, y: Double(box.midY) - Double(size.height) / 2))
     }
 }
 
@@ -994,18 +900,4 @@ extension NSView {
     }
 }
 
-/// JetBrains Mono at `step`, the face the terminal uses.
-@MainActor
-func monoFont(_ step: Look.Step, from mono: TerminalFonts) -> NSFont {
-    (try? mono.faces(points: step.points, scale: 1).font(.regular)).map { $0 as NSFont }
-        ?? .monospacedSystemFont(ofSize: step.points, weight: .regular)
-}
 
-/// A group's eyebrow, as "CONTROL PLANE" is: its name upper case in JetBrains Mono at the micro
-/// step, which its pane paints in the secondary text colour.
-@MainActor
-func eyebrow(_ text: String, mono: TerminalFonts) -> NSTextField {
-    let label = NSTextField(labelWithString: text.uppercased())
-    label.font = monoFont(.micro, from: mono)
-    return label
-}
