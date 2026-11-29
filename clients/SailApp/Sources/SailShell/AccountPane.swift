@@ -242,7 +242,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { [weak self] in await self?.takePasskeys(from: client, in: load) }
                 group.addTask { [weak self] in await self?.takeKeys(from: client, in: load) }
-                group.addTask { [weak self] in await self?.take(\.howYouWork, in: load) { () async throws(SailError) in try await client.send(.preferences) } }
+                group.addTask { [weak self] in await self?.takeWork(from: client, in: load) }
             }
             guard let self, isLatest(load), keysAfter == load.number else { return }
             keysAfter = nil
@@ -256,6 +256,10 @@ public final class AccountPane: NSView, NSMenuItemValidation {
 
     private func takePasskeys(from client: SailClient, in load: (number: Int, era: Int)) async {
         await take(\.passkeys, in: load) { () async throws(SailError) in try await client.send(.passkeys).passkeys }
+    }
+
+    private func takeWork(from client: SailClient, in load: (number: Int, era: Int)) async {
+        await take(\.howYouWork, in: load) { () async throws(SailError) in try await client.send(.preferences) }
     }
 
     /// The harnesses' and the keys' answers, drawn together.
