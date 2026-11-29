@@ -39,17 +39,18 @@ final class LosesAnswers: Transport, Sendable {
 /// holds, or the suite's time limit ends the wait.
 @MainActor final class Watched {
     let conversation: ChatConversation
-    private var changes: AsyncStream<Void>.Iterator
+    private let changes: AsyncStream<Void>
 
     init(_ conversation: ChatConversation) {
         self.conversation = conversation
         let (stream, into) = AsyncStream.makeStream(of: Void.self)
         conversation.onChange = { into.yield() }
-        changes = stream.makeAsyncIterator()
+        changes = stream
     }
 
     func until(_ holds: @MainActor (ChatConversation) -> Bool) async {
-        while !holds(conversation), await changes.next() != nil {}
+        var told = changes.makeAsyncIterator()
+        while !holds(conversation), await told.next() != nil {}
     }
 }
 
@@ -118,7 +119,10 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         let watched = Watched(conversation(desk, readers: readers))
         #expect(await watched.conversation.send("Fix the berths", following: readers) == "Fix the berths")
         #expect(watched.conversation.chat != nil && watched.conversation.model.sending.isEmpty)
-        guard case .refused? = watched.conversation.notice else { return Issue.record("the refusal is not said: \(String(describing: watched.conversation.notice))") }
+        guard case .refused? = watched.conversation.notice else {
+            Issue.record("the refusal is not said: \(String(describing: watched.conversation.notice))")
+            return
+        }
         #expect(await watched.conversation.send("Fix the berths", following: readers) == nil)
         #expect(posts(desk, ending: "/chats") == 1 && posts(desk, ending: "/messages") == 2)
         watched.conversation.stopFollowing()
@@ -178,23 +182,25 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
     /// Invariant 8: ending asks first only mid-turn; it posts `:end`, and one the server does not
     /// confirm says why; a chat gone there counts as ended; a new chat ends with no call.
     @Test func endingPostsEndAndAsksOnlyMidTurn() async throws {
-        let desk = try ChatDesk("chat-items"), readers = ChatReaders()
-        let watched = Watched(conversation(desk, chat: five, readers: readers))
+        let desk = try ChatDesk("chat-items"), flaky = Flaky(desk), readers = ChatReaders()
+        readers.signedIn(client(desk))
+        let calls = client(flaky)
+        let watched = Watched(ChatConversation(chat: five, place: dock, agent: claude) { calls })
         watched.conversation.follow(readers)
         await watched.until { $0.model.last == 5 }
         #expect(!watched.conversation.asksBeforeEnding)
         try desk.append("text", to: five)
         await watched.until { $0.model.turnOpen }
         #expect(watched.conversation.asksBeforeEnding)
-        desk.refuse(.end, as: "refusal-chat-interrupt-not-yours")
-        #expect(await watched.conversation.end() != nil)
-        #expect(await watched.conversation.end() == nil && posts(desk, ending: ":end") == 2)
+        flaky.fail(1)
+        #expect(await watched.conversation.end() == .unreachable("the network went away"))
+        #expect(await watched.conversation.end() == nil && posts(desk, ending: ":end") == 1)
         await watched.until { $0.model.ended }
         #expect(!watched.conversation.asksBeforeEnding && watched.conversation.composer.verb == nil)
         desk.erase(five)
         #expect(await watched.conversation.end() == nil, "a chat gone on the server is not ended again")
         let fresh = conversation(desk, readers: readers)
-        #expect(await fresh.end() == nil && posts(desk, ending: ":end") == 3)
+        #expect(await fresh.end() == nil && posts(desk, ending: ":end") == 2)
     }
 
     /// Invariant 9: a read that fails says Reconnecting until the next answer; a chat erased says
@@ -207,7 +213,10 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         await desk.holding(1)
         desk.restart()
         await watched.until { $0.notice != nil }
-        guard case .reconnecting? = watched.conversation.notice else { return Issue.record("not reconnecting") }
+        guard case .reconnecting? = watched.conversation.notice else {
+            Issue.record("not reconnecting")
+            return
+        }
         await desk.holding(1)
         desk.boundPasses()
         await watched.until { $0.notice == nil }
