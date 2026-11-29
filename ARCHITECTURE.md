@@ -584,10 +584,11 @@ message at all is reported as that, never blamed on main's version.
 
 Passkeys stay box-local by design: identity crosses boxes via the roster pull, but a
 WebAuthn credential is an RP-scoped secret bound to one box's origin and never leaves it.
-Each box enrolls its own passkeys (`sail fde enroll`, which prints the two values the Sail app's
-Enroll asks for, the control plane, `http://<api-listen>` when the box names one, and the ticket,
-and no link, since none opens the app), and each box lists and revokes them on its own
-(`sail fde passkey list|rm`). A person lists and removes their own over HTTP (Keep passkeys,
+Each box enrolls its own passkeys, and each box lists and revokes them on its own
+(`sail fde passkey list|rm`). `sail fde enroll` prints the two values the Sail app's Enroll asks
+for, the control plane and the ticket, and no link, since none opens the app. The control plane is
+the private API address the running server says it is bound to; with none bound, it says the app
+needs that address too. A person lists and removes their own over HTTP (Keep passkeys,
 `PasskeyOperations`): `GET /v1/passkeys` answers each one's `id` (base64url), `label`,
 `created_at`, `last_used_at` once used and `current`, true for the passkey the calling session was
 signed in with (`sessions.credential_id`, written by the sign-in that minted it, which looks the
@@ -5500,7 +5501,7 @@ One control plane, its address in user defaults. SailKit's `Account` (in `SailAP
 holds the flow over two protocols: `PasskeyAuthenticator` (the platform's `PlatformPasskeys` in the
 app, `SoftwarePasskey` in the drive) and `TokenVault` (`KeychainVault`). Enrolling is two calls
 around one ceremony (`register/start` and `register/finish` with `X-Enrollment-Ticket`; the ticket
-is taken bare or from a link's `ticket`, and the field is cleared as it is read); it mints no
+is taken as pasted, nothing else, and the field is cleared as it is read); it mints no
 session, so a first use is two sheets. Signing in is `login/start`, the ceremony, `login/finish`,
 the session into the vault, then `GET /v1/whoami`, asked again at launch and on activation.
 

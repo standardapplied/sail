@@ -163,8 +163,8 @@ public final class SailPaths {
    * copy {@code /var/lib/sail/host.yaml} when it exists (a host provisioned for SSH-key FDE login),
    * otherwise {@code ~/.sail/host.yaml}. The shared location matters for the same reason the
    * database moved: commands arriving through the {@code sail} user's SSH gateway must read host
-   * configuration (e.g. the API's private address an enrollment names), and the operator's home is
-   * unreadable to them. Solo/dev installs stay under {@code ~/.sail} unchanged.
+   * configuration, and the operator's home is unreadable to them. Solo/dev installs stay under
+   * {@code ~/.sail} unchanged.
    */
   public static Path hostConfigPath() {
     return hostConfigPath(

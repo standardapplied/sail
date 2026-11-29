@@ -674,7 +674,7 @@ class DoorParityTest {
                 tempDir,
                 tempDir.resolve("ssh_host_ed25519_key.pub"),
                 tempDir.resolve("workstation_key.pub"),
-                tempDir.resolve("host.yaml"),
+                tempDir.resolve("api.listening"),
                 DoorBox.acmeRuns()));
   }
 

@@ -73,7 +73,7 @@ public final class PtyHostCommand implements Callable<Integer> {
   /** The box's host, and what its {@code SIGTERM} does: a handoff on a restart, else a stop. */
   private static Runnable serveTheBox() throws Exception {
     var network =
-        ListenConfig.load(SailPaths.hostConfigPath())
+        ListenConfig.load()
             .terminalAddress()
             .map(address -> PtySessionHost.Network.on(address, PtyHostAccess.here()))
             .orElse(PtySessionHost.Network.NONE);

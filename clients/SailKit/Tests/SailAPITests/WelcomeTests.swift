@@ -172,7 +172,7 @@ final class Silent: Transport, Sendable {
         let welcome = Welcome(plane: plane, person: nil)
         #expect(welcome.screen == .ticket && welcome.showsMark && welcome.title == "Enroll this Mac" && welcome.host == "sail.example.com")
         #expect(welcome.lede == "Your admin gives you a one-time ticket. Paste it here and Sail creates your passkey, kept in iCloud Keychain, then signs you in.")
-        #expect(welcome.field == Welcome.Field(label: "Enrollment ticket", placeholder: "Paste the ticket or its link", help: "A ticket lasts 15 minutes and enrolls one passkey.", secure: true))
+        #expect(welcome.field == Welcome.Field(label: "Enrollment ticket", placeholder: "Paste the ticket", help: "A ticket lasts 15 minutes and enrolls one passkey.", secure: true))
         #expect(welcome.primary == "Create Passkey" && welcome.other == Welcome.Other(before: "Already enrolled?", link: "Sign In with Passkey", after: nil))
     }
 
@@ -325,7 +325,7 @@ final class Silent: Transport, Sendable {
 
     @Test func thePageReplacesTheRemediesThatNamedCommands() throws {
         let plane = try ControlPlane(address: example)
-        #expect(AccountRefusal(.notATicket).remedy == "Paste the ticket or the link your admin sent.")
+        #expect(AccountRefusal(.notATicket).remedy == "Paste the ticket your admin sent.")
         #expect(AccountRefusal(.ticketRefused, at: plane).remedy == "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one.")
         for reason in [AccountRefusal.Reason.passkeysNotConfigured, .foreignRelyingParty("example.com"), .originNotAllowed("https://elsewhere.example")] {
             #expect(AccountRefusal(reason, at: plane).remedy == "Ask your admin to set up passkeys for Sail on this control plane.", "\(reason)")

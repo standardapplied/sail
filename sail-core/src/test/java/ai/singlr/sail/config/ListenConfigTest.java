@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -305,15 +304,5 @@ class ListenConfigTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> ListenConfig.none().with(ListenConfig.API, "0.0.0.0:7071"));
-  }
-
-  @Test
-  void theBlockIsReadAloneFromTheHostYamlAtItsPathAndIsNoneWithoutOne(@TempDir Path dir)
-      throws Exception {
-    var path = dir.resolve("host.yaml");
-    assertEquals(ListenConfig.none(), ListenConfig.load(path));
-
-    Files.writeString(path, "webauthn: 7\nlisten:\n  api: 100.64.0.7:7071\n");
-    assertEquals(new ListenConfig("100.64.0.7:7071", null), ListenConfig.load(path));
   }
 }

@@ -9,6 +9,7 @@ import ai.singlr.sail.access.Access;
 import ai.singlr.sail.access.Action;
 import ai.singlr.sail.access.Resource;
 import ai.singlr.sail.api.Refusals;
+import ai.singlr.sail.api.SailApiServer;
 import ai.singlr.sail.auth.EnrollmentService;
 import ai.singlr.sail.auth.EnrollmentTickets;
 import ai.singlr.sail.auth.Passkeys;
@@ -115,7 +116,7 @@ public final class FdeCommand implements Runnable {
       Path home,
       Path hostKey,
       Path workstationKey,
-      Path hostConfig,
+      Path apiListening,
       ShellExec shell) {
 
     static Box here() {
@@ -126,7 +127,7 @@ public final class FdeCommand implements Runnable {
           Path.of(System.getProperty("user.home")),
           Path.of("/etc/ssh/ssh_host_ed25519_key.pub"),
           SailPaths.workstationPublicKeyPath(),
-          SailPaths.hostConfigPath(),
+          SailApiServer.listeningOf(SailPaths.apiSocketPath()),
           new ShellExecutor(false));
     }
 
@@ -1417,7 +1418,7 @@ public final class FdeCommand implements Runnable {
     public void run() {
       CliCommand.run(
           () -> {
-            var plane = controlPlane(ListenConfig.load(command.box.get().hostConfig()));
+            var plane = controlPlane(command.box.get().apiListening());
             try (var db = Sqlite.open(command.database())) {
               var ticket =
                   new EnrollmentService(new EnrollmentTicketStore(db), new FdeStore(db))
@@ -1432,16 +1433,17 @@ public final class FdeCommand implements Runnable {
     }
 
     /**
-     * The address the Sail app reaches this control plane at: its private API door, plain HTTP on
-     * the private network, when one is named. Without one the API is loopback only and no address
-     * the box knows reaches it from a Mac.
+     * The address the Sail app reaches this control plane at: the private API door the running
+     * server says it is bound to ({@code listening}), plain HTTP on the private network. Without
+     * one the box knows no address a Mac reaches, such as a proxy's name in front of it.
      */
-    static Optional<String> controlPlane(ListenConfig listen) {
-      return listen.apiAddress().map(at -> "http://" + ListenConfig.hostPort(at));
+    private static Optional<String> controlPlane(Path listening) {
+      return ListenConfig.said(listening).map(bound -> "http://" + bound);
     }
 
     /** The two values the Sail app's Enroll asks for, and no link, since none opens the app. */
-    static List<String> said(EnrollmentTickets.Ticket ticket, Optional<String> controlPlane) {
+    private static List<String> said(
+        EnrollmentTickets.Ticket ticket, Optional<String> controlPlane) {
       var lines = new ArrayList<String>();
       lines.add(
           Ansi.AUTO.string(
@@ -1452,10 +1454,13 @@ public final class FdeCommand implements Runnable {
                   + "). In the Sail app:"));
       controlPlane.ifPresent(plane -> lines.add("    Control plane      " + plane));
       lines.add("    Enrollment ticket  " + ticket.ticket());
+      if (controlPlane.isEmpty()) {
+        lines.add("  The app also needs the control plane's address.");
+      }
       return lines;
     }
 
-    static Map<String, Object> ticketJson(
+    private static Map<String, Object> ticketJson(
         EnrollmentTickets.Ticket ticket, Optional<String> controlPlane) {
       var map = new LinkedHashMap<String, Object>();
       map.put("ticket", ticket.ticket());

@@ -4,6 +4,7 @@
  */
 package ai.singlr.sail.config;
 
+import ai.singlr.sail.engine.SailPaths;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
@@ -45,11 +46,12 @@ public record ListenConfig(String api, String terminal) {
   }
 
   /**
-   * The block of the {@code host.yaml} at {@code path}, read alone, so no other block can stop a
-   * service that reads only this one; none when the file or the block is absent.
+   * The block of this box's {@code host.yaml}, read alone, so no other block can stop a service
+   * that reads only this one; none when the file or the block is absent.
    */
   @SuppressWarnings("unchecked")
-  public static ListenConfig load(Path path) {
+  public static ListenConfig load() {
+    var path = SailPaths.hostConfigPath();
     if (!Files.exists(path)) {
       return none();
     }

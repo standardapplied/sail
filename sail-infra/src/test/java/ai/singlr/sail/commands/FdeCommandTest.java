@@ -18,7 +18,6 @@ import ai.singlr.sail.api.ApiException;
 import ai.singlr.sail.api.ErrorCode;
 import ai.singlr.sail.auth.Passkeys;
 import ai.singlr.sail.common.DateTimeUtils;
-import ai.singlr.sail.config.ListenConfig;
 import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
@@ -106,6 +105,8 @@ class FdeCommandTest {
           "  ✓ Enrollment ticket for ada \\(expires \\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z\\)\\. In the"
               + " Sail app:");
 
+  private static final String TICKET_LINE = "    Enrollment ticket  ";
+
   @TempDir Path tempDir;
 
   private final PrintStream originalOut = System.out;
@@ -174,7 +175,7 @@ class FdeCommandTest {
         home(),
         hostKey(),
         workstationKey(),
-        hostConfig(),
+        apiListening(),
         keygen);
   }
 
@@ -195,8 +196,8 @@ class FdeCommandTest {
     return command;
   }
 
-  private Path hostConfig() {
-    return tempDir.resolve("host.yaml");
+  private Path apiListening() {
+    return tempDir.resolve("api.listening");
   }
 
   /** Whether {@code ticket} is an enrollment ticket this box minted and has not spent. */
@@ -2973,7 +2974,7 @@ class FdeCommandTest {
 
   @Test
   void enrollSaysTheControlPlaneAndTheTicketTheAppAsksForAndNoLink() throws IOException {
-    Files.writeString(hostConfig(), "listen:\n  api: 100.84.93.13:7443\n");
+    Files.writeString(apiListening(), "100.84.93.13:7443");
     assertEquals(0, fde("add", "ada"));
 
     assertEquals(0, fde("enroll", "ada"));
@@ -2982,8 +2983,8 @@ class FdeCommandTest {
     assertTrue(
         ENROLLED.matcher(lines.get(0)).matches(), "the first line says whose and until when");
     assertEquals("    Control plane      http://100.84.93.13:7443", lines.get(1));
-    assertTrue(lines.get(2).startsWith("    Enrollment ticket  "));
-    assertTrue(valid(lines.get(2).substring(23)), "the ticket printed is the one minted");
+    assertTrue(lines.get(2).startsWith(TICKET_LINE));
+    assertTrue(valid(lines.get(2).substring(TICKET_LINE.length())), "the ticket printed is minted");
     assertTrue(lines.stream().noneMatch(line -> line.contains("/enroll")), "no link is printed");
 
     assertEquals(0, fde("enroll", "ada", "--json"));
@@ -2996,44 +2997,21 @@ class FdeCommandTest {
   }
 
   @Test
-  void enrollWithNoPrivateApiAddressSaysTheTicketAlone() {
+  void enrollWithNoBoundPrivateApiSaysTheTicketAndThatTheAddressIsNeededToo() {
     assertEquals(0, fde("add", "ada"));
 
     assertEquals(0, fde("enroll", "ada"));
     var lines = printed();
-    assertEquals(2, lines.size());
+    assertEquals(3, lines.size());
     assertTrue(
         ENROLLED.matcher(lines.get(0)).matches(), "the first line says whose and until when");
-    assertTrue(valid(lines.get(1).substring("    Enrollment ticket  ".length())));
+    assertTrue(valid(lines.get(1).substring(TICKET_LINE.length())), "the ticket printed is minted");
+    assertEquals("  The app also needs the control plane's address.", lines.get(2));
 
     assertEquals(0, fde("enroll", "ada", "--json"));
     assertEquals(
         List.of("ticket", "fde", "expires_at"),
         List.copyOf(YamlUtil.parseMap(out.toString(StandardCharsets.UTF_8)).keySet()));
-  }
-
-  @Test
-  void enrollRefusesAnUnusableApiAddressBeforeAnyTicketIsMinted() throws IOException {
-    Files.writeString(hostConfig(), "listen:\n  api: 0.0.0.0:7443\n");
-    assertEquals(0, fde("add", "ada"));
-
-    assertEquals(1, fde("enroll", "ada"));
-    assertTrue(refusal.startsWith("'api-listen' is '0.0.0.0:7443', a wildcard"), refusal);
-    var minted =
-        inDb(
-            db ->
-                db.queryOne("SELECT COUNT(*) FROM enrollment_tickets", row -> row.integer(0))
-                    .orElseThrow());
-    assertEquals(0L, minted);
-  }
-
-  @Test
-  void theControlPlaneIsThePrivateApiAddressOverPlainHttp() {
-    assertEquals(
-        Optional.of("http://[fd7a:115c:a1e0:0:0:0:0:7]:7443"),
-        FdeCommand.Enroll.controlPlane(new ListenConfig("[fd7a:115c:a1e0::7]:7443", null)));
-    assertEquals(
-        Optional.empty(), FdeCommand.Enroll.controlPlane(new ListenConfig(null, "10.0.0.7:7444")));
   }
 
   @Test
