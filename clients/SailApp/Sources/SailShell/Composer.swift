@@ -21,7 +21,7 @@ final class ComposerView: NSView {
     let newLine = NSTextField(labelWithString: "⇧⏎ new line")
     /// The line above it: a refusal, a message that may have been sent, Reconnecting; or, ended,
     /// what stands in its place.
-    let notice = NSTextField(wrappingLabelWithString: "")
+    let notice = Words.wrapping(copyable: true)
     private(set) var chips: [NSView] = []
     private let box = NSView()
     private let ink: ChatInk
@@ -119,7 +119,10 @@ final class ComposerView: NSView {
         stop.isHidden = composer.stop == nil
         stop.keyEquivalent = composer.stop == .stop ? "." : ""
         stop.keyEquivalentModifierMask = .command
-        if composer.stop == .stop, stop.shortcutWords == nil { stop.shortcut(".", modifiers: .command, mono: ink.mono) }
+        if composer.stop == .stop, !stopKeyed {
+            stop.shortcut(".", modifiers: .command, mono: ink.mono)
+            stopKeyed = true
+        }
         stop.fly(composer.stop == .stopping ? "Stopping" : nil)
         mode.stringValue = words ?? ""
         mode.isHidden = words == nil
@@ -202,6 +205,8 @@ final class ComposerView: NSView {
         needsLayout = true
         superview?.needsLayout = true
     }
+
+    private var stopKeyed = false
 
     /// Whether the composer's verb lets a message go now.
     var sendAllowed = true

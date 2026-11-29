@@ -168,8 +168,8 @@ final class ChatPane: NSView {
         guard ticker == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let working = conversation.working else { return }
-                rows.tick(working, now: now())
+                guard let self, let working = self.conversation.working else { return }
+                self.rows.tick(working, now: self.now())
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -258,8 +258,8 @@ final class ChatPane: NSView {
 @MainActor
 final class EmptyChat: NSView {
     let chip: HarnessChip
-    let title = NSTextField(wrappingLabelWithString: "")
-    let line = NSTextField(wrappingLabelWithString: "")
+    let title = Words.wrapping()
+    let line = Words.wrapping()
 
     init(_ harness: String, workspace: (project: String, name: String), ink: ChatInk, titles: TitleFont) {
         chip = HarnessChip(NewSessionWords.monogram(harness), ink: ink, large: true)
