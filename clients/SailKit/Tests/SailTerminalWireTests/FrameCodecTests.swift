@@ -258,7 +258,7 @@ import Testing
     @Test func theHandshakeIsTheHostsMagicAndAnyOtherIsAnotherProtocol() throws {
         #expect(Handshake.magic == (try Goldens.magic()))
         try Handshake.check(peer: Goldens.magic())
-        for other in ["SAILPTY6", "SAILPTY8", "SAIL"] {
+        for other in ["SAILPTY7", "SAILPTY9", "SAIL"] {
             #expect(throws: TerminalWireError.otherProtocol) { try Handshake.check(peer: Array(other.utf8)) }
         }
         #expect(throws: TerminalWireError.otherProtocol) { try Handshake.check(peer: Goldens.magic() + [0x33]) }

@@ -23,7 +23,7 @@ import java.util.List;
  */
 public final class PtyWire {
 
-  static final byte[] MAGIC = "SAILPTY7".getBytes(StandardCharsets.US_ASCII);
+  static final byte[] MAGIC = "SAILPTY8".getBytes(StandardCharsets.US_ASCII);
   static final int MAX_FRAME = 1 << 20;
 
   private PtyWire() {}
@@ -34,7 +34,7 @@ public final class PtyWire {
     var peer = ByteBuffer.allocate(MAGIC.length);
     readFully(in, peer);
     if (!ByteBuffer.wrap(MAGIC).equals(peer.flip())) {
-      throw new IOException("Peer is not speaking sail pty protocol v7; refusing the connection.");
+      throw new IOException("Peer is not speaking sail pty protocol v8; refusing the connection.");
     }
   }
 
@@ -242,6 +242,29 @@ public final class PtyWire {
         out.bytes(m.bytes());
         out.bool(m.eof());
       }
+      case PtyMessage.DropBegin m -> {
+        out.type(62).name(m.folder()).string(m.session()).i64(m.items()).i64(m.bytes());
+        out.i32(m.tops().size());
+        m.tops().forEach(top -> out.name(top.name()).string(top.clash().wire()));
+      }
+      case PtyMessage.DropReady m -> out.type(63).string(m.transfer()).i64(m.free());
+      case PtyMessage.DropEntry m ->
+          out.type(64)
+              .name(m.path())
+              .bool(m.folder())
+              .bool(m.executable())
+              .i64(m.mtimeSeconds())
+              .i64(m.size());
+      case PtyMessage.DropBytes m -> out.type(65).bool(m.deflated()).bytes(m.bytes());
+      case PtyMessage.DropFileEnd m -> out.type(66).bytes(m.sha256());
+      case PtyMessage.DropProgress m -> out.type(67).i64(m.entry()).i64(m.received());
+      case PtyMessage.DropEnd m -> out.type(68);
+      case PtyMessage.DropLanded m -> {
+        out.type(69).i32(m.names().size());
+        m.names().forEach(out::name);
+      }
+      case PtyMessage.DropCancel m -> out.type(70);
+      case PtyMessage.DropResume m -> out.type(71).string(m.transfer());
     }
     return out.finish();
   }
@@ -268,6 +291,19 @@ public final class PtyWire {
       paths.add(new PtyMessage.Watched(name(in), string(in)));
     }
     return new PtyMessage.FilesWatch(paths);
+  }
+
+  private static PtyMessage.DropBegin dropBegin(ByteBuffer in) throws IOException {
+    var folder = name(in);
+    var session = string(in);
+    var items = in.getLong();
+    var bytes = in.getLong();
+    var count = bounded(in);
+    var tops = new ArrayList<PtyMessage.DropItem>(count);
+    for (var i = 0; i < count; i++) {
+      tops.add(new PtyMessage.DropItem(name(in), PtyMessage.DropClash.of(string(in))));
+    }
+    return new PtyMessage.DropBegin(folder, session, items, bytes, tops);
   }
 
   private static PtyMessage.FilesListing listing(ByteBuffer in) throws IOException {
@@ -308,6 +344,7 @@ public final class PtyWire {
       case PtyMessage.FilesData(var id, var version, var bytes, var eof, var whole, var digest) ->
           bytes.length + version.length() + digest.length() + 32;
       case PtyMessage.FilesDiffData(var id, var bytes, var eof) -> bytes.length + 16;
+      case PtyMessage.DropBytes(var deflated, var bytes) -> bytes.length + 16;
       case PtyMessage.SessionEnded(var reason) -> reason.length() + 16;
       default -> 512;
     };
@@ -485,6 +522,18 @@ public final class PtyWire {
       case 59 -> changeList(in);
       case 60 -> new PtyMessage.FilesDiff(in.getInt(), name(in));
       case 61 -> new PtyMessage.FilesDiffData(in.getInt(), bytes(in), in.get() == 1);
+      case 62 -> dropBegin(in);
+      case 63 -> new PtyMessage.DropReady(string(in), in.getLong());
+      case 64 ->
+          new PtyMessage.DropEntry(
+              name(in), in.get() == 1, in.get() == 1, in.getLong(), in.getLong());
+      case 65 -> new PtyMessage.DropBytes(in.get() == 1, bytes(in));
+      case 66 -> new PtyMessage.DropFileEnd(bytes(in));
+      case 67 -> new PtyMessage.DropProgress(in.getLong(), in.getLong());
+      case 68 -> new PtyMessage.DropEnd();
+      case 69 -> new PtyMessage.DropLanded(names(in));
+      case 70 -> new PtyMessage.DropCancel();
+      case 71 -> new PtyMessage.DropResume(string(in));
       default -> throw new IOException("Unknown pty frame type " + type + ".");
     };
   }

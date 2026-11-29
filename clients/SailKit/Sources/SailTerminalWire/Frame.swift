@@ -1,6 +1,6 @@
 import SailAPI
 
-/// One message of the `SAILPTY7` terminal protocol, in either direction: the host's `PtyMessage`.
+/// One message of the `SAILPTY8` terminal protocol, in either direction: the host's `PtyMessage`.
 /// The client sends the requests and receives the notifications; both are modelled so every frame
 /// round-trips through ``FrameCodec``.
 public enum Frame: Equatable, Sendable {

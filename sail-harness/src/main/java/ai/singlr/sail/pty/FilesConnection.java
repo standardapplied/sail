@@ -295,6 +295,11 @@ final class FilesConnection {
     this.changes = changes;
   }
 
+  /** What the connection's writes are given, which a drop on it lands under. */
+  Writes writes() {
+    return writes;
+  }
+
   void list(PtyMessage.FilesList m) throws InterruptedException {
     submit(m.id(), List.of(m.path()), "read", false, null, this::listed);
   }
@@ -1710,7 +1715,7 @@ final class FilesConnection {
               + path
               + ": a name it makes is UTF-8 with no control character, and a folder never moves"
               + " into itself.";
-      case FAILED ->
+      case BUSY, NOT_RESUMABLE, FAILED ->
           "Sail could not " + verb + " " + path + " in " + workspace + "; nothing was changed.";
     };
   }

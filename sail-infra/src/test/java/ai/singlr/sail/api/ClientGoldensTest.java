@@ -1023,7 +1023,24 @@ class ClientGoldensTest {
             false),
         new PtyMessage.FilesDiff(10, "/home/dev/workspace/App.java"),
         new PtyMessage.FilesDiffData(
-            10, "@@ -1 +1 @@\n-a\n+b\n".getBytes(StandardCharsets.UTF_8), true));
+            10, "@@ -1 +1 @@\n-a\n+b\n".getBytes(StandardCharsets.UTF_8), true),
+        new PtyMessage.DropBegin(
+            "/home/dev/workspace",
+            "",
+            3,
+            11,
+            List.of(
+                new PtyMessage.DropItem("report.pdf", PtyMessage.DropClash.KEEP_BOTH),
+                new PtyMessage.DropItem("docs", PtyMessage.DropClash.REPLACE))),
+        new PtyMessage.DropReady("0123456789abcdef0123456789abcdef", 1L << 30),
+        new PtyMessage.DropEntry("docs/notes.md", false, true, 1_700_000_000L, 5),
+        new PtyMessage.DropBytes(false, "hello".getBytes(StandardCharsets.UTF_8)),
+        new PtyMessage.DropFileEnd(sha256("hello".getBytes(StandardCharsets.UTF_8))),
+        new PtyMessage.DropProgress(1, 5),
+        new PtyMessage.DropEnd(),
+        new PtyMessage.DropLanded(List.of("report 2.pdf", "docs")),
+        new PtyMessage.DropCancel(),
+        new PtyMessage.DropResume("0123456789abcdef0123456789abcdef"));
   }
 
   /** The largest chunk an upload carries, every byte value in turn. */

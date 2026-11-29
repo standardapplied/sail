@@ -235,6 +235,46 @@ class PtyWireTest {
     assertEquals(PtyMessage.ChangeState.UNTRACKED, PtyMessage.ChangeState.of("untracked"));
   }
 
+  @Test
+  void everyDropFrameRoundTripsWithItsFieldsInOrder() throws Exception {
+    var begin =
+        new PtyMessage.DropBegin(
+            "/home/dev/workspace",
+            "",
+            3,
+            12,
+            List.of(
+                new PtyMessage.DropItem("report.pdf", PtyMessage.DropClash.KEEP_BOTH),
+                new PtyMessage.DropItem(
+                    FileNames.decode(new byte[] {'d', (byte) 0xff}),
+                    PtyMessage.DropClash.REPLACE)));
+    assertEquals(begin, roundTrip(begin));
+    assertEquals(
+        new PtyMessage.DropReady("ab12", 99), roundTrip(new PtyMessage.DropReady("ab12", 99)));
+    var entry = new PtyMessage.DropEntry("docs/a b.txt", false, true, 1_700_000_000L, 12);
+    assertEquals(entry, roundTrip(entry));
+    var chunk = new byte[PtyMessage.DROP_CHUNK];
+    chunk[chunk.length - 1] = 7;
+    var bytes = (PtyMessage.DropBytes) roundTrip(new PtyMessage.DropBytes(true, chunk));
+    assertTrue(bytes.deflated());
+    assertArrayEquals(chunk, bytes.bytes());
+    var digest = new byte[32];
+    digest[0] = 1;
+    assertArrayEquals(
+        digest, ((PtyMessage.DropFileEnd) roundTrip(new PtyMessage.DropFileEnd(digest))).sha256());
+    assertEquals(
+        new PtyMessage.DropProgress(2, 1L << 33),
+        roundTrip(new PtyMessage.DropProgress(2, 1L << 33)));
+    assertEquals(new PtyMessage.DropEnd(), roundTrip(new PtyMessage.DropEnd()));
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("report 2.pdf", "d")),
+        roundTrip(new PtyMessage.DropLanded(List.of("report 2.pdf", "d"))));
+    assertEquals(new PtyMessage.DropCancel(), roundTrip(new PtyMessage.DropCancel()));
+    assertEquals(new PtyMessage.DropResume("ab12"), roundTrip(new PtyMessage.DropResume("ab12")));
+    assertEquals(PtyMessage.DropClash.REPLACE, PtyMessage.DropClash.of("replace"));
+    assertThrows(IOException.class, () -> PtyMessage.DropClash.of("overwrite"));
+  }
+
   /**
    * Every frame that carries a request's id is classed: a request the client sends, or an answer
    * that says by its own type and flags whether it is the last, so a new frame with an id cannot be
@@ -720,13 +760,13 @@ class PtyWireTest {
 
     var v2 = pipe();
     var v2Reply = pipe();
-    v2.sink().write(ByteBuffer.wrap("SAILPTY6".getBytes(StandardCharsets.US_ASCII)));
+    v2.sink().write(ByteBuffer.wrap("SAILPTY7".getBytes(StandardCharsets.US_ASCII)));
     var skew =
         assertThrows(IOException.class, () -> PtyWire.handshake(v2.source(), v2Reply.sink()));
-    assertTrue(
-        skew.getMessage().contains("v7"),
-        "a v6 peer, which knows no files frames and no files ticket, is refused by name: "
-            + skew.getMessage());
+    assertEquals(
+        "Peer is not speaking sail pty protocol v8; refusing the connection.",
+        skew.getMessage(),
+        "a v7 peer, which knows no drop frames, is refused by name");
   }
 
   @Test

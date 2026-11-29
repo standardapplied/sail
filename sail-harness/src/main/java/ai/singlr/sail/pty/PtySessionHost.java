@@ -207,6 +207,8 @@ public final class PtySessionHost implements AutoCloseable {
   private final PtyEvents events;
   private final PtyUploads uploads;
   private final FileScripts files;
+  private final Drops drops;
+  private final Set<String> droppedInto = ConcurrentHashMap.newKeySet();
   private final String version;
   private final Limits limits;
   private final Handoff handoff;
@@ -419,6 +421,11 @@ public final class PtySessionHost implements AutoCloseable {
       PtyUploads uploads,
       FileScripts files) {
     this.uploads = uploads;
+    this.drops =
+        new Drops(
+            files,
+            Drops.RESUMABLE,
+            (event, person, container, counts) -> log(event, person, container, counts));
     this.files = files;
     this.socketPath = socketPath;
     this.sessionsDir = sessionsDir;
@@ -976,6 +983,14 @@ public final class PtySessionHost implements AutoCloseable {
             case PtyMessage.FilesRemove m -> reply(channel, NO_FILES);
             case PtyMessage.FilesChanges m -> reply(channel, NO_FILES);
             case PtyMessage.FilesDiff m -> reply(channel, NO_FILES);
+            case PtyMessage.DropBegin m when files != null -> {
+              drops.begin(channel, m, dropPlace(channel, files));
+              return;
+            }
+            case PtyMessage.DropResume m when files != null -> {
+              drops.resume(channel, m, dropPlace(channel, files));
+              return;
+            }
             default -> reply(channel, new PtyMessage.Err("Unexpected client frame."));
           }
         }
@@ -1439,7 +1454,55 @@ public final class PtySessionHost implements AutoCloseable {
    * file, should its wrapper never have read it (a profile that never returned, a kill, a stop in
    * that window), is withdrawn.
    */
+  /**
+   * Where a drop on files connection {@code files} is served: a session it lands in must be live,
+   * in the connection's workspace, and one its person may attach.
+   */
+  private Drops.Place dropPlace(SocketChannel channel, Served files) {
+    var container = files.project() + "-" + files.workspace();
+    return new Drops.Place(
+        container,
+        files.who().fde(),
+        files.connection().writes(),
+        name -> {
+          var session = sessions.get(name);
+          var landed =
+              session != null
+                  && session.origin().project().equals(files.project())
+                  && session.origin().workspace().equals(files.workspace())
+                  && attachRefusal(name, session, files.who()) == null;
+          if (landed) {
+            droppedInto.add(container + "/" + name);
+          }
+          return landed;
+        },
+        message -> reply(channel, message));
+  }
+
+  /** Removes session {@code origin}'s drops folder, when a drop landed in it, as the dev user. */
+  private void forgetDrops(PtySession.Origin origin) {
+    var container = origin.instance();
+    if (!droppedInto.remove(container + "/" + origin.name())) {
+      return;
+    }
+    Thread.ofVirtual()
+        .name("pty-drops-forget")
+        .start(
+            () -> {
+              try (var removing =
+                  files.start(
+                      container,
+                      FileScripts.REMOVE,
+                      files.home() + "/" + Drop.DROPS + "/" + origin.name())) {
+                var unused = removing.status();
+              } catch (IOException unreachable) {
+                log("drops-forget-failed", origin.ownerFde(), origin.name(), "unreachable");
+              }
+            });
+  }
+
   private void ended(PtySession.Origin origin) {
+    forgetDrops(origin);
     uploads.ended(origin);
     if (!origin.agent().none() && !origin.agent().inside()) {
       withdraw(origin.instance(), SessionLogin.file(origin.instanceId()));
