@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SailAPI
+import SailControls
 import SailChat
 import SailKitTestSupport
 import SailLook
