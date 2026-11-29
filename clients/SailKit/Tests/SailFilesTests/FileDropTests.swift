@@ -143,7 +143,7 @@ import Testing
         #expect(door.file("/home/dev/workspace/drop/a.bin") == first)
         #expect(door.file("/home/dev/workspace/drop/b.bin") == second)
         let after = door.dropped.split(separator: "resume", omittingEmptySubsequences: false)
-        #expect(after.count == 2)
+        try #require(after.count == 2)
         #expect(Array(after[1]) == ["entry drop/b.bin", "bytes \(second.count - DropEntry.chunk)", "file-end", "end"])
         #expect(door.dropped.filter { $0 == "entry drop/a.bin" }.count == 1)
     }
