@@ -260,18 +260,15 @@ public final class ChatHost implements AutoCloseable {
   public Sent send(String session, String text, String clientId) {
     Strings.requireNonBlank(text, "text");
     if (clientId != null) {
-      requireClientId(clientId);
+      ChatWire.clientId(clientId);
     }
     var chat = yours(session);
     ChatProcess process;
     Sent sent;
     synchronized (lock(session)) {
-      var first =
-          clientId == null
-              ? Optional.<ChatStore.Item>empty()
-              : store.byClientId(session, MESSAGE, clientId);
+      var first = clientId == null ? Optional.<Sent>empty() : log(session).sent(clientId, text);
       if (first.isPresent()) {
-        return again(first.get(), text, clientId);
+        return first.get();
       }
       if (ended(session)) {
         throw ChatAnswers.ended(chat, "message");
@@ -281,35 +278,6 @@ public final class ChatHost implements AutoCloseable {
     }
     process.written();
     return sent;
-  }
-
-  /**
-   * What a send of {@code text} under {@code clientId} is answered with, the chat having logged
-   * {@code first} under it: what that send was.
-   *
-   * @throws ApiException {@code conflict} when {@code first} said other words
-   */
-  private static Sent again(ChatStore.Item first, String text, String clientId) {
-    var said = ChatLog.fields(first);
-    if (!text.equals(said.get("text"))) {
-      throw new ApiException(
-          ErrorCode.CONFLICT,
-          "This chat already took a message with client_id " + clientId + ", in other words.",
-          "Make a new client_id for each new message.");
-    }
-    return new Sent(first.seq(), Boolean.TRUE.equals(said.get("queued")));
-  }
-
-  /**
-   * @throws IllegalArgumentException unless {@code clientId} is a UUID in lower case
-   */
-  private static void requireClientId(String clientId) {
-    try {
-      Ids.requireUuid(clientId);
-    } catch (IllegalArgumentException malformed) {
-      throw new IllegalArgumentException(
-          "client_id is the id the client made for this message: a UUID in lower case.", malformed);
-    }
   }
 
   private boolean ended(String session) {

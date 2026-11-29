@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -184,6 +185,30 @@ final class ChatLog {
    */
   void handed(long seq) {
     store.handed(session, seq);
+  }
+
+  /**
+   * What the send of {@code text} under {@code clientId} was answered, when the log holds a message
+   * the client sent under that id: its seq and whether it was queued; none when it holds none.
+   *
+   * @throws ApiException {@code conflict} when that message said other words
+   */
+  Optional<ChatHost.Sent> sent(String clientId, String text) {
+    return store
+        .byClientId(session, MESSAGE, clientId)
+        .map(
+            first -> {
+              var said = fields(first);
+              if (!text.equals(said.get("text"))) {
+                throw new ApiException(
+                    ErrorCode.CONFLICT,
+                    "This chat already took a message with client_id "
+                        + clientId
+                        + ", in other words.",
+                    "Make a new client_id for each new message.");
+              }
+              return new ChatHost.Sent(first.seq(), Boolean.TRUE.equals(said.get("queued")));
+            });
   }
 
   /**

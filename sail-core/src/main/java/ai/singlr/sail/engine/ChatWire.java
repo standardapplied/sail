@@ -7,6 +7,7 @@ package ai.singlr.sail.engine;
 
 import static ai.singlr.sail.engine.ChatItem.CONTENT_CODE_POINTS;
 
+import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
@@ -138,6 +139,20 @@ public final class ChatWire {
   public record ModeSet(String mode, String request, String by) implements Own {}
 
   private ChatWire() {}
+
+  /**
+   * {@code clientId}, the id a client made for a message it sends, as a send takes it.
+   *
+   * @throws IllegalArgumentException unless it is a UUID in lower case
+   */
+  public static String clientId(String clientId) {
+    try {
+      return Ids.requireUuid(clientId);
+    } catch (IllegalArgumentException malformed) {
+      throw new IllegalArgumentException(
+          "client_id is the id the client made for this message: a UUID in lower case.", malformed);
+    }
+  }
 
   /**
    * {@code words}, a person's own, within the bound of what an answer holds.
