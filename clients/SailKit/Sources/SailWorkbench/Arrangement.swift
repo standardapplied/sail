@@ -124,7 +124,7 @@ extension Workbench {
             if let title = chat.title { setChatTitle(title, of: id) }
         }
         let terminals: [Arrival] = listing.live(for: person).map { ($0.name, $0.createdAt, $0.agent?.start, nil) }
-        let chats: [Arrival] = listing.chats.filter { $0.live && $0.opener == person }.map { ($0.name, $0.createdAt, $0.agent.start, $0) }
+        let chats: [Arrival] = listing.chats.filter { $0.live && $0.opener == person }.map { ($0.name, $0.createdAt, $0.agent.start.opened(as: .chat), $0) }
         var taken = Set(panes.values.map(\.session) + held.flatMap(\.layout.sessions))
         var made: [PaneID] = []
         for row in (terminals + chats).sorted(by: { ($0.at, $0.name) < ($1.at, $1.name) }) where taken.insert(row.name).inserted {

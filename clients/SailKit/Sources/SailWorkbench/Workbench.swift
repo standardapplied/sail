@@ -176,12 +176,12 @@ public struct Workbench: Hashable, Sendable {
         openSelected(makePane(session: session, place: place, agent: agent))
     }
 
-    /// A new chat in workspace `place` with `agent`, as a last tab, selected: it holds no chat
-    /// until its first message opens one (``bind(_:to:)``).
+    /// A new chat in workspace `place` with `agent`, opening as a chat, as a last tab, selected: it
+    /// holds no chat until its first message opens one (``bind(_:to:)``).
     @discardableResult
     public mutating func newChat(in place: Place, agent: AgentStart) -> PaneID {
         precondition(place.onRunner, "a chat is in a workspace on the runner")
-        return openSelected(makePane(session: Pane.newChats + UUID().uuidString.lowercased(), place: place, agent: agent, form: .newChat))
+        return openSelected(makePane(session: Pane.newChats + UUID().uuidString.lowercased(), place: place, agent: agent.opened(as: .chat), form: .newChat))
     }
 
     private mutating func openSelected(_ pane: PaneID) -> PaneID {
@@ -190,14 +190,14 @@ public struct Workbench: Hashable, Sendable {
         return pane
     }
 
-    /// New chat `pane` in `place` with `agent` from now on, as long as it is unbound; a pane that
-    /// is gone moves nothing.
+    /// New chat `pane` in `place` with `agent`, opening as a chat, from now on, as long as it is
+    /// unbound; a pane that is gone moves nothing.
     public mutating func move(newChat pane: PaneID, to place: Place, agent: AgentStart) {
         guard let was = panes[pane] else { return }
         precondition(was.form == .newChat, "\(pane) is not a new chat, and only a new chat changes its place")
         precondition(place.onRunner, "a chat is in a workspace on the runner")
         panes[pane]?.place = place
-        panes[pane]?.agent = agent
+        panes[pane]?.agent = agent.opened(as: .chat)
         if focusedPane?.id == pane { note(place) }
     }
 
