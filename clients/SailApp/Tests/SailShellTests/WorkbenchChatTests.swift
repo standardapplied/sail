@@ -1,0 +1,161 @@
+import AppKit
+import Foundation
+import SailAPI
+import SailChat
+import SailKitTestSupport
+import SailLook
+@testable import SailShell
+import SailWorkbench
+import Testing
+
+/// Chats as tabs of the workbench: started from New session, bound by their first message, marked
+/// in the strip, ended by ⌘W, and read only as whoever is signed in.
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct WorkbenchChatTests {
+    /// The workbench with its chats on `desk`, signed in as uday, in a window.
+    static func bench(_ desk: ChatDesk, who: Who = Who("uday")) async throws -> (WorkbenchView, NSWindow, FakeRunnerDoor, FakeRunnerDoor) {
+        let (local, runner) = (try FakeRunnerDoor(thisMac: true), try FakeRunnerDoor(person: "uday"))
+        let bench = try await ReattachTests.workbench(local: local, runner: runner, who: who)
+        let calls = ChatPaneTests.client(desk)
+        bench.chatClient = { who.handle == nil ? nil : calls }
+        bench.chatReader = { who.handle == nil ? nil : calls }
+        bench.standingChanged()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.contentView = bench
+        window.orderFront(nil)
+        return (bench, window, local, runner)
+    }
+
+    static func chat(_ bench: WorkbenchView) -> ChatPane? {
+        bench.model.focusedPane.flatMap { bench.chats[$0.id] }
+    }
+
+    /// Scenario 1: a chat started from New session opens a new chat tab, its field holding the
+    /// keys; the first message opens the chat, binds the pane, and the tab takes the chat's title.
+    @Test func aChatFromNewSessionIsANewChatTabUntilItsFirstMessage() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        #expect(bench.model.focusedPane?.form == .newChat && bench.model.title(of: try #require(bench.model.selectedTab).id) == "New chat")
+        #expect(chat.holdsKeys, "the new chat's field does not hold the keys")
+        #expect(desk.requests.isEmpty, "a new chat called the server before its first message")
+        chat.composer.text = "Which tests cover the berths?"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
+        let session = try #require(bench.model.focusedPane?.session)
+        #expect(desk.chats == [session])
+        #expect(await RunnerTabTests.until { bench.strip.tabs.first?.label.stringValue == "Which tests cover the berths?" })
+        #expect(bench.model.focusedPane?.draft == "", "the sent message stayed in the draft")
+        let tab = try #require(bench.strip.tabs.first)
+        #expect(tab.chat && tab.label.lineBreakMode == .byTruncatingTail)
+    }
+
+    /// Invariant 7: the tab shows its chat's state at its trailing end and its form by its icon in
+    /// the close button's place; the menus list the same; an unseen turn and needs-you set the
+    /// title semibold.
+    @Test func theTabSaysItsFormAndItsMark() async throws {
+        let desk = try ChatDesk("chat-items")
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let id = try #require(bench.model.focusedPane?.id), new = try #require(bench.chats[id])
+        new.stopFollowing()
+        new.removeFromSuperview()
+        bench.chats[id] = nil
+        bench.model.bind(id, to: ChatPaneTests.five)
+        _ = try #require(bench.makeChat(try #require(bench.model.panes[id])))
+        bench.apply()
+        desk.turnOpen(ChatPaneTests.five, true)
+        try desk.append("text", to: ChatPaneTests.five)
+        #expect(await RunnerTabTests.until { bench.strip.tabs.last?.mark == .working })
+        let tab = try #require(bench.strip.tabs.last)
+        #expect(!tab.glyph.isHidden && tab.glyph.mark == .working && !tab.icon.isHidden && tab.close.isHidden)
+        #expect(tab.zoomMark.isHidden)
+        try desk.append("permission", to: ChatPaneTests.five)
+        #expect(await RunnerTabTests.until { bench.strip.tabs.last?.mark == .needsYou })
+        #expect(tab.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .semibold))
+        let listed = try #require(bench.tabItems().last)
+        #expect(listed.image?.isTemplate == false, "a chat's menu image is a template, so its mark has no colour")
+    }
+
+    /// Invariant 8: ⌘W on a chat between turns ends it at once, posting `:end`; mid-turn it asks,
+    /// and Cancel keeps it; Close then ends it and the tab goes.
+    @Test func commandWEndsAChatAskingOnlyMidTurn() async throws {
+        let desk = try ChatDesk("chat-items")
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
+        let session = try #require(bench.model.focusedPane?.session)
+        try desk.append("text", to: session)
+        #expect(await RunnerTabTests.until { Self.chat(bench)?.conversation.model.turnOpen == true })
+        bench.closePane(nil)
+        let sheet = try #require(window.attachedSheet, "⌘W on a working chat asked nothing")
+        let words = WorkspacesViewTests.found(NSTextField.self, in: try #require(sheet.contentView)).map(\.stringValue)
+        #expect(words.contains("Close this chat?") && words.contains { $0.hasPrefix("Claude Code’s turn stops") || $0.hasPrefix("Claude Code's turn stops") })
+        window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
+        #expect(!desk.requests.contains { $0.path.hasSuffix(":end") } && bench.model.tabs.count == 1)
+        try desk.append("turn_ended", to: session)
+        #expect(await RunnerTabTests.until { Self.chat(bench)?.conversation.model.turnOpen == false })
+        bench.closePane(nil)
+        #expect(window.attachedSheet == nil, "⌘W between turns asked")
+        #expect(await RunnerTabTests.until { bench.model.tabs.isEmpty })
+        #expect(desk.requests.filter { $0.path.hasSuffix(":end") }.count == 1)
+    }
+
+    /// A new chat's tab closes with no call.
+    @Test func aNewChatClosesWithNoCall() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        bench.closePane(nil)
+        #expect(await RunnerTabTests.until { bench.model.tabs.isEmpty })
+        #expect(desk.requests.isEmpty)
+    }
+
+    /// Invariant 9 and K3's seam: signing out cancels every chat's reader (the desk holds no read)
+    /// and takes the chat tabs aside with what they read; the same person's sign-in brings them back
+    /// reading on from their last seq.
+    @Test func signingOutLeavesNoReaderAndTheSamePersonReadsOnFromItsSeq() async throws {
+        let desk = try ChatDesk(), who = Who("uday")
+        let (bench, window, local, runner) = try await Self.bench(desk, who: who)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { Self.chat(bench)?.conversation.model.last == 1 })
+        await desk.holding(1)
+        who.handle = nil
+        bench.standingChanged()
+        #expect(await RunnerTabTests.until { desk.held == 0 }, "a reader still follows after the sign-out")
+        #expect(bench.chats.isEmpty && bench.model.tabs.isEmpty)
+        let session = try #require(desk.chats.first)
+        try desk.append("text", to: session)
+        let asked = desk.requests.count
+        who.handle = "uday"
+        bench.standingChanged()
+        #expect(await RunnerTabTests.until { Self.chat(bench)?.conversation.model.last == 2 })
+        let after = desk.requests.dropFirst(asked).compactMap { $0.path.split(separator: "?after=").dropFirst().first }.first
+        #expect(after == "1", "the reader asked after \(String(describing: after)), not its last seq")
+        #expect(Self.chat(bench)?.conversation.model.rows.first?.kind == .said("Fix the berths"))
+    }
+
+    /// The draft is the tab's: kept in the model as typed, and with the arrangement.
+    @Test func theDraftIsTheTabs() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        chat.composer.field.insertText("Half a thought", replacementRange: NSRange(location: 0, length: 0))
+        #expect(bench.model.focusedPane?.draft == "Half a thought")
+        bench.newTab(nil)
+        #expect(bench.model.panes[chat.id]?.draft == "Half a thought")
+    }
+}

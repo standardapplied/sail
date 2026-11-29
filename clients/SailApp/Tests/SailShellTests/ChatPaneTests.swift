@@ -1,0 +1,199 @@
+import AppKit
+import Foundation
+import SailAPI
+import SailChat
+import SailKitTestSupport
+import SailLook
+@testable import SailShell
+import SailWorkbench
+import Testing
+
+/// A chat pane over a ChatDesk: what it draws, how it streams and scrolls, what its composer offers.
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct ChatPaneTests {
+    static let dock = Place.workspace(project: "harbor", name: "dock")
+    static let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat)
+    static let five = "00000000-0000-7000-8000-000000000005"
+
+    static func client(_ transport: any Transport) -> SailClient {
+        SailClient(transport: transport, token: "sess_a1")
+    }
+
+    /// A pane for chat `chat` (a new chat when nil), `size` big, reading `desk` as one signed in.
+    static func pane(_ desk: ChatDesk, chat: String? = five, look: Look = .light, size: NSSize = NSSize(width: 900, height: 700)) throws -> ChatPane {
+        var bench = Workbench()
+        let id = bench.newChat(in: dock, agent: claude)
+        if let chat { bench.bind(id, to: chat) }
+        let pane = try #require(bench.panes[id])
+        let readers = ChatReaders(), calls = client(desk)
+        readers.signedIn(calls)
+        let conversation = ChatConversation(chat: chat, place: dock, agent: claude) { calls }
+        let view = ChatPane(
+            pane, conversation: conversation, readers: readers, mode: "Asks first", look: look, mono: try LabelFont(directory: LookTests.fonts),
+            titles: try TitleFont(directory: LookTests.fonts)
+        )
+        view.frame = NSRect(origin: .zero, size: size)
+        view.layoutSubtreeIfNeeded()
+        return view
+    }
+
+    static func settle(_ view: ChatPane) {
+        view.layoutSubtreeIfNeeded()
+    }
+
+    /// Rows drawn once from the golden log: a view per row in sight, each made once, a draw with
+    /// nothing new making none.
+    @Test func theGoldensRowsAreDrawnOnce() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        Self.settle(view)
+        let rows = view.conversation.model.rows.count
+        #expect(rows > 0 && view.rows.live.count == rows && view.rows.made == rows)
+        view.drawNow()
+        #expect(view.rows.made == rows, "a draw with nothing new made row views again")
+        #expect(view.empty.isHidden && !view.rows.isHidden)
+        view.stopFollowing()
+    }
+
+    /// Invariant 3: 200 text items streaming into one reply lay each settled block out once, only
+    /// the open one again; blocks above never move.
+    @Test func streamingLaysOutOnlyTheLastBlock() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("message", to: Self.five, ["text": "Explain the berths"])
+        var tops: [Double] = []
+        for index in 1 ... 200 {
+            try desk.append("text", to: Self.five, ["text": index % 10 == 0 ? "paragraph \(index).\n\n" : "word \(index) "])
+            #expect(await RunnerTabTests.until { view.conversation.model.last == Int64(6 + index) })
+            Self.settle(view)
+            let row = try #require(view.rows.live.values.compactMap { $0 as? TextRow }.first)
+            let settledTops = row.blocks.views.dropLast().map { Double($0.frame.minY) }
+            #expect(Array(settledTops.prefix(tops.count)) == tops, "a block above moved")
+            tops = settledTops
+        }
+        let row = try #require(view.rows.live.values.compactMap { $0 as? TextRow }.first)
+        #expect(row.settledLayouts == row.blocks.views.count - 1, "a settled block was laid out \(row.settledLayouts) times for \(row.blocks.views.count - 1) blocks")
+        view.stopFollowing()
+    }
+
+    /// Invariant 4: Send between turns, Queue and Stop (⌘.) while a turn is open, Stopping once
+    /// asked, and no composer once the chat ended, "Chat ended" in its place.
+    @Test func theComposerOffersWhatTheTurnAllows() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        Self.settle(view)
+        let composer = view.composer
+        #expect(composer.send.title == "Send" && !composer.send.isEnabled && composer.stop.isHidden)
+        composer.text = "Run the tests"
+        #expect(composer.send.isEnabled)
+        #expect(composer.mode.stringValue == "Asks first" && !composer.mode.isHidden)
+        desk.turnOpen(Self.five, true)
+        try desk.append("text", to: Self.five)
+        #expect(await RunnerTabTests.until { view.conversation.model.turnOpen })
+        #expect(composer.send.title == "Queue" && !composer.stop.isHidden && composer.stop.keyEquivalent == "." && composer.stop.keyEquivalentModifierMask == .command)
+        composer.stopPressed()
+        #expect(await RunnerTabTests.until { composer.stop.busyWord == "Stopping" })
+        try desk.append("interrupted", to: Self.five)
+        try desk.append("turn_ended", to: Self.five)
+        #expect(await RunnerTabTests.until { composer.stop.isHidden })
+        #expect(composer.stop.keyEquivalent.isEmpty, "a hidden Stop holds ⌘.")
+        desk.end(Self.five)
+        #expect(await RunnerTabTests.until { composer.closed })
+        #expect(composer.notice.stringValue == "Chat ended" && !composer.notice.isHidden)
+        view.stopFollowing()
+    }
+
+    /// ⏎ sends and clears the field; ⇧⏎ makes a new line; ⏎ while an input method composes sends
+    /// nothing.
+    @Test func returnSendsAndShiftReturnAndMarkedTextDoNot() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        let field = view.composer.field
+        view.composer.text = "Which tests cover the berths?"
+        field.setMarkedText("べ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(view.composer.textView(field, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        #expect(!desk.requests.contains { $0.path.hasSuffix("/messages") }, "⏎ sent while an input method was composing")
+        field.unmarkText()
+        view.composer.text = "Which tests cover the berths?"
+        _ = view.composer.textView(field, doCommandBy: #selector(NSResponder.insertNewline(_:)))
+        #expect(view.composer.text.isEmpty)
+        #expect(await RunnerTabTests.until { view.conversation.model.rows.contains { $0.kind == .said("Which tests cover the berths?") } })
+        view.stopFollowing()
+    }
+
+    /// Pinned at the bottom it follows the newest line; scrolled up it stays where the person is and
+    /// Jump to Latest shows, which takes them back down.
+    @Test func scrolledUpItStaysAndJumpToLatestBringsItBack() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        for index in 1 ... 120 {
+            try desk.append("message", to: Self.five, ["text": "Message \(index), long enough to take a line or two in the column."])
+        }
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 125 })
+        Self.settle(view)
+        let clip = view.rows.scroll.contentView
+        #expect(view.rows.pinned && view.rows.jump.isHidden)
+        #expect(abs(Double(clip.bounds.maxY) - Double(view.rows.document.frame.height)) < 1, "not at the bottom")
+        clip.scroll(to: NSPoint(x: 0, y: 400))
+        view.rows.scroll.reflectScrolledClipView(clip)
+        #expect(!view.rows.pinned && !view.rows.jump.isHidden)
+        let shown = Double(clip.bounds.minY)
+        try desk.append("message", to: Self.five, ["text": "One more"])
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 126 })
+        Self.settle(view)
+        #expect(abs(Double(clip.bounds.minY) - shown) < 1, "a new row moved the person scrolled up")
+        view.rows.jumpToLatest()
+        #expect(view.rows.pinned && view.rows.jump.isHidden)
+        #expect(abs(Double(clip.bounds.maxY) - Double(view.rows.document.frame.height)) < 1)
+        view.stopFollowing()
+    }
+
+    /// Ten thousand rows cost a screen of row views, at the bottom and scrolled to the top.
+    @Test func tenThousandRowsMakeAScreenOfViews() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        for index in 1 ... 10_000 {
+            try desk.append(index.isMultiple(of: 3) ? "message" : "text", to: Self.five, ["text": "Line \(index) of the long conversation."])
+        }
+        view.follow()
+        #expect(await RunnerTabTests.until(30) { view.conversation.model.last == 10_005 })
+        Self.settle(view)
+        #expect(view.rows.live.count < 120, "\(view.rows.live.count) row views for one screen")
+        view.rows.scroll.contentView.scroll(to: .zero)
+        view.rows.scroll.reflectScrolledClipView(view.rows.scroll.contentView)
+        #expect(view.rows.live.count < 120 && view.rows.live.keys.contains(0))
+        view.stopFollowing()
+    }
+
+    /// Invariant 5: a new chat says where it works, the composer below it; nothing in the header
+    /// but where.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func aNewChatSaysWhereItWillWork(_ name: String, _ look: Look) throws {
+        let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
+        #expect(!view.empty.isHidden && view.rows.isHidden, name)
+        #expect(view.empty.title.stringValue == "Start a conversation in dock")
+        #expect(view.header.title.stringValue == "New chat" && view.header.place.stringValue == "in dock · harbor · Claude Code")
+        #expect(view.header.glyph.isHidden && view.header.state.isHidden)
+        #expect(view.composer.placeholder.stringValue == "Ask Claude Code to change, explain or build something in harbor")
+        #expect(view.header.layer?.backgroundColor == NSColor(look.canvas).cgColor)
+    }
+
+    /// The column is at most 600 pt and centred; at the least window the composer stays inside.
+    @Test(arguments: [480.0, 900.0, 1276.0, 1600.0])
+    func theColumnIsCentredAndBounded(_ width: Double) async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 600))
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        Self.settle(view)
+        let column = ConversationView.column(in: width)
+        #expect(column.width <= 600 - 2 * ConversationView.side + 0.5)
+        #expect(abs(column.start * 2 + column.width - width) < 0.5, "not centred")
+        for row in view.rows.live.values {
+            #expect(Double(row.frame.minX) >= column.start - 0.5 && Double(row.frame.maxX) <= column.start + column.width + 0.5)
+        }
+        #expect(view.composer.frame.minX >= 0 && view.composer.frame.maxX <= width)
+        view.stopFollowing()
+    }
+}

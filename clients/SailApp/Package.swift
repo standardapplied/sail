@@ -30,7 +30,7 @@ let package = Package(
         .target(
             name: "SailShell",
             dependencies: [
-                "SailAccount", "SailControls", "SailLook", "SailTerminalView", kit("SailAPI"), kit("SailFiles"), kit("SailSurface"), kit("SailTerminal"),
+                "SailAccount", "SailControls", "SailLook", "SailTerminalView", kit("SailAPI"), kit("SailChat"), kit("SailFiles"), kit("SailSurface"), kit("SailTerminal"),
                 kit("SailTerminalWire"), kit("SailVT"), kit("SailWorkbench"),
             ],
             swiftSettings: strict
@@ -59,7 +59,7 @@ let package = Package(
         .testTarget(
             name: "SailShellTests",
             dependencies: [
-                "SailShell", "SailAccount", "SailControls", "SailLook", "SailTerminalView", "SailTestPasskey", kit("SailAPI"), kit("SailVT"), kit("SailWorkbench"),
+                "SailShell", "SailAccount", "SailControls", "SailLook", "SailTerminalView", "SailTestPasskey", kit("SailAPI"), kit("SailChat"), kit("SailVT"), kit("SailWorkbench"),
                 kit("SailTerminal"), kit("SailTerminalWire"), kit("SailKitTestSupport"), kit("SailFiles"),
             ],
             swiftSettings: strict
