@@ -64,4 +64,16 @@ import Testing
         let disabled = try Self.darkest(segments)
         #expect(disabled > enabled + 0.15, "enabled its darkest ink is \(enabled), disabled \(disabled)")
     }
+
+    /// Turned off or on, it is drawn again: nothing else draws it again when only that changes.
+    @Test func turnedOffOrOnItIsDrawnAgain() {
+        let segments = Self.segments(), window = NSWindow(contentRect: segments.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView?.addSubview(segments)
+        segments.display()
+        segments.isEnabled = false
+        #expect(segments.needsDisplay, "disabled, it was not drawn again")
+        segments.display()
+        segments.isEnabled = true
+        #expect(segments.needsDisplay, "enabled again, it was not drawn again")
+    }
 }

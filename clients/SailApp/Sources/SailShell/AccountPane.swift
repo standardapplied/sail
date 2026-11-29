@@ -100,7 +100,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     let workFrame = ListFrame(look: .light)
     private(set) var workRow: AccountRowView
     package let workChoice: Segments<FormPreference>
-    let workSaid = Words.wrapping()
+    package let workSaid = Words.wrapping()
     let passkeyFrame: ListFrame
     package let passkeyList: SailList
     let passkeyMark: BrandMark
@@ -261,7 +261,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         }
     }
 
-    /// How you work's answer, dropped when a save was asked since: `asked` saves were when the load began.
+    /// How you work's answer, dropped when a save was asked since the load began (`asked` saves then).
     private func takeWork(from client: SailClient, in load: (number: Int, era: Int), asked: Int) async {
         await takeAnswer(in: load) { () async throws(SailError) in try await client.send(.preferences) } then: {
             howYouWork.loaded($0, asked: asked, at: place)
