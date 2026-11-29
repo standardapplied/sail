@@ -174,8 +174,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
             }
             filled = page.name
             frameView.alphaValue = page.stale ? 0.55 : 1
-            let listed = table.count + (table.creating == nil ? 0 : 1)
-            skeleton.count.attributedStringValue = micro(page.stale ? Self.listed(page.listedAt) : "\(listed) workspace\(listed == 1 ? "" : "s")")
+            skeleton.count.attributedStringValue = micro(page.stale ? Self.listed(page.listedAt) : "")
             ages = page.stale ? Timer.scheduledTimer(withTimeInterval: Self.ageTick, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.retellAge() }
             } : nil

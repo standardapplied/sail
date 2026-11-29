@@ -950,6 +950,7 @@ actor Desk: Transport {
         #expect(pane.planeLines == ["Sail cannot reach 127.0.0.1:7979.", "Check that this Mac is on its network."] && banner.action?.busyWord == nil)
         #expect(pane.passkeyFrame.alphaValue == 1 && pane.keyFrame.alphaValue == 1 && Self.names(pane.passkeyList).count == 2)
         #expect(WorkspacesViewTests.found(Pill.self, in: pane).isEmpty && pane.text.contains("\n127.0.0.1:7979\n") && pane.text.contains("network.\nTry Again\n"), "\(pane.text)")
+        #expect(pane.email.stringValue.isEmpty && pane.email.frame.height == 0 && near(pane.heading.frame.midY, pane.disc.frame.midY), "with no email the name stands at \(pane.heading.frame) beside the disc at \(pane.disc.frame)")
         try await desk.answer("whoami")
         await desk.hold("GET /v1/whoami")
         pane.tryAgain(nil)

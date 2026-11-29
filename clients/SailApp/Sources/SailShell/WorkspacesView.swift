@@ -78,6 +78,8 @@ public final class WorkspacesView: NSView {
 
     /// This Mac's page is shown: its terminals are to be had, restored once.
     var onThisMacShown: @MainActor () -> Void = {}
+    /// This Mac's name, read each time its page is shown.
+    var nameOfThisMac: @MainActor () -> String = LocalProjectView.current
     /// Open Account, from the card that says the control plane is out of reach.
     var onSignIn: @MainActor () -> Void = {}
     /// The clipboard a login's sheet reads and clears: the person's; a test's own.
@@ -921,6 +923,7 @@ public final class WorkspacesView: NSView {
     private func showThisMac() {
         guard door == .signedIn, case .shown(_, .thisMac) = model.screen else { return }
         onThisMacShown()
+        local.macName = nameOfThisMac()
         local.render(sessions)
     }
 

@@ -86,8 +86,9 @@ package final class PageColumn: NSView {
     }
 
     /// The head says `name` in the page title's style and `lede` under it on one line, cut at its
-    /// tail with the whole line as its tooltip. A page drawn wide keeps the line's room whether it
-    /// says one or not, so every page's content starts at one height; narrow, only one saying a line.
+    /// tail with the whole line as its tooltip. While wide, a page's head is its title and one line
+    /// tall, said or not, so every page's content starts at one height; narrow, a page saying no
+    /// line has a head as tall as its title.
     func name(_ name: String, lede said: String, narrow: Bool, look: Look, titleFont: TitleFont) {
         title.attributedStringValue = NSAttributedString(string: name, attributes: [
             .font: titleFont.font(.title1) as NSFont, .foregroundColor: NSColor(look.text), .kern: -0.012 * Look.Step.title1.points,

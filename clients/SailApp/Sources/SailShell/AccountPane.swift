@@ -648,8 +648,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             x: x + width - Double(button.width), y: y + (Self.disc - Double(button.height)) / 2, width: Double(button.width), height: Double(button.height)
         )))
         let text = x + Self.disc + Look.Space.l, textWidth = max(width - Self.disc - Look.Space.l - Double(button.width) - PageColumn.headGap, 1)
-        let headingHeight = line(heading, width: textWidth), sub = 5.0
-        let subHeight = line(email, width: textWidth)
+        let headingHeight = line(heading, width: textWidth)
+        let (sub, subHeight) = email.stringValue.isEmpty ? (0.0, 0.0) : (5.0, line(email, width: textWidth))
         let top = y + (Self.disc - headingHeight - sub - subHeight) / 2
         put(heading, NSRect(x: text, y: top, width: textWidth, height: headingHeight))
         put(email, NSRect(x: text, y: top + headingHeight + sub, width: textWidth, height: subHeight))

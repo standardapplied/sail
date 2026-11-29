@@ -576,6 +576,18 @@ import Testing
         #expect(near(bodied.height - bare.height, bodied.body.height + EmptyState.gap), "\(bare.height) pt bare, \(bodied.height) pt with a body")
     }
 
+    /// A list turned right to left mirrors the heads it makes, as it does its rows and cells: the
+    /// words start at the trailing inset and the count stands before them.
+    @Test func aListRightToLeftMirrorsItsHeads() throws {
+        let list = SailList(rowStyle: .list, look: .light, mono: try Self.mono())
+        list.userInterfaceLayoutDirection = .rightToLeft
+        list.entries = [.head("Passkeys", count: 2)]
+        let head = try #require(list.tableView(list, viewFor: nil, row: 0) as? HeadCell, "no head made")
+        head.frame = NSRect(x: 0, y: 0, width: 400, height: 28)
+        let title = head.titleFrame, count = head.countFrame
+        #expect(head.userInterfaceLayoutDirection == .rightToLeft && near(title.maxX, 400 - head.leading) && count.maxX < title.minX, "the head's words \(title), its count \(count) in 400 pt")
+    }
+
     /// The keycap: a 1 pt edge on top, a 2 pt foot.
     @Test func theKeycapHasAFoot() throws {
         let look = Look.light, canvas = NSColor(Tint(look.canvas))

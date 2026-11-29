@@ -592,7 +592,9 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
             let sidebar = rowStyle == .sidebar
             let leading = sidebar ? HeadCell.sidebarLeading : RowStyle.list.leading
             let trailing = sidebar ? rowStyle.margin + rowStyle.trailing + (actionsColumn ?? 0) : nil
-            return HeadCell(title, count: count, icon: icon, at: (leading, trailing), look: look, mono: mono, hairline: rowStyle.hairline && row > 0, action: action)
+            let head = HeadCell(title, count: count, icon: icon, at: (leading, trailing), look: look, mono: mono, hairline: rowStyle.hairline && row > 0, action: action)
+            head.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            return head
         case let .item(item):
             rowsMade += 1
             if let cell = makeView(withIdentifier: Self.cellID, owner: nil) as? RowCell {

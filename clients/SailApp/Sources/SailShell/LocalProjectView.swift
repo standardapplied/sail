@@ -6,7 +6,7 @@ import SailWorkbench
 import SystemConfiguration
 
 /// This Mac's page in Workspaces, drawn in the page skeleton as a project's is: "This Mac" with
-/// the Mac's name under it, New Shell at the top right, then SESSIONS: a row per terminal of this
+/// the Mac's name under it, New Shell at the top right, then SHELLS: a row per terminal of this
 /// Mac (its title, "Shell 3" for the tab "This Mac 3", over its folder, Running or Ended, and how
 /// an ended one ended) and the foot's keys while a row is chosen; with none open, the empty state
 /// with New Shell. It draws the workbench's panes as it is told them and keeps none of its own;
@@ -30,12 +30,12 @@ package final class LocalProjectView: NSView {
         }
     }
 
-    /// A terminal's row title: its tab's title with "This Mac" said as "Shell" ("This Mac 3" is
-    /// "Shell 3"), as a project's row drops the project from its tab's title; a title of the
-    /// person's own as it is.
+    /// A terminal's row title, which End Session's question says too: its tab's title with "This
+    /// Mac" said as "Shell" ("This Mac 3" is "Shell 3"), as a project's row drops the project from
+    /// its tab's title; a title of the person's own as it is.
     package static func row(_ title: String) -> String {
-        if title == WorkspacesModel.thisMac { return shell }
-        let numbered = WorkspacesModel.thisMac + " "
+        if title == Workbench.untitled { return shell }
+        let numbered = Workbench.untitled + " "
         guard title.hasPrefix(numbered), Int(title.dropFirst(numbered.count)) != nil else { return title }
         return shell + " " + title.dropFirst(numbered.count)
     }
@@ -49,10 +49,15 @@ package final class LocalProjectView: NSView {
         return host.hasSuffix(".local") ? String(host.dropLast(".local".count)) : host
     }
 
-    /// The name under the title, read from the system's configuration, never asked of the network,
-    /// and sent nowhere.
-    package var macName = LocalProjectView.name(computer: SCDynamicStoreCopyComputerName(nil, nil) as String?, host: WorkbenchView.hostName) {
-        didSet { redraw() }
+    /// The name under the title, read again each time the page is shown.
+    package var macName = LocalProjectView.current() {
+        didSet { if macName != oldValue { redraw() } }
+    }
+
+    /// This Mac's name now, read from the system's configuration, never asked of the network, and
+    /// sent nowhere.
+    static func current() -> String {
+        name(computer: SCDynamicStoreCopyComputerName(nil, nil) as String?, host: WorkbenchView.hostName)
     }
 
     var on: @MainActor (Act) -> Void = { _ in }
@@ -168,7 +173,7 @@ package final class LocalProjectView: NSView {
         case let .listed(sessions):
             list.actionsColumn = narrow ? columns.narrow : columns.wide
             list.returnKeyShown = !narrow
-            let entries: [SailList.Entry] = [.head("Sessions", count: sessions.count)] + sessions.map { .item(item($0)) }
+            let entries: [SailList.Entry] = [.head("Shells", count: sessions.count)] + sessions.map { .item(item($0)) }
             list.entries = entries
             frameView.height = entries.indices.reduce(0.0) { $0 + Double(list.tableView(list, heightOfRow: $1)) }
             views += [PageColumn.spacer(PageColumn.listGap), frameView, PageColumn.spacer(PageColumn.footGap), skeleton.foot]

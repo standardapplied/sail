@@ -893,7 +893,7 @@ import Testing
     /// only End Session (⌘W), nothing else; a terminal gone leaves the list at once; with none open,
     /// the project page's empty state says "No shells open" with New Shell, its one action.
     @Test func aRowIsTitledShellWhereItsTabSaysThisMac() throws {
-        #expect(["This Mac", "This Mac 3", "api", "This Mac mini", "This Machine"].map(LocalProjectView.row) == ["Shell", "Shell 3", "api", "This Mac mini", "This Machine"])
+        #expect([Workbench.untitled, Workbench.untitled + " 3", "api", Workbench.untitled + " mini", "This Machine"].map(LocalProjectView.row) == ["Shell", "Shell 3", "api", "This Mac mini", "This Machine"])
         let (local, window) = try Self.local(width: 1024 - Rail.width - 4 - LeftPanel.width.standard, Self.shells)
         defer { window.orderOut(nil) }
         let items = local.list.entries.compactMap { entry -> SailList.Item? in if case let .item(item) = entry { item } else { nil } }
@@ -909,14 +909,14 @@ import Testing
         view.panel.onChoose(WorkspacesModel.thisMac)
         view.sessions = .listed(Self.shells)
         let row = { (id: String) in "item \(id) [\"Open\", \"End Session in ⋯ ⌘w\"]" }
-        #expect(Self.said(view.local.list.entries) == ["head Sessions 2 -", row("1"), row("2")])
+        #expect(Self.said(view.local.list.entries) == ["head Shells 2 -", row("1"), row("2")])
         var acts: [LocalProjectView.Act] = []
         view.local.on = { acts.append($0) }
         let second = try #require(Self.item(view.local.list.entries, 2), "no second row")
         second.actions.forEach { $0.run() }
         #expect(acts == [.open(PaneID(2)), .end(PaneID(2))])
         view.sessions = .listed([Self.shells[0]])
-        #expect(Self.said(view.local.list.entries) == ["head Sessions 1 -", row("1")] && Self.found(EmptyState.self, in: view.local).isEmpty)
+        #expect(Self.said(view.local.list.entries) == ["head Shells 1 -", row("1")] && Self.found(EmptyState.self, in: view.local).isEmpty)
         view.sessions = .listed([])
         view.layoutSubtreeIfNeeded()
         let empty = try #require(Self.found(EmptyState.self, in: view.local).first, "no empty state")
@@ -978,7 +978,7 @@ import Testing
             #expect(pages.count == 2 && pages.allSatisfy { page in page.subviews.contains { $0 is PageColumn } }, "\(window) pt: pages \(pages.map { type(of: $0) })")
             view.layoutSubtreeIfNeeded()
             let project = try Self.inColumn(view.project.skeleton, head: view.project.skeleton.title, content: view.project.list, window: window)
-            view.local.macName = "Uday’s MacBook Pro"
+            view.nameOfThisMac = { "Uday’s MacBook Pro" }
             view.sessions = .listed(Self.shells)
             view.panel.onChoose(WorkspacesModel.thisMac)
             view.layoutSubtreeIfNeeded()
@@ -1132,6 +1132,37 @@ import Testing
         #expect(view.local.skeleton.lede.stringValue == computer && view.text.contains("\nThis Mac\n\(computer)\n"), "\(view.local.skeleton.lede.stringValue)")
     }
 
+    /// The Mac's name is read each time its page is shown: renamed while the app runs, the page says
+    /// the new name the next time it is shown.
+    @Test func aRenamedMacIsSaidTheNextTimeItsPageIsShown() async throws {
+        let (view, window, _) = try await Self.listed()
+        defer { window.orderOut(nil) }
+        var name = "Uday’s MacBook Pro"
+        view.nameOfThisMac = { name }
+        view.sessions = .listed(Self.shells)
+        view.panel.onChoose(WorkspacesModel.thisMac)
+        #expect(view.local.skeleton.lede.stringValue == "Uday’s MacBook Pro", "\(view.local.skeleton.lede.stringValue)")
+        name = "studio"
+        view.panel.onChoose("harbor")
+        view.panel.onChoose(WorkspacesModel.thisMac)
+        #expect(view.local.skeleton.lede.stringValue == "studio" && view.text.contains("\nThis Mac\nstudio\n"), "\(view.text)")
+    }
+
+    /// A project's foot never says its head's count again: nothing while the list is listed, only
+    /// how long ago it was listed while it is stale; This Mac's foot says nothing either.
+    @Test func theFootSaysOnlyHowLongAgoAStaleListWasListed() throws {
+        let (project, window) = try Self.project(width: 900)
+        defer { window.orderOut(nil) }
+        let scenes = Dictionary(uniqueKeysWithValues: Self.scenes(project))
+        try #require(scenes["listed"])()
+        #expect(project.skeleton.count.stringValue.isEmpty, "a listed page's foot says \(project.skeleton.count.stringValue)")
+        try #require(scenes["stale"])()
+        #expect(project.skeleton.count.stringValue.hasPrefix("listed "), "a stale page's foot says \(project.skeleton.count.stringValue)")
+        let (local, shown) = try Self.local(width: 900, Self.shells)
+        defer { shown.orderOut(nil) }
+        #expect(local.skeleton.count.stringValue.isEmpty, "This Mac's foot says \(local.skeleton.count.stringValue)")
+    }
+
     /// The keys under This Mac's rows show only while a row is chosen in the list holding the keys,
     /// told again as the keys leave it and come back, and kept with the chosen row across a change
     /// of look; New Shell holds ⌘T and asks for a shell, its one act (⌘T itself reaching it is the
@@ -1185,7 +1216,10 @@ import Testing
             let pane = try #require(shell.thisMac.model.panes[id])
             _ = try #require(shell.thisMac.makeView(pane, start: .attach, points: 15))
         }
-        #expect(shell.thisMac.model.focusedPane?.id == first && shell.thisMac.endQuestion(second) == "Close This Mac 2?", "\(shell.thisMac.endQuestion(second))")
+        shell.workspaces.local.render(.listed(shell.thisMac.localSessions))
+        let tab = try #require(shell.thisMac.model.tab(holding: second)), row = try #require(Self.item(shell.workspaces.local.list.entries, 2))
+        #expect(shell.thisMac.model.title(of: tab.id) == "This Mac 2" && row.name == "Shell 2" && LocalProjectView.row(shell.thisMac.model.title(of: tab.id)) == row.name, "the tab \(shell.thisMac.model.title(of: tab.id)), its row \(row.name)")
+        #expect(shell.thisMac.model.focusedPane?.id == first && shell.thisMac.endQuestion(second) == "Close \(row.name)?", "\(shell.thisMac.endQuestion(second))")
         shell.workspaces.local.on(.end(second))
         #expect(shell.thisMac.model.panes[second] == nil && shell.thisMac.model.panes[first] != nil, "End Session on This Mac 2 ended another terminal")
         #expect(shell.thisMac.localSessions.map(\.pane) == [first])
