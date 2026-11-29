@@ -326,6 +326,34 @@ import Testing
         #expect(bench.chats.values.first?.conversation.model.rows.first?.kind == .said("Fix the berths"))
     }
 
+    /// A message queued behind one being sent when the person signs out is never sent: the same
+    /// person's sign-in brings the chat back saying it unsent, not queued.
+    @Test func aMessageQueuedAtASignOutComesBackUnsent() async throws {
+        let desk = try ChatDesk(), who = Who("uday"), gate = HoldingDesk(desk, holding: "/messages")
+        let (bench, window, local, runner) = try await Self.bench(desk, who: who)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        let calls = ChatPaneTests.client(gate)
+        bench.chatClient = { who.handle == nil ? nil : calls }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        chat.composer.text = "Fix the berths"
+        chat.composer.sendPressed()
+        await gate.holding()
+        #expect(await RunnerTabTests.until { chat.composer.sendAllowed }, "the composer offers no send while the first is posted")
+        chat.composer.text = "And the piers"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { chat.conversation.model.sending.count == 2 }, "the second message was not queued")
+        who.handle = nil
+        bench.standingChanged()
+        gate.release()
+        #expect(await RunnerTabTests.until { posts(desk, ending: "/messages") == 1 })
+        who.handle = "uday"
+        bench.standingChanged()
+        let back = try #require(bench.chats.values.first, "the chat did not come back")
+        #expect(back.conversation.model.unsent.map(\.text) == ["And the piers"] && !back.conversation.model.sending.contains { $0.text == "And the piers" }, "the queued message came back \(back.conversation.model.sending.map(\.text)), unsent \(back.conversation.model.unsent.map(\.text))")
+        #expect(posts(desk, ending: "/messages") == 1, "a message queued at the sign-out was sent")
+    }
+
     /// The draft is the tab's: kept in the model as typed, and with the arrangement.
     @Test func theDraftIsTheTabs() async throws {
         let desk = try ChatDesk()

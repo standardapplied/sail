@@ -35,67 +35,6 @@ final class LosesAnswers: Transport, Sendable {
     }
 }
 
-/// A desk that holds the first call to a path ending in `suffix` until let go, and counts the
-/// calls to such a path that reached it.
-final class Gate: Transport, Sendable {
-    private struct State {
-        var arrived = 0
-        var held: CheckedContinuation<Void, Never>?
-        var watcher: CheckedContinuation<Void, Never>?
-    }
-
-    private let desk: ChatDesk
-    private let suffix: String
-    private let state = Mutex(State())
-
-    init(_ desk: ChatDesk, holding suffix: String) {
-        self.desk = desk
-        self.suffix = suffix
-    }
-
-    var arrived: Int {
-        state.withLock { $0.arrived }
-    }
-
-    /// Returns once the first such call is held.
-    func holding() async {
-        await withCheckedContinuation { (watching: CheckedContinuation<Void, Never>) in
-            let now = state.withLock { state in
-                if state.held == nil { state.watcher = watching }
-                return state.held != nil
-            }
-            if now { watching.resume() }
-        }
-    }
-
-    func release() {
-        state.withLock { state in
-            defer { state.held = nil }
-            return state.held
-        }?.resume()
-    }
-
-    func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
-        if request.path.hasSuffix(suffix) {
-            await withCheckedContinuation { (holding: CheckedContinuation<Void, Never>) in
-                let (held, watcher) = state.withLock { state -> (Bool, CheckedContinuation<Void, Never>?) in
-                    state.arrived += 1
-                    guard state.arrived == 1 else { return (false, nil) }
-                    state.held = holding
-                    defer { state.watcher = nil }
-                    return (true, state.watcher)
-                }
-                if held { watcher?.resume() } else { holding.resume() }
-            }
-        }
-        return try await desk.send(request)
-    }
-
-    func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
-        try await desk.open(request)
-    }
-}
-
 /// A conversation as a test watches it: every change it tells, awaited until what the test needs
 /// holds, or the suite's time limit ends the wait.
 @MainActor final class Watched {
@@ -122,6 +61,13 @@ let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "d
     let client = client(transport)
     readers.signedIn(client)
     return ChatConversation(chat: chat, place: dock, agent: claude) { client }
+}
+
+/// The words of every message posted to `desk`, refused or taken, in order.
+func said(_ desk: ChatDesk) -> [String] {
+    desk.requests.filter { $0.path.hasSuffix("/messages") }.compactMap { request in
+        request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["text"] as? String
+    }
 }
 
 func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
@@ -223,7 +169,7 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
     /// Two messages sent within one round trip reach the chat in the order sent: the second waits
     /// for the first's answer, its send returning at once.
     @Test func messagesReachTheChatInTheOrderSent() async throws {
-        let desk = try ChatDesk("chat-items"), gate = Gate(desk, holding: "/messages"), readers = ChatReaders()
+        let desk = try ChatDesk("chat-items"), gate = HoldingDesk(desk, holding: "/messages"), readers = ChatReaders()
         let watched = Watched(conversation(gate, chat: five, readers: readers))
         let first = Task { await watched.conversation.send("Fix the berths", following: readers) }
         await gate.holding()
@@ -231,16 +177,52 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         #expect(gate.arrived == 1, "the second message was posted while the first was")
         gate.release()
         #expect(await first.value == nil)
-        let said = desk.requests.filter { $0.path.hasSuffix("/messages") }.compactMap { request in
-            request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["text"] as? String
-        }
-        #expect(said == ["Fix the berths", "And the piers"])
+        #expect(said(desk) == ["Fix the berths", "And the piers"])
         #expect(watched.conversation.model.unsent.isEmpty)
+    }
+
+    /// A send that fails takes the messages queued behind it back unsent, in the order sent, so
+    /// none reaches the chat ahead of it: the first's words come back to the draft, the next says
+    /// its own line.
+    @Test func aFailedSendTakesTheMessagesQueuedBehindItBack() async throws {
+        let desk = try ChatDesk("chat-items"), gate = HoldingDesk(desk, holding: "/messages"), readers = ChatReaders()
+        let watched = Watched(conversation(gate, chat: five, readers: readers))
+        desk.refuse(.send, as: "refusal-chat-ended")
+        let first = Task { await watched.conversation.send("Fix the berths", following: readers) }
+        await gate.holding()
+        _ = await watched.conversation.send("And the piers", following: readers)
+        gate.release()
+        _ = await first.value
+        #expect(said(desk) == ["Fix the berths"], "a message queued behind a failed one was sent")
+        let reason = try #require(watched.conversation.model.unsent.first?.reason.description)
+        #expect(watched.conversation.model.unsent.map(\.text) == ["Fix the berths", "And the piers"] && watched.conversation.model.sending.isEmpty)
+        #expect(watched.conversation.draft("") == "Fix the berths")
+        #expect(watched.conversation.notices == [.refused(reason), .notSent(text: "And the piers", reason: reason)])
+    }
+
+    /// A message queued is posted as whoever is signed in when its turn to go comes, and not at all
+    /// once no one is or the pane is gone: it is unsent.
+    @Test func aQueuedMessageGoesNoFurtherThanTheSignInOrThePane() async throws {
+        let desk = try ChatDesk("chat-items"), readers = ChatReaders()
+        for leaving in ["signs out", "closes"] {
+            let gate = HoldingDesk(desk, holding: "/messages"), calls = client(gate)
+            var signedIn: SailClient? = calls
+            let watched = Watched(ChatConversation(chat: five, place: dock, agent: claude) { signedIn })
+            let before = said(desk).count
+            let first = Task { await watched.conversation.send("Fix the berths", following: readers) }
+            await gate.holding()
+            _ = await watched.conversation.send("And the piers", following: readers)
+            if leaving == "signs out" { signedIn = nil } else { watched.conversation.stopFollowing() }
+            gate.release()
+            _ = await first.value
+            #expect(said(desk).dropFirst(before) == ["Fix the berths"], "the queued message was posted after the person \(leaving)")
+            #expect(watched.conversation.model.unsent.map(\.text) == ["And the piers"] && watched.conversation.model.sending.map(\.text) == ["Fix the berths"], "\(leaving)")
+        }
     }
 
     /// A second close while the end is asked waits for that answer: one `:end`.
     @Test func aSecondCloseWhileEndingAsksNothingMore() async throws {
-        let desk = try ChatDesk("chat-items"), gate = Gate(desk, holding: ":end"), readers = ChatReaders()
+        let desk = try ChatDesk("chat-items"), gate = HoldingDesk(desk, holding: ":end"), readers = ChatReaders()
         let watched = Watched(conversation(gate, chat: five, readers: readers))
         let first = Task { await watched.conversation.end() }
         await gate.holding()
@@ -313,6 +295,10 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         desk.turnOpen(five, false)
         await watched.conversation.stop()
         #expect(watched.conversation.composer.stop == .stop, "a turn the server says is not stopping still says Stopping")
+        desk.turnOpen(five, true)
+        desk.refuse(.interrupt, as: "refusal-chat-ended")
+        await watched.conversation.stop()
+        #expect(watched.conversation.composer.stop == .stop && posts(desk, ending: ":interrupt") == 3, "a Stop refused still says Stopping")
         watched.conversation.stopFollowing()
     }
 
@@ -388,6 +374,25 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         try desk.append("turn_ended", to: chat)
         await watched.until { $0.working == nil }
         #expect(watched.conversation.stateWord == "Your turn")
+        watched.conversation.stopFollowing()
+    }
+
+    /// A turn the agent started by itself says Working since its first row, or since now before it
+    /// has one; drawn, nothing is left to draw.
+    @Test func aTurnWithoutAMessageWorksSinceItsFirstRow() async throws {
+        let desk = try ChatDesk(), readers = ChatReaders()
+        _ = try desk.append("self_started", to: "c")
+        let watched = Watched(conversation(desk, chat: "c", readers: readers))
+        let before = Date()
+        watched.conversation.follow(readers)
+        await watched.until { $0.model.turnOpen }
+        let working = try #require(watched.conversation.working)
+        #expect(working.words == "Working" && working.row == nil && working.since >= before)
+        _ = try desk.append("text", to: "c")
+        await watched.until { !$0.model.rows.isEmpty }
+        #expect(watched.conversation.working?.since == watched.conversation.model.rows.last?.at)
+        watched.conversation.drawn()
+        #expect(watched.conversation.model.appended.isEmpty)
         watched.conversation.stopFollowing()
     }
 }

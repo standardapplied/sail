@@ -50,7 +50,45 @@ import Testing
         return try #require(blocks.lazy.compactMap { if case let .table(table) = $0 { table } else { nil } }.first, "no table in \(blocks)")
     }
 
-    /// A table is one text the person can select and copy, tab-separated, each column on its stop
+    /// The columns, in points, where `view` draws ink inside `band` on the ground at the band's
+    /// corner, as it draws itself now.
+    static func ink(in view: NSView, _ band: NSRect) throws -> ClosedRange<Double>? {
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = Double(bitmap.pixelsWide) / Double(view.bounds.width)
+        let rows = max(0, Int(Double(band.minY) * scale)) ..< min(bitmap.pixelsHigh, Int(Double(band.maxY) * scale))
+        let xs = max(0, Int(Double(band.minX) * scale)) ..< min(bitmap.pixelsWide, Int(Double(band.maxX) * scale))
+        let ground = try #require(bitmap.colorAt(x: xs.lowerBound, y: rows.lowerBound)?.usingColorSpace(.sRGB))
+        let columns = xs.filter { x in
+            rows.contains { y in
+                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return abs(pixel.redComponent - ground.redComponent) + abs(pixel.greenComponent - ground.greenComponent) + abs(pixel.blueComponent - ground.blueComponent) + abs(pixel.alphaComponent - ground.alphaComponent) > 0.3
+            }
+        }
+        guard let first = columns.first, let last = columns.last else { return nil }
+        return Double(first) / scale ... Double(last + 1) / scale
+    }
+
+    /// The kind of view a block is drawn in.
+    static func kind(_ block: MessageBlocks.Block) -> String {
+        switch block {
+        case .paragraph, .heading: "Paragraph"
+        case .code: "CodeBlock"
+        case .list: "ListBlock"
+        case .quote: "QuoteBlock"
+        case .rule: "RuleBlock"
+        case .table: "TableBlock"
+        }
+    }
+
+    /// Every word `view` and the text views inside it show.
+    static func words(in view: NSView) -> String {
+        (((view as? NSTextView).map { [$0.string] } ?? []) + view.subviews.map(words)).filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// A table is one text the person can select and copy as clean tab-separated rows (its head as
+    /// written, no tab before a first cell, a tab inside a cell a space), each column on its stop
     /// (a right column aligned right) and each line centred on its row; rows streaming in are
     /// appended to the same text, the rows before them kept.
     @Test func aTableIsOneTextThatCanBeCopied() throws {
@@ -58,6 +96,17 @@ import Testing
         let block = TableBlock(try Self.table(markdown), ink: try Self.ink)
         #expect(block.fit(400) == TableBlock.cell.head + 2 * TableBlock.cell.row)
         #expect(block.text.isSelectable && block.text.string == "\tTEST\tCOVERS\n\tBerthTest\tsizes\n\tPierTest\tpiers")
+        func copied(_ text: MessageText, _ range: NSRange) -> String? {
+            text.pasteboard = NSPasteboard(name: NSPasteboard.Name("table-copy-\(UUID())"))
+            text.setSelectedRange(range)
+            text.copy(nil)
+            return text.pasteboard.string(forType: .string)
+        }
+        let all = NSRange(location: 0, length: block.text.string.utf16.count)
+        #expect(copied(block.text, all) == "Test\tCovers\nBerthTest\tsizes\nPierTest\tpiers")
+        #expect(copied(block.text, (block.text.string as NSString).range(of: "\tBerthTest\tsizes")) == "BerthTest\tsizes")
+        let tabbed = TableBlock(try Self.table("| Pier\tName | Covers |\n| - | - |\n| Pier\tFour | sizes |\n"), ink: try Self.ink)
+        #expect(copied(tabbed.text, NSRange(location: 0, length: tabbed.text.string.utf16.count)) == "Pier Name\tCovers\nPier Four\tsizes", "a tab in a cell made another column")
         let layout = try #require(block.text.layoutManager), container = try #require(block.text.textContainer)
         func box(_ words: String) -> NSRect {
             let glyphs = layout.glyphRange(forCharacterRange: (block.text.string as NSString).range(of: words), actualCharacterRange: nil)
@@ -70,6 +119,118 @@ import Testing
         #expect(zip(middles, rows).allSatisfy { abs($0 - $1) < 2.5 }, "the lines' middles \(middles) are off their rows' \(rows)")
         #expect(block.show(.table(try Self.table(markdown + "| DockTest | docks |\n"))) && block.text.string.hasSuffix("piers\n\tDockTest\tdocks"))
         #expect(!block.show(.table(try Self.table("| Other | Head |\n| - | - |\n| a | b |\n"))), "another table was shown in place")
+    }
+
+    /// A streaming table grows by its last row: a row appended styles its own line alone, a column
+    /// widened every line once; a last row that stops being a row and comes back is never doubled;
+    /// a repaint draws only the grid lines it crosses.
+    @Test func aStreamingTableSetsItsLastRowAlone() throws {
+        let head = "| Test | Covers |\n| - | - |\n", ink = try Self.ink
+        let block = TableBlock(try Self.table(head + "| r | s |\n| r | s |\n"), ink: ink)
+        #expect(block.restyled == 1)
+        for count in 3 ... 500 {
+            #expect(block.show(.table(try Self.table(head + String(repeating: "| r | s |\n", count: count)))))
+        }
+        #expect(block.restyled == 1, "rows streaming in styled every line again \(block.restyled - 1) times")
+        #expect(block.text.string.components(separatedBy: "\n").count == 501)
+        #expect(block.show(.table(try Self.table(head + String(repeating: "| r | s |\n", count: 500) + "| a berth named at length | s |\n"))) && block.restyled == 2)
+        _ = block.fit(400)
+        let line = { (index: Double) in NSRect(x: 0, y: TableBlock.cell.head + index * TableBlock.cell.row - 5, width: 10, height: 10) }
+        #expect(block.grid.lines(crossing: line(100)).count <= 2 && block.grid.lines(crossing: line(100)).contains(100), "a repaint of one line draws \(block.grid.lines(crossing: line(100)))")
+        #expect(block.grid.lines(crossing: block.grid.bounds) == 0 ..< 502)
+        let stack = BlockStack(ink: ink)
+        for rows in ["| 1 | 2 |\n| 3 | 4 |\n", "| 1 | 2 |\n", "| 1 | 2 |\n| 3 | 4 |\n"] {
+            stack.show(MessageBlocks.split(head + rows))
+        }
+        let table = try #require(stack.views.first as? TableBlock)
+        #expect(table.text.string.components(separatedBy: "\n") == ["\tTEST\tCOVERS", "\t1\t2", "\t3\t4"], "a row came back doubled: \(table.text.string)")
+    }
+
+    /// A reply's blocks take the column's width each time it changes, narrower and wider: a code
+    /// block's box with Copy inside it, a table, a rule, a one-line paragraph, a heading, a list
+    /// and a quote.
+    @Test func everyBlockTakesTheColumnsWidthAsItChanges() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("message", to: Self.five, ["text": "Show the berths"])
+        let reply = "Berths.\n\n# Berths\n\n```swift\nlet berth = 1\n```\n\n| Test | Covers |\n| - | - |\n| BerthTest | sizes |\n\n---\n\n- one\n- two\n\n> quoted\n\nDone."
+        try desk.append("text", to: Self.five, ["text": reply])
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 7 })
+        for width in [900.0, 420.0, 1100.0] {
+            view.frame.size.width = width
+            Self.settle(view)
+            let column = ConversationView.column(in: width).width
+            let row = try #require(view.rows.live.values.compactMap { $0 as? TextRow }.first)
+            #expect(Set(row.blocks.views.map { "\(type(of: $0))" }) == ["Paragraph", "CodeBlock", "TableBlock", "RuleBlock", "ListBlock", "QuoteBlock"])
+            for block in row.blocks.views {
+                #expect(abs(Double(block.frame.width) - column) < 0.5, "a \(type(of: block)) is \(block.frame.width) pt wide in a \(column) pt column at \(width)")
+            }
+            let code = try #require(row.blocks.views.compactMap { $0 as? CodeBlock }.first)
+            #expect(code.copy.frame.maxX <= code.bounds.width && code.copy.frame.maxX > code.bounds.width - 40, "Copy is at \(code.copy.frame) in a block \(code.bounds.width) wide at \(width)")
+        }
+        view.stopFollowing()
+    }
+
+    /// A reply that is one long list streams into its one list view: the items before the last
+    /// are neither shown nor laid out again.
+    @Test func aLongListStreamsShowingItsLastItemAlone() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("message", to: Self.five, ["text": "List the berths"])
+        var first: ListBlock?
+        for index in 1 ... 300 {
+            try desk.append("text", to: Self.five, ["text": "- berth \(index) is `B\(index)`\n", "new_paragraph": false])
+            #expect(await RunnerTabTests.until { view.conversation.model.last == Int64(6 + index) })
+            Self.settle(view)
+            let row = try #require(view.rows.live.values.compactMap { $0 as? TextRow }.first)
+            let list = try #require(row.blocks.views.last as? ListBlock, "no list at item \(index)")
+            first = first ?? list
+            #expect(list === first, "the streaming list was made again at item \(index)")
+        }
+        let list = try #require(first)
+        let again = list.items.indices.filter { list.items[$0].layouts != 1 }
+        #expect(list.items.count == 300 && again.isEmpty, "items shown and laid out again: \(again.prefix(10)) of \(list.items.count)")
+        view.stopFollowing()
+    }
+
+    /// A heading, a quote and a list streaming in grow in their one view, set in place.
+    @Test(arguments: [("# Ber", "ths of pier four", "four"), ("> Ber", "ths\n> and piers", "piers"), ("- one", "\n- two\n- three", "three")])
+    func eachKindStreamsInPlace(_ start: String, _ more: String, _ last: String) throws {
+        let stack = BlockStack(MessageBlocks.split(start), ink: try Self.ink)
+        _ = stack.fit(400)
+        let view = try #require(stack.views.first)
+        stack.show(MessageBlocks.split(start + more))
+        _ = stack.fit(400)
+        #expect(stack.views.count == 1 && stack.views.first === view, "“\(start)” was made again as it streamed")
+        #expect(Self.words(in: view).hasSuffix(last) && stack.layouts == 2, "“\(start)” shows \(Self.words(in: view)), laid out \(stack.layouts) times")
+    }
+
+    /// A reply whose last block changes kind as it streams shows it as its kind now, the blocks
+    /// before it kept: a paragraph that turns out a list, a table after it, a fence that closes,
+    /// a dash that becomes a rule.
+    @Test func aBlockThatChangesKindMidStreamIsShownAsItsNewKind() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("message", to: Self.five, ["text": "Show the berths"])
+        let pieces = ["The berths", "\n\n1.", " one\n2. two", "\n\n| a | b |\n| - | - |\n| 1 | 2 |", "\n\n```swift\nlet x = 1\n", "```\n", "\n\n-", "-", "-"]
+        var before: [Fitted] = []
+        for (index, piece) in pieces.enumerated() {
+            try desk.append("text", to: Self.five, ["text": piece, "new_paragraph": false])
+            #expect(await RunnerTabTests.until { view.conversation.model.last == Int64(7 + index) })
+            Self.settle(view)
+            let row = try #require(view.rows.live.values.compactMap { $0 as? TextRow }.first)
+            let blocks = try #require(view.conversation.model.rows.lazy.compactMap { row -> [MessageBlocks.Block]? in
+                if case let .text(text) = row.kind { text.blocks.blocks } else { nil }
+            }.last)
+            #expect(row.blocks.views.map { "\(type(of: $0))" } == blocks.map(Self.kind), "after “\(piece)” the views are \(row.blocks.views.map { type(of: $0) }) for \(blocks)")
+            #expect(zip(before.dropLast(), row.blocks.views).allSatisfy { $0 === $1 }, "a block before the last was made again after “\(piece)”")
+            before = row.blocks.views
+        }
+        #expect(before.map { "\(type(of: $0))" } == ["Paragraph", "ListBlock", "TableBlock", "CodeBlock", "RuleBlock"])
+        view.stopFollowing()
     }
 
     /// Scenario 9: a 2,000-line code block streaming in 200 items keeps its one view, its code set
@@ -101,6 +262,16 @@ import Testing
         code.copyCode()
         #expect(code.pasteboard.string(forType: .string) == streamed && streamed?.hasPrefix("let berth0 = 0\n") == true)
         view.stopFollowing()
+    }
+
+    /// A fence grows by the bytes that came: an accent streamed onto its last letter is appended,
+    /// its code never set again; Copy gives it as it now reads.
+    @Test func aFenceGrowsByTheBytesThatCame() throws {
+        let code = CodeBlock(language: "swift", text: "let cafe", ink: try Self.ink)
+        #expect(code.show(.code(language: "swift", text: "let cafe\u{301} = 1")) && code.typeset == 1, "the code was set whole \(code.typeset) times")
+        code.pasteboard = NSPasteboard(name: NSPasteboard.Name("fence-copy-\(UUID())"))
+        code.copyCode()
+        #expect(code.pasteboard.string(forType: .string) == "let cafe\u{301} = 1")
     }
 
     /// Invariant 2: a link opens only to http, https or mailto, its address in its tooltip; any
@@ -214,7 +385,8 @@ import Testing
     }
 
     /// The header says title, place and state as one phrase (1a): the state's glyph 10 pt after
-    /// where it runs; short of room, where it runs gives way and the state stays whole.
+    /// the ink of where it runs, its word's ink 6 pt after the glyph; short of room, where it runs
+    /// gives way and the state stays whole.
     @Test(arguments: [1276.0, 420.0, 300.0])
     func theHeaderSaysItsStateAfterWhereItRuns(_ width: Double) async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 600))
@@ -224,14 +396,17 @@ import Testing
         let header = view.header
         #expect(!header.state.isHidden && !header.glyph.isHidden, "no state at \(width)")
         #expect(header.state.frame.width == header.state.fittingSize.width && header.state.frame.maxX <= header.more.frame.minX, "the state is cut or under ⋯ at \(width): \(header.state.frame)")
-        #expect(abs(Double(header.state.frame.minX - header.glyph.frame.maxX) - 6) < 0.5)
-        if !header.place.isHidden { #expect(abs(Double(header.glyph.frame.minX - header.place.frame.maxX) - 10) < 0.5, "the state is not after where it runs at \(width)") }
+        let before = try #require(try Self.ink(in: header, header.place.isHidden ? header.title.frame : header.place.frame), "no words before the state at \(width)")
+        let word = try #require(try Self.ink(in: header, header.state.frame), "no state's word at \(width)")
+        #expect(abs(Double(header.glyph.frame.minX) - before.upperBound - 10) <= 1.25, "the glyph is \(Double(header.glyph.frame.minX) - before.upperBound) pt after the words before it at \(width)")
+        #expect(abs(word.lowerBound - Double(header.glyph.frame.maxX) - 6) <= 1.25, "the state's word is \(word.lowerBound - Double(header.glyph.frame.maxX)) pt after its glyph at \(width)")
         if width > 1000 { #expect(!header.place.isHidden && header.place.frame.width == header.place.fittingSize.width && Double(header.glyph.frame.minX) < width / 2) }
         view.stopFollowing()
     }
 
-    /// The composer at rest is 4b's 93 pt with its 40 pt field; its placeholder's words start
-    /// where typed words do; focused, the house halo is drawn outside its accent edge.
+    /// The composer at rest is 4b's 93 pt with its 40 pt field; its placeholder's words start where
+    /// typed words do and sit on their baseline; focused, the house halo is drawn outside its
+    /// accent edge.
     @Test func theComposerRestsAtItsHeightAndShowsItsHalo() throws {
         let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil)
         let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
@@ -241,25 +416,29 @@ import Testing
         Self.settle(view)
         let composer = view.composer
         #expect(composer.box.frame.height == 93 && composer.fieldScroll.frame.height == 40, "at rest the box is \(composer.box.frame.height) pt, the field \(composer.fieldScroll.frame.height)")
-        func inkStart() throws -> Int {
+        func inkStart() throws -> (x: Int, y: Int) {
             composer.layoutSubtreeIfNeeded()
             let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
             composer.cacheDisplay(in: composer.bounds, to: bitmap)
             let scale = Double(bitmap.pixelsWide) / Double(composer.bounds.width), band = composer.convert(composer.fieldScroll.frame, from: composer.box)
             let rows = Int(Double(band.minY) * scale) ..< Int((Double(band.minY) + ComposerView.lineHeight) * scale)
             let ground = bitmap.colorAt(x: Int((Double(band.minX) - 6) * scale), y: rows.lowerBound)?.usingColorSpace(.sRGB)
+            var first = (x: -1, y: -1)
             for x in Int((Double(band.minX) - 6) * scale) ..< Int(Double(band.midX) * scale) {
                 for y in rows {
                     guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), let ground else { continue }
-                    if abs(pixel.redComponent - ground.redComponent) + abs(pixel.greenComponent - ground.greenComponent) + abs(pixel.blueComponent - ground.blueComponent) > 0.3 { return x }
+                    guard abs(pixel.redComponent - ground.redComponent) + abs(pixel.greenComponent - ground.greenComponent) + abs(pixel.blueComponent - ground.blueComponent) > 0.3 else { continue }
+                    if first.x < 0 { first.x = x }
+                    if first.y < 0 || y < first.y { first.y = y }
                 }
             }
-            return -1
+            return first
         }
         let hinted = try inkStart()
         composer.text = "Ask Claude Code to change, explain or build something in harbor"
         let typed = try inkStart()
-        #expect(hinted >= 0 && abs(hinted - typed) <= 1, "the placeholder starts at \(hinted) px, typed words at \(typed)")
+        #expect(hinted.x >= 0 && abs(hinted.x - typed.x) <= 1, "the placeholder starts at \(hinted.x) px, typed words at \(typed.x)")
+        #expect(hinted.y >= 0 && abs(hinted.y - typed.y) <= 1, "the placeholder's words top at \(hinted.y) px, typed words at \(typed.y): not one baseline")
         composer.text = ""
         window.makeFirstResponder(composer.field)
         composer.layoutSubtreeIfNeeded()
@@ -270,23 +449,40 @@ import Testing
         #expect((halo?.alphaComponent ?? 0) > 0.2 && (halo?.redComponent ?? 0) > (halo?.blueComponent ?? 1), "no halo outside the focused composer: \(String(describing: halo))")
     }
 
-    /// The line above the composer starts at its leading edge, as every quiet line does; once the
-    /// chat ended its words stand centred between two hairlines across the column, set apart.
-    @Test func theLineAboveLeadsAndAnEndedChatIsADivider() throws {
-        let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil)
+    /// The line above the composer starts its words at the box's edge and ends as far above the
+    /// box as the working line does; once the chat ended its words stand in the eyebrow's mono
+    /// capitals, centred between two hairlines in the separator's ink across the column (A7).
+    @Test func theLineAboveLeadsAndAnEndedChatIsADivider() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        desk.turnOpen(Self.five, true)
+        try desk.append("tool", to: Self.five, ["id": "t9", "words": "Run the tests"])
+        #expect(await RunnerTabTests.until { !view.rows.working.isHidden })
+        Self.settle(view)
         let composer = view.composer, offered = view.conversation.composer
+        let box = { view.convert(composer.box.frame, from: composer.box.superview) }
+        let working = Double(box().minY - view.convert(view.rows.working.words.frame, from: view.rows.working).maxY)
+        view.stopFollowing()
         composer.show(offered, mode: nil, queued: [], line: ("Reconnecting", Look.light.textTertiary, nil), ended: nil)
         Self.settle(view)
-        #expect(composer.notice.alignment != .center && abs(composer.notice.frame.minX - composer.box.frame.minX) < 0.5, "the line is at \(composer.notice.frame), the box at \(composer.box.frame)")
+        let notice = Double(box().minY - view.convert(composer.notice.frame, from: composer).maxY)
+        #expect(abs(notice - working) <= 1, "the line ends \(notice) pt above the box, the working line \(working) pt")
+        let start = try #require(try Self.ink(in: composer, composer.notice.frame))
+        #expect(composer.notice.alignment != .center && abs(start.lowerBound - Double(composer.box.frame.minX)) <= 1, "the line's words start at \(start.lowerBound), the box at \(composer.box.frame.minX)")
         composer.show(offered, mode: nil, queued: [], line: nil, ended: ChatWords.ended)
         Self.settle(view)
         let column = composer.box.frame, words = composer.notice.frame
         #expect(abs(words.midX - column.midX) < 0.5 && words.minY >= 12)
+        let font = composer.notice.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        #expect(composer.notice.stringValue == "CHAT ENDED" && font.map { Double($0.pointSize) } == Look.Step.caption.points && font?.isFixedPitch == true, "“Chat ended” is not in the eyebrow's type: \(String(describing: font))")
         let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
         composer.cacheDisplay(in: composer.bounds, to: bitmap)
-        let scale = Double(bitmap.pixelsWide) / Double(composer.bounds.width)
-        let rule = (Int(Double(words.midY) * scale) - 1 ... Int(Double(words.midY) * scale) + 1).compactMap { bitmap.colorAt(x: Int((Double(column.minX) + 20) * scale), y: $0)?.alphaComponent }.max() ?? 0
-        #expect(rule > 0.05, "no hairline beside “Chat ended”")
+        let scale = Double(bitmap.pixelsWide) / Double(composer.bounds.width), x = Int((Double(column.minX) + 20) * scale)
+        let inked = (0 ..< bitmap.pixelsHigh).compactMap { y in bitmap.colorAt(x: x, y: y).flatMap { $0.alphaComponent > 0.02 ? $0.usingColorSpace(.sRGB) : nil } }
+        let separator = try #require(NSColor(Look.light.separator).usingColorSpace(.sRGB))
+        #expect(inked.count == Int(scale), "the rule beside “Chat ended” is \(inked.count) px tall at \(scale)x")
+        #expect(inked.allSatisfy { abs($0.redComponent - separator.redComponent) + abs($0.greenComponent - separator.greenComponent) + abs($0.blueComponent - separator.blueComponent) + abs($0.alphaComponent - separator.alphaComponent) < 0.06 }, "the rule is \(inked), not the separator's \(separator)")
     }
 
     /// Rows drawn once from the golden log: a view per row in sight, each made once, a draw with
@@ -322,7 +518,7 @@ import Testing
             tops = settledTops
         }
         let row = try #require(view.rows.live.values.compactMap { $0 as? TextRow }.first)
-        #expect(row.settledLayouts == row.blocks.views.count - 1, "a settled block was laid out \(row.settledLayouts) times for \(row.blocks.views.count - 1) blocks")
+        #expect(row.blocks.layouts <= 200 + row.blocks.views.count, "\(row.blocks.views.count) blocks were laid out \(row.blocks.layouts) times over 200 items")
         view.stopFollowing()
     }
 
@@ -353,7 +549,7 @@ import Testing
         #expect(composer.stop.keyEquivalent.isEmpty, "a hidden Stop holds ⌘.")
         desk.end(Self.five)
         #expect(await RunnerTabTests.until { composer.closed })
-        #expect(composer.notice.stringValue == "Chat ended" && !composer.notice.isHidden)
+        #expect(composer.notice.stringValue == "CHAT ENDED" && !composer.notice.isHidden)
         view.stopFollowing()
     }
 

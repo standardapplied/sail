@@ -12,6 +12,9 @@ struct ChatInk {
     let mono: LabelFont
 
     static let body = 14.0, bodyLine = 1.6, said = 1.55, gap = 8.0, listIndent = 20.0
+    /// How far past its frame's edge a label's cell draws its first glyph, and short of its far edge
+    /// its last: its padding.
+    static let labelPadding = 2.0
     /// Inline code's wash, drawn by ``MessageText`` around its glyphs, as the `code` rule's 3 pt
     /// corners on 1 by 4 pt of padding, rather than a line-tall background.
     static let code = NSAttributedString.Key("SailChatCode"), codePadding = 4.0
@@ -175,6 +178,10 @@ class ArrowTextView: NSTextView {
 /// wash.
 @MainActor
 final class MessageText: ArrowTextView {
+    /// What a copy of the selected range gives, where it is not the text as it stands.
+    var copying: ((NSRange) -> String)?
+    var pasteboard = NSPasteboard.general
+
     convenience init(_ text: NSAttributedString) {
         self.init(text, tracksWidth: false)
         isEditable = false
@@ -210,6 +217,12 @@ final class MessageText: ArrowTextView {
         guard let layout = layoutManager, let container = textContainer else { return 0 }
         layout.ensureLayout(for: container)
         return Double(layout.usedRect(for: container).width).rounded(.up)
+    }
+
+    override func copy(_ sender: Any?) {
+        guard let copying else { return super.copy(sender) }
+        pasteboard.clearContents()
+        pasteboard.setString(copying(selectedRange()), forType: .string)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -251,10 +264,17 @@ extension MessageText: NSTextViewDelegate {
     }
 }
 
-/// Blocks of Markdown one under the other: a message's, a list item's, a quote's.
+/// Blocks of Markdown one under the other: a message's, a list item's, a quote's. It owns their
+/// frames and remembers each block's height at the width last fitted, so a block shown again as
+/// it was is neither set nor laid out again, and every block takes the width it is given.
 @MainActor
 final class BlockStack: Fitted {
     private(set) var views: [Fitted] = []
+    private var shown: [MessageBlocks.Block] = []
+    private var heights: [Double?] = []
+    private var fittedWidth = 0.0
+    /// How many times a block was laid out: once at each width, and again only once it changed.
+    private(set) var layouts = 0
     private let ink: ChatInk
 
     init(_ blocks: [MessageBlocks.Block] = [], ink: ChatInk) {
@@ -271,26 +291,34 @@ final class BlockStack: Fitted {
     func append(_ block: MessageBlocks.Block) {
         let view = Self.view(block, ink: ink)
         views.append(view)
+        shown.append(block)
+        heights.append(nil)
         addSubview(view)
     }
 
-    /// The last `count` blocks shown as `blocks` now: each kept where its view shows the block in
-    /// place, so a block streaming in grows by what came, else made again.
+    /// The last `count` blocks shown as `blocks` now: one as it was left alone; one changed kept
+    /// where its view shows the block in place, so a block streaming in grows by what came, else
+    /// made again.
     func replaceLast(_ count: Int, with blocks: [MessageBlocks.Block]) {
         let kept = views.count - count
         for (index, block) in blocks.enumerated() {
             let at = kept + index
-            if at < views.count, views[at].show(block) { continue }
-            if at < views.count {
-                views[at].removeFromSuperview()
-                views[at] = Self.view(block, ink: ink)
-                addSubview(views[at])
-            } else {
+            guard at < views.count else {
                 append(block)
+                continue
             }
+            guard block != shown[at] else { continue }
+            shown[at] = block
+            heights[at] = nil
+            guard !views[at].show(block) else { continue }
+            views[at].removeFromSuperview()
+            views[at] = Self.view(block, ink: ink)
+            addSubview(views[at])
         }
         while views.count > kept + blocks.count {
             views.removeLast().removeFromSuperview()
+            shown.removeLast()
+            heights.removeLast()
         }
     }
 
@@ -300,10 +328,22 @@ final class BlockStack: Fitted {
     }
 
     override func fit(_ width: Double) -> Double {
+        if width != fittedWidth {
+            fittedWidth = width
+            heights = heights.map { _ in nil }
+        }
         var y = 0.0
         for (index, view) in views.enumerated() {
-            let height = view.fit(width)
-            view.frame = NSRect(x: 0, y: y, width: width, height: height)
+            let height: Double
+            if let known = heights[index] {
+                height = known
+            } else {
+                height = view.fit(width)
+                heights[index] = height
+                layouts += 1
+            }
+            let frame = NSRect(x: 0, y: y, width: width, height: height)
+            if view.frame != frame { view.frame = frame }
             y += height + (index == views.count - 1 ? 0 : view.after)
         }
         return y
@@ -417,21 +457,26 @@ final class CodeBlock: Fitted {
 
     override func show(_ block: MessageBlocks.Block) -> Bool {
         guard case let .code(language, code) = block, language == self.language else { return false }
-        guard code.hasPrefix(self.code) else {
+        guard code.utf8.starts(with: self.code.utf8) else {
             set(code)
             return true
         }
-        let tail = String(code.dropFirst(self.code.count))
+        let tail = String(decoding: code.utf8.dropFirst(self.code.utf8.count), as: UTF8.self)
         guard !tail.isEmpty else { return true }
         self.code = code
-        lines += tail.count { $0 == "\n" }
+        lines += Self.breaks(tail)
         text.textStorage?.append(said(tail))
         return true
     }
 
+    /// The line breaks in `code`, counted in its bytes, so a tail costs what it holds.
+    private static func breaks(_ code: String) -> Int {
+        code.utf8.count { $0 == UInt8(ascii: "\n") }
+    }
+
     private func set(_ code: String) {
         self.code = code
-        lines = 1 + code.count { $0 == "\n" }
+        lines = 1 + Self.breaks(code)
         text.show(said(code))
         typeset += 1
     }
@@ -495,7 +540,9 @@ final class SidewaysScroll: NSScrollView {
 @MainActor
 final class ListBlock: Fitted {
     private var markers: [NSTextField] = []
-    private var items: [BlockStack] = []
+    private(set) var items: [BlockStack] = []
+    /// A marker's height, the same for every one in the body font.
+    private var markerHeight = 0.0
     private let start: Int?
     private let ink: ChatInk
 
@@ -519,6 +566,7 @@ final class ListBlock: Fitted {
                 marker.font = ink.bodyFont
                 marker.textColor = NSColor(ink.look.textSecondary)
                 marker.alignment = .right
+                if markers.isEmpty { markerHeight = Double(marker.fittingSize.height) }
                 markers.append(marker)
                 items.append(BlockStack(blocks, ink: ink))
                 addSubview(marker)
@@ -540,7 +588,6 @@ final class ListBlock: Fitted {
         for (marker, item) in zip(markers, items) {
             let height = item.fit(max(0, width - ChatInk.listIndent))
             item.frame = NSRect(x: ChatInk.listIndent, y: y, width: max(0, width - ChatInk.listIndent), height: height)
-            let markerHeight = Double(marker.fittingSize.height)
             marker.frame = NSRect(x: 0, y: y + (line - markerHeight) / 2, width: ChatInk.listIndent - 6, height: markerHeight)
             y += max(height, line) + 2
         }
@@ -616,13 +663,18 @@ final class RuleBlock: Fitted {
 /// A table as aligned columns in one text, selected and copied across its cells as tab-separated
 /// rows: its head in mono capitals under a hairline, each row under a grid line, a column as wide
 /// as its widest cell, sideways inside its block past the column's width. Rows streaming in are
-/// appended; only the last one shown is set again.
+/// appended; only the last one shown is set again, and only its line styled again unless a column
+/// widened.
 @MainActor
 final class TableBlock: Fitted {
     static let cell = (x: 8.0, head: 24.0, row: 30.0), lines = (head: 13.0, row: 16.0)
+    /// A head cell's words as written, under the capitals it is drawn in.
+    static let written = NSAttributedString.Key("SailTableWritten")
 
     let text = MessageText(NSAttributedString())
-    private let grid: TableGrid
+    /// How many times every line was styled: once, and again only when a column widened.
+    private(set) var restyled = 0
+    let grid: TableGrid
     private let sideways = SidewaysScroll()
     private let ink: ChatInk
     private let table: (header: [String], alignments: [MessageBlocks.Table.Alignment])
@@ -635,13 +687,17 @@ final class TableBlock: Fitted {
         self.ink = ink
         self.table = (table.header, table.alignments)
         grid = TableGrid(ink: ink)
-        let head = table.header.map { NSAttributedString(string: $0.uppercased(), attributes: [.font: ink.codeFont(10), .foregroundColor: NSColor(ink.look.textTertiary), .kern: 1.0]) }
+        let head = table.header.map(Self.oneLine).map {
+            NSAttributedString(string: $0.uppercased(), attributes: [.font: ink.codeFont(10), .foregroundColor: NSColor(ink.look.textTertiary), .kern: 1.0, Self.written: $0])
+        }
         widths = table.header.map { _ in 0 }
         super.init(frame: .zero)
         text.textContainer?.size = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         text.textContainerInset = NSSize(width: 0, height: (Self.cell.head - Self.lines.head) / 2)
-        text.textStorage?.setAttributedString(line(head, first: true))
+        var widened = false
+        text.textStorage?.setAttributedString(line(head, first: true, widened: &widened))
         last = text.textStorage?.length ?? 0
+        text.copying = { [weak self] range in self?.copied(range) ?? "" }
         grid.addSubview(text)
         sideways.documentView = grid
         addSubview(sideways)
@@ -653,40 +709,77 @@ final class TableBlock: Fitted {
         nil
     }
 
+    /// A cell's words on one line of the text: a tab in them would start another column.
+    private static func oneLine(_ words: String) -> String {
+        words.replacingOccurrences(of: "\t", with: " ")
+    }
+
+    /// The same table with rows added or its last row grown, in place; one with fewer rows is
+    /// made again.
     override func show(_ block: MessageBlocks.Block) -> Bool {
-        guard case let .table(shown) = block, shown.header == table.header, shown.alignments == table.alignments else { return false }
+        guard case let .table(shown) = block, shown.header == table.header, shown.alignments == table.alignments, shown.rows.count >= rows.count else { return false }
         let from = max(0, rows.count - 1)
         guard shown.rows.prefix(from).elementsEqual(rows.prefix(from)) else { return false }
         if !shown.rows.dropFirst(from).elementsEqual(rows.dropFirst(from)) { set(shown.rows, from: from) }
         return true
     }
 
-    /// `all` shown, row `from` on set anew after the rows kept, every line on the columns' stops.
+    /// `all` shown, row `from` on set anew after the rows kept, its lines on the columns' stops.
     private func set(_ all: [[String]], from: Int) {
         guard let storage = text.textStorage else { return }
         let at = from < rows.count ? last : storage.length, tail = NSMutableAttributedString()
+        var widened = false
         for row in all.dropFirst(from) {
             last = at + tail.length
-            tail.append(line(row.map { ink.inline($0, .systemFont(ofSize: 12.5), ink: ink.look.text, line: 1) }, first: false))
+            tail.append(line(row.map { ink.inline(Self.oneLine($0), .systemFont(ofSize: 12.5), ink: ink.look.text, line: 1) }, first: false, widened: &widened))
         }
         storage.replaceCharacters(in: NSRange(location: at, length: storage.length - at), with: tail)
         rows = all
-        let body = (storage.string as NSString).range(of: "\n").location
-        storage.addAttribute(.paragraphStyle, value: style(Self.lines.head, in: Self.cell.head), range: NSRange(location: 0, length: min(body, storage.length)))
-        if body != NSNotFound { storage.addAttribute(.paragraphStyle, value: style(Self.lines.row, in: Self.cell.row), range: NSRange(location: body, length: storage.length - body)) }
+        style(from: at, every: widened)
         grid.rows = rows.count
     }
 
-    /// `cells` as one line, each after a tab; the columns widened to hold them.
-    private func line(_ cells: [NSAttributedString], first: Bool) -> NSAttributedString {
+    /// The lines from `start` on their columns' stops, or every line when the columns changed or
+    /// the head is among them.
+    private func style(from start: Int, every: Bool) {
+        guard let storage = text.textStorage else { return }
+        let body = min(storage.mutableString.range(of: "\n").location, storage.length), start = every || start <= body ? 0 : start
+        if start == 0 {
+            restyled += 1
+            storage.addAttribute(.paragraphStyle, value: style(Self.lines.head, in: Self.cell.head), range: NSRange(location: 0, length: body))
+        }
+        let rows = max(start, body)
+        if rows < storage.length { storage.addAttribute(.paragraphStyle, value: style(Self.lines.row, in: Self.cell.row), range: NSRange(location: rows, length: storage.length - rows)) }
+    }
+
+    /// `cells` as one line, each after a tab; the columns widened to hold them, `widened` set when
+    /// one was.
+    private func line(_ cells: [NSAttributedString], first: Bool, widened: inout Bool) -> NSAttributedString {
         let font: [NSAttributedString.Key: Any] = (cells.first { $0.length > 0 }?.attribute(.font, at: 0, effectiveRange: nil)).map { [.font: $0] } ?? [:]
         let line = NSMutableAttributedString(string: first ? "" : "\n", attributes: font)
         for (index, cell) in cells.enumerated() where index < widths.count {
-            widths[index] = max(widths[index], Double(cell.size().width).rounded(.up) + 2 * Self.cell.x)
+            let width = Double(cell.size().width).rounded(.up) + 2 * Self.cell.x
+            if width > widths[index] {
+                widths[index] = width
+                widened = true
+            }
             line.append(NSAttributedString(string: "\t", attributes: font))
             line.append(cell)
         }
         return line
+    }
+
+    /// `range` of the text as tab-separated rows: no tab before a line's first cell, a head cell
+    /// copied whole as written.
+    func copied(_ range: NSRange) -> String {
+        guard let storage = text.textStorage else { return "" }
+        let whole = NSRange(location: 0, length: storage.length), copied = NSMutableString()
+        storage.enumerateAttribute(Self.written, in: NSIntersectionRange(range, whole)) { written, run, _ in
+            var cell = NSRange()
+            _ = storage.attribute(Self.written, at: run.location, longestEffectiveRange: &cell, in: whole)
+            copied.append((written as? String).flatMap { NSEqualRanges(cell, run) ? $0 : nil } ?? storage.attributedSubstring(from: run).string)
+        }
+        return (copied as String).components(separatedBy: "\n").map { $0.hasPrefix("\t") ? String($0.dropFirst()) : $0 }.joined(separator: "\n")
     }
 
     /// A line `line` tall, centred in a row `height` tall, the next row's line as far below as
@@ -740,8 +833,15 @@ final class TableGrid: NSView {
         true
     }
 
-    override func draw(_: NSRect) {
-        for index in 0 ... rows {
+    /// The lines that cross `dirty`, the head's hairline first: what a repaint of it draws.
+    func lines(crossing dirty: NSRect) -> Range<Int> {
+        let first = max(0, Int(((Double(dirty.minY) - TableBlock.cell.head) / TableBlock.cell.row).rounded(.down)))
+        let end = min(rows + 1, Int(((Double(dirty.maxY) - TableBlock.cell.head + Look.hairline) / TableBlock.cell.row).rounded(.up)))
+        return first ..< max(first, end)
+    }
+
+    override func draw(_ dirty: NSRect) {
+        for index in lines(crossing: dirty) {
             let y = TableBlock.cell.head + Double(index) * TableBlock.cell.row
             NSColor(index == 0 ? ink.look.separator : ink.look.gridLine).setFill()
             NSRect(x: 0, y: y - Look.hairline, width: bounds.width, height: Look.hairline).fill()

@@ -379,3 +379,64 @@ extension Task where Failure == any Error {
         }
     }
 }
+
+/// A desk that holds the first call to a path ending in `suffix` until let go, and counts the
+/// calls to such a path that reached it.
+public final class HoldingDesk: Transport, Sendable {
+    private struct State {
+        var arrived = 0
+        var held: CheckedContinuation<Void, Never>?
+        var watcher: CheckedContinuation<Void, Never>?
+    }
+
+    private let desk: ChatDesk
+    private let suffix: String
+    private let state = Mutex(State())
+
+    public init(_ desk: ChatDesk, holding suffix: String) {
+        self.desk = desk
+        self.suffix = suffix
+    }
+
+    public var arrived: Int {
+        state.withLock { $0.arrived }
+    }
+
+    /// Returns once the first such call is held.
+    public func holding() async {
+        await withCheckedContinuation { (watching: CheckedContinuation<Void, Never>) in
+            let now = state.withLock { state in
+                if state.held == nil { state.watcher = watching }
+                return state.held != nil
+            }
+            if now { watching.resume() }
+        }
+    }
+
+    public func release() {
+        state.withLock { state in
+            defer { state.held = nil }
+            return state.held
+        }?.resume()
+    }
+
+    public func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
+        if request.path.hasSuffix(suffix) {
+            await withCheckedContinuation { (holding: CheckedContinuation<Void, Never>) in
+                let (held, watcher) = state.withLock { state -> (Bool, CheckedContinuation<Void, Never>?) in
+                    state.arrived += 1
+                    guard state.arrived == 1 else { return (false, nil) }
+                    state.held = holding
+                    defer { state.watcher = nil }
+                    return (true, state.watcher)
+                }
+                if held { watcher?.resume() } else { holding.resume() }
+            }
+        }
+        return try await desk.send(request)
+    }
+
+    public func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
+        try await desk.open(request)
+    }
+}

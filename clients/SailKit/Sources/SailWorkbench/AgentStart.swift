@@ -408,6 +408,12 @@ public enum NewSessionWords {
     public static func formWord(_ form: SessionForm) -> String {
         form == .chat ? "Chat" : "Terminal"
     }
+
+    /// `forms` in the order the Form line shows them, Chat before Terminal (4k), whatever order
+    /// the server offers them in, which says the one a harness opens in first.
+    public static func formsShown(_ forms: [SessionForm]) -> [SessionForm] {
+        forms.filter { $0 == .chat } + forms.filter { $0 != .chat }
+    }
     /// What VoiceOver hears as the Mode pop-up's name where the chosen mode is risky; the words under
     /// it, after the warning mark, say why.
     public static let modeWarning = "Mode, warning"

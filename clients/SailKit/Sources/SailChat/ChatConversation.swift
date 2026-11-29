@@ -111,10 +111,19 @@ public final class ChatConversation {
         }
     }
 
-    /// Reads no more: the pane is gone.
+    /// Reads and sends no more: the pane is gone. The messages waiting go back unsent, in order.
     public func stopFollowing() {
         following?.cancel()
         following = nil
+        letQueueGo(.signIn(.signedOut))
+    }
+
+    /// Every message waiting is unsent for `reason`: none goes out after one that did not.
+    private func letQueueGo(_ reason: SailError) {
+        for (id, _) in outbox {
+            model.notSent(id, reason)
+        }
+        outbox = []
     }
 
     private func take(_ read: ChatRead) {
@@ -129,7 +138,8 @@ public final class ChatConversation {
 
     /// Says `text`, opening the chat first for a new chat, then following it with `readers`; the
     /// earlier unsent messages are let go. A message sent while another is being posted waits for
-    /// it, its send returning at once, so the chat logs them in the order they were sent. The text
+    /// it, its send returning at once, so the chat logs them in the order they were sent; one that
+    /// fails takes those behind it with it, each posted as whoever is signed in by then. The text
     /// the draft gets back when nothing was asked of the chat; a refused or lost send is in
     /// ``ChatModel/unsent``, for ``draft(_:)``.
     public func send(_ text: String, following readers: ChatReaders) async -> String? {
@@ -151,9 +161,11 @@ public final class ChatConversation {
         while !outbox.isEmpty {
             let (id, said) = outbox.removeFirst()
             do throws(SailError) {
+                guard let client = self.client() else { throw .signIn(.signedOut) }
                 model.sent(id, try await client.send(.send(said, chat: chat)))
             } catch {
                 model.notSent(id, error)
+                letQueueGo(error)
             }
             onChange()
         }

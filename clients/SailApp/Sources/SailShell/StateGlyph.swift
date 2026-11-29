@@ -73,7 +73,7 @@ final class StateGlyph: NSView {
         halo.path = mark == .needsYou ? CGPath(ellipseIn: box.insetBy(dx: -reach, dy: -reach), transform: nil) : nil
         halo.fillColor = NSColor(Tint(look.error, alpha: 0.22)).cgColor
         CATransaction.commit()
-        ring.paint(SpinnerInk(track: Tint(look.info, alpha: 0.3), arc: Tint(look.info)))
+        ring.paint(SpinnerInk(track: Self.paint(.working, look: look).ring ?? Tint(look.info), arc: Tint(look.info)))
         ring.place(at: CGPoint(x: side / 2, y: side / 2), hidden: mark != .working)
         ring.turn(mark == .working)
     }

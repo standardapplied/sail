@@ -887,7 +887,7 @@ package final class NewSessionView: NSView {
     /// line ends.
     private func formLine(_ forms: [SessionForm], form: SessionForm, x: Double, after: Double, y: Double, room: Double) -> Double {
         placeLabel(NewSessionWords.form, x: x, y: y)
-        let segments = Segments(forms, chosen: form, step: .micro, height: ButtonSize.small.height, look: look) { NewSessionWords.formWord($0) }
+        let segments = Segments(NewSessionWords.formsShown(forms), chosen: form, step: .micro, height: ButtonSize.small.height, look: look) { NewSessionWords.formWord($0) }
         segments.userInterfaceLayoutDirection = direction
         segments.frame = mirrored(NSRect(x: after, y: y, width: min(Double(segments.fittingSize.width), room), height: ButtonSize.small.height))
         segments.onChoose = { [weak self] form in self?.on(.form(form)) }
