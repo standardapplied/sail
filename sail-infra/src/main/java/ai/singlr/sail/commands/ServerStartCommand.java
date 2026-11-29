@@ -167,7 +167,7 @@ public final class ServerStartCommand implements Runnable {
 
   private Void serve() throws Exception {
     BindPolicy.requireBindable(host, allowRemote);
-    var listen = ListenConfig.load();
+    var listen = ListenConfig.load(SailPaths.hostConfigPath());
     var privateApi = listen.apiAddress();
     var terminal = listen.terminalAddress();
     var dbPath = SailPaths.controlPlaneDb();

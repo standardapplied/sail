@@ -584,9 +584,11 @@ message at all is reported as that, never blamed on main's version.
 
 Passkeys stay box-local by design: identity crosses boxes via the roster pull, but a
 WebAuthn credential is an RP-scoped secret bound to one box's origin and never leaves it.
-Each box enrolls its own passkeys (`sail fde enroll`), and each box lists and revokes them
-on its own (`sail fde passkey list|rm`). A person lists and removes their own over HTTP (Keep
-passkeys, `PasskeyOperations`): `GET /v1/passkeys` answers each one's `id` (base64url), `label`,
+Each box enrolls its own passkeys (`sail fde enroll`, which prints the two values the Sail app's
+Enroll asks for, the control plane, `http://<api-listen>` when the box names one, and the ticket,
+and no link, since none opens the app), and each box lists and revokes them on its own
+(`sail fde passkey list|rm`). A person lists and removes their own over HTTP (Keep passkeys,
+`PasskeyOperations`): `GET /v1/passkeys` answers each one's `id` (base64url), `label`,
 `created_at`, `last_used_at` once used and `current`, true for the passkey the calling session was
 signed in with (`sessions.credential_id`, written by the sign-in that minted it, which looks the
 passkey up in the write transaction that inserts the session, so a passkey removed mid sign-in mints

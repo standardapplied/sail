@@ -377,14 +377,15 @@ class WebauthnAuthHandlerTest {
   }
 
   @Test
-  void mintTicketReturnsTicketAndEnrollUrl() throws Exception {
+  void mintTicketReturnsTheTicketForWhomAndUntilWhenAndNoLink() throws Exception {
     startWith(new FakeCeremonies());
     var response = post("/v1/auth/register/ticket", adminToken, "{\"fde\":\"uday\"}");
     assertEquals(200, response.statusCode());
     var body = YamlUtil.parseMap(response.body());
+    assertEquals(
+        List.of("schema_version", "ticket", "fde", "expires_at"), List.copyOf(body.keySet()));
     assertEquals("enr_fake", body.get("ticket"));
     assertEquals("uday", body.get("fde"));
-    assertEquals(ORIGIN + "/enroll?ticket=enr_fake", body.get("enroll_url"));
   }
 
   @Test
@@ -398,15 +399,6 @@ class WebauthnAuthHandlerTest {
     startWith(new FakeCeremonies());
     assertEquals(
         404, post("/v1/auth/register/ticket", adminToken, "{\"fde\":\"ghost\"}").statusCode());
-  }
-
-  @Test
-  void mintTicketOmitsUrlWhenOriginUnset() throws Exception {
-    startWith(new FakeCeremonies(), new FakeEnrollment(), null);
-    var body =
-        YamlUtil.parseMap(
-            post("/v1/auth/register/ticket", adminToken, "{\"fde\":\"uday\"}").body());
-    assertFalse(body.containsKey("enroll_url"));
   }
 
   @Test
@@ -515,7 +507,6 @@ class WebauthnAuthHandlerTest {
         YamlUtil.parseMap(
             post("/v1/auth/register/ticket", adminToken, "{\"fde\":\"uday\"}").body());
     var ticket = (String) mint.get("ticket");
-    assertEquals(ORIGIN + "/enroll?ticket=" + ticket, mint.get("enroll_url"));
 
     var regStart =
         YamlUtil.parseMap(postWithTicket("/v1/auth/register/start", ticket, "{}").body());

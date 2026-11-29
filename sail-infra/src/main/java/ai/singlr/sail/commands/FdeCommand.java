@@ -14,7 +14,7 @@ import ai.singlr.sail.auth.EnrollmentTickets;
 import ai.singlr.sail.auth.Passkeys;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedied;
-import ai.singlr.sail.config.HostYaml;
+import ai.singlr.sail.config.ListenConfig;
 import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.AuthorizedKeysSync;
@@ -115,6 +115,7 @@ public final class FdeCommand implements Runnable {
       Path home,
       Path hostKey,
       Path workstationKey,
+      Path hostConfig,
       ShellExec shell) {
 
     static Box here() {
@@ -125,6 +126,7 @@ public final class FdeCommand implements Runnable {
           Path.of(System.getProperty("user.home")),
           Path.of("/etc/ssh/ssh_host_ed25519_key.pub"),
           SailPaths.workstationPublicKeyPath(),
+          SailPaths.hostConfigPath(),
           new ShellExecutor(false));
     }
 
@@ -1415,57 +1417,52 @@ public final class FdeCommand implements Runnable {
     public void run() {
       CliCommand.run(
           () -> {
+            var plane = controlPlane(ListenConfig.load(command.box.get().hostConfig()));
             try (var db = Sqlite.open(command.database())) {
               var ticket =
                   new EnrollmentService(new EnrollmentTicketStore(db), new FdeStore(db))
                       .issue(handle);
               if (json) {
-                System.out.println(YamlUtil.dumpJson(ticketJson(ticket, enrollOrigin())));
+                System.out.println(YamlUtil.dumpJson(ticketJson(ticket, plane)));
                 return;
               }
-              System.out.println(
-                  Ansi.AUTO.string(
-                      "  @|green ✓|@ Enrollment ticket for "
-                          + ticket.fdeHandle()
-                          + " (expires "
-                          + DateTimeUtils.format(ticket.expiresAt())
-                          + "):"));
-              System.out.println("    " + ticket.ticket());
-              System.out.println();
-              var origin = enrollOrigin();
-              if (origin != null) {
-                System.out.println("  Open in a browser to enroll a passkey:");
-                System.out.println(
-                    Ansi.AUTO.string(
-                        "    @|cyan " + origin + "/enroll?ticket=" + ticket.ticket() + "|@"));
-              } else {
-                System.out.println(
-                    Ansi.AUTO.string(
-                        "  @|faint No webauthn origin configured; browse to"
-                            + " <origin>/enroll?ticket=<ticket>.|@"));
-              }
+              said(ticket, plane).forEach(System.out::println);
             }
           });
     }
 
-    static Map<String, Object> ticketJson(EnrollmentTickets.Ticket ticket, String origin) {
+    /**
+     * The address the Sail app reaches this control plane at: its private API door, plain HTTP on
+     * the private network, when one is named. Without one the API is loopback only and no address
+     * the box knows reaches it from a Mac.
+     */
+    static Optional<String> controlPlane(ListenConfig listen) {
+      return listen.apiAddress().map(at -> "http://" + ListenConfig.hostPort(at));
+    }
+
+    /** The two values the Sail app's Enroll asks for, and no link, since none opens the app. */
+    static List<String> said(EnrollmentTickets.Ticket ticket, Optional<String> controlPlane) {
+      var lines = new ArrayList<String>();
+      lines.add(
+          Ansi.AUTO.string(
+              "  @|green ✓|@ Enrollment ticket for "
+                  + ticket.fdeHandle()
+                  + " (expires "
+                  + DateTimeUtils.format(ticket.expiresAt())
+                  + "). In the Sail app:"));
+      controlPlane.ifPresent(plane -> lines.add("    Control plane      " + plane));
+      lines.add("    Enrollment ticket  " + ticket.ticket());
+      return lines;
+    }
+
+    static Map<String, Object> ticketJson(
+        EnrollmentTickets.Ticket ticket, Optional<String> controlPlane) {
       var map = new LinkedHashMap<String, Object>();
       map.put("ticket", ticket.ticket());
       map.put("fde", ticket.fdeHandle());
       map.put("expires_at", DateTimeUtils.format(ticket.expiresAt()));
-      if (origin != null) {
-        map.put("enroll_url", origin + "/enroll?ticket=" + ticket.ticket());
-      }
+      controlPlane.ifPresent(plane -> map.put("control_plane", plane));
       return map;
-    }
-
-    private static String enrollOrigin() throws Exception {
-      var path = SailPaths.hostConfigPath();
-      if (!Files.exists(path)) {
-        return null;
-      }
-      var webauthn = HostYaml.fromMap(YamlUtil.parseFile(path)).webauthn();
-      return webauthn.isConfigured() ? webauthn.origins().getFirst() : null;
     }
   }
 
