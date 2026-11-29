@@ -1403,6 +1403,7 @@
   {"name": "h-least", "leastWindow": true},
   {"name": "h-least-dock-chosen", "chooseRow": "dock"},
   {"name": "h-least-option-command-t", "press": "t", "modifiers": ["option", "command"]},
+  {"name": "h-least-the-panel-opens", "newSessionSays": ["New session in dock", "Claude Code"]},
   {"name": "h-least-claude-code", "newSessionClick": "Claude Code"},
   {"name": "h-least-claude-code-chosen", "newSessionChosen": "Claude Code"},
   {"name": "h-least-a-form", "newSessionSays": ["New session in dock", "Shell", "CLAUDE CODE", "Form"]},
