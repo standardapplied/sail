@@ -387,6 +387,8 @@
     "no_repository",
     "binary",
     "filtered",
+    "busy",
+    "not_resumable",
     "failed"
   ],
   "member_modes": [

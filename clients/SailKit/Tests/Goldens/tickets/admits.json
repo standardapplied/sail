@@ -12,6 +12,8 @@
     "TakeWrite"
   ],
   "files": [
+    "DropBegin",
+    "DropResume",
     "FilesCancel",
     "FilesChanges",
     "FilesCreate",

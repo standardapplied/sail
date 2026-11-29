@@ -127,6 +127,16 @@ private extension Frame {
         case .filesChangeList: 59
         case .filesDiff: 60
         case .filesDiffData: 61
+        case .dropBegin: 62
+        case .dropReady: 63
+        case .dropEntry: 64
+        case .dropBytes: 65
+        case .dropFileEnd: 66
+        case .dropProgress: 67
+        case .dropEnd: 68
+        case .dropLanded: 69
+        case .dropCancel: 70
+        case .dropResume: 71
         }
     }
 
@@ -201,7 +211,18 @@ private extension Frame {
                 + [.bool(list.truncated), .bool(list.more)]
         case let .filesDiff(id, path): [.int32(id), .blob(path.bytes)]
         case let .filesDiffData(id, bytes, eof): [.int32(id), .blob(bytes), .bool(eof)]
-        case .takeWrite, .detach, .replayEnd, .paused, .continued, .accepted, .filesTick: []
+        case let .dropBegin(begin):
+            [.blob(begin.folder.bytes), .string(begin.session), .int64(begin.items), .int64(begin.bytes), .count(begin.tops.count)]
+                + begin.tops.flatMap { [.blob($0.name.bytes), .string($0.clash.rawValue)] }
+        case let .dropReady(transfer, free): [.string(transfer), .int64(free)]
+        case let .dropEntry(entry):
+            [.blob(entry.path.bytes), .bool(entry.folder), .bool(entry.executable), .int64(entry.mtimeSeconds), .int64(entry.size)]
+        case let .dropBytes(deflated, bytes): [.bool(deflated), .blob(bytes)]
+        case let .dropFileEnd(sha256): [.blob(sha256)]
+        case let .dropProgress(entry, received): [.int64(entry), .int64(received)]
+        case let .dropLanded(names): [.count(names.count)] + names.map { .blob($0.bytes) }
+        case let .dropResume(transfer): [.string(transfer)]
+        case .takeWrite, .detach, .replayEnd, .paused, .continued, .accepted, .filesTick, .dropEnd, .dropCancel: []
         }
     }
 }
@@ -360,6 +381,20 @@ private struct Cursor {
         case 59: .filesChangeList(try changeList())
         case 60: .filesDiff(id: try int32(), path: FileName(try blob()))
         case 61: .filesDiffData(id: try int32(), bytes: try blob(), eof: try bool())
+        case 62: .dropBegin(try dropBegin())
+        case 63: .dropReady(transfer: try string(), free: try int64())
+        case 64:
+            .dropEntry(DropEntry(
+                path: FileName(try blob()), folder: try bool(), executable: try bool(), mtimeSeconds: try int64(),
+                size: try int64()
+            ))
+        case 65: .dropBytes(deflated: try bool(), bytes: try blob())
+        case 66: .dropFileEnd(sha256: try blob())
+        case 67: .dropProgress(entry: try int64(), received: try int64())
+        case 68: .dropEnd
+        case 69: .dropLanded(names: try list { (cursor: inout Cursor) throws(TerminalWireError) in FileName(try cursor.blob()) })
+        case 70: .dropCancel
+        case 71: .dropResume(transfer: try string())
         case let other: throw .unknownType(other)
         }
     }
@@ -386,6 +421,15 @@ private struct Cursor {
             },
             ignored: try list { (cursor: inout Cursor) throws(TerminalWireError) in FileName(try cursor.blob()) },
             truncated: try bool(), more: try bool()
+        )
+    }
+
+    private mutating func dropBegin() throws(TerminalWireError) -> DropBegin {
+        DropBegin(
+            folder: FileName(try blob()), session: try string(), items: try int64(), bytes: try int64(),
+            tops: try list { (cursor: inout Cursor) throws(TerminalWireError) in
+                DropItem(name: FileName(try cursor.blob()), clash: Open(rawValue: try cursor.string()))
+            }
         )
     }
 

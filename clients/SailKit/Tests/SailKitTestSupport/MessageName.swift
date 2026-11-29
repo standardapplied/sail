@@ -59,5 +59,15 @@ public func messageName(of frame: Frame) -> String {
     case .filesChangeList: "FilesChangeList"
     case .filesDiff: "FilesDiff"
     case .filesDiffData: "FilesDiffData"
+    case .dropBegin: "DropBegin"
+    case .dropReady: "DropReady"
+    case .dropEntry: "DropEntry"
+    case .dropBytes: "DropBytes"
+    case .dropFileEnd: "DropFileEnd"
+    case .dropProgress: "DropProgress"
+    case .dropEnd: "DropEnd"
+    case .dropLanded: "DropLanded"
+    case .dropCancel: "DropCancel"
+    case .dropResume: "DropResume"
     }
 }

@@ -6,7 +6,7 @@ import Testing
 @Suite struct FrameCodecTests {
     @Test func everyFrameTheHostWritesDecodesAsItsTypeAndEncodesToTheSameBytes() throws {
         let frames = try Goldens.frames()
-        #expect(frames.count == 56)
+        #expect(frames.count == 66)
         for (name, wire) in frames {
             let frame = try FrameCodec.decode(payload: wire.dropFirst(4))
             #expect(messageName(of: frame) == name)
@@ -106,6 +106,25 @@ import Testing
         )))
         #expect(frames["FilesDiff"] == .filesDiff(id: 10, path: "/home/dev/workspace/App.java"))
         #expect(frames["FilesDiffData"] == .filesDiffData(id: 10, bytes: Array("@@ -1 +1 @@\n-a\n+b\n".utf8), eof: true))
+        #expect(frames["DropBegin"] == .dropBegin(DropBegin(
+            folder: "/home/dev/workspace", session: "", items: 3, bytes: 11,
+            tops: [DropItem(name: "report.pdf", clash: .known(.keepBoth)), DropItem(name: "docs", clash: .known(.replace))]
+        )))
+        #expect(frames["DropReady"] == .dropReady(transfer: "0123456789abcdef0123456789abcdef", free: 1 << 30))
+        #expect(frames["DropEntry"] == .dropEntry(DropEntry(
+            path: "docs/notes.md", folder: false, executable: true, mtimeSeconds: 1_700_000_000, size: 5
+        )))
+        #expect(frames["DropBytes"] == .dropBytes(deflated: false, bytes: Array("hello".utf8)))
+        if case let .dropFileEnd(sha256) = frames["DropFileEnd"] {
+            #expect(sha256.count == 32)
+        } else {
+            Issue.record("DropFileEnd is \(String(describing: frames["DropFileEnd"]))")
+        }
+        #expect(frames["DropProgress"] == .dropProgress(entry: 1, received: 5))
+        #expect(frames["DropEnd"] == .dropEnd)
+        #expect(frames["DropLanded"] == .dropLanded(names: ["report 2.pdf", "docs"]))
+        #expect(frames["DropCancel"] == .dropCancel)
+        #expect(frames["DropResume"] == .dropResume(transfer: "0123456789abcdef0123456789abcdef"))
         #expect(frames["Err"] == .refused(HostRefusal(
             message: "You do not hold the write token.",
             remedy: [
