@@ -49,6 +49,8 @@ public final class WorkspacesView: NSView {
     /// Told a new session to start in workspace `name` of `project`: an agent, after ``memory`` took
     /// it, or a shell when `start` is nil.
     var onStart: @MainActor (_ start: AgentStart?, _ project: String, _ name: String) -> Void = { _, _, _ in }
+    /// How the person works, as the server last said: what New session offers.
+    var preference = FormPreference.terminal
     /// Reads the starts kept for a person on a control plane: asked again whenever someone else signs in.
     var remembered: @MainActor (WorkspacesModel.Person) -> ModeMemory = { _ in ModeMemory() }
     /// Keeps the person's starts between launches, told each time they change.
@@ -618,12 +620,15 @@ public final class WorkspacesView: NSView {
         byAPerson { [weak self] in
             guard let self else { return }
             let answer = await Self.result { () async throws(SailError) in try await client.send(.agents(workspace: name, project: projectName)) }
+            let preferences = try? await client.send(.preferences)
             guard era == self.era, ask == asks else { return }
+            if case let .known(form)? = preferences?.sessionForm { preference = form }
+            newSession.preference = preference
             model.askingAgentsIn = nil
             guard model.chosen == projectName, !isHiddenOrHasHiddenAncestor else { return }
             let memory = again ? self.memory.atLastHarness : self.memory
             if again, case let .success(agents) = answer, agents.refusal == nil {
-                var panel = NewSession(agents, memory: memory)
+                var panel = NewSession(agents, memory: memory, preference: preference)
                 if panel.startsAgain, let start = panel.start() { return started(start, panel.memory) }
             }
             render()

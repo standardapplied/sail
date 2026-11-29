@@ -125,7 +125,7 @@ package final class NewSessionPanel: NSObject {
         self.workspace = workspace
         line = nil
         signInFocused = false
-        content = Self.content(answer, memory: memory)
+        content = Self.content(answer, memory: memory, preference: preference)
         view.direction = page.userInterfaceLayoutDirection
         let area = Self.shows(page, in: window), row = window.convertToScreen(row)
         let width = narrow ? Double(area.width) - 2 * Self.inset : min(Self.width, Double(area.width) - 2 * Self.inset)
@@ -190,7 +190,7 @@ package final class NewSessionPanel: NSObject {
     /// key is not `inUse`, as a sighted person reads it.
     func show(_ answer: Answer, memory: ModeMemory, stored line: String, harness: String, inUse: Bool) {
         guard isOpen else { return }
-        var shown = Self.content(answer, memory: memory)
+        var shown = Self.content(answer, memory: memory, preference: preference)
         if case var .offered(panel) = shown {
             panel.choose(.harness(harness))
             shown = .offered(panel)
@@ -219,11 +219,14 @@ package final class NewSessionPanel: NSObject {
         redraw()
     }
 
-    static func content(_ answer: Answer, memory: ModeMemory) -> NewSessionView.Content {
+    /// How the person works, as the server keeps it: what the panel offers.
+    var preference = FormPreference.terminal
+
+    static func content(_ answer: Answer, memory: ModeMemory, preference: FormPreference = .terminal) -> NewSessionView.Content {
         switch answer {
         case let .failed(sentence, remedy): return .refused(sentence: sentence, remedy: remedy, shell: false)
         case let .agents(agents):
-            guard let refusal = agents.refusal else { return .offered(NewSession(agents, memory: memory)) }
+            guard let refusal = agents.refusal else { return .offered(NewSession(agents, memory: memory, preference: preference)) }
             return .refused(sentence: refusal.message, remedy: NewSessionWords.remedy(refusal), shell: refusal.code == .known(.notYourWorkspace))
         }
     }
@@ -291,6 +294,10 @@ package final class NewSessionPanel: NSObject {
         case let (.mode(mode), .offered(panel)):
             var chosen = panel
             chosen.choose(mode: mode)
+            showing(chosen)
+        case let (.form(form), .offered(panel)):
+            var chosen = panel
+            chosen.choose(form: form)
             showing(chosen)
         case let (.way(way), .offered(panel)):
             var chosen = panel
@@ -481,7 +488,7 @@ package final class NewSessionView: NSView {
     }
 
     enum Act: Equatable {
-        case choose(NewSession.Choice), mode(String), way(Way), storeKey, learnMore, start, shell, close
+        case choose(NewSession.Choice), mode(String), form(SessionForm), way(Way), storeKey, learnMore, start, shell, close
     }
 
     var look: Look {
@@ -619,6 +626,9 @@ package final class NewSessionView: NSView {
             if !panel.agents.running {
                 square = quietLine(NewSessionWords.stopped(workspace), y: &y, width: width)
             }
+            if panel.choices.isEmpty, panel.filter.isEmpty {
+                square = quietLine(NewSessionWords.noChat, y: &y, width: width)
+            }
             hairlines.append(y)
             y = list(panel, workspace: workspace, y: y, width: width, room: room)
             y = options(panel, line: line, y: y, width: width)
@@ -740,11 +750,16 @@ package final class NewSessionView: NSView {
             if let remedy = NewSessionWords.remedy(refusal) { y = place(quiet(remedy, width: inner), x: x, y: y + 4, width: inner) }
             return y + 14
         }
+        let modes = panel.modes(of: harness)
         let mode = panel.mode(of: harness) ?? offer.modeDefault, way = panel.way(of: harness) ?? .signIn
         let after = x + Self.labelWidth + 10, room = x + inner - after
-        if !offer.modes.isEmpty {
-            let about = NewSessionWords.about(offer, mode: mode)
-            y = modeLine(offer, mode: mode, name: panel.risky ? NewSessionWords.modeWarning : NewSessionWords.mode, x: x, after: after, y: y, room: room)
+        let forms = panel.forms(of: harness)
+        if forms.count > 1, let form = panel.form(of: harness) {
+            y = formLine(forms, form: form, x: x, after: after, y: y, room: room) + Self.gap
+        }
+        if !modes.isEmpty {
+            let about = modes.first { $0.mode == mode }?.about ?? ""
+            y = modeLine(modes, mode: mode, name: panel.risky ? NewSessionWords.modeWarning : NewSessionWords.mode, x: x, after: after, y: y, room: room)
             y = help(about, warns: panel.risky, x: after, y: y + 4, width: room) + Self.gap
         }
         y = signInLine(offer, way: way, x: x, after: after, y: y, room: room)
@@ -841,10 +856,10 @@ package final class NewSessionView: NSView {
     /// "Mode" and the pop-up of the server's labels, named `name` to VoiceOver, or, for a harness of
     /// one mode, its label said as a value is, in ink, where a pop-up's title would stand; where the
     /// line ends.
-    private func modeLine(_ offer: AgentOffer, mode: String, name: String, x: Double, after: Double, y: Double, room: Double) -> Double {
+    private func modeLine(_ offered: [AgentMode], mode: String, name: String, x: Double, after: Double, y: Double, room: Double) -> Double {
         placeLabel(NewSessionWords.mode, x: x, y: y)
-        let title = offer.modes.first { $0.mode == mode }?.label ?? mode
-        guard offer.modes.count > 1 else {
+        let title = offered.first { $0.mode == mode }?.label ?? mode
+        guard offered.count > 1 else {
             let value = Self.label(Self.text(title, .systemFont(ofSize: ButtonSize.small.label), look.text, direction: direction).cut(.byTruncatingTail)), size = value.fittingSize
             value.frame = mirrored(NSRect(x: after, y: y + (ButtonSize.small.height - Double(size.height)) / 2, width: min(Double(size.width), room), height: Double(size.height)))
             value.setAccessibilityLabel(name)
@@ -854,7 +869,7 @@ package final class NewSessionView: NSView {
             return y + ButtonSize.small.height
         }
         let menu = NSMenu()
-        for each in offer.modes {
+        for each in offered {
             let item = NSMenuItem(title: each.label, action: #selector(choseMode(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = each.mode
@@ -862,6 +877,21 @@ package final class NewSessionView: NSView {
             menu.addItem(item)
         }
         modes = popUp(title, menu: menu, name: name, x: after, y: y, room: room)
+        return y + ButtonSize.small.height
+    }
+
+    /// "Form" and its pop-up, Chat or Terminal, for a person who works in both; where the line ends.
+    private func formLine(_ forms: [SessionForm], form: SessionForm, x: Double, after: Double, y: Double, room: Double) -> Double {
+        placeLabel(NewSessionWords.form, x: x, y: y)
+        let menu = NSMenu()
+        for each in forms {
+            let item = NSMenuItem(title: NewSessionWords.form(each), action: #selector(choseForm(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = each.rawValue
+            item.state = each == form ? .on : .off
+            menu.addItem(item)
+        }
+        _ = popUp(NewSessionWords.form(form), menu: menu, name: NewSessionWords.form, x: after, y: y, room: room)
         return y + ButtonSize.small.height
     }
 
@@ -1010,6 +1040,11 @@ package final class NewSessionView: NSView {
     @objc private func choseWay(_ item: NSMenuItem) {
         guard let way = (item.representedObject as? String).flatMap(Way.init(rawValue:)) else { return }
         on(.way(way))
+    }
+
+    @objc private func choseForm(_ item: NSMenuItem) {
+        guard let form = (item.representedObject as? String).flatMap(SessionForm.init(rawValue:)) else { return }
+        on(.form(form))
     }
 
     @objc private func choseMode(_ item: NSMenuItem) {

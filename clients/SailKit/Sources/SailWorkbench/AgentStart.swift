@@ -397,6 +397,13 @@ public enum NewSessionWords {
         return said.first(where: fits) ?? keys.joined(separator: " · ")
     }
     public static let mode = "Mode"
+    public static let form = "Form"
+    /// What a person who works in chats alone is told where no harness of the workspace chats.
+    public static let noChat = "Nothing here opens as a chat."
+
+    public static func form(_ form: SessionForm) -> String {
+        form == .chat ? "Chat" : "Terminal"
+    }
     /// What VoiceOver hears as the Mode pop-up's name where the chosen mode is risky; the words under
     /// it, after the warning mark, say why.
     public static let modeWarning = "Mode, warning"
