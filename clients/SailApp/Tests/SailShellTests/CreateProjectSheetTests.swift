@@ -339,6 +339,23 @@ import Testing
         #expect(abs(rtl.minX - (235 - ltr.maxX)) < 0.5 && abs(rtl.minY - ltr.minY) < 0.5, "right to left at \(rtl), left to right at \(ltr)")
     }
 
+    /// A head with no count, the control plane's, holds its action at its end, mirrored right to
+    /// left, and a long host yields to it, cut to end 8 pt before it.
+    @Test func aHeadsActionWithNoCountStandsAtItsEnd() throws {
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            let plus = SailButton(icon: .plus, label: "Create Project", kind: .quiet, size: .small, look: .light, target: nil, action: nil)
+            let host = WorkspacesScrollTests.longHost
+            let cell = HeadCell(host, count: nil, icon: .cloud, at: (14, 18), look: .light, mono: try LabelFont(directory: LookTests.fonts), hairline: false, action: plus)
+            cell.userInterfaceLayoutDirection = direction
+            cell.frame = NSRect(x: 0, y: 0, width: 235, height: 30)
+            let box = plus.alignmentRect(forFrame: plus.frame), title = cell.titleFrame
+            let end = direction == .rightToLeft ? Double(box.minX) : 235 - Double(box.maxX)
+            let room = direction == .rightToLeft ? Double(title.minX) - Double(plus.frame.maxX) : Double(plus.frame.minX) - Double(title.maxX)
+            #expect(abs(end - 18) < 0.5, "\(direction): the + ends \(end) pt from the head's edge, not at its end")
+            #expect(room > HeadCell.countGap - 0.5 && cell.fitted.string != host.uppercased(), "\(direction): \(cell.fitted.string) at \(title), the + at \(plus.frame)")
+        }
+    }
+
     /// The head's tooltip and its +'s never show together, and the + takes a click over a cut host.
     @Test func aHeadsTooltipGivesWayToItsAction() throws {
         let plus = SailButton(icon: .plus, label: "Create Project", kind: .quiet, size: .small, look: .light, target: nil, action: nil)

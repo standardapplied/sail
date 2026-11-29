@@ -955,11 +955,12 @@ package final class HeadCell: NSView {
         leading + (icon == nil ? 0 : Self.iconSide + Self.iconGap)
     }
 
-    /// Its action placed 8 pt before the count, at the width it is given.
+    /// Its action placed 8 pt before the count, or where the count would end with none, at the
+    /// width it is given.
     override package func resizeSubviews(withOldSize _: NSSize) {
         guard let action = subviews.first else { return }
-        let size = action.intrinsicContentSize, top = hairline ? 1.0 : 0, count = countFrame
-        let x = userInterfaceLayoutDirection == .rightToLeft ? Double(count.maxX) + Self.countGap : Double(count.minX) - Self.countGap - Double(size.width)
+        let size = action.intrinsicContentSize, top = hairline ? 1.0 : 0, count = countFrame, gap = count.width > 0 ? Self.countGap : 0
+        let x = userInterfaceLayoutDirection == .rightToLeft ? Double(count.maxX) + gap : Double(count.minX) - gap - Double(size.width)
         action.frame = action.frame(forAlignmentRect: NSRect(x: x, y: top + (Double(bounds.height) - top - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height)))
     }
 
