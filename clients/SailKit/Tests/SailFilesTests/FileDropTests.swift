@@ -1,0 +1,211 @@
+import Foundation
+import SailAPI
+@testable import SailFiles
+import SailKitTestSupport
+import SailTerminal
+import SailTerminalWire
+import Synchronization
+import Testing
+
+/// A drop from this machine's disk against a played runner door speaking the drop frames: a tree
+/// sent depth-first with links skipped and `.DS_Store` left out, landed whole; a taken name kept
+/// beside; the runner's refusal said in its words; a cut connection resumed from what the runner
+/// holds, no finished file sent again; a drop cancelled while it waits to resume ended there; one
+/// the runner no longer holds said so.
+@Suite(.timeLimit(.minutes(1))) struct FileDropTests {
+    /// A folder of this test's own, removed when it ends.
+    final class Disk {
+        let root: URL
+
+        init() throws {
+            root = FileManager.default.temporaryDirectory.appendingPathComponent("drop-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        @discardableResult
+        func file(_ path: String, _ bytes: [UInt8], executable: Bool = false) throws -> String {
+            let url = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(bytes).write(to: url)
+            if executable { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+            return url.path
+        }
+
+        func path(_ path: String) -> String {
+            root.appendingPathComponent(path).path
+        }
+    }
+
+    static func drop(_ door: FakeRunnerDoor, _ sources: [FileDrop.Source], into target: FileDrop.Target = .folder("/home/dev/workspace"), waiting: @escaping @Sendable () -> Void = {}) -> FileDrop {
+        FileDrop(
+            project: "harbor", workspace: "dock", door: .runner(FilesSessionTests.Desk(door)), target: target, sources: sources,
+            timeout: Patience.answer, retry: .zero
+        ) { _ in waiting() }
+    }
+
+    static func bytes(_ count: Int, seed: UInt8) -> [UInt8] {
+        (0 ..< count).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ Int(seed)) }
+    }
+
+    @Test func aTreeLandsWholeDepthFirstWithLinksSkippedAndNoDSStore() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        try disk.file("docs/deep/notes.md", Array("deep".utf8))
+        try disk.file("docs/run.sh", Array("echo".utf8), executable: true)
+        try disk.file("docs/.DS_Store", [0])
+        try FileManager.default.createSymbolicLink(atPath: disk.path("docs/link"), withDestinationPath: "/etc/passwd")
+        try disk.file("report.txt", Array("report".utf8))
+        let drop = Self.drop(door, [.init(path: disk.path("docs"), clash: .keepBoth), .init(path: disk.path("report.txt"), clash: .replace)])
+        let last = Mutex<FileDrop.Progress?>(nil)
+        let watching = Task { for await progress in drop.progress { last.withLock { $0 = progress } } }
+        let outcome = await drop.run()
+        await watching.value
+        #expect(outcome == .landed(names: ["docs", "report.txt"], skipped: 1))
+        #expect(door.dropped == [
+            "begin", "entry docs", "entry docs/deep", "entry docs/deep/notes.md", "bytes 4", "file-end", "entry docs/run.sh", "bytes 4",
+            "file-end", "entry report.txt", "bytes 6", "file-end", "end",
+        ])
+        #expect(door.file("/home/dev/workspace/docs/deep/notes.md") == Array("deep".utf8))
+        #expect(door.file("/home/dev/workspace/report.txt") == Array("report".utf8))
+        #expect(last.withLock { $0 } == FileDrop.Progress(items: 5, bytes: 14, totalItems: 5, totalBytes: 14, resuming: false))
+    }
+
+    @Test func theRunnerIsToldEachEntryAsItIsOnThisMachine() throws {
+        let disk = try Disk()
+        try disk.file("tool", Array("#!".utf8), executable: true)
+        try disk.file("Cafe\u{301}.txt", [1, 2])
+        var entries: [DropEntry] = []
+        let walk = DropWalk(sources: [.init(path: disk.path("tool"), clash: .keepBoth), .init(path: disk.path("Cafe\u{301}.txt"), clash: .keepBoth)])
+        try walk.walk { entries.append($0.entry); return true }
+        #expect(entries.map(\.path) == ["tool", FileName("Caf\u{e9}.txt")])
+        #expect(entries.map(\.executable) == [true, false])
+        #expect(entries.map(\.size) == [2, 2])
+        #expect(entries.allSatisfy { abs($0.mtimeSeconds - Int64(Date().timeIntervalSince1970)) < 600 })
+    }
+
+    @Test func aTakenNameIsKeptBesideIt() async throws {
+        let door = try FakeRunnerDoor()
+        door.setFile("/home/dev/workspace/report.txt", Array("old".utf8))
+        let disk = try Disk()
+        let report = try disk.file("report.txt", Array("new".utf8))
+        let outcome = await Self.drop(door, [.init(path: report, clash: .keepBoth)]).run()
+        #expect(outcome == .landed(names: ["report.txt 2"], skipped: 0))
+        #expect(door.file("/home/dev/workspace/report.txt") == Array("old".utf8))
+    }
+
+    @Test func aDropTheRunnerRefusesIsSaidInItsWords() async throws {
+        let door = try FakeRunnerDoor()
+        door.refuseNextDrop(.noSpace, saying: "The workspace's disk or quota has no room for this drop. Nothing was added.")
+        let disk = try Disk()
+        let outcome = await Self.drop(door, [.init(path: try disk.file("a", [1]), clash: .keepBoth)]).run()
+        #expect(outcome == .refused(kind: .known(.noSpace), message: "The workspace's disk or quota has no room for this drop. Nothing was added."))
+        #expect(door.dropped == ["begin"])
+    }
+
+    @Test func nothingDroppableIsSaidSoAndNothingIsAsked() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        try FileManager.default.createSymbolicLink(atPath: disk.path("link"), withDestinationPath: "/etc/passwd")
+        let outcome = await Self.drop(door, [.init(path: disk.path("link"), clash: .keepBoth)]).run()
+        #expect(outcome == .failed("Nothing here can be dropped: links, and what is neither a file nor a folder, are skipped."))
+        #expect(door.dropped == [])
+    }
+
+    @Test func aDropIntoASessionNamesItsSession() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        let outcome = await Self.drop(door, [.init(path: try disk.file("shot.png", [9, 9]), clash: .keepBoth)], into: .session("in-dock")).run()
+        #expect(outcome == .landed(names: ["shot.png"], skipped: 0))
+        #expect(door.file("/drops/in-dock/shot.png") == [9, 9])
+    }
+
+    /// A connection cut mid-file resumes on a new ticket from what the runner holds: the file it had
+    /// whole is not sent again, the one under way goes on from the runner's bytes, its digest made
+    /// again from those read back here.
+    @Test func aCutConnectionResumesFromWhatTheRunnerHolds() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        let first = Self.bytes(600 << 10, seed: 1), second = Self.bytes(700 << 10, seed: 2)
+        try disk.file("drop/a.bin", first)
+        try disk.file("drop/b.bin", second)
+        door.cutDrop(after: 700 << 10)
+        let resuming = Mutex(false)
+        let drop = Self.drop(door, [.init(path: disk.path("drop"), clash: .keepBoth)])
+        let watching = Task { for await progress in drop.progress where progress.resuming { resuming.withLock { $0 = true } } }
+        let outcome = await drop.run()
+        await watching.value
+        #expect(outcome == .landed(names: ["drop"], skipped: 0))
+        #expect(resuming.withLock { $0 })
+        #expect(door.file("/home/dev/workspace/drop/a.bin") == first)
+        #expect(door.file("/home/dev/workspace/drop/b.bin") == second)
+        let after = door.dropped.split(separator: "resume", omittingEmptySubsequences: false)
+        #expect(after.count == 2)
+        #expect(Array(after[1]) == ["entry drop/b.bin", "bytes \(second.count - DropEntry.chunk)", "file-end", "end"])
+        #expect(door.dropped.filter { $0 == "entry drop/a.bin" }.count == 1)
+    }
+
+    @Test func aDropCancelledWhileItWaitsToResumeIsEndedThere() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        try disk.file("big.bin", Self.bytes(600 << 10, seed: 3))
+        door.cutDrop(after: 1)
+        let drop = Mutex<FileDrop?>(nil)
+        let made = Self.drop(door, [.init(path: disk.path("big.bin"), clash: .keepBoth)]) { drop.withLock { $0?.cancel() } }
+        drop.withLock { $0 = made }
+        #expect(await made.run() == .cancelled)
+        while door.dropped.last != "cancel" {
+            await Task.yield()
+        }
+        #expect(door.dropped.suffix(2) == ["resume", "cancel"])
+        #expect(door.dropsHeld == 0)
+    }
+
+    @Test func aDropTheRunnerNoLongerHoldsIsSaidSo() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        try disk.file("big.bin", Self.bytes(600 << 10, seed: 4))
+        door.cutDrop(after: 1)
+        let outcome = await Self.drop(door, [.init(path: disk.path("big.bin"), clash: .keepBoth)]) { door.expireDrops() }.run()
+        #expect(outcome == .refused(
+            kind: .known(.notResumable),
+            message: "That drop cannot be resumed: it ended, or waited more than 2 minutes. Nothing was added; drop again."
+        ))
+    }
+
+    /// The seam's speed on this machine, printed for a reader and never judged: CryptoKit and
+    /// Compression on a Mac, SailKit's own hash and no compression on Linux, whose debug build is
+    /// slow, so it hashes less there.
+    @Test func theSeamsSpeedIsPrinted() {
+        let chunks = DropSeam.compresses ? 256 : 4
+        let line = Array("let drop = FileDrop(project: name)\n".utf8)
+        let text = (0 ..< DropEntry.chunk).map { line[$0 % line.count] }
+        var digest = DropSeam.Digest()
+        let clock = ContinuousClock()
+        let hashing = clock.measure {
+            text.withUnsafeBytes { bytes in
+                for _ in 0 ..< chunks { digest.update(bytes) }
+            }
+        }
+        #expect(digest.finalize().count == 32)
+        var deflated = 0
+        let deflating = clock.measure {
+            text.withUnsafeBytes { bytes in
+                for _ in 0 ..< chunks { deflated += DropSeam.deflated(bytes)?.count ?? DropEntry.chunk }
+            }
+        }
+        let megabytes = Double(chunks * DropEntry.chunk) / 1e6
+        let squeezed = DropSeam.compresses
+            ? "deflate \(Int(megabytes / Self.seconds(deflating))) MB/s to \(deflated * 100 / (chunks * DropEntry.chunk))% of its size"
+            : "no compression on this platform"
+        print("drop seam: sha256 \(Int(megabytes / Self.seconds(hashing))) MB/s, \(squeezed), over \(Int(megabytes)) MB")
+        #expect(DropSeam.compresses == (deflated < chunks * DropEntry.chunk))
+    }
+
+    static func seconds(_ duration: Duration) -> Double {
+        max(Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18, 1e-9)
+    }
+}
