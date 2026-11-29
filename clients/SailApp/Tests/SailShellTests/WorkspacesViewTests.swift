@@ -1154,9 +1154,10 @@ import Testing
         let (project, window) = try Self.project(width: 900)
         defer { window.orderOut(nil) }
         let scenes = Dictionary(uniqueKeysWithValues: Self.scenes(project))
-        try #require(scenes["listed"])()
+        let listed = try #require(scenes["listed"]), stale = try #require(scenes["stale"])
+        listed()
         #expect(project.skeleton.count.stringValue.isEmpty, "a listed page's foot says \(project.skeleton.count.stringValue)")
-        try #require(scenes["stale"])()
+        stale()
         #expect(project.skeleton.count.stringValue.hasPrefix("listed "), "a stale page's foot says \(project.skeleton.count.stringValue)")
         let (local, shown) = try Self.local(width: 900, Self.shells)
         defer { shown.orderOut(nil) }
