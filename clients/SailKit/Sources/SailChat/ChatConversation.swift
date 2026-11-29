@@ -328,10 +328,11 @@ public final class ChatConversation {
     }
 
     /// What Try Again on failed turn `row` sends: the last message before it, while the chat's last
-    /// turn failed, on that failure, and a message of the person's began it.
+    /// turn failed, on that failure, a message of the person's began it, and none is being sent: a
+    /// second press while the first is sent would run the turn twice.
     public func retry(_ row: ChatModel.Row) -> String? {
         let rows = model.rows
-        guard model.state == .error, !model.selfStarted, let last = rows.lastIndex(where: { if case .failed = $0.kind { true } else { false } }), rows[last].id == row.id else { return nil }
+        guard model.state == .error, !model.selfStarted, model.sending.isEmpty, let last = rows.lastIndex(where: { if case .failed = $0.kind { true } else { false } }), rows[last].id == row.id else { return nil }
         return rows[..<last].lazy.reversed().compactMap { if case let .said(text) = $0.kind { text } else { nil } }.first
     }
 

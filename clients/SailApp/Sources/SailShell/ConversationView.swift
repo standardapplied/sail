@@ -39,6 +39,8 @@ final class ConversationView: NSView {
     private var laying = false
     /// Whether it follows the newest line: the person is at the bottom, or jumped there.
     private(set) var pinned = true
+    /// The newest card come in a draw while it followed the bottom, until it lands.
+    private var arriving: Int?
     /// The open call's row the working line speaks for, held back while it runs.
     private(set) var held: Int?
     /// The rows' height, the held one taking none.
@@ -135,7 +137,30 @@ final class ConversationView: NSView {
         if let said { working.show(said, now: now) }
         working.isHidden = said == nil
         showPending(model.sending.filter { !$0.queued }.map(\.text))
+        if pinned, let asking = (known ..< rows.count).last(where: { Self.asks(rows[$0]) }) { arriving = asking }
         relayout()
+    }
+
+    private static func asks(_ row: ChatModel.Row) -> Bool {
+        if case let .request(request) = row.kind { request.closed == nil && request.asksOnACard } else { false }
+    }
+
+    /// The card just come, at the first layout with a width after: one whose top is out of sight
+    /// at the bottom lands once with its top in sight, and the pane follows the bottom no more, so
+    /// the person reads what is asked before its answer, then scrolls down to it.
+    private func land() {
+        guard let index = arriving, tops.indices.contains(index) else { return }
+        arriving = nil
+        let top = lift + tops[index]
+        guard pinned, top + Self.top < Double(scroll.contentView.bounds.minY) else { return }
+        pinned = false
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: top))
+    }
+
+    /// What is in sight stays where it is through the draw that follows, as a card under the
+    /// pointer changes its height: the pane follows the bottom no more, unless it is still there.
+    func keepInSight() {
+        pinned = false
     }
 
     /// Only the working line's time changed.
@@ -214,6 +239,8 @@ final class ConversationView: NSView {
             let y = lift + Self.top + tops[anchor.row] + anchor.offset
             scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, Double(document.frame.height) - viewport))))
         }
+        land()
+        pinned = pinned || atBottom
         scroll.reflectScrolledClipView(scroll.contentView)
         jump.isHidden = pinned || rows.isEmpty
         raised.isHidden = jump.isHidden

@@ -16,7 +16,7 @@ import Testing
     static let ids = (always: "00000000-0000-7000-8000-000000000009", allow: "00000000-0000-7000-8000-000000000010", stamp: "00000000-0000-7000-8000-000000000011")
 
     /// A pane on chat six over `transport`, signed in as the desk's person, having read up to `seq`.
-    static func pane(_ transport: any Transport, to seq: Int64, look: Look = .light, width: Double = 900) async throws -> ChatPane {
+    static func pane(_ transport: any Transport, to seq: Int64, look: Look = .light, width: Double = 900, height: Double = 2000) async throws -> ChatPane {
         var bench = Workbench()
         let id = bench.newChat(in: ChatPaneTests.dock, agent: ChatPaneTests.claude)
         bench.bind(id, to: six)
@@ -28,7 +28,7 @@ import Testing
             try #require(bench.panes[id]), conversation: conversation, readers: readers, look: look, mono: try LabelFont(directory: LookTests.fonts),
             titles: try TitleFont(directory: LookTests.fonts)
         )
-        view.frame = NSRect(x: 0, y: 0, width: width, height: 2000)
+        view.frame = NSRect(x: 0, y: 0, width: width, height: height)
         view.follow()
         try #require(await RunnerTabTests.until { view.conversation.model.last >= seq })
         view.layoutSubtreeIfNeeded()
@@ -46,7 +46,7 @@ import Testing
     /// The disclosure of what Always Allow keeps on `card`, opened.
     static func opened(_ card: RequestCard) throws -> MessageText {
         let always = try #require(card.always, "no disclosure of what Always Allow keeps")
-        always.toggle()
+        always.onToggle()
         return try #require(card.parts.compactMap { $0 as? MessageText }.first { !$0.isHidden && $0.string.hasPrefix("Allow") })
     }
 
@@ -81,7 +81,7 @@ import Testing
         #expect(always.textStorage?.attribute(ChatInk.code, at: code.location, effectiveRange: nil) == nil, "the kept words' code is a chip")
         #expect((always.textStorage?.attribute(.font, at: code.location, effectiveRange: nil) as? NSFont)?.isFixedPitch == true)
         #expect(always.textStorage?.attribute(.foregroundColor, at: code.location, effectiveRange: nil) as? NSColor == NSColor(look.textSecondary))
-        try #require(card.always).toggle()
+        try #require(card.always).onToggle()
         #expect(card.parts.filter { !$0.isHidden }.count == 3, "the kept words did not close")
         #expect(view.composer.send.kind == .secondary, "two primaries while the card waits")
         #expect(Self.titles(card.foot.leading) == ["Allow", "Always Allow"] && Self.titles(card.foot.trailing) == ["Don’t Allow"])
@@ -246,6 +246,92 @@ import Testing
         let boxes = card.foot.buttons.map { $0.alignmentRect(forFrame: $0.frame) }
         #expect(boxes.allSatisfy { card.foot.bounds.contains($0) }, "a button runs out of a 140 pt card: \(boxes) in \(card.foot.bounds)")
         #expect(zip(boxes, boxes.dropFirst()).allSatisfy { !$0.intersects($1) }, "buttons overlap in a 140 pt card: \(boxes)")
+        view.stopFollowing()
+    }
+
+    /// A desk on chat six through seq 11 and then `count` messages: more than a 684 pt pane shows.
+    static func long(_ count: Int = 30) throws -> ChatDesk {
+        let desk = try ChatDesk("chat-items-answered", through: 11)
+        for index in 1 ... count {
+            try desk.append("message", to: six, ["text": "Message \(index), long enough to take a line or two in the column."])
+        }
+        return desk
+    }
+
+    /// Two questions of five choices with what each means: taller than a 684 pt pane shows.
+    static func tall(_ id: String) -> [String: any Sendable] {
+        func asked(_ question: String, _ header: String, multiple: Bool, _ choices: [(String, String)]) -> [String: any Sendable] {
+            ["question": question, "header": header, "multi_select": multiple, "clipped": false, "choices": choices.map { ["label": $0.0, "about": $0.1, "clipped": false] as [String: any Sendable] }]
+        }
+        return ["id": id, "call": "toolu_\(id)", "questions": [
+            asked("Which colors should the pier signs use?", "Colors", multiple: true, [("Red", "As the harbor office’s signs"), ("Blue", "As the harbor map"), ("Green", "As the berth markers")]),
+            asked("Which size?", "Size", multiple: false, [("Small", "Fits on a phone"), ("Large", "Fills the welcome page")]),
+        ]]
+    }
+
+    static func inSight(_ part: NSView, of view: ChatPane) -> Bool {
+        view.rows.scroll.contentView.bounds.contains(part.convert(part.bounds, to: view.rows.document))
+    }
+
+    static func atBottom(_ view: ChatPane) -> Bool {
+        abs(Double(view.rows.scroll.contentView.bounds.maxY) - Double(view.rows.document.frame.height)) < 1
+    }
+
+    /// A card taller than what is in sight lands once with its top in sight and the pane follows the
+    /// bottom no more; the person scrolled down to Answer stays there through a draw, a change of
+    /// look and a narrower window; a request after it that fits lands at the bottom as before; and
+    /// scrolled up elsewhere, the person stays where they are.
+    @Test func aTallCardLandsOnceWithItsTopInSight() async throws {
+        let desk = try Self.long()
+        let view = try await Self.pane(desk, to: 41, height: 684)
+        let clip = view.rows.scroll.contentView
+        #expect(view.rows.pinned && Self.atBottom(view))
+        try desk.append("question", to: Self.six, Self.tall("q-1"))
+        #expect(await RunnerTabTests.until { Self.cards(view).count == 1 })
+        let card = try #require(Self.cards(view).first)
+        try #require(card.frame.height > clip.bounds.height, "the card fits: \(card.frame.height) pt in \(clip.bounds.height)")
+        #expect(Self.inSight(card.eyebrow, of: view) && !view.rows.pinned && !view.rows.jump.isHidden, "the card landed with its eyebrow out of sight")
+        clip.scroll(to: NSPoint(x: 0, y: Double(view.rows.document.frame.height) - Double(clip.bounds.height)))
+        view.rows.scroll.reflectScrolledClipView(clip)
+        try desk.append("mode_changed", to: Self.six, ["mode": "plan"])
+        #expect(await RunnerTabTests.until { view.conversation.model.mode == "plan" && !view.drawPending })
+        view.paint(.dark)
+        view.frame.size.width = 700
+        view.layoutSubtreeIfNeeded()
+        #expect(view.rows.pinned && Self.atBottom(view), "the card took the person back to its top")
+        try desk.append("permission", to: Self.six)
+        #expect(await RunnerTabTests.until { Self.cards(view).count == 2 })
+        view.layoutSubtreeIfNeeded()
+        let fits = try #require(Self.cards(view).last)
+        #expect(view.rows.pinned && Self.atBottom(view) && Self.inSight(fits, of: view), "a card that fits did not land at the bottom")
+        clip.scroll(to: NSPoint(x: 0, y: 300))
+        view.rows.scroll.reflectScrolledClipView(clip)
+        let shown = Double(clip.bounds.minY)
+        try desk.append("question", to: Self.six, Self.tall("q-2"))
+        #expect(await RunnerTabTests.until { view.conversation.model.held.count == 3 && !view.drawPending })
+        view.layoutSubtreeIfNeeded()
+        #expect(abs(Double(clip.bounds.minY) - shown) < 1 && !view.rows.pinned, "a card moved the person scrolled up from \(shown) to \(clip.bounds.minY)")
+        view.stopFollowing()
+    }
+
+    /// Opening what Always Allow keeps leaves its line where it is on screen, the words under it,
+    /// though the pane followed the bottom; closing it leaves the line there too, and the pane
+    /// back at the bottom follows it again.
+    @Test func whatAlwaysAllowKeepsOpensUnderItsLine() async throws {
+        let desk = try Self.long()
+        try desk.append("permission", to: Self.six, ["words": "Run the berth tests", "always": [["words": ["Allow any command that starts with `./gradlew test`, from now on, for every Claude Code chat and terminal in this workspace (kept in the workspace’s .claude/settings.local.json)."]]]])
+        let view = try await Self.pane(desk, to: 42, height: 684)
+        let card = try #require(Self.cards(view).first), line = try #require(card.always)
+        #expect(view.rows.pinned && Self.inSight(line, of: view))
+        let at = line.convert(line.bounds, to: view.rows).minY
+        let words = try Self.opened(card)
+        view.layoutSubtreeIfNeeded()
+        #expect(abs(Double(line.convert(line.bounds, to: view.rows).minY - at)) < 1, "the line moved from \(at) to \(line.convert(line.bounds, to: view.rows).minY) as it opened")
+        #expect(words.frame.minY >= line.frame.maxY)
+        line.onToggle()
+        view.layoutSubtreeIfNeeded()
+        #expect(abs(Double(line.convert(line.bounds, to: view.rows).minY - at)) < 1, "the line moved as it closed")
+        #expect(view.rows.pinned && view.rows.jump.isHidden, "back at the bottom, Jump to Latest still shows")
         view.stopFollowing()
     }
 

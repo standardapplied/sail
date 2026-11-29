@@ -235,8 +235,8 @@ final class LineRow: RowView {
         case let .request(request) where !request.asksOnACard:
             let conversation = host?.conversation
             let folded = ChatWords.folded(request, harness: conversation?.agent.display ?? "", person: conversation?.person())
-            add(folded.asked, ink.look.textSecondary)
-            add((folded.asked.isEmpty || folded.outcome.isEmpty ? "" : " · ") + folded.outcome, ink.look.textTertiary)
+            add(folded.line, ink.look.textTertiary)
+            said.addAttribute(.foregroundColor, value: NSColor(ink.look.textSecondary), range: NSRange(location: 0, length: (folded.asked as NSString).length))
         default: return false
         }
         text.show(said)

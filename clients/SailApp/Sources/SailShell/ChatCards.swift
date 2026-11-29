@@ -495,12 +495,8 @@ final class Disclosure: Fitted {
         nil
     }
 
-    func toggle() {
-        onToggle()
-    }
-
     override func mouseDown(with _: NSEvent) {
-        toggle()
+        onToggle()
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {

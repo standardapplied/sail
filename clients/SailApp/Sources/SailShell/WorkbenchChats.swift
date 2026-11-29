@@ -128,27 +128,20 @@ extension WorkbenchView {
         model.focusedPane.flatMap { chats[$0.id] }
     }
 
-    /// The button titled `title`, or the line opening what it names, on the newest card of the
-    /// chat in front that offers one.
+    /// The button titled `title`, the line opening what it names, or the first choice of that
+    /// label (Other for Other's), on the newest card of the chat in front that offers one.
     package func cardControl(_ title: String) -> NSView? {
         frontChat?.rows.live.sorted { $0.key < $1.key }.compactMap { _, row -> NSView? in
             guard let card = row as? CardRow else { return nil }
             if let always = (card as? RequestCard)?.always, always.words.string == title { return always }
+            if let choice = (card as? RequestCard)?.choices.first(where: { $0.name.string == title }) { return choice }
             return card.foot.buttons.first { $0.title == title }
         }.last
     }
 
-    /// The newest card of the chat in front scrolled to the top of the conversation in sight:
-    /// false with none.
-    package func scrollChatToNewestCard() -> Bool {
-        guard let card = frontChat?.rows.live.sorted(by: { $0.key < $1.key }).compactMap({ $0.value as? CardRow }).last else { return false }
-        return card.scrollToVisible(NSRect(x: 0, y: -12, width: 1, height: 1))
-    }
-
-    /// The chat in front's conversation back at its newest row, following it: false with no chat.
-    package func chatJumpToLatest() -> Bool {
-        frontChat?.rows.jumpToLatest()
-        return frontChat != nil
+    /// The chat in front's Jump to Latest while it shows.
+    package var chatJump: NSView? {
+        frontChat.map(\.rows.jump).flatMap { $0.isHidden ? nil : $0 }
     }
 
     /// The chat in front's mode menu, as its button.

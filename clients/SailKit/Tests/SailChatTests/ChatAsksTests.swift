@@ -271,6 +271,11 @@ import Testing
         #expect(draft.chose(nil, in: 0), "typing under a chosen Other took it away")
         draft.write("xy", in: 0, multiple: true)
         #expect(draft.chose(nil, in: 1) && draft.chose(nil, in: 0) && draft.words(in: 1) == "teal, on weekends", "typing under Other did not keep Other chosen")
+        draft.choose("Red", in: 0, multiple: true)
+        draft.write("", in: 0, multiple: true)
+        #expect(!draft.chose(nil, in: 0) && draft.answer(question) == .answer(["Which colors?": .init(chosen: ["Red"]), "Which size?": .init(own: "teal, on weekends")]), "Other's words erased kept Other chosen with nothing to say")
+        draft.write("", in: 1, multiple: false)
+        #expect(draft.chose(nil, in: 1), "erasing a single choice's Other took away its one choice")
         let unnamed = try JSONDecoder().decode(ChatItem.Asked.self, from: Data(#"{"header":"Size","choices":[],"multi_select":false,"clipped":false}"#.utf8))
         let bare = try JSONDecoder().decode(ChatItem.Asked.self, from: Data(#"{"choices":[],"multi_select":false,"clipped":false}"#.utf8))
         #expect(QuestionDraft.key(unnamed) == "Size" && QuestionDraft.key(bare) == "")
@@ -354,6 +359,25 @@ import Testing
         itself.conversation.stopFollowing()
     }
 
+    /// Try Again pressed again while its message is being sent offers nothing: the turn runs once.
+    @Test func tryAgainOffersNothingWhileItsMessageIsSent() async throws {
+        let desk = try ChatDesk(), gate = HoldingDesk(desk, holding: "/messages")
+        for (type, fields) in [("message", ["text": "Fix the berths"]), ("failed", [:]), ("turn_ended", [:])] as [(String, [String: any Sendable])] {
+            try desk.append(type, to: six, fields)
+        }
+        let (watched, readers) = Self.following(gate)
+        let conversation = watched.conversation
+        await watched.until { $0.model.last == 3 }
+        let row = try #require(conversation.model.rows.last), text = try #require(conversation.retry(row))
+        let first = Task { await conversation.send(text, following: readers) }
+        await gate.holding()
+        #expect(conversation.retry(row) == nil, "Try Again was offered while its message was being sent")
+        gate.release()
+        _ = await first.value
+        #expect(gate.arrived == 1)
+        conversation.stopFollowing()
+    }
+
     /// Several labels and Other's words go as the person's own words, the labels first, as the
     /// harness reads several choices: the server refuses labels and own words together.
     @Test func aMultipleChoiceWithOtherSendsTheLabelsInTheOwnWords() async throws {
@@ -430,6 +454,24 @@ import Testing
         try desk.append("refused", to: six, ["id": "mode-\(asked)", "words": refused])
         await watched.until { $0.model.last == asked + 3 }
         #expect(conversation.mode == "acceptEdits")
+        conversation.stopFollowing()
+    }
+
+    /// Two changes of mode asked one after the other, both refused, leave the mode in force before
+    /// them; the later refused first, the same.
+    @Test(arguments: [false, true]) func twoRefusedModesGoBackToTheModeInForce(laterFirst: Bool) async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 19)
+        let (watched, _) = Self.following(desk)
+        let conversation = watched.conversation
+        await watched.until { $0.model.last == 19 }
+        await conversation.setMode("plan")
+        await conversation.setMode("acceptEdits")
+        await watched.until { $0.model.last == 21 && $0.mode == "acceptEdits" }
+        for id in laterFirst ? ["mode-21", "mode-20"] : ["mode-20", "mode-21"] {
+            try desk.append("refused", to: six, ["id": id, "words": "That mode is not one this chat has."])
+        }
+        await watched.until { $0.model.last == 23 }
+        #expect(conversation.mode == "default", "both changes were refused, and the menu says \(conversation.mode)")
         conversation.stopFollowing()
     }
 

@@ -125,9 +125,10 @@ extension Driver {
         if step.chatScrollTop == true {
             return shell.thisMac.scrollChatToTop() ? (true, "scrolled to the top") : (false, "no chat in front")
         }
-        if let top = step.chatCardTop {
-            guard top else { return shell.thisMac.chatJumpToLatest() ? (true, "back at the newest row") : (false, "no chat in front") }
-            return shell.thisMac.scrollChatToNewestCard() ? (true, "the newest card's top in sight") : (false, "no card in front to scroll to")
+        if step.chatJump == true {
+            guard let jump = shell.thisMac.chatJump else { return (false, "the chat in front shows no Jump to Latest") }
+            let clicked = await click(jump, at: NSPoint(x: jump.bounds.midX, y: jump.bounds.midY))
+            return (clicked, clicked ? "clicked Jump to Latest" : "could not click Jump to Latest")
         }
         if step.chatDeliver == true {
             let seqs = desk.queued(in: newest)

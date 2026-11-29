@@ -40,8 +40,9 @@ public struct ChatModel: Sendable {
     private var drawnRows = 0
     private var endings: [ChatItemType] = []
     private var requests: [String: Int] = [:]
-    /// The change of mode asked of the chat's process and the mode before it, until it answers.
-    private var modeAsked: (request: String, before: String?)?
+    /// The changes of mode asked of the chat's process, in order, each with the mode before it,
+    /// until each answers.
+    private var modesAsked: [(request: String, before: String?)] = []
     var tools: [String: Slot] = [:]
     private var sends = 0
     private var spoke = false
@@ -203,6 +204,14 @@ public struct ChatModel: Sendable {
         if row < drawnRows { changed.insert(row) }
     }
 
+    /// A change of mode refused: the mode before it is in force again or, while a later change
+    /// waits, the mode that later change goes back to if it is refused too.
+    private mutating func refuseMode(_ id: String?) {
+        guard let at = modesAsked.firstIndex(where: { $0.request == id }) else { return }
+        let before = modesAsked.remove(at: at).before
+        if at < modesAsked.count { modesAsked[at].before = before } else { mode = before }
+    }
+
     private mutating func apply(_ item: ChatItem) {
         switch item.body {
         case let .message(message): said(message, item)
@@ -216,13 +225,13 @@ public struct ChatModel: Sendable {
         case let .answered(answered): close(answered.request, .answered(answered))
         case let .withdrawn(withdrawn): close(withdrawn.id, .withdrawn)
         case let .modeSet(set):
-            modeAsked = set.request.map { ($0, mode) }
+            if let request = set.request { modesAsked.append((request, mode)) } else { modesAsked = [] }
             mode = set.mode
         case let .modeChanged(changed):
-            modeAsked = nil
+            modesAsked = []
             mode = changed.mode
         case let .refused(refused):
-            if let asked = modeAsked, refused.id == asked.request { (mode, modeAsked) = (asked.before, nil) }
+            refuseMode(refused.id)
             draw(item)
         case let .session(session):
             self.session = session

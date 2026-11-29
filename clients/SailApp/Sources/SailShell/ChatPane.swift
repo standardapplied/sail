@@ -294,10 +294,11 @@ final class ChatPane: NSView, CardHost {
         }
     }
 
-    /// A card's height changed: it is measured again at the next draw.
+    /// A card's height changed under the pointer: it is measured again now, what is in sight
+    /// staying where it is.
     func resized() {
-        drawPending = true
-        drawSoon()
+        rows.keepInSight()
+        drawNow()
     }
 
     /// Try Again: `text` sent again as a new message, the field left as it is.

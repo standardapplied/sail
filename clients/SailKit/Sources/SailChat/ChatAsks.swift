@@ -30,10 +30,12 @@ public struct QuestionDraft: Equatable, Sendable {
         chosen[index, default: []].formSymmetricDifference([label])
     }
 
-    /// Other's words on question `index`, which choose Other as they are typed.
+    /// Other's words on question `index`, which choose Other as they are typed; erased on a
+    /// multiple choice, Other is chosen no more, so Answer is not off for want of words.
     public mutating func write(_ words: String, in index: Int, multiple: Bool) {
         own[index] = words
-        if !others.contains(index) { choose(nil, in: index, multiple: multiple) }
+        let wanted = !(multiple && words.isEmpty)
+        if others.contains(index) != wanted { choose(nil, in: index, multiple: multiple) }
     }
 
     /// The answer to `question`, one per question named by its text: the labels chosen in the
