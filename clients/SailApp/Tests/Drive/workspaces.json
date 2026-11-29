@@ -1384,6 +1384,7 @@
   {"name": "c-the-designs-size", "window": [1024, 684]},
   {"name": "c-docks-dock-chosen", "panelChoose": "harbor/dock"},
   {"name": "c-both-plus", "panelPlus": "harbor/dock"},
+  {"name": "c-both-claude-code", "newSessionClick": "Claude Code"},
   {"name": "c-both-offers-a-form", "newSessionSays": ["New session in dock", "Claude Code", "Form", "Mode"]},
   {"name": "c-both-chooses-a-chat", "newSessionForm": "Chat"},
   {"name": "c-both-a-chats-modes", "newSessionSays": ["Form", "Mode"]},
