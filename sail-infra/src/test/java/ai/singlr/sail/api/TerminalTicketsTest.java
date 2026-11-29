@@ -271,7 +271,7 @@ class TerminalTicketsTest {
             "ana",
             1L,
             "",
-            new PtyMessage.Agent("claude-code", "plan", false));
+            new PtyMessage.Agent("claude-code", "plan", false, false));
     assertEquals(
         Map.of(
             "harness", "claude-code", "display", "Claude Code", "mode", "plan", "login", "stored"),
@@ -300,7 +300,7 @@ class TerminalTicketsTest {
             "ana",
             1L,
             "",
-            new PtyMessage.Agent("tide-cli", "default", true));
+            new PtyMessage.Agent("tide-cli", "default", true, false));
     assertEquals(
         Map.of("harness", "tide-cli", "display", "tide-cli", "mode", "default", "login", "inside"),
         WorkspaceSessionsResponse.Session.of(unknown).toMap().get("agent"));

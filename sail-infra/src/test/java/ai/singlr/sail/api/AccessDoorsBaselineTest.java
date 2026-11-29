@@ -583,8 +583,8 @@ class AccessDoorsBaselineTest {
         for (var workspace : List.of("try", "spare", "loose")) {
           for (var agent :
               List.of(
-                  new PtyMessage.Agent("claude-code", "bypassPermissions", false),
-                  new PtyMessage.Agent("claude-code", "default", true))) {
+                  new PtyMessage.Agent("claude-code", "bypassPermissions", false, false),
+                  new PtyMessage.Agent("claude-code", "default", true, false))) {
             var label =
                 asker.getKey()
                     + " starts Claude Code "

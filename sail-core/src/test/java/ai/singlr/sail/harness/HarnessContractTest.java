@@ -218,7 +218,7 @@ class HarnessContractTest {
 
   @ParameterizedTest
   @MethodSource("harnesses")
-  void everyHarnessNamesItsOwnSignInInWordsAndTheFileItKeepsItIn(Harness harness) {
+  void everyHarnessNamesItsOwnSignInInWordsAndRunsAndReadsItWithItsOwnBinary(Harness harness) {
     var signIn = harness.signIn();
 
     assertFalse(signIn.name().isBlank(), harness.yamlName());
@@ -227,12 +227,11 @@ class HarnessContractTest {
         List.of(),
         signIn.how().commands(),
         "the sign-in's sentence is words a person reads in the panel: " + signIn.how());
-    assertTrue(
-        harness.storedLogins().contains(signIn.file()),
-        "the file that holds the sign-in is one a workspace loses when it leaves its person: "
-            + signIn.file()
-            + " in "
-            + harness.storedLogins());
+    for (var command : List.of(signIn.command(), signIn.status())) {
+      assertTrue(
+          command.startsWith(harness.binaryName() + " "),
+          "the sign-in is made and read by the harness itself, never by Sail: " + command);
+    }
   }
 
   /**

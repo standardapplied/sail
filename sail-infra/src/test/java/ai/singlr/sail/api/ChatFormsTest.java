@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -18,6 +19,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -50,6 +52,12 @@ class ChatFormsTest {
             "default",
             "inside",
             true,
+            "sign_in",
+            Map.of(
+                "word",
+                "/login",
+                "how",
+                List.of(Map.of("text", "You sign in when you send your first message."))),
             "modes",
             CLAUDE.chat().orElseThrow().modes().stream()
                 .map(
@@ -73,12 +81,16 @@ class ChatFormsTest {
     assertFalse(codex.containsKey("chat"));
   }
 
-  /** A harness the workspace does not let start inside offers no inside chat either. */
+  /**
+   * A harness the workspace does not let start inside offers no inside chat either, and so no way
+   * for a chat to sign a person in.
+   */
   @Test
   void anOfferThatDoesNotStartInsideOffersNoInsideChat() {
     var offered = new AgentOffer(CLAUDE, null, false, null, null, true).toMap();
 
     assertEquals(false, ((Map<?, ?>) offered.get("chat")).get("inside"));
+    assertFalse(((Map<?, ?>) offered.get("chat")).containsKey("sign_in"));
   }
 
   /**
@@ -97,10 +109,13 @@ class ChatFormsTest {
             offer(CLAUDE, false).get("forms"),
             offer(codex, true).get("forms"),
             offer(codex, false).get("forms")));
+    var withDoor = new HashMap<>((Map<?, ?>) offer(CLAUDE, true).get("chat"));
+    assertNotNull(withDoor.remove("sign_in"), "a chat signs a person in through the door");
     assertEquals(
-        offer(CLAUDE, true).get("chat"),
+        withDoor,
         offer(CLAUDE, false).get("chat"),
-        "a chat is offered alike with or without a terminal door");
+        "a chat is offered alike with or without a terminal door, but signs no one in without one,"
+            + " since the harness's own sign-in runs in a terminal");
   }
 
   /**

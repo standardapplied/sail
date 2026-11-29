@@ -95,14 +95,25 @@ public sealed interface PtyMessage {
    * The harness a session runs, by its {@code yamlName}, in {@code mode}, one of the harness's own
    * ({@link ai.singlr.sail.harness.Harness#modes}): signed in with its person's stored login, or,
    * {@code inside}, with none handed over, so the person signs in with the harness's own login
-   * there, which Sail never holds. {@link #NONE} for a session that runs a command.
+   * there, which Sail never holds. A {@code signIn} session runs the harness's own sign-in instead
+   * ({@link #signIn}), in no mode and with nothing handed over. {@link #NONE} for a session that
+   * runs a command.
    */
-  record Agent(String harness, String mode, boolean inside) {
-    public static final Agent NONE = new Agent("", "", false);
+  record Agent(String harness, String mode, boolean inside, boolean signIn) {
+    public static final Agent NONE = new Agent("", "", false, false);
 
     public Agent {
       harness = Objects.toString(harness, "");
       mode = Objects.toString(mode, "");
+    }
+
+    /**
+     * A session of {@code harness}'s own sign-in ({@link ai.singlr.sail.harness.SignIn#command}),
+     * which the person completes in it and which the harness keeps in their workspace: its command
+     * is the harness's, never one a client names.
+     */
+    public static Agent signIn(String harness) {
+      return new Agent(harness, "", true, true);
     }
 
     /** Whether this names no harness: a session that runs a command. */

@@ -796,7 +796,7 @@ package final class NewSessionView: NSView {
     /// Sign in's words for `way` laid out from `y`, `width` wide: its line, then Learn more, or what
     /// a person must do first once it was asked; none added yet.
     private func signInViews(_ offer: AgentOffer, way: Way, more: Bool, x: Double, y: Double, width: Double) -> [NSView] {
-        guard let help = NewSessionWords.signInHelp(offer, way: way) else { return [] }
+        guard let help = NewSessionWords.signInHelp(offer, way: way, form: panel.form(of: offer.harness) ?? .terminal) else { return [] }
         let said = quiet(help, width: width)
         said.frame = mirrored(NSRect(x: x, y: y, width: width, height: Self.height(of: said, width: width)))
         guard let further = NewSessionWords.more(offer, way: way) else { return [said] }

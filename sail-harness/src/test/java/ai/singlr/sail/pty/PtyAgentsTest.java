@@ -182,7 +182,7 @@ class PtyAgentsTest {
   void aClientNamesAHarnessAndAModeItTakesNeverItsCommand() throws Exception {
     try (var ignored = startHost();
         var channel = connect()) {
-      var full = new PtyMessage.Agent("claude-code", "bypassPermissions", false);
+      var full = new PtyMessage.Agent("claude-code", "bypassPermissions", false, false);
       assertEquals(
           new PtyMessage.Err("A session runs a harness or a command, not both."),
           ask(channel, agent("s", List.of("claude"), "dock", full)));
@@ -194,14 +194,15 @@ class PtyAgentsTest {
           (PtyMessage.Err)
               ask(
                   channel,
-                  agent("s", List.of(), "dock", new PtyMessage.Agent("vim", "full", false)));
+                  agent("s", List.of(), "dock", new PtyMessage.Agent("vim", "full", false, false)));
       assertTrue(unknown.reason().startsWith("Unknown agent CLI: 'vim'."), unknown.reason());
       assertEquals(
           new PtyMessage.Err(
               "Codex CLI takes no mode 'default' in a workspace; it takes full-access."),
           ask(
               channel,
-              agent("s", List.of(), "dock", new PtyMessage.Agent("codex", "default", false))));
+              agent(
+                  "s", List.of(), "dock", new PtyMessage.Agent("codex", "default", false, false))));
       assertEquals(List.of(), calls, "nothing was asked, entered or handed over");
       assertEquals(List.of(), listed(channel));
     }
@@ -225,7 +226,11 @@ class PtyAgentsTest {
               "login_not_stored"),
           ask(
               channel,
-              agent("s", List.of(), "dock", new PtyMessage.Agent("codex", "full-access", false))));
+              agent(
+                  "s",
+                  List.of(),
+                  "dock",
+                  new PtyMessage.Agent("codex", "full-access", false, false))));
       assertEquals(List.of("agent codex for uday"), calls);
       assertEquals(List.of(), listed(channel));
     }
@@ -240,7 +245,7 @@ class PtyAgentsTest {
   void anAgentStartsWithItsPersonsLoginHandedOverAndNothingOfItOnALineOrARecord() throws Exception {
     try (var ignored = startHost();
         var channel = connect()) {
-      var full = new PtyMessage.Agent("claude-code", "bypassPermissions", false);
+      var full = new PtyMessage.Agent("claude-code", "bypassPermissions", false, false);
 
       assertInstanceOf(PtyMessage.Ok.class, ask(channel, agent("s", List.of(), "dock", full)));
 
@@ -275,13 +280,83 @@ class PtyAgentsTest {
   void anAgentThatSignsInInsideIsHandedNoLogin() throws Exception {
     try (var ignored = startHost();
         var channel = connect()) {
-      var inside = new PtyMessage.Agent("claude-code", "default", true);
+      var inside = new PtyMessage.Agent("claude-code", "default", true, false);
 
       assertInstanceOf(PtyMessage.Ok.class, ask(channel, agent("s", List.of(), "dock", inside)));
 
       assertEquals(List.of("agent claude-code for uday", "enter acme dock"), calls);
       assertEquals(inside, listed(channel).getFirst().agent());
       assertFalse(String.join("\n", awaitArgv()).contains("login.env"));
+    }
+  }
+
+  /**
+   * A harness's own sign-in is a session of its declared command, never one the client names: it is
+   * admitted as an agent that signs in inside is, handed no login, shows the harness's sign-in as
+   * its command and is listed as a sign-in, so a client can find it again.
+   */
+  @Test
+  void aSignInRunsTheHarnesssOwnSignInHandedNoLogin() throws Exception {
+    try (var ignored = startHost();
+        var channel = connect()) {
+      var signIn = PtyMessage.Agent.signIn("claude-code");
+
+      assertInstanceOf(PtyMessage.Ok.class, ask(channel, agent("s", List.of(), "dock", signIn)));
+
+      assertEquals(List.of("agent claude-code for uday", "enter acme dock"), calls);
+      var info = listed(channel).getFirst();
+      assertEquals(List.of("claude", "auth", "login"), info.command());
+      assertEquals(signIn, info.agent());
+      assertEquals(
+          ContainerExec.asDevUserTty(
+              "acme-dock",
+              PtySessionHost.childEnv("", "0.0.0-test"),
+              List.of(
+                  "bash",
+                  "-lc",
+                  "command -v claude > /dev/null 2>&1 || { echo \"Claude Code is not installed in"
+                      + " this workspace: its template was built before the project installed"
+                      + " it.\"; exit 127; }; exec claude auth login")),
+          awaitArgv());
+    }
+  }
+
+  /**
+   * A sign-in runs in no mode and with no login handed to it, and beside no command: anything else
+   * is refused before anything is asked, entered or handed over.
+   */
+  @Test
+  void aSignInInAModeOrWithALoginOrACommandIsRefused() throws Exception {
+    try (var ignored = startHost();
+        var channel = connect()) {
+      var refused =
+          new PtyMessage.Err(
+              "Claude Code's own sign-in runs in no mode and with no login handed to it.");
+      assertEquals(
+          refused,
+          ask(
+              channel,
+              agent(
+                  "s",
+                  List.of(),
+                  "dock",
+                  new PtyMessage.Agent("claude-code", "default", true, true))));
+      assertEquals(
+          refused,
+          ask(
+              channel,
+              agent("s", List.of(), "dock", new PtyMessage.Agent("claude-code", "", false, true))));
+      assertEquals(
+          new PtyMessage.Err("A session runs a harness or a command, not both."),
+          ask(
+              channel,
+              agent(
+                  "s",
+                  List.of("claude", "auth", "login"),
+                  "dock",
+                  PtyMessage.Agent.signIn("claude-code"))));
+      assertEquals(List.of(), calls, "nothing was asked, entered or handed over");
+      assertEquals(List.of(), listed(channel));
     }
   }
 
@@ -304,7 +379,7 @@ class PtyAgentsTest {
                   "s",
                   List.of(),
                   "dock",
-                  new PtyMessage.Agent("claude-code", "bypassPermissions", false))));
+                  new PtyMessage.Agent("claude-code", "bypassPermissions", false, false))));
       assertEquals(List.of(), listed(channel));
       assertEquals(handed.getFirst().subList(0, 2), withdrawn.poll(30, TimeUnit.SECONDS));
     }
@@ -330,7 +405,7 @@ class PtyAgentsTest {
                   "s",
                   List.of(),
                   "dock",
-                  new PtyMessage.Agent("claude-code", "bypassPermissions", false))));
+                  new PtyMessage.Agent("claude-code", "bypassPermissions", false, false))));
       assertEquals(handed.getFirst().subList(0, 2), withdrawn.poll(30, TimeUnit.SECONDS));
     }
   }
@@ -346,7 +421,7 @@ class PtyAgentsTest {
       assertInstanceOf(
           PtyMessage.Ok.class,
           ask(channel, new PtyMessage.Create("s", List.of(), "/tmp", "", "", 80, 24)));
-      var full = new PtyMessage.Agent("claude-code", "bypassPermissions", false);
+      var full = new PtyMessage.Agent("claude-code", "bypassPermissions", false, false);
 
       assertEquals(
           new PtyMessage.Err("Session 's' is already running; attach or kill it."),
@@ -385,7 +460,7 @@ class PtyAgentsTest {
                   "s",
                   List.of(),
                   "dock",
-                  new PtyMessage.Agent("claude-code", "bypassPermissions", false)));
+                  new PtyMessage.Agent("claude-code", "bypassPermissions", false, false)));
 
       assertEquals(
           new PtyMessage.Err("Session 's' is already running; attach or kill it."), answer);
@@ -409,7 +484,7 @@ class PtyAgentsTest {
                   "s",
                   List.of(),
                   "dock",
-                  new PtyMessage.Agent("claude-code", "bypassPermissions", false))));
+                  new PtyMessage.Agent("claude-code", "bypassPermissions", false, false))));
       assertInstanceOf(
           PtyMessage.Ok.class,
           ask(
@@ -418,7 +493,7 @@ class PtyAgentsTest {
                   "t",
                   List.of(),
                   "dock",
-                  new PtyMessage.Agent("claude-code", "bypassPermissions", true))));
+                  new PtyMessage.Agent("claude-code", "bypassPermissions", true, false))));
       var file = SessionLogin.file(listed(channel).getFirst().instanceId());
       assertEquals(file, handed.getFirst().get(1));
 

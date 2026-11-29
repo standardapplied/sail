@@ -1418,10 +1418,13 @@ public final class PtySessionHost implements AutoCloseable {
       }
     }
     var start =
-        new Started(
-            instanceId,
-            SessionLogin.shown(harness, m.agent().mode()),
-            SessionLogin.command(harness, m.agent().mode(), login, file));
+        m.agent().signIn()
+            ? new Started(
+                instanceId, SessionLogin.signInShown(harness), SessionLogin.signIn(harness))
+            : new Started(
+                instanceId,
+                SessionLogin.shown(harness, m.agent().mode()),
+                SessionLogin.command(harness, m.agent().mode(), login, file));
     var answer = create(m, who, cwd, start);
     if (login.isPresent() && !(answer instanceof PtyMessage.Ok)) {
       withdraw(instance, file);
@@ -1454,7 +1457,8 @@ public final class PtySessionHost implements AutoCloseable {
 
   /**
    * Refuses an agent {@code m} names that cannot start as asked: with a command beside it, outside
-   * a workspace, of a harness Sail does not know, or in a mode the harness does not take.
+   * a workspace, of a harness Sail does not know, in a mode the harness does not take, or, for its
+   * own sign-in, in any mode or with a login handed over.
    */
   private static void requireValidAgent(PtyMessage.Create m) {
     if (m.agent().none()) {
@@ -1467,7 +1471,13 @@ public final class PtySessionHost implements AutoCloseable {
       throw new IllegalArgumentException(
           "An agent starts in a workspace of your own; name the workspace to start it in.");
     }
-    Harnesses.of(m.agent().harness()).interactive(m.agent().mode());
+    var harness = Harnesses.of(m.agent().harness());
+    if (!m.agent().signIn()) {
+      harness.interactive(m.agent().mode());
+    } else if (!m.agent().inside() || !m.agent().mode().isEmpty()) {
+      throw new IllegalArgumentException(
+          harness.displayName() + "'s own sign-in runs in no mode and with no login handed to it.");
+    }
   }
 
   /**

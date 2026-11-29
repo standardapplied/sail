@@ -49,6 +49,17 @@ import Testing
         #expect(panel.mode(of: claude.harness) == claude.modeDefault)
     }
 
+    /// A chat's sign-in sheet runs the harness's own sign-in: in no mode, handed nothing, its
+    /// command the host's; and it is never kept with a start, so nothing restores it as a harness.
+    @Test func aSignInStartRunsTheHarnessesOwnSignInAndIsNeverKept() throws {
+        let start = AgentStart.signIn("claude-code", display: "Claude Code")
+        let create = Place.workspace(project: "harbor", name: "dock").sessionCreate(session: "app-1", size: TerminalSize(columns: 80, rows: 12), agent: start)
+        #expect(create.agent == .signIn("claude-code") && create.command.isEmpty)
+        #expect(start.signIn && start.display == "Claude Code")
+        let kept = try JSONDecoder().decode(AgentStart.self, from: JSONEncoder().encode(start))
+        #expect(!kept.signIn && kept.wire == SessionAgent(harness: "claude-code", mode: "", inside: true))
+    }
+
     @Test func startSendsExactlyTheChosenHarnessAndModeAndNoCommand() throws {
         let agents = try Self.agents("workspace-agents")
         var panel = NewSession(agents, memory: ModeMemory())
@@ -492,6 +503,39 @@ import Testing
         #expect(panel.way(of: "claude-code") == .key, "a chat signed in inside where the harness says it does not")
         let made = panel.start()
         #expect(made?.inside == false)
+    }
+
+    /// A chat on the harness's own sign-in is promised only what it gives: signed in, "Already
+    /// signed in."; signed out where a chat can sign the person in, the server's line for a chat,
+    /// never the terminal's; where none can (a runner with no terminal door says no `sign_in`), the
+    /// sign-in is not offered to a chat at all, so it starts on the key, or with none is refused.
+    @Test func aChatOnItsOwnSignInIsPromisedOnlyWhatItGives() throws {
+        let out = try Self.agents("workspace-agents-dock-signed-out")
+        let claude = try #require(out.offered.first)
+        #expect(claude.chat?.signIn?.word == "/login" && claude.chat?.signIn?.how == [.words("You sign in when you send your first message.")])
+        var panel = NewSession(out, memory: ModeMemory(ways: ["claude-code": .signIn]), preference: .chat)
+        #expect(panel.way(of: "claude-code") == .signIn)
+        #expect(NewSessionWords.signInHelp(claude, way: .signIn, form: .chat) == "You sign in when you send your first message.")
+        #expect(NewSessionWords.signInHelp(claude, way: .signIn, form: .terminal) == "Sign in with Claude when it starts.")
+        #expect(panel.start()?.inside == true)
+        let held = try Self.agents("workspace-agents-dock-signed-in")
+        #expect(NewSessionWords.signInHelp(held.offered[0], way: .signIn, form: .chat) == NewSessionWords.signedIn)
+
+        let doorless = try Exchange("workspace-agents-dock-signed-out").altered(at: ["offered", 0, "chat", "sign_in"], to: nil)
+        let unreached = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: doorless.body))
+        var keyed = NewSession(unreached, memory: ModeMemory(ways: ["claude-code": .signIn]), preference: .chat)
+        #expect(keyed.way(of: "claude-code") == .key, "a chat promised a sign-in no sheet can give here")
+        #expect(keyed.start()?.inside == false)
+        let keyless = try Exchange("workspace-agents-dock-signed-out").altered(at: ["offered", 0, "chat", "sign_in"], to: nil)
+            .altered(at: ["offered", 0, "login"], to: nil)
+        let nothing = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: keyless.body))
+        let refused = NewSession(nothing, memory: ModeMemory(), preference: .chat)
+        #expect(refused.readiness == .refused(Refusal(code: .known(.loginNotStored), message: "Create an API key in the Claude Console.")))
+        let signedInDoorless = try Exchange("workspace-agents-dock-signed-in").altered(at: ["offered", 0, "chat", "sign_in"], to: nil)
+            .altered(at: ["offered", 0, "login"], to: nil)
+        let chats = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: signedInDoorless.body))
+        var signedIn = NewSession(chats, memory: ModeMemory(), preference: .chat)
+        #expect(signedIn.start()?.inside == true, "a workspace signed in already needs no sheet")
     }
 
     /// A chat that signs in only with a key, where none is stored, has no Start: it is refused in

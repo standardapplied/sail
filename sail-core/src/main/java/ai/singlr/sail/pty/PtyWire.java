@@ -380,13 +380,19 @@ public final class PtyWire {
     return encodeAgent(out.i64(info.createdAtMillis()).string(info.endedReason()), info.agent());
   }
 
-  /** The harness a session runs, its mode and whether it signs in inside: blank for a command. */
+  /**
+   * The harness a session runs, its mode, whether it signs in inside and whether it is the
+   * harness's own sign-in: blank for a command.
+   */
   private static Writer encodeAgent(Writer out, PtyMessage.Agent agent) {
-    return out.string(agent.harness()).string(agent.mode()).bool(agent.inside());
+    return out.string(agent.harness())
+        .string(agent.mode())
+        .bool(agent.inside())
+        .bool(agent.signIn());
   }
 
   private static PtyMessage.Agent agent(ByteBuffer in) throws IOException {
-    return new PtyMessage.Agent(string(in), string(in), in.get() == 1);
+    return new PtyMessage.Agent(string(in), string(in), in.get() == 1, in.get() == 1);
   }
 
   private static PtyMessage decode(ByteBuffer in) throws IOException {

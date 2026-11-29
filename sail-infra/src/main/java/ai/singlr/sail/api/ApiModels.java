@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.auth.Passkeys;
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.Engagement;
 import ai.singlr.sail.config.EngagementMode;
@@ -2268,7 +2269,10 @@ record AgentOffersResponse(
  * unavailable}); and the forms a session of it takes that this runner opens ({@link #forms}, a
  * terminal only where it has a terminal door, {@code terminal}), with, when it chats, its chat's
  * modes, the one a chat starts in, and whether a chat may take its sign-in inside ({@code chat}),
- * the same {@link Harness#chat} a chat's open reads.
+ * the same {@link Harness#chat} a chat's open reads; and, where a chat takes it and a terminal door
+ * lets a client run the harness's own sign-in ({@code PtyMessage.Agent#signIn}), how a chat signs a
+ * person in: the word typed in the harness to sign in, which a chat does not send, and the one line
+ * New Session says of it ({@code chat.sign_in}).
  */
 record AgentOffer(
     Harness harness,
@@ -2278,6 +2282,12 @@ record AgentOffer(
     AgentStarts.OfferRefusal refusal,
     boolean terminal)
     implements Mappable {
+
+  /**
+   * How a chat signs a person in, said by New Session: the harness's own sign-in, opened for them
+   * in their workspace the first time a message finds it missing.
+   */
+  static final Remedy CHAT_SIGN_IN = Remedy.of("You sign in when you send your first message.");
 
   /** The forms of its harness's this runner opens now ({@link #opens}). */
   List<SessionForm> forms() {
@@ -2327,7 +2337,12 @@ record AgentOffer(
               var said = new LinkedHashMap<String, Object>();
               said.put("modes", modes(chat.modes()));
               said.put("mode_default", chat.modes().getFirst().name());
-              said.put("inside", inside && chat.signsInInside());
+              var signsIn = inside && chat.signsInInside();
+              said.put("inside", signsIn);
+              if (signsIn && terminal) {
+                said.put(
+                    "sign_in", Map.of("word", chat.signInWord(), "how", CHAT_SIGN_IN.toMaps()));
+              }
               m.put("chat", said);
             });
     return m;

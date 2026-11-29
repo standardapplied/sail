@@ -236,7 +236,7 @@ private extension FileEntry {
 
 private extension SessionAgent {
     var fields: [Field] {
-        [.string(harness), .string(mode), .bool(inside)]
+        [.string(harness), .string(mode), .bool(inside), .bool(signIn)]
     }
 }
 
@@ -390,7 +390,7 @@ private struct Cursor {
     }
 
     private mutating func agent() throws(TerminalWireError) -> SessionAgent {
-        SessionAgent(harness: try string(), mode: try string(), inside: try bool())
+        SessionAgent(harness: try string(), mode: try string(), inside: try bool(), signIn: try bool())
     }
 
 

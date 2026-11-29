@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.ContainerExec;
 import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.harness.Harness;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -17,17 +18,20 @@ import java.util.Set;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Which harnesses' own sign-ins a running workspace holds ({@code SignIn.file}), read as its dev
- * user in one command for them all: a regular file that is there and not empty, as {@code test -f}
- * and {@code test -s} stat it, through a link as the harness would read it. No file is opened or
- * read.
+ * Which harnesses' own sign-ins a running workspace holds, as each harness's own status command
+ * says by its exit ({@link ai.singlr.sail.harness.SignIn#status}), run as its dev user in one
+ * command for them all, as a chat's process runs: nothing a status prints is read, so no account's
+ * name or address leaves the workspace, and Sail opens no harness's store.
  */
 final class WorkspaceSignIns {
 
-  /** Prints each file argument, under {@code $HOME}, that is a regular file and not empty. */
+  /**
+   * Run with pairs of arguments, a harness's name and its status command: prints the name of each
+   * harness whose status exits 0, its own output and errors thrown away and its input empty.
+   */
   static final String HELD =
-      "for file; do [ -f \"$HOME/$file\" ] && [ -s \"$HOME/$file\" ] && echo \"$file\"; done;"
-          + " exit 0";
+      "while [ $# -gt 1 ]; do sh -c \"$2\" < /dev/null > /dev/null 2>&1 && echo \"$1\";"
+          + " shift 2; done; exit 0";
 
   /** How long the read waits on its workspace before the route answers without it. */
   static final Duration TIMEOUT = Duration.ofSeconds(5);
@@ -39,20 +43,25 @@ final class WorkspaceSignIns {
   }
 
   /**
-   * Which of {@code files} running workspace {@code instance} holds; empty when that cannot be
-   * read: Incus did not answer in {@link #TIMEOUT}, or the command failed. Asked of no file, it
-   * holds none, and nothing runs.
+   * The names of {@code harnesses} whose own sign-in running workspace {@code instance} holds;
+   * empty when that cannot be read: Incus did not answer in {@link #TIMEOUT}, or the command
+   * failed. Asked of no harness, it holds none, and nothing runs.
    */
-  Optional<Set<String>> held(String instance, List<String> files) throws InterruptedException {
-    if (files.isEmpty()) {
+  Optional<Set<String>> held(String instance, List<Harness> harnesses) throws InterruptedException {
+    if (harnesses.isEmpty()) {
       return Optional.of(Set.of());
     }
     var command = new ArrayList<>(List.of("sh", "-c", HELD, "sail-sign-ins"));
-    command.addAll(files);
+    var names = new ArrayList<String>();
+    for (var harness : harnesses) {
+      names.add(harness.yamlName());
+      command.add(harness.yamlName());
+      command.add(harness.signIn().status());
+    }
     try {
       var read = shell.exec(ContainerExec.asDevUser(instance, command), null, TIMEOUT);
       return read.ok()
-          ? Optional.of(Set.copyOf(read.stdout().lines().filter(files::contains).toList()))
+          ? Optional.of(Set.copyOf(read.stdout().lines().filter(names::contains).toList()))
           : Optional.empty();
     } catch (IOException | TimeoutException unanswered) {
       return Optional.empty();

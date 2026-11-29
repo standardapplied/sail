@@ -67,13 +67,7 @@ public final class SessionLogin {
           steps.add(LaunchEnv.read(file));
           steps.add("rmdir -- " + file.substring(0, file.lastIndexOf('/')));
         });
-    steps.add(
-        "command -v "
-            + harness.binaryName()
-            + " > /dev/null 2>&1 || { echo \""
-            + harness.displayName()
-            + " is not installed in this workspace: its template was built before the project"
-            + " installed it.\"; exit 127; }");
+    steps.add(installed(harness));
     var login =
         stored
             .map(given -> harness.interactiveLogin(given.kind()))
@@ -85,8 +79,35 @@ public final class SessionLogin {
     return List.of("bash", "-lc", String.join("; ", steps));
   }
 
+  /**
+   * What a session of {@code harness}'s own sign-in runs in its workspace, as {@code bash -lc}
+   * takes it: its {@link ai.singlr.sail.harness.SignIn#command}, with nothing of a login, which the
+   * person completes in the session. A harness its workspace does not hold says so and ends 127.
+   */
+  public static List<String> signIn(Harness harness) {
+    return List.of("bash", "-lc", installed(harness) + "; exec " + harness.signIn().command());
+  }
+
   /** The command the session shows as running: the harness's own, never what started it. */
   public static List<String> shown(Harness harness, String mode) {
     return List.of(harness.interactive(mode).split(" "));
+  }
+
+  /** The command a session of {@code harness}'s own sign-in shows as running. */
+  public static List<String> signInShown(Harness harness) {
+    return List.of(harness.signIn().command().split(" "));
+  }
+
+  /**
+   * The step that ends a session 127, saying why, in a workspace that does not hold {@code
+   * harness}.
+   */
+  private static String installed(Harness harness) {
+    return "command -v "
+        + harness.binaryName()
+        + " > /dev/null 2>&1 || { echo \""
+        + harness.displayName()
+        + " is not installed in this workspace: its template was built before the project"
+        + " installed it.\"; exit 127; }";
   }
 }

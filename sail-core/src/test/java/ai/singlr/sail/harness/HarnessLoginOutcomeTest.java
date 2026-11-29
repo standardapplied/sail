@@ -171,7 +171,8 @@ class HarnessLoginOutcomeTest {
 
   /**
    * Ruling 7: a newer harness's report, with a field added, renamed or gone, throws nothing; an
-   * added field changes nothing, and one renamed or gone means nothing is said.
+   * added field changes nothing, and one renamed or gone means nothing is said, unless the words
+   * themselves say the login was refused ("Failed to authenticate").
    */
   @Test
   void aNewerHarnessesReportWithAFieldAddedRenamedOrGoneIsReadOrLeftAsAnOrdinaryEnd() {
@@ -182,9 +183,13 @@ class HarnessLoginOutcomeTest {
             refusedResult.replace(
                 "\"is_error\":true", "\"is_error\":true,\"retryable\":{\"x\":1}")));
     assertEquals(
-        Optional.empty(),
+        Optional.of(new LoginOutcome.Refused()),
         CLAUDE_CODE.loginOutcome(
             refusedResult.replace("\"api_error_status\"", "\"apiErrorStatus\"")));
+    assertEquals(
+        Optional.empty(),
+        CLAUDE_CODE.loginOutcome(
+            afterInit(CLAUDE_KEY_REFUSED).replace("\"api_error_status\"", "\"apiErrorStatus\"")));
     assertEquals(
         Optional.empty(),
         CLAUDE_CODE.loginOutcome(refusedResult.replace("\"is_error\":true,", "")));

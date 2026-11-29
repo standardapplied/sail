@@ -273,9 +273,11 @@ final class ClaudeCode implements Harness {
 
   /**
    * Claude Code's own sign-in, which it asks for when it starts signed out, with a Claude
-   * subscription or an Anthropic Console account. It keeps it in {@code .credentials.json}; {@code
-   * .claude.json} is its own state, which also holds an approved key's last 20 characters, so that
-   * file says nothing of a sign-in.
+   * subscription or an Anthropic Console account, and which {@code claude auth login} makes on its
+   * own: it prints the sign-in page's link and reads the code that page shows from its prompt, so
+   * it works where no browser opens. {@code claude auth status} reads what Claude Code itself holds
+   * and exits 1 when it holds none, a store of {@code {}} included, with no request made (2.1.327,
+   * measured); its output, the account's address among it, is never read.
    */
   @Override
   public SignIn signIn() {
@@ -283,7 +285,8 @@ final class ClaudeCode implements Harness {
         "Your Claude account",
         Remedy.of("Sign in with Claude when it starts."),
         Remedy.NONE,
-        CREDENTIALS);
+        BINARY + " auth login",
+        BINARY + " auth status");
   }
 
   /**

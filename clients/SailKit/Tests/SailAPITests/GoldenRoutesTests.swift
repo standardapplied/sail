@@ -450,8 +450,8 @@ func answer<Response>(
     }
 
     /// On a box with no terminal door the server offers Claude Code alone, for a chat, and the app
-    /// reads that offer as it reads it beside a door but for its forms, which are the server's: it
-    /// holds no rule of doors.
+    /// reads that offer as it reads it beside a door but for its forms and its chat's sign-in, which
+    /// are the server's: it holds no rule of doors.
     @Test func whatCanStartOnABoxWithNoTerminalDoorIsReadAsAnswered() throws {
         let agents = Endpoint.agents(workspace: "dock", project: "harbor")
         let doorless = try agents.decode(response(try Exchange("workspace-agents-dock-no-terminal-door")))
@@ -460,7 +460,9 @@ func answer<Response>(
         #expect(withDoor.offered.map(\.harness) == ["claude-code", "codex"])
         let (alone, beside) = (try #require(doorless.offered.first), try #require(withDoor.offered.first))
         #expect(alone.forms == [.known(.chat)] && beside.forms == [.known(.terminal), .known(.chat)])
-        #expect(alone.chat == beside.chat && alone.modes == beside.modes && alone.declaration == beside.declaration && alone.login == beside.login)
+        #expect(alone.chat?.modes == beside.chat?.modes && alone.chat?.inside == beside.chat?.inside)
+        #expect(alone.chat?.signIn == nil && beside.chat?.signIn?.word == "/login", "no door runs the harness's own sign-in")
+        #expect(alone.modes == beside.modes && alone.declaration == beside.declaration && alone.login == beside.login)
         #expect(!doorless.terminal && withDoor.terminal)
         let refused = try agents.decode(response(try Exchange("workspace-agents-not-yours")))
         #expect(refused.terminal, "a refused answer says it too")

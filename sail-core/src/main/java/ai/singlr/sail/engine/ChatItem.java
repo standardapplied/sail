@@ -366,7 +366,27 @@ public sealed interface ChatItem {
       clipped |= cut(words, CONTENT_CODE_POINTS);
       words = clip(words, CONTENT_CODE_POINTS);
     }
+
+    /**
+     * This failure in a chat on its person's own sign-in inside the workspace, which Sail never
+     * gave the harness: a login it refused or never saw there is that sign-in ended or never made
+     * ({@link SignedOut}), not a login Sail handed over; any other failure is itself.
+     */
+    public ChatItem inside() {
+      return login instanceof LoginOutcome.Refused || login instanceof LoginOutcome.Undelivered
+          ? new SignedOut()
+          : this;
+    }
   }
+
+  /**
+   * The turn ended unanswered because the harness's own sign-in in the workspace is not there, or
+   * has ended: the person signs in there ({@link ai.singlr.sail.harness.SignIn#command}) and may
+   * send the message again, which the same process takes, since the harness reads its sign-in
+   * afresh each turn. Said in place of the harness's own words, which name a command a chat cannot
+   * run.
+   */
+  record SignedOut() implements Notice {}
 
   /**
    * A turn ended: what this turn alone cost at API prices, null when the harness does not say

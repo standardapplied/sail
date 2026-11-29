@@ -329,12 +329,9 @@ public final class WorkspaceDoors {
       AgentStarts.notInstalled(config, harness)
           .ifPresent(refusal -> notInstalled.put(harness, refusal));
     }
-    var signInFiles =
-        Harnesses.all().stream()
-            .filter(harness -> !notInstalled.containsKey(harness))
-            .map(harness -> harness.signIn().file())
-            .toList();
-    var held = running ? signIns.held(found.name(), signInFiles) : Optional.<Set<String>>empty();
+    var installed =
+        Harnesses.all().stream().filter(harness -> !notInstalled.containsKey(harness)).toList();
+    var held = running ? signIns.held(found.name(), installed) : Optional.<Set<String>>empty();
     var offered = new ArrayList<AgentOffer>();
     for (var harness : Harnesses.all()) {
       if (notInstalled.containsKey(harness)) {
@@ -342,7 +339,7 @@ public final class WorkspaceDoors {
             new AgentOffer(harness, null, false, null, notInstalled.get(harness), terminal));
         continue;
       }
-      var signedIn = held.map(files -> files.contains(harness.signIn().file())).orElse(null);
+      var signedIn = held.map(names -> names.contains(harness.yamlName())).orElse(null);
       var key = fdes.logins().defaultFor(fdeId, harness).map(LoginStore.Login::row).orElse(null);
       offered.add(new AgentOffer(harness, key, true, signedIn, null, terminal));
     }

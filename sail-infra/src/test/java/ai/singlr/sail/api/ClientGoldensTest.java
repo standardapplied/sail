@@ -706,7 +706,8 @@ class ClientGoldensTest {
         new ChatItem.Failed(
             "Sail could not hand over your login.", new LoginOutcome.Undelivered(), false),
         new ChatItem.Failed("The model stopped.", null, false),
-        new ChatItem.TurnEnded(null, 100, 20, 900));
+        new ChatItem.TurnEnded(null, 100, 20, 900),
+        new ChatItem.SignedOut());
   }
 
   /** {@code value} as a golden holds it: its keys sorted, one to a line. */
@@ -878,7 +879,7 @@ class ClientGoldensTest {
                 List.of("claude", "--permission-mode", "bypassPermissions"))
             .placed(PROJECT, "dock", "uday")
             .lived(1_763_460_000_000L, "")
-            .running(new PtyMessage.Agent("claude-code", "bypassPermissions", false));
+            .running(new PtyMessage.Agent("claude-code", "bypassPermissions", false, false));
     var shell = new PtyMessage.SessionInfo("shell", "inst-2", false, 0, "", "", List.of("bash"));
     return List.of(
         new PtyMessage.Hello("tok-uday"),
@@ -892,7 +893,7 @@ class ClientGoldensTest {
             132,
             43,
             "dock",
-            new PtyMessage.Agent("codex", "full-access", true)),
+            new PtyMessage.Agent("codex", "full-access", true, false)),
         new PtyMessage.Attach("lounge", true, "pane-7f", false),
         new PtyMessage.Input(42, "ls -la\r".getBytes(StandardCharsets.UTF_8)),
         new PtyMessage.Resize(100, 30),
@@ -1225,7 +1226,7 @@ class ClientGoldensTest {
                                           .lived(1_763_460_000_000L, "")
                                           .running(
                                               new PtyMessage.Agent(
-                                                  "claude-code", "default", false)),
+                                                  "claude-code", "default", false, false)),
                                       new PtyMessage.SessionInfo(
                                               "app-9e0f1a2b", "i-3", true, 0, "", "", List.of())
                                           .placed(PROJECT, "pier", "uday")
@@ -2324,14 +2325,14 @@ class ClientGoldensTest {
           .onOk(
               "incus list ^harbor-quay$",
               "[" + workspace("quay", "Running", "ana", idOf("ana")) + "]")
-          .onOk("incus exec harbor-dock ", ".claude/.credentials.json\n.codex/auth.json\n");
+          .onOk("incus exec harbor-dock ", "claude-code\ncodex\n");
       var agents = "/v1/projects/" + PROJECT + "/workspaces/%s/agents";
       record(
           goldens, "workspace-agents-dock-signed-in", "GET", agents.formatted("dock"), uday, null);
       incus.onOk("incus exec harbor-dock ", "");
       record(
           goldens, "workspace-agents-dock-signed-out", "GET", agents.formatted("dock"), uday, null);
-      incus.onOk("incus exec harbor-dock ", ".codex/auth.json\n");
+      incus.onOk("incus exec harbor-dock ", "codex\n");
       record(goldens, "workspace-agents-dock", "GET", agents.formatted("dock"), uday, null);
       golden(
           goldens,

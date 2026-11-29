@@ -1119,26 +1119,29 @@ class HarnessGoldenTest {
 
   /**
    * L4: every harness's own sign-in, by the name a person knows it by, in a sentence true for it,
-   * and the one file under the dev user's home that holds it: Claude Code's {@code /login} keeps it
-   * in {@code .credentials.json}, never in {@code .claude.json}, its own state; Codex's ChatGPT
-   * sign-in, by device code once ChatGPT allows it, in {@code auth.json}; what a person turns on
-   * first, beyond the line, is its {@code more}.
+   * the command that makes it in a terminal of its own and the one whose exit says a workspace
+   * holds it: Claude Code's {@code claude auth login}, which prints its page's link and reads the
+   * code back, and {@code claude auth status}; Codex's ChatGPT sign-in by device code once ChatGPT
+   * allows it, and {@code codex login status}; what a person turns on first, beyond the line, is
+   * its {@code more}.
    */
   @Test
-  void eachHarnessNamesItsOwnSignInAndTheFileThatHoldsIt() {
+  void eachHarnessNamesItsOwnSignInAndHowItIsMadeAndRead() {
     assertEquals(
         new SignIn(
             "Your Claude account",
             Remedy.of("Sign in with Claude when it starts."),
             Remedy.NONE,
-            ".claude/.credentials.json"),
+            "claude auth login",
+            "claude auth status"),
         CLAUDE_CODE.signIn());
     assertEquals(
         new SignIn(
             "Your ChatGPT account",
             Remedy.of("Choose “Sign in with Device Code” when it starts."),
             Remedy.of("First turn it on in ChatGPT's security settings."),
-            ".codex/auth.json"),
+            "codex login --device-auth",
+            "codex login status"),
         CODEX.signIn());
   }
 

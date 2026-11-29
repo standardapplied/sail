@@ -29,7 +29,15 @@
                 "mode": "plan",
                 "risky": false
               }
-            ]
+            ],
+            "sign_in": {
+              "how": [
+                {
+                  "text": "You sign in when you send your first message."
+                }
+              ],
+              "word": "/login"
+            }
           },
           "display": "Claude Code",
           "forms": [

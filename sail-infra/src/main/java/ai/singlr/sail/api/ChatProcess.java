@@ -59,6 +59,7 @@ final class ChatProcess {
   private final String agent;
   private final ChatLog log;
   private final HarnessChat chat;
+  private final boolean inside;
   private final HarnessChat.Wire wire;
   private final AgentProcess.Handle handle;
   private final ChatTiming timing;
@@ -79,14 +80,16 @@ final class ChatProcess {
 
   /**
    * The process {@code handle} of chat {@code session}, with {@code agent}, the harness's name as a
-   * person reads it, that {@code chat} speaks for over {@code wire}; it ends after {@code maxIdle}
-   * with no turn open.
+   * person reads it, that {@code chat} speaks for over {@code wire}, on its person's own sign-in in
+   * the workspace or not ({@code inside}, whose failed logins are said as {@link
+   * ChatItem.Failed#inside}); it ends after {@code maxIdle} with no turn open.
    */
   ChatProcess(
       String session,
       String agent,
       ChatLog log,
       HarnessChat chat,
+      boolean inside,
       HarnessChat.Wire wire,
       AgentProcess.Handle handle,
       ChatTiming timing,
@@ -96,6 +99,7 @@ final class ChatProcess {
     this.agent = Objects.requireNonNull(agent, "agent");
     this.log = Objects.requireNonNull(log, "log");
     this.chat = Objects.requireNonNull(chat, "chat");
+    this.inside = inside;
     this.wire = Objects.requireNonNull(wire, "wire");
     this.handle = Objects.requireNonNull(handle, "handle");
     this.timing = Objects.requireNonNull(timing, "timing");
@@ -230,7 +234,7 @@ final class ChatProcess {
       stopAsked = null;
       return handNext();
     }
-    log.log((Record) item);
+    log.log((Record) (inside && item instanceof ChatItem.Failed failed ? failed.inside() : item));
     return 0;
   }
 

@@ -14,6 +14,19 @@ import Testing
         }
     }
 
+    /// A session of a harness's own sign-in says so as the host reads it: the agent's fourth field,
+    /// after whether it signs in inside, as the golden's agent carries it false.
+    @Test func aSignInSessionCarriesItsSignInAfterItsInside() throws {
+        let create = Frame.create(SessionCreate(
+            session: "app-1", command: [], workingDirectory: "", project: "harbor", room: "",
+            size: TerminalSize(columns: 80, rows: 12), workspace: "dock", agent: .signIn("claude-code")
+        ))
+        let wire = try FrameCodec.encode(create)
+        #expect(try decoded(wire) == create)
+        #expect(Array(wire.suffix(2)) == [1, 1], "inside, then the sign-in, end the frame")
+        #expect(SessionAgent.signIn("claude-code") == SessionAgent(harness: "claude-code", mode: "", inside: true, signIn: true))
+    }
+
     @Test func theGoldenFramesCarryTheirFieldsInOrder() throws {
         let frames = try Dictionary(uniqueKeysWithValues: Goldens.frames().map { ($0.name, try decoded($0.wire)) })
         #expect(frames["Create"] == .create(SessionCreate(
@@ -192,8 +205,8 @@ import Testing
     @Test func aPagePlacingOtherThanItsSessionsIsMalformed() throws {
         var page = Array(try golden("Sessions").dropFirst(4))
         let loungePlace = field("harbor") + field("dock") + field("uday") + 8 + field("")
-            + field("claude-code") + field("bypassPermissions") + 1
-        let shellPlace = 3 * field("") + 8 + field("") + 2 * field("") + 1
+            + field("claude-code") + field("bypassPermissions") + 2
+        let shellPlace = 3 * field("") + 8 + field("") + 2 * field("") + 2
         let places = page.count - 4 - loungePlace - shellPlace
         page.replaceSubrange(places ..< places + 4, with: [0, 0, 0, 3])
         #expect(throws: TerminalWireError.malformed("a page places 3 sessions but holds 2")) {

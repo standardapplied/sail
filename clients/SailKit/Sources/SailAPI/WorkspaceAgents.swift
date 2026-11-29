@@ -60,15 +60,31 @@ public struct AgentOffer: Codable, Equatable, Sendable {
 }
 
 /// How a harness chats: its chat modes, the one a chat starts in until a person chooses
-/// (`modeDefault`), and whether a chat may sign in inside instead of with a stored key.
+/// (`modeDefault`), whether a chat may sign in inside instead of with a stored key, and how a chat
+/// signs a person in (`signIn`), nil where this runner cannot: no terminal door to run the
+/// harness's own sign-in in.
 public struct AgentChat: Codable, Equatable, Sendable {
     public let modes: [AgentMode]
     public let modeDefault: String
     public let inside: Bool
+    public let signIn: ChatSignIn?
 
     private enum CodingKeys: String, CodingKey {
         case modes, inside
         case modeDefault = "mode_default"
+        case signIn = "sign_in"
+    }
+}
+
+/// How a chat signs a person in: the word typed in the harness to sign in (`/login`), which a chat
+/// never sends, and the one line New Session says of it, in the server's words.
+public struct ChatSignIn: Codable, Equatable, Sendable {
+    public let word: String
+    public let how: [RemedyPart]
+
+    /// The line as a sentence a person reads; nil when it names a command.
+    public var said: String? {
+        how.sentence
     }
 }
 

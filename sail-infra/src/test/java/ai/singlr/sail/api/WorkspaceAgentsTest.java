@@ -168,8 +168,8 @@ class WorkspaceAgentsTest {
             .onOk(
                 "incus list ^bare-try$",
                 "[" + workspace("bare", "try", "Running", "sam", samId) + "]")
-            .onOk("incus exec acme-try ", ".claude/.credentials.json\n")
-            .onOk("incus exec beta-tom ", ".codex/auth.json\n.claude.json\n")
+            .onOk("incus exec acme-try ", "claude-code\n")
+            .onOk("incus exec beta-tom ", "codex\nclaude.json\n")
             .onFail("incus exec beta-mute ", "Error: websocket: close 1006");
     operations =
         TestControlPlane.on(
@@ -403,7 +403,7 @@ class WorkspaceAgentsTest {
         List.of(
             ((Map<?, ?>) toms.offer("claude-code").get("sign_in")).get("signed_in"),
             ((Map<?, ?>) toms.offer("codex").get("sign_in")).get("signed_in")),
-        "tom's workspace holds Codex's sign-in and Claude Code's own state, not its sign-in");
+        "tom's workspace holds Codex's sign-in, and a line no harness's name is says none");
     assertEquals(
         List.of("name", "how"),
         List.copyOf(((Map<?, ?>) sams.offer("claude-code").get("sign_in")).keySet()),
@@ -563,7 +563,13 @@ class WorkspaceAgentsTest {
           "Codex, installed in beta, is not offered either");
       var claude = new LinkedHashMap<Object, Object>(withDoor.offer("claude-code"));
       claude.put("forms", List.of("chat"));
-      assertEquals(claude, both.offer("claude-code"), "all else as with a door");
+      var chat = new LinkedHashMap<Object, Object>((Map<?, ?>) claude.get("chat"));
+      chat.remove("sign_in");
+      claude.put("chat", chat);
+      assertEquals(
+          claude,
+          both.offer("claude-code"),
+          "all else as with a door, but a chat signs no one in without one");
       assertEquals(List.of("terminal"), withDoor.offer("codex").get("forms"));
       assertEquals(List.of("terminal", "chat"), withDoor.offer("claude-code").get("forms"));
       var ticket =

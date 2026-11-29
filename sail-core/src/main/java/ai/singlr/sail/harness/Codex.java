@@ -206,7 +206,8 @@ final class Codex implements Harness {
         "Your ChatGPT account",
         Remedy.of("Choose “Sign in with Device Code” when it starts."),
         Remedy.of("First turn it on in ChatGPT's security settings."),
-        AUTH);
+        BINARY + " login --device-auth",
+        BINARY + " login status");
   }
 
   /** Its own store, where {@code codex login} keeps a ChatGPT sign-in or a key. */

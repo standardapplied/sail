@@ -4,7 +4,8 @@ import SailTerminalWire
 
 /// A harness a person starts in a workspace: by the runner's name for it and in one of its modes,
 /// with the display name its tab is titled by, whether it signs in inside instead of with the
-/// person's stored login, and the form it opens in. The host composes the command; nothing here
+/// person's stored login, and the form it opens in; or the harness's own sign-in (``signIn(_:display:)``),
+/// which a chat opens in a sheet and nothing keeps. The host composes the command; nothing here
 /// names one.
 public struct AgentStart: Hashable, Codable, Sendable {
     public let harness: String
@@ -14,6 +15,12 @@ public struct AgentStart: Hashable, Codable, Sendable {
     public let form: SessionForm
     /// A chat's mode in the words New session offered it in, for its composer.
     public let modeLabel: String?
+    /// Whether this runs the harness's own sign-in instead of the harness.
+    public private(set) var signIn = false
+
+    private enum CodingKeys: String, CodingKey {
+        case harness, display, mode, inside, form, modeLabel
+    }
 
     public init(harness: String, display: String, mode: String, inside: Bool = false, form: SessionForm = .terminal, modeLabel: String? = nil) {
         self.harness = harness
@@ -24,6 +31,14 @@ public struct AgentStart: Hashable, Codable, Sendable {
         self.modeLabel = modeLabel
     }
 
+    /// A terminal of `harness`'s own sign-in, titled by its `display` name, in no mode and handed
+    /// nothing.
+    public static func signIn(_ harness: String, display: String) -> AgentStart {
+        var start = AgentStart(harness: harness, display: display, mode: "", inside: true)
+        start.signIn = true
+        return start
+    }
+
     /// The same start, opening as `form`.
     public func opened(as form: SessionForm) -> AgentStart {
         AgentStart(harness: harness, display: display, mode: mode, inside: inside, form: form, modeLabel: modeLabel)
@@ -31,7 +46,7 @@ public struct AgentStart: Hashable, Codable, Sendable {
 
     /// What a `Create` carries for it.
     public var wire: SessionAgent {
-        SessionAgent(harness: harness, mode: mode, inside: inside)
+        signIn ? .signIn(harness) : SessionAgent(harness: harness, mode: mode, inside: inside)
     }
 
     /// What opening a chat of it asks for.
@@ -182,8 +197,16 @@ public struct NewSession: Equatable, Sendable {
     private static func offered(_ way: Way, by offer: AgentOffer, as form: SessionForm) -> Bool {
         switch way {
         case .key: offer.login != nil
-        case .signIn: form == .terminal || offer.chat?.inside == true
+        case .signIn: form == .terminal || chatsOnItsSignIn(offer)
         }
+    }
+
+    /// Whether a chat of `offer` takes its own sign-in here: where its chat signs in inside, and
+    /// the workspace holds it already or a chat can sign the person in (``ChatSignIn``), so a
+    /// chat is never offered a sign-in it cannot give.
+    private static func chatsOnItsSignIn(_ offer: AgentOffer) -> Bool {
+        guard let chat = offer.chat, chat.inside else { return false }
+        return offer.signIn?.signedIn == true || chat.signIn != nil
     }
 
     /// Why nothing starts in the workspace at all, its person's or gone; nil when its harnesses list.
@@ -437,11 +460,13 @@ public enum NewSessionWords {
         return (way == .key ? key(offer) ?? account : account ?? key(offer)) ?? ""
     }
 
-    /// The line under Sign in: on the sign-in, that the workspace holds it already, else its own
-    /// sentence of what happens; nothing on the key, whose menu offers the sign-in.
-    public static func signInHelp(_ offer: AgentOffer, way: Way) -> String? {
+    /// The line under Sign in: on the sign-in, that the workspace holds it already, else what
+    /// happens in `form`: a terminal's own sentence, or how a chat signs the person in; nothing on
+    /// the key, whose menu offers the sign-in.
+    public static func signInHelp(_ offer: AgentOffer, way: Way, form: SessionForm = .terminal) -> String? {
         guard let signIn = offer.signIn, way == .signIn else { return nil }
-        return signIn.signedIn == true ? signedIn : signIn.said
+        if signIn.signedIn == true { return signedIn }
+        return form == .chat ? offer.chat?.signIn?.said : signIn.said
     }
 
     public static let signedIn = "Already signed in."
