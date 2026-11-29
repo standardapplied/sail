@@ -266,7 +266,10 @@ public final class ChatHost implements AutoCloseable {
     ChatProcess process;
     Sent sent;
     synchronized (lock(session)) {
-      var first = clientId == null ? Optional.<Sent>empty() : log(session).sent(clientId, text);
+      var first =
+          clientId == null
+              ? Optional.<Sent>empty()
+              : log(session).sent(clientId, text, ChatAnswers.taken(clientId));
       if (first.isPresent()) {
         return first.get();
       }

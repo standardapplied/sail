@@ -266,6 +266,7 @@ class ChatListingTest {
             return null;
           });
       quiet();
+      sameTurn(session, trace);
     }
     assertEquals(
         List.of("again", "exits", "interrupt", "restarts", "said", "send", "stops"),

@@ -191,21 +191,16 @@ final class ChatLog {
    * What the send of {@code text} under {@code clientId} was answered, when the log holds a message
    * the client sent under that id: its seq and whether it was queued; none when it holds none.
    *
-   * @throws ApiException {@code conflict} when that message said other words
+   * @throws ApiException {@code otherWords} when that message said other words
    */
-  Optional<ChatHost.Sent> sent(String clientId, String text) {
+  Optional<ChatHost.Sent> sent(String clientId, String text, ApiException otherWords) {
     return store
         .byClientId(session, MESSAGE, clientId)
         .map(
             first -> {
               var said = fields(first);
               if (!text.equals(said.get("text"))) {
-                throw new ApiException(
-                    ErrorCode.CONFLICT,
-                    "This chat already took a message with client_id "
-                        + clientId
-                        + ", in other words.",
-                    "Make a new client_id for each new message.");
+                throw otherWords;
               }
               return new ChatHost.Sent(first.seq(), Boolean.TRUE.equals(said.get("queued")));
             });

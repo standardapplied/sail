@@ -260,6 +260,14 @@ final class ChatAnswers {
         "Open a new chat in workspace " + chat.workspace() + ".");
   }
 
+  /** A send under {@code clientId}, which the chat already took in other words. */
+  static ApiException taken(String clientId) {
+    return new ApiException(
+        ErrorCode.CONFLICT,
+        "This chat already took a message with client_id " + clientId + ", in other words.",
+        "Make a new client_id for each new message.");
+  }
+
   private static ApiException turnOpen(Harness harness) {
     return new ApiException(
         ErrorCode.TURN_OPEN,
