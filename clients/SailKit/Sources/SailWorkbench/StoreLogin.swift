@@ -240,6 +240,6 @@ public struct StoreLogin: Equatable, Sendable {
     /// same plain sentence, what to do first, never the server's words.
     public var notUsed: String? {
         guard case let .stored(answer, _) = stage else { return nil }
-        return "Start uses your earlier key; store “\(answer.login.name)” again."
+        return "Start uses the old key; store “\(answer.login.name)” again."
     }
 }

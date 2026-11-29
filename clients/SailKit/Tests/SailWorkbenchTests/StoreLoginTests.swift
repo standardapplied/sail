@@ -283,7 +283,7 @@ import Testing
             guard case let .stored(_, cleared) = sheet.stage else { Issue.record("case \(index) not stored"); continue }
             #expect(cleared == each.clears, "case \(index): cleared \(cleared)")
             #expect(sheet.stored == "Stored “default”." + (each.clears ? " Clipboard cleared." : ""), "case \(index)")
-            #expect(sheet.notUsed == "Start uses your earlier key; store “default” again.", "case \(index)")
+            #expect(sheet.notUsed == "Start uses the old key; store “default” again.", "case \(index)")
         }
         var refused = try Self.filled()
         _ = refused.store(Self.pasted, clipboard: Clipboard(count: 4, text: Self.pasted))

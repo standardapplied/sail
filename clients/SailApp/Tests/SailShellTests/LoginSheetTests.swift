@@ -316,7 +316,7 @@ import Testing
         case answered, unreachable, refused
     }
 
-    static let notUsed = "Start uses your earlier key; store “work” again."
+    static let notUsed = "Start uses the old key; store “work” again."
 
     /// A key stored beside the default the person already has is made the one in use (`:use`): the
     /// panel's Sign in, its row and VoiceOver say that key, never the old default, and Start takes
