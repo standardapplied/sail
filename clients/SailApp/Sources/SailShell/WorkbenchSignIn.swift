@@ -37,14 +37,15 @@ extension WorkbenchView {
         window?.beginSheet(sheet)
     }
 
-    /// A terminal of `state`'s harness's own sign-in in its workspace, whose end, while it is the
-    /// sheet's, is told to the sign-in; nil when it cannot be made, no one signed in.
+    /// A terminal of `state`'s harness's own sign-in in its workspace, whose end is told to the
+    /// sign-in as its run's; nil when it cannot be made, no one signed in.
     private func signInTerminal(_ state: SignInFlow.Sheet) -> TerminalPane? {
         let start = AgentStart.signIn(state.workspace.harness, display: state.display)
         guard let pane = try? terminal(.signIn(start, in: state.workspace.place), start: .open, points: SignInSheet.points) else { return nil }
-        pane.onEvent = { [weak self] view, event in
-            guard case .phase(.ended) = event, let self, signInSheet?.terminal === view else { return }
-            Task { await self.signIns.ended() }
+        let run = state.run
+        pane.onEvent = { [weak self] _, event in
+            guard case .phase(.ended) = event, let self else { return }
+            Task { await self.signIns.ended(run: run) }
         }
         pane.terminal.onOutput = { [weak self, weak pane] in
             guard let self, let link = pane?.terminal.firstSecureLink, signIns.printed(link) else { return }

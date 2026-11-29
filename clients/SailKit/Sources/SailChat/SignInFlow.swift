@@ -135,11 +135,12 @@ public final class SignInFlow {
         return true
     }
 
-    /// The sign-in's session ended, for whatever reason, and the workspace is read again: signed
-    /// in, the sheet closes and each message held is sent; otherwise, unknown included, it failed,
-    /// the harness's words staying in its terminal. Nothing for a run a Try Again or a cancel left.
-    public func ended() async {
-        guard let asked = sheet else { return }
+    /// Run `run`'s session ended, for whatever reason, and the workspace is read again: signed in,
+    /// the sheet closes and each message held is sent; otherwise, unknown included, it failed, the
+    /// harness's words staying in its terminal. Nothing for a run a Try Again or a cancel left,
+    /// whether it ended then or while the workspace was read.
+    public func ended(run: Int) async {
+        guard let asked = sheet, asked.run == run else { return }
         await read(asked.workspace)
         guard let sheet, sheet.run == asked.run else { return }
         guard known[sheet.workspace]?.signedIn == true else {

@@ -34,6 +34,11 @@ import Testing
         return watched
     }
 
+    /// The sign-in's session of the sheet's run now ended.
+    private static func ended(_ flow: SignInFlow) async {
+        await flow.ended(run: flow.sheet?.run ?? 0)
+    }
+
     /// A chat server whose workspace holds no sign-in of its harness.
     private static func signedOut() throws -> ChatDesk {
         let desk = try ChatDesk()
@@ -74,7 +79,7 @@ import Testing
         #expect(posts(desk, ending: "/chats") == 0 && said(desk).isEmpty, "a message went to a workspace that holds no sign-in")
         #expect(conversation.draft(Self.asked) == Self.asked)
         desk.agents(as: "workspace-agents-dock-signed-in")
-        await flow.ended()
+        await Self.ended(flow)
         #expect(flow.sheet == nil)
         await watched.until { $0.model.rows.contains { $0.kind == .said(Self.asked) } }
         #expect(said(desk) == [Self.asked] && posts(desk, ending: "/chats") == 1)
@@ -115,7 +120,7 @@ import Testing
         await watched.until { $0.model.state == .needsYou }
         #expect(conversation.model.rows.map(\.kind) == [.said(Self.asked), signedOut(true, Self.asked)])
         #expect(flow.sheet?.stage == .signingIn(link: nil), "the sheet did not open for the turn just sent")
-        await flow.ended()
+        await Self.ended(flow)
         await watched.until { $0.model.rows.count == 3 }
         #expect(conversation.model.rows.map(\.kind) == [.said(Self.asked), signedOut(false, Self.asked), .said(Self.asked)])
         #expect(said(desk) == [Self.asked, Self.asked] && posts(desk, ending: "/chats") == 1 && conversation.model.signInAsked == nil)
@@ -162,7 +167,7 @@ import Testing
         conversation.signInAgain()
         #expect(flow.sheet?.stage == .signingIn(link: nil))
         desk.agents(as: "workspace-agents-dock-signed-in")
-        await flow.ended()
+        await Self.ended(flow)
         await watched.until { $0.model.rows.count == 3 }
         #expect(said(desk) == [Self.asked, Self.asked])
         conversation.signInAgain()
@@ -179,7 +184,7 @@ import Testing
         #expect(!flow.printed(Self.link), "a link opened with no sheet up")
         flow.retry()
         flow.cancel()
-        await flow.ended()
+        await Self.ended(flow)
         #expect(flow.sheet == nil)
         let conversation = await made(desk, flow, readers: readers).conversation
         _ = await pressed(conversation, Self.asked, following: readers)
@@ -187,12 +192,14 @@ import Testing
         #expect(flow.sheet?.run == 1, "a sign-in still running ran again")
         #expect(flow.printed(Self.link) && !flow.printed(URL(string: "https://example.com")!))
         #expect(flow.sheet?.link == Self.link)
-        await flow.ended()
+        await Self.ended(flow)
         #expect(flow.sheet?.stage == .failed(link: Self.link) && flow.sheet?.link == Self.link)
         flow.retry()
         #expect(flow.sheet?.stage == .signingIn(link: nil) && flow.sheet?.run == 2)
+        await flow.ended(run: 1)
+        #expect(flow.sheet?.stage == .signingIn(link: nil), "the end of a run Try Again left failed the next")
         desk.agents(as: "workspace-agents-pier")
-        await flow.ended()
+        await Self.ended(flow)
         #expect(flow.sheet?.stage == .failed(link: nil), "a sign-in unknown closed the sheet")
         let gate = HoldingDesk(desk, holding: "/agents")
         let gated = Gated()
@@ -203,7 +210,7 @@ import Testing
         desk.agents(as: "workspace-agents-dock-signed-in")
         try #require(held.sheet != nil, "no sheet up whose end to read")
         gated.on = true
-        let ending = Task { await held.ended() }
+        let ending = Task { await held.ended(run: 1) }
         await gate.holding()
         held.cancel()
         _ = await pressed(other.conversation, Self.asked, following: readers)
@@ -229,7 +236,7 @@ import Testing
         #expect(await pressed(pier.conversation, "The quay", following: readers) == "", "a message to another workspace waited on this one's sheet")
         #expect(flow.sheet == sheet && said(desk) == ["The quay"], "another workspace's sheet took this one's place")
         desk.agents(as: "workspace-agents-dock-signed-in")
-        await flow.ended()
+        await Self.ended(flow)
         await one.until { $0.model.rows.count == 1 }
         await two.until { $0.model.rows.count == 1 }
         #expect(Set(said(desk)) == ["The quay", "The berths", "The piers"] && flow.sheet == nil)
@@ -251,7 +258,7 @@ import Testing
         two.conversation.stopFollowing()
         #expect(flow.sheet == nil)
         desk.agents(as: "workspace-agents-dock-signed-in")
-        await flow.ended()
+        await Self.ended(flow)
         #expect(said(desk).isEmpty)
     }
 
