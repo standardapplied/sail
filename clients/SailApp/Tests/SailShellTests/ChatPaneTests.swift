@@ -115,7 +115,7 @@ import Testing
         let field = view.composer.field
         view.composer.text = "Which tests cover the berths?"
         field.setMarkedText("べ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-        #expect(view.composer.textView(field, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        #expect(!view.composer.textView(field, doCommandBy: #selector(NSResponder.insertNewline(_:))), "⏎ was taken from the input method")
         #expect(!desk.requests.contains { $0.path.hasSuffix("/messages") }, "⏎ sent while an input method was composing")
         field.unmarkText()
         view.composer.text = "Which tests cover the berths?"

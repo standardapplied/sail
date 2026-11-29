@@ -166,7 +166,7 @@ final class ConversationView: NSView {
         if pinned {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, Double(document.frame.height) - viewport)))
         } else if let anchor {
-            let y = lift + Self.top + tops[anchor.row] - anchor.offset
+            let y = lift + Self.top + tops[anchor.row] + anchor.offset
             scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, Double(document.frame.height) - viewport))))
         }
         scroll.reflectScrolledClipView(scroll.contentView)
