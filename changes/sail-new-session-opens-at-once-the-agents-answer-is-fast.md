@@ -1,0 +1,1 @@
+- **New session answers sooner.** The list of agents a workspace offers is read from that one workspace instead of from the state of every instance on the box.
