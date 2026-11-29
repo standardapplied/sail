@@ -24,8 +24,8 @@ import java.util.function.Predicate;
  * on the host, the ones waiting to be resumed among them. A drop whose connection is lost waits
  * {@link #RESUMABLE} for the same person to resume it in the same workspace by its transfer, then
  * is cut. Progress is said every {@link #PROGRESS_BYTES} or {@link #PROGRESS_EVERY}, for the
- * client's bar alone: nothing waits for it. Its log lines carry counts, sizes and times, never a
- * name.
+ * client's bar alone: nothing waits for it. A drop's last answer is sent once it holds no slot and,
+ * when refused, nothing of it is left. Its log lines carry counts, sizes and times, never a name.
  */
 final class Drops {
 
@@ -157,8 +157,8 @@ final class Drops {
         }
       }
     } catch (Drop.Refused refused) {
-      refuse(place, refused);
       end(drop, "drop-refused " + refused.kind().wire(), place);
+      refuse(place, refused);
     } catch (IOException lost) {
       park(transfer, drop, place);
     }
@@ -167,7 +167,7 @@ final class Drops {
   private void landed(Drop drop, Place place, long started) throws InterruptedException {
     try {
       var names = drop.land(place.connection());
-      place.reply().accept(new PtyMessage.DropLanded(names));
+      release();
       log.line(
           "drop-landed",
           place.person(),
@@ -179,10 +179,10 @@ final class Drops {
                   TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
                   TimeUnit.NANOSECONDS.toMillis(drop.hashing()),
                   TimeUnit.NANOSECONDS.toMillis(drop.waiting())));
-      release();
+      place.reply().accept(new PtyMessage.DropLanded(names));
     } catch (Drop.Refused refused) {
-      refuse(place, refused);
       end(drop, "drop-refused " + refused.kind().wire(), place);
+      refuse(place, refused);
     }
   }
 

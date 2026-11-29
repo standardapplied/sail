@@ -604,6 +604,53 @@ class DropsTest {
     assertEquals(List.of(), stages());
   }
 
+  /** Each limit a drop declares holds at its edge: the last value taken, the next refused. */
+  @Test
+  void theDeclaredLimitsHoldAtTheirEdges() throws Exception {
+    assertStaged(into(workspace, DropDeclared.ITEMS, 0, keep("a")));
+    assertStaged(
+        new PtyMessage.DropBegin("", "mine", 1, DropDeclared.SESSION_BYTES, List.of(keep("a"))));
+    assertStaged(into(workspace, 1, 0, keep("n".repeat(DropDeclared.NAME_BYTES))));
+    assertRefused(
+        into(workspace, 0, 0, keep("a")),
+        List.of(),
+        FilesRefusal.TOO_LARGE,
+        "A drop holds 1 to 100000 items.");
+    assertRefused(
+        into(workspace, 1, -1, keep("a")),
+        List.of(),
+        FilesRefusal.TOO_LARGE,
+        "A drop holds 1 to 100000 items.");
+    assertRefused(
+        into(workspace, 1, 0, keep("n".repeat(DropDeclared.NAME_BYTES + 1))),
+        List.of(),
+        FilesRefusal.UNSAFE,
+        "A dropped item has a name Sail does not make.");
+    assertRefused(
+        into(workspace, 1, 0, keep("/a")),
+        List.of(),
+        FilesRefusal.UNSAFE,
+        "A dropped item has a name Sail does not make.");
+    assertBroken(
+        into(workspace, 1, 0, keep("a"), keep("b")),
+        List.of(),
+        "its top-level items are not among its entries");
+    var deep = "a/" + ("d".repeat(200) + "/").repeat(21) + "f";
+    assertRefused(
+        into(workspace, 1, 0, keep("a")),
+        List.of(folder(deep)),
+        FilesRefusal.UNSAFE,
+        "A dropped item has a name Sail does not make.");
+  }
+
+  private void assertStaged(PtyMessage.DropBegin begin) throws Exception {
+    var client = new Client("uday", "mine");
+    client.begin(begin);
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(new PtyMessage.DropCancel());
+    awaitNoDrop();
+  }
+
   @Test
   void aDropIntoASessionLandsInItsDropsFolder() throws Exception {
     var client = new Client("uday", "mine");
