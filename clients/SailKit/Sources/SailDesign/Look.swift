@@ -104,6 +104,12 @@ public struct Look: Equatable, Sendable {
         text.rgb
     }
 
+    /// The accent as text and a link's ink (the design's `--accent-t`): deeper in light, lighter in
+    /// dark, so it reads on the canvas.
+    public var accentText: RGB {
+        palette.isDark ? RGB(0xFF7350) : RGB(0xC8321F)
+    }
+
     public var onInverse: RGB {
         palette.isDark ? RGB(0x0E1217) : RGB(0xF6F1E9)
     }
