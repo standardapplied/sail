@@ -6,7 +6,8 @@ import Synchronization
 /// server does: at once when it holds items after the seq asked from or the chat has ended, else
 /// held until an item is appended or the hold's bound passes (``boundPasses()``, the test's clock,
 /// never the wall's). It takes a message with its seq, queued while the test says a turn is open
-/// (``turnOpen(_:_:)``: it decides no turn itself), and ends a chat (`POST /v1/sessions/{id}:end` or
+/// (``turnOpen(_:_:)``: it decides no turn itself), opens a new chat of its own session, says a
+/// turn is stopping while the test holds it open, and ends a chat (`POST /v1/sessions/{id}:end` or
 /// ``end(_:)``). It drops every held read as a restart does, answers every call as an ended sign-in
 /// (401), and answers a chat gone as not found (404), each in a golden's words. Seeded from
 /// `chat-items*.json` goldens; every item it logs starts as the server's own of its type, in
@@ -31,6 +32,13 @@ public final class ChatDesk: Transport, Sendable {
         var signedOut = false
         var requests: [HTTPRequest] = []
         var watchers: [(count: Int, waiter: CheckedContinuation<Void, Never>)] = []
+        var opened = 0
+        var refusing: [Call: String] = [:]
+    }
+
+    /// A call the app makes of a chat, which a test can have refused once.
+    public enum Call: Hashable, Sendable {
+        case open, send, interrupt, end
     }
 
     private let state = Mutex(State())
@@ -116,6 +124,16 @@ public final class ChatDesk: Transport, Sendable {
         answer { $0.session == session }
     }
 
+    /// The next `call` is refused as the golden `name` answers.
+    public func refuse(_ call: Call, as name: String) {
+        state.withLock { $0.refusing[call] = name }
+    }
+
+    /// The chats it holds, by session, in the order they were opened or seeded.
+    public var chats: [String] {
+        state.withLock { Array($0.chats.keys).sorted() }
+    }
+
     /// Ends the caller's sign-in: every call is answered as one with no session, the held included.
     public func signOut() {
         state.withLock { $0.signedOut = true }
@@ -146,15 +164,29 @@ public final class ChatDesk: Transport, Sendable {
         state.withLock { $0.requests.append(request) }
         let route = try Route(request)
         if state.withLock({ $0.signedOut }) { return Self.signedOut }
+        if let call = route.call, let refusal = state.withLock({ $0.refusing.removeValue(forKey: call) }) { return Self.recorded(refusal) }
+        if case .open = route.what { return opened() }
         guard state.withLock({ $0.chats[route.session] != nil }) else { return Self.notFound }
         switch (request.method, route.what) {
         case let (.get, .read(after)): return try await read(route.session, after: after).get()
         case (.post, .send): return try send(request, in: route.session)
+        case (.post, .interrupt): return Self.ok(["schema_version": 1, "stopping": state.withLock { $0.chats[route.session]?.turnOpen == true }])
         case (.post, .end):
             end(route.session)
             return HTTPResponse(status: 204, body: Data())
         default: throw .unreachable("ChatDesk answers no \(request.route)")
         }
+    }
+
+    /// A new chat, as the server opens one: a session of its own, holding no item yet.
+    private func opened() -> HTTPResponse {
+        let session = state.withLock { state in
+            state.opened += 1
+            let session = String(format: "00000000-0000-7000-8000-%012d", 100 + state.opened)
+            state.chats[session] = Chat()
+            return session
+        }
+        return Self.ok(["schema_version": 1, "session": session], status: 201)
     }
 
     public func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
@@ -282,16 +314,32 @@ public final class ChatDesk: Transport, Sendable {
         enum What {
             case read(after: Int64)
             case send
+            case interrupt
             case end
+            case open
         }
 
         let session: String
         let what: What
 
+        var call: Call? {
+            switch what {
+            case .read: nil
+            case .send: .send
+            case .interrupt: .interrupt
+            case .end: .end
+            case .open: .open
+            }
+        }
+
         init(_ request: HTTPRequest) throws(SailError) {
             let parts = request.path.split(separator: "?", maxSplits: 1)
             let segments = (parts.first ?? "").split(separator: "/").map(String.init)
             let query = parts.dropFirst().first.map(String.init) ?? ""
+            if request.method == .post, segments.count == 6, segments[0] == "v1", segments[1] == "projects", segments[3] == "workspaces", segments[5] == "chats" {
+                (session, what) = ("", .open)
+                return
+            }
             guard segments.count >= 3, segments[0] == "v1", segments[1] == "sessions" else {
                 throw .unreachable("ChatDesk answers no \(request.route)")
             }
@@ -301,6 +349,7 @@ public final class ChatDesk: Transport, Sendable {
                 guard let after else { throw .unreachable("ChatDesk reads a chat after a seq: \(request.route)") }
                 (session, what) = (segments[2], .read(after: after))
             case ["chat", "messages"]: (session, what) = (segments[2], .send)
+            case ["chat:interrupt"]: (session, what) = (segments[2], .interrupt)
             case [] where segments[2].hasSuffix(":end"): (session, what) = (String(segments[2].dropLast(":end".count)), .end)
             default: throw .unreachable("ChatDesk answers no \(request.route)")
             }

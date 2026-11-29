@@ -1,0 +1,239 @@
+import Foundation
+import SailAPI
+@testable import SailChat
+import SailKitTestSupport
+import SailWorkbench
+import Synchronization
+import Testing
+
+/// A desk whose answers to the next sends are lost on the way back, as a dropped connection loses
+/// them after the server took the message.
+final class LosesAnswers: Transport, Sendable {
+    private let desk: ChatDesk
+    private let losing = Mutex(0)
+
+    init(_ desk: ChatDesk) {
+        self.desk = desk
+    }
+
+    func lose(_ count: Int) {
+        losing.withLock { $0 = count }
+    }
+
+    func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
+        let answer = try await desk.send(request)
+        let lost = request.path.hasSuffix("/messages") && losing.withLock { losing in
+            defer { losing = max(0, losing - 1) }
+            return losing > 0
+        }
+        if lost { throw .unreachable("the connection dropped") }
+        return answer
+    }
+
+    func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
+        try await desk.open(request)
+    }
+}
+
+/// A conversation as a test watches it: every change it tells, awaited until what the test needs
+/// holds, or the suite's time limit ends the wait.
+@MainActor final class Watched {
+    let conversation: ChatConversation
+    private var changes: AsyncStream<Void>.Iterator
+
+    init(_ conversation: ChatConversation) {
+        self.conversation = conversation
+        let (stream, into) = AsyncStream.makeStream(of: Void.self)
+        conversation.onChange = { into.yield() }
+        changes = stream.makeAsyncIterator()
+    }
+
+    func until(_ holds: @MainActor (ChatConversation) -> Bool) async {
+        while !holds(conversation), await changes.next() != nil {}
+    }
+}
+
+let dock = Place.workspace(project: "harbor", name: "dock")
+let claude = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat)
+
+@MainActor func conversation(_ transport: any Transport, chat: String? = nil, readers: ChatReaders) -> ChatConversation {
+    let client = client(transport)
+    readers.signedIn(client)
+    return ChatConversation(chat: chat, place: dock, agent: claude) { client }
+}
+
+func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
+    desk.requests.filter { $0.method == .post && $0.path.hasSuffix(suffix) }.count
+}
+
+@MainActor @Suite(.timeLimit(.minutes(1))) struct ChatConversationTests {
+    /// Scenario 1 and invariant 5: a new chat's first message opens the chat once, binds it,
+    /// follows it from the start and then sends; the message comes back as the person's row and
+    /// titles the chat.
+    @Test func aNewChatsFirstMessageOpensTheChatOnceThenSends() async throws {
+        let desk = try ChatDesk(), readers = ChatReaders()
+        let watched = Watched(conversation(desk, readers: readers))
+        var bound: [String] = []
+        watched.conversation.onOpened = { chat in
+            bound.append(chat)
+            return true
+        }
+        #expect(watched.conversation.composer.verb == .send && watched.conversation.stateWord == nil)
+        let back = await watched.conversation.send("Which tests cover the berths?", following: readers)
+        #expect(back == nil)
+        let chat = try #require(watched.conversation.chat)
+        #expect(bound == [chat] && desk.chats == [chat])
+        await watched.until { $0.model.title != nil }
+        #expect(watched.conversation.model.rows.map(\.kind) == [.said("Which tests cover the berths?")])
+        #expect(watched.conversation.model.title == "Which tests cover the berths?")
+        #expect(posts(desk, ending: "/chats") == 1 && posts(desk, ending: "/messages") == 1)
+        #expect(afters(desk).first == 0)
+        _ = await watched.conversation.send("And the piers?", following: readers)
+        #expect(posts(desk, ending: "/chats") == 1, "a second message opened the chat again")
+        watched.conversation.stopFollowing()
+    }
+
+    /// A refused open says the server's words above the composer and keeps the text; nothing is
+    /// sent, and the next send opens it then.
+    @Test func aRefusedOpenKeepsTheTextAndSendsNothing() async throws {
+        let desk = try ChatDesk(), readers = ChatReaders()
+        desk.refuse(.open, as: "refusal-workspace-stopped")
+        let watched = Watched(conversation(desk, readers: readers))
+        let back = await watched.conversation.send("Fix the berths", following: readers)
+        #expect(back == "Fix the berths")
+        #expect(watched.conversation.chat == nil && posts(desk, ending: "/messages") == 0)
+        let body = try JSONSerialization.jsonObject(with: try Exchange("refusal-workspace-stopped").body) as? [String: Any]
+        let message = try #require((body?["error"] as? [String: Any])?["message"] as? String)
+        #expect(watched.conversation.notice == .refused(message))
+        #expect(await watched.conversation.send("Fix the berths", following: readers) == nil)
+        #expect(watched.conversation.notice == nil && posts(desk, ending: "/messages") == 1)
+        watched.conversation.stopFollowing()
+    }
+
+    /// A send refused once the chat is open puts the text back and keeps the chat: the next send
+    /// opens nothing, so nothing is opened or sent twice.
+    @Test func aRefusedSendKeepsTheChatAndTheText() async throws {
+        let desk = try ChatDesk(), readers = ChatReaders()
+        desk.refuse(.send, as: "refusal-chat-ended")
+        let watched = Watched(conversation(desk, readers: readers))
+        #expect(await watched.conversation.send("Fix the berths", following: readers) == "Fix the berths")
+        #expect(watched.conversation.chat != nil && watched.conversation.model.sending.isEmpty)
+        guard case .refused? = watched.conversation.notice else { return Issue.record("the refusal is not said: \(String(describing: watched.conversation.notice))") }
+        #expect(await watched.conversation.send("Fix the berths", following: readers) == nil)
+        #expect(posts(desk, ending: "/chats") == 1 && posts(desk, ending: "/messages") == 2)
+        watched.conversation.stopFollowing()
+    }
+
+    /// A pane gone before its chat opened (its tab closed, a sign-out) binds nothing and sends nothing.
+    @Test func aPaneGoneBeforeTheOpenSendsNothing() async throws {
+        let desk = try ChatDesk(), readers = ChatReaders()
+        let watched = Watched(conversation(desk, readers: readers))
+        watched.conversation.onOpened = { _ in false }
+        _ = await watched.conversation.send("Fix the berths", following: readers)
+        #expect(watched.conversation.chat == nil && posts(desk, ending: "/messages") == 0)
+        #expect(readers.following.isEmpty)
+    }
+
+    /// An answer lost on its way back, the message taken after all: one message, the draft left
+    /// empty, and one line saying it may have been sent.
+    @Test func aSendWhoseAnswerIsLostIsOneMessageAndOneLine() async throws {
+        let desk = try ChatDesk("chat-items"), lossy = LosesAnswers(desk), readers = ChatReaders()
+        let watched = Watched(conversation(lossy, chat: five, readers: readers))
+        watched.conversation.follow(readers)
+        await watched.until { $0.model.last == 5 }
+        lossy.lose(1)
+        _ = await watched.conversation.send("Fix the berths", following: readers)
+        await watched.until { $0.notice == .maybeSent }
+        #expect(watched.conversation.model.rows.filter { $0.kind == .said("Fix the berths") }.count == 1)
+        #expect(posts(desk, ending: "/messages") == 1)
+        watched.conversation.stopFollowing()
+    }
+
+    /// Scenario 5: Stop is asked once while a turn is open; Stopping until the turn closes; a
+    /// server that says the turn is not stopping, or a failed call, leaves Stop again.
+    @Test func stopAsksOnceAndStopsUntilTheTurnCloses() async throws {
+        let desk = try ChatDesk("chat-items"), readers = ChatReaders()
+        let watched = Watched(conversation(desk, chat: five, readers: readers))
+        watched.conversation.follow(readers)
+        await watched.until { $0.model.last == 5 }
+        await watched.conversation.stop()
+        #expect(posts(desk, ending: ":interrupt") == 0, "Stop between turns asked the server")
+        desk.turnOpen(five, true)
+        try desk.append("message", to: five, ["text": "Run the tests"])
+        await watched.until { $0.composer.stop == .stop }
+        await watched.conversation.stop()
+        #expect(watched.conversation.composer.stop == .stopping && posts(desk, ending: ":interrupt") == 1)
+        try desk.append("interrupted", to: five)
+        try desk.append("turn_ended", to: five)
+        await watched.until { $0.composer.stop == nil }
+        #expect(watched.conversation.model.rows.last?.kind == .note(.stopped) && watched.conversation.composer.verb == .send)
+        try desk.append("text", to: five)
+        await watched.until { $0.composer.stop == .stop }
+        desk.turnOpen(five, false)
+        await watched.conversation.stop()
+        #expect(watched.conversation.composer.stop == .stop, "a turn the server says is not stopping still says Stopping")
+        watched.conversation.stopFollowing()
+    }
+
+    /// Invariant 8: ending asks first only mid-turn; it posts `:end`, and one the server does not
+    /// confirm says why; a chat gone there counts as ended; a new chat ends with no call.
+    @Test func endingPostsEndAndAsksOnlyMidTurn() async throws {
+        let desk = try ChatDesk("chat-items"), readers = ChatReaders()
+        let watched = Watched(conversation(desk, chat: five, readers: readers))
+        watched.conversation.follow(readers)
+        await watched.until { $0.model.last == 5 }
+        #expect(!watched.conversation.asksBeforeEnding)
+        try desk.append("text", to: five)
+        await watched.until { $0.model.turnOpen }
+        #expect(watched.conversation.asksBeforeEnding)
+        desk.refuse(.end, as: "refusal-chat-interrupt-not-yours")
+        #expect(await watched.conversation.end() != nil)
+        #expect(await watched.conversation.end() == nil && posts(desk, ending: ":end") == 2)
+        await watched.until { $0.model.ended }
+        #expect(!watched.conversation.asksBeforeEnding && watched.conversation.composer.verb == nil)
+        desk.erase(five)
+        #expect(await watched.conversation.end() == nil, "a chat gone on the server is not ended again")
+        let fresh = conversation(desk, readers: readers)
+        #expect(await fresh.end() == nil && posts(desk, ending: ":end") == 3)
+    }
+
+    /// Invariant 9: a read that fails says Reconnecting until the next answer; a chat erased says
+    /// the server's words and offers no composer.
+    @Test func aFailedReadSaysReconnectingAndAGoneChatSaysTheServersWords() async throws {
+        let desk = try ChatDesk("chat-items"), waits = Waits(), readers = ChatReaders(pause: waits.pause)
+        let watched = Watched(conversation(desk, chat: five, readers: readers))
+        watched.conversation.follow(readers)
+        await watched.until { $0.model.last == 5 }
+        await desk.holding(1)
+        desk.restart()
+        await watched.until { $0.notice != nil }
+        guard case .reconnecting? = watched.conversation.notice else { return Issue.record("not reconnecting") }
+        await desk.holding(1)
+        desk.boundPasses()
+        await watched.until { $0.notice == nil }
+        await desk.holding(1)
+        desk.erase(five)
+        await watched.until { $0.model.gone != nil }
+        #expect(watched.conversation.model.gone?.code == .known(.notFound) && watched.conversation.composer.verb == nil)
+    }
+
+    /// The working line names the open step in its words, else Working; none between turns.
+    @Test func theWorkingLineNamesTheOpenStep() async throws {
+        let desk = try ChatDesk(), readers = ChatReaders()
+        let watched = Watched(conversation(desk, readers: readers))
+        #expect(watched.conversation.working == nil)
+        _ = await watched.conversation.send("Run the tests", following: readers)
+        let chat = try #require(watched.conversation.chat)
+        await watched.until { $0.model.turnOpen }
+        #expect(watched.conversation.working?.words == "Working" && watched.conversation.stateWord == "Working")
+        try desk.append("tool", to: chat, ["words": "Run ./gradlew test", "id": "t1"])
+        await watched.until { $0.working?.words != "Working" }
+        #expect(watched.conversation.working?.words == "Run ./gradlew test")
+        try desk.append("tool_done", to: chat, ["id": "t1"])
+        await watched.until { $0.working?.words == "Working" }
+        try desk.append("turn_ended", to: chat)
+        await watched.until { $0.working == nil }
+        #expect(watched.conversation.stateWord == "Your turn")
+        watched.conversation.stopFollowing()
+    }
+}
