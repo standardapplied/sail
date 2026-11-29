@@ -128,6 +128,9 @@ struct Step: Decodable {
     var accountRow: [String]?
     /// The Account view shows these words, whatever is under way (a check held in mid-air).
     var accountSays: String?
+    /// How you work's segment saying these words clicked, once it takes a choice; done once the
+    /// server kept it.
+    var howYouWork: String?
     /// From now on a sign-in ends this many days from now: the recorded sign-in's answer with its
     /// `expires_at` moved.
     var sessionEndsIn: Double?

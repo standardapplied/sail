@@ -7,13 +7,14 @@ import SailWorkbench
 
 /// The Account view (`first-impressions-mockup.html`, section 2): a header (the initial's 52 pt
 /// disc, the name in Newsreader, the email under it, Sign Out at its trailing edge, where the
-/// other pages put their action), then three groups, each a list frame headed as every list is.
-/// The control plane: its address and how long the session has left (its end in the tooltip); out
+/// other pages put their action), then four groups, each a list frame. The control plane, headed as
+/// every list is: its address and how long the session has left (its end in the tooltip); out
 /// of reach, a banner in the group with Try Again, which reads Trying while a check is under way;
 /// under three days left, the end in the warning ink and Sign In Again. Your
 /// passkeys and your keys, each a list of the server's rows asked at once and drawn as its own
 /// answer lands, the drawing mark in the frame until its first answer, the last answer dimmed while
-/// the call that drew it fails, each refusal said where it happened. No button here is primary. Signed out it shows nothing: the welcome is on Workspaces. Laid out whole by
+/// the call that drew it fails, each refusal said where it happened. How you work (4l), after the
+/// keys as in 4l: one row with Chat, Terminal and Both as segments, the server's choice chosen. No button here is primary. Signed out it shows nothing: the welcome is on Workspaces. Laid out whole by
 /// arithmetic in the page skeleton's column (``PageColumn/frame(width:)``), scrolling, mirrored
 /// right to left.
 @MainActor
@@ -44,6 +45,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     /// What a group drew from its call.
     package private(set) var passkeys = AccountPage.Answered<[OwnPasskey]>()
     package private(set) var keys = AccountPage.Answered<KeyLists>()
+    package private(set) var howYouWork = AccountPage.HowYouWork()
     /// Why a removal of a row was refused, by the row's id, said under it.
     package private(set) var refusals: [String: [String]] = [:]
     /// The groups' last load and a person's last action: what a test awaits.
@@ -94,6 +96,9 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     private(set) var planeRow: AccountRowView
     let signInAgain: SailButton
     private(set) var banner: Banner?
+    let workFrame = ListFrame(look: .light)
+    private(set) var workRow: AccountRowView
+    package let workChoice: Segments<FormPreference?>
     let passkeyFrame: ListFrame
     package let passkeyList: SailList
     let passkeyMark: BrandMark
@@ -121,6 +126,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         keyMark = BrandMark(.drawing(label: nil), side: 28, look: look, mono: labels)
         planeRow = AccountRowView(.icon(.cloud), title: "", mono: true, direction: .leftToRight, look: look, labels: labels)
         planeHead = Self.head(AccountPage.controlPlane, look: look, labels: labels)
+        workRow = AccountRowView(.icon(.terminal), title: AccountPage.howYouWork, direction: .leftToRight, look: look, labels: labels)
+        workChoice = Segments(FormPreference.allCases.map(Optional.some), chosen: nil, step: .footnote, look: look) { $0.map(AccountPage.form) ?? "" }
         super.init(frame: .zero)
         compose()
         show()
@@ -195,6 +202,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         lines += passkeys.failure ?? []
         lines += keyRows.flatMap { row in ["\(row.display) · \(rowDetail(row.id, row.detail))"] + (refusals[row.id] ?? []) }
         lines += (keys.failure ?? []) + [storedLine].compactMap { $0 }
+        lines += [howYouWork.chosen.map { "\(AccountPage.howYouWork) · \(AccountPage.form($0))" } ?? AccountPage.howYouWork, howYouWork.said]
         return (lines + signOutLines).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -229,6 +237,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { [weak self] in await self?.takePasskeys(from: client, in: load) }
                 group.addTask { [weak self] in await self?.takeKeys(from: client, in: load) }
+                group.addTask { [weak self] in await self?.takeWork(from: client, in: load) }
             }
         }
     }
@@ -248,13 +257,28 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         }
     }
 
+    /// How you work's answer, which a save asked since it was outdates.
+    private func takeWork(from client: SailClient, in load: (number: Int, era: Int)) async {
+        let asked = howYouWork.saves
+        await takeAnswer(in: load) { () async throws(SailError) in try await client.send(.preferences) } then: {
+            howYouWork.loaded($0, asked: asked, at: place)
+        }
+    }
+
     /// A group's answer, drawn when it is the latest load's.
     private func take<Value>(
         _ group: ReferenceWritableKeyPath<AccountPane, AccountPage.Answered<Value>>, in load: (number: Int, era: Int), _ work: @Sendable () async throws(SailError) -> Value
     ) async {
+        await takeAnswer(in: load, work) { self[keyPath: group].take($0, at: place) }
+    }
+
+    /// `work`'s answer, taken by `then` and drawn when it is the latest load's.
+    private func takeAnswer<Value>(
+        in load: (number: Int, era: Int), _ work: @Sendable () async throws(SailError) -> Value, then take: (Result<Value, SailError>) -> Void
+    ) async {
         let answer = await Self.result(work)
         guard isLatest(load) else { return }
-        self[keyPath: group].take(answer, at: place)
+        take(answer)
         show()
         onDrawn()
     }
@@ -265,12 +289,6 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         } catch {
             return .failure(error)
         }
-    }
-
-    /// `error` as said where it happened: the server's words, or the control plane failing.
-    private func lines(_ error: SailError) -> [String] {
-        if case let .refused(refusal) = error { return refusal.lines }
-        return [error.said(at: place)]
     }
 
     // MARK: Acting
@@ -333,7 +351,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
                 guard let self, era == self.era else { return }
                 removing.remove(id)
                 load()
-                if case let .failure(error) = answer { refusals[id] = lines(error) }
+                if case let .failure(error) = answer { refusals[id] = AccountPage.lines(error, at: place) }
                 show()
             }
         }
@@ -374,6 +392,20 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         }
     }
 
+    /// The person chose `form` in How you work: kept by the server, the row drawn from its answer,
+    /// the server's choice put back when it fails.
+    private func choose(_ form: FormPreference?) {
+        guard let form, let client = flow.client(), let kept = howYouWork.choose(form) else { return show() }
+        let era = self.era
+        show()
+        acting = Task { [weak self] in
+            let answer = await Self.result { () async throws(SailError) in try await client.send(try .setPreferences(kept)) }
+            guard let self, era == self.era else { return }
+            howYouWork.saved(answer, at: place)
+            show()
+        }
+    }
+
     // MARK: Drawing
 
     private static func whose(_ standing: SignedIn) -> String {
@@ -388,6 +420,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             era += 1
             passkeys = .init()
             keys = .init()
+            howYouWork = .init()
             refusals = [:]
             removing = []
             signInLines = []
@@ -400,6 +433,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         disc.name = content.name
         email.attributedStringValue = words((try? standing?.whoami.get())?.email ?? "", .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary, cut: true)
         showPlane(content.plane)
+        showWork()
         relist()
         showGroup(passkeys, frame: passkeyFrame, list: passkeyList, mark: passkeyMark, said: passkeySaid, extra: nil)
         showGroup(keys, frame: keyFrame, list: keyList, mark: keyMark, said: keySaid, extra: storedLine)
@@ -440,6 +474,20 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         signInAgain.isHidden = ending?.soon != true
         signInAgain.isEnabled = !flow.isActing
         planeRow.controls = planeControls.map(\.intrinsicContentSize)
+    }
+
+    /// How you work's row: its segments the server's choice, or the one being saved, and why a load
+    /// or a save failed in its detail, in the warning ink; its frame dimmed as a group's is.
+    private func showWork() {
+        let said = howYouWork.said
+        workRow.removeFromSuperview()
+        workRow = AccountRowView(.icon(.terminal), title: AccountPage.howYouWork, detail: said, warns: !said.isEmpty, direction: userInterfaceLayoutDirection, look: look, labels: labels)
+        workFrame.addSubview(workRow, positioned: .below, relativeTo: nil)
+        workFrame.alphaValue = howYouWork.answered.dimmed ? Self.dimmed : 1
+        workChoice.chosen = howYouWork.chosen
+        workChoice.isEnabled = howYouWork.choosable
+        workChoice.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        workRow.controls = [NSSize(width: workChoice.fittingSize.width, height: ButtonSize.small.height)]
     }
 
     /// The control plane row's controls: Sign In Again, while shown.
@@ -574,7 +622,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         planeFrame.replaceSubview(planeHead, with: head)
         planeHead = head
         for button in [signInAgain, signOut] { button.look = look }
-        for frame in [planeFrame, passkeyFrame, keyFrame] { frame.look = look }
+        for frame in [planeFrame, workFrame, passkeyFrame, keyFrame] { frame.look = look }
+        workChoice.look = look
         for list in [passkeyList, keyList] { list.look = look }
         for mark in [passkeyMark, keyMark] { mark.look = look }
         question?.look = look
@@ -588,6 +637,9 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         scroll.documentView = page
         addSubview(scroll)
         planeFrame.height = nil
+        workFrame.height = nil
+        workFrame.addSubview(workChoice)
+        workChoice.onChoose = { [weak self] form in self?.choose(form) }
         planeRule.wantsLayer = true
         for view in [planeHead, planeRule, signInAgain] as [NSView] { planeFrame.addSubview(view) }
         passkeyFrame.addSubview(passkeyMark)
@@ -602,7 +654,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             label.maximumNumberOfLines = 1
             label.lineBreakMode = .byTruncatingTail
         }
-        let views: [NSView] = [disc, heading, email, signOut, outSaid, planeFrame, passkeyFrame, passkeySaid, keyFrame, keySaid]
+        let views: [NSView] = [disc, heading, email, signOut, outSaid, planeFrame, passkeyFrame, passkeySaid, keyFrame, keySaid, workFrame]
         views.forEach(page.addSubview)
         signInAgain.target = self
         signInAgain.action = #selector(signInAgainNow(_:))
@@ -659,7 +711,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         y = group(passkeyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(passkeyList, in: passkeyFrame, mark: passkeyMark, width: inner) }
         y = said(passkeySaid, y: y, x: x, width: width, put: put, line: line) + Self.groupGap
         y = group(keyFrame, y: y, x: x, width: width, put: put) { inner in self.layList(keyList, in: keyFrame, mark: keyMark, width: inner) }
-        y = said(keySaid, y: y, x: x, width: width, put: put, line: line)
+        y = said(keySaid, y: y, x: x, width: width, put: put, line: line) + Self.groupGap
+        y = group(workFrame, y: y, x: x, width: width, put: put) { inner in self.lay(self.workRow, controls: [self.workChoice], width: inner, y: 1) }
         return y + PageColumn.padding.bottom
     }
 
@@ -692,18 +745,25 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         let headed = RowStyle.list.head + 1
         planeHead.frame = at(NSRect(x: 1, y: 1, width: width, height: RowStyle.list.head))
         planeRule.frame = at(NSRect(x: 1, y: 1 + RowStyle.list.head, width: width, height: 1))
-        let lead = 1 + RowStyle.list.leading, rowWidth = rowWidth(in: width, actions: 0), fit = planeRow.fit(width: rowWidth)
-        let height = Self.height(of: fit), top = 1 + headed + (height - fit.height) / 2
-        planeRow.frame = at(NSRect(x: lead, y: top, width: rowWidth, height: fit.height))
-        for (control, box) in zip(planeControls, fit.controls) {
-            control.frame = at(control.frame(forAlignmentRect: box.offsetBy(dx: lead, dy: top)))
-        }
+        let height = lay(planeRow, controls: planeControls, width: width, y: 1 + headed)
         guard let banner else { return headed + height }
         let start = RowStyle.list.leading + AccountRowView.tile + AccountRowView.gap, bannerWidth = max(width - start - RowStyle.list.trailing, 1)
         banner.frame = NSRect(x: 0, y: 0, width: bannerWidth, height: 10)
         let bannerHeight = Double(banner.intrinsicContentSize.height)
         banner.frame = at(NSRect(x: 1 + start, y: 1 + headed + height, width: bannerWidth, height: bannerHeight))
         return headed + height + bannerHeight + Self.bannerFoot
+    }
+
+    /// `row` from `y` in a frame `width` wide inside its hairlines, `controls` where its
+    /// ``AccountRowView/fit(width:)`` puts them; its height.
+    private func lay(_ row: AccountRowView, controls: [NSView], width: Double, y: Double) -> Double {
+        let lead = 1 + RowStyle.list.leading, rowWidth = rowWidth(in: width, actions: 0), fit = row.fit(width: rowWidth)
+        let height = Self.height(of: fit), top = y + (height - fit.height) / 2
+        row.frame = mirrored(NSRect(x: lead, y: top, width: rowWidth, height: fit.height), inWidth: width + 2)
+        for (control, box) in zip(controls, fit.controls) {
+            control.frame = mirrored(control.frame(forAlignmentRect: box.offsetBy(dx: lead, dy: top)), inWidth: width + 2)
+        }
+        return height
     }
 
     /// A row's height in its list: its words and controls between the page's 9 pt padding, at least
@@ -830,8 +890,10 @@ final class AccountRowView: NSView {
         Double(ceil(title.attributedStringValue.size().width))
     }
 
+    /// The detail's height, `width` wide: none when it says nothing, so the title stands alone.
     private func detailHeight(_ width: Double) -> Double {
-        Double(ceil(detail.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width + 4, height: 10000)).height ?? 0))
+        guard !detail.stringValue.isEmpty else { return 0 }
+        return Double(ceil(detail.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width + 4, height: 10000)).height ?? 0))
     }
 
     /// Its words and ``controls`` `width` wide: the controls `Look.Space.s` apart at the trailing
@@ -841,7 +903,7 @@ final class AccountRowView: NSView {
         let row = sizes.reduce(0.0) { $0 + Double($1.width) } + Double(max(sizes.count - 1, 0)) * Look.Space.s
         let beside = sizes.isEmpty || titleWidth + Self.gap + row <= width - start
         let words = max(width - start - (sizes.isEmpty || !beside ? 0 : row + Self.gap), 1)
-        let block = titleLine + Self.lineGap + detailHeight(words), tallest = sizes.map { Double($0.height) }.max() ?? 0
+        let said = detailHeight(words), block = titleLine + (said > 0 ? Self.lineGap + said : 0), tallest = sizes.map { Double($0.height) }.max() ?? 0
         let whole = beside ? block : block + Look.Space.s + tallest, height = max(Self.tile, whole, tallest)
         let top = (height - whole) / 2
         var x = beside ? width - row : start
