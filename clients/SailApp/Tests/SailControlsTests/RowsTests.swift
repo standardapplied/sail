@@ -43,7 +43,7 @@ import Testing
 
     /// A list's rows on paper: the head is its eyebrow alone, with no band; the hairline above a row
     /// is one pixel; the chosen row is not filled, with the keys or without, and is found by its
-    /// 2 × 24 bar; the hovered row is not filled. At 1x and 2x, both looks.
+    /// 2 × 24 bar; the hovered row stands on the hover fill. At 1x and 2x, both looks.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func aListsRowsAreTheSheets(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
@@ -74,15 +74,15 @@ import Testing
             }
             let rest = try Self.row(list, 1)
             rest.hovered = true
-            let hovered = backdrop.colour(at: NSPoint(x: 200, y: pier.midY), scale: scale)
-            #expect(ControlsTests.tells(hovered, bare, from: grey), "\(name) at \(scale)x: the hovered row is filled, \(hovered)")
+            let hovered = backdrop.colour(at: NSPoint(x: 200, y: pier.midY), scale: scale), washed = ControlsTests.swatch(canvas, [NSColor(look.fillHover)], scale: scale)
+            #expect(ControlsTests.tells(hovered, washed, from: bare), "\(name) at \(scale)x: the hovered row is not on the hover fill, \(hovered)")
             rest.hovered = false
         }
         #expect(chosen.paint.bar && chosen.paint.strong, "\(name): the chosen row is not found by its bar and weight")
     }
 
     /// The sidebar's rows, as the left panel draws a project: 30 pt with no gap between rows, no fill
-    /// hovered or chosen, and the chosen row's bar at the list's own edge, 2 × 14.
+    /// chosen, the hover fill hovered, and the chosen row's bar at the list's own edge, 2 × 14.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theSidebarsRowsAreTheSheets(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
@@ -107,7 +107,7 @@ import Testing
         #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 0.5, y: dock.minY + 8.5), scale: 2), accent, from: bare), "\(name): the bar is shorter than 14 pt")
         let leadingCorner = backdrop.colour(at: NSPoint(x: 0.25, y: dock.minY + 8.25), scale: 2), trailingCorner = backdrop.colour(at: NSPoint(x: 1.75, y: dock.minY + 8.25), scale: 2)
         #expect(leadingCorner.near(accent) && !trailingCorner.near(accent), "\(name): the bar's corners are \(leadingCorner) and \(trailingCorner), not square at the edge and rounded away from it")
-        #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 100, y: pier.midY), scale: 2), bare, from: grey), "\(name): the hovered row is filled")
+        #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 100, y: pier.midY), scale: 2), ControlsTests.swatch(canvas, [NSColor(look.fillHover)], scale: 2), from: bare), "\(name): the hovered row is not on the hover fill")
         chosen.isEmphasized = false
         let idle = ControlsTests.swatch(canvas, [NSColor(look.barIdle)], scale: 2)
         #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 0.5, y: dock.midY), scale: 2), idle, from: accent), "\(name): the bar without the keys is not the quiet ink")

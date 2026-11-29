@@ -59,7 +59,7 @@ import Testing
         other.mouseEntered(with: try #require(NSEvent.otherEvent(
             with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
         )))
-        #expect(other.layer?.backgroundColor == NSColor.clear.cgColor, "\(name): a hovered tab is filled")
+        #expect(other.layer?.backgroundColor == NSColor(look.fillHover).cgColor && other.label.textColor == NSColor(look.text), "\(name): a hovered tab is not on the hover fill in ink")
         #expect(!other.close.isHidden)
         for button in [selected.close, other.close, strip.add] {
             #expect(!button.isBordered, "\(name): \(button.toolTip ?? "") draws the system's bezel")

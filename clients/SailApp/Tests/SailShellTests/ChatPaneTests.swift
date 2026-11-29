@@ -404,8 +404,10 @@ import Testing
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 600))
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
-        try desk.append("message", to: Self.five)
-        #expect(await RunnerTabTests.until { view.conversation.model.state == .working })
+        for type in ["message", "failed", "turn_ended"] {
+            try desk.append(type, to: Self.five)
+        }
+        #expect(await RunnerTabTests.until { view.conversation.model.state == .error })
         Self.settle(view)
         let header = view.header
         #expect(!header.state.isHidden && !header.glyph.isHidden, "no state at \(width)")
