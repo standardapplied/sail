@@ -93,6 +93,11 @@ public enum Place: Hashable, Codable, Sendable {
 public struct Pane: Hashable, Sendable {
     public enum Form: String, Hashable, Codable, Sendable {
         case terminal, chat, newChat
+
+        /// The form of session it holds: a new chat's is the chat it will open.
+        public var session: SessionForm {
+            self == .terminal ? .terminal : .chat
+        }
     }
 
     /// What a new chat is named after until it is bound.
@@ -117,9 +122,10 @@ public struct Pane: Hashable, Sendable {
     public internal(set) var lastFocused = 0
 
     /// Whether a pane of `form` can be in `place` running `agent`: an agent runs in a workspace on
-    /// the runner, and a chat, new or not, is an agent's.
+    /// the runner and opens in the pane's own form, and a chat, new or not, is an agent's.
     static func whole(_ form: Form, place: Place, agent: AgentStart?) -> Bool {
-        form == .terminal ? agent == nil || place.onRunner : agent != nil && place.onRunner
+        guard let agent else { return form == .terminal }
+        return place.onRunner && agent.form == form.session
     }
 
     /// Whether it is a chat or a new chat, the panes with a draft.

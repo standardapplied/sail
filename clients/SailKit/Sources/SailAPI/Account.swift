@@ -86,15 +86,20 @@ public struct Account: Sendable {
     private let authenticator: any PasskeyAuthenticator
     private let vault: any TokenVault
     private let connect: @Sendable (ControlPlane) -> any Transport
+    private let longPoll: @Sendable (ControlPlane) -> any Transport
     private let reachWithin: Duration
 
+    /// Calls reach a control plane through `connect`, and a chat's reads, which the server holds,
+    /// through `longPoll`, apart from every other call.
     public init(
         authenticator: any PasskeyAuthenticator, vault: any TokenVault, reachWithin: Duration = Account.reachLimit,
-        connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) }
+        connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) },
+        longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) }
     ) {
         self.authenticator = authenticator
         self.vault = vault
         self.connect = connect
+        self.longPoll = longPoll
         self.reachWithin = reachWithin
     }
 
@@ -184,6 +189,13 @@ public struct Account: Sendable {
     /// none held. `ended` is told each time a call finds that session ended.
     public func client(at plane: ControlPlane, ended: @escaping @Sendable () -> Void = {}) throws(AccountRefusal) -> SailClient? {
         try held(at: plane).map { SailClient(transport: connect(plane), token: $0.sessionToken, ended: ended) }
+    }
+
+    /// What reads a chat at `plane`: the API as ``client(at:ended:)`` gives it, with the same
+    /// session and `ended`, on the long-poll transport, so a read the server holds never delays
+    /// another call; nil with no session held.
+    public func reader(at plane: ControlPlane, ended: @escaping @Sendable () -> Void = {}) throws(AccountRefusal) -> SailClient? {
+        try held(at: plane).map { SailClient(transport: longPoll(plane), token: $0.sessionToken, ended: ended) }
     }
 
     /// The session the vault holds for `plane`; one it could not read is said as gone.

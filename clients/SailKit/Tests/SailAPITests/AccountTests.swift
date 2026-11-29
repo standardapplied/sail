@@ -294,6 +294,27 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         #expect(try other.client(at: plane()) == nil)
     }
 
+    /// A chat's reader speaks with the same session and tells the same `ended`, on the long-poll
+    /// transport alone: a held read that finds the session ended is the ended sign-in, told once,
+    /// and no other call's transport is asked. With no session held there is no reader.
+    @Test(.timeLimit(.minutes(1))) func aChatsReaderCarriesTheSessionOnTheLongPollTransport() async throws {
+        let calls = RecordedServer([])
+        let desk = try ChatDesk("chat-items")
+        let account = Account(
+            authenticator: ToldPasskey(), vault: try MemoryVault().holding(held, at: plane()), connect: { _ in calls }, longPoll: { _ in desk }
+        )
+        let told = Told()
+        let reader = try #require(try account.reader(at: plane()) { told.tell() })
+        let read = Task { try await reader.send(.chat(fifthChat, after: 5)) }
+        await desk.holding(1)
+        desk.signOut()
+        await #expect(throws: SailError.signIn(.ended)) { try await read.awaited }
+        #expect(told.count == 1 && desk.requests.first?.headers["Authorization"] == "Bearer sess_golden14")
+        #expect(await calls.requests.isEmpty)
+        let (none, _) = try makeAccount([])
+        #expect(try none.reader(at: plane()) == nil)
+    }
+
     @Test(arguments: [
         "example.com", "evil.standardapplied.com", "x.sail.standardapplied.com", "standardapplied.com", "sail.standardapplied.com.",
         "sail.example.com", "sail.standardapplied.co", "SAIL.standardapplied.com", "",
