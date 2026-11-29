@@ -182,8 +182,16 @@ import Testing
         #expect((request.closed == .refused) == closes && request.sending == nil && request.asksOnACard)
         watched.conversation.stopFollowing()
         #expect(ChatWords.refusal(.signIn(.ended)) == nil && ChatWords.refusal(.unreachable("down")) == SailError.unreachable("down").description)
-        let signedOut = ChatConversation(chat: six, place: dock, agent: claude) { nil }
-        #expect(await signedOut.answer(Self.ids.stamp, with: .allow) == false && signedOut.model.rows.isEmpty)
+        let calls = client(desk), readers = ChatReaders()
+        var signedIn = true
+        readers.signedIn(calls)
+        let lapsed = Watched(ChatConversation(chat: six, place: dock, agent: claude) { signedIn ? calls : nil })
+        lapsed.conversation.follow(readers)
+        await lapsed.until { $0.model.held.count == 1 }
+        signedIn = false
+        #expect(await lapsed.conversation.answer(Self.ids.stamp, with: .allow) == false)
+        #expect(Self.request(lapsed.conversation, 10)?.sending == nil, "an answer with no one signed in was shown as sending")
+        lapsed.conversation.stopFollowing()
     }
 
     /// The rows of `items` logged in chat six and read, answered by this Mac at `answer` first.

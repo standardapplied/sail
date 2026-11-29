@@ -12,6 +12,7 @@ public enum ChatWords {
     public static let clipped = "Cut for length"
     public static let ended = "Chat ended"
     public static let working = "Working"
+    public static let needsYou = "Needs you"
     /// A request held that this app cannot read, which only Stop answers.
     public static let unreadable = "A request this app cannot read"
     /// Why a message the sign-in ended was not sent, still true once signed in again.

@@ -180,7 +180,7 @@ extension Driver {
             return (posted, "\(last()?.route ?? "nothing") posted \(last()?.body.map { String(decoding: $0, as: UTF8.self) } ?? "nothing")")
         }
         if let label = step.chatMode {
-            guard let menu = bench.modeButton?.menu, let index = menu.items.firstIndex(where: { $0.title == label }) else { return (false, "the mode menu offers no \(label)") }
+            guard let menu = bench.modeButton?.menu, let index = menu.items.firstIndex(where: { $0.title.hasPrefix(label + "  ") }) else { return (false, "the mode menu offers no \(label)") }
             menu.performActionForItem(at: index)
             return (true, "chose \(label)")
         }

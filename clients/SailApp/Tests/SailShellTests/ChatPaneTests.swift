@@ -588,13 +588,16 @@ import Testing
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
         let mode = view.composer.mode, menu = try #require(mode.button.menu)
-        #expect(menu.items.map(\.title) == ["Asks first", "Edits freely", "Plans first"] && menu.items.map(\.subtitle) == Self.modes?.map(\.about))
+        #expect(menu.items.map(\.subtitle) == Self.modes?.map(\.about) && mode.button.title == "Asks first")
         #expect(menu.items.map { $0.attributedTitle?.string } == ["Asks first  default", "Edits freely  acceptEdits", "Plans first  plan"])
-        #expect(menu.items.filter { $0.state == .on }.map(\.title) == [mode.button.title] && mode.button.isEnabled && mode.button.why == nil)
+        func checked() -> [String]? {
+            mode.button.menu?.items.filter { $0.state == .on }.compactMap { $0.representedObject as? String }
+        }
+        #expect(checked() == ["default"] && mode.button.isEnabled && mode.button.why == nil)
         mode.chose(menu.items[2])
         #expect(await RunnerTabTests.until { mode.button.title == "Plans first" }, "the mode chosen is not said: \(mode.button.title)")
         #expect(desk.requests.last { $0.method == .put }.flatMap { $0.body.map { String(decoding: $0, as: UTF8.self) } } == #"{"mode":"plan"}"#)
-        #expect(mode.button.menu?.items.filter { $0.state == .on }.map(\.title) == ["Plans first"])
+        #expect(checked() == ["plan"])
         try desk.append("text", to: Self.five)
         #expect(await RunnerTabTests.until { !mode.button.isEnabled })
         #expect(mode.button.why == ChatWords.modeWaits)

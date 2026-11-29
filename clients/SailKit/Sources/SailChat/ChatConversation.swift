@@ -349,7 +349,7 @@ public final class ChatConversation {
         guard chat != nil else { return nil }
         return switch model.state {
         case .working: "Working"
-        case .needsYou: "Needs you"
+        case .needsYou: ChatWords.needsYou
         case .yourTurn: "Your turn"
         case .error: "Error"
         case .ended: "Ended"

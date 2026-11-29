@@ -110,15 +110,16 @@ import Testing
             #expect(view.composer.text.isEmpty, "the words stayed in the field")
         case .question:
             let answer = try button("Answer")
-            #expect(!answer.isEnabled && card.choices.count == 7)
+            try #require(card.choices.count == 7)
+            #expect(!answer.isEnabled)
             card.choices[0].onChoose()
             card.choices[1].onChoose()
-            card.choices[6].onChoose()
-            #expect(card.choices[0].chosen && card.choices[1].chosen && card.choices[6].chosen && !answer.isEnabled, "Other with no words answered")
+            card.choices[4].onChoose()
+            #expect(card.choices[0].chosen && card.choices[1].chosen && card.choices[4].chosen && answer.isEnabled)
             let other = try #require(card.choices[6].field)
             other.field.stringValue = "teal, but only on weekends"
             card.choices[6].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: other.field))
-            #expect(answer.isEnabled)
+            #expect(card.choices[6].chosen && !card.choices[4].chosen && answer.isEnabled, "typing under Other did not choose it in place of Small")
             card.pressed(answer)
         }
         #expect(await RunnerTabTests.until { (try? Self.posted(desk, as: golden)) == true }, "\(golden) was not posted: \(desk.requests.map(\.route))")
@@ -180,7 +181,7 @@ import Testing
     }
 
     /// The longest Always Allow sentence of the goldens wraps whole, never cut, at the least window
-    /// and at 380 pt, and the card's buttons stay inside it.
+    /// and at 380 pt, and the card's buttons stay inside it; its eyebrow is short there (4o).
     @Test(arguments: [416.0, 380]) func theLongestAlwaysSentenceWrapsWhole(width: Double) async throws {
         #expect(width == 380 || width == Double(ShellApp.leastFrame.width) - Rail.width - 4, "416 pt is no longer the least window's chat")
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 6), to: 6, width: width)
@@ -192,6 +193,22 @@ import Testing
         #expect(layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil).length == (always.string as NSString).length)
         #expect(Double(used.height) <= Double(always.frame.height) + 0.5 && used.width <= always.frame.width + 0.5, "the sentence is cut: \(used) in \(always.frame)")
         #expect(card.bounds.contains(always.frame) && card.foot.buttons.allSatisfy { card.foot.bounds.contains($0.alignmentRect(forFrame: $0.frame)) })
+        let eyebrow = card.eyebrow
+        #expect(Double(eyebrow.attributedStringValue.size().width) <= Double(eyebrow.frame.width), "the eyebrow is cut: \(eyebrow.stringValue) in \(eyebrow.frame.width) pt")
+        #expect(eyebrow.stringValue == "NEEDS YOU", "a narrow card's eyebrow is not short (4o): \(eyebrow.stringValue)")
+        view.stopFollowing()
+    }
+
+    /// A question card made again, as a change of look makes it, shows what was chosen.
+    @Test func aCardMadeAgainShowsWhatWasChosen() async throws {
+        let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 12), to: 12)
+        let card = try #require(Self.cards(view).first)
+        try #require(card.choices.count == 7)
+        card.choices[1].onChoose()
+        view.paint(.dark)
+        view.layoutSubtreeIfNeeded()
+        let again = try #require(Self.cards(view).first)
+        #expect(again !== card && again.choices[1].chosen && !again.choices[0].chosen)
         view.stopFollowing()
     }
 

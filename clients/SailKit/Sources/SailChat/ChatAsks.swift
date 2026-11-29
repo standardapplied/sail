@@ -71,7 +71,7 @@ extension ChatWords {
         case .plan: "has a plan"
         case .unreadable: "asks"
         }
-        return "Needs you · \(harness) \(what)"
+        return "\(needsYou) · \(harness) \(what)"
     }
 
     /// What a call of `kind` does, after "wants to".

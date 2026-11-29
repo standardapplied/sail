@@ -177,9 +177,10 @@ final class CardFoot: Fitted {
 @MainActor
 final class RequestCard: CardRow {
     private(set) var request: ChatModel.Request?
-    let eyebrow = Words.wrapping()
+    let eyebrow = NSTextField(labelWithString: "")
     let glyph: StateGlyph
-    private var eyebrowHeight = 0.0
+    /// The eyebrow whole, and short where the card is too narrow for it (4o).
+    private var eyebrows = (whole: NSAttributedString(), short: NSAttributedString())
     private(set) var refusal: MessageText?
     private(set) var choices: [ChoiceRow] = []
     private var answerButton: SailButton?
@@ -195,13 +196,17 @@ final class RequestCard: CardRow {
 
     override func show(_ row: ChatModel.Row) -> Bool {
         guard case let .request(request) = row.kind, request.asksOnACard else { return false }
-        if self.request?.asked != request.asked { build(request) }
+        let made = self.request?.asked == request.asked
         self.request = request
+        if !made { build(request) }
         let open = request.closed == nil, words = request.refusal.flatMap(ChatWords.refusal)
         refusal?.isHidden = words == nil
         refusal?.show(attributed(words ?? "", .systemFont(ofSize: 12.5), Tint(ink.look.error)))
-        let header = ChatWords.asking(request.asked, harness: harness)
-        eyebrow.attributedStringValue = Draw.text(header, ink.mono.font(Look.Step.caption.points, .medium) as NSFont, open ? Tint(ink.look.error) : ink.look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true)
+        let font = ink.mono.font(Look.Step.caption.points, .medium) as NSFont, tint = open ? Tint(ink.look.error) : ink.look.textTertiary
+        func inked(_ words: String) -> NSAttributedString {
+            Draw.text(words, font, tint, tracking: Look.Tracking.eyebrow, upper: true)
+        }
+        eyebrows = (inked(ChatWords.asking(request.asked, harness: harness)), inked(ChatWords.needsYou))
         foot.isHidden = !open
         for (kind, button) in chosen {
             button.held = request.sending?.decision == kind
@@ -320,15 +325,16 @@ final class RequestCard: CardRow {
 
     /// Under the eyebrow, 10 pt from the card's top and 6 pt above the parts (`.chd`, `.cbd`).
     override var top: Double {
-        10 + eyebrowHeight + 6
+        10 + Double(eyebrow.frame.height) + 6
     }
 
+    /// The eyebrow whole on one line where it fits, else short.
     override func fit(_ width: Double) -> Double {
-        let glyphRoom = glyph.isHidden ? 0 : 16.0, room = max(1, width - 2 * Self.pad - glyphRoom) + 2 * ChatInk.labelPadding
-        eyebrowHeight = Double(eyebrow.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: room, height: 1000)).height ?? 0)
-        eyebrow.frame = NSRect(x: Self.pad + glyphRoom - ChatInk.labelPadding, y: 10, width: room, height: eyebrowHeight)
-        let line = Double(eyebrow.attributedStringValue.size().height)
-        glyph.frame.origin = NSPoint(x: Self.pad, y: 10 + (min(eyebrowHeight, line) - glyph.side) / 2)
+        let glyphRoom = glyph.isHidden ? 0 : 16.0, room = max(1, width - 2 * Self.pad - glyphRoom)
+        eyebrow.attributedStringValue = Double(eyebrows.whole.size().width) <= room ? eyebrows.whole : eyebrows.short
+        let height = Double(eyebrow.fittingSize.height)
+        eyebrow.frame = NSRect(x: Self.pad + glyphRoom - ChatInk.labelPadding, y: 10, width: room + 2 * ChatInk.labelPadding, height: height)
+        glyph.frame.origin = NSPoint(x: Self.pad, y: 10 + (height - glyph.side) / 2)
         return super.fit(width)
     }
 }
