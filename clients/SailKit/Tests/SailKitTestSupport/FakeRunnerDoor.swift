@@ -515,6 +515,10 @@ public final class FakeRunnerDoor: Sendable {
                 drop.repeating = false
                 return entry == drop.open ? .some(nil) : .some(.filesRefused(id: 0, kind: .known(.failed), message: "another entry was sent again"))
             }
+            if !entry.folder, entry.size > drop.begin.bytes - Int64(drop.files.reduce(0) { $0 + $1.bytes.count }) {
+                files.drops[transfer] = nil
+                return .some(.filesRefused(id: 0, kind: .known(.failed), message: "The drop's frames were out of order: a file is larger than the drop's bytes left."))
+            }
             if entry.folder {
                 drop.files.append((entry.path.shown + "/", []))
                 drop.entries += 1
@@ -549,6 +553,9 @@ public final class FakeRunnerDoor: Sendable {
         case .dropEnd:
             files.dropped.append("end")
             files.drops[transfer] = nil
+            guard drop.open == nil, drop.entries == drop.begin.items else {
+                return .some(.filesRefused(id: 0, kind: .known(.failed), message: "The drop's frames were out of order: the drop ended before every entry it declared came."))
+            }
             let folder = drop.begin.folder.shown.isEmpty ? "/drops/\(drop.begin.session)" : drop.begin.folder.shown
             let names = drop.begin.tops.map { top in
                 files.contents[FileName(folder + "/" + top.name.shown)] == nil ? top.name : FileName(top.name.shown + " 2")

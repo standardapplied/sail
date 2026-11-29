@@ -650,8 +650,10 @@ final class FileScripts {
    * it holds, and the folder {@code d} the drop unpacks in. It says {@code ready}, the stage and
    * the bytes free, and unpacks the rest of its input with {@code tar} in {@code d}, its working
    * folder, as the dev user, owning nothing it was told and keeping no mode beyond the umask's.
-   * Once tar has ended well it says {@code staged} and waits there until it is ended, so the stage
-   * is held, and never swept, from before its first byte until {@link #DROP_LAND} has landed it;
+   * Once tar has ended well it says {@code staged} and stays there, saying a NUL each second until
+   * its output is closed, so the stage is held, and never swept, from before its first byte until
+   * {@link #DROP_LAND} has landed it, and the run ends on its own once the host lets it go, however
+   * its exec is ended;
    * otherwise it removes the stage, printing the bytes free when the disk filled. No process ever
    * holds the stage itself open, so it is never taken for a stuck save ({@link #STUCK}).
    */
@@ -685,7 +687,7 @@ final class FileScripts {
           fi
           trap - EXIT
           printf 'staged\\0'
-          exec sleep infinity
+          while printf '\\0' 2>/dev/null; do sleep 1; done
           """
               .formatted(TEMPORARY_SHAPE, SAVING);
 

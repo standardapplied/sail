@@ -157,10 +157,29 @@ import Testing
         let made = Self.drop(door, [.init(path: disk.path("big.bin"), clash: .keepBoth)]) { drop.withLock { $0?.cancel() } }
         drop.withLock { $0 = made }
         #expect(await made.run() == .cancelled)
-        while door.dropped.last != "cancel" {
-            await Task.yield()
-        }
+        await Self.heard(door, "cancel")
         #expect(door.dropped.suffix(2) == ["resume", "cancel"])
+        #expect(door.dropsHeld == 0)
+    }
+
+    /// A file that grew, or went, while the drop waited to resume makes the drop no longer what it
+    /// declared: the runner is told to cancel it, and nothing lands.
+    @Test(arguments: [true, false]) func aFileThatChangesUnderADropEndsItAndNothingLands(grows: Bool) async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        try disk.file("drop/a.bin", Self.bytes(600 << 10, seed: 5))
+        let later = try disk.file("drop/b.bin", [1, 2, 3])
+        door.cutDrop(after: 1)
+        let outcome = await Self.drop(door, [.init(path: disk.path("drop"), clash: .keepBoth)]) {
+            if grows {
+                try? Data([1, 2, 3, 4]).write(to: URL(fileURLWithPath: later))
+            } else {
+                try? FileManager.default.removeItem(atPath: later)
+            }
+        }.run()
+        #expect(outcome == .failed("The files changed while they were dropped, so nothing was added; drop them again."))
+        await Self.heard(door, "cancel")
+        #expect(door.file("/home/dev/workspace/drop/a.bin") == nil)
         #expect(door.dropsHeld == 0)
     }
 
@@ -181,8 +200,15 @@ import Testing
     /// slow, so it hashes less there.
     @Test func theSeamsSpeedIsPrinted() {
         let chunks = DropSeam.compresses ? 256 : 4
-        let line = Array("let drop = FileDrop(project: name)\n".utf8)
-        let text = (0 ..< DropEntry.chunk).map { line[$0 % line.count] }
+        let words = ["let", "drop", "=", "FileDrop(", "project:", "name,", "workspace:", "door)", "\n", "    ", "guard", "else", "return", "case", "try", "await"]
+            .map { Array($0.utf8) + [0x20] }
+        var seed: UInt64 = 1
+        var text: [UInt8] = []
+        while text.count < DropEntry.chunk {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            text += words[Int(seed >> 60)]
+        }
+        text.removeLast(text.count - DropEntry.chunk)
         var digest = DropSeam.Digest()
         let clock = ContinuousClock()
         let hashing = clock.measure {
@@ -203,6 +229,14 @@ import Testing
             : "no compression on this platform"
         print("drop seam: sha256 \(Int(megabytes / Self.seconds(hashing))) MB/s, \(squeezed), over \(Int(megabytes)) MB")
         #expect(DropSeam.compresses == (deflated < chunks * DropEntry.chunk))
+    }
+
+    /// Waits until the door's last drop frame is `last`: it reads the client's last word on a thread
+    /// of its own, after the client is done. A test past its time limit stops waiting and fails.
+    static func heard(_ door: FakeRunnerDoor, _ last: String) async {
+        while door.dropped.last != last, !Task.isCancelled {
+            await Task.yield()
+        }
     }
 
     static func seconds(_ duration: Duration) -> Double {
