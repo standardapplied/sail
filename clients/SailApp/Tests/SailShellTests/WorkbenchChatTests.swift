@@ -27,6 +27,12 @@ import Testing
         return (bench, window, local, runner)
     }
 
+    /// What `desk` was asked of a chat: every request but the workspace's agents, which a chat
+    /// pane reads for its harness's sign-in.
+    static func chatCalls(_ desk: ChatDesk) -> [HTTPRequest] {
+        desk.requests.filter { !$0.path.hasSuffix("/agents") }
+    }
+
     static func chat(_ bench: WorkbenchView) -> ChatPane? {
         bench.model.focusedPane.flatMap { bench.chats[$0.id] }
     }
@@ -50,7 +56,7 @@ import Testing
         let tab = try #require(bench.model.selectedTab)
         #expect(bench.model.focusedPane?.form == .newChat && bench.model.title(of: tab.id) == "New chat")
         #expect(chat.holdsKeys, "the new chat's field does not hold the keys")
-        #expect(desk.requests.isEmpty, "a new chat called the server before its first message")
+        #expect(Self.chatCalls(desk).isEmpty, "a new chat called the server before its first message")
         chat.composer.text = "Which tests cover the berths?"
         chat.composer.sendPressed()
         #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
@@ -295,7 +301,7 @@ import Testing
         let tab = try #require(bench.model.selectedTab).id
         bench.closePane(nil)
         #expect(await RunnerTabTests.until { !Self.holds(bench, tab) })
-        #expect(desk.requests.isEmpty)
+        #expect(Self.chatCalls(desk).isEmpty)
     }
 
     /// Invariant 9 and K3's seam: signing out cancels every chat's reader (the desk holds no read)

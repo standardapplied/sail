@@ -46,6 +46,16 @@ final class WorkspaceSignIns {
     this.shell = Objects.requireNonNull(shell, "shell");
   }
 
+  /** The read of {@code harnesses}' statuses, as the dev user runs it in the workspace. */
+  static List<String> command(List<Harness> harnesses) {
+    var command = new ArrayList<>(List.of("bash", "-lc", HELD, "sail-sign-ins"));
+    for (var harness : harnesses) {
+      command.add(harness.yamlName());
+      command.add(harness.signIn().status());
+    }
+    return command;
+  }
+
   /**
    * The names of {@code harnesses} whose own sign-in running workspace {@code instance} holds;
    * empty when that cannot be read: Incus did not answer in {@link #TIMEOUT}, or the command
@@ -55,15 +65,9 @@ final class WorkspaceSignIns {
     if (harnesses.isEmpty()) {
       return Optional.of(Set.of());
     }
-    var command = new ArrayList<>(List.of("bash", "-lc", HELD, "sail-sign-ins"));
-    var names = new ArrayList<String>();
-    for (var harness : harnesses) {
-      names.add(harness.yamlName());
-      command.add(harness.yamlName());
-      command.add(harness.signIn().status());
-    }
+    var names = harnesses.stream().map(Harness::yamlName).toList();
     try {
-      var read = shell.exec(ContainerExec.asDevUser(instance, command), null, TIMEOUT);
+      var read = shell.exec(ContainerExec.asDevUser(instance, command(harnesses)), null, TIMEOUT);
       return read.ok()
           ? Optional.of(Set.copyOf(read.stdout().lines().filter(names::contains).toList()))
           : Optional.empty();

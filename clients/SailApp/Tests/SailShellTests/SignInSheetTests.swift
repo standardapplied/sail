@@ -23,7 +23,7 @@ import Testing
         bench.openSignInPage = { opened.links.append($0) }
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
         let chat = try #require(WorkbenchChatTests.chat(bench))
-        #expect(await RunnerTabTests.until { bench.signIns.word(of: Self.dock) != nil })
+        try #require(await RunnerTabTests.until { bench.signIns.word(of: Self.dock) != nil })
         return chat
     }
 
@@ -111,6 +111,7 @@ import Testing
         let second = try #require(runner.signIns.last), sheet = try #require(bench.signInSheet)
         runner.exit(second, saying: "exited(1)")
         #expect(await RunnerTabTests.until { sheet.primary.title == "Try Again" && sheet.primary.isEnabled })
+        #expect(sheet.terminal.status.says == nil, "the sign-in's terminal offers its own way on over the sheet's Try Again")
         bench.look = .dark
         #expect(sheet.look == .dark && sheet.primary.look == .dark && sheet.terminal.look == .dark)
         sheet.primary.sendAction(sheet.primary.action, to: sheet.primary.target)

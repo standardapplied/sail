@@ -45,18 +45,13 @@ class WorkspaceSignInsTest {
   @TempDir Path bin;
 
   /**
-   * {@link WorkspaceSignIns#HELD} run here by a login {@code bash} for {@link #HARNESSES}, {@code
-   * home} its {@code $HOME}, whose profile alone puts {@code bin}, the harnesses' binaries, on its
-   * {@code PATH}, as a harness's installer leaves a workspace: the lines it printed, sorted.
+   * {@link WorkspaceSignIns#command} run here for {@link #HARNESSES}, {@code home} its {@code
+   * $HOME}, whose profile alone puts {@code bin}, the harnesses' binaries, on its {@code PATH}, as
+   * a harness's installer leaves a workspace: the lines it printed, sorted.
    */
   private String heldHere() throws Exception {
     Files.writeString(home.resolve(".profile"), "PATH=\"" + bin + ":$PATH\"\n");
-    var command = new ArrayList<>(List.of("bash", "-lc", WorkspaceSignIns.HELD, "sail-sign-ins"));
-    for (var harness : HARNESSES) {
-      command.add(harness.yamlName());
-      command.add(harness.signIn().status());
-    }
-    var process = new ProcessBuilder(command).redirectErrorStream(true);
+    var process = new ProcessBuilder(WorkspaceSignIns.command(HARNESSES)).redirectErrorStream(true);
     process.environment().put("HOME", home.toString());
     process.environment().put("PATH", "/usr/bin:/bin");
     var started = process.start();
@@ -137,6 +132,19 @@ class WorkspaceSignInsTest {
     assertEquals("codex\n", heldHere());
     var took = Duration.ofNanos(System.nanoTime() - started);
     assertTrue(took.compareTo(WorkspaceSignIns.TIMEOUT) < 0, "the read took " + took);
+  }
+
+  /** The statuses run side by side: two slow ones cost about one. */
+  @Test
+  @EnabledOnOs(OS.LINUX)
+  void theStatusesRunSideBySide() throws Exception {
+    binary("claude", "sleep 2.7\nexit 0\n");
+    binary("codex", "sleep 2.7\nexit 0\n");
+    var started = System.nanoTime();
+
+    assertEquals("claude-code\ncodex\n", heldHere());
+    var took = Duration.ofNanos(System.nanoTime() - started);
+    assertTrue(took.compareTo(Duration.ofSeconds(4)) < 0, "the read took " + took);
   }
 
   /** A harness the workspace does not hold is not signed in, and the read still answers. */

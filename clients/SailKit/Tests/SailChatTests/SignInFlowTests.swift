@@ -201,13 +201,16 @@ import Testing
         let other = await made(desk, held, readers: readers)
         _ = await pressed(other.conversation, Self.asked, following: readers)
         desk.agents(as: "workspace-agents-dock-signed-in")
+        try #require(held.sheet != nil, "no sheet up whose end to read")
         gated.on = true
         let ending = Task { await held.ended() }
         await gate.holding()
         held.cancel()
+        _ = await pressed(other.conversation, Self.asked, following: readers)
         gate.release()
         await ending.value
-        #expect(held.sheet == nil && said(desk).isEmpty, "an end read after a cancel sent the message")
+        #expect(held.sheet?.run == 2 && held.sheet?.stage == .signingIn(link: nil), "an end read for a run a cancel left closed the next")
+        #expect(said(desk).isEmpty, "an end read after a cancel sent the message")
         conversation.stopFollowing()
         other.conversation.stopFollowing()
     }
@@ -222,14 +225,14 @@ import Testing
         let sheet = flow.sheet
         #expect(await pressed(two.conversation, "The piers", following: readers) == "The piers")
         #expect(flow.sheet == sheet, "a second sheet opened for the same workspace")
-        desk.agents(as: "workspace-agents-dock-signed-in")
-        await pier.conversation.readSignIn()
         #expect(await pressed(pier.conversation, "/login", following: readers) == "")
-        #expect(flow.sheet == sheet && said(desk).isEmpty, "another workspace's sheet took this one's place")
+        #expect(await pressed(pier.conversation, "The quay", following: readers) == "", "a message to another workspace waited on this one's sheet")
+        #expect(flow.sheet == sheet && said(desk) == ["The quay"], "another workspace's sheet took this one's place")
+        desk.agents(as: "workspace-agents-dock-signed-in")
         await flow.ended()
         await one.until { $0.model.rows.count == 1 }
         await two.until { $0.model.rows.count == 1 }
-        #expect(Set(said(desk)) == ["The berths", "The piers"] && flow.sheet == nil)
+        #expect(Set(said(desk)) == ["The quay", "The berths", "The piers"] && flow.sheet == nil)
         for watched in [one, two, pier] {
             watched.conversation.stopFollowing()
         }
