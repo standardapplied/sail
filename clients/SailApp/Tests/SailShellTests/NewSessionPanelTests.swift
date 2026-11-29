@@ -662,9 +662,10 @@ import Testing
     /// the least, for each harness, each of its modes and each way in, from a workspace that holds
     /// no sign-in, one that holds both, and a person with no key; Learn more opens what a person must
     /// do first in place, its top where it was, the box in the page, and the line a stored key says
-    /// is one line too, with nothing under Sign in but its one line.
+    /// is one line too, with nothing under Sign in but its one line. A chat mode's line is one the
+    /// panel showed for a terminal mode, so it is one line too, until the panel draws chats.
     @Test func everyModeAndSignInSaysItInOneLine() async throws {
-        var faults: [String] = [], said = Set<String>()
+        var faults: [String] = [], said = Set<String>(), chats = Set<String>()
         let storedLines = try Self.storedLines()
         func oneLine(_ line: String, in panel: NewSessionPanel, _ at: String) {
             said.insert(line)
@@ -710,6 +711,7 @@ import Testing
                     }
                 }
                 let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: answer.body))
+                chats.formUnion(agents.offered.flatMap { $0.chat?.modes.map(\.about) ?? [] })
                 for line in storedLines {
                     panel.show(.agents(agents), memory: ModeMemory(modes: [:], ways: ["claude-code": .key]), stored: line, harness: "claude-code", inUse: true)
                     let at = "\(golden) at \(width) pt, a key stored"
@@ -721,6 +723,7 @@ import Testing
         #expect(faults.isEmpty, "\(faults.count) faults: \(faults.prefix(20).joined(separator: "\n"))")
         let checked = ["Runs everything without asking.", "Sign in with Claude when it starts.", "Choose “Sign in with Device Code” when it starts.", "First turn it on in ChatGPT's security settings.", "Already signed in."] + storedLines
         #expect(said.isSuperset(of: checked), "a line was never checked: \(Set(checked).subtracting(said))")
+        #expect(!chats.isEmpty && said.isSuperset(of: chats), "a chat mode's line was never measured: \(chats.subtracting(said))")
     }
 
     /// The owner, 28 November: "when I click on the text, it changes shape a little bit, loses its
