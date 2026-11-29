@@ -9,13 +9,6 @@ public struct WorkspacesModel: Sendable {
     /// The one local project: this Mac's own shells, which exists on this Mac alone and is never
     /// named to the control plane. No server project is called so (a name there is lowercase).
     public static let thisMac = "This Mac"
-    /// What This Mac's page says it is not.
-    public static let thisMacNote = "This Mac has no repositories, agents, size or template, and cannot be renamed or deleted. Agents run in workspaces on the runner."
-
-    /// The line under This Mac's name: the Mac it is, and the control plane it is kept from.
-    public static func thisMacLede(host: String, controlPlane: String) -> String {
-        "Shells on \(host). Only this Mac sees them; nothing here is sent to \(controlPlane)."
-    }
 
     public struct Person: Equatable, Sendable {
         public let handle: String
@@ -868,7 +861,7 @@ public struct WorkspacesModel: Sendable {
     public var panel: Panel {
         let shownFailed = chosen.map { listing.rows[$0] != nil && listFailures[$0] != nil } ?? false
         return Panel(
-            projects: (projects ?? []).map { Project(name: $0.name, mark: Self.mark($0.template), expanded: expanded.contains($0.name), holds: expanded.contains($0.name) ? nest($0.name) : nil) },
+            projects: (projects ?? []).map { Project(name: $0.name, mark: Self.mark($0.template).flatMap { $0 == .noTemplate && !person.builds ? nil : $0 }, expanded: expanded.contains($0.name), holds: expanded.contains($0.name) ? nest($0.name) : nil) },
             chosen: thisMacChosen ? Self.thisMac : chosen, chosenRow: panelRow, controlPlane: person.named, who: who, listed: projects != nil, emptyLine: emptyLine,
             tryAgain: projects == nil && projectsFailure?.mayTryAgain == true,
             stale: projects != nil && (projectsFailure != nil || shownFailed),
@@ -1064,7 +1057,7 @@ public struct WorkspacesModel: Sendable {
             }
         }
         return Page(
-            name: name, lede: unready.map { rows.isEmpty ? $0.lede : $0.withRows } ?? "Your own copies of \(name) on the runner. Each one opens as a terminal tab.", canCreate: canCreate,
+            name: name, lede: unready.map { rows.isEmpty ? $0.lede : $0.withRows } ?? "", canCreate: canCreate,
             createWhy: createWhy(project), banner: banner,
             body: body, stale: listed && listFailure != nil, listedAt: listedAt[name]
         )

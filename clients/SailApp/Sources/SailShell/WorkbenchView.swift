@@ -662,9 +662,9 @@ public final class WorkbenchView: NSView {
         end(pane, asking: endQuestion(id))
     }
 
-    /// What End Session asks: "Close This Mac 2?", the terminal's tab as the strip names it.
+    /// What End Session asks: "Close Shell 2?", the terminal's row as This Mac's page names it.
     func endQuestion(_ id: PaneID) -> String {
-        "Close \(model.tab(holding: id).map { model.title(of: $0.id) } ?? "this terminal")?"
+        "Close \(model.tab(holding: id).map { LocalProjectView.row(model.title(of: $0.id)) } ?? "this terminal")?"
     }
 
     private func end(_ pane: TerminalPane, asking question: String) {

@@ -435,7 +435,7 @@ import Testing
         #expect(!bench.restored && bench.terminals == .unlisted)
     }
 
-    /// End Session asks by its row's terminal, which Workspaces does not show, never Close's own
+    /// End Session asks by its row's title, never Close's own
     /// "Close this terminal?"; cancelled, the terminal stays.
     @Test func endSessionAsksByTheRowsTerminal() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
@@ -450,7 +450,7 @@ import Testing
         bench.endSession(second)
         let sheet = try #require(window.attachedSheet, "End Session asked nothing")
         let words = WorkspacesViewTests.found(NSTextField.self, in: try #require(sheet.contentView)).map(\.stringValue)
-        #expect(words.contains("Close This Mac 2?"), "End Session asked \(words)")
+        #expect(words.contains("Close Shell 2?"), "End Session asked \(words)")
         window.endSheet(sheet, returnCode: .alertSecondButtonReturn)
         #expect(bench.panes[second]?.isEnding == false, "cancelled, the terminal is ending")
     }
