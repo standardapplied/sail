@@ -16,7 +16,7 @@ import Testing
 /// runner's door, the one quiet line only when the tree is not the workspace's live truth, and
 /// nothing redrawn by a tick that changes nothing.
 @MainActor @Suite struct FilesPanelTests {
-    static let root = FileTree.root.shown
+    static let root = FileTree().root.shown
 
     static func file(_ name: String) -> FileEntry {
         FileEntry(name: FileName(name), kind: .known(.file), target: .known(.none), size: 1, mtimeNanos: 0, mode: 0o644)
