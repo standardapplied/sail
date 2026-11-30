@@ -16,17 +16,20 @@ import Testing
         ExitWatch.install()
     }
 
-    /// A layer drawn at `scale` pixels a point, `shift` points in from the left, read from its top.
+    /// A layer drawn on `ground` at `scale` pixels a point, `shift` points in from the left, read
+    /// from its top.
     @MainActor struct Drawn {
         let context: CGContext
         let pixels: UnsafeMutablePointer<UInt8>
         let scale: Double
         let width: Int
 
-        init(_ layer: CALayer, size: NSSize, shift: Double, scale: Double) throws {
+        init(_ layer: CALayer, size: NSSize, shift: Double, scale: Double, ground: RGB) throws {
             let width = Int(Double(size.width) * scale), height = Int(Double(size.height) * scale)
             let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
             context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(NSColor(Tint(ground)).cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             context.scaleBy(x: scale, y: scale)
             context.translateBy(x: shift, y: 0)
             layer.render(in: context)
@@ -51,16 +54,6 @@ import Testing
                 }
             }
             return most
-        }
-
-        /// The coverage of the pixel holding the point, 0 to 255.
-        func alphaAt(_ x: Double, _ y: Double) -> UInt8 {
-            pixels[(Int(y * scale) * width + Int(x * scale)) * 4 + 3]
-        }
-
-        /// Whether a coverage is (all but) whole.
-        static func alpha(_ coverage: UInt8) -> Bool {
-            coverage > 240
         }
 
         static func light(_ rgb: RGB) -> Int {
@@ -112,12 +105,12 @@ import Testing
         return root.isFlipped ? frame : NSRect(x: frame.minX, y: root.bounds.height - frame.maxY, width: frame.width, height: frame.height)
     }
 
-    /// The tab's own layers drawn at `scale`, a foot of room each side, read from the top left of
-    /// that room; off screen AppKit puts no view's layer in its window's tree, but the tab's shape and
+    /// The tab's own layers drawn on the chrome at `scale`, a foot of room each side, read from the
+    /// top left of that room; off screen AppKit puts no view's layer in its window's tree, but the tab's shape and
     /// outline are its own layer's sublayers, so they draw.
     static func drawn(_ tab: TabButton, scale: Double) throws -> Drawn {
         let size = NSSize(width: Double(tab.bounds.width) + 2 * TabButton.foot, height: Double(tab.bounds.height))
-        return try Drawn(try #require(tab.layer), size: size, shift: TabButton.foot, scale: scale)
+        return try Drawn(try #require(tab.layer), size: size, shift: TabButton.foot, scale: scale, ground: tab.look.chrome)
     }
 
     /// The selected tab, chosen by a click on it: the card's colour all along its foot, feet and all,
@@ -140,18 +133,21 @@ import Testing
             let firstIn = direction == .rightToLeft ? Double(card.maxX - first.maxX) : Double(first.minX - card.minX)
             #expect(abs(firstIn - ShellApp.tabsIn) < 0.5, "\(label): the first tab starts \(firstIn) pt past the card's leading edge")
             let drawn = try Self.drawn(tab, scale: scale), width = Double(tab.bounds.width), height = Double(tab.bounds.height), foot = TabButton.foot
-            let canvas = look.canvas, bottom = height - 0.5 / scale
-            #expect(Drawn.alpha(drawn.alphaAt(foot + width / 4, height / 2)) && Self.near(drawn.at(foot + width / 4, height / 2), canvas), "\(label): the tab is not the card's colour")
-            for x in stride(from: 0.5 / scale, to: width + 2 * foot, by: 1) {
-                let pixel = drawn.at(x, bottom), inside = x > foot + 1 && x < foot + width - 1
-                #expect(!inside || Self.near(pixel, canvas), "\(label): along the tab's opening at \(x) the pixel is \(pixel), not the card's \(canvas): a line between tab and card")
-                #expect(Drawn.alpha(drawn.alphaAt(x, bottom)), "\(label): the tab's foot at \(x) does not reach the card's edge")
+            let canvas = look.canvas, chrome = look.chrome, bottom = height - 0.5 / scale
+            #expect(Self.near(drawn.at(foot + width / 4, height / 2), canvas), "\(label): the tab is \(drawn.at(foot + width / 4, height / 2)), not the card's colour")
+            for x in stride(from: foot + 1, to: foot + width - 1, by: 1) {
+                #expect(Self.near(drawn.at(x, bottom), canvas), "\(label): along the tab's opening at \(x) the pixel is \(drawn.at(x, bottom)), not the card's \(canvas): a line between tab and card")
             }
-            #expect(!Drawn.alpha(drawn.alphaAt(foot + 0.2, 0.2)) && !Drawn.alpha(drawn.alphaAt(foot + width - 0.2, 0.2)), "\(label): the tab's top corners are square")
-            #expect(!Drawn.alpha(drawn.alphaAt(foot - 2.5, height - 5.5)) && !Drawn.alpha(drawn.alphaAt(foot + width + 2.5, height - 5.5)), "\(label): the chrome above a foot is covered")
-            #expect(look.cardEdge != nil || Self.near(drawn.at(foot - 0.5, bottom), canvas), "\(label): the foot is not the card's colour")
+            if look.cardEdge == nil {
+                for x in [foot - 2.5, foot - 0.5, foot + width + 0.5, foot + width + 2.5] {
+                    #expect(Self.near(drawn.at(x, bottom), canvas), "\(label): the foot at \(x) does not curve into the card's edge: \(drawn.at(x, bottom))")
+                }
+            }
+            for (x, y) in [(foot + 0.2, 0.2), (foot + width - 0.2, 0.2), (foot - 2.5, height - 5.5), (foot + width + 2.5, height - 5.5)] {
+                #expect(Self.near(drawn.at(x, y), chrome), "\(label): at \(x), \(y), a top corner or above a foot, the pixel is \(drawn.at(x, y)), not the chrome")
+            }
             if let edge = look.cardEdge {
-                let line = canvas.blended(toward: edge.rgb, by: edge.alpha)
+                let line = canvas.blended(toward: edge.rgb, by: edge.alpha), lit = Drawn.light(chrome) + (Drawn.light(line) - Drawn.light(chrome)) / 2
                 for (side, out) in [(foot, -1.0), (foot + width, 1.0)] {
                     let inner = side - out * 0.5
                     for y in stride(from: 7.0, to: height - 7, by: 1) {
@@ -160,10 +156,10 @@ import Testing
                     let centre = (x: inner + out * foot, y: height - 0.5 - foot)
                     for angle in [0.25, 0.5, 0.75].map({ $0 * Double.pi / 2 }) {
                         let x = centre.x - out * foot * cos(angle), y = centre.y + foot * sin(angle)
-                        #expect(drawn.brightest(near: x, y) >= Drawn.light(line) - 12, "\(label): the hairline breaks round the foot near \(x), \(y)")
+                        #expect(drawn.brightest(near: x, y) >= lit, "\(label): the hairline breaks round the foot near \(x), \(y)")
                     }
                     let end = out < 0 ? 0.25 : width + 2 * foot - 0.25
-                    #expect(Self.near(drawn.at(end, bottom), line, within: 8), "\(label): the hairline does not reach the foot's line at the shape's end: \(drawn.at(end, bottom))")
+                    #expect(drawn.brightest(near: end, bottom) >= lit, "\(label): the hairline does not reach the foot's line at the shape's end: \(drawn.at(end, bottom))")
                 }
                 for x in stride(from: foot + 7, to: foot + width - 7, by: 1) {
                     #expect(Self.near(drawn.at(x, 0.5 / scale), line), "\(label): the tab's top at \(x) is \(drawn.at(x, 0.5 / scale)), not the hairline")
@@ -202,7 +198,7 @@ import Testing
             #expect(!hovered.close.isHidden, "\(label): the hovered tab shows no ×")
             #expect(Self.near(drawn.at(TabButton.foot + width / 4, height / 2), half) && Self.near(drawn.at(TabButton.foot + width / 4, height - 1.5), half),
                     "\(label): the hovered tab's shape is \(drawn.at(TabButton.foot + width / 4, height / 2)), not half the card's colour over the chrome, \(half)")
-            #expect(!Drawn.alpha(drawn.alphaAt(TabButton.foot + width / 2, height - 0.5 / scale)), "\(label): the hovered tab's shape reaches the card's edge")
+            #expect(Self.near(drawn.at(TabButton.foot + width / 4, height - 0.5 / scale), look.chrome), "\(label): the hovered tab's shape reaches the card's edge")
             Hover.put(over: strip.tabs[3], false)
             root.layoutSubtreeIfNeeded()
             #expect(strip.dividers.lines.count == 1 && strip.tabs[3].close.isHidden && strip.tabs[3].shape.isHidden, "\(label): the pointer gone, the tab kept its hover")

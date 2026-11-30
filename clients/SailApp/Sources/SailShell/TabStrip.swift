@@ -179,6 +179,8 @@ public final class TabStrip: NSView {
         super.setFrameSize(size)
     }
 
+    /// Each tab's frame is on whole points, so the hairline traced round the selected one falls on
+    /// whole pixels on both of its sides.
     override public func layout() {
         super.layout()
         if revealing {
@@ -193,7 +195,8 @@ public final class TabStrip: NSView {
             let start = row.start(of: index)
             tab.isHidden = !showsTabs || start == nil
             guard let start, !tab.isHidden, !tab.dragging else { continue }
-            tab.frame = CGRect(x: placed(reach.before + start, width: row.width, in: laneWidth), y: 0, width: row.width, height: tall)
+            let x = placed(reach.before + start, width: row.width, in: laneWidth)
+            tab.frame = CGRect(x: x.rounded(), y: 0, width: (x + row.width).rounded() - x.rounded(), height: tall)
         }
         placeDividers()
         add.frame = CGRect(x: placed(leading + row.add, width: TabRow.addSide), y: middle - TabRow.addSide / 2, width: TabRow.addSide, height: TabRow.addSide)
