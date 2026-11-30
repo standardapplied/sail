@@ -408,8 +408,10 @@ extension Driver {
 
     /// The window's own hit testing: a tab's middle reaches the tab, which never moves the window;
     /// the strip's empty end and the row just after the window's buttons reach no tab, and a view
-    /// inside the title bar's own view (`NSTitlebarView`), which takes the drag and performs the
-    /// double-click System Settings names. The double-click itself cannot be made in process (a
+    /// inside the title bar's own view (`NSTitlebarView`) that moves the window, which takes the drag
+    /// and performs the double-click System Settings names. On macOS 27, whose title bar view no
+    /// longer spans the gap beside the buttons, the full-size content view itself, under the title
+    /// bar, is taken too, and no other view. The double-click itself cannot be made in process (a
     /// made event handed to the title bar's view crashes the app; see the spec's report).
     private func stripHits() -> (Bool, String) {
         let window = shell.window
@@ -427,7 +429,9 @@ extension Driver {
             let empty = frame.hitTest(point)
             let chain = empty.map { sequence(first: $0, next: \.superview).map { "\(type(of: $0))" } } ?? []
             let onTab = empty.map { view in strip.tabs.contains { view === $0 || view.isDescendant(of: $0) } } ?? false
-            let titleBars = !onTab && chain.contains("NSTitlebarView") && empty?.mouseDownCanMoveWindow == true
+            var titleBar = chain.contains("NSTitlebarView")
+            if #available(macOS 27, *) { titleBar = titleBar || empty != nil && empty === window.contentView }
+            let titleBars = !onTab && titleBar && empty?.mouseDownCanMoveWindow == true
             return (titleBars, "\(name) hits \(chain.joined(separator: " < "))")
         }
         let onTab = (hit === tab || hit?.isDescendant(of: tab) == true) && !tab.mouseDownCanMoveWindow
@@ -1178,28 +1182,27 @@ extension Driver {
         items.map { ($0.state == .on ? "✓ " : "") + $0.title + ($0.keyEquivalent.isEmpty ? "" : " ⌘" + $0.keyEquivalent) }
     }
 
-    /// The count clicked with real mouse events; once the menu it opens shows (or `seconds` passed
-    /// without it), its items are read against the tabs' own, it is closed and the tab `choosing`
-    /// (from 1) chosen, as a click on it does.
+    /// The count clicked with real mouse events; once the menu it opens says it is tracked
+    /// (``MenuTracked``, within `seconds`), its items are read against the tabs' own, it is closed
+    /// and the tab `choosing` (from 1) chosen, as a click on it does.
     private func tabsMenu(_ listed: Int, choosing: Int?, within seconds: Double) async -> (Bool, String) {
         let strip = workbench.strip, count = strip.count
         guard !count.isHiddenOrHasHiddenAncestor else { return (false, "no count shows with \(strip.tabs.count) tabs") }
         let make = strip.onCount, wanted = Self.said(workbench.tabItems())
-        var said: [String] = [], up = false
+        var said: [String] = [], tracked: MenuTracked?
         strip.onCount = {
-            let menu = make(), deadline = ContinuousClock.now + .seconds(seconds)
-            Timer.onMain(every: 0.01) {
-                up = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
-                guard up || ContinuousClock.now >= deadline else { return false }
+            let menu = make()
+            said = Self.said(menu.items)
+            tracked = MenuTracked(menu) { menu in
                 said = Self.said(menu.items)
-                menu.cancelTracking()
-                if up, let choosing, menu.items.indices.contains(choosing - 1) { menu.performActionForItem(at: choosing - 1) }
-                return true
+                if let choosing, menu.items.indices.contains(choosing - 1) { menu.performActionForItem(at: choosing - 1) }
             }
             return menu
         }
         defer { strip.onCount = make }
         _ = await click(count, at: NSPoint(x: count.bounds.midX, y: count.bounds.midY))
+        let up = await waitUntil(seconds) { tracked?.done == true }
+        if !up { tracked?.abandon() }
         let lists = up && said.count == listed && said == wanted
         var detail = (up ? "the menu opened, listing " : "no menu opened; it would list ") + said.joined(separator: " | ") + (said == wanted ? "" : "; the tabs': " + wanted.joined(separator: " | "))
         guard let choosing else { return (lists, detail) }

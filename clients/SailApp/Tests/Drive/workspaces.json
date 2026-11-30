@@ -1,4 +1,4 @@
-{"goesOn": true, "steps": [
+{"goesOn": true, "opening": "w16-recovers", "steps": [
   {"name": "w-launched-on-workspaces-signed-out", "rail": "workspaces"},
   {"name": "w-works-in-terminals", "goldenRenamed": ["GET /v1/me/preferences", "preferences", "chat", "terminal"]},
   {"name": "w-the-welcome", "exactly": ["Welcome to Sail"]},
@@ -580,7 +580,7 @@
   {"name": "a1-gone-closed", "newSessionOpen": false},
   {"name": "a1-pier-uday-again", "relistAs": ["pier", "owner:uday"]},
   {"name": "a1-pier-relisted-again", "press": "r", "modifiers": ["command"]},
-  {"name": "a1-pier-yours-again", "workspaces": "pier · stopped"},
+  {"name": "a1-pier-yours-again", "workspaces": "pier · stopped\nquay · running · ana"},
   {"name": "a1-quay-anas", "golden": ["GET /v1/projects/harbor/workspaces/quay/agents", "workspace-agents-quay"]},
   {"name": "a1-quay-chosen", "chooseRow": "quay"},
   {"name": "a1-quay-option-command-t", "press": "t", "modifiers": ["option", "command"]},
