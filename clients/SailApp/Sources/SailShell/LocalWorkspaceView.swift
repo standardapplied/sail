@@ -58,6 +58,9 @@ package final class LocalWorkspaceView: NSView {
     }
 
     var on: @MainActor (Act) -> Void = { _ in }
+    /// Where the pointer is in the window, when the one holding the page knows better than the
+    /// window server (a test); nil, the window server says.
+    var pointer: (@MainActor () -> NSPoint?)?
     var look: Look {
         didSet { relook() }
     }
@@ -114,6 +117,15 @@ package final class LocalWorkspaceView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    /// Laid out, after each drawing too, its buttons answer the pointer where they now are: one that
+    /// appeared or moved under a still pointer (New Shell as the first shell is listed, Choose
+    /// Folder as the folder goes) lights, as AppKit tells nothing of a pointer that did not move.
+    override public func layout() {
+        super.layout()
+        skeleton.layoutSubtreeIfNeeded()
+        Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer))
     }
 
     /// Drawn narrow or wide by its own width, drawn again only when that changes.
@@ -203,6 +215,7 @@ package final class LocalWorkspaceView: NSView {
         }
         skeleton.show(views)
         showKeys()
+        needsLayout = true
     }
 
     /// No shell open: the project page's empty state, its one action New Shell, in flight while it waits.

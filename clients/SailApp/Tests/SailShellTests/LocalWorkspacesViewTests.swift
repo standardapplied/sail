@@ -1,6 +1,6 @@
 import AppKit
 @testable import SailAPI
-import SailControls
+@testable import SailControls
 import SailFiles
 import SailKitTestSupport
 import SailLook
@@ -716,6 +716,35 @@ import Testing
         let notes = try #require(locals.workspace(locals.home + "/locked/notes"))
         local.render(LocalWorkspaceView.Shown(workspace: notes, terminals: .listed([])))
         #expect(local.text.contains("Sail may not read notes.") && WorkspacesViewTests.found(Banner.self, in: local).first?.action == nil, "\(local.text)")
+    }
+
+    /// Buttons that appear in place under a resting pointer answer it: New Shell at the top right as
+    /// the first shell is listed, and Choose Folder where the empty state's New Shell was as the
+    /// folder goes.
+    @Test func thePagesButtonsThatAppearUnderAStillPointerLight() throws {
+        let (local, window) = try Self.page(width: 900)
+        defer { window.orderOut(nil) }
+        let found = LocalWorkspace(path: "/Users/ud/sail", name: "sail", shownPath: "~/sail", isHome: false, presence: .found)
+        let gone = LocalWorkspace(path: "/Users/ud/sail", name: "sail", shownPath: "~/sail", isHome: false, presence: .notFound)
+        let shells = LocalWorkspaceView.Terminals.listed([LocalSession(pane: PaneID(1), title: "sail", ended: nil)])
+        let centre = { (button: NSView) in button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil) }
+        local.render(LocalWorkspaceView.Shown(workspace: found, terminals: shells))
+        local.layoutSubtreeIfNeeded()
+        var at = centre(local.newShell)
+        local.render(LocalWorkspaceView.Shown(workspace: found, terminals: .listed([])))
+        local.layoutSubtreeIfNeeded()
+        local.pointer = { at }
+        local.render(LocalWorkspaceView.Shown(workspace: found, terminals: shells))
+        local.layoutSubtreeIfNeeded()
+        #expect(!local.newShell.isHidden && local.newShell.hovered, "New Shell come under the pointer stayed dark")
+        local.render(LocalWorkspaceView.Shown(workspace: found, terminals: .listed([])))
+        local.layoutSubtreeIfNeeded()
+        at = centre(try #require(WorkspacesViewTests.found(EmptyState.self, in: local).first?.actions.first))
+        local.render(LocalWorkspaceView.Shown(workspace: gone, terminals: .listed([])))
+        local.layoutSubtreeIfNeeded()
+        let choose = try #require(WorkspacesViewTests.found(EmptyState.self, in: local).first?.actions.first)
+        try #require(choose.title == "Choose Folder" && choose.convert(choose.bounds, to: nil).contains(at), "Choose Folder is not where New Shell was")
+        #expect(choose.hovered, "Choose Folder come under the pointer stayed dark")
     }
 
     /// A workspace's page alone, `width` wide, in a key window.
