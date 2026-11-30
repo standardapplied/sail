@@ -74,8 +74,8 @@ extension Driver {
             let clicked = await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
             return (clicked, clicked ? "clicked Files" : "Files is in no window")
         }
-        if step.barMore == true {
-            return await barMore()
+        if let shot = step.barMore {
+            return await barMore(shot: shot)
         }
         if let words = step.barFiles {
             return await barFiles(words, enabled: step.barFilesOff != true, within: step.seconds ?? 5)
@@ -447,10 +447,10 @@ extension Driver {
                 "Files says \(shown.words), enabled \(shown.files.isEnabled), held \(shown.held); the line, Files and ⋯ at \(shown.parts) in \(shown.bounds); the panel's header \(shown.panel.map { "\($0) pt" } ?? "none") over a panel \(shown.panelBelow.map { "\($0) pt" } ?? "not shown"); the tab under the bar \(shown.under); \(grid.said)")
     }
 
-    /// ⋯ clicked in each direction and look, each menu shot (`bar-more`, `bar-more-rtl`) and
+    /// ⋯ clicked in each direction and look, each menu shot (`shot`, and it with `-rtl`) and
     /// measured as the kit's ⋯ is (KitSteps' more-click): laid out in the bar's direction, its top
     /// edge 2 pt under ⋯'s box, its trailing edge at the box's.
-    private func barMore() async -> (Bool, String) {
+    private func barMore(shot name: String) async -> (Bool, String) {
         let bench = workbench, before = bench.userInterfaceLayoutDirection
         defer {
             bench.userInterfaceLayoutDirection = before
@@ -462,7 +462,7 @@ extension Driver {
             bench.setFrameSize(bench.frame.size)
             bench.layoutSubtreeIfNeeded()
             let rightToLeft = direction == .rightToLeft
-            let (shot, shotSaid) = await inBothLooks(rightToLeft ? "bar-more-rtl" : "bar-more") { file in
+            let (shot, shotSaid) = await inBothLooks(rightToLeft ? "\(name)-rtl" : name) { file in
                 let (opens, words) = await self.opensUnder(self.workbench.barShown.more, rightToLeft: rightToLeft, shot: file)
                 fits = fits && opens
                 said.append("\(file.lastPathComponent): \(words)")

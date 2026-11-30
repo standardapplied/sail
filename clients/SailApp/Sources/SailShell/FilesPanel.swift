@@ -536,12 +536,8 @@ final class FilesPanel: NSView {
     }
 
     /// Escape puts away a panel floating over the terminals; beside them it goes on up the chain.
-    /// AppKit's views do not answer the command themselves, so calling `super` for it throws.
     override func cancelOperation(_ sender: Any?) {
-        guard floating else {
-            nextResponder?.doCommand(by: #selector(cancelOperation(_:)))
-            return
-        }
+        guard floating else { return passCancelUp() }
         onDismiss()
     }
 

@@ -87,6 +87,7 @@ import Testing
     @Test func rightToLeftTheTabsRunFromTheRight() throws {
         let strip = try Self.strip()
         strip.userInterfaceLayoutDirection = .rightToLeft
+        #expect(strip.count.userInterfaceLayoutDirection == .rightToLeft && strip.add.userInterfaceLayoutDirection == .rightToLeft, "the count's menu would hang from its left-to-right corner")
         strip.frame = NSRect(x: 0, y: 0, width: 600, height: ShellApp.titleRow)
         strip.leading = 16
         strip.show(WorkbenchLookTests.items(), selected: TabID(1))

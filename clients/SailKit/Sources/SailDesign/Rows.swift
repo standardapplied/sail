@@ -5,7 +5,9 @@ import SailVT
 /// leading edge, its content after a 12 pt disclosure slot with 7 pt gaps), and the main list's
 /// (52 pt, edge to edge, a 2 × 24 bar, a hairline between rows). A group head is the mono eyebrow
 /// alone: 34 pt in the main list, under a hairline, and 30 pt in the sidebar. A workspace's files
-/// tree is the sidebar's, denser: 24 pt, its content 4 pt in and ``indent`` further each level.
+/// tree is the sidebar's, denser: 24 pt, its content 4 pt in and ``indent`` further each level,
+/// and 9 pt from its trailing end, so a row's 20 pt ⋯ stands on one vertical line with the 26 pt
+/// ⋯ of the bar heading the tree, 12 pt in.
 public struct RowStyle: Equatable, Sendable {
     public let height: Double
     public let head: Double
@@ -18,7 +20,7 @@ public struct RowStyle: Equatable, Sendable {
 
     public static let sidebar = RowStyle(height: 30, head: 30, margin: 6, leading: 6, trailing: 6, radius: Look.smallRadius, bar: 14, hairline: false)
     public static let list = RowStyle(height: 52, head: 34, margin: 0, leading: 20, trailing: 12, radius: 0, bar: 24, hairline: true)
-    public static let tree = RowStyle(height: 24, head: 24, margin: 6, leading: 4, trailing: 6, radius: Look.smallRadius, bar: 14, hairline: false)
+    public static let tree = RowStyle(height: 24, head: 24, margin: 6, leading: 4, trailing: 9, radius: Look.smallRadius, bar: 14, hairline: false)
     /// How much further in a tree's row is for each folder it is in: the disclosure's own slot.
     public static let indent = 12.0
     public static let barWidth = 2.0
