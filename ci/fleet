@@ -2135,54 +2135,67 @@ def echoes(count, stop=None):
     terminal.sendall(frame(3, struct.pack(">qi", seq[0], 1) + b"\x15"))
     return samples
 typed("rm -rf /home/dev/fleet-drop*", "cleared")
-files = opened("files")
-body = os.urandom(20 * MIB)
-started = time.monotonic()
-files.sendall(frame(45, struct.pack(">i", 1) + text("/home/dev/fleet-drop-save.bin") + text("absent") + text("") + struct.pack(">q", len(body))))
-sent, acked = 0, 0
-while acked < len(body):
-    while sent < len(body) and sent - acked < 2 * 65536:
-        files.sendall(frame(13, struct.pack(">iq", 1, sent) + text(body[sent:sent + 65536])))
-        sent = min(sent + 65536, len(body))
-    kind, payload = read(files)
-    if kind == 35:
-        acked = struct.unpack(">q", payload[4:12])[0]
-    elif kind != 54:
-        fail("the 20 MiB save was answered %s" % said(kind, payload))
-files.sendall(frame(14, struct.pack(">i", 1) + text(hashlib.sha256(body).digest())))
-while True:
-    kind, payload = read(files)
-    if kind == 56:
-        break
-    if kind not in (35, 54):
-        fail("the 20 MiB save ended %s" % said(kind, payload))
-saved = mbs(len(body), ms(started))
-files.close()
-print("before, the save today of 20 MiB (FilesWrite, 64 KiB chunks, two awaiting their acknowledgement): %.1f MB/s" % saved)
-upload = os.urandom(64 * MIB)
-started = time.monotonic()
-terminal.sendall(frame(12, struct.pack(">i", 7) + text("fleet-drop-upload.bin") + struct.pack(">q", len(upload))))
-sent, acked = 0, 0
-while True:
-    while sent < len(upload) and sent - acked < 2 * 32768:
-        terminal.sendall(frame(13, struct.pack(">iq", 7, sent) + text(upload[sent:sent + 32768])))
-        sent = min(sent + 32768, len(upload))
-    if acked == len(upload):
-        break
-    kind, payload = read(terminal)
-    if kind == 35:
-        acked = struct.unpack(">q", payload[4:12])[0]
-    elif kind in (31, 37):
-        fail("the 64 MiB upload was %s" % said(kind, payload))
-terminal.sendall(frame(14, struct.pack(">i", 7) + text(hashlib.sha256(upload).digest())))
-while True:
-    kind, payload = read(terminal)
-    if kind == 36:
-        break
-    if kind in (31, 37):
-        fail("the 64 MiB upload was at its end %s" % said(kind, payload))
-uploaded = mbs(len(upload), ms(started))
-print("before, the terminal upload today of 64 MiB (PutBegin, 32 KiB chunks, two awaiting their acknowledgement): %.1f MB/s" % uploaded)
+def save():
+    files = opened("files")
+    body = os.urandom(20 * MIB)
+    started = time.monotonic()
+    files.sendall(frame(45, struct.pack(">i", 1) + text("/home/dev/fleet-drop-save.bin") + text("absent") + text("") + struct.pack(">q", len(body))))
+    sent, acked = 0, 0
+    while acked < len(body):
+        while sent < len(body) and sent - acked < 2 * 65536:
+            files.sendall(frame(13, struct.pack(">iq", 1, sent) + text(body[sent:sent + 65536])))
+            sent = min(sent + 65536, len(body))
+        kind, payload = read(files)
+        if kind == 35:
+            acked = struct.unpack(">q", payload[4:12])[0]
+        elif kind != 54:
+            fail("the 20 MiB save was answered %s" % said(kind, payload))
+    files.sendall(frame(14, struct.pack(">i", 1) + text(hashlib.sha256(body).digest())))
+    while True:
+        kind, payload = read(files)
+        if kind == 56:
+            break
+        if kind not in (35, 54):
+            fail("the 20 MiB save ended %s" % said(kind, payload))
+    files.close()
+    return mbs(len(body), ms(started))
+def acknowledged(what):
+    while True:
+        kind, payload = read(terminal)
+        if kind == 35:
+            return struct.unpack(">q", payload[4:12])[0]
+        if kind in (31, 37):
+            fail("the 64 MiB upload was %s %s" % (what, said(kind, payload)))
+def upload():
+    body = os.urandom(64 * MIB)
+    started = time.monotonic()
+    terminal.sendall(frame(12, struct.pack(">i", 7) + text("fleet-drop-upload.bin") + struct.pack(">q", len(body))))
+    sent, acked = 0, acknowledged("opened")
+    while acked < len(body):
+        while sent < len(body) and sent - acked < 2 * 32768:
+            terminal.sendall(frame(13, struct.pack(">iq", 7, sent) + text(body[sent:sent + 32768])))
+            sent = min(sent + 32768, len(body))
+        acked = acknowledged("taken")
+    terminal.sendall(frame(14, struct.pack(">i", 7) + text(hashlib.sha256(body).digest())))
+    while True:
+        kind, payload = read(terminal)
+        if kind == 36:
+            break
+        if kind in (31, 37):
+            fail("the 64 MiB upload was at its end %s" % said(kind, payload))
+    return mbs(len(body), ms(started))
+failed = []
+def before(what, measure):
+    try:
+        rate = measure()
+    except (SystemExit, OSError) as stopped:
+        print("before, %s: %s" % (what, stopped))
+        failed.append("before, %s %s" % (what, stopped))
+        return None
+    print("before, %s: %.1f MB/s" % (what, rate))
+    return rate
+saved = before("the save today of 20 MiB (FilesWrite, 64 KiB chunks, two awaiting their acknowledgement)", save)
+uploaded = before("the terminal upload today of 64 MiB (PutBegin, its copy opened first, 32 KiB chunks, two awaiting their acknowledgement)", upload)
 idle = echoes(50)
 big = Drop("/home/dev", ["fleet-drop-big.bin"])
 big.file("fleet-drop-big.bin", GIB)
@@ -2197,8 +2210,7 @@ floor = min(link, one)
 print("P1 one 1 GiB file: %.0f MB/s in %.0f ms; the one stream of the link %.0f MB/s, the tar -x in the workspace and sync %.0f MB/s, so the floor is 80%% of %.0f MB/s" % (mbs(size, took), took, link, one, floor))
 print("P4 first byte: the ticket asked, presented and the drop staged, DropReady after %.0f ms (budget 250, ceiling 500)" % first)
 print("P10 the echo of a key in a terminal of the same workspace: p95 %.0f ms idle, %.0f ms during the 1 GiB drop over %d keys (budget +20, ceiling +50)" % (p95(idle), p95(busy), len(busy)))
-print("gain: the drop moves %.0fx the save today and %.0fx the terminal upload today" % (mbs(size, took) / saved, mbs(size, took) / uploaded))
-failed = []
+print("gain: the drop moves %s the save today and %s the terminal upload today" % tuple("%.0fx" % (mbs(size, took) / rate) if rate else "an unmeasured multiple of" for rate in (saved, uploaded)))
 if mbs(size, took) < 0.8 * floor:
     failed.append("P1 under 80% of its floor")
 if first > 500:
