@@ -43,8 +43,14 @@ import Testing
 
         /// The brightest pixel within half a point of `x`, `y`.
         func brightest(near x: Double, _ y: Double) -> Int {
-            let step = 1 / scale
-            return stride(from: -0.5, through: 0.5, by: step).flatMap { dx in stride(from: -0.5, through: 0.5, by: step).map { dy in Self.light(at(x + dx, y + dy)) } }.max() ?? 0
+            let offsets: [Double] = Array(stride(from: -0.5, through: 0.5, by: 1 / scale))
+            var most = 0
+            for dx in offsets {
+                for dy in offsets {
+                    most = max(most, Self.light(at(x + dx, y + dy)))
+                }
+            }
+            return most
         }
 
         static func light(_ rgb: RGB) -> Int {
@@ -117,7 +123,8 @@ import Testing
                 #expect(Self.near(drawn.at(side + out * 0.5, foot), canvas), "\(label): the foot at \(side) does not open into the card: \(drawn.at(side + out * 0.5, foot))")
             }
             if let edge = look.cardEdge {
-                let line = canvas.blended(toward: edge.rgb, by: edge.alpha), brighter = Drawn.light(chrome) + (Drawn.light(line) - Drawn.light(chrome)) / 2
+                let line = canvas.blended(toward: edge.rgb, by: edge.alpha)
+                let brighter: Int = Drawn.light(chrome) + (Drawn.light(line) - Drawn.light(chrome)) / 2
                 for (side, out) in [(Double(tab.minX), -1.0), (Double(tab.maxX), 1.0)] {
                     let inner = side - out * 0.5
                     for y in stride(from: Double(tab.minY) + 7, to: foot - 7, by: 1) {
@@ -157,14 +164,18 @@ import Testing
             try Self.click(strip.tabs[1])
             root.layoutSubtreeIfNeeded()
             let frames = strip.tabs.map { Self.fromTop($0, in: root) }, middle = Double(frames[2].midY), canvas = look.canvas, chrome = look.chrome
-            let gap = (x: (direction == .rightToLeft ? Double(frames[3].maxX) : Double(frames[2].maxX)) + TabRow.gap / 2, y: middle)
+            let rightToLeft = direction == .rightToLeft
+            let gapStart: Double = rightToLeft ? Double(frames[3].maxX) : Double(frames[2].maxX)
+            let gap: (x: Double, y: Double) = (gapStart + TabRow.gap / 2, middle)
             let before = try Drawn(root, scale: scale), hairline = chrome.blended(toward: look.separatorStrong.rgb, by: look.separatorStrong.alpha)
             func lined(_ drawn: Drawn) -> Bool {
                 [gap.x - 0.5, gap.x + 0.5].contains { Self.near(drawn.at($0, gap.y), hairline, within: 6) }
             }
             #expect(strip.dividers.lines.count == 1 && lined(before), "\(label): \(strip.dividers.lines.count) hairlines between the tabs, and none drawn between the third and the fourth")
-            for gapAt in [frames[0], frames[1]].map({ direction == .rightToLeft ? Double($0.minX) - TabRow.gap / 2 : Double($0.maxX) + TabRow.gap / 2 }) {
-                #expect(Self.near(before.at(gapAt, middle), chrome) || Self.near(before.at(gapAt, middle), canvas), "\(label): a hairline beside the selected tab at \(gapAt)")
+            for beside in [frames[0], frames[1]] {
+                let gapAt: Double = rightToLeft ? Double(beside.minX) - TabRow.gap / 2 : Double(beside.maxX) + TabRow.gap / 2
+                let pixel = before.at(gapAt, middle)
+                #expect(Self.near(pixel, chrome) || Self.near(pixel, canvas), "\(label): a hairline beside the selected tab at \(gapAt)")
             }
             #expect(Self.near(before.at(Double(frames[3].midX), middle - 12), chrome), "\(label): an unselected tab is not flat on the chrome")
             Hover.put(over: strip.tabs[3], true)
