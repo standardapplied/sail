@@ -247,10 +247,12 @@ shooter=$!
 # Watches a run's output while it runs. A step that prints nothing past its budget is hung: the
 # larger of 60 s and the step's own `seconds` plus 30 (a step whose own waits are longer declares
 # them there), so a step is never ended inside its own time. Every thread of the drive is sampled
-# for 5 s into OUT, the step is named in $private_dir/$run-hung, and the drive is ended.
+# for 5 s into OUT, the step is named in $private_dir/$run-hung, and the drive is ended. It is
+# disowned, so it ends itself once this ci/drive is gone, however that ended: a watcher left
+# behind would judge a later drive into the same OUT by this run's output.
 watch_drive() {
   local run=$1 script=$2 log=$out_dir/$1-output.txt seen=-1 quiet=0 size pids last done budget step
-  while sleep 5; do
+  while sleep 5 && kill -0 $$ 2> /dev/null; do
     pids=$(drives)
     [[ -n $pids ]] || continue
     size=$(wc -c < "$log" 2> /dev/null || echo 0)
