@@ -8,6 +8,7 @@ package ai.singlr.sail.pty;
 import ai.singlr.sail.common.Remedy;
 import java.io.EOFException;
 import java.io.IOException;
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
@@ -27,6 +28,17 @@ public final class PtyWire {
   static final int MAX_FRAME = 1 << 20;
 
   private PtyWire() {}
+
+  /**
+   * A frame that is not one the wire makes: longer than its cap, of a type or kind it does not
+   * name, a field longer than the frame, or cut short. Apart from a lost connection, so what reads
+   * a frame can refuse its peer at once rather than wait for it to come back.
+   */
+  public static final class Corrupt extends IOException {
+    Corrupt(String message) {
+      super(message);
+    }
+  }
 
   /** Sends the magic; the peer must echo it back. Throws on any mismatch. */
   public static void handshake(ReadableByteChannel in, WritableByteChannel out) throws IOException {
@@ -74,13 +86,28 @@ public final class PtyWire {
     readFully(in, lengthBuf);
     var length = lengthBuf.flip().getInt();
     if (length < 1 || length > cap) {
-      throw new IOException(
+      throw new Corrupt(
           "Refusing pty frame of " + length + " bytes; the cap is " + cap + " bytes.");
     }
     var payload = ByteBuffer.allocate(length);
     readFully(in, payload);
     payload.flip();
-    return decode(payload);
+    return decoded(payload);
+  }
+
+  /**
+   * The frame {@code payload} holds, refused as {@link Corrupt} however it is not one: decoding
+   * reads no channel, so whatever fails in it is the payload's, a field cut short among them.
+   */
+  private static PtyMessage decoded(ByteBuffer payload) throws Corrupt {
+    try {
+      return decode(payload);
+    } catch (BufferUnderflowException cutShort) {
+      throw new Corrupt(
+          "Corrupt pty frame: a frame of type " + payload.get(0) + " ends before its fields do.");
+    } catch (IOException wrong) {
+      throw new Corrupt(wrong.getMessage());
+    }
   }
 
   private static byte[] encode(PtyMessage message) {

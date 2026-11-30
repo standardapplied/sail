@@ -46,6 +46,18 @@ import Testing
         session.close()
     }
 
+    /// A connection's writes give up after the send timeout until it is paced, as a drop's is: then
+    /// a write waits as long as the host takes nothing, a slow disk being backpressure, not loss.
+    @Test func aPacedConnectionsWritesWaitAsLongAsTheHostTakesNothing() async throws {
+        let host = try FakeHost()
+        let client = try Connection.connect(to: host.address, timeout: Patience.answer)
+        _ = try await host.accept()
+        #expect(client.sendTimeout == Socket.sendTimeout)
+        client.paced()
+        #expect(client.sendTimeout == 0)
+        client.close()
+    }
+
     /// The fake host ends a connection as the host does: it closes it, not only shuts it down. On
     /// macOS a unix socket's shutdown does not always wake a client already blocked reading it
     /// (measured: up to 26 of 2000 such shutdowns), and the parking test above then waited 5 s on a

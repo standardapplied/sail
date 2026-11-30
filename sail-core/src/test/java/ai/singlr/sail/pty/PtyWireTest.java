@@ -8,13 +8,13 @@ package ai.singlr.sail.pty;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Remedy;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.Pipe;
@@ -87,7 +87,35 @@ class PtyWireTest {
 
   @Test
   void aRefusalWithoutItsRemedyIsTruncatedNotReadAsWords() {
-    assertThrows(BufferUnderflowException.class, () -> readPayload(err("No live session.")));
+    assertThrows(PtyWire.Corrupt.class, () -> readPayload(err("No live session.")));
+  }
+
+  /**
+   * Every frame type the wire knows, cut short at every length up to 64 bytes and filled with zero
+   * or with every bit set, is read as a frame or refused as {@link PtyWire.Corrupt}: no decoder
+   * lets an unchecked exception past the reader, whose callers end what they serve on an {@code
+   * IOException} alone.
+   */
+  @Test
+  void everyFrameCutShortOrFilledWithGarbageIsReadOrRefusedAsCorrupt() {
+    for (var type = 0; type < 128; type++) {
+      for (var length = 0; length <= 64; length++) {
+        for (var fill : new byte[] {0, -1}) {
+          var payload = ByteBuffer.allocate(1 + length).put((byte) type);
+          while (payload.hasRemaining()) {
+            payload.put(fill);
+          }
+          var described = "type " + type + ", " + length + " bytes of " + fill;
+          try {
+            readPayload(payload);
+          } catch (PtyWire.Corrupt corrupt) {
+            assertNotNull(corrupt.getMessage(), described);
+          } catch (Exception other) {
+            throw new AssertionError(described + " escaped the reader as " + other, other);
+          }
+        }
+      }
+    }
   }
 
   @Test

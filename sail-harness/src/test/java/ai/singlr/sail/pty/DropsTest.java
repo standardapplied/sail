@@ -25,6 +25,7 @@ import ai.singlr.sail.pty.PtyMessage.DropClash;
 import ai.singlr.sail.pty.PtyMessage.DropItem;
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.Pipe;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -40,12 +41,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.LongSupplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import java.util.zip.Inflater;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -66,6 +70,9 @@ import org.junit.jupiter.api.io.TempDir;
 class DropsTest {
 
   private static final String CONTAINER = "acme-dock";
+
+  /** Where the stage's run starts its {@code tar}, for a test to put something before it. */
+  private static final String TAR = "{ printf '%s\\n' \"$BASHPID\"";
 
   @TempDir Path dir;
   private Path home;
@@ -105,6 +112,10 @@ class DropsTest {
   }
 
   private Drops drops(Duration resumable, LongSupplier clock) {
+    return drops(resumable, Drops.IDLE, clock);
+  }
+
+  private Drops drops(Duration resumable, Duration idle, LongSupplier clock) {
     files =
         new FileScripts(
             command -> {
@@ -132,6 +143,7 @@ class DropsTest {
             home.toString());
     return new Drops(
         resumable,
+        idle,
         clock,
         (event, person, container, counts) -> {
           lines.add(event + " " + person + " " + container + " " + counts);
@@ -529,8 +541,7 @@ class DropsTest {
     var file = Files.writeString(workspace.resolve("notes.md"), "n");
     assertRefused(into(file, 1, 0, keep("a")), List.of(), FilesRefusal.NOT_A_FOLDER, null);
     assertRunsEnded();
-    edit.set(
-        script -> script.replace("if ! tar -x", "if ! { cat > /dev/null; false; } || ! tar -x"));
+    edit.set(script -> script.replace(TAR, "cat > /dev/null; exit 43; " + TAR));
     assertRefused(
         into(workspace, 1, 0, keep("a")),
         List.of(folder("a"), new PtyMessage.DropEnd()),
@@ -548,7 +559,7 @@ class DropsTest {
         FilesRefusal.FAILED,
         "The workspace did not stage the drop; try again.");
     assertRunsEnded();
-    edit.set(script -> script.replace("if ! tar -x", "exec sleep 600; if ! tar -x"));
+    edit.set(script -> script.replace(TAR, "exec sleep 600; " + TAR));
     var writers = DropIntakeTest.writers(dir);
     var cancelled = new Client("uday", "");
     cancelled.begin(into(workspace, 1, 0, keep("a")));
@@ -583,16 +594,54 @@ class DropsTest {
         FilesRefusal.FAILED,
         "The workspace's files were closed meanwhile; drop again.");
     assertLandingRefused(
-        writes(() -> new PtyMessage.Err("You no longer own dock.")),
+        writes(afterBegin(() -> new PtyMessage.Err("You no longer own dock."))),
         FilesRefusal.NOT_PERMITTED,
         "You no longer own dock.");
     assertLandingRefused(
         writes(
-            () -> {
-              throw new IOException("the control plane is away");
-            }),
+            afterBegin(
+                () -> {
+                  throw new IOException("the control plane is away");
+                })),
         FilesRefusal.FAILED,
         "Sail could not ask whether you may still change the workspace's files; try again.");
+  }
+
+  /** {@code gate}, answered from its second ask on: the first, a drop's begin, is permitted. */
+  private static FilesConnection.Gate afterBegin(FilesConnection.Gate gate) {
+    var asked = new AtomicBoolean();
+    return () -> asked.getAndSet(true) ? gate.refusal() : null;
+  }
+
+  /**
+   * A drop begins and resumes only while its person may still change the workspace, the decision
+   * asked again each time: refused before anything is staged, and a parked drop is left parked.
+   */
+  @Test
+  void aDropBeginsAndResumesOnlyWhileThePersonMayStillChangeTheWorkspace() throws Exception {
+    var revoked =
+        new Client("uday", "", writes(() -> new PtyMessage.Err("You no longer own dock.")));
+    revoked.begin(into(workspace, 1, 0, keep("a")));
+    assertEquals(
+        new PtyMessage.FilesRefused(0, FilesRefusal.NOT_PERMITTED, "You no longer own dock."),
+        revoked.next());
+    assertEquals(List.of(), stages());
+    assertEquals(0, drops.underWay());
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 0, keep("a")));
+    var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
+    client.lose();
+    awaitLine("drop-lost uday acme-dock bytes=0");
+    var later = new Client("uday", "", writes(() -> new PtyMessage.Err("You no longer own dock.")));
+    later.resume(transfer);
+    assertEquals(
+        new PtyMessage.FilesRefused(0, FilesRefusal.NOT_PERMITTED, "You no longer own dock."),
+        later.next());
+    var again = new Client("uday", "");
+    again.resume(transfer);
+    assertEquals(new PtyMessage.DropProgress(0, 0), again.next());
+    again.send(folder("a"), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("a")), again.answer());
   }
 
   /**
@@ -904,11 +953,7 @@ class DropsTest {
         new PtyMessage.DropBytes(false, "bbb".getBytes(StandardCharsets.UTF_8)));
     client.lose();
     awaitLine("drop-lost uday acme-dock bytes=7");
-    var unresumable =
-        new PtyMessage.FilesRefused(
-            0,
-            FilesRefusal.NOT_RESUMABLE,
-            "That drop cannot be resumed: it ended, or waited more than 2 minutes. Nothing was added; drop again.");
+    var unresumable = new PtyMessage.FilesRefused(0, FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE);
     var stranger = new Client("eve", "");
     stranger.resume(transfer);
     assertEquals(unresumable, stranger.next());
@@ -944,7 +989,7 @@ class DropsTest {
   }
 
   @Test
-  void aCancelledDropLeavesNothingAndTheHostTakesAtMostEightAtOnceAParkedOneAmongThem()
+  void aCancelledDropLeavesNothingAndTheHostTakesEightAtOnceAndAPersonTwoParkedOnesAmongThem()
       throws Exception {
     var parked = new Client("uday", "");
     parked.begin(into(workspace, 1, 1, keep("f0")));
@@ -955,14 +1000,14 @@ class DropsTest {
     var transfers = new HashSet<>(List.of(transfer));
     var clients = new ArrayList<Client>();
     for (var i = 1; i < Drops.UNDER_WAY; i++) {
-      var client = new Client("uday", "");
+      var client = new Client(i < Drops.PER_PERSON ? "uday" : "p" + i, "");
       client.begin(into(workspace, 1, 1, keep("f" + i)));
       transfers.add(assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer());
       clients.add(client);
     }
     assertEquals(Drops.UNDER_WAY, drops.underWay());
     assertEquals(Drops.UNDER_WAY, transfers.size(), "each drop's transfer is its own");
-    var ninth = new Client("uday", "");
+    var ninth = new Client("eve", "");
     ninth.begin(into(workspace, 1, 1, keep("f9")));
     assertEquals(
         new PtyMessage.FilesRefused(
@@ -970,21 +1015,160 @@ class DropsTest {
             FilesRefusal.BUSY,
             "The runner has 8 drops under way, the most it takes; try again in a moment."),
         ninth.next());
+    clients.getLast().send(new PtyMessage.DropCancel());
+    awaitLine("drop-cancelled p7 acme-dock bytes=0");
+    var third = new Client("uday", "");
+    third.begin(into(workspace, 1, 1, keep("f10")));
+    assertEquals(
+        new PtyMessage.FilesRefused(
+            0,
+            FilesRefusal.BUSY,
+            "You have 2 drops under way, the most one person may; drop again once one has ended."),
+        third.next());
     var resumed = new Client("uday", "");
     resumed.resume(transfer);
     assertEquals(new PtyMessage.DropProgress(0, 0), resumed.next());
     clients.add(resumed);
-    for (var client : clients) {
+    for (var client : clients.subList(0, clients.size() - 2)) {
       client.send(new PtyMessage.DropCancel());
     }
+    resumed.send(new PtyMessage.DropCancel());
     awaitNoDrop();
     assertEquals(List.of(), names(workspace));
     assertEquals(List.of(), stages());
   }
 
+  /**
+   * A frame cut short, of a type the wire does not name, or not a drop's, ends the drop at once in
+   * words saying so, never parks it: no slot, no stage and no run is left of it.
+   */
+  @Test
+  void aMalformedFrameEndsTheDropAtOnceAndLeavesNothing() throws Exception {
+    for (var frame :
+        List.of(
+            new byte[] {64, 0},
+            new byte[] {65, 1, 0, 0},
+            new byte[] {66, 0, 0, 0, 9},
+            new byte[] {67},
+            new byte[] {99})) {
+      var client = new Client("uday", "");
+      client.begin(into(workspace, 1, 4, keep("a.txt")));
+      assertInstanceOf(PtyMessage.DropReady.class, client.next());
+      client.send(file("a.txt", "aaaa"));
+      client
+          .pipe
+          .sink()
+          .write(ByteBuffer.allocate(4 + frame.length).putInt(frame.length).put(frame).flip());
+      assertEquals(
+          new PtyMessage.FilesRefused(
+              0,
+              FilesRefusal.FAILED,
+              "The drop sent a frame Sail cannot read, so nothing was added."),
+          client.answer(),
+          "type " + frame[0]);
+      awaitNoDrop();
+      assertEquals(List.of(), stages());
+      assertRunsEnded();
+    }
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 4, keep("a.txt")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(new PtyMessage.FilesList(1, "/"));
+    assertEquals(
+        new PtyMessage.FilesRefused(
+            0, FilesRefusal.FAILED, "A drop's connection carries drop frames alone."),
+        client.answer());
+    awaitNoDrop();
+    assertEquals(List.of(), stages());
+    assertRunsEnded();
+  }
+
+  /**
+   * A resume for a drop whose connection the host still serves, one that died without a word (a
+   * roam, a sleep), takes it over: that connection is closed and the drop goes on from what the
+   * host holds; a stranger's resume takes nothing over.
+   */
+  @Test
+  void aResumeTakesOverADropItsOldConnectionStillServes() throws Exception {
+    var ticks = new AtomicLong();
+    drops = drops(Drops.RESUMABLE, () -> ticks.getAndAdd(Drops.PROGRESS_EVERY.toNanos()));
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 6, keep("a.txt")));
+    var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
+    client.send(file("a.txt", "aaabbb"), bytes("aaa"));
+    assertEquals(new PtyMessage.DropProgress(0, 0), client.next());
+    assertEquals(new PtyMessage.DropProgress(0, 3), client.next());
+    var stranger = new Client("eve", "");
+    stranger.resume(transfer);
+    assertEquals(
+        new PtyMessage.FilesRefused(0, FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE),
+        stranger.next());
+    assertTrue(client.pipe.source().isOpen(), "a stranger's resume takes nothing over");
+    var again = new Client("uday", "");
+    again.resume(transfer);
+    assertEquals(new PtyMessage.DropProgress(0, 3), again.next());
+    assertFalse(client.pipe.source().isOpen(), "the old connection was closed");
+    assertTrue(lines.contains("drop-lost uday acme-dock bytes=3"), lines.toString());
+    again.send(
+        file("a.txt", "aaabbb"),
+        bytes("bbb"),
+        new PtyMessage.DropFileEnd(sha256("aaabbb".getBytes(StandardCharsets.UTF_8))),
+        new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), again.answer());
+    assertEquals("aaabbb", Files.readString(workspace.resolve("a.txt")));
+  }
+
+  /**
+   * A drop that moves no bytes for the idle bound, its client silent or its workspace taking
+   * nothing, is ended in words saying so, and leaves nothing.
+   */
+  @Test
+  void aDropThatMovesNoBytesForTheIdleBoundIsEndedAndLeavesNothing() throws Exception {
+    drops = drops(Drops.RESUMABLE, Duration.ofMillis(300), System::nanoTime);
+    var idled =
+        new PtyMessage.FilesRefused(
+            0,
+            FilesRefusal.FAILED,
+            "The drop moved no bytes for 2 minutes, so Sail ended it and nothing was added; drop"
+                + " again.");
+    var silent = new Client("uday", "");
+    silent.begin(into(workspace, 1, 4, keep("a.txt")));
+    assertInstanceOf(PtyMessage.DropReady.class, silent.next());
+    silent.send(file("a.txt", "aaaa"));
+    assertEquals(idled, silent.answer());
+    awaitNoDrop();
+    assertEquals(List.of(), stages());
+    assertRunsEnded();
+    edit.set(script -> script.replace(TAR, "exec sleep 600; " + TAR));
+    var stalled = new Client("uday", "");
+    var size = 16L * PtyMessage.DROP_CHUNK;
+    stalled.begin(into(workspace, 1, size, keep("big")));
+    assertInstanceOf(PtyMessage.DropReady.class, stalled.next());
+    var writer =
+        Thread.ofVirtual()
+            .start(
+                () -> {
+                  try {
+                    stalled.send(new PtyMessage.DropEntry("big", false, false, 0, size));
+                    for (var i = 0; i < 16; i++) {
+                      stalled.send(
+                          new PtyMessage.DropBytes(false, new byte[PtyMessage.DROP_CHUNK]));
+                    }
+                  } catch (IOException cut) {
+                    var unused = cut;
+                  }
+                });
+    assertEquals(idled, stalled.answer());
+    awaitNoDrop();
+    assertEquals(List.of(), stages());
+    assertRunsEnded();
+    stalled.pipe.source().close();
+    writer.join();
+  }
+
   @Test
   void aWorkspaceThatStopsTakingBytesHoldsTheReaderNotMemory() throws Exception {
-    edit.set(script -> script.replace("if ! tar -x", "sleep 20; if ! tar -x"));
+    edit.set(script -> script.replace(TAR, "sleep 20; " + TAR));
     var client = new Client("uday", "");
     var size = 16L * PtyMessage.DROP_CHUNK;
     client.begin(into(workspace, 1, size, keep("big")));
@@ -1002,8 +1186,7 @@ class DropsTest {
                     var unused = stopped;
                   }
                 });
-    var reader = serving.getLast();
-    while (!inPut(reader)) {
+    while (!readerInPut()) {
       Thread.onSpinWait();
     }
     assertTrue(
@@ -1015,12 +1198,211 @@ class DropsTest {
     writer.join();
   }
 
-  private static boolean inPut(Thread reader) {
-    return Stream.of(reader.getStackTrace())
+  /**
+   * Whether a drop's reader waits in its hand-off to the workspace: a platform thread, as only
+   * those are in {@link Thread#getAllStackTraces}.
+   */
+  private static boolean readerInPut() {
+    return Thread.getAllStackTraces().entrySet().stream()
+        .filter(thread -> thread.getKey().getName().equals("pty-drop-reader"))
+        .flatMap(thread -> Stream.of(thread.getValue()))
         .anyMatch(
             frame ->
                 frame.getClassName().equals(DropIntake.class.getName())
                     && frame.getMethodName().equals("put"));
+  }
+
+  /**
+   * A drop that landed or was refused while its client had lost its connection is answered as it
+   * ended on resuming, never as one that added nothing; a person's last answers are kept, an older
+   * one forgotten.
+   */
+  @Test
+  void aResumeAfterTheDropEndedIsAnsweredAsItEnded() throws Exception {
+    var landing = new Client("uday", "");
+    landing.begin(into(workspace, 1, 0, keep("a")));
+    var landed = assertInstanceOf(PtyMessage.DropReady.class, landing.next()).transfer();
+    landing.send(folder("a"), new PtyMessage.DropEnd());
+    landing.lose();
+    assertEquals(new PtyMessage.DropLanded(List.of("a")), landing.answer());
+    var refusing = new Client("uday", "");
+    refusing.begin(into(workspace, 1, 0, keep("b")));
+    var refused = assertInstanceOf(PtyMessage.DropReady.class, refusing.next()).transfer();
+    refusing.send(folder("c"));
+    var refusal = assertInstanceOf(PtyMessage.FilesRefused.class, refusing.answer());
+    var again = new Client("uday", "");
+    again.resume(landed);
+    assertEquals(new PtyMessage.DropLanded(List.of("a")), again.next());
+    var twice = new Client("uday", "");
+    twice.resume(refused);
+    assertEquals(refusal, twice.next());
+    var third = new Client("uday", "");
+    third.begin(into(workspace, 1, 0, keep("d")));
+    assertInstanceOf(PtyMessage.DropReady.class, third.next());
+    third.send(folder("d"), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("d")), third.answer());
+    var forgotten = new Client("uday", "");
+    forgotten.resume(landed);
+    assertEquals(
+        new PtyMessage.FilesRefused(0, FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE),
+        forgotten.next(),
+        "a person's last " + Drops.PER_PERSON + " answers are kept");
+    assertEquals(0, drops.underWay());
+  }
+
+  /**
+   * The workspace's first complaint while it unpacks (a full disk, as here a folder it cannot write
+   * in) ends the drop at once, in the run's words, while the next file is still streaming: once tar
+   * holds a few records past the file it could not write.
+   */
+  @Test
+  void aWorkspaceThatCannotWriteADropEndsItAtOnce() throws Exception {
+    edit.set(script -> script.replace(TAR, "chmod a-w . || exit 1; " + TAR));
+    var size = 2L * PtyMessage.DROP_CHUNK;
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 2, 1 + size, keep("a"), keep("b")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(sent(file("a", "a"), "a"));
+    client.send(
+        new PtyMessage.DropEntry("b", false, false, 0, size),
+        new PtyMessage.DropBytes(false, new byte[PtyMessage.DROP_CHUNK]));
+    assertEquals(
+        new PtyMessage.FilesRefused(
+            0, FilesRefusal.FAILED, "The workspace did not take the drop; nothing was added."),
+        client.answer(),
+        "answered with the second item and the drop's end never sent");
+    awaitNoDrop();
+    assertEquals(List.of(), stages());
+    assertRunsEnded();
+  }
+
+  /**
+   * A drop's reading runs on a platform thread of its own, which the system time-slices: as many
+   * drops hashing flat out as the virtual threads have carriers leave every virtual thread, a
+   * terminal's among them, running (on virtual threads they would hold every carrier).
+   */
+  @Test
+  void dropsHashingFlatOutLeaveEveryVirtualThreadRunning() throws Exception {
+    var carriers =
+        Integer.getInteger(
+            "jdk.virtualThreadScheduler.parallelism", Runtime.getRuntime().availableProcessors());
+    var stop = new AtomicBoolean();
+    var hogs = new ArrayList<Thread>();
+    for (var i = 0; i < carriers; i++) {
+      hogs.add(
+          Drops.reader(
+              () -> {
+                var file =
+                    new DropFile(
+                        new PtyMessage.DropEntry("big", false, false, 0, Long.MAX_VALUE),
+                        new Inflater(true),
+                        new byte[PtyMessage.DROP_CHUNK]);
+                var chunk = new PtyMessage.DropBytes(false, new byte[PtyMessage.DROP_CHUNK]);
+                try {
+                  while (!stop.get()) {
+                    file.take(chunk);
+                  }
+                } catch (Drop.Refused never) {
+                  throw new AssertionError(never);
+                }
+              }));
+    }
+    try {
+      var waiter =
+          Thread.ofVirtual()
+              .start(
+                  () -> {
+                    for (var i = 0; i < 200; i++) {
+                      LockSupport.parkNanos(1_000_000);
+                    }
+                  });
+      assertTrue(
+          waiter.join(Duration.ofSeconds(20)),
+          "a virtual thread parking 200 times for 1 ms ran beside " + carriers + " drops hashing");
+    } finally {
+      stop.set(true);
+      for (var hog : hogs) {
+        hog.join();
+      }
+    }
+  }
+
+  /** A stage the workspace says is not one of a stage's shape in the home is never removed. */
+  @Test
+  void aStageTheWorkspaceSaysOutsideItsShapeIsNeverRemoved() throws Exception {
+    edit.set(
+        script ->
+            script.replace(
+                "printf 'ready\\0%s\\0%s\\0' \"$stage\" \"$room\"",
+                "printf 'ready\\0%s\\0%s\\0' \"$home\" \"$room\""));
+    assertRefused(
+        into(workspace, 1, 0, keep("a")),
+        List.of(),
+        FilesRefusal.FAILED,
+        "The workspace did not stage the drop; try again.");
+    assertTrue(Files.isDirectory(workspace), "the home was never removed");
+    assertRunsEnded();
+  }
+
+  /**
+   * Keeping both stops at a name's 255 bytes rather than trying ten thousand names under the write
+   * lock; and a replace that finds no name for the new item puts back what it would have replaced.
+   */
+  @Test
+  void aLandingThatFindsNoNameStopsAtOnceAndPutsBackWhatItReplaced() throws Exception {
+    var longest = "n".repeat(254);
+    Files.writeString(workspace.resolve(longest), "old");
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 0, keep(longest)));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(folder(longest), new PtyMessage.DropEnd());
+    var refused = client.said.poll(5, TimeUnit.SECONDS);
+    assertEquals(
+        new PtyMessage.FilesRefused(
+            0, FilesRefusal.FAILED, "The drop could not be put in place; nothing more was added."),
+        refused);
+    assertEquals("old", Files.readString(workspace.resolve(longest)));
+    edit.set(script -> script.replace("mv -nT -- \"$src\" \"$dir/$final\"", "false"));
+    Files.writeString(workspace.resolve("a.txt"), "old");
+    var replacing = new Client("uday", "");
+    replacing.begin(into(workspace, 1, 3, new DropItem("a.txt", DropClash.REPLACE)));
+    assertInstanceOf(PtyMessage.DropReady.class, replacing.next());
+    replacing.send(sent(file("a.txt", "new"), "new"));
+    replacing.send(new PtyMessage.DropEnd());
+    assertEquals(
+        new PtyMessage.FilesRefused(
+            0, FilesRefusal.FAILED, "The drop could not be put in place; nothing more was added."),
+        replacing.answer());
+    assertEquals("old", Files.readString(workspace.resolve("a.txt")));
+    assertEquals(List.of(), stages());
+  }
+
+  /**
+   * What drops left that nothing ended is swept from what is on disk: drops folders of sessions no
+   * longer live, and stages left over two minutes ago that no process works in; a live session's
+   * folder, a young stage and one a process works in are kept.
+   */
+  @Test
+  void theSweepRemovesWhatDropsLeftThatNothingEnded() throws Exception {
+    var drops = home.resolve(DropStage.DROPS);
+    var dead = Files.createDirectories(drops.resolve("gone"));
+    var live = Files.createDirectories(drops.resolve("mine"));
+    var old = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Stale00001.part/d"));
+    var young = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Young00001.part"));
+    var held = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Held000001.part/d"));
+    for (var stage : List.of(old.getParent(), held.getParent())) {
+      assertTrue(stage.toFile().setLastModified(1_700_000_000_000L));
+    }
+    var working = new ProcessBuilder("cat").directory(held.toFile()).start();
+    processes.add(working);
+    try (var sweep = files.start(CONTAINER, FileScripts.DROP_SWEEP, List.of("mine"), false)) {
+      assertEquals(0, sweep.status());
+    }
+    assertFalse(Files.exists(dead));
+    assertTrue(Files.exists(live));
+    assertFalse(Files.exists(old.getParent()));
+    assertTrue(Files.exists(young));
+    assertTrue(Files.exists(held));
   }
 
   /** Its message, said {@code message} unless that is null. */

@@ -107,6 +107,7 @@ public final class FakeRunnerDoor: Sendable {
         var refuseDrop: (kind: FileRefusal, message: String)?
         /// A drop's connection is cut, once, when the door holds this many of its bytes.
         var cutDrop: Int64?
+        var pauseDrop: (bytes: Int64, then: @Sendable () -> Void)?
         /// The next drop staged is answered so in place of its ready.
         var answerDrop: Frame?
     }
@@ -437,8 +438,9 @@ public final class FakeRunnerDoor: Sendable {
         files.withLock { $0.refuseDrop = (kind, message) }
     }
 
-    /// The next drop staged is answered with `frame` in place of its ready, as a runner speaking out
-    /// of turn would.
+    /// The next drop staged or resumed is answered with `frame` in place of its ready or its
+    /// position: as a runner speaking out of turn would, or one that landed the drop while its
+    /// client was away.
     public func answerNextDrop(with frame: Frame) {
         files.withLock { $0.answerDrop = frame }
     }
@@ -446,6 +448,12 @@ public final class FakeRunnerDoor: Sendable {
     /// The next drop's connection is cut, once, when the door holds `bytes` of its files' bytes.
     public func cutDrop(after bytes: Int64) {
         files.withLock { $0.cutDrop = bytes }
+    }
+
+    /// Once the door holds `bytes` of the next drop's files' bytes, `then` runs before it reads on,
+    /// once: what the drop's client does meanwhile waits on the socket.
+    public func pauseDrop(after bytes: Int64, then: @escaping @Sendable () -> Void) {
+        files.withLock { $0.pauseDrop = (bytes, then) }
     }
 
     /// What every drop's frames were, in order: `begin`, `resume`, `entry <path>`, `bytes <count>`
@@ -489,13 +497,15 @@ public final class FakeRunnerDoor: Sendable {
             transfer = resumed
             let held = files.withLock { files -> Frame? in
                 files.dropped.append("resume")
+                defer { files.answerDrop = nil }
+                if let answer = files.answerDrop { return answer }
                 guard var drop = files.drops[resumed] else { return nil }
                 drop.repeating = drop.open != nil
                 files.drops[resumed] = drop
                 return .dropProgress(entry: drop.entries, received: Int64(drop.bytes.count))
             }
             guard let held else {
-                return answer(.filesRefused(id: 0, kind: .known(.notResumable), message: "That drop cannot be resumed: it ended, or waited more than 2 minutes. Nothing was added; drop again."), on: connection)
+                return answer(.filesRefused(id: 0, kind: .known(.notResumable), message: "That drop cannot be resumed: it ended, or waited more than 2 minutes; drop again whatever is not in the workspace."), on: connection)
             }
             answer(held, on: connection)
         default:
@@ -546,6 +556,10 @@ public final class FakeRunnerDoor: Sendable {
             if let cut = files.cutDrop, held >= cut {
                 files.cutDrop = nil
                 return nil
+            }
+            if let pause = files.pauseDrop, held >= pause.bytes {
+                files.pauseDrop = nil
+                pause.then()
             }
         case let .dropFileEnd(sha256):
             files.dropped.append("file-end")

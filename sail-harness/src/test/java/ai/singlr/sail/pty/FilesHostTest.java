@@ -93,6 +93,9 @@ class FilesHostTest {
 
   private final List<Process> processes = new CopyOnWriteArrayList<>();
 
+  /** The drop sweeps the host ran, kept apart from the scripts a connection's requests run. */
+  private final List<Process> sweeps = new CopyOnWriteArrayList<>();
+
   /** Every connection a test opened to the host, each closed once it has run. */
   private final List<SocketChannel> channels = new CopyOnWriteArrayList<>();
 
@@ -215,6 +218,10 @@ class FilesHostTest {
               new ProcessBuilder(FileScriptsTest.onASocket(inner))
                   .redirectError(ProcessBuilder.Redirect.DISCARD)
                   .start();
+          if (script.equals(FileScripts.DROP_SWEEP)) {
+            sweeps.add(process);
+            return process;
+          }
           processes.add(process);
           if (kind.equals("write")) {
             saves.add(process);
@@ -276,6 +283,22 @@ class FilesHostTest {
     }
     host.close();
     processes.forEach(Process::destroyForcibly);
+    sweeps.forEach(Process::destroyForcibly);
+  }
+
+  /**
+   * The host sweeps a workspace's home of what drops left as it makes the workspace's lock, once
+   * for every connection sharing that lock.
+   */
+  @Test
+  void aWorkspacesDropsAreSweptOnceAsItsLockIsMade() throws Exception {
+    open("tok-mady");
+    open("tok-mady");
+    while (sweeps.isEmpty()) {
+      Thread.onSpinWait();
+    }
+    assertEquals(0, sweeps.getFirst().waitFor());
+    assertEquals(1, sweeps.size(), "one lock, one sweep");
   }
 
   private SocketChannel unix(String token) throws IOException {

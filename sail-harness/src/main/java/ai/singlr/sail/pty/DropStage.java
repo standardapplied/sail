@@ -11,6 +11,7 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 /**
  * A drop's side in the workspace: one {@link FileScripts#DROP_STAGE} run that makes a hidden stage
@@ -24,6 +25,9 @@ final class DropStage {
 
   /** Where a session's drops land, under the home. */
   static final String DROPS = ".sail/drops";
+
+  private static final Pattern STAGE =
+      Pattern.compile(Pattern.quote(FileScripts.SAVING) + "[A-Za-z0-9]{10}\\.part");
 
   private final FileScripts files;
   private final String container;
@@ -98,13 +102,33 @@ final class DropStage {
         run.close();
         throw refused;
       }
-      path = run.field();
+      path = staging(run.field(), files);
+      if (path == null) {
+        throw new IOException("the workspace said no stage of a stage's shape in the home");
+      }
       return new DropStage(files, container, folder, run, path, Long.parseLong(run.field()));
     } catch (IOException | NumberFormatException broken) {
       new DropStage(files, container, folder, run, path, 0).remove();
       throw new Drop.Refused(
           FilesRefusal.FAILED, "The workspace did not stage the drop; try again.");
     }
+  }
+
+  /**
+   * {@code said}, the stage the workspace's run says it made, once it is a stage's shape in the
+   * home: what the workspace prints is never trusted as a path to remove; null otherwise.
+   */
+  private static String staging(String said, FileScripts files) {
+    if (said == null || !files.inHome(said)) {
+      return null;
+    }
+    var name = said.substring(said.lastIndexOf('/') + 1);
+    return STAGE.matcher(name).matches() ? said : null;
+  }
+
+  /** Runs {@code then} once its run has ended, however it ended. */
+  void onEnd(Runnable then) {
+    run.onEnd(then);
   }
 
   /** Where the tar stream goes. */
@@ -122,17 +146,32 @@ final class DropStage {
    * until it is landed or removed: refused when it was not.
    */
   void staged() throws Drop.Refused {
-    String word;
-    try {
-      word = run.field();
-    } catch (IOException broken) {
-      word = null;
-    }
+    var word = said();
     if (!"staged".equals(word)) {
-      var refused = refused(run, folder, word);
-      run.close();
-      throw refused;
+      throw ended(word);
     }
+  }
+
+  /**
+   * Why the workspace stopped taking the stream before its end, as its run says: a full disk with
+   * the bytes free, the drop's folder, or a run that failed or was ended.
+   */
+  Drop.Refused stopped() {
+    return ended(said());
+  }
+
+  private String said() {
+    try {
+      return run.field();
+    } catch (IOException broken) {
+      return null;
+    }
+  }
+
+  private Drop.Refused ended(String said) {
+    var refused = refused(run, folder, said);
+    run.close();
+    return refused;
   }
 
   /**
@@ -165,10 +204,25 @@ final class DropStage {
         FilesRefusal.FAILED, "The drop could not be put in place; nothing more was added.");
   }
 
-  /** Ends the stage's run and removes the stage, whatever it holds. */
+  /**
+   * Ends the stage's run now, from any thread: a write into it that waits on a workspace taking
+   * nothing fails, and lets go of its input.
+   */
+  void kill() {
+    try {
+      run.kill();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  /** Ends the stage's run, killed first, and removes the stage, whatever it holds. */
   void remove() {
-    run.end();
+    kill();
     run.close();
+    if (path == null) {
+      return;
+    }
     try (var removing = files.start(container, FileScripts.REMOVE, path)) {
       var unused = removing.status();
     } catch (IOException unreachable) {

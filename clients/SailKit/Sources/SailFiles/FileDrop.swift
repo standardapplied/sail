@@ -120,6 +120,8 @@ public final class FileDrop: Sendable {
         let totals: DropWalk.Totals
         do {
             totals = try walked.get()
+        } catch let clash as DropWalk.Clash {
+            return .failed("Two of the dropped items are named \(clash.name), and a folder holds one item of a name, so nothing was added.")
         } catch {
             return .failed(Self.unreadable(error))
         }
@@ -224,6 +226,8 @@ public final class FileDrop: Sendable {
         case let .dropProgress(entry, received)? where transfer != nil:
             staged = transfer ?? ""
             at = (entry, received)
+        case let .dropLanded(names)? where transfer != nil:
+            return .ended(.landed(names: names, skipped: totals.skipped))
         case let .filesRefused(_, kind, message)?:
             return .ended(.refused(kind: kind, message: message))
         case let .refused(refusal)?:
@@ -234,6 +238,7 @@ public final class FileDrop: Sendable {
             return .ended(.failed(Self.outOfTurn))
         }
         connection.stream()
+        connection.paced()
         let answers = Answers()
         let reader = Thread { self.read(connection, answers, totals) }
         reader.name = Self.threadName
@@ -335,31 +340,33 @@ public final class FileDrop: Sendable {
         do throws(TerminalError) {
             try connection.send(.dropEntry(item.entry))
             guard !item.entry.folder else { return nil }
-            guard let reader = DropReader(item.local) else { return .unsendable(Self.unreadable(item.entry.path)) }
+            let reader: DropReader
+            do throws(DropReader.Refusal) {
+                reader = try DropReader(item.local, as: item.entry)
+            } catch {
+                return .unsendable(Self.unreadable(item.entry.path, error))
+            }
             let squeezable = !Self.compressed.contains((item.local as NSString).pathExtension.lowercased())
             var digest = DropSeam.Digest()
             var offset: Int64 = 0
             while offset < item.entry.size {
                 let edge = offset < skipping ? skipping : item.entry.size
                 let want = Int(min(Int64(DropEntry.chunk), edge - offset))
-                guard reader.read(into: &buffer, count: want) == want else { return .unsendable(Self.changed) }
-                let frame = buffer.withUnsafeBytes { bytes -> Frame? in
+                guard reader.read(into: &buffer, count: want) == want else { return .unsendable(Self.changedFile(item.entry.path)) }
+                let deflated = buffer.withUnsafeBytes { bytes -> [UInt8]? in
                     let chunk = UnsafeRawBufferPointer(rebasing: bytes[..<want])
                     digest.update(chunk)
-                    guard offset >= skipping else { return nil }
-                    if squeezable, ledger.withLock({ $0.slow }), let deflated = DropSeam.deflated(chunk) {
-                        ledger.withLock { $0.wire(deflated.count, of: want) }
-                        return .dropBytes(deflated: true, bytes: deflated)
-                    }
-                    ledger.withLock { $0.wire(want, of: want) }
-                    return .dropBytes(deflated: false, bytes: Array(chunk))
+                    guard offset >= skipping, squeezable, ledger.withLock({ $0.slow }) else { return nil }
+                    return DropSeam.deflated(chunk)
                 }
-                if let frame {
+                if offset >= skipping {
                     guard !cancelled else { return .cancelled }
-                    try connection.send(frame)
+                    ledger.withLock { $0.wire(deflated?.count ?? want, of: want) }
+                    try connection.send(.dropBytes(deflated: deflated != nil, bytes: deflated ?? (want == buffer.count ? buffer : Array(buffer[..<want]))))
                 }
                 offset += Int64(want)
             }
+            guard reader.unchanged() else { return .unsendable(Self.changedFile(item.entry.path)) }
             try connection.send(.dropFileEnd(sha256: digest.finalize()))
             return nil
         } catch {
@@ -383,6 +390,18 @@ public final class FileDrop: Sendable {
 
     private static func unreadable(_ path: FileName) -> String {
         "\(path.shown) could not be read on this Mac, so nothing was added."
+    }
+
+    private static func unreadable(_ path: FileName, _ refusal: DropReader.Refusal) -> String {
+        switch refusal {
+        case .unreadable: unreadable(path)
+        case .notOnThisMac: "\(path.shown) is in iCloud but not on this Mac yet, so nothing was added; download it, then drop again."
+        case .changed: changedFile(path)
+        }
+    }
+
+    private static func changedFile(_ path: FileName) -> String {
+        "\(path.shown) changed while it was dropped, so nothing was added; drop it again."
     }
 
     private static func unreadable(_ error: any Error) -> String {

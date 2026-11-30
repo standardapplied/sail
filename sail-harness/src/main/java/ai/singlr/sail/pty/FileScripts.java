@@ -642,20 +642,22 @@ final class FileScripts {
 
   /**
    * Stages a drop of {@code $2} bytes in the folder read on standard input, made first when {@code
-   * $3} is {@code session} (a session's drops folder): resolved in the home, a folder; then its
-   * stages left more than two minutes ago that no process holds removed; then the disk asked for
-   * the room (the bytes free printed for a full one). It makes the stage, a hidden folder of a
-   * save's temporary's shape, which no listing or watch shows and no name Sail makes can take,
-   * holding a {@code .gitignore} of {@code *} before anything else, so git never shows or adds what
-   * it holds, and the folder {@code d} the drop unpacks in. It says {@code ready}, the stage and
-   * the bytes free, and unpacks the rest of its input with {@code tar} in {@code d}, its working
-   * folder, as the dev user, owning nothing it was told and keeping no mode beyond the umask's.
-   * Once tar has ended well it says {@code staged} and stays there, saying a NUL each second until
-   * its output is closed, so the stage is held, and never swept, from before its first byte until
-   * {@link #DROP_LAND} has landed it, and the run ends on its own once the host lets it go, however
-   * its exec is ended; otherwise it removes the stage, printing the bytes free when the disk
-   * filled. No process ever holds the stage itself open, so it is never taken for a stuck save
-   * ({@link #STUCK}).
+   * $3} is {@code session} (a session's drops folder): resolved in the home, a folder; then the
+   * disk asked for the room (the bytes free printed for a full one). It makes the stage, a hidden
+   * folder of a save's temporary's shape, which no listing or watch shows and no name Sail makes
+   * can take, holding a {@code .gitignore} of {@code *} before anything else, so git never shows or
+   * adds what it holds, and the folder {@code d} the drop unpacks in. It says {@code ready}, the
+   * stage and the bytes free, and unpacks the rest of its input with {@code tar} in {@code d}, its
+   * working folder, as the dev user, owning nothing it was told and keeping no mode beyond the
+   * umask's. Tar's first complaint (a full disk, a name unpacked twice) kills it, as GNU tar goes
+   * on reading past a file it could not write, so the run ends at once and the host's next write
+   * into it fails, rather than the rest of the drop streaming into a full disk; its warnings are
+   * off, so only an error complains. Once tar has ended well it says {@code staged} and stays
+   * there, saying a NUL each second until its output is closed, so the stage is held, and never
+   * swept ({@link #DROP_SWEEP}), from before its first byte until {@link #DROP_LAND} has landed it,
+   * and the run ends on its own once the host lets it go, however its exec is ended; otherwise it
+   * removes the stage, printing the bytes free when the disk filled. No process ever holds the
+   * stage itself open, so it is never taken for a stuck save ({@link #STUCK}).
    */
   static final String DROP_STAGE =
       RESOLVE
@@ -666,21 +668,18 @@ final class FileScripts {
           resolve "$path"
           [ -d "$at" ] || exit 24
           dir=$at
-          for old in "$dir"/%1$s; do
-            [ -d "$old" ] && [ ! -L "$old" ] && [ -O "$old" ] || continue
-            [ -n "$(find "$old" -maxdepth 0 -mmin +2 2>/dev/null)" ] || continue
-            pattern=$(printf '%%s' "$old" | sed 's/[][*?\\\\]/\\\\&/g')
-            [ -n "$(find /proc/[0-9]*/fd /proc/[0-9]*/cwd -maxdepth 0 -lname "$pattern" -o -lname "$pattern/*" 2>/dev/null | head -n 1)" ] || rm -rf --one-file-system -- "$old"
-          done
           free() { df -B1 --output=avail -- "$dir" 2>/dev/null | tail -n 1 | tr -d ' '; }
           room=$(free)
           [ "${room:-0}" -ge "$size" ] || { printf '%%s\\0' "${room:-0}"; exit 42; }
-          stage=$(mktemp -d --suffix=.part -- "$dir/%2$sXXXXXXXXXX" 2>/dev/null) || exit 21
+          stage=$(mktemp -d --suffix=.part -- "$dir/%1$sXXXXXXXXXX" 2>/dev/null) || exit 21
           trap 'rm -rf --one-file-system -- "$stage"' EXIT
           printf '*\\n' > "$stage/.gitignore" && mkdir -- "$stage/d" && cd -- "$stage/d" || exit 21
           printf 'ready\\0%%s\\0%%s\\0' "$stage" "$room"
           umask 022
-          if ! tar -x -f - --no-same-owner --no-same-permissions --keep-old-files 2>/dev/null; then
+          { printf '%%s\\n' "$BASHPID"
+            exec tar -x -f - --no-same-owner --no-same-permissions --keep-old-files --warning=none 2>&1 > /dev/null
+          } | { IFS= read -r tar; ! IFS= read -r _ || kill -KILL "$tar" 2>/dev/null; }
+          if [ "${PIPESTATUS[0]}" != 0 ]; then
             room=$(free)
             [ "${room:-0}" -lt 1048576 ] && { printf '%%s\\0' "${room:-0}"; exit 42; }
             exit 43
@@ -689,7 +688,7 @@ final class FileScripts {
           printf 'staged\\0'
           while printf '\\0' 2>/dev/null; do sleep 1; done
           """
-              .formatted(TEMPORARY_SHAPE, SAVING);
+              .formatted(SAVING);
 
   /**
    * Lands a staged drop: the folder, its stage and then each top-level item's name and answer
@@ -697,8 +696,10 @@ final class FileScripts {
    * stage's {@code d} into the folder whole, on the folder's own filesystem, never over a name
    * ({@code mv -n}, checked by inode); where its name is taken, {@code replace} first moves what is
    * there into the stage, once the item is found staged, and {@code keep_both} tries "name 2",
-   * "name 3" and on, before a file's extension, as Finder does. It prints each item's name as it
-   * landed, syncs the folder's filesystem once, and removes the stage with what it replaced.
+   * "name 3" and on, before a file's extension, as Finder does, up to a name's 255 bytes. Should an
+   * item find no name, what it would have replaced is put back and the run fails, the items before
+   * it landed. It prints each item's name as it landed, syncs the folder's filesystem once, and
+   * removes the stage with what it replaced.
    */
   static final String DROP_LAND =
       RESOLVE
@@ -716,19 +717,24 @@ final class FileScripts {
           while IFS= read -r -d '' name && IFS= read -r -d '' clash; do
             src=$stage/d/$name
             inode=$(stat -c %%d:%%i -- "$src") || exit 1
+            aside=
             if [ "$clash" = replace ] && there "$dir/$name"; then
               replaced=$((replaced + 1))
-              mv -nT -- "$dir/$name" "$gone/$replaced" 2>/dev/null || exit 1
+              aside=$gone/$replaced
+              mv -nT -- "$dir/$name" "$aside" 2>/dev/null || exit 1
             fi
             final=$name n=1
             until ! there "$dir/$final" && mv -nT -- "$src" "$dir/$final" 2>/dev/null \\
                 && [ "$(stat -c %%d:%%i -- "$dir/$final" 2>/dev/null)" = "$inode" ] && ! there "$src"; do
               n=$((n + 1))
-              [ "$n" -le 10000 ] || exit 40
               if [ -d "$src" ] || [[ $name != ?*.* ]]; then
                 final="$name $n"
               else
                 final="${name%%.*} $n.${name##*.}"
+              fi
+              if [ "$n" -gt 10000 ] || [ "${#final}" -gt 255 ]; then
+                [ -z "$aside" ] || mv -nT -- "$aside" "$dir/$name" 2>/dev/null
+                exit 40
               fi
             done
             printf '%%s\\0' "$final"
@@ -738,6 +744,33 @@ final class FileScripts {
           exit 0
           """
               .formatted(TEMPORARY_SHAPE);
+
+  /**
+   * Sweeps what drops left in the home ({@code $1}) when nothing ends them, a host's restart or a
+   * workspace stopped mid-drop: each session's drops folder under {@link DropStage#DROPS} whose
+   * session is none of the live ones read on standard input, and each stage left more than two
+   * minutes ago that no process works in (a drop's run works in its stage from before its first
+   * byte until it landed). Asked as the host makes a workspace's lock anew, so what is on disk is
+   * the only record it needs.
+   */
+  static final String DROP_SWEEP =
+      """
+      export LC_ALL=C
+      home=$1
+      declare -A live=()
+      while IFS= read -r -d '' session; do live["$session"]=1; done
+      for old in "$home"/%1$s/*; do
+        [ -d "$old" ] && [ ! -L "$old" ] || continue
+        [ -n "${live["${old##*/}"]+x}" ] || rm -rf --one-file-system -- "$old"
+      done
+      while IFS= read -r -d '' old; do
+        pattern=$(printf '%%s' "$old" | sed 's/[][*?\\\\]/\\\\&/g')
+        [ -n "$(find /proc/[0-9]*/cwd -maxdepth 0 \\( -lname "$pattern" -o -lname "$pattern/*" \\) -print -quit 2>/dev/null)" ] \\
+          || rm -rf --one-file-system -- "$old"
+      done < <(find "$home" -xdev -type d -name '%2$s' -prune -mmin +2 -print0 2>/dev/null)
+      exit 0
+      """
+          .formatted(DropStage.DROPS, TEMPORARY_SHAPE);
 
   private final UploadCopy.Processes processes;
   private final UploadCopy.Place place;

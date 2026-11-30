@@ -98,6 +98,21 @@ package final class Connection: Sendable {
         socket.setReadTimeout(seconds: nil)
     }
 
+    /// From now on a write waits as long as the host takes nothing: what it writes into is the
+    /// pace, a disk as much as a link, and a dead peer is found by TCP's own retransmit bound, not
+    /// by how long a write waited.
+    package func paced() {
+        socket.setSendTimeout(seconds: nil)
+    }
+
+    /// The write timeout the connection's socket holds now, in seconds: 0 for none.
+    package var sendTimeout: Int {
+        var limit = timeval()
+        var size = socklen_t(MemoryLayout<timeval>.size)
+        getsockopt(socket.descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, &size)
+        return Int(limit.tv_sec)
+    }
+
     /// Ends the connection; its reader sees the end of the stream.
     package func close() {
         socket.shutdown()

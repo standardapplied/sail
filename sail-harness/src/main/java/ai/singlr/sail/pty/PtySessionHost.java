@@ -424,6 +424,7 @@ public final class PtySessionHost implements AutoCloseable {
     this.drops =
         new Drops(
             Drops.RESUMABLE,
+            Drops.IDLE,
             System::nanoTime,
             (event, person, container, counts) -> log(event, person, container, counts));
     this.files = files;
@@ -994,7 +995,7 @@ public final class PtySessionHost implements AutoCloseable {
             default -> reply(channel, new PtyMessage.Err("Unexpected client frame."));
           }
         }
-      } catch (RuntimeException crashed) {
+      } catch (PtyWire.Corrupt | RuntimeException crashed) {
         log("exception", principal, "-", crashed.toString());
         reply(channel, new PtyMessage.Err(UNSERVED));
       }
@@ -1471,6 +1472,30 @@ public final class PtySessionHost implements AutoCloseable {
           return landed;
         },
         message -> reply(channel, message));
+  }
+
+  /**
+   * Sweeps workspace {@code instance}'s home of what drops left that nothing ended ({@link
+   * FileScripts#DROP_SWEEP}), its live sessions' drops folders kept, on a thread of its own, as its
+   * lock is made anew: after a restart, or once it was stopped, what is on disk says what is left.
+   */
+  private void sweepDrops(String instance) {
+    var live =
+        sessions.values().stream()
+            .map(PtySession::origin)
+            .filter(origin -> origin.instance().equals(instance))
+            .map(PtySession.Origin::name)
+            .toList();
+    Thread.ofVirtual()
+        .name("pty-drops-sweep")
+        .start(
+            () -> {
+              try (var sweeping = files.start(instance, FileScripts.DROP_SWEEP, live, false)) {
+                var unused = sweeping.status();
+              } catch (IOException unreachable) {
+                log("drops-sweep-failed", "-", instance, "unreachable");
+              }
+            });
   }
 
   /** Removes session {@code origin}'s drops folder, when a drop landed in it, as the dev user. */
@@ -1985,7 +2010,11 @@ public final class PtySessionHost implements AutoCloseable {
       }
       var lock =
           writeLocks.computeIfAbsent(
-              instance, unused -> new FilesConnection.WorkspaceLock(() -> forget(instance)));
+              instance,
+              unused -> {
+                sweepDrops(instance);
+                return new FilesConnection.WorkspaceLock(() -> forget(instance));
+              });
       var changes =
           changeRuns.computeIfAbsent(
               instance,

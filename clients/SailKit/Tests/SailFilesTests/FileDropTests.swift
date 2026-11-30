@@ -250,7 +250,7 @@ import Testing
     func aFileThatReadsShorterThanItsSizeEndsTheDrop() async throws {
         let door = try FakeRunnerDoor()
         let outcome = await Self.drop(door, [.init(path: Self.shorterThanItsSize, clash: .keepBoth)]).run()
-        #expect(outcome == .failed("The files changed while they were dropped, so nothing was added; drop them again."))
+        #expect(outcome == .failed("uevent_seqnum changed while it was dropped, so nothing was added; drop it again."))
         await Self.heard(door, "cancel")
         #expect(door.file("/home/dev/workspace/uevent_seqnum") == nil)
     }
@@ -263,8 +263,76 @@ import Testing
         let outcome = await Self.drop(door, [.init(path: disk.path("big.bin"), clash: .keepBoth)]) { door.expireDrops() }.run()
         #expect(outcome == .refused(
             kind: .known(.notResumable),
-            message: "That drop cannot be resumed: it ended, or waited more than 2 minutes. Nothing was added; drop again."
+            message: "That drop cannot be resumed: it ended, or waited more than 2 minutes; drop again whatever is not in the workspace."
         ))
+    }
+
+    /// A drop the runner landed while its connection was lost, before its answer came, is landed on
+    /// resuming, as the runner answers the resume: never dropped again.
+    @Test func aDropThatLandedWhileItsConnectionWasLostIsLandedOnResuming() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        try disk.file("big.bin", Self.bytes(600 << 10, seed: 6))
+        door.cutDrop(after: 1)
+        let outcome = await Self.drop(door, [.init(path: disk.path("big.bin"), clash: .keepBoth)]) {
+            door.answerNextDrop(with: .dropLanded(names: ["big.bin"]))
+        }.run()
+        #expect(outcome == .landed(names: ["big.bin"], skipped: 0))
+        #expect(door.dropped.filter { $0 == "begin" || $0 == "resume" } == ["begin", "resume"])
+    }
+
+    /// A file changed in place while it is read, at the same size, ends the drop naming it: its torn
+    /// bytes never land, though their digest is what was read.
+    @Test func aFileChangedInPlaceWhileItIsReadEndsTheDropNamingIt() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        let size = 32 << 20
+        let path = try disk.file("log.bin", [UInt8](repeating: 1, count: size))
+        door.pauseDrop(after: 1) {
+            let rewritten = FileHandle(forWritingAtPath: path)
+            rewritten?.write(Data([2]))
+            try? rewritten?.close()
+            try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: path)
+        }
+        let outcome = await Self.drop(door, [.init(path: path, clash: .keepBoth)]).run()
+        #expect(outcome == .failed("log.bin changed while it was dropped, so nothing was added; drop it again."))
+        await Self.heard(door, "cancel")
+        #expect(door.file("/home/dev/workspace/log.bin") == nil)
+    }
+
+    /// A file the walk found is read only as it found it: a link put in its place is never followed,
+    /// a FIFO never waited on, and one of another size or time is changed.
+    @Test func aFileIsReadOnlyAsTheWalkFoundIt() throws {
+        let disk = try Disk()
+        let path = try disk.file("a.txt", [1, 2, 3])
+        let elsewhere = try disk.file("secret.txt", [4, 5, 6])
+        var status = stat()
+        #expect(lstat(path, &status) == 0)
+        #if canImport(Darwin)
+        let seconds = Int64(status.st_mtimespec.tv_sec)
+        #else
+        let seconds = Int64(status.st_mtim.tv_sec)
+        #endif
+        let entry = DropEntry(path: "a.txt", folder: false, executable: false, mtimeSeconds: seconds, size: 3)
+        #expect(throws: Never.self) { _ = try DropReader(path, as: entry) }
+        #expect(throws: DropReader.Refusal.changed) { _ = try DropReader(path, as: DropEntry(path: "a.txt", folder: false, executable: false, mtimeSeconds: seconds, size: 4)) }
+        #expect(throws: DropReader.Refusal.changed) { _ = try DropReader(path, as: DropEntry(path: "a.txt", folder: false, executable: false, mtimeSeconds: seconds - 1, size: 3)) }
+        try FileManager.default.removeItem(atPath: path)
+        try FileManager.default.createSymbolicLink(atPath: path, withDestinationPath: elsewhere)
+        #expect(throws: DropReader.Refusal.unreadable) { _ = try DropReader(path, as: entry) }
+        try FileManager.default.removeItem(atPath: path)
+        #expect(mkfifo(path, 0o600) == 0)
+        #expect(throws: DropReader.Refusal.unreadable) { _ = try DropReader(path, as: entry) }
+    }
+
+    /// Two top-level items of one name are refused before anything is asked of the runner.
+    @Test func twoItemsOfOneNameAreRefusedBeforeTheRunnerIsAsked() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        let one = try disk.file("one/a.txt", [1]), two = try disk.file("two/a.txt", [2])
+        let outcome = await Self.drop(door, [.init(path: one, clash: .keepBoth), .init(path: two, clash: .keepBoth)]).run()
+        #expect(outcome == .failed("Two of the dropped items are named a.txt, and a folder holds one item of a name, so nothing was added."))
+        #expect(door.dropped.isEmpty)
     }
 
     /// Progress is what the runner holds: the bytes of every entry it said it holds whole, and those

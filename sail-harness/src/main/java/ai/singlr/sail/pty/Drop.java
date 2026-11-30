@@ -102,6 +102,24 @@ final class Drop {
     return new Drop(begin, declared, stage);
   }
 
+  /**
+   * Refused unless {@code connection}'s person may still change its workspace's files, the
+   * workspace's decision asked now: as a drop begins, resumes, and lands.
+   */
+  static void permitted(FilesConnection connection) throws Refused {
+    PtyMessage.Err refusal;
+    try {
+      refusal = connection.writes().gate().refusal();
+    } catch (IOException | RuntimeException unasked) {
+      throw new Refused(
+          FilesRefusal.FAILED,
+          "Sail could not ask whether you may still change the workspace's files; try again.");
+    }
+    if (refusal != null) {
+      throw new Refused(FilesRefusal.NOT_PERMITTED, refusal.reason());
+    }
+  }
+
   /** What the drop was declared: its first frame. */
   PtyMessage.DropBegin declared() {
     return begin;
@@ -204,8 +222,7 @@ final class Drop {
     try {
       intake.finish();
     } catch (IOException stopped) {
-      throw new Refused(
-          FilesRefusal.FAILED, "The workspace stopped taking the drop; nothing was added.");
+      throw stage.stopped();
     }
     stage.staged();
     var writes = connection.writes();
@@ -219,17 +236,7 @@ final class Drop {
       if (stuck != null) {
         throw new Refused(FilesRefusal.FAILED, stuck);
       }
-      PtyMessage.Err refusal;
-      try {
-        refusal = writes.gate().refusal();
-      } catch (IOException | RuntimeException unasked) {
-        throw new Refused(
-            FilesRefusal.FAILED,
-            "Sail could not ask whether you may still change the workspace's files; try again.");
-      }
-      if (refusal != null) {
-        throw new Refused(FilesRefusal.NOT_PERMITTED, refusal.reason());
-      }
+      permitted(connection);
       return stage.land(begin.tops());
     } finally {
       writes.lock().unlock();
@@ -237,11 +244,32 @@ final class Drop {
     }
   }
 
-  /** Ends the drop: its stream cut, its run ended, its stage removed. Nothing of it is left. */
+  /**
+   * Ends the drop: its run ended first, so a write into it that waits on a workspace taking nothing
+   * fails and lets go, then its stream cut and its stage removed. Nothing of it is left.
+   */
   void cut() {
+    stage.remove();
     intake.stop();
     inflater.end();
-    stage.remove();
+  }
+
+  /**
+   * Stops the drop from any thread: its workspace's run ended, so its reading thread, waiting on
+   * the workspace or not, finds it stopped and cuts it.
+   */
+  void stop() {
+    stage.kill();
+  }
+
+  /** Runs {@code then} once its workspace's run has ended, however it ended. */
+  void onEnd(Runnable then) {
+    stage.onEnd(then);
+  }
+
+  /** Why its workspace stopped taking it, in what the workspace's run said. */
+  Refused stopped() {
+    return stage.stopped();
   }
 
   private void pass(byte[] piece) throws Refused, InterruptedException {
@@ -249,8 +277,7 @@ final class Drop {
     try {
       intake.put(piece);
     } catch (IOException stopped) {
-      throw new Refused(
-          FilesRefusal.FAILED, "The workspace stopped taking the drop; nothing was added.");
+      throw stage.stopped();
     } finally {
       waiting += System.nanoTime() - started;
     }

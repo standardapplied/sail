@@ -4326,6 +4326,65 @@ connection's frames.
   not); the last frees the id before it is sent, and the run's end removes the id only while it is
   still that request's. The app's clients count their ids up and never reuse one at once.
 
+**A drop into a workspace (`Drops`, `Drop`, `DropStage`, `FileDrop`).** A drop is a files
+connection's whole life from its first frame, `DropBegin` or `DropResume`, admitted by the files
+ticket for the person's own running workspace. The control plane carries no byte of it.
+
+- **D1. Frames, in one order.** `DropBegin` (folder or session, items, bytes, top-level items with
+  each one's answer where its name is taken) → `DropReady` (transfer, bytes free); then entries
+  depth-first, each `DropEntry`, a file's `DropBytes` (raw, or one whole raw deflate where it pays)
+  and its `DropFileEnd` (SHA-256); then `DropEnd` → `DropLanded` (the names each top landed under)
+  or `FilesRefused`. `DropProgress` (whole entries held, bytes held of the next) is for the bar
+  alone. No chunk comes before the first answer: the host reads nothing past `DropBegin` until it
+  has sent `DropReady`, so anything sent early waits in the socket. Anything else on the
+  connection, a frame cut short or of a type the wire does not name (`PtyWire.Corrupt`, which the
+  decoder throws for every kind of frame), refuses the drop at once. `DropsTest`
+  (`aMalformedFrameEndsTheDropAtOnceAndLeavesNothing`), `PtyWireTest`
+  (`everyFrameCutShortOrFilledWithGarbageIsReadOrRefusedAsCorrupt`).
+- **D2. Names checked, the tar the host's.** Every name is checked as the files contract checks
+  one (NFC, no control character, no `.`/`..`/empty part, 255 and 4,096 bytes, not a Sail
+  temporary) before any exec; the host writes the tar itself, types `0` and `5` only, no owner,
+  modes 0644/0755, so no link, device or absolute name reaches `tar`. Paths reach scripts on
+  standard input alone; argv carries a byte count and a fixed word, and a stage the workspace
+  names is used only when it is a stage's shape in the home. `DropsTest`
+  (`theDeclaredLimitsHoldAtTheirEdges`, `aStageTheWorkspaceSaysOutsideItsShapeIsNeverRemoved`).
+- **D3. Whole or nothing.** One `incus exec` as the dev user unpacks the stream into a hidden
+  stage (a save temporary's shape, `.gitignore` `*`) in the folder; tar's first complaint (a full
+  disk, a name twice) kills it, so the drop is refused at once with the bytes free, never after
+  the rest streamed. Each file's SHA-256 is checked as it ends. Under the workspace's write lock,
+  the lock still the host's, no save stuck and the decision asked again, each top is renamed into
+  place (`mv -nT`, checked by inode), the disk synced once; a top that finds no name within 255
+  bytes puts back what it would have replaced. Refused, nothing of it is left: its stage, its
+  exec and its slot are gone however its reading ended. `DropsTest`.
+- **D4. Bounds (`Drops`).** At most 8 drops under way on a host (`UNDER_WAY`) and 2 for one
+  person (`PER_PERSON`), parked ones among them; a parked drop is cut after 2 minutes
+  (`RESUMABLE`); a drop that moves no bytes, from its client or into its workspace, for 2 minutes
+  (`IDLE`) is cut and refused saying so. Each drop's frames are read and its bytes hashed on a
+  platform thread of its own, at most 8 by the cap, so drops hashing flat out never hold the
+  carriers terminals' virtual threads run on. The client's writes on a drop connection have no
+  send timeout: a slow disk is backpressure through TCP, and loss is TCP's retransmit bound.
+  `DropsTest` (`aCancelledDropLeavesNothingAndTheHostTakesEightAtOnceAndAPersonTwoParkedOnesAmongThem`,
+  `aDropThatMovesNoBytesForTheIdleBoundIsEndedAndLeavesNothing`,
+  `dropsHashingFlatOutLeaveEveryVirtualThreadRunning`).
+- **D5. Resume, and outcomes kept.** A drop whose connection is lost waits for `DropResume` by its
+  128-bit transfer from the same person in the same workspace, the decision asked again; the
+  answer is the position the host holds, and the client resends the entry under way and its bytes
+  from there. A resume for a drop another connection still serves (a roam, a sleep, a path that
+  died without a word) closes that connection and goes on once it let go. A drop's last answer,
+  landed or refused, is kept 2 minutes (a person's last 2) and is the answer to a resume, so a
+  drop that landed while its client was away is never dropped again. `DropsTest`
+  (`aResumeTakesOverADropItsOldConnectionStillServes`,
+  `aResumeAfterTheDropEndedIsAnsweredAsItEnded`), `FileDropTests`.
+- **D6. Nothing left behind.** Terminal and chat drops land under `~/.sail/drops/<session>/`,
+  removed as the session ends; as the host makes a workspace's lock anew (a restart, a workspace
+  stopped mid-drop), `FileScripts.DROP_SWEEP` removes drops folders of sessions not live and
+  stages left over 2 minutes ago that no process works in. `DropsTest`
+  (`theSweepRemovesWhatDropsLeftThatNothingEnded`), `FilesHostTest`.
+- **D7. Read as found on the Mac.** `FileDrop` opens each file without following a link or
+  waiting on a FIFO, refuses a placeholder iCloud has not downloaded, and ends the drop naming a
+  file whose size or time changed while it was read. Logs carry counts, sizes and times, never a
+  name. `FileDropTests`.
+
 **Where a session opens (`PtySessionHost.folderOf`).** One rule. A session in a container or a
 workspace starts its `incus exec` in `/` on the box and its shell in the instance's own
 `/home/dev/workspace`, as `sail project workspace shell` does; the folder a `Create` names is not

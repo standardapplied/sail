@@ -35,6 +35,11 @@ struct DropWalk: Sendable {
         let path: FileName
     }
 
+    /// Two top-level items of one name, which one folder cannot hold.
+    struct Clash: Error {
+        let name: String
+    }
+
     let sources: [FileDrop.Source]
 
     /// Every entry in order, `visit` asked of each until it answers false: how many were skipped.
@@ -48,13 +53,17 @@ struct DropWalk: Sendable {
         return skipped
     }
 
-    /// The whole walk's totals.
+    /// The whole walk's totals: refused when two top-level items have one name.
     func totals() throws -> Totals {
         var totals = Totals()
+        var named = Set<String>()
         totals.skipped = try walk { item in
             totals.items += 1
             totals.bytes += item.entry.size
-            if let clash = item.clash { totals.tops.append(DropItem(name: item.entry.path, clash: .known(clash))) }
+            if let clash = item.clash {
+                guard named.insert(item.entry.path.shown).inserted else { throw Clash(name: item.entry.path.shown) }
+                totals.tops.append(DropItem(name: item.entry.path, clash: .known(clash)))
+            }
             return true
         }
         return totals
@@ -96,17 +105,78 @@ struct DropWalk: Sendable {
 }
 
 /// A file read in chunks into one buffer kept for the whole drop, so a drop of any size holds one
-/// chunk of its bytes.
+/// chunk of its bytes. It is opened without following a link or waiting on what is not a file (a
+/// link or a FIFO put where the walk found a file), and only as the walk found it: a regular file
+/// of the walked size and time, on this Mac's disk rather than a placeholder iCloud has yet to
+/// download, as reading one would wait for the download while the runner holds the drop.
 struct DropReader: ~Copyable {
-    private let descriptor: Int32
+    /// Why a file could not be read as the walk found it.
+    enum Refusal: Error {
+        case unreadable
+        case notOnThisMac
+        case changed
+    }
 
-    init?(_ path: String) {
-        descriptor = open(path, O_RDONLY)
-        guard descriptor >= 0 else { return nil }
+    /// `SF_DATALESS` (xnu `sys/stat.h`): a file whose bytes are not on this Mac yet.
+    private static let dataless: UInt32 = 0x4000_0000
+
+    private let descriptor: Int32
+    private let opened: Stamp
+
+    /// What says a file changed: its size and its time of last change.
+    private struct Stamp: Equatable {
+        let size: Int64
+        let seconds: Int
+        let nanoseconds: Int
+    }
+
+    init(_ path: String, as entry: DropEntry) throws(Refusal) {
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else { throw .unreadable }
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+              fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) & ~O_NONBLOCK) == 0
+        else {
+            close(descriptor)
+            throw .unreadable
+        }
+        guard !Self.isDataless(status) else {
+            close(descriptor)
+            throw .notOnThisMac
+        }
+        let stamp = Self.stamp(status)
+        guard stamp.size == entry.size, Int64(stamp.seconds) == entry.mtimeSeconds else {
+            close(descriptor)
+            throw .changed
+        }
+        self.descriptor = descriptor
+        opened = stamp
     }
 
     deinit {
         close(descriptor)
+    }
+
+    /// Whether the file is as it was opened, by its size and time, once it was read.
+    func unchanged() -> Bool {
+        var status = stat()
+        return fstat(descriptor, &status) == 0 && Self.stamp(status) == opened
+    }
+
+    private static func stamp(_ status: stat) -> Stamp {
+        #if canImport(Darwin)
+        Stamp(size: Int64(status.st_size), seconds: status.st_mtimespec.tv_sec, nanoseconds: status.st_mtimespec.tv_nsec)
+        #else
+        Stamp(size: Int64(status.st_size), seconds: status.st_mtim.tv_sec, nanoseconds: status.st_mtim.tv_nsec)
+        #endif
+    }
+
+    private static func isDataless(_ status: stat) -> Bool {
+        #if canImport(Darwin)
+        status.st_flags & dataless != 0
+        #else
+        false
+        #endif
     }
 
     /// Up to `count` bytes into `buffer` from where the last read ended: how many, 0 at the end,
