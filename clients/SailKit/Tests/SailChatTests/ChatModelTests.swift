@@ -485,6 +485,7 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         #expect(model.state == .needsYou && model.composer == Composer(verb: nil, stop: .stop, changesMode: false))
         model.take(log.items.prefix(5), ended: false)
         #expect(answered(model.card(4))?.decision == .known(.deny))
+        #expect(model.card(4).map { ChatWords.folded($0, harness: "Claude Code", person: "dana") } == ChatWords.Folded(asked: ChatWords.unreadable, outcome: "Not allowed: use the existing spinner instead"))
         #expect(model.held.isEmpty && model.composer.verb == .queue)
     }
 
