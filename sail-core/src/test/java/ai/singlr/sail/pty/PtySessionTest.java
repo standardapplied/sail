@@ -1452,6 +1452,14 @@ class PtySessionTest {
       var id = session.attach(first, true, "uday");
       session.input(id, 1, "\n".getBytes(StandardCharsets.UTF_8));
       assertTrue(first.ended.await(10, TimeUnit.SECONDS), "the session ended");
+      var late = new Collector();
+      session.attach(late, true, "uday");
+      assertTrue(late.ended.await(10, TimeUnit.SECONDS), "the replay reached its end");
+      assertFalse(late.deliveredOn.contains(Thread.currentThread()), "sent on the attach's thread");
+      for (var sender : late.deliveredOn) {
+        sender.join();
+      }
+      assertEquals(1, session.attachedCount(), "a replay whose end was sent still counts");
       var stalled = new Collector();
       stalled.gate = new CountDownLatch(1);
 
@@ -1460,13 +1468,12 @@ class PtySessionTest {
       assertEquals(2, session.attachedCount(), "the first subscriber and the stalled replay");
       assertEquals(id, session.writerId(), "the replay took the keyboard");
       stalled.gate.countDown();
-      assertTrue(stalled.ended.await(10, TimeUnit.SECONDS), "the replay reached its end");
-      assertFalse(
-          stalled.deliveredOn.contains(Thread.currentThread()), "sent on the attach's thread");
+      assertTrue(stalled.ended.await(10, TimeUnit.SECONDS), "the stalled replay reached its end");
     } finally {
       session.close();
     }
-    assertEquals(0, session.attachedCount(), "a replay whose end was sent still counts as attached");
+    assertEquals(
+        0, session.attachedCount(), "a replay whose end was sent still counts as attached");
   }
 
   @Test

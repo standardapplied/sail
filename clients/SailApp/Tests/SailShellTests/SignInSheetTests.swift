@@ -92,8 +92,9 @@ import Testing
     /// Frames B, D1, D2 and C2: a turn that comes back signed out is one quiet line with Sign In,
     /// the chat needing its person, and opens the sheet by itself; Cancel ends the sign-in's
     /// session and leaves the line asking; its Sign In opens the sheet again; a sign-in that ended
-    /// unsigned offers Try Again, which runs a new one; a change of look repaints the sheet; signed
-    /// in, the message is sent again below the line, which asks no more.
+    /// unsigned offers Try Again, though the workspace then gives no answer, which runs a new one; a
+    /// change of look repaints the sheet; one that ended signed in (exit 0) sends the message again
+    /// below the line, which asks no more, though the workspace still gives no answer.
     @Test func aSignedOutTurnIsALineWhoseSignInSendsTheMessageAgain() async throws {
         let desk = try ChatDesk(), opened = Box()
         let (bench, window, local, runner) = try await WorkbenchChatTests.bench(desk)
@@ -120,6 +121,7 @@ import Testing
         #expect(await RunnerTabTests.until { runner.signIns.last.map { $0 != first } == true })
         let second = try #require(runner.signIns.last), sheet = try #require(bench.signInSheet)
         #expect(await RunnerTabTests.until { runner.attached(second) })
+        desk.agents(as: "workspace-agents-dock-unanswered")
         runner.exit(second, saying: "exited(1)")
         #expect(await RunnerTabTests.until { sheet.primary.title == "Try Again" && sheet.primary.isEnabled })
         #expect(sheet.terminal.status.says == nil, "the sign-in's terminal offers its own way on over the sheet's Try Again")
@@ -130,7 +132,6 @@ import Testing
         #expect(sheet.primary.title == "Open Sign-In Page" && bench.signInSheet === sheet)
         let third = try #require(runner.signIns.last)
         #expect(await RunnerTabTests.until { runner.attached(third) })
-        desk.agents(as: "workspace-agents-dock-signed-in")
         runner.exit(third, saying: "exited(0)")
         #expect(await RunnerTabTests.until { bench.signInSheet == nil && Self.said(desk) == [Self.asked, Self.asked] })
         #expect(await RunnerTabTests.until { row.signIn.isHidden || Self.signedOutRow(chat)?.signIn.isHidden == true })
