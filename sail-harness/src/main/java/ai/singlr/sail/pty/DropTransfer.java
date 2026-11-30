@@ -190,14 +190,14 @@ final class DropTransfer {
   void watch(ReadableByteChannel in, long started, LongSupplier clock, Duration idle) {
     moved(started);
     idleAfter(idle, in, clock, idle);
-    var held = drop();
-    held.onWritten(() -> moved(clock.getAsLong()));
-    held.onEnd(
-        () -> {
-          if (cut(in, State.UNSTAGED)) {
-            unread(in);
-          }
-        });
+    drop()
+        .watched(
+            () -> moved(clock.getAsLong()),
+            () -> {
+              if (cut(in, State.UNSTAGED)) {
+                unread(in);
+              }
+            });
   }
 
   private void idleAfter(

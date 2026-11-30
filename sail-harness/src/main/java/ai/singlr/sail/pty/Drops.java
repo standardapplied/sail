@@ -75,7 +75,7 @@ final class Drops {
   }
 
   private final DropSlots slots;
-  private final DropSlots.Later later;
+  private final DropLanding.Bound landing;
   private final Duration idle;
   private final LongSupplier clock;
   private final Log log;
@@ -86,7 +86,7 @@ final class Drops {
 
   Drops(Duration resumable, Duration idle, LongSupplier clock, Log log, DropSlots.Later later) {
     this.slots = new DropSlots(resumable, later);
-    this.later = later;
+    this.landing = new DropLanding.Bound(later, clock, LANDING);
     this.idle = idle;
     this.clock = clock;
     this.log = log;
@@ -103,7 +103,7 @@ final class Drops {
     DropTransfer transfer = null;
     try {
       transfer = slots.admit(place.person(), place.container(), in);
-      transfer.staged(Drop.begin(begin, place.connection(), place.session(), clock));
+      transfer.staged(DropStart.begin(begin, place.connection(), place.session(), clock));
     } catch (Drop.Refused refused) {
       if (transfer != null) {
         slots.forget(transfer);
@@ -126,8 +126,8 @@ final class Drops {
         place.container(),
         "stage_ms=%d ask_ms=%d"
             .formatted(
-                TimeUnit.NANOSECONDS.toMillis(drop.staging()),
-                TimeUnit.NANOSECONDS.toMillis(drop.asking())));
+                TimeUnit.NANOSECONDS.toMillis(drop.split().staging()),
+                TimeUnit.NANOSECONDS.toMillis(drop.split().asking())));
     serve(transfer, in, place, clock.getAsLong());
   }
 
@@ -139,7 +139,7 @@ final class Drops {
   void resume(ReadableByteChannel in, PtyMessage.DropResume m, Place place)
       throws InterruptedException {
     try {
-      Drop.permitted(place.connection());
+      DropStart.permitted(place.connection());
     } catch (Drop.Refused refused) {
       refuse(place, refused);
       return;
@@ -259,7 +259,7 @@ final class Drops {
   private void landed(DropTransfer transfer, Drop drop, Place place, long started)
       throws InterruptedException {
     try {
-      var landing = drop.land(place.connection(), later, clock, LANDING);
+      var landing = drop.land(place.connection(), this.landing);
       var landed = new PtyMessage.DropLanded(landing.names());
       var counts =
           "items=%d bytes=%d ms=%d hash_ms=%d wait_ms=%d%s"

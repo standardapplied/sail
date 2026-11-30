@@ -33,6 +33,17 @@ final class DropFrames {
         Duration.ZERO);
   }
 
+  /**
+   * Has {@code writes}' lock hold back every write for {@code temporary}, as a save its lock ended
+   * past its go leaves it while its process still holds that file.
+   */
+  static void holdBack(FilesConnection.Writes writes, Path temporary)
+      throws ReflectiveOperationException {
+    var held = FilesConnection.WorkspaceLock.class.getDeclaredField("held");
+    held.setAccessible(true);
+    held.set(writes.lock(), temporary.toString());
+  }
+
   static PtyMessage.DropBegin into(Path folder, long items, long bytes, DropItem... tops) {
     return new PtyMessage.DropBegin(folder.toString(), "", items, bytes, List.of(tops));
   }

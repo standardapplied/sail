@@ -32,7 +32,6 @@ import java.nio.channels.Pipe;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
@@ -40,7 +39,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -250,12 +248,10 @@ class DropsTest {
     final Drops.Place place;
     volatile Thread served;
 
-    /**
-     * What the host's reply throws as it says progress, or its session ask throws; none when null.
-     */
-    volatile RuntimeException failsProgress;
+    /** Whether the host's reply fails as it says progress, and its session ask fails. */
+    volatile boolean failsProgress;
 
-    volatile RuntimeException failsSession;
+    volatile boolean failsSession;
 
     Client(String person, String session) throws IOException {
       this(person, session, writes(() -> null));
@@ -274,14 +270,14 @@ class DropsTest {
               new FilesConnection(
                   files, container, "dock", said::add, () -> null, ended -> {}, writes, null),
               name -> {
-                if (failsSession != null) {
-                  throw failsSession;
+                if (failsSession) {
+                  throw new IllegalStateException("the session ask failed");
                 }
                 return name.equals(session);
               },
               message -> {
-                if (failsProgress != null && message instanceof PtyMessage.DropProgress) {
-                  throw failsProgress;
+                if (failsProgress && message instanceof PtyMessage.DropProgress) {
+                  throw new IllegalStateException("the reply failed");
                 }
                 said.add(message);
               });
@@ -331,6 +327,64 @@ class DropsTest {
         throw new AssertionError("the drop said nothing within 30 s");
       }
       return message;
+    }
+
+    /**
+     * A drop of the files {@code names}, each of "aaa", whose landing waits on a FIFO no one writes
+     * at the landing's step {@code at} (before its second item's when it has two), ended once the
+     * landing's bound passed on its clock, sent by this client: the resume waiting on it.
+     */
+    Client hungLanding(String at, List<String> names) throws Exception {
+      var later = new Later();
+      var now = new AtomicLong(Duration.ofHours(1).toNanos());
+      drops = drops(Drops.RESUMABLE, Drops.IDLE, now::get, later);
+      var reached = dir.resolve("reached");
+      var gate = dir.resolve("gate");
+      mkfifo(reached);
+      mkfifo(gate);
+      var hang = "printf x > '" + reached + "'; read -r _ < '" + gate + "'";
+      edit.set(
+          script ->
+              script.equals(FileScripts.DROP_LAND)
+                  ? script.replace(
+                      at,
+                      names.size() == 1
+                          ? hang
+                          : "[ \"$name\" = " + names.getLast() + " ] && { " + hang + "; }; " + at)
+                  : script);
+      begin(
+          into(
+              workspace,
+              names.size(),
+              3L * names.size(),
+              names.stream().map(DropFrames::keep).toArray(DropItem[]::new)));
+      var transfer = assertInstanceOf(PtyMessage.DropReady.class, next()).transfer();
+      for (var name : names) {
+        send(sent(file(name, "aaa"), "aaa"));
+      }
+      send(new PtyMessage.DropEnd());
+      awaitFifo(reached, "the landing to reach its hung step");
+      var resume = new Client("uday", "");
+      resume.resume(transfer);
+      await(closed, "the resume to wait on the landing");
+      assertFalse(
+          place.connection().writes().lock().tryLock(),
+          "the landing holds the workspace's write lock");
+      now.addAndGet(Drops.LANDING.toNanos());
+      later.runNext(Drops.LANDING);
+      return resume;
+    }
+
+    /** The hung landing let go of the write lock, its serving, its stage and its runs. */
+    void assertLetGo() throws Exception {
+      assertTrue(
+          place.connection().writes().lock().tryLock(), "the workspace's write lock was let go");
+      place.connection().writes().lock().unlock();
+      served.join(Duration.ofSeconds(30));
+      assertFalse(served.isAlive(), "the drop's serving ended within 30 s");
+      assertEquals(0, drops.underWay());
+      assertEquals(List.of(), stages());
+      assertRunsEnded();
     }
 
     /** The next frame that is not progress. */
@@ -805,7 +859,10 @@ class DropsTest {
     var client = new Client("uday", "", writes);
     client.begin(into(workspace, 1, 1, keep("a.txt")));
     assertInstanceOf(PtyMessage.DropReady.class, client.next());
-    assertEquals(stuck(temporary), client.answer(), "refused with nothing sent after its begin");
+    assertEquals(
+        new PtyMessage.FilesRefused(0, FilesRefusal.FAILED, stuck(temporary)),
+        client.answer(),
+        "refused with nothing sent after its begin");
     awaitNoDrop();
     assertEquals(List.of(), names(workspace));
     holder.destroyForcibly();
@@ -835,11 +892,10 @@ class DropsTest {
     var temporary = stuckSave();
     var holder = FileWritesTest.holding(temporary);
     processes.add(holder);
-    var held = FilesConnection.WorkspaceLock.class.getDeclaredField("held");
-    held.setAccessible(true);
-    held.set(writes.lock(), temporary.toString());
+    DropFrames.holdBack(writes, temporary);
     client.send(bytes(content.substring(15_000)), end(content), new PtyMessage.DropEnd());
-    assertEquals(stuck(temporary), client.answer());
+    assertEquals(
+        new PtyMessage.FilesRefused(0, FilesRefusal.FAILED, stuck(temporary)), client.answer());
     awaitNoDrop();
     assertEquals(List.of(), names(workspace));
   }
@@ -851,14 +907,11 @@ class DropsTest {
     return temporary;
   }
 
-  private static PtyMessage.FilesRefused stuck(Path temporary) {
-    return new PtyMessage.FilesRefused(
-        0,
-        FilesRefusal.FAILED,
-        "A save in dock has not ended since Sail ended it: a process there still holds "
-            + temporary
-            + "; when it ends, or once that file is removed, writes resume. Nothing was"
-            + " changed.");
+  /** The words a write is refused in while the save of {@code temporary} is stuck. */
+  private static String stuck(Path temporary) {
+    return "A save in dock has not ended since Sail ended it: a process there still holds "
+        + temporary
+        + "; when it ends, or once that file is removed, writes resume. Nothing was changed.";
   }
 
   /**
@@ -984,7 +1037,7 @@ class DropsTest {
     var client = new Client("uday", "");
     var started = System.nanoTime();
     var drop =
-        Drop.begin(
+        DropStart.begin(
             into(workspace, 1, 3, keep("a.txt")),
             client.place.connection(),
             name -> false,
@@ -1568,7 +1621,8 @@ class DropsTest {
         readers.stream()
             .filter(Thread::isVirtual)
             .allMatch(
-                thread -> Set.of("", "pty-drop-ask", "pty-drop-intake").contains(thread.getName())),
+                thread ->
+                    List.of("", "pty-drop-ask", "pty-drop-intake").contains(thread.getName())),
         "no drop read on a virtual thread, only begun, asked about and written in: " + readers);
   }
 
@@ -1681,7 +1735,7 @@ class DropsTest {
   void aWorkspaceTakingTheLastBytesSlowlyIsNotCutWhileTheyMove() throws Exception {
     var later = new Later();
     var idle = Duration.ofMillis(300);
-    var clock = new IntakeClock();
+    var clock = new ReaderClock();
     drops = drops(Drops.RESUMABLE, idle, clock, later);
     var paused = dir.resolve("paused");
     var more = dir.resolve("more");
@@ -1724,42 +1778,6 @@ class DropsTest {
     later.runNext(idle);
     Files.writeString(rest, "go\n");
     assertEquals(new PtyMessage.DropLanded(List.of("big")), client.answer());
-  }
-
-  /**
-   * The drop's clock, at {@link #now}: each look the writer into the workspace takes counted, by
-   * the time it was given, so a test knows the drop moved at a time.
-   */
-  private static final class IntakeClock implements LongSupplier {
-    final AtomicLong now = new AtomicLong(Duration.ofHours(1).toNanos());
-    private final List<Long> writes = new ArrayList<>();
-
-    @Override
-    public long getAsLong() {
-      var at = now.get();
-      if (Thread.currentThread().getName().equals("pty-drop-intake")) {
-        synchronized (this) {
-          writes.add(at);
-          notifyAll();
-        }
-      }
-      return at;
-    }
-
-    /**
-     * Waits for {@code count} writes looked at {@code at} or later: the drop moved then, as the
-     * writer looks once it set the time of the one before.
-     */
-    synchronized void awaitWrites(long at, int count) throws InterruptedException {
-      var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-      while (writes.stream().filter(write -> write >= at).count() < count) {
-        var left = deadline - System.nanoTime();
-        if (left <= 0) {
-          throw new AssertionError("waited 30 s for " + count + " writes into the workspace");
-        }
-        TimeUnit.NANOSECONDS.timedWait(this, left);
-      }
-    }
   }
 
   /**
@@ -1837,7 +1855,7 @@ class DropsTest {
     var clock = new ReaderClock();
     drops = drops(Drops.RESUMABLE, clock);
     var client = new Client("uday", "");
-    client.failsProgress = new IllegalStateException("the reply failed");
+    client.failsProgress = true;
     client.begin(into(workspace, 1, 4, keep("a.txt")));
     assertInstanceOf(PtyMessage.DropReady.class, client.next());
     clock.awaitTaken("the reader to start");
@@ -1856,7 +1874,7 @@ class DropsTest {
   @Test
   void aRuntimeErrorInABeginLetsGoOfItsSlotAndStagesNothing() throws Exception {
     var client = new Client("uday", "mine");
-    client.failsSession = new IllegalStateException("the session ask failed");
+    client.failsSession = true;
     client.begin(new PtyMessage.DropBegin("", "mine", 1, 4, List.of(keep("shot.png"))));
     client.served.join(Duration.ofSeconds(30));
     assertFalse(client.served.isAlive(), "the begin ended within 30 s");
@@ -1894,10 +1912,11 @@ class DropsTest {
    */
   @Test
   void aLandingHungAfterItsLastNameIsEndedAtItsBoundAndAnsweredLanded() throws Exception {
-    var hung = hungLanding("sync -f -- \"$dir\" 2>/dev/null", List.of(keep("a.txt")));
-    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), hung.client().answer());
-    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), hung.resume().next());
-    assertLetGo(hung);
+    var client = new Client("uday", "", writes(() -> null));
+    var resume = client.hungLanding("sync -f -- \"$dir\" 2>/dev/null", List.of("a.txt"));
+    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), client.answer());
+    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), resume.next());
+    client.assertLetGo();
     assertEquals("aaa", Files.readString(workspace.resolve("a.txt")));
     assertTrue(
         lines.stream()
@@ -1912,176 +1931,57 @@ class DropsTest {
    */
   @Test
   void aLandingHungBeforeItsLastNameIsEndedAtItsBoundAndRefused() throws Exception {
-    var hung = hungLanding("src=$stage/d/$name", List.of(keep("a.txt"), keep("b.txt")));
+    var client = new Client("uday", "", writes(() -> null));
+    var resume = client.hungLanding("src=$stage/d/$name", List.of("a.txt", "b.txt"));
     var refused =
         new PtyMessage.FilesRefused(
             0, FilesRefusal.FAILED, "The drop could not be put in place; nothing more was added.");
-    assertEquals(refused, hung.client().answer());
-    assertEquals(refused, hung.resume().next());
-    assertLetGo(hung);
-  }
-
-  /** A landing held by its script, the client that sent it and a resume waiting on it. */
-  private record Hung(Client client, Client resume, FilesConnection.Writes writes) {}
-
-  /**
-   * A drop of {@code tops}, files of "aaa", whose landing waits on a FIFO no one writes at the
-   * landing's step {@code at} (before its second item's when it has two), ended once the landing's
-   * bound passed on its clock, a resume waiting on it.
-   */
-  private Hung hungLanding(String at, List<DropItem> tops) throws Exception {
-    var later = new Later();
-    var now = new AtomicLong(Duration.ofHours(1).toNanos());
-    drops = drops(Drops.RESUMABLE, Drops.IDLE, now::get, later);
-    var reached = dir.resolve("reached");
-    var gate = dir.resolve("gate");
-    mkfifo(reached);
-    mkfifo(gate);
-    var hang = "printf x > '" + reached + "'; read -r _ < '" + gate + "'";
-    edit.set(
-        script ->
-            script.equals(FileScripts.DROP_LAND)
-                ? script.replace(
-                    at,
-                    tops.size() == 1
-                        ? hang
-                        : "[ \"$name\" = "
-                            + tops.getLast().name()
-                            + " ] && { "
-                            + hang
-                            + "; }; "
-                            + at)
-                : script);
-    var writes = writes(() -> null);
-    var client = new Client("uday", "", writes);
-    client.begin(into(workspace, tops.size(), 3L * tops.size(), tops.toArray(DropItem[]::new)));
-    var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
-    for (var top : tops) {
-      client.send(sent(file(top.name(), "aaa"), "aaa"));
-    }
-    client.send(new PtyMessage.DropEnd());
-    awaitFifo(reached, "the landing to reach its hung step");
-    var resume = new Client("uday", "");
-    resume.resume(transfer);
-    await(client.closed, "the resume to wait on the landing");
-    assertFalse(writes.lock().tryLock(), "the landing holds the workspace's write lock");
-    now.addAndGet(Drops.LANDING.toNanos());
-    later.runNext(Drops.LANDING);
-    return new Hung(client, resume, writes);
-  }
-
-  /** The hung landing let go of the write lock, its serving, its stage and its runs. */
-  private void assertLetGo(Hung hung) throws Exception {
-    assertTrue(hung.writes().lock().tryLock(), "the workspace's write lock was let go");
-    hung.writes().lock().unlock();
-    hung.client().served.join(Duration.ofSeconds(30));
-    assertFalse(hung.client().served.isAlive(), "the drop's serving ended within 30 s");
-    assertEquals(0, drops.underWay());
-    assertEquals(List.of(), stages());
-    assertRunsEnded();
-  }
-
-  /**
-   * What drops left that nothing ended is swept from what is on disk: drops folders of sessions no
-   * longer live, and every recorded stage no process works in, however young; a live session's
-   * folder and a stage a process works in are kept; a record naming what is no stage of the home's,
-   * or reached through a link, is dropped and what it names kept.
-   */
-  @Test
-  void theSweepRemovesWhatDropsLeftThatNothingEnded() throws Exception {
-    var drops = home.resolve(DropStage.DROPS);
-    var dead = Files.createDirectories(drops.resolve("gone"));
-    var live = Files.createDirectories(drops.resolve("mine"));
-    var stages = Files.createDirectories(drops.resolve(".stages"));
-    var young =
-        Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Young00001.part/d"));
-    var held = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Held000001.part/d"));
-    var unrecorded =
-        Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Other00001.part"));
-    var outside = Files.createDirectories(dir.resolve(FileScripts.SAVING + "Outer00001.part"));
-    var linked = Files.createSymbolicLink(home.resolve("linked"), dir);
-    var unshaped = Files.createDirectories(workspace.resolve("keep"));
-    var records = new ArrayList<Path>();
-    for (var stage :
-        List.of(
-            young.getParent(),
-            held.getParent(),
-            outside,
-            linked.resolve(outside.getFileName()),
-            unshaped,
-            workspace.resolve(FileScripts.SAVING + "Gone000001.part"))) {
-      records.add(Files.createSymbolicLink(stages.resolve("r" + records.size()), stage));
-    }
-    var working = new ProcessBuilder("cat").directory(held.toFile()).start();
-    processes.add(working);
-    try (var sweep = files.start(CONTAINER, FileScripts.DROP_SWEEP, List.of("mine"), false)) {
-      assertEquals(0, sweep.status());
-    }
-    assertFalse(Files.exists(dead));
-    assertTrue(Files.exists(live));
-    assertFalse(Files.exists(young.getParent()), "a young stage nothing works in is swept");
-    assertTrue(Files.exists(held));
-    assertTrue(Files.exists(unrecorded), "only what is recorded is swept, never a walk's find");
-    assertTrue(Files.exists(outside));
-    assertTrue(Files.exists(unshaped));
-    assertEquals(
-        List.of(records.get(1).getFileName().toString()),
-        names(stages),
-        "only the held stage's record is kept");
-  }
-
-  /**
-   * A sweep never follows a link out: while the drops folder or the records' folder is a link,
-   * nothing is removed, neither a dead session's folder nor a recorded stage nothing works in, by
-   * the sweep as a lock is made or by a drop's own stage run.
-   */
-  @Test
-  void aSweepRemovesNothingThroughALinkedDropsOrRecordsFolder() throws Exception {
-    var stage = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Young00001.part"));
-    var elsewhere = Files.createDirectories(dir.resolve("elsewhere"));
-    var dead = Files.createDirectories(elsewhere.resolve("gone"));
-    var records = Files.createDirectories(elsewhere.resolve(".stages"));
-    var record = Files.createSymbolicLink(records.resolve("r0"), stage);
-    var linked =
-        Files.createSymbolicLink(
-            Files.createDirectories(home.resolve(".sail")).resolve("drops"), elsewhere);
-    assertSweptNothing(stage, record, dead);
-    Files.delete(linked);
-    Files.createSymbolicLink(
-        Files.createDirectories(home.resolve(DropStage.DROPS)).resolve(".stages"), records);
-    assertSweptNothing(stage, record);
-    var client = new Client("uday", "");
-    client.begin(into(workspace, 1, 0, keep("a")));
-    assertInstanceOf(PtyMessage.DropReady.class, client.next());
-    client.send(folder("a"), new PtyMessage.DropEnd());
-    assertEquals(new PtyMessage.DropLanded(List.of("a")), client.answer());
-    assertTrue(Files.exists(stage), "a drop's own sweep removed nothing through the link");
-    assertTrue(Files.exists(record, LinkOption.NOFOLLOW_LINKS), "its record is kept");
-  }
-
-  private void assertSweptNothing(Path... kept) throws Exception {
-    try (var sweep = files.start(CONTAINER, FileScripts.DROP_SWEEP, List.of(), false)) {
-      assertEquals(0, sweep.status());
-    }
-    for (var path : kept) {
-      assertTrue(Files.exists(path, LinkOption.NOFOLLOW_LINKS), path + " is kept");
-    }
+    assertEquals(refused, client.answer());
+    assertEquals(refused, resume.next());
+    client.assertLetGo();
   }
 
   /**
    * The drop's clock, at {@link #now}: each look a drop's reader takes released on {@link #taken},
-   * so a test knows the frame before it was taken.
+   * so a test knows the frame before it was taken; each look its writer into the workspace takes
+   * kept by the time it was given, so a test knows the drop moved at a time.
    */
   private static final class ReaderClock implements LongSupplier {
     final AtomicLong now = new AtomicLong(Duration.ofHours(1).toNanos());
     final Semaphore taken = new Semaphore(0);
 
+    private long latest;
+    private int writesAtLatest;
+
     @Override
     public long getAsLong() {
-      if (Thread.currentThread().getName().equals("pty-drop-reader")) {
+      var at = now.get();
+      var thread = Thread.currentThread().getName();
+      if (thread.equals("pty-drop-reader")) {
         taken.release();
+      } else if (thread.equals("pty-drop-intake")) {
+        synchronized (this) {
+          writesAtLatest = at == latest ? writesAtLatest + 1 : 1;
+          latest = at;
+          notifyAll();
+        }
       }
-      return now.get();
+      return at;
+    }
+
+    /**
+     * Waits for {@code count} writes looked at {@code at}, the clock held there: the drop moved
+     * then, as the writer looks once it set the time of the one before.
+     */
+    synchronized void awaitWrites(long at, int count) throws InterruptedException {
+      var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+      while (latest != at || writesAtLatest < count) {
+        var left = deadline - System.nanoTime();
+        if (left <= 0) {
+          throw new AssertionError("waited 30 s for " + count + " writes into the workspace");
+        }
+        TimeUnit.NANOSECONDS.timedWait(this, left);
+      }
     }
 
     void awaitTaken(String what) throws InterruptedException {

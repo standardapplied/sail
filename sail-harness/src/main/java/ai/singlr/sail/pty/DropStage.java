@@ -8,10 +8,8 @@ package ai.singlr.sail.pty;
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
@@ -24,12 +22,6 @@ import java.util.regex.Pattern;
  * land in, or a run that failed.
  */
 final class DropStage {
-
-  /**
-   * A landing's names, each as its top landed under, and whether its run synced the folder's disk
-   * and removed the stage: not when it was ended after its last name, the items in place.
-   */
-  record Landed(List<String> names, boolean synced) {}
 
   /** Where a session's drops land, under the home. */
   static final String DROPS = ".sail/drops";
@@ -218,12 +210,10 @@ final class DropStage {
 
   /**
    * Renames each of {@code tops} from the stage into the folder as its clash answer says, then
-   * syncs and removes the stage, its run ended once it said nothing for {@code bound} on {@code
-   * clock}, as a save's run is after its go ({@link Bound}): landed once it said every name, the
-   * items in place, synced only when it ended well; refused, nothing more added, when it did not.
+   * syncs and removes the stage, its run held to {@code bound} ({@link DropLanding}): landed once
+   * it said every name, the items in place; refused, nothing more added, when it did not.
    */
-  Landed land(
-      List<PtyMessage.DropItem> tops, DropSlots.Later later, LongSupplier clock, Duration bound)
+  DropLanding.Landed land(List<PtyMessage.DropItem> tops, DropLanding.Bound bound)
       throws Drop.Refused {
     var fields = new ArrayList<String>();
     fields.add(folder);
@@ -232,82 +222,19 @@ final class DropStage {
       fields.add(top.name());
       fields.add(top.clash().wire());
     }
-    Bound watch = null;
-    try (var landing = files.start(container, FileScripts.DROP_LAND, fields, false)) {
-      watch = new Bound(landing, later, clock, bound);
-      var names = new ArrayList<String>();
-      for (var name = landing.field(); name != null; name = landing.field()) {
-        names.add(name);
-        watch.said();
-      }
-      var status = landing.status();
-      if (names.size() == tops.size()) {
-        return new Landed(List.copyOf(names), status == 0);
+    try {
+      var landed = DropLanding.run(files, container, fields, tops.size(), bound);
+      if (landed != null) {
+        return landed;
       }
     } catch (IOException unreachable) {
       var unused = unreachable;
     } finally {
-      if (watch != null) {
-        watch.done();
-      }
       run.end();
       run.close();
     }
     throw new Drop.Refused(
         FilesRefusal.FAILED, "The drop could not be put in place; nothing more was added.");
-  }
-
-  /**
-   * Ends a landing's run once it said nothing for its bound, looked at by {@code later}: each name
-   * it says starts its quiet anew, so a landing of many items is never cut while it moves, and one
-   * hung on a frozen disk (a rename, the sync) lets go of the workspace's write lock it runs under.
-   */
-  private static final class Bound {
-    private final FileScripts.Script landing;
-    private final DropSlots.Later later;
-    private final LongSupplier clock;
-    private final Duration bound;
-    private long said;
-    private boolean done;
-
-    Bound(FileScripts.Script landing, DropSlots.Later later, LongSupplier clock, Duration bound) {
-      this.landing = landing;
-      this.later = later;
-      this.clock = clock;
-      this.bound = bound;
-      this.said = clock.getAsLong();
-      look(bound);
-    }
-
-    /** The run said a name now. */
-    synchronized void said() {
-      said = clock.getAsLong();
-    }
-
-    /** The run ended: it is watched no more. */
-    synchronized void done() {
-      done = true;
-    }
-
-    private void look(Duration after) {
-      later.after(
-          after,
-          () -> {
-            var left = left();
-            if (left > 0) {
-              look(Duration.ofNanos(left));
-            } else if (left == 0) {
-              landing.end();
-            }
-          });
-    }
-
-    /**
-     * How long it may still say nothing: zero once it said nothing for its bound; below once done.
-     */
-    private synchronized long left() {
-      return done ? -1 : Math.max(0, bound.toNanos() - (clock.getAsLong() - said));
-    }
   }
 
   /**

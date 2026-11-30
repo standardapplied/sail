@@ -4326,7 +4326,7 @@ connection's frames.
   not); the last frees the id before it is sent, and the run's end removes the id only while it is
   still that request's. The app's clients count their ids up and never reuse one at once.
 
-**A drop into a workspace (`Drops`, `DropSlots`, `DropTransfer`, `Drop`, `DropStage`, `FileDrop`).** A drop is a files
+**A drop into a workspace (`Drops`, `DropSlots`, `DropTransfer`, `DropStart`, `Drop`, `DropStage`, `DropLanding`, `FileDrop`).** A drop is a files
 connection's whole life from its first frame, `DropBegin` or `DropResume`, admitted by the files
 ticket for the person's own running workspace. The control plane carries no byte of it.
 
@@ -4362,7 +4362,7 @@ ticket for the person's own running workspace. The control plane carries no byte
   host's, no save stuck and the decision asked again, each top is renamed into place (`mv -nT`,
   checked by inode), the disk synced once; a top that finds no name within 255 bytes puts back
   what it would have replaced. The landing's run is ended once it said nothing for 10 s
-  (`Drops.LANDING`, a save's bound after its go), each name it says starting that anew, so a
+  (`Drops.LANDING`, a save's bound after its go; `DropLanding`), each name it says starting that anew, so a
   landing hung on a frozen disk always lets go of the write lock: once it said every name the
   items are in place, so the drop is answered landed (logged `sync=cut`) and its stage removed;
   before, it is refused as one put partly in place. The write lock's other holders are bounded
@@ -4430,8 +4430,8 @@ ticket for the person's own running workspace. The control plane carries no byte
   home's shape, or one reached through a link, is dropped and what it names kept; nothing is swept
   while `~/.sail`, its drops folder or the records' folder is a link. A run killed between making
   its stage and recording it (a SIGKILL in that instant) leaves an empty stage nothing records or
-  sweeps; the record and the stage are not fsynced, as nothing else of a stage is. `DropsTest`
-  (`theSweepRemovesWhatDropsLeftThatNothingEnded`,
+  sweeps; the record and the stage are not fsynced, as nothing else of a stage is.
+  `DropSweepTest` (`theSweepRemovesWhatDropsLeftThatNothingEnded`,
   `aSweepRemovesNothingThroughALinkedDropsOrRecordsFolder`), `FilesHostTest`
   (`aWorkspacesDropsAreSweptOnceSoonAfterItsLockIsMade`), `WorkspaceDropIT` (a real workspace
   stopped mid-drop); the fleet's storage group lands a parked drop whole after another drop's

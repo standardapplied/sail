@@ -7,11 +7,7 @@ package ai.singlr.sail.pty;
 
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
-import java.time.Duration;
 import java.util.Arrays;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.LongSupplier;
-import java.util.function.Predicate;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
@@ -20,13 +16,13 @@ import java.util.zip.Inflater;
  * declared ({@link DropDeclared}), written as a tar stream ({@link TarStream}) into its {@link
  * DropStage}; each file's bytes inflated where flagged and hashed as they pass, on the connection's
  * reading thread, while the workspace takes the last ones on a thread of its own ({@link
- * DropIntake}). It takes its first frame once {@link #checked} found no save stuck in the
- * workspace, as the stage's own run says after it is ready. Nothing it holds is visible until
- * {@link #land}, which lands it as a write of its files connection once {@link #finish} saw its
- * stream unpacked whole: under the write lock the lock found to be the host's, no save stuck, and
- * the decision asked again. Whatever ends it otherwise, {@link #cut} removes the stage. Not
- * thread-safe: one connection's reading thread feeds it at a time; its inflater and the chunk it
- * inflates into are made by the first deflated chunk.
+ * DropIntake}), once {@link DropStart} staged it. It takes its first frame once {@link #checked}
+ * found no save stuck in the workspace, as the stage's own run says after it is ready. Nothing it
+ * holds is visible until {@link #land}, which lands it as a write of its files connection once
+ * {@link #finish} saw its stream unpacked whole: under the write lock the lock found to be the
+ * host's, no save stuck, and the decision asked again. Whatever ends it otherwise, {@link #cut}
+ * removes the stage. Not thread-safe: one connection's reading thread feeds it at a time; its
+ * inflater and the chunk it inflates into are made by the first deflated chunk.
  */
 final class Drop {
 
@@ -57,8 +53,7 @@ final class Drop {
   private final DropDeclared declared;
   private final DropStage stage;
   private final DropIntake intake;
-  private final long staging;
-  private final long asking;
+  private final DropStart.Split split;
   private final boolean askedStuck;
   private boolean checked;
   private Inflater inflater;
@@ -70,85 +65,18 @@ final class Drop {
   private long hashing;
   private long waiting;
 
-  private Drop(
+  Drop(
       PtyMessage.DropBegin begin,
       DropDeclared declared,
       DropStage stage,
-      long staging,
-      long asking,
+      DropStart.Split split,
       boolean askedStuck) {
     this.begin = begin;
     this.declared = declared;
     this.stage = stage;
-    this.staging = staging;
-    this.asking = asking;
+    this.split = split;
     this.askedStuck = askedStuck;
     this.intake = new DropIntake(stage.input());
-  }
-
-  /** The person's decision as a begin asked it: why it refused, null when it did not; how long. */
-  private record Asked(Refused refused, long nanos) {}
-
-  /**
-   * Checks {@code begin} whole and stages it, a write of {@code connection}'s: refused when a name,
-   * a count or a size is one a drop does not make, when the folder is not one in the home, when the
-   * person may no longer change the workspace, or when the disk has no room for its bytes. The
-   * person's decision is asked while the stage's one run makes the stage, so a drop's first byte
-   * waits for one exec and the slower of the two, not both; it is answered once both ended, each
-   * timed on {@code clock}, in nanoseconds. The run asks the workspace for a stuck save (once for
-   * its lock) after it said it is ready, which {@link #checked} reads. {@code session} says whether
-   * a session's drops folder is the person's own, asked only for a drop into one.
-   */
-  static Drop begin(
-      PtyMessage.DropBegin begin,
-      FilesConnection connection,
-      Predicate<String> session,
-      LongSupplier clock)
-      throws Refused {
-    var files = connection.files();
-    var folder = DropStage.folder(begin, files, session);
-    var declared = DropDeclared.of(begin);
-    var started = clock.getAsLong();
-    var asking =
-        CompletableFuture.supplyAsync(
-            () -> asked(connection, clock),
-            ask -> Thread.ofVirtual().name("pty-drop-ask").start(ask));
-    DropStage stage;
-    long staging;
-    FilesConnection.StuckAsk stuck;
-    Asked asked;
-    try {
-      stuck = connection.stuckUnasked();
-      stage =
-          DropStage.open(
-              files,
-              connection.container(),
-              folder,
-              begin.bytes(),
-              !begin.session().isBlank(),
-              stuck);
-      staging = clock.getAsLong() - started;
-    } finally {
-      asked = asking.join();
-    }
-    if (asked.refused() != null) {
-      stage.remove();
-      throw asked.refused();
-    }
-    return new Drop(begin, declared, stage, staging, asked.nanos(), stuck != null);
-  }
-
-  /**
-   * The person's decision, asked while the drop is staged, and how long it took on {@code clock}.
-   */
-  private static Asked asked(FilesConnection connection, LongSupplier clock) {
-    var started = clock.getAsLong();
-    try {
-      permitted(connection);
-      return new Asked(null, clock.getAsLong() - started);
-    } catch (Refused refused) {
-      return new Asked(refused, clock.getAsLong() - started);
-    }
   }
 
   /**
@@ -172,37 +100,14 @@ final class Drop {
     checked = true;
   }
 
-  /**
-   * Refused unless {@code connection}'s person may still change its workspace's files, the
-   * workspace's decision asked now: as a drop begins, resumes, and lands.
-   */
-  static void permitted(FilesConnection connection) throws Refused {
-    PtyMessage.Err refusal;
-    try {
-      refusal = connection.writes().gate().refusal();
-    } catch (IOException | RuntimeException unasked) {
-      throw new Refused(
-          FilesRefusal.FAILED,
-          "Sail could not ask whether you may still change the workspace's files; try again.");
-    }
-    if (refusal != null) {
-      throw new Refused(FilesRefusal.NOT_PERMITTED, refusal.reason());
-    }
-  }
-
   /** What the drop was declared: its first frame. */
   PtyMessage.DropBegin declared() {
     return begin;
   }
 
-  /** How long, in nanoseconds, its stage's run took to say it was ready. */
-  long staging() {
-    return staging;
-  }
-
-  /** How long, in nanoseconds, the person's decision took to answer while it was staged. */
-  long asking() {
-    return asking;
+  /** Its first byte's split: its stage's run until it said ready, and the decision beside it. */
+  DropStart.Split split() {
+    return split;
   }
 
   /** The bytes free where it lands, when it was staged. */
@@ -309,13 +214,11 @@ final class Drop {
   /**
    * As a write of {@code connection}'s under the workspace's write lock, renames each top-level
    * item of the stream {@link #finish} saw whole into place and syncs the folder once: the names
-   * each landed under, its run ended once it said nothing for {@code bound} on {@code clock},
-   * looked at by {@code later}, so the lock is always let go. Refused, nothing landed, when the
-   * lock is no longer the host's, a save is stuck in the workspace, or the person may no longer
-   * change it.
+   * each landed under, its run ended once it said nothing for {@code bound}, so the lock is always
+   * let go. Refused, nothing landed, when the lock is no longer the host's, a save is stuck in the
+   * workspace, or the person may no longer change it.
    */
-  DropStage.Landed land(
-      FilesConnection connection, DropSlots.Later later, LongSupplier clock, Duration bound)
+  DropLanding.Landed land(FilesConnection connection, DropLanding.Bound bound)
       throws Refused, InterruptedException {
     var writes = connection.writes();
     writes.lock().lockInterruptibly();
@@ -328,8 +231,8 @@ final class Drop {
       if (stuck != null) {
         throw new Refused(FilesRefusal.FAILED, stuck);
       }
-      permitted(connection);
-      return stage.land(begin.tops(), later, clock, bound);
+      DropStart.permitted(connection);
+      return stage.land(begin.tops(), bound);
     } finally {
       writes.lock().unlock();
       endInflater();
@@ -354,14 +257,13 @@ final class Drop {
     stage.kill();
   }
 
-  /** Runs {@code then} after each write of its bytes into its workspace. */
-  void onWritten(Runnable then) {
-    intake.onWritten(then);
-  }
-
-  /** Runs {@code then} once its workspace's run has ended, however it ended. */
-  void onEnd(Runnable then) {
-    stage.onEnd(then);
+  /**
+   * Runs {@code written} after each write of its bytes into its workspace, and {@code ended} once
+   * its workspace's run has ended, however it ended.
+   */
+  void watched(Runnable written, Runnable ended) {
+    intake.onWritten(written);
+    stage.onEnd(ended);
   }
 
   /** Why its workspace stopped taking it, in what the workspace's run said. */
