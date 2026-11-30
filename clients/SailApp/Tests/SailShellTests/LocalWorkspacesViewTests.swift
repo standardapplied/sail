@@ -464,8 +464,9 @@ import Testing
         }
         try #require(await RunnerTabTests.until(10) { bench.restored }, "the restore never ended")
         if moved == .anotherRemove {
-            try #require(await RunnerTabTests.until(10) { view.removing != nil }, "the latest Remove asked nothing")
-            #expect(view.removing?.title.stringValue == "Remove notes?", "asked \(view.removing?.title.stringValue ?? "nothing")")
+            try #require(await RunnerTabTests.until(10) { shell.window.attachedSheet != nil }, "the latest Remove asked nothing")
+            let shown = Driverless.words(shell.window.attachedSheet?.contentView)
+            #expect(view.removing?.title.stringValue == "Remove notes?" && shown.contains("Remove notes?") && !shown.contains("Remove sail?"), "asked \(shown)")
             try NewSessionPanelTests.press(try #require(view.removing).cancel)
         } else {
             #expect(view.removing == nil && shell.window.attachedSheet == nil, "Remove asked once the person had moved on (\(moved))")
