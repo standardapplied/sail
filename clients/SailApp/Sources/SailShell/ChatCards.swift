@@ -313,7 +313,7 @@ final class RequestCard: CardRow {
     }
 
     @objc func pressed(_ button: SailButton) {
-        guard let request, let id = request.id, let kind = button.identifier.flatMap({ ChatDecision(rawValue: $0.rawValue) }), let host else { return }
+        guard let request, request.sending == nil, let id = request.id, let kind = button.identifier.flatMap({ ChatDecision(rawValue: $0.rawValue) }), let host else { return }
         let answer: ChatAnswer
         switch kind {
         case .allow: answer = .allow

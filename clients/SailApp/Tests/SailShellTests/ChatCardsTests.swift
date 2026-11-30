@@ -739,6 +739,32 @@ import Testing
         view.stopFollowing()
     }
 
+    /// Don't Allow held while it sends answers once: pressed again, it sends nothing and leaves the
+    /// words typed in the composer meanwhile as they are, the caret after them.
+    @Test func aHeldDontAllowPressedAgainSendsNothing() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 6), gate = HoldingDesk(desk, holding: "/requests/00000000-0000-7000-8000-000000000009")
+        let view = try await Self.pane(gate, to: 6)
+        let window = KeyWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        view.layoutSubtreeIfNeeded()
+        let card = try #require(Self.cards(view).first), deny = try #require(card.foot.buttons.first { $0.title == "Don’t Allow" })
+        card.pressed(deny)
+        await gate.holding()
+        try #require(await RunnerTabTests.until { deny.held && !view.drawPending }, "the card never drew its answer sending")
+        window.makeFirstResponder(view.composer.field)
+        try Self.typed("wait", in: window)
+        try #require(view.composer.text == "wait", "the keys typed did not reach the composer: \(view.composer.text)")
+        card.pressed(deny)
+        #expect(view.composer.text == "wait" && view.composer.field.selectedRange() == NSRange(location: 4, length: 0), "Don't Allow pressed again while it sent took the composer's words: “\(view.composer.text)”")
+        #expect(gate.arrived == 1, "Don't Allow pressed again while it sent answered again")
+        gate.release()
+        #expect(await RunnerTabTests.until { Self.cards(view).isEmpty }, "Don't Allow did not answer")
+        #expect(view.composer.text == "wait", "the composer's words changed as the answer came: “\(view.composer.text)”")
+        view.stopFollowing()
+    }
+
     /// Keys typed into `window` as a person types them, each a key-down through the window.
     static func typed(_ text: String, in window: NSWindow) throws {
         for character in text {
