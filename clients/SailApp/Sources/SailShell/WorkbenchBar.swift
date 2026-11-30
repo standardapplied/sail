@@ -24,6 +24,7 @@ extension WorkbenchView {
         let bar = ChatHeader(ink: ChatInk(look: look, mono: labels))
         bar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: ChatHeader.height)
         bar.autoresizingMask = [.width]
+        bar.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         bar.isHidden = model.tabs.isEmpty
         bar.files.target = self
         bar.files.action = #selector(toggleFiles(_:))

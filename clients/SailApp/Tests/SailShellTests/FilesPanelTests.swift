@@ -108,9 +108,12 @@ import Testing
             #expect(near(Double(box.width), FilesPanel.width) && near(Double(box.height), below) && near(Double(box.minY), ChatHeader.height), "\(width) \(direction): \(box)")
             #expect(near(Double(rtl ? box.minX : box.maxX), rtl ? 0 : width), "\(width) \(direction): not at the trailing edge: \(box)")
             #expect(bench.bar.panel == FilesPanel.width, "\(width) \(direction): the bar does not head the panel")
-            bench.bar.layoutSubtreeIfNeeded()
-            let heading = [bench.bar.root, bench.bar.files, bench.bar.more].map { bench.bar.convert($0.alignmentRect(forFrame: $0.frame), to: bench) }
-            #expect(heading.allSatisfy { $0.minX >= box.minX - 0.5 && $0.maxX <= box.maxX + 0.5 }, "\(width) \(direction): the panel's header \(heading) is not over the panel \(box)")
+            for look in [Look.light, .dark] {
+                bench.look = look
+                bench.bar.layoutSubtreeIfNeeded()
+                let heading = [bench.bar.root, bench.bar.files, bench.bar.more].map { bench.bar.convert($0.alignmentRect(forFrame: $0.frame), to: bench) }
+                #expect(heading.allSatisfy { $0.minX >= box.minX - 0.5 && $0.maxX <= box.maxX + 0.5 }, "\(width) \(direction) \(look == .dark ? "dark" : "light"): the panel's header \(heading) is not over the panel \(box)")
+            }
             let floating = width < FilesPanel.width + WorkbenchView.filesBeside
             #expect(panel.floating == floating && panel.shadowView.isHidden == !floating, "\(width): floating \(panel.floating)")
             if let pane = bench.focused {
