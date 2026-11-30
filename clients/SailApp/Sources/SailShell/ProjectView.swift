@@ -351,10 +351,12 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     /// whose count did, and the create and creating rows, which every fill makes anew (the create
     /// row takes the one name field into the row made for it).
     private static func changed(from old: WorkspacesModel.Table, to new: WorkspacesModel.Table) -> Set<String> {
-        let before = Dictionary((old.yours + old.others).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
-        let lines = (new.yours + new.others).filter { line in before[line.name].map { $0 != line } ?? false }.map(\.name)
-        let (was, now) = (heads(old), heads(new))
-        let counted = [(was.yours, now.yours), (was.others, now.others)].filter { $0.count != $1.count }.compactMap { SailList.id(.head($1.title, count: $1.count)) }
+        let drawn = Dictionary((old.yours + old.others).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let lines = (new.yours + new.others).filter { line in drawn[line.name].map { $0 != line } ?? false }.map(\.name)
+        let (before, after) = (heads(old), heads(new))
+        let counted = [(before.yours, after.yours), (before.others, after.others)].compactMap { was, now in
+            was.count == now.count ? nil : SailList.id(.head(now.title, count: now.count))
+        }
         return Set(lines + counted + [createID, creatingID])
     }
 
