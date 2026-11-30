@@ -486,7 +486,8 @@ class DropsTest {
     var file = Files.writeString(workspace.resolve("notes.md"), "n");
     assertRefused(into(file, 1, 0, keep("a")), List.of(), FilesRefusal.NOT_A_FOLDER, null);
     assertRunsEnded();
-    edit.set(script -> script.replace("if ! tar -x", "exit 43; if ! tar -x"));
+    edit.set(
+        script -> script.replace("if ! tar -x", "if ! { cat > /dev/null; false; } || ! tar -x"));
     assertRefused(
         into(workspace, 1, 0, keep("a")),
         List.of(folder("a"), new PtyMessage.DropEnd()),
@@ -505,15 +506,15 @@ class DropsTest {
         "The workspace did not stage the drop; try again.");
     assertRunsEnded();
     edit.set(script -> script.replace("if ! tar -x", "exec sleep 600; if ! tar -x"));
+    var writers = DropIntakeTest.writers(dir);
     var cancelled = new Client("uday", "");
     cancelled.begin(into(workspace, 1, 0, keep("a")));
     assertInstanceOf(PtyMessage.DropReady.class, cancelled.next());
     cancelled.send(new PtyMessage.DropCancel());
     awaitNoDrop();
     assertRunsEnded();
-    while (DropIntakeTest.writing(dir)) {
-      Thread.onSpinWait();
-    }
+    DropIntakeTest.awaitWriters(dir, writers);
+    assertTrue(DropIntakeTest.writers(dir) <= writers, "the cancelled drop's intake ended");
     edit.set(
         script ->
             script.replace("while printf '\\0' 2>/dev/null; do sleep 1; done", "exec sleep 600"));

@@ -39,6 +39,38 @@ class TarStreamTest {
     assertEquals(511, TarStream.padding(1));
   }
 
+  /**
+   * A path past ustar's name goes whole in a pax record whose length counts its own digits, even
+   * where they carry over, and the ustar name keeps its first 100 bytes; one of exactly 100 bytes
+   * needs no record. A folder's header names it with a slash, types it a folder, and its mode,
+   * owner and group are whole octal fields.
+   */
+  @Test
+  void aLongPathGoesWholeInAPaxRecordAndEveryUstarFieldIsWhole() {
+    var path =
+        "a".repeat(250) + "/" + "b".repeat(250) + "/" + "c".repeat(250) + "/" + "d".repeat(238);
+    var header =
+        new String(
+            TarStream.header(new PtyMessage.DropEntry(path, false, false, 0, 1)),
+            StandardCharsets.ISO_8859_1);
+    assertEquals(
+        "1002 path=" + path + "\n", header.substring(TarStream.BLOCK, TarStream.BLOCK + 1002));
+    var ustar = header.substring(header.length() - TarStream.BLOCK);
+    assertEquals(path.substring(0, 100), ustar.substring(0, 100));
+    assertEquals(
+        TarStream.BLOCK,
+        TarStream.header(new PtyMessage.DropEntry("n".repeat(100), false, false, 0, 0)).length);
+    var folder =
+        new String(
+            TarStream.header(new PtyMessage.DropEntry("a", true, false, 0, 0)),
+            StandardCharsets.ISO_8859_1);
+    assertEquals("a/\0", folder.substring(0, 3));
+    assertEquals("0000755\0", folder.substring(100, 108));
+    assertEquals("0000000\0", folder.substring(108, 116));
+    assertEquals("0000000\0", folder.substring(116, 124));
+    assertEquals('5', folder.charAt(156));
+  }
+
   @Test
   @EnabledOnOs(OS.LINUX)
   void gnuTarListsEveryEntryAsTheHostWroteIt() throws IOException, InterruptedException {

@@ -36,13 +36,25 @@ class DropIntakeTest {
 
   @TempDir Path dir;
 
-  /** Whether an intake's writer still runs on this JVM: its thread is in a dump of every thread. */
-  static boolean writing(Path dir) throws IOException {
+  /**
+   * Waits, for up to 20 s, until at most {@code most} intake writers run on this JVM, counted in a
+   * dump of every thread: one a drop parked by another test may still run, so a test counts those
+   * first.
+   */
+  static void awaitWriters(Path dir, int most) throws IOException {
+    var until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+    while (writers(dir) > most && System.nanoTime() < until) {
+      Thread.onSpinWait();
+    }
+  }
+
+  /** How many intake writers run on this JVM. */
+  static int writers(Path dir) throws IOException {
     var dump = dir.resolve("threads-" + System.nanoTime() + ".json");
     ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class)
         .dumpThreads(dump.toString(), HotSpotDiagnosticMXBean.ThreadDumpFormat.JSON);
     try {
-      return Files.readString(dump).contains("\"pty-drop-intake\"");
+      return Files.readString(dump).split("\"pty-drop-intake\"", -1).length - 1;
     } finally {
       Files.delete(dump);
     }
@@ -216,18 +228,16 @@ class DropIntakeTest {
 
   @Test
   void aStopEndsTheWriterWhetherItWaitsForAPieceOrIsStuckInAWrite() throws Exception {
+    var before = writers(dir);
     new DropIntake(new ByteArrayOutputStream()).stop();
-    while (writing(dir)) {
-      Thread.onSpinWait();
-    }
+    awaitWriters(dir, before);
     var input = new Stuck();
     var stuck = new DropIntake(input);
     stuck.put(new byte[] {1});
     input.writing.await();
     stuck.stop();
-    while (writing(dir)) {
-      Thread.onSpinWait();
-    }
+    awaitWriters(dir, before);
+    assertEquals(before, writers(dir), "the writers ended");
     assertEquals(
         "the input was closed", assertThrows(IOException.class, stuck::finish).getMessage());
   }
