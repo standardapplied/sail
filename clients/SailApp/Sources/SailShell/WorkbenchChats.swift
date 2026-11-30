@@ -88,7 +88,7 @@ extension WorkbenchView {
     func endChats(_ views: [ChatPane]) {
         for view in views where chats[view.id] === view {
             view.hideBanner()
-            Task { [weak self] in
+            Task { [weak self, view] in
                 let refused = await view.conversation.end()
                 guard let self, chats[view.id] === view else { return }
                 guard let refused else {
