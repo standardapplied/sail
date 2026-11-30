@@ -359,8 +359,9 @@ class HostPtyTest {
 
   /**
    * A workspace's files are read by whoever may enter it, decided as entering it is: its owner and
-   * an admin, never another member; one the project does not have is not found; and a stopped one
-   * is refused with the remedy that starts it, and nothing is started.
+   * an admin, never another member; one the project does not have is not found, and a name no
+   * workspace could have is refused before Incus is asked; and a stopped one is refused with the
+   * remedy that starts it, and nothing is started.
    */
   @Test
   void aWorkspacesFilesAreItsOwnersOrAnAdminsAndAStoppedOneIsNeverStartedForThem()
@@ -387,9 +388,14 @@ class HostPtyTest {
     var stopped =
         assertThrows(PtyAdmission.Stopped.class, () -> lane.admitFiles("acme", "idle", ada));
     var bobs = assertThrows(Remedied.Io.class, () -> lane.admitFiles("acme", "idle", bob));
+    var malformed =
+        assertThrows(IllegalArgumentException.class, () -> lane.admitFiles("acme", "a.b", ada));
 
     assertEquals("Workspace 'try' belongs to 'ada', not you.", refused.reason());
     assertEquals("Project 'acme' has no workspace 'gone' on this box.", absent.reason());
+    assertEquals(
+        "Invalid workspace name: 'a.b'. Must match [a-z0-9][a-z0-9-]*, as a project name does.",
+        malformed.getMessage());
     assertEquals(
         "Workspace idle of acme is stopped, and reading or changing its files does not start it."
             + " Start it with: sail project workspace start acme idle.",

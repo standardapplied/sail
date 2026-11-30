@@ -17,6 +17,7 @@ import ai.singlr.sail.engine.OperatorCommand;
 import ai.singlr.sail.engine.RemoteCommandRunner;
 import ai.singlr.sail.engine.RuntimeMode;
 import ai.singlr.sail.store.Sqlite;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import picocli.CommandLine;
@@ -32,10 +33,24 @@ public final class Main {
    */
   private static final String POLLER_MODE = "SYSTEM_THREADS";
 
+  /**
+   * How long the API keeps a connection open that no request is using, where the JDK's own server
+   * keeps it 30 s: a person who reads or types in a terminal for a few minutes and then presses +
+   * finds the app's connection still open, so the press pays no new handshake; and a request the
+   * app sends on a connection it kept is seldom met by the server closing it just then, which fails
+   * a request that is not safe to repeat. Each listener keeps at most 200 connections idle after an
+   * answer and closes any more at once. A connection accepted that has sent no byte yet has no such
+   * cap and is now held this long too, not 30 s; that widens nothing a peer could not already do,
+   * since the JDK never bounds how long a request takes to be read, so one byte sent holds a
+   * connection for good. The native image reads it at run time ({@code --initialize-at-run-time} of
+   * the JDK server's two classes, in sail-infra's pom), as the JVM does.
+   */
+  static final Duration API_IDLE = Duration.ofMinutes(10);
+
   private Main() {}
 
   public static void main(String[] args) {
-    System.setProperty("jdk.pollerMode", POLLER_MODE);
+    configureTheJdk();
     switch (RuntimeMode.detect()) {
       case RuntimeMode.Client client ->
           System.exit(new RemoteCommandRunner(client.config()).execute(args));
@@ -51,6 +66,12 @@ public final class Main {
     Runnable announcer = CommitAnnouncer.toThisBox();
     var exitCode = ScopedValue.where(Sqlite.ANNOUNCING, announcer).call(() -> cmd.execute(args));
     System.exit(exitCode);
+  }
+
+  /** Sets the JDK's settings for this process, before it serves or polls anything. */
+  static void configureTheJdk() {
+    System.setProperty("jdk.pollerMode", POLLER_MODE);
+    System.setProperty("sun.net.httpserver.idleInterval", Long.toString(API_IDLE.toSeconds()));
   }
 
   /**
