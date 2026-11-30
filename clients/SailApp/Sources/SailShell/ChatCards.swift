@@ -12,6 +12,8 @@ protocol CardHost: AnyObject {
     func deny(_ id: String)
     func sendAgain(_ text: String)
     func resized(_ card: CardRow)
+    /// A row that held the keys left: the composer takes them.
+    func keysLeft()
 }
 
 /// A card on the conversation's column (2a, 4c, 4i): the surface in content corners under a

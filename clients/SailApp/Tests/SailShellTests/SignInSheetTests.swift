@@ -19,11 +19,14 @@ import Testing
     /// same text.
     private static let link = URL(string: "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainference+user%3Asessions%3Aclaude_code+user%3Amcp_servers+user%3Afile_upload+user%3Aplugins+user%3Aprivacy_consents%3Awrite&code_challenge=Qm9hdHNJbkJlcnRoNEF0UGllcjRUaWRlVGFibGU&code_challenge_method=S256&state=VGlkZXNBdDVtaW51dGVzUGllcjRCZXJ0aHM")!
     private static let dock = SignInFlow.Workspace(place: .workspace(project: "harbor", name: "dock"), harness: "claude-code")
+    /// Claude Code chatting on the person's account, which signs in inside the workspace: a chat on
+    /// a key never asks for a sign-in.
+    private static let account = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", inside: true, form: .chat, chatModes: ChatPaneTests.modes)
 
     /// A new chat in dock, its workspace's sign-in read, every page it opens kept in `opened`.
     private static func chat(_ bench: WorkbenchView, opened: Box) async throws -> ChatPane {
         bench.openSignInPage = { opened.links.append($0) }
-        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        bench.startSession(Self.account, project: "harbor", name: "dock")
         let chat = try #require(WorkbenchChatTests.chat(bench))
         try #require(await RunnerTabTests.until { bench.signIns.word(of: Self.dock) != nil })
         return chat
@@ -192,7 +195,7 @@ import Testing
         bench.chatClient = { calls }
         shell.window.orderFront(nil)
         defer { shell.window.orderOut(nil) }
-        let conversation = ChatConversation(chat: nil, place: Self.dock.place, agent: ChatPaneTests.claude) { calls }
+        let conversation = ChatConversation(chat: nil, place: Self.dock.place, agent: Self.account) { calls }
         conversation.signIn = bench.signIns
         _ = await conversation.send("/login", following: ChatReaders())
         #expect(await RunnerTabTests.until { runner.signIns.count == 1 && bench.signInSheet != nil })
@@ -219,7 +222,7 @@ import Testing
         let (bench, window, local, runner) = try await WorkbenchChatTests.bench(desk)
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         bench.openSignInPage = { opened.links.append($0) }
-        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        bench.startSession(Self.account, project: "harbor", name: "dock")
         let chat = try #require(WorkbenchChatTests.chat(bench))
         Self.send(chat, "/login")
         #expect(await RunnerTabTests.until { Self.said(desk) == ["/login"] })

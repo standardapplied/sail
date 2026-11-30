@@ -4448,7 +4448,8 @@ when none is installed), and has three answers: 0 is signed in, the exit the ada
 signed out (`SignIn.signedOut`, 1 to 123) is signed out, and anything else (a status that times
 out, 124; one not installed, 127; a parser's refusal, 2) is no answer (Claude Code 2.1.332 and
 Codex 0.163.0 both declare 1, measured; Claude Code's parser exits 1 for a command it does not know
-as well). `signed_in` is said only when it was read and answered: a stopped workspace is
+as well). The sheet needs Claude Code 2.1.126 or later: `claude auth` came in 2.1.41, before
+which `claude auth status` is a prompt, and `claude auth login` takes a pasted code from 2.1.126. `signed_in` is said only when it was read and answered: a stopped workspace is
 not started to read it, and a read that fails, or a status that does not answer, says nothing for
 that harness. A client treats no answer as not known signed out: a chat sends, and its turn says
 whether it was signed in. A press of + asks both side by side and opens on the quick answer; the full one, once it

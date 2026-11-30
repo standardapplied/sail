@@ -458,11 +458,23 @@ extension Task where Failure == any Error {
     }
 }
 
+extension Task where Failure == Never {
+    /// The task's value, the task cancelled when the test awaiting it is.
+    public var awaited: Success {
+        get async {
+            await withTaskCancellationHandler { await value } onCancel: { cancel() }
+        }
+    }
+}
+
 /// A desk that holds the first call to a path ending in `suffix` until let go, and counts the
-/// calls to such a path that reached it.
+/// calls to such a path that reached it. A release that comes before the call is kept, and the
+/// held call ends once its task is cancelled, so a test whose order a regression changes fails
+/// with its time limit rather than hanging.
 public final class HoldingDesk: Transport, Sendable {
     private struct State {
         var arrived = 0
+        var released = false
         var held: CheckedContinuation<Void, Never>?
         var watcher: CheckedContinuation<Void, Never>?
     }
@@ -480,13 +492,14 @@ public final class HoldingDesk: Transport, Sendable {
         state.withLock { $0.arrived }
     }
 
-    /// Returns once the first such call is held, or once the waiting task is cancelled, as a test's
-    /// time limit cancels it, so a call that never comes fails the test rather than hanging it.
+    /// Returns once the first such call came, held unless let go before it, or once the waiting
+    /// task is cancelled, as a test's time limit cancels it, so a call that never comes fails the
+    /// test rather than hanging it.
     public func holding() async {
         await withTaskCancellationHandler {
             await withCheckedContinuation { (watching: CheckedContinuation<Void, Never>) in
                 let now = state.withLock { state in
-                    let now = state.held != nil || Task.isCancelled
+                    let now = state.arrived > 0 || Task.isCancelled
                     if !now { state.watcher = watching }
                     return now
                 }
@@ -500,27 +513,42 @@ public final class HoldingDesk: Transport, Sendable {
         }
     }
 
+    /// Lets the held call go, and every such call after it: one that has not come yet is not held.
     public func release() {
         state.withLock { state in
+            state.released = true
             defer { state.held = nil }
             return state.held
         }?.resume()
     }
 
     public func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
-        if request.path.hasSuffix(suffix) {
+        if request.path.hasSuffix(suffix) { await held() }
+        return try await desk.send(request)
+    }
+
+    /// The first such call waits here until let go or until its task is cancelled; a later one,
+    /// or one let go before it came, passes at once.
+    private func held() async {
+        await withTaskCancellationHandler {
             await withCheckedContinuation { (holding: CheckedContinuation<Void, Never>) in
                 let (held, watcher) = state.withLock { state -> (Bool, CheckedContinuation<Void, Never>?) in
                     state.arrived += 1
                     guard state.arrived == 1 else { return (false, nil) }
-                    state.held = holding
                     defer { state.watcher = nil }
+                    guard !state.released, !Task.isCancelled else { return (false, state.watcher) }
+                    state.held = holding
                     return (true, state.watcher)
                 }
-                if held { watcher?.resume() } else { holding.resume() }
+                watcher?.resume()
+                if !held { holding.resume() }
             }
+        } onCancel: {
+            state.withLock { state in
+                defer { state.held = nil }
+                return state.held
+            }?.resume()
         }
-        return try await desk.send(request)
     }
 
     public func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {

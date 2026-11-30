@@ -399,6 +399,28 @@ import Testing
         #expect(quick.isOpen && !quick.view.words.contains("Already signed in.") && quick.view.words.contains("Sign in with Claude when it starts."), "\(quick.view.words)")
     }
 
+    /// The answer with the sign-ins swaps only Sign in's words, "Sign in with Claude when it
+    /// starts." for "Already signed in.", in place: the panel, its rows, Sign in, its line and the
+    /// primary stay where they were, so nothing moves.
+    @Test func theSignInsReadSwapsSignInsWordsInPlace() async throws {
+        let (view, window, _) = try await Self.listed(["workspace-agents-dock-quick"])
+        defer { window.orderOut(nil) }
+        let panel = try await Self.open("dock", in: view)
+        let agents = { (name: String) throws -> WorkspaceAgents in
+            try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: try Exchange(name).body))
+        }
+        func frames(saying line: String) throws -> [NSRect] {
+            let shown = panel.view
+            shown.layoutSubtreeIfNeeded()
+            let said = try #require(shown.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == line }, "Sign in does not say “\(line)”: \(shown.words)")
+            return [shown.frame, try #require(shown.signIn).frame, said.frame, try #require(shown.primary).frame] + shown.rows.map(\.frame)
+        }
+        let before = try frames(saying: "Sign in with Claude when it starts.")
+        panel.read(try agents("workspace-agents-dock-signed-in"), over: try agents("workspace-agents-dock-quick"))
+        let after = try frames(saying: NewSessionWords.signedIn)
+        #expect(before == after, "the sign-ins' answer moved the panel: \(before) became \(after)")
+    }
+
     /// The answer with the sign-ins replaces the whole panel, a refusal it says standing in the
     /// rows' place; and it changes nothing once the panel shows another answer than the quick one
     /// it was asked beside, which is newer.

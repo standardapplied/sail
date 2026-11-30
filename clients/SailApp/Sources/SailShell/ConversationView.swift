@@ -130,7 +130,10 @@ final class ConversationView: NSView {
     /// Draws `model`'s rows past those it holds and those changed since it last drew (a view made
     /// for a model drawn before draws every row), the messages sending from this Mac after them,
     /// and the working line, as `working` says it, at `now`, holding back the row it speaks for.
+    /// A row holding the keys that leaves, a card folded or withdrawn, gives them to the composer,
+    /// so the next words typed are never lost.
     func draw(_ model: ChatModel, working said: ChatConversation.Working?, now: Date) {
+        let rowHeld = keysInARow
         let known = heights.count
         rows = model.rows
         for index in known ..< rows.count {
@@ -159,6 +162,13 @@ final class ConversationView: NSView {
         showPending(model.sending.filter { !$0.queued }.map(\.text))
         if pinned, let asking = (known ..< rows.count).last(where: { Self.asks(rows[$0]) }) { arriving = asking }
         relayout()
+        if rowHeld, !keysInARow { host?.keysLeft() }
+    }
+
+    /// The window's keys, key or not, are held inside one of its rows.
+    private var keysInARow: Bool {
+        guard let holder = KeyHolder.of(window?.firstResponder) as? NSView else { return false }
+        return live.values.contains { holder.isDescendant(of: $0) }
     }
 
     private static func asks(_ row: ChatModel.Row) -> Bool {

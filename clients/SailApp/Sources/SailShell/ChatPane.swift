@@ -303,6 +303,10 @@ final class ChatPane: NSView, CardHost {
         drawNow()
     }
 
+    func keysLeft() {
+        focusField()
+    }
+
     /// Try Again: `text` sent again as a new message, the field left as it is.
     func sendAgain(_ text: String) {
         Task { [weak self] in

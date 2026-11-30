@@ -56,11 +56,13 @@ actor GoldenDesk: Transport {
     }
 
     /// From now on `route` is answered as the golden `name` was, `after` it was asked: a call
-    /// under way long enough to be seen.
+    /// under way long enough to be seen. A workspace's agents answered so answer its sign-ins'
+    /// read too, until a step answers that read apart.
     func answer(_ route: String, as name: String, after: Duration = .zero) throws {
         let exchange = try Exchange(name)
         answers[route] = HTTPResponse(status: exchange.status, headers: exchange.headers, body: exchange.body)
         held[route] = after
+        if !route.hasSuffix(Self.signIns) { answers[route + Self.signIns] = nil }
     }
 
     /// From now on `route` is answered as the golden `name` was, every `from` in its answer `to`:
@@ -243,8 +245,10 @@ actor GoldenDesk: Transport {
     /// A workspace's agents asked with its sign-ins are answered as a step set its agents, so the
     /// sign-ins a golden says are read where the app asks them.
     static func withoutSignIns(_ route: String) -> String {
-        route.hasSuffix("/agents?sign_ins=true") ? String(route.dropLast("?sign_ins=true".count)) : route
+        route.hasSuffix("/agents" + signIns) ? String(route.dropLast(signIns.count)) : route
     }
+
+    private static let signIns = "?sign_ins=true"
 
     /// `listing` as the API writes it: snake-case keys and instants with milliseconds.
     static func encoded(_ listing: RunnerSessions) -> Data {

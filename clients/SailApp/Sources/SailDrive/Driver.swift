@@ -348,7 +348,7 @@ final class Driver {
                 key(character)
                 await Task.yield()
             }
-            return (true, "typed \(text.count) keys")
+            return (true, "typed \(text.count) keys; \(whereKeysGo)")
         }
         if let press = step.press {
             guard let key = Keys.named(press, modifiers: step.modifiers ?? []) else { return (false, "no key named \(press)") }
@@ -886,7 +886,13 @@ final class Driver {
         let window = shell.window
         return "the app is \(NSApp.isActive ? "" : "not ")active, its window is \(window.occlusionState.contains(.visible) ? "" : "not ")"
             + "visible and \(window.isKeyWindow ? "" : "not ")key, the app in front is "
-            + (NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")
+            + (NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none") + "; " + whereKeysGo
+    }
+
+    /// Which window is key and what holds its keys: where a typed key goes.
+    var whereKeysGo: String {
+        let window = NSApp.keyWindow, holder = KeyHolder.of(window?.firstResponder)
+        return "key window \(window.map { "\(type(of: $0)) “\($0.title)”" } ?? "none"), its keys held by \(holder.map { String(describing: type(of: $0)) } ?? "nothing")"
     }
 
     /// The whole screen as it is, so whatever covered the window is seen.

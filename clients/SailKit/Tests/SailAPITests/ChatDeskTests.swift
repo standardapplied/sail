@@ -151,6 +151,22 @@ import Testing
         #expect(try await client.send(try .openChat(agent, workspace: "dock", project: "harbor")).session != opened.session)
     }
 
+    /// A holding desk loses no release that comes before the call: the call passes; and a call it
+    /// holds ends once its task is cancelled, as a test's time limit cancels it.
+    @Test func aHoldingDeskKeepsAnEarlyReleaseAndLetsACancelledCallGo() async throws {
+        let agent = ChatAgent(harness: "claude-code", mode: "default", inside: false)
+        let early = HoldingDesk(try ChatDesk(), holding: "/chats"), late = HoldingDesk(try ChatDesk(), holding: "/chats")
+        early.release()
+        let first = try await SailClient(transport: early, token: "tok") {}.send(try .openChat(agent, workspace: "dock", project: "harbor"))
+        #expect(!first.session.isEmpty && early.arrived == 1)
+        let calls = SailClient(transport: late, token: "tok") {}
+        let held = Task { try await calls.send(try .openChat(agent, workspace: "dock", project: "harbor")) }
+        await late.holding()
+        held.cancel()
+        _ = await held.result
+        #expect(late.arrived == 1)
+    }
+
     /// Given a clock, it stamps every item it logs with it, the goldens' own included, as a live
     /// server stamps them; without one, the goldens' time stands.
     @Test func aClockStampsEveryItemItLogs() async throws {

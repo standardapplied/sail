@@ -219,8 +219,9 @@ extension Driver {
         if let title = step.chatPress {
             let found = { bench.cardControl(title) }
             guard await waitUntil(step.seconds ?? 10, { found() != nil }), let button = found() else { return (false, "no card offers \(title): \(shell.thisMac.chatWords)") }
+            let before = whereKeysGo
             let clicked = await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
-            return (clicked, "\(clicked ? "clicked" : "could not click") \(title)")
+            return (clicked, "\(clicked ? "clicked" : "could not click") \(title); before, \(before); after, \(whereKeysGo)")
         }
         if let body = step.chatPosted {
             func object(_ data: Data?) -> NSDictionary? {

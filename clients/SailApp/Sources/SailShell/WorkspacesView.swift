@@ -703,7 +703,7 @@ public final class WorkspacesView: NSView {
             guard let self else { return }
             let inUse = await useStored(stored, by: client)
             guard era == self.era else { return }
-            let answer = await Self.result { () async throws(SailError) in try await client.send(.agents(workspace: place.name, project: place.project)) }
+            let answer = await Self.result { () async throws(SailError) in try await client.send(.agents(workspace: place.name, project: place.project, signIns: true)) }
             guard era == self.era, newSession.isOpen, startingIn.map({ $0 == place }) == true else { return }
             newSession.show(said(answer), memory: memory, stored: inUse ? line : notUsed, harness: stored.harness, inUse: inUse)
         }

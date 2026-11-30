@@ -114,6 +114,7 @@ import Testing
         panel.choose(way: .key)
         #expect(panel.way(of: claude.harness) == .key && NewSessionWords.line(claude, way: .key) == "API key “default”")
         #expect(NewSessionWords.signInHelp(claude, way: .key) == nil && NewSessionWords.signInHelp(codex, way: .key) == nil, "the menu's other item is said again under it")
+        #expect(NewSessionWords.signInHelp(claude, way: .key, form: .chat) == nil, "a chat on the key was told it signs in")
         #expect(NewSessionWords.primary(panel.readiness) == "Start Claude Code")
         let made = panel.start()
         #expect(made?.wire == SessionAgent(harness: claude.harness, mode: claude.modeDefault, inside: false))

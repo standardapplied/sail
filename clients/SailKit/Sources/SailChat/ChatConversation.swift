@@ -43,8 +43,14 @@ public final class ChatConversation {
     /// The mode a new chat opens in, chosen before its first message.
     private var opensIn: String?
     private let client: @MainActor () -> SailClient?
-    /// The window's sign-ins, nil where none is asked.
-    public var signIn: SignInFlow?
+    /// The window's sign-ins, nil where none is asked; taken only by a chat whose agent signs in
+    /// inside its workspace: a chat on the person's key never reads one or waits for one.
+    public var signIn: SignInFlow? {
+        get { signIns }
+        set { signIns = agent.inside ? newValue : nil }
+    }
+
+    private var signIns: SignInFlow?
     /// What it was last followed or sent with, which a message held for the sign-in is sent with.
     private var readers: ChatReaders?
     /// The message this pane sent last, whose turn coming back signed out opens the sign-in.
