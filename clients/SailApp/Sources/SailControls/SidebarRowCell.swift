@@ -15,7 +15,7 @@ public final class Tile: NSView {
     private let name: String
     package let icon: LineIcon?
     package let bare: Bool
-    package let quiet: Bool
+    private let quiet: Bool
     private let mono: LabelFont
     /// The chosen project's: outlined and lettered in full ink.
     package var chosen = false {

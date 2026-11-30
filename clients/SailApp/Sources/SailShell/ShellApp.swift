@@ -146,8 +146,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The app came to the front, at launch too: who is signed in asked again, this Mac's name read
-    /// again, and its workspaces looked at, gone ones said so and those come back found, in a task of its own, as a
-    /// disk that does not answer holds that look alone.
+    /// again, and its workspaces looked at, gone ones said so and those come back found, in a task
+    /// of its own, as a disk that does not answer holds that look alone.
     public func applicationDidBecomeActive(_: Notification) {
         askWhoIsSignedIn()
         workspaces.readMacName()
