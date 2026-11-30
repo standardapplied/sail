@@ -58,14 +58,15 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public convenience init(
         bundle: Bundle, passkeys: (@escaping @MainActor @Sendable () -> NSWindow?) -> any PasskeyAuthenticator = { PlatformPasskeys(anchor: $0) },
         connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) },
-        longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) }
+        longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) },
+        vault: any TokenVault = KeychainVault()
     ) throws(ShellError) {
         guard let resources = bundle.resourceURL else { throw .resources("the app's bundle has no resources folder") }
         let helper = bundle.bundleURL.appending(path: "Contents/Helpers/sail").path
         Self.takeRememberedAppearance(from: .standard)
         try self.init(
             fonts: resources.appending(path: "Fonts"), helper: FileManager.default.isExecutableFile(atPath: helper) ? helper : nil,
-            look: Self.look(of: NSApplication.shared.effectiveAppearance), passkeys: passkeys, connect: connect, longPoll: longPoll
+            look: Self.look(of: NSApplication.shared.effectiveAppearance), passkeys: passkeys, connect: connect, longPoll: longPoll, vault: vault
         )
     }
 
@@ -501,13 +502,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         passkeys: (@escaping @MainActor @Sendable () -> NSWindow?) -> any PasskeyAuthenticator = { PlatformPasskeys(anchor: $0) },
         connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) },
         longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) },
-        configure: @MainActor (ShellApp) -> Void = { _ in }
+        vault: any TokenVault = KeychainVault(), configure: @MainActor (ShellApp) -> Void = { _ in }
     ) -> Never {
         let application = NSApplication.shared
         application.setActivationPolicy(.regular)
         let shell: ShellApp
         do {
-            shell = try ShellApp(bundle: .main, passkeys: passkeys, connect: connect, longPoll: longPoll)
+            shell = try ShellApp(bundle: .main, passkeys: passkeys, connect: connect, longPoll: longPoll, vault: vault)
         } catch {
             let alert = NSAlert()
             alert.messageText = "\(title) cannot start"
