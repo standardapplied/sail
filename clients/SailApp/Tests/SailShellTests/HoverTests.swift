@@ -1,5 +1,6 @@
 import AppKit
 import SailAPI
+import SailChat
 @testable import SailControls
 import SailLook
 @testable import SailShell
@@ -109,6 +110,23 @@ import Testing
             view.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: middle, in: view))
             #expect(fill() != look.fillPressed, "\(type(of: view)) let go kept its press")
         }
+    }
+
+    /// What a chat's card offers to click answers the pointer: a choice stands on a row's hover
+    /// fill (a chosen one keeps the soft accent), and the Always Allow line's words and chevron
+    /// step up to the secondary ink.
+    @Test func aCardsChoicesAndItsLineAnswerThePointer() throws {
+        let ink = try ChatPaneTests.ink, look = ink.look
+        let choice = ChoiceRow(label: "Yes", about: nil, multiple: false, ink: ink)
+        #expect(choice.fill == nil)
+        Hover.put(over: choice, true)
+        #expect(choice.fill == look.fillHover, "a choice under the pointer stands on \(String(describing: choice.fill))")
+        choice.show(chosen: true, words: "")
+        #expect(choice.fill == look.fillSelected, "a chosen choice under the pointer lost its fill")
+        let line = Disclosure(ChatWords.alwaysKeeps, ink: ink)
+        #expect(line.wordsInk == look.textTertiary)
+        Hover.put(over: line, true)
+        #expect(line.wordsInk == look.textSecondary && line.words.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(look.textSecondary))
     }
 
     /// An agent's check under the pointer turns its edge to ink, as a bordered control's; disabled,
