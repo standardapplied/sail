@@ -32,9 +32,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -307,12 +307,15 @@ public final class WorkspaceDoors {
    * AgentStarts}), on the workspace's instance as Incus answers for it alone ({@link
    * Workspaces#findOne}), never a list of every instance's state, since a person waits on this
    * answer to see New session. Whether a running workspace holds each installed harness's own
-   * sign-in is read in it ({@link WorkspaceSignIns}); a stopped one is not started to read it. Each
-   * offer holds the forms this runner opens, a terminal only with its door ({@code terminal}), as
-   * {@link AgentOffersResponse#opening} keeps them, and the answer says whether it has that door.
+   * sign-in is read in it ({@link WorkspaceSignIns}) only when asked ({@code readSignIns}), since
+   * that runs each harness's status there and New session does not wait for it; a stopped one is
+   * not started to read it. Each offer holds the forms this runner opens, a terminal only with its
+   * door ({@code terminal}), as {@link AgentOffersResponse#opening} keeps them, and the answer says
+   * whether it has that door.
    */
   public AgentOffersResponse agents(
-      ProjectDefinition config, String name, FdeStore fdes, boolean terminal) throws Exception {
+      ProjectDefinition config, String name, FdeStore fdes, boolean terminal, boolean readSignIns)
+      throws Exception {
     var project = config.name();
     var found =
         workspaces.findOne(project, name).orElseThrow(() -> Workspaces.absent(project, name));
@@ -332,12 +335,12 @@ public final class WorkspaceDoors {
       AgentStarts.notInstalled(config, harness)
           .ifPresent(refusal -> notInstalled.put(harness, refusal));
     }
-    var signInFiles =
-        Harnesses.all().stream()
-            .filter(harness -> !notInstalled.containsKey(harness))
-            .map(harness -> harness.signIn().file())
-            .toList();
-    var held = running ? signIns.held(found.name(), signInFiles) : Optional.<Set<String>>empty();
+    var installed =
+        Harnesses.all().stream().filter(harness -> !notInstalled.containsKey(harness)).toList();
+    var held =
+        running && readSignIns
+            ? signIns.held(found.name(), installed)
+            : Optional.<Map<String, Boolean>>empty();
     var offered = new ArrayList<AgentOffer>();
     for (var harness : Harnesses.all()) {
       if (notInstalled.containsKey(harness)) {
@@ -345,7 +348,7 @@ public final class WorkspaceDoors {
             new AgentOffer(harness, null, false, null, notInstalled.get(harness), terminal));
         continue;
       }
-      var signedIn = held.map(files -> files.contains(harness.signIn().file())).orElse(null);
+      var signedIn = held.map(answers -> answers.get(harness.yamlName())).orElse(null);
       var key = fdes.logins().defaultFor(fdeId, harness).map(LoginStore.Login::row).orElse(null);
       offered.add(new AgentOffer(harness, key, true, signedIn, null, terminal));
     }

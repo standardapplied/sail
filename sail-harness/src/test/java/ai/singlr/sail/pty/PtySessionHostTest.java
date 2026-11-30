@@ -1484,6 +1484,66 @@ class PtySessionHostTest {
   }
 
   /**
+   * A session that ended before its opener's attach arrived, as a sign-in whose harness is not
+   * installed does within milliseconds, is replayed with its end: what it printed, then how it
+   * ended, never a refusal that hides both. Only for {@link PtySessionHost#JUST_ENDED} by the
+   * host's clock, and only while its ring is kept: one ended longer ago, or one a yield ended and
+   * whose ring went with it, is refused as before.
+   */
+  @Test
+  void aSessionThatEndedJustBeforeItsAttachIsReplayedWithItsEnd() throws Exception {
+    var skew = new AtomicLong();
+    network = clocked(() -> System.nanoTime() + skew.get());
+    try (var ignored = startHost()) {
+      try (var uday = connect("tok-uday")) {
+        PtyWire.write(
+            uday,
+            new PtyMessage.Create(
+                "quick",
+                List.of("sh", "-c", "echo Claude Code is not installed; exit 127"),
+                "/tmp",
+                "",
+                "",
+                80,
+                24));
+        assertInstanceOf(PtyMessage.Ok.class, readControl(uday));
+        create(uday, "yielded", "");
+        awaitCorpse(uday, "quick");
+      }
+      try (var dispatch = connect(dispatchCredential())) {
+        PtyWire.write(dispatch, new PtyMessage.Yield("yielded", "yielded to run 7"));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(dispatch));
+      }
+      try (var uday = connect("tok-uday")) {
+        PtyWire.write(uday, new PtyMessage.Attach("quick", true));
+        assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(uday));
+        assertAttachPrologue(uday);
+        var printed = new StringBuilder();
+        PtyMessage frame;
+        while ((frame = PtyWire.read(uday)) instanceof PtyMessage.Output(var seq, var bytes)) {
+          printed.append(new String(bytes, StandardCharsets.UTF_8));
+        }
+        assertTrue(printed.toString().contains("Claude Code is not installed"), printed.toString());
+        assertInstanceOf(PtyMessage.ReplayEnd.class, frame);
+        assertEquals(new PtyMessage.SessionEnded("exited(127)"), PtyWire.read(uday));
+      }
+      try (var uday = connect("tok-uday")) {
+        PtyWire.write(uday, new PtyMessage.Attach("yielded", true));
+        assertEquals(
+            new PtyMessage.Err("No live session 'yielded' to attach."),
+            PtyWire.read(uday),
+            "a yield's ring went with it");
+        skew.set(PtySessionHost.JUST_ENDED.toNanos() + 1);
+        PtyWire.write(uday, new PtyMessage.Attach("quick", true));
+        assertEquals(
+            new PtyMessage.Err("No live session 'quick' to attach."),
+            PtyWire.read(uday),
+            "an end longer ago is refused");
+      }
+    }
+  }
+
+  /**
    * An ended entry is a record of how a session ended, not a session: anyone may open one of its
    * name, which replaces the record, as the owner's own reuse does.
    */

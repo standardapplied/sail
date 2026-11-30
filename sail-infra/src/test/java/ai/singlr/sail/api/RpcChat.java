@@ -51,6 +51,11 @@ final class RpcChat implements HarnessChat {
   }
 
   @Override
+  public String signInWord() {
+    return "/login";
+  }
+
+  @Override
   public ChatItem.ToolKind kind(String tool) {
     return "run".equals(tool) ? ChatItem.ToolKind.COMMAND : ChatItem.ToolKind.OTHER;
   }

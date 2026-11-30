@@ -120,6 +120,15 @@ final class ClaudeCodeChat implements HarnessChat {
     return true;
   }
 
+  /**
+   * Claude Code's {@code /login}, which its print mode answers "/login isn't available in this
+   * environment." and signs nothing in (2.1.327, measured).
+   */
+  @Override
+  public String signInWord() {
+    return "/login";
+  }
+
   @Override
   public List<Harness.Mode> modes() {
     return List.of(

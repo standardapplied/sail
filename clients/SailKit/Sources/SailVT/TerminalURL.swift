@@ -26,6 +26,13 @@ public enum TerminalURL {
         return nil
     }
 
+    /// Every address in `text`, in order, each as ``find(in:at:)`` reads one.
+    public static func addresses(in text: String) -> [String] {
+        guard let pattern else { return [] }
+        let line = text as NSString
+        return pattern.matches(in: text, range: NSRange(location: 0, length: line.length)).map { trimmed(line.substring(with: $0.range)) }
+    }
+
     /// `address` less what ends a sentence after it, and closing brackets it never opened.
     private static func trimmed(_ address: String) -> String {
         var kept = Substring(address)

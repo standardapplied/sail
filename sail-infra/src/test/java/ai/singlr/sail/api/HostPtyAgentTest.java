@@ -49,8 +49,9 @@ import org.junit.jupiter.api.io.TempDir;
 class HostPtyAgentTest {
 
   private static final PtyMessage.Agent CLAUDE =
-      new PtyMessage.Agent("claude-code", "bypassPermissions", false);
-  private static final PtyMessage.Agent CODEX = new PtyMessage.Agent("codex", "full-access", false);
+      new PtyMessage.Agent("claude-code", "bypassPermissions", false, false);
+  private static final PtyMessage.Agent CODEX =
+      new PtyMessage.Agent("codex", "full-access", false, false);
 
   @TempDir Path dir;
 
@@ -282,21 +283,26 @@ class HostPtyAgentTest {
   void anAgentThatSignsInInsideNeedsNoStoredLogin() throws IOException {
     assertEquals(
         Optional.empty(),
-        lane.admitAgent("acme", "spare", new PtyMessage.Agent("codex", "full-access", true), bob));
+        lane.admitAgent(
+            "acme", "spare", new PtyMessage.Agent("codex", "full-access", true, false), bob));
     assertTrue(
-        lane.admitAgent("acme", "spare", new PtyMessage.Agent("claude-code", "default", false), bob)
+        lane.admitAgent(
+                "acme", "spare", new PtyMessage.Agent("claude-code", "default", false, false), bob)
             .isPresent(),
         "bob has a default Claude Code key");
     assertEquals(
         Optional.empty(),
         lane.admitAgent(
-            "acme", "spare", new PtyMessage.Agent("claude-code", "default", true), bob));
+            "acme", "spare", new PtyMessage.Agent("claude-code", "default", true, false), bob));
     var foreign =
         assertThrows(
             Remedied.Io.class,
             () ->
                 lane.admitAgent(
-                    "acme", "dock", new PtyMessage.Agent("codex", "full-access", true), bob));
+                    "acme",
+                    "dock",
+                    new PtyMessage.Agent("codex", "full-access", true, false),
+                    bob));
     assertTrue(foreign.reason().startsWith("dock is ada's workspace"), foreign.reason());
   }
 

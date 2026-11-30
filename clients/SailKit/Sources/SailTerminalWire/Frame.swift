@@ -1,6 +1,6 @@
 import SailAPI
 
-/// One message of the `SAILPTY8` terminal protocol, in either direction: the host's `PtyMessage`.
+/// One message of the `SAILPTY9` terminal protocol, in either direction: the host's `PtyMessage`.
 /// The client sends the requests and receives the notifications; both are modelled so every frame
 /// round-trips through ``FrameCodec``.
 public enum Frame: Equatable, Sendable {
@@ -363,19 +363,28 @@ public struct TerminalSize: Equatable, Sendable {
 
 /// The harness a session runs, by the host's name for it (`claude-code`, `codex`), in one of the
 /// harness's own modes, signed in with its person's stored login, or, `inside`, with none handed
-/// over, so the person signs in with the harness's own login there. ``none`` for a command.
+/// over, so the person signs in with the harness's own login there. A `signIn` session runs the
+/// harness's own sign-in instead (``signIn(_:)``), its command the host's. ``none`` for a command.
 public struct SessionAgent: Equatable, Sendable {
     public var harness: String
     public var mode: String
     public var inside: Bool
+    public var signIn: Bool
 
-    public init(harness: String, mode: String, inside: Bool = false) {
+    /// A sign-in is always `inside`: nothing is handed to it.
+    public init(harness: String, mode: String, inside: Bool = false, signIn: Bool = false) {
         self.harness = harness
         self.mode = mode
-        self.inside = inside
+        self.inside = inside || signIn
+        self.signIn = signIn
     }
 
     public static let none = SessionAgent(harness: "", mode: "")
+
+    /// A session of `harness`'s own sign-in, in no mode and with nothing handed over.
+    public static func signIn(_ harness: String) -> SessionAgent {
+        SessionAgent(harness: harness, mode: "", signIn: true)
+    }
 
     /// Whether this names no harness: a session that runs a command.
     public var isNone: Bool { harness.isEmpty }

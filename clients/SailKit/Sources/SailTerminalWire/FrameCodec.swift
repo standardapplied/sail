@@ -1,6 +1,6 @@
 import SailAPI
 
-/// The `SAILPTY8` framing, byte for byte as the host's `PtyWire` writes it: a big-endian `Int32`
+/// The `SAILPTY9` framing, byte for byte as the host's `PtyWire` writes it: a big-endian `Int32`
 /// length, then the payload, a type byte and its fields. Integers are big-endian; strings and byte
 /// blobs are an `Int32` length and the bytes; a list is an `Int32` count and its entries.
 public enum FrameCodec {
@@ -257,7 +257,7 @@ private extension FileEntry {
 
 private extension SessionAgent {
     var fields: [Field] {
-        [.string(harness), .string(mode), .bool(inside)]
+        [.string(harness), .string(mode), .bool(inside), .bool(signIn)]
     }
 }
 
@@ -434,7 +434,7 @@ private struct Cursor {
     }
 
     private mutating func agent() throws(TerminalWireError) -> SessionAgent {
-        SessionAgent(harness: try string(), mode: try string(), inside: try bool())
+        SessionAgent(harness: try string(), mode: try string(), inside: try bool(), signIn: try bool())
     }
 
 

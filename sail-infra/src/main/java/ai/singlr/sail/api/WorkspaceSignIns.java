@@ -7,27 +7,37 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.ContainerExec;
 import ai.singlr.sail.engine.ShellExec;
+import ai.singlr.sail.harness.Harness;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Which harnesses' own sign-ins a running workspace holds ({@code SignIn.file}), read as its dev
- * user in one command for them all: a regular file that is there and not empty, as {@code test -f}
- * and {@code test -s} stat it, through a link as the harness would read it. No file is opened or
- * read.
+ * Which harnesses' own sign-ins a running workspace holds, as each harness's own status command
+ * says by its exit ({@link ai.singlr.sail.harness.SignIn#status}: 0 yes, the exit its adapter
+ * declares for no ({@link ai.singlr.sail.harness.SignIn#signedOut}), anything else no answer), run
+ * as its dev user in one login shell for them all, as every lookup of a harness is, since its
+ * installer puts it where only the profile's {@code PATH} finds it: nothing a status prints is
+ * read, so no account's name or address leaves the workspace, and Sail opens no harness's store.
+ * Read afresh on each ask, so a sign-in made in a person's own terminal shows at the next.
  */
 final class WorkspaceSignIns {
 
-  /** Prints each file argument, under {@code $HOME}, that is a regular file and not empty. */
+  /**
+   * Run with pairs of arguments, a harness's name and its status command: prints each harness's
+   * name and how its status exited, its own output and errors thrown away and its input empty; the
+   * statuses run side by side, each within 3 seconds, so the read costs about its slowest and one
+   * that hangs costs only its own harness, which then exits 124, no answer.
+   */
   static final String HELD =
-      "for file; do [ -f \"$HOME/$file\" ] && [ -s \"$HOME/$file\" ] && echo \"$file\"; done;"
-          + " exit 0";
+      "while [ $# -gt 1 ]; do ( timeout 3 sh -c \"$2\" < /dev/null > /dev/null 2>&1;"
+          + " echo \"$1 $?\" ) & shift 2; done; wait; exit 0";
 
   /** How long the read waits on its workspace before the route answers without it. */
   static final Duration TIMEOUT = Duration.ofSeconds(5);
@@ -38,24 +48,66 @@ final class WorkspaceSignIns {
     this.shell = Objects.requireNonNull(shell, "shell");
   }
 
-  /**
-   * Which of {@code files} running workspace {@code instance} holds; empty when that cannot be
-   * read: Incus did not answer in {@link #TIMEOUT}, or the command failed. Asked of no file, it
-   * holds none, and nothing runs.
-   */
-  Optional<Set<String>> held(String instance, List<String> files) throws InterruptedException {
-    if (files.isEmpty()) {
-      return Optional.of(Set.of());
+  /** The read of {@code harnesses}' statuses, as the dev user runs it in the workspace. */
+  static List<String> command(List<Harness> harnesses) {
+    var command = new ArrayList<>(List.of("bash", "-lc", HELD, "sail-sign-ins"));
+    for (var harness : harnesses) {
+      command.add(harness.yamlName());
+      command.add(harness.signIn().status());
     }
-    var command = new ArrayList<>(List.of("sh", "-c", HELD, "sail-sign-ins"));
-    command.addAll(files);
+    return command;
+  }
+
+  /**
+   * Whether running workspace {@code instance} holds each of {@code harnesses}' own sign-ins, by
+   * name, for each whose status answered; empty when nothing can be read: Incus did not answer in
+   * {@link #TIMEOUT}, or the command failed. Asked of no harness, nothing runs.
+   */
+  Optional<Map<String, Boolean>> held(String instance, List<Harness> harnesses)
+      throws InterruptedException {
+    if (harnesses.isEmpty()) {
+      return Optional.of(Map.of());
+    }
     try {
-      var read = shell.exec(ContainerExec.asDevUser(instance, command), null, TIMEOUT);
+      var read = shell.exec(ContainerExec.asDevUser(instance, command(harnesses)), null, TIMEOUT);
       return read.ok()
-          ? Optional.of(Set.copyOf(read.stdout().lines().filter(files::contains).toList()))
+          ? Optional.of(answers(read.stdout(), signedOutExits(harnesses)))
           : Optional.empty();
     } catch (IOException | TimeoutException unanswered) {
       return Optional.empty();
     }
+  }
+
+  /** Each of {@code harnesses} by name, and the exit its status declares for "signed out". */
+  static Map<String, String> signedOutExits(List<Harness> harnesses) {
+    var exits = new HashMap<String, String>();
+    harnesses.forEach(
+        harness -> exits.put(harness.yamlName(), String.valueOf(harness.signIn().signedOut())));
+    return Map.copyOf(exits);
+  }
+
+  /**
+   * What {@code printed} by {@link #HELD} says of the harnesses named in {@code signedOut}, each
+   * beside the exit its status declares for "signed out": each one's last line, so a profile's line
+   * before the read's is overruled, taken for signed in at 0, signed out at its declared exit, and
+   * for no answer at any other.
+   */
+  static Map<String, Boolean> answers(String printed, Map<String, String> signedOut) {
+    var answers = new HashMap<String, Boolean>();
+    printed
+        .lines()
+        .map(line -> line.split(" ", -1))
+        .filter(said -> said.length == 2 && signedOut.containsKey(said[0]))
+        .forEach(
+            said -> {
+              if (said[1].equals("0")) {
+                answers.put(said[0], true);
+              } else if (said[1].equals(signedOut.get(said[0]))) {
+                answers.put(said[0], false);
+              } else {
+                answers.remove(said[0]);
+              }
+            });
+    return Map.copyOf(answers);
   }
 }

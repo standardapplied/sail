@@ -24,7 +24,7 @@ import java.util.List;
  */
 public final class PtyWire {
 
-  static final byte[] MAGIC = "SAILPTY8".getBytes(StandardCharsets.US_ASCII);
+  static final byte[] MAGIC = "SAILPTY9".getBytes(StandardCharsets.US_ASCII);
   static final int MAX_FRAME = 1 << 20;
 
   private PtyWire() {}
@@ -46,7 +46,7 @@ public final class PtyWire {
     var peer = ByteBuffer.allocate(MAGIC.length);
     readFully(in, peer);
     if (!ByteBuffer.wrap(MAGIC).equals(peer.flip())) {
-      throw new IOException("Peer is not speaking sail pty protocol v8; refusing the connection.");
+      throw new IOException("Peer is not speaking sail pty protocol v9; refusing the connection.");
     }
   }
 
@@ -444,13 +444,19 @@ public final class PtyWire {
     return encodeAgent(out.i64(info.createdAtMillis()).string(info.endedReason()), info.agent());
   }
 
-  /** The harness a session runs, its mode and whether it signs in inside: blank for a command. */
+  /**
+   * The harness a session runs, its mode, whether it signs in inside and whether it is the
+   * harness's own sign-in: blank for a command.
+   */
   private static Writer encodeAgent(Writer out, PtyMessage.Agent agent) {
-    return out.string(agent.harness()).string(agent.mode()).bool(agent.inside());
+    return out.string(agent.harness())
+        .string(agent.mode())
+        .bool(agent.inside())
+        .bool(agent.signIn());
   }
 
   private static PtyMessage.Agent agent(ByteBuffer in) throws IOException {
-    return new PtyMessage.Agent(string(in), string(in), in.get() == 1);
+    return new PtyMessage.Agent(string(in), string(in), in.get() == 1, in.get() == 1);
   }
 
   private static PtyMessage decode(ByteBuffer in) throws IOException {

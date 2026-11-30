@@ -13,8 +13,9 @@ import Synchronization
 /// to a request held, logged as `answered` by its person, and refuses one answered or withdrawn
 /// already, or Always where none is offered; it puts a chat in a mode between turns, logged as
 /// `mode_set`, and refuses one while a turn is open. Seeded from `chat-items*.json` goldens;
-/// every item it logs starts as the server's own of its type, in `chat/items.json`. Any other
-/// route is unreachable through it.
+/// every item it logs starts as the server's own of its type, in `chat/items.json`. It answers a
+/// workspace's agents asked with their sign-ins as a golden says them (``agents(as:)``), what a
+/// chat reads of its harness's sign-in. Any other route is unreachable through it.
 public final class ChatDesk: Transport, Sendable {
     private struct Chat {
         var items: [(seq: Int64, json: Data)] = []
@@ -37,6 +38,7 @@ public final class ChatDesk: Transport, Sendable {
         var watchers: [(count: Int, waiter: CheckedContinuation<Void, Never>)] = []
         var opened = 0
         var refusing: [Call: String] = [:]
+        var agents = "workspace-agents-dock-signed-in"
     }
 
     /// A call the app makes of a chat, which a test can have refused once.
@@ -90,6 +92,16 @@ public final class ChatDesk: Transport, Sendable {
         return try log(in: session) { _, seq in Self.item(item, seq: seq, fields) }.seq
     }
 
+    /// The words of the messages chat `session` logged, in order: a message is in its log only once
+    /// its request is answered, after ``requests`` holds it.
+    public func messages(in session: String) -> [String] {
+        state.withLock { state in
+            (state.chats[session]?.items ?? []).compactMap { item in
+                (try? JSONSerialization.jsonObject(with: item.json) as? [String: Any]).flatMap { $0["type"] as? String == "message" ? $0["text"] as? String : nil }
+            }
+        }
+    }
+
     /// The seqs of the messages chat `session` logged while a turn was open, in order.
     public func queued(in session: String) -> [Int64] {
         state.withLock { state in
@@ -141,6 +153,11 @@ public final class ChatDesk: Transport, Sendable {
         answer { $0.session == session }
     }
 
+    /// A workspace's agents are answered as the golden `name` from now on.
+    public func agents(as name: String) {
+        state.withLock { $0.agents = name }
+    }
+
     /// The next `call` is refused as the golden `name` answers.
     public func refuse(_ call: Call, as name: String) {
         state.withLock { $0.refusing[call] = name }
@@ -179,8 +196,9 @@ public final class ChatDesk: Transport, Sendable {
 
     public func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
         state.withLock { $0.requests.append(request) }
-        let route = try Route(request)
         if state.withLock({ $0.signedOut }) { return Self.signedOut }
+        if request.method == .get, request.path.hasSuffix("/agents?sign_ins=true") { return Self.recorded(state.withLock { $0.agents }) }
+        let route = try Route(request)
         if let call = route.call, let refusal = state.withLock({ $0.refusing.removeValue(forKey: call) }) { return Self.recorded(refusal) }
         if case .open = route.what { return opened() }
         guard state.withLock({ $0.chats[route.session] != nil }) else { return Self.notFound }
@@ -440,11 +458,23 @@ extension Task where Failure == any Error {
     }
 }
 
+extension Task where Failure == Never {
+    /// The task's value, the task cancelled when the test awaiting it is.
+    public var awaited: Success {
+        get async {
+            await withTaskCancellationHandler { await value } onCancel: { cancel() }
+        }
+    }
+}
+
 /// A desk that holds the first call to a path ending in `suffix` until let go, and counts the
-/// calls to such a path that reached it.
+/// calls to such a path that reached it. A release that comes before the call is kept, and the
+/// held call ends once its task is cancelled, so a test whose order a regression changes fails
+/// with its time limit rather than hanging.
 public final class HoldingDesk: Transport, Sendable {
     private struct State {
         var arrived = 0
+        var released = false
         var held: CheckedContinuation<Void, Never>?
         var watcher: CheckedContinuation<Void, Never>?
     }
@@ -462,38 +492,63 @@ public final class HoldingDesk: Transport, Sendable {
         state.withLock { $0.arrived }
     }
 
-    /// Returns once the first such call is held.
+    /// Returns once the first such call came, held unless let go before it, or once the waiting
+    /// task is cancelled, as a test's time limit cancels it, so a call that never comes fails the
+    /// test rather than hanging it.
     public func holding() async {
-        await withCheckedContinuation { (watching: CheckedContinuation<Void, Never>) in
-            let now = state.withLock { state in
-                if state.held == nil { state.watcher = watching }
-                return state.held != nil
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (watching: CheckedContinuation<Void, Never>) in
+                let now = state.withLock { state in
+                    let now = state.arrived > 0 || Task.isCancelled
+                    if !now { state.watcher = watching }
+                    return now
+                }
+                if now { watching.resume() }
             }
-            if now { watching.resume() }
+        } onCancel: {
+            state.withLock { state in
+                defer { state.watcher = nil }
+                return state.watcher
+            }?.resume()
         }
     }
 
+    /// Lets the held call go, and every such call after it: one that has not come yet is not held.
     public func release() {
         state.withLock { state in
+            state.released = true
             defer { state.held = nil }
             return state.held
         }?.resume()
     }
 
     public func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
-        if request.path.hasSuffix(suffix) {
+        if request.path.hasSuffix(suffix) { await held() }
+        return try await desk.send(request)
+    }
+
+    /// The first such call waits here until let go or until its task is cancelled; a later one,
+    /// or one let go before it came, passes at once.
+    private func held() async {
+        await withTaskCancellationHandler {
             await withCheckedContinuation { (holding: CheckedContinuation<Void, Never>) in
                 let (held, watcher) = state.withLock { state -> (Bool, CheckedContinuation<Void, Never>?) in
                     state.arrived += 1
                     guard state.arrived == 1 else { return (false, nil) }
-                    state.held = holding
                     defer { state.watcher = nil }
+                    guard !state.released, !Task.isCancelled else { return (false, state.watcher) }
+                    state.held = holding
                     return (true, state.watcher)
                 }
-                if held { watcher?.resume() } else { holding.resume() }
+                watcher?.resume()
+                if !held { holding.resume() }
             }
+        } onCancel: {
+            state.withLock { state in
+                defer { state.held = nil }
+                return state.held
+            }?.resume()
         }
-        return try await desk.send(request)
     }
 
     public func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {

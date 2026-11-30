@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.auth.Passkeys;
 import ai.singlr.sail.common.DateTimeUtils;
+import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.Engagement;
 import ai.singlr.sail.config.EngagementMode;
@@ -25,6 +26,7 @@ import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.harness.SessionForm;
+import ai.singlr.sail.harness.SignIn;
 import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.store.ChangeLog;
@@ -139,7 +141,8 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
           "agent",
           agent.none()
               ? null
-              : WorkspaceSessionsResponse.agent(agent.harness(), agent.mode(), agent.inside()));
+              : WorkspaceSessionsResponse.agent(
+                  agent.harness(), agent.mode(), agent.inside(), agent.signIn()));
       m.put("created_at", DateTimeUtils.format(createdAt));
       if (endedReason != null) m.put("ended_reason", endedReason);
       return m;
@@ -151,8 +154,12 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
     return new WorkspaceSessionsResponse(sessions, chats);
   }
 
-  /** The agent a session runs: its harness, as a person reads its name, its mode and its login. */
-  static Map<String, Object> agent(String harness, String mode, boolean inside) {
+  /**
+   * The agent a session runs: its harness, as a person reads its name, its mode and its login, and
+   * whether it runs the harness's own sign-in ({@code sign_in}), which is a chat's and never a tab
+   * of the person's.
+   */
+  static Map<String, Object> agent(String harness, String mode, boolean inside, boolean signIn) {
     return Map.of(
         "harness",
         harness,
@@ -161,7 +168,9 @@ record WorkspaceSessionsResponse(List<Session> sessions, List<ChatListing.Row> c
         "mode",
         mode,
         "login",
-        inside ? "inside" : "stored");
+        inside ? "inside" : "stored",
+        "sign_in",
+        signIn);
   }
 
   @Override
@@ -2268,7 +2277,11 @@ record AgentOffersResponse(
  * unavailable}); and the forms a session of it takes that this runner opens ({@link #forms}, a
  * terminal only where it has a terminal door, {@code terminal}), with, when it chats, its chat's
  * modes, the one a chat starts in, and whether a chat may take its sign-in inside ({@code chat}),
- * the same {@link Harness#chat} a chat's open reads.
+ * the same {@link Harness#chat} a chat's open reads; and, where a chat takes it and a terminal door
+ * lets a client run the harness's own sign-in ({@code PtyMessage.Agent#signIn}), how a chat signs a
+ * person in: the word typed in the harness to sign in, which a chat does not send, the one line New
+ * Session says of it, the line its sheet says beside the sign-in's terminal and the only hosts a
+ * link it prints is opened on ({@code chat.sign_in}, from {@link SignIn}).
  */
 record AgentOffer(
     Harness harness,
@@ -2278,6 +2291,12 @@ record AgentOffer(
     AgentStarts.OfferRefusal refusal,
     boolean terminal)
     implements Mappable {
+
+  /**
+   * How a chat signs a person in, said by New Session: the harness's own sign-in, opened for them
+   * in their workspace the first time a message finds it missing.
+   */
+  static final Remedy CHAT_SIGN_IN = Remedy.of("You sign in when you send your first message.");
 
   /** The forms of its harness's this runner opens now ({@link #opens}). */
   List<SessionForm> forms() {
@@ -2327,7 +2346,22 @@ record AgentOffer(
               var said = new LinkedHashMap<String, Object>();
               said.put("modes", modes(chat.modes()));
               said.put("mode_default", chat.modes().getFirst().name());
-              said.put("inside", inside && chat.signsInInside());
+              var signsIn = inside && chat.signsInInside();
+              said.put("inside", signsIn);
+              if (signsIn && terminal) {
+                var signIn = harness.signIn();
+                said.put(
+                    "sign_in",
+                    Map.of(
+                        "word",
+                        chat.signInWord(),
+                        "how",
+                        CHAT_SIGN_IN.toMaps(),
+                        "line",
+                        signIn.line().toMaps(),
+                        "hosts",
+                        signIn.hosts()));
+              }
               m.put("chat", said);
             });
     return m;

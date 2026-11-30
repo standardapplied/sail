@@ -343,6 +343,7 @@ class DropsTest {
               Drops.RESUMABLE,
               Drops.IDLE,
               () -> {
+                var time = now.get();
                 if (StackWalker.getInstance()
                     .walk(
                         frames ->
@@ -352,7 +353,7 @@ class DropsTest {
                                         && frame.getMethodName().equals("said")))) {
                   heard.release();
                 }
-                return now.get();
+                return time;
               },
               later);
       var reached = dir.resolve("reached");

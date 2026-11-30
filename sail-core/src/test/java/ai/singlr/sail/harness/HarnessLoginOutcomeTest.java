@@ -11,6 +11,7 @@ import static ai.singlr.sail.harness.HarnessUsageTest.fixture;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import ai.singlr.sail.engine.LiveStream;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -170,8 +171,31 @@ class HarnessLoginOutcomeTest {
   }
 
   /**
+   * "Failed to authenticate" is a refused login only with no status: with a 403 (a request the
+   * organization or region does not allow) or a key's credit, a new sign-in mends nothing.
+   */
+  @Test
+  void failedToAuthenticateWithAStatusOtherThan401IsNoRefusedLogin() {
+    assertEquals(
+        Optional.empty(),
+        LiveStream.loginOutcome(
+            "Failed to authenticate. API Error: 403 Request not allowed", 403L));
+    assertEquals(
+        Optional.empty(),
+        LiveStream.loginOutcome(
+            "Failed to authenticate: your claude.ai login expired. Claude Code tried your saved"
+                + " Claude Console API key instead, but it doesn't have enough credit.",
+            400L));
+    assertEquals(
+        Optional.of(new LoginOutcome.Refused()),
+        LiveStream.loginOutcome(
+            "Failed to authenticate: OAuth session expired and could not be refreshed", null));
+  }
+
+  /**
    * Ruling 7: a newer harness's report, with a field added, renamed or gone, throws nothing; an
-   * added field changes nothing, and one renamed or gone means nothing is said.
+   * added field changes nothing, and one renamed or gone means nothing is said, unless the words
+   * themselves say the login was refused ("Failed to authenticate").
    */
   @Test
   void aNewerHarnessesReportWithAFieldAddedRenamedOrGoneIsReadOrLeftAsAnOrdinaryEnd() {
@@ -182,9 +206,13 @@ class HarnessLoginOutcomeTest {
             refusedResult.replace(
                 "\"is_error\":true", "\"is_error\":true,\"retryable\":{\"x\":1}")));
     assertEquals(
-        Optional.empty(),
+        Optional.of(new LoginOutcome.Refused()),
         CLAUDE_CODE.loginOutcome(
             refusedResult.replace("\"api_error_status\"", "\"apiErrorStatus\"")));
+    assertEquals(
+        Optional.empty(),
+        CLAUDE_CODE.loginOutcome(
+            afterInit(CLAUDE_KEY_REFUSED).replace("\"api_error_status\"", "\"apiErrorStatus\"")));
     assertEquals(
         Optional.empty(),
         CLAUDE_CODE.loginOutcome(refusedResult.replace("\"is_error\":true,", "")));

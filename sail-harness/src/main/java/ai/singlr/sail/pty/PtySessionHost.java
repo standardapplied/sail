@@ -56,9 +56,10 @@ import java.util.function.Predicate;
 /**
  * The per-container session host: owns every {@link PtySession}, serves the {@link PtyWire}
  * protocol on a unix socket, and reaps what nobody wants — a session never attached within the
- * grace window (the mosh rule), and an ended session once its corpse retention passes. Each
- * connection is one attached client at most; commands answer {@code Ok}/{@code Err}; session
- * traffic flows through the subscriber queue onto the same channel, serialized per connection.
+ * grace window (the mosh rule), and an ended session once its corpse retention passes, a sign-in's
+ * once {@link #JUST_ENDED} passes, since its ring holds what its person pasted. Each connection is
+ * one attached client at most; commands answer {@code Ok}/{@code Err}; session traffic flows
+ * through the subscriber queue onto the same channel, serialized per connection.
  *
  * <p>Reaping is driven by {@link #sweep(long)} with an injected clock — the production timer thread
  * merely calls it; tests call it directly with synthetic time. The same pass resolves every
@@ -98,6 +99,15 @@ public final class PtySessionHost implements AutoCloseable {
 
   static final Duration NEVER_ATTACHED_GRACE = Duration.ofSeconds(60);
   static final Duration CORPSE_RETENTION = Duration.ofMinutes(10);
+
+  /**
+   * How long after its end an attach to a session is still answered with its replay and its end, so
+   * a session that ends before its opener's attach arrives, as a sign-in whose harness is not
+   * installed does, shows its opener what it printed; and how long a sign-in's corpse, whose ring
+   * holds the code its person pasted, is kept.
+   */
+  static final Duration JUST_ENDED = Duration.ofSeconds(30);
+
   static final String DISPATCH_CREDENTIAL_FILE = "pty-dispatch.token";
   static final String BOOT_ID_FILE = "host.boot";
   static final String LISTENING_FILE = "pty.listening";
@@ -1040,12 +1050,13 @@ public final class PtySessionHost implements AutoCloseable {
 
   /**
    * Why {@code who} may not attach to {@code session}, found under {@code name}, or null when it
-   * may: the session must be live, {@code who} must operate the box of the person who opened it
-   * ({@link #admitted}), and hold the project it runs in. One decision, asked by an attach and by a
-   * ticket to attach, which hears each refusal only as a session it may not attach.
+   * may: the session must be live, or have ended {@link #justEnded just now}, {@code who} must
+   * operate the box of the person who opened it ({@link #admitted}), and hold the project it runs
+   * in. One decision, asked by an attach and by a ticket to attach, which hears each refusal only
+   * as a session it may not attach.
    */
   private Refusal attachRefusal(String name, PtySession session, PtyIdentity.Person who) {
-    if (session == null || !session.live()) {
+    if (session == null || !session.live() && !justEnded(session)) {
       return new Refusal(
           PtyMessage.TicketRefusal.NOT_FOUND,
           new PtyMessage.Err("No live session '" + name + "' to attach."),
@@ -1454,10 +1465,13 @@ public final class PtySessionHost implements AutoCloseable {
       }
     }
     var start =
-        new Started(
-            instanceId,
-            SessionLogin.shown(harness, m.agent().mode()),
-            SessionLogin.command(harness, m.agent().mode(), login, file));
+        m.agent().signIn()
+            ? new Started(
+                instanceId, SessionLogin.signInShown(harness), SessionLogin.signIn(harness))
+            : new Started(
+                instanceId,
+                SessionLogin.shown(harness, m.agent().mode()),
+                SessionLogin.command(harness, m.agent().mode(), login, file));
     var answer = create(m, who, cwd, start);
     if (login.isPresent() && !(answer instanceof PtyMessage.Ok)) {
       withdraw(instance, file);
@@ -1562,7 +1576,8 @@ public final class PtySessionHost implements AutoCloseable {
 
   /**
    * Refuses an agent {@code m} names that cannot start as asked: with a command beside it, outside
-   * a workspace, of a harness Sail does not know, or in a mode the harness does not take.
+   * a workspace, of a harness Sail does not know, in a mode the harness does not take, or, for its
+   * own sign-in, in any mode.
    */
   private static void requireValidAgent(PtyMessage.Create m) {
     if (m.agent().none()) {
@@ -1575,7 +1590,12 @@ public final class PtySessionHost implements AutoCloseable {
       throw new IllegalArgumentException(
           "An agent starts in a workspace of your own; name the workspace to start it in.");
     }
-    Harnesses.of(m.agent().harness()).interactive(m.agent().mode());
+    var harness = Harnesses.of(m.agent().harness());
+    if (!m.agent().signIn()) {
+      harness.interactive(m.agent().mode());
+    } else if (!m.agent().mode().isEmpty()) {
+      throw new IllegalArgumentException(harness.displayName() + "'s own sign-in runs in no mode.");
+    }
   }
 
   /**
@@ -2255,6 +2275,15 @@ public final class PtySessionHost implements AutoCloseable {
     deleteFiles(SessionFiles.in(sessionsDir, name), session.ownerFde(), name);
   }
 
+  /**
+   * Whether {@code session} ended within {@link #JUST_ENDED} by this host's clock, its ring still
+   * held, so an attach is answered with what it printed and how it ended.
+   */
+  private boolean justEnded(PtySession session) {
+    return session.replayable()
+        && network.clock().getAsLong() - session.endedAtNanos() <= JUST_ENDED.toNanos();
+  }
+
   private void deleteFiles(SessionFiles files, String fde, String name) {
     try {
       files.deleteAll();
@@ -2283,9 +2312,10 @@ public final class PtySessionHost implements AutoCloseable {
             remove(name, session);
             return;
           }
+          var kept = session.origin().agent().signIn() ? JUST_ENDED : CORPSE_RETENTION;
           if (!session.live()
               && session.attachedCount() == 0
-              && nowNanos - session.endedAtNanos() > CORPSE_RETENTION.toNanos()) {
+              && nowNanos - session.endedAtNanos() > kept.toNanos()) {
             remove(name, session);
           }
         });

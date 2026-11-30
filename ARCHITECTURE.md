@@ -4068,7 +4068,7 @@ tick, never once each. An accept that fails while the listener stays bound (out 
 passed over after 100 ms and never ends the door. A presented ticket's credential is resolved
 again against the roster. The connection then keeps `TCP_NODELAY` and TCP keepalive (a vanished peer
 found dead within about a minute, its slot, attachment and write token released), speaks the unix
-socket's `SAILPTY8` frames for its ticket's one action on its one target alone (an open ticket
+socket's `SAILPTY9` frames for its ticket's one action on its one target alone (an open ticket
 creates one session in its project and attaches to it), and may end that one session only while it
 holds its write token, so an observer never ends one (`PtyTickets.Ticket#refusal`, the host's
 ownership check still deciding the kill), each frame decided again as on the unix
@@ -4094,11 +4094,23 @@ apart from the line its live terminal was shown; else `PtySession.recordOf` its 
 first. An ended one is listed for `CORPSE_RETENTION` (10 min) or until the host restarts (a handoff
 carries only live sessions), a workspace's stop included: the yield that ends it deletes its ring
 and keeps it ended, so a client back later says why it ended rather than that it is gone. An ended
-entry counts toward no cap and holds its name for no one. A listing asked while the host closes is
+entry counts toward no cap and holds its name for no one. For `JUST_ENDED` (30 s, by the host's
+clock) after its end, a session whose ring is still kept (one that ended on its own, not one a
+yield or a kill ended) is attached still: the attach hears its geometry, its replay and its
+`SessionEnded`, holding no keyboard, sent by a sender of its own as a live attach's are, so a client
+that does not read holds up no other (the host attaches under the session's lock, which its close
+takes); until its end is sent it counts as attached, so the subscriber cap bounds how many replays
+are under way and the session is not reaped under one. So a session that ends before its
+opener's `Attach` arrives (a harness's sign-in in a workspace whose template predates the harness
+exits within milliseconds) shows what it printed and how it ended, never "No live session"; past
+that, or with its ring gone, the attach is refused as before. A sign-in's ended entry (`agent.sign_in`)
+is kept only `JUST_ENDED`, its ring with it, since that ring holds the code its person pasted, which
+Claude Code echoes; while the sign-in runs (at most 15 minutes) its ring holds it too, accepted: the
+code is single-use and worthless once its sign-in ends. A listing asked while the host closes is
 refused, never a short page. Attaching to one is the ticket above. The same listing names the caller's own
 chats in the workspace beside them ("A chat in its workspace's listing", below).
 
-**Whose keyboard (`PtySession#attach`, `SAILPTY8`).** An `Attach` that asks to write names its
+**Whose keyboard (`PtySession#attach`, `SAILPTY9`).** An `Attach` that asks to write names its
 client, which keeps its name across its own reconnects, and says whether the person asked now
 (`takes`: an open, an explicit attach). A keyboard no client holds goes to one asked now, or to the
 session's opener; anyone else (an admin's restore) watches until it takes it. A keyboard the same
@@ -4545,12 +4557,39 @@ which is no refusal: the harness's own sign-in is the other way in), with `insid
 account", "Your ChatGPT account"), `how` it goes (the one line the New Session panel says), `more`,
 what a person must do first that the line cannot hold, said behind the panel's Learn more and only
 where there is something (Codex: turning on device code sign-in in ChatGPT), and `signed_in`,
-whether the workspace holds it: its `SignIn.file` (`~/.claude/.credentials.json`, never
-`~/.claude.json`, Claude Code's own state; `~/.codex/auth.json`) is a regular file and not empty, as
-`test -f` and `test -s` stat it through a link as the harness would read it, never opened
-(`WorkspaceSignIns`, one `incus exec` as the dev user for every installed harness, bounded by five
-seconds, none when none is installed). `signed_in` is said only when it was read: a stopped
-workspace is not started to read it, and a read that fails or does not answer says nothing. A
+whether the workspace holds it, only where the ask says `?sign_ins=true`: the answer without it,
+the one New session opens on, runs nothing in the workspace, since reading the sign-ins costs each
+harness's own status (about 300 ms for Claude Code's). Read, it is as the harness's own status
+command says by its exit alone (`SignIn.status`: `claude auth status`, `codex login status`), its
+output never read (`WorkspaceSignIns`, one `incus exec` of a login shell as the dev user for every
+installed harness, each status side by side within three seconds, the whole bounded by five, none
+when none is installed), and has three answers: 0 is signed in, the exit the adapter declares for
+signed out (`SignIn.signedOut`, 1 to 123) is signed out, and anything else (a status that times
+out, 124; one not installed, 127; a parser's refusal, 2) is no answer (Claude Code 2.1.332 and
+Codex 0.163.0 both declare 1, measured; Claude Code's parser exits 1 for a command it does not know
+as well). The sheet needs Claude Code 2.1.126 or later: `claude auth` came in 2.1.41, before
+which `claude auth status` is a prompt, and `claude auth login` takes a pasted code from 2.1.126. `signed_in` is said only when it was read and answered: a stopped workspace is
+not started to read it, and a read that fails, or a status that does not answer, says nothing for
+that harness. A client treats no answer as not known signed out: a chat sends, and its turn says
+whether it was signed in. A press of + asks both side by side and opens on the quick answer; the full one, once it
+lands, replaces the panel's whole model (`NewSessionPanel.read`, `NewSession.reading`), a refusal
+it says included, the choices made meanwhile kept where they are still rows, and only while the
+panel still shows that press's quick answer (a key stored since is newer); one that fails leaves
+the quick answer. Start never waits on it.
+
+Where a harness chats inside its own sign-in, `chat.sign_in` says how a chat signs a person in
+(`ChatSignIn`): the `word` typed in a chat that opens the sign-in instead of being sent (`/login`),
+`how` (New session's line for a chat: "You sign in when you send your first message."), the
+sign-in sheet's `line`, and the `hosts` its sign-in page's link is on (Claude Code: `claude.com`,
+and `platform.claude.com` where its settings force a Console account), the only links the app
+opens from the sheet's terminal, `https` on one of them exactly. The sheet is a terminal of a
+sign-in session: a `Create` whose agent says `sign_in` (the agent's fourth field on the wire and in
+the sidecar, `agent_sign_in`), in no mode and with nothing handed over, which runs
+`SignIn.command` (`claude auth login`) under `timeout -k 10s --foreground 15m`, saying so when the
+15 minutes end, and says not installed, exit 127, where the workspace's template predates the
+harness. The sessions listing says `sign_in` on such a session's `agent`, so no client adopts it as
+a terminal. The sheet closes once its session ended and a fresh read says signed in, or gives no
+answer after a sign-in that exited 0; then each message that waited is sent. A
 harness the project does not install carries `harness_not_installed`, `unavailable` beside it ("Not
 installed in harbor", the few words a list row says, declared with the refusal it shortens in
 `AgentStarts.OfferRefusal`, which takes no refusal without them) and `inside` false.
@@ -4727,8 +4766,13 @@ first; an older one's log is still read by its id. `state` is read from the log 
 process is asked or started and no lock taken, and whether a process holds the chat is never a
 state (an idle end is not seen): the first that holds of `ended` (`ended_at` set), `needs_you` (a
 turn open and `ChatLog.open` holds a request), `working` (a turn open), `error` (of `failed`,
-`interrupted` and `turn_ended`, the last two are `failed` then `turn_ended`), `your_turn` (a turn
-ended otherwise, stopped or cut) and `idle` (no turn yet). A terminal row carries no `state`. A chat
+`signed_out`, `interrupted` and `turn_ended`, the last two are `failed` then `turn_ended`),
+`needs_you` (the last two are `signed_out` then `turn_ended`: the turn found the harness's own
+sign-in missing), `your_turn` (a turn ended otherwise, stopped or cut) and `idle` (no turn yet). A
+`signed_out` item (`ChatItem.SignedOut`) is logged in place of a turn's failure where the chat runs
+inside its person's own sign-in and the harness refused it (`Failed.inside()`): "Not logged in",
+or "Failed to authenticate" with no status, which a sign-in that lapsed while the process lived
+answers, are both a refused login (`LiveStream.loginOutcome`). A terminal row carries no `state`. A chat
 row's `title` is the first line with words (a letter, number, punctuation or symbol) of the person's
 first message, queued or not, each run of whitespace, control characters and bidi embeddings,
 overrides and isolates one space, cut on the last whole word within 80 code points

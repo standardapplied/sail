@@ -56,7 +56,7 @@ class SessionMetaTest {
   @Test
   void theHarnessASessionRunsRoundTripsAndASidecarWithoutOneRunsNone() throws Exception {
     var path = dir.resolve("s2.meta");
-    var agent = new PtyMessage.Agent("codex", "full-access", true);
+    var agent = new PtyMessage.Agent("codex", "full-access", true, true);
     var meta =
         new SessionMeta(
             new PtySession.Origin(
@@ -80,7 +80,7 @@ class SessionMetaTest {
     meta.write(path);
     assertEquals(agent, SessionMeta.read(path).origin().agent());
 
-    var before = Files.readString(path).replaceAll(",\\s*\"agent_[a-z]+\"\\s*:\\s*[^,}]+", "");
+    var before = Files.readString(path).replaceAll(",\\s*\"agent_[a-z_]+\"\\s*:\\s*[^,}]+", "");
     assertFalse(before.contains("agent_"), before);
     Files.writeString(path, before);
     assertEquals(PtyMessage.Agent.NONE, SessionMeta.read(path).origin().agent());

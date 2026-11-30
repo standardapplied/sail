@@ -859,7 +859,7 @@ public final class FakeRunnerDoor: Sendable {
             let sessions = state.made.enumerated().reversed().compactMap { index, name -> RunnerSession? in
                 let live = state.live.contains(name)
                 guard live || state.ended[name] != nil else { return nil }
-                let agent = made[name].flatMap { $0.agent.isNone ? nil : RunnerAgent(harness: $0.agent.harness, display: Self.displays[$0.agent.harness] ?? $0.agent.harness, mode: $0.agent.mode, login: $0.agent.inside ? "inside" : "stored") }
+                let agent = made[name].flatMap { $0.agent.isNone ? nil : RunnerAgent(harness: $0.agent.harness, display: Self.displays[$0.agent.harness] ?? $0.agent.harness, mode: $0.agent.mode, login: $0.agent.inside ? "inside" : "stored", signIn: $0.agent.signIn) }
                 return RunnerSession(
                     name: name, live: live, attached: state.attached[name]?.count ?? 0, writer: "", opener: person ?? "",
                     command: [], agent: agent, createdAt: Date(timeIntervalSince1970: Double(index)), endedReason: state.ended[name]
@@ -885,6 +885,29 @@ public final class FakeRunnerDoor: Sendable {
             state.writers[session] = nil
             state.ended[session] = reason
         }
+    }
+
+    /// Session `session`'s program exits, as the host tells it: every connection attached hears it
+    /// ended in `reason`, and it is listed ended so.
+    public func exit(_ session: String, saying reason: String) {
+        let connections = state.withLock { state in
+            state.live.removeAll { $0 == session }
+            state.writers[session] = nil
+            state.ended[session] = reason
+            return state.attached[session] ?? []
+        }
+        connections.forEach { answer(.sessionEnded(reason: reason), on: $0) }
+    }
+
+    /// Whether a connection is attached to `session`, which then hears what it prints.
+    public func attached(_ session: String) -> Bool {
+        state.withLock { !($0.attached[session] ?? []).isEmpty }
+    }
+
+    /// The live sessions made to run a harness's own sign-in, oldest first.
+    public var signIns: [String] {
+        let made = creates.withLock { $0.made }
+        return sessions.filter { made[$0]?.agent.signIn == true }
     }
 
     /// `fde` takes `session`'s keyboard, as its person's other Mac or an admin does: every connection
@@ -1028,17 +1051,8 @@ public final class FakeRunnerDoor: Sendable {
                 opened = create.session
                 answer(.accepted, on: connection)
             case let .attach(session, write, _, takes):
-                let live = state.withLock { state in
-                    guard state.live.contains(session) else { return false }
-                    let holder = state.writers[session]
-                    if write, holder == nil || takes && (holder != 0 || state.holders[session] == person) { state.writers[session] = number }
-                    state.attached[session, default: []].append(connection)
-                    return true
-                }
-                answer(live ? .accepted : .refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
-                if live, let person {
-                    let (holder, outside) = state.withLock { ($0.writers[session], $0.holders[session]) }
-                    answer(.writerChanged(fde: holder == 0 ? outside ?? "someone" : person, yours: holder == number), on: connection)
+                if !attach(session, write: write, takes: takes, on: connection, number) {
+                    answer(.refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
                 }
             case .takeWrite:
                 guard let person, let session = opened ?? Self.session(of: ticket) else { continue }
@@ -1074,6 +1088,26 @@ public final class FakeRunnerDoor: Sendable {
             default:
                 continue
             }
+        }
+    }
+
+    /// Connection `number`'s attach to `session`, answered as the real host answers it under its
+    /// session's lock: who holds the keyboard decided, the attach accepted and told that holder,
+    /// and only then the connection counted attached, all at once, so an exit or a move of the
+    /// keyboard reaches it after them, never between; false when the session is not live. Its two
+    /// answers are written under the door's lock, which a new connection's empty buffer never holds.
+    private func attach(_ session: String, write: Bool, takes: Bool, on connection: Int32, _ number: Int) -> Bool {
+        state.withLock { state in
+            guard state.live.contains(session) else { return false }
+            let holder = state.writers[session]
+            if write, holder == nil || takes && (holder != 0 || state.holders[session] == person) { state.writers[session] = number }
+            answer(.accepted, on: connection)
+            if let person {
+                let writer = state.writers[session]
+                answer(.writerChanged(fde: writer == 0 ? state.holders[session] ?? "someone" : person, yours: writer == number), on: connection)
+            }
+            state.attached[session, default: []].append(connection)
+            return true
         }
     }
 

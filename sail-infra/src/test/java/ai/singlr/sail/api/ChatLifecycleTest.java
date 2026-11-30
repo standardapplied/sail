@@ -564,6 +564,7 @@ class ChatLifecycleTest {
             "Claude Code",
             new ChatLog(bench.store, session, ChatTiming.real(), () -> {}),
             Harnesses.of("claude-code").chat().orElseThrow(),
+            false,
             Harnesses.of("claude-code")
                 .chat()
                 .orElseThrow()
