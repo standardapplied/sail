@@ -502,7 +502,8 @@ import Testing
         bar.layoutSubtreeIfNeeded()
         let cutFolder = try #require(try Self.ink(in: bar, bar.root.frame), "\(name): the cut folder's name draws no ink")
         #expect(bar.root.frame.width < bar.root.fittingSize.width && bar.rootTip.shows && bar.rootTip.text == bar.folder, "\(name): the cut folder's name has no tooltip")
-        #expect(Double(files.minX) - cutFolder.upperBound >= 12 - 0.5, "\(name): the cut folder's name ends \(Double(files.minX) - cutFolder.upperBound) pt before Files")
+        let room = Double(files.minX) - (Double(bar.root.frame.maxX) - ChatInk.labelPadding)
+        #expect(abs(room - 12) <= 1.5 && Double(files.minX) - cutFolder.upperBound >= 12 - 0.5, "\(name): the cut folder's name has room to \(room) pt before Files, and ends \(Double(files.minX) - cutFolder.upperBound) pt before it")
     }
 
     /// A bar `width` wide saying `words`, laid out in `direction`.
