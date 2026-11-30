@@ -135,7 +135,6 @@ final class Drops {
     Transfer transfer = null;
     try {
       transfer = admit(place, in);
-      Drop.permitted(place.connection());
       var drop = Drop.begin(begin, place.connection(), place.session());
       synchronized (transfers) {
         transfer.drop = drop;

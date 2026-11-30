@@ -71,11 +71,11 @@ final class Drop {
   /**
    * Checks {@code begin} whole and stages it, a write of {@code connection}'s: refused when a name,
    * a count or a size is one a drop does not make, when the folder is not one in the home, when the
-   * workspace cannot say whether a save is stuck there, or when the disk has no room for its bytes.
-   * The workspace is asked for a stuck save while the stage is made, each an exec of its own, so a
-   * drop's first byte waits for the slower of the two, not both; it is answered once both ended.
-   * {@code session} says whether a session's drops folder is the person's own, asked only for a
-   * drop into one.
+   * person may no longer change the workspace, when the workspace cannot say whether a save is
+   * stuck there, or when the disk has no room for its bytes. The person's decision and the stuck
+   * save are asked while the stage is made, so a drop's first byte waits for the slower of the two,
+   * not both; it is answered once both ended. {@code session} says whether a session's drops folder
+   * is the person's own, asked only for a drop into one.
    */
   static Drop begin(
       PtyMessage.DropBegin begin, FilesConnection connection, Predicate<String> session)
@@ -85,21 +85,35 @@ final class Drop {
     var declared = DropDeclared.of(begin);
     var asking =
         CompletableFuture.supplyAsync(
-            connection::askedOnce, ask -> Thread.ofVirtual().name("pty-drop-ask").start(ask));
+            () -> asked(connection), ask -> Thread.ofVirtual().name("pty-drop-ask").start(ask));
     DropStage stage;
-    String unasked;
+    Refused refused;
     try {
       stage =
           DropStage.open(
               files, connection.container(), folder, begin.bytes(), !begin.session().isBlank());
     } finally {
-      unasked = asking.join();
+      refused = asking.join();
     }
-    if (unasked != null) {
+    if (refused != null) {
       stage.remove();
-      throw new Refused(FilesRefusal.FAILED, unasked);
+      throw refused;
     }
     return new Drop(begin, declared, stage);
+  }
+
+  /**
+   * Whether the drop may be staged, asked while it is: the person's decision, then a stuck save;
+   * null when it may.
+   */
+  private static Refused asked(FilesConnection connection) {
+    try {
+      permitted(connection);
+    } catch (Refused refused) {
+      return refused;
+    }
+    var unasked = connection.askedOnce();
+    return unasked == null ? null : new Refused(FilesRefusal.FAILED, unasked);
   }
 
   /**
