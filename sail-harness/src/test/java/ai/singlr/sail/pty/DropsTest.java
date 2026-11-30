@@ -638,6 +638,24 @@ class DropsTest {
     assertEquals(List.of("drop-ready uday acme-dock stage_ms=500 ask_ms=200"), readies);
   }
 
+  /**
+   * A drop's first answer never waits on the stuck-save ask: its stage's run says ready first, and
+   * the drop takes its first frame once the ask has said.
+   */
+  @Test
+  void aDropsFirstAnswerNeverWaitsOnTheStuckAsk() throws Exception {
+    var asked = dir.resolve("asked");
+    mkfifo(asked);
+    edit.set(
+        script -> script.replace("stuck_save() {", "stuck_save() {\n read -r _ < '" + asked + "'"));
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 0, keep("a")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next(), "ready while the ask waits");
+    Files.writeString(asked, "go\n");
+    client.send(folder("a"), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("a")), client.answer());
+  }
+
   @Test
   void aWorkspaceThatCannotStageOrLandADropRefusesItAndLeavesNothing() throws Exception {
     unstartable.set(FileScripts.DROP_STAGE);
