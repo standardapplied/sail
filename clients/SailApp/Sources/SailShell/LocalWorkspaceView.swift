@@ -49,13 +49,12 @@ package final class LocalWorkspaceView: NSView {
     }
 
     /// What `workspace`'s ⋯ and its panel row's right-click menu offer, each told to `on`: Show in
-    /// Finder, Copy Path, and, but on Home, Remove from Sail.
+    /// Finder while its folder is there, Copy Path, and, but on Home, Remove from Sail.
     static func menu(_ workspace: LocalWorkspace, on: @escaping @MainActor (Act) -> Void) -> [SailList.Action] {
         let path = workspace.path
-        return [
-            SailList.Action(LocalWords.showInFinder, onRow: false) { on(.showInFinder(path)) },
-            SailList.Action(LocalWords.copyPath, onRow: false) { on(.copyPath(path)) },
-        ] + (workspace.isHome ? [] : [SailList.Action(LocalWords.removeFromSail, onRow: false, startsGroup: true, destructive: true) { on(.remove(path)) }])
+        let finder = workspace.presence == .notFound ? [] : [SailList.Action(LocalWords.showInFinder, onRow: false) { on(.showInFinder(path)) }]
+        return finder + [SailList.Action(LocalWords.copyPath, onRow: false) { on(.copyPath(path)) }]
+            + (workspace.isHome ? [] : [SailList.Action(LocalWords.removeFromSail, onRow: false, startsGroup: true, destructive: true) { on(.remove(path)) }])
     }
 
     var on: @MainActor (Act) -> Void = { _ in }
@@ -174,7 +173,6 @@ package final class LocalWorkspaceView: NSView {
 
     private func redraw() {
         guard let shown else { return }
-        acts = [:]
         let workspace = shown.workspace, offers = workspace.offers, rows = shown.terminals.rows
         skeleton.name(workspace.name, lede: workspace.shownPath, mono: mono, narrow: narrow, look: look, titleFont: titleFont)
         let shells = offers.contains(.newShell) && !rows.isEmpty
@@ -187,7 +185,7 @@ package final class LocalWorkspaceView: NSView {
         var views: [NSView] = [skeleton.head]
         if let refused = shown.refused { views += [PageColumn.spacer(PageColumn.listGap), Banner(.error, title: refused, look: look)] }
         if let note = workspace.pageNote, workspace.presence != .notFound {
-            let settings = offers.contains(.openSettings) ? button(LocalWords.openSettings, kind: .secondary, size: .small, act: .openSettings) : nil
+            let settings = offers.contains(.openSettings) ? button(LocalWords.openSettings, kind: .secondary, size: .small, action: #selector(openSettings(_:))) : nil
             views += [PageColumn.spacer(PageColumn.listGap), Banner(.warning, title: note, action: settings, look: look)]
         }
         switch (workspace.presence, shown.terminals) {
@@ -217,28 +215,30 @@ package final class LocalWorkspaceView: NSView {
 
     /// Its folder gone: Choose Folder and Remove, and Home neither.
     private func goneState(_ workspace: LocalWorkspace) -> EmptyState {
-        let path = workspace.path
         let actions = workspace.offers.compactMap { offer -> SailButton? in
             switch offer {
-            case .chooseFolder: button(offer.words, kind: .primary, act: .chooseFolder(path))
-            case .remove: button(offer.words, kind: .secondary, act: .remove(path))
+            case .chooseFolder: button(offer.words, kind: .primary, action: #selector(chooseFolder(_:)))
+            case .remove: button(offer.words, kind: .secondary, action: #selector(remove(_:)))
             case .newShell, .openSettings: nil
             }
         }
         return EmptyState(icon: .folder, title: LocalWords.folderNotFound, body: "", actions: actions, look: look, titleFont: titleFont, mono: mono)
     }
 
-    private func button(_ title: String, kind: ButtonKind, size: ButtonSize = .regular, act: Act) -> SailButton {
-        let button = SailButton(title, kind: kind, size: size, look: look, target: self, action: #selector(pressed(_:)))
-        acts[ObjectIdentifier(button)] = act
-        return button
+    private func button(_ title: String, kind: ButtonKind, size: ButtonSize = .regular, action: Selector) -> SailButton {
+        SailButton(title, kind: kind, size: size, look: look, target: self, action: action)
     }
 
-    /// What each of the page's own buttons tells, by the button.
-    private var acts: [ObjectIdentifier: Act] = [:]
+    @objc private func openSettings(_: Any?) {
+        on(.openSettings)
+    }
 
-    @objc private func pressed(_ sender: NSButton) {
-        acts[ObjectIdentifier(sender)].map(on)
+    @objc private func chooseFolder(_: Any?) {
+        shown.map { on(.chooseFolder($0.workspace.path)) }
+    }
+
+    @objc private func remove(_: Any?) {
+        shown.map { on(.remove($0.workspace.path)) }
     }
 
     private func item(_ session: LocalSession, in workspace: String) -> SailList.Item {

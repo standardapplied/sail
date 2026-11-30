@@ -159,10 +159,16 @@ public final class LocalWorkspaces {
 
     /// The same, each look run by `run`: on a thread of its own, or when a test says.
     init(home: String, defaults: UserDefaults, run: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void) {
-        self.home = (try? LocalDisk.real(Array(home.utf8)).get()).map { String(decoding: $0, as: UTF8.self) } ?? home
+        self.home = Self.real(home)
         self.defaults = defaults
         self.run = run
         rebuild()
+    }
+
+    /// Folder `path` by its real path, every link resolved and each name as the disk spells it, as
+    /// the list keeps folders and ``holder(of:)`` compares them; `path` itself where it leads nowhere.
+    nonisolated public static func real(_ path: String) -> String {
+        (try? LocalDisk.real(Array(path.utf8)).get()).map { String(decoding: $0, as: UTF8.self) } ?? path
     }
 
     /// The paths kept, as listed: Home is never kept.

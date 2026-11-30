@@ -615,8 +615,13 @@ extension Driver {
         }
         if let name = step.macName {
             pane.macName = { name.isEmpty ? LocalWorkspaceView.macName() : name }
-            pane.localsChanged()
-            return (true, "the head reads \(pane.macName())")
+            let whole = pane.macName().uppercased(), list = pane.panel.list
+            let drawn = { list.rowView(atRow: 0, makeIfNecessary: false).flatMap { Self.found(HeadCell.self, in: $0).first }?.fitted.string }
+            let fits = await waitUntil(step.seconds ?? 5) {
+                guard let words = drawn() else { return false }
+                return words == whole || (words.hasSuffix("…") && words.count > 8 && whole.hasPrefix(String(words.dropLast())))
+            }
+            return (fits, "the head reads \(pane.macName()) and draws \(drawn() ?? "nothing")")
         }
         if let asked = step.panelHeads {
             let wanted = asked.map { $0 == "{this Mac}" ? LocalWorkspaceView.macName() : $0 }
@@ -647,13 +652,14 @@ extension Driver {
             return (opened, "the rail shows \(shell.rail.selected?.rawValue ?? "nothing"); \(arrangementSaid)")
         }
         if step.nothingNamesThisMac == true {
-            let names = [WorkbenchView.hostName, LocalWorkspaceView.macName()].filter { !$0.isEmpty }, asked = await GoldenDesk.shared.asked
+            let folders = pane.locals.all.filter { !$0.isHome }.flatMap { [$0.path, $0.shownPath] }
+            let names = ([WorkbenchView.hostName, LocalWorkspaceView.macName()] + folders).filter { !$0.isEmpty }, asked = await GoldenDesk.shared.asked
             let named = asked.filter { request in
                 [request.path, String(decoding: request.body ?? Data(), as: UTF8.self)].contains { sent in
                     (["This Mac", "This%20Mac", "This+Mac"] + names).contains { sent.contains($0) }
                 }
             }
-            return (named.isEmpty, "of \(asked.count) requests, these name This Mac or this Mac's host or name: \(named.map(\.route))")
+            return (named.isEmpty, "of \(asked.count) requests, these name This Mac, this Mac's host or name, or a folder of its workspaces: \(named.map(\.route))")
         }
         if let wanted = step.chooseRow {
             guard await clickRow(wanted, in: pane.project.list) else { return (false, "no row \(wanted) to click") }
@@ -717,7 +723,7 @@ extension Driver {
     /// and a row's + opening New Session beside it.
     private func performPanel(_ step: Step) async -> (Bool, String)? {
         let pane = shell.workspaces, panel = pane.panel, list = panel.list
-        let rows = { list.entries.compactMap { entry -> String? in if case let .item(item) = entry, !item.id.hasPrefix("/") { item.name } else { nil } } }
+        let rows = { list.entries.compactMap { entry -> String? in if case let .item(item) = entry, !WorkspacesModel.isLocal(item.id) { item.name } else { nil } } }
         let cell = { (id: String) -> SidebarRowCell? in
             Self.row(id, in: list).flatMap { list.rowView(atRow: $0, makeIfNecessary: false) }.flatMap { Self.found(SidebarRowCell.self, in: $0).first }
         }
@@ -1356,7 +1362,9 @@ extension Driver {
         do {
             switch act {
             case "create": try files.createDirectory(atPath: path, withIntermediateDirectories: true)
-            case "remove": if files.fileExists(atPath: path) { try files.removeItem(atPath: path) }
+            case "remove":
+                Self.openAll(path)
+                if files.fileExists(atPath: path) { try files.removeItem(atPath: path) }
             case "close": try files.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
             case "open": try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
             default: return (false, "no folder act \(act)")
@@ -1365,6 +1373,18 @@ extension Driver {
             return (false, "\(act) \(path): \(error)")
         }
         return (true, "\(act) \(path)")
+    }
+
+    /// Folder `path` and every folder under it opened to its owner again, so a folder a step closed
+    /// (or a run stopped before opening it) never keeps it from being removed.
+    private static func openAll(_ path: String) {
+        let files = FileManager.default
+        var folder: ObjCBool = false
+        guard (try? files.destinationOfSymbolicLink(atPath: path)) == nil, files.fileExists(atPath: path, isDirectory: &folder), folder.boolValue else { return }
+        try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        for name in (try? files.contentsOfDirectory(atPath: path)) ?? [] {
+            openAll(path + "/" + name)
+        }
     }
 
     /// `more` clicked as a person clicks it, and its menu's item of `title` chosen once the menu

@@ -206,12 +206,26 @@ public final class WorkbenchView: NSView {
         openTab(in: .thisMac(folder: path))
     }
 
+    /// `then` run once this Mac's terminals are listed: now when they are, else after the first
+    /// restore lists them, asked for now. Remove from Sail counts and ends shells only so.
+    func whenListed(_ then: @escaping @MainActor () -> Void) {
+        guard restored else {
+            pending.append(then)
+            return restoreOnce()
+        }
+        then()
+    }
+
     /// Remove from Sail, confirmed: every terminal opened in this Mac's workspace at folder `path`
-    /// ends, its question asked already, and its tab closes with its last one.
-    func endShells(in path: String) {
-        let views = model.localSessions(in: path, ended: [:]).compactMap { panes[$0.pane] }
-        let ending = leaving(elsewhere: views)
-        if !ending.isEmpty { end(ending) }
+    /// ends, its question asked already, its tab closing with its last one, and the workspace
+    /// leaves the list; asked before the first restore, once that has listed them.
+    func remove(_ path: String) {
+        whenListed { [weak self] in
+            guard let self else { return }
+            let ending = leaving(elsewhere: model.localSessions(in: path, ended: [:]).compactMap { self.panes[$0.pane] })
+            if !ending.isEmpty { end(ending) }
+            locals.remove(path)
+        }
     }
 
     /// Pane `id` focused and its tab chosen: Open on a workspace of this Mac's row.
@@ -597,9 +611,11 @@ public final class WorkbenchView: NSView {
     }
 
     /// Where a new pane opens: as the focused one, in the folder its shell reported when that is
-    /// on this Mac, else where it opened; in the home folder with no tab.
+    /// on this Mac, else where it opened; in the home folder with no tab. The folder is taken by its
+    /// real path, as the workspaces' are, so a shell that went there through a link, or by a name
+    /// typed in another case, is in the workspace holding it.
     private func newPlace() -> Place {
-        .thisMac(folder: model.folderForNewPane(hostNames: [Self.hostName], isFolder: Self.isFolder) ?? locals.home)
+        .thisMac(folder: model.folderForNewPane(hostNames: [Self.hostName], isFolder: Self.isFolder).map(LocalWorkspaces.real) ?? locals.home)
     }
 
     /// How a session of this Mac ended, its pane kept, and when, as `locale` tells the time:
@@ -773,7 +789,7 @@ public final class WorkbenchView: NSView {
     /// What End Session asks: "Close Shell 2?", the terminal's row as its workspace's page names it.
     func endQuestion(_ id: PaneID) -> String {
         let workspace = model.panes[id].flatMap(model.localWorkspace(of:))?.name ?? ""
-        return "Close \(model.tab(holding: id).map { LocalWords.row(model.title(of: $0.id), in: workspace) } ?? "this terminal")?"
+        return "Close \(model.tab(holding: id).map { LocalWords.row(model.title(of: id, in: $0), in: workspace) } ?? "this terminal")?"
     }
 
     private func end(_ pane: TerminalPane, asking question: String) {

@@ -444,9 +444,8 @@ public struct Workbench: Hashable, Sendable {
     /// The person's name for the tab, else where its focused pane is when that is a workspace, on the
     /// runner or on this Mac, else that pane's program title, else ``untitled``; an unnamed tab of a
     /// workspace, or untitled, is numbered as it opens (the second "acme · try 2", "Home 2"), so two
-    /// are told apart, and
-    /// keeps that number, under a program's title too, until the person names it: closing or moving
-    /// another tab changes no title.
+    /// are told apart, and keeps that number, under a program's title too, until the person names
+    /// it: closing or moving another tab changes no title.
     public func title(of tab: TabID) -> String {
         guard let tab = tabs.first(where: { $0.id == tab }) else { return Self.untitled }
         if let name = tab.name { return name }
@@ -483,15 +482,23 @@ public struct Workbench: Hashable, Sendable {
     }
 
     /// The terminals of this Mac's workspace at folder `workspace` as its page lists them: a row per
-    /// pane in it, in the order of their tabs and, in a tab, reading order, each called by its tab's
-    /// title and ended as `ended` says (nil while its session runs).
+    /// pane in it, in the order of their tabs and, in a tab, reading order, each called as
+    /// ``title(of:in:)`` calls it and ended as `ended` says (nil while its session runs).
     public func localSessions(in workspace: String, ended: [PaneID: String]) -> [LocalSession] {
         tabs.flatMap { tab in
             tab.layout.leaves.compactMap { id -> LocalSession? in
                 guard let pane = panes[id], localWorkspace(of: pane)?.path == workspace else { return nil }
-                return LocalSession(pane: id, title: title(of: tab.id), ended: ended[id])
+                return LocalSession(pane: id, title: title(of: id, in: tab), ended: ended[id])
             }
         }
+    }
+
+    /// What pane `id` of `tab` is called: the tab's title, but in an unnamed tab called by another
+    /// workspace of this Mac's (a split whose shell went elsewhere), its own workspace's name.
+    public func title(of id: PaneID, in tab: Tab) -> String {
+        let own = panes[id].flatMap(localWorkspace(of:))
+        guard tab.name == nil, let own, own != panes[tab.focused].flatMap(localWorkspace(of:)) else { return title(of: tab.id) }
+        return own.name
     }
 
     /// Where a new tab or split opens: the selected tab's focused pane's reported folder when it is

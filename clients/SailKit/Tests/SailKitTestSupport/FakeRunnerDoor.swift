@@ -845,15 +845,21 @@ public final class FakeRunnerDoor: Sendable {
         }
     }
 
-    /// This Mac's host serving its person, who may do anything.
+    /// This Mac's host serving its person, who may do anything; a shell made or attached to here hears
+    /// what ``print(_:_:)`` prints.
     private func served(_ connection: Int32) {
         while let frame = frame(on: connection) {
             switch frame {
             case let .create(create):
                 made(create.session)
+                state.withLock { $0.attached[create.session, default: []].append(connection) }
                 answer(.accepted, on: connection)
             case let .attach(session, _, _, _):
-                let live = state.withLock { $0.live.contains(session) }
+                let live = state.withLock { state in
+                    guard state.live.contains(session) else { return false }
+                    state.attached[session, default: []].append(connection)
+                    return true
+                }
                 answer(live ? .accepted : .refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
             case let .kill(session):
                 answer(killed(session), on: connection)

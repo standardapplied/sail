@@ -6,10 +6,9 @@ import SailWorkbench
 
 /// The Workspaces section: the left panel with this Mac's workspaces and the projects and, beside
 /// it, the chosen project's Workspaces view, or a workspace of this Mac's page, which needs nothing
-/// listed; while a session
-/// held at launch is checked, Sail's mark drawing itself; with no project listed, a card beside the
-/// panel saying why (signed out, the welcome stands in their place). It asks
-/// the control plane, hands the answers to ``WorkspacesModel`` and draws what the model says. Only
+/// listed; while a session held at launch is checked, Sail's mark drawing itself; with no project
+/// listed, a card beside the panel saying why (signed out, the welcome stands in their place). It
+/// asks the control plane, hands the answers to ``WorkspacesModel`` and draws what the model says. Only
 /// a person's action holds a control (#462): a refresh never does. Under a 720 pt card the panel
 /// hides, and ⌃⌘S (View ▸ Show Sidebar) shows it over the content until a project is chosen or
 /// Escape; on a wider card ⌃⌘S hides and shows it beside the content. A row's New Session asks the
@@ -80,11 +79,18 @@ public final class WorkspacesView: NSView {
     var terminals: @MainActor (String) -> LocalWorkspaceView.Terminals = { _ in .listing }
     /// A workspace of this Mac's page is shown: its terminals are to be had, restored once.
     var onLocalShown: @MainActor () -> Void = {}
+    /// Runs what it is given once this Mac's terminals are listed, restored first when they are not:
+    /// Remove from Sail asks only then, its count true.
+    var whenListed: @MainActor (_ then: @escaping @MainActor () -> Void) -> Void = { $0() }
     /// What its page does in Terminals: Open, End Session, a shell started in a folder, the shells
     /// of a workspace removed ended.
     var onLocal: @MainActor (LocalWorkspaceView.Act) -> Void = { _ in }
-    /// This Mac's name, read each time the panel is drawn.
-    package var macName: @MainActor () -> String = LocalWorkspaceView.macName
+    /// Reads this Mac's name: on being shown, the app coming to the front, and each time it is
+    /// given; the panel's head draws the name read last.
+    package var macName: @MainActor () -> String = LocalWorkspaceView.macName {
+        didSet { readMacName() }
+    }
+    private lazy var nameOfMac: String = macName()
     /// This Mac's workspaces, the workbench's one list, whose ``LocalWorkspaces/onChange`` the shell
     /// sends to ``localsChanged()``.
     package let locals: LocalWorkspaces
@@ -96,6 +102,8 @@ public final class WorkspacesView: NSView {
     /// The New Shell asked whose folder's look has not answered: the workspace and which ask it is.
     private var wantedShell: (path: String, ask: Int)?
     private var shellAsks = 0
+    /// The gone workspace whose Choose Folder's folder is being looked at: asked again, it asks nothing.
+    private var choosingFolder: String?
     /// Why the folder chosen for a workspace was not taken, said on its page until the next act.
     private var refusedFolder: (path: String, words: String)?
     /// Remove from Sail's question while it asks.
@@ -342,6 +350,7 @@ public final class WorkspacesView: NSView {
     /// is read once more.
     func shown() {
         guard client != nil else { return }
+        nameOfMac = macName()
         door = .signedIn
         if reading.ended { reading.project = nil }
         askProjects()
@@ -432,7 +441,7 @@ public final class WorkspacesView: NSView {
     /// chosen (none for the project's own row). The panel shown over the content goes, unless
     /// `keepingThePanel` (a row's +, whose New Session opens beside it).
     private func choose(_ name: String, row: String? = nil, keepingThePanel: Bool = false) {
-        let local = name.hasPrefix("/")
+        let local = WorkspacesModel.isLocal(name)
         let shown = local ? model.chosenLocal == name : name == model.chosen && model.chosenLocal == nil
         guard !shown || (!local && model.chosenRow != row) else { return }
         newSession.close()
@@ -601,8 +610,9 @@ public final class WorkspacesView: NSView {
 
     /// Reads the template of the project whose page shows its build: once each time that page is
     /// shown, then every 2 s while the build runs or a read got no answer, one read at a time.
-    /// Leaving the page (another project, a workspace of this Mac's, another section, the window off screen), signing
-    /// out, the build ending or a refusal stops the reads; a project gone lists the projects again.
+    /// Leaving the page (another project, a workspace of this Mac's, another section, the window off
+    /// screen), signing out, the build ending or a refusal stops the reads; a project gone lists the
+    /// projects again.
     private func readTemplate() {
         let wanted = door == .signedIn && !isHiddenOrHasHiddenAncestor && !away ? model.templateShown : nil
         if wanted == reading.project, !reading.ended || wanted.map(model.readsAgain) != true { return }
@@ -886,6 +896,7 @@ public final class WorkspacesView: NSView {
     /// keys it held are given back to it. A `claim` is honoured then or never, and only while the
     /// project's page is shown in the key window.
     private func render(claim: Keys? = nil, typing: Bool? = nil) {
+        if let chosen = model.chosenLocal, locals.workspace(chosen) == nil { return choose(locals.home) }
         if let shown = question, model.asking != shown.asked {
             question = nil
             shown.sheet.withdraw()
@@ -916,7 +927,7 @@ public final class WorkspacesView: NSView {
 
     private func draw() {
         defer { readTemplate() }
-        panel.local = (macName(), locals.all)
+        panel.local = (nameOfMac, locals.all)
         panel.openingShell = wantedShell?.path
         let screen: WorkspacesModel.Screen? = door == .signedIn ? model.screen : nil
         switch (door, screen) {
@@ -955,9 +966,9 @@ public final class WorkspacesView: NSView {
     }
 
     /// The page of this Mac's workspace at `path` drawn with its terminals now, its terminals asked
-    /// for first, restored once; one no longer listed gives way to Home.
+    /// for first, restored once (one no longer listed gave way to Home before the draw).
     private func showLocal(_ path: String) {
-        guard let workspace = locals.workspace(path) else { return choose(locals.home) }
+        guard let workspace = locals.workspace(path) else { return }
         onLocalShown()
         local.render(LocalWorkspaceView.Shown(
             workspace: workspace, terminals: terminals(path), opening: wantedShell?.path == path, refused: refusedFolder?.path == path ? refusedFolder?.words : nil
@@ -968,6 +979,18 @@ public final class WorkspacesView: NSView {
     /// terminals did, or the person's own act on it.
     package func localsChanged() {
         render()
+    }
+
+    /// This Mac's name read again, and the panel's head drawn with it.
+    package func readMacName() {
+        nameOfMac = macName()
+        render()
+    }
+
+    /// Whether this Mac's workspaces are shown, and so can be added to: only while signed in, as the
+    /// welcome stands in the panel's place signed out.
+    var addsWorkspaces: Bool {
+        door == .signedIn
     }
 
     /// What a person does on a workspace of this Mac's page or its panel row: New Shell once its
@@ -1009,10 +1032,16 @@ public final class WorkspacesView: NSView {
         }
     }
 
-    /// Remove from Sail on workspace `path`, asked once on the window, its question counting the shells
-    /// still running: they end and their tabs close, the folder stays.
+    /// Remove from Sail on workspace `path`, asked once on the window once this Mac's terminals are
+    /// listed (restored first, before which none is known), its question counting the shells still
+    /// running: they end and their tabs close, the folder stays.
     private func askToRemove(_ path: String) {
-        guard let workspace = locals.workspace(path), !workspace.isHome, let window else { return }
+        guard locals.workspace(path)?.isHome == false else { return }
+        whenListed { [weak self] in self?.ask(toRemove: path) }
+    }
+
+    private func ask(toRemove path: String) {
+        guard let workspace = locals.workspace(path), !workspace.isHome, let window, window.attachedSheet == nil else { return }
         let asked = LocalWords.removeQuestion(workspace.name, shells: terminals(path).rows.filter { $0.ended == nil }.count)
         let sheet = Sheet(title: asked.title, body: asked.detail, confirm: LocalWords.remove, kind: .destructive, look: look, titleFont: titleFont)
         removing = sheet
@@ -1021,7 +1050,6 @@ public final class WorkspacesView: NSView {
             removing = nil
             guard confirmed else { return }
             onLocal(.remove(path))
-            locals.remove(path)
             if model.chosenLocal == path { choose(locals.home) }
         }
     }
@@ -1031,7 +1059,7 @@ public final class WorkspacesView: NSView {
     /// where the person is (``refuse(_:)``). Nothing is asked while a sheet already asks, or while a
     /// folder chosen is still looked at.
     func addWorkspace() {
-        guard let window, window.attachedSheet == nil, panel.addWorkspace.busyWord == nil else { return }
+        guard addsWorkspaces, let window, window.attachedSheet == nil, panel.addWorkspace.busyWord == nil else { return }
         chooseFolder(LocalWords.add, window) { [weak self] chosen in
             guard let self, let chosen else { return }
             panel.addWorkspace.fly(LocalWorkspaceView.adding)
@@ -1060,13 +1088,16 @@ public final class WorkspacesView: NSView {
     }
 
     /// Choose Folder on gone workspace `path`'s page: the folder chosen lists it in its place, or the
-    /// workspace already listing that folder is chosen.
+    /// workspace already listing that folder is chosen; asked again while that folder is looked at,
+    /// it asks nothing.
     private func chooseAnotherFolder(for path: String) {
-        guard let window, window.attachedSheet == nil else { return }
+        guard choosingFolder == nil, let window, window.attachedSheet == nil else { return }
         chooseFolder(LocalWords.chooseFolder, window) { [weak self] chosen in
             guard let self, let chosen else { return }
+            choosingFolder = path
             Task { [weak self] in
                 guard let self else { return }
+                defer { choosingFolder = nil }
                 do throws(LocalWorkspaces.Refusal) {
                     if let moved = try await locals.move(path, to: chosen) { choose(moved.workspace.path) }
                 } catch {

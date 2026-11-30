@@ -45,7 +45,7 @@ extension WorkbenchView {
                 if let view { self?.showFile(path, entry, in: view, line: line) }
             })
         }
-        let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, look: look, mono: labels)
+        let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, readOnly: panel.tree.onThisMac, look: look, mono: labels)
         pane.wantsLayer = true
         pane.send = { [weak panel] frames in panel?.send(frames) }
         pane.onWatched = { [weak panel] watched in panel?.watchFile(watched) }
@@ -84,7 +84,7 @@ extension WorkbenchView {
         guard let found = TerminalPath.find(in: text, at: column), let shell = model.panes[pane.id], !shell.elsewhere,
               let tab = model.tabs.first(where: { $0.layout.leaves.contains(pane.id) }), let view = tabViews[tab.id], let place = workspace(of: tab)
         else { return }
-        let panel = view.files ?? makeFiles(place, in: view)
+        let panel = files(of: tab, in: view) ?? makeFiles(place, in: view)
         let cwd = Self.reportedPath(shell.reportedFolder)
         panel.lookUp(found.path, cwd: cwd) { [weak self, weak view, weak pane] next in
             guard let self else { return }

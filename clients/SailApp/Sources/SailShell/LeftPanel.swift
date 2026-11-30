@@ -7,14 +7,16 @@ import SailWorkbench
 /// The app's one left panel, as the approved navigation draws it, with the Workspaces section's
 /// projects: a 46 pt header with the section's title over a hairline, then two groups to its
 /// bottom edge: this Mac's, headed by its name with Add Workspace at its end, holding its workspaces
-/// (Home first, each its glyph, its name, Not found while its folder is gone, its + for New Shell
-/// and its right-click menu), and the control plane's projects under its host, as the panel's project rows (disclosure, tile, name, readiness pill). An open
-/// project lists the person's own workspaces under it, 14 pt in, each with its state square and its +
-/// for New Session (the row's under the pointer, else the chosen row's); then one quiet row counting
-/// other people's, and a quiet line where its workspaces could not be listed. → opens a project or
-/// goes to its first row, ← shuts it or goes to the project a row is under, Return opens a workspace.
-/// Who is signed in and where is the user menu's to say. With no project it says so under the control plane's head;
-/// before any is listed it shows skeleton rows there, and, when none could be, why, with Try Again.
+/// (Home first, each its glyph, its name, Not found while its folder is gone, its name and glyph
+/// then in the tertiary ink, its + for New Shell and its right-click menu), and the control plane's
+/// projects under its host, as the panel's project rows (disclosure, tile, name, readiness pill).
+/// An open project lists the person's own workspaces under it, 14 pt in, each with its state square
+/// and its + for New Session (the row's under the pointer, else the chosen row's); then one quiet
+/// row counting other people's, and a quiet line where its workspaces could not be listed. → opens
+/// a project or goes to its first row, ← shuts it or goes to the project a row is under, Return
+/// opens a workspace. Who is signed in and where is the user menu's to say. With no project it says
+/// so under the control plane's head; before any is listed it shows skeleton rows there, and, when
+/// none could be, why, with Try Again.
 /// It is 236 pt by default; its trailing edge drags it between 200 and 360 pt, remembered on this Mac.
 @MainActor
 package final class LeftPanel: NSView {
@@ -191,7 +193,7 @@ package final class LeftPanel: NSView {
         shown = panel
         let failed = !panel.listed && panel.emptyLine != nil
         loading(!panel.listed && !failed)
-        tryAgain.isHidden = !panel.tryAgain || panel.chosen?.hasPrefix("/") != true
+        tryAgain.isHidden = !panel.tryAgain || panel.chosen.map(WorkspacesModel.isLocal) != true
         createProject.isHidden = !panel.creates
         emptyLine.isHidden = panel.emptyLine == nil
         emptyLine.attributedStringValue = NSAttributedString(string: panel.emptyLine ?? "", attributes: [
@@ -271,9 +273,9 @@ package final class LeftPanel: NSView {
         [.head(local.name, count: nil, icon: .laptop, action: addWorkspace, cut: .byTruncatingTail)] + local.workspaces.map { .item(row($0)) }
     }
 
-    /// A workspace of this Mac's: its glyph and name, Not found while its folder is gone, else its
-    /// + for New Shell; its right-click menu as its page's ⋯. Its cell is made when its row is, as a
-    /// project's is, its + held or in flight as the panel is then.
+    /// A workspace of this Mac's: its glyph and name, Not found while its folder is gone (glyph and
+    /// name then quiet), else its + for New Shell; its right-click menu as its page's ⋯. Its cell is
+    /// made when its row is, as a project's is, its + held or in flight as the panel is then.
     private func row(_ workspace: LocalWorkspace) -> SailList.Item {
         kinds[workspace.path] = .local(workspace)
         let path = workspace.path, plus = workspace.offers.contains(.newShell) ? LocalWords.newShell : nil, look = look, mono = mono
@@ -281,7 +283,8 @@ package final class LeftPanel: NSView {
         let pressed: @MainActor () -> (held: Bool, asking: String?) = { [weak self] in (self?.opened == path, self?.openingShell == path ? LocalWorkspaceView.opening : nil) }
         let voice = ([workspace.name] + [workspace.rowNote].compactMap(\.self)).joined(separator: ", ")
         return SailList.Item(id: path, name: workspace.name, voice: voice, content: {
-            let cell = SidebarRowCell(workspace.name, lead: .glyph(workspace.isHome ? .house : .folder), note: workspace.rowNote, plus: plus, look: look, mono: mono, onPlus: onPlus)
+            let lead = SidebarRowCell.Lead.glyph(workspace.isHome ? .house : .folder, quiet: workspace.presence == .notFound)
+            let cell = SidebarRowCell(workspace.name, lead: lead, note: workspace.rowNote, plus: plus, look: look, mono: mono, onPlus: onPlus)
             let now = pressed()
             cell.held = now.held
             cell.asking = now.asking

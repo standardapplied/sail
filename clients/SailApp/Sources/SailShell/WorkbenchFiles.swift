@@ -22,8 +22,8 @@ extension WorkbenchView {
         model.selectedTab.flatMap(workspace(of:))
     }
 
-    /// The workspace whose files `tab` shows: its focused pane's on the runner, or the workspace of
-    /// this Mac's it opened in.
+    /// The workspace whose files `tab` shows, and its bar names: its focused pane's on the runner,
+    /// or the workspace of this Mac's holding the folder that pane opened in, as it is now.
     func workspace(of tab: Tab) -> FilesPlace? {
         guard let pane = model.panes[tab.focused] else { return nil }
         switch pane.place {
@@ -86,13 +86,34 @@ extension WorkbenchView {
         return (filesPanelShown ? "Hide Files" : "Show Files", true, nil)
     }
 
-    /// Makes each workspace tab's files panel the first time it is to show: outside any layout
-    /// pass, so a pass only places it.
+    /// Makes each workspace tab's files panel the first time it is to show, and again once the
+    /// tab is in another workspace: outside any layout pass, so a pass only places it.
     func prepareFiles() {
         for tab in model.tabs {
-            guard let place = workspace(of: tab), filesShown.contains(place.key), let view = tabViews[tab.id], view.files == nil else { continue }
+            guard let view = tabViews[tab.id], files(of: tab, in: view) == nil, let place = workspace(of: tab), filesShown.contains(place.key) else { continue }
             makeFiles(place, in: view)
         }
+    }
+
+    /// `tab`'s files panel while it shows the workspace the tab is in now. One made for another (a
+    /// folder added that holds the tab, focus moved across a split of two workspaces, two folders
+    /// of one name told apart, a folder chosen in a gone one's place) is put away with its open
+    /// file, which only reads, and the new workspace's panel is shown where that one was.
+    func files(of tab: Tab, in view: TabView) -> FilesPanel? {
+        guard let panel = view.files else { return nil }
+        let place = workspace(of: tab)
+        if let place, panel.place.shows(place) { return panel }
+        if let place, filesShown.contains(panel.place.key) { filesShown.insert(place.key) }
+        if let pane = view.filePane {
+            pane.removeFromSuperview()
+            view.filePane = nil
+            view.fileDivider.isHidden = true
+        }
+        panel.close()
+        panel.shadowView.removeFromSuperview()
+        panel.removeFromSuperview()
+        view.files = nil
+        return nil
     }
 
     /// Connects the selected tab's files panel when shown and ends every other's connection, before
@@ -190,6 +211,15 @@ enum FilesPlace: Equatable {
         switch self {
         case let .runner(project, name): "\(project)/\(name)"
         case let .local(workspace): workspace.path
+        }
+    }
+
+    /// Whether a panel made for this place shows `other` as it is: the same workspace by the same
+    /// name, whether or not its folder is there now.
+    func shows(_ other: FilesPlace) -> Bool {
+        switch (self, other) {
+        case let (.local(made), .local(now)): made.path == now.path && made.name == now.name
+        default: self == other
         }
     }
 }

@@ -145,11 +145,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         select(.workspaces)
     }
 
-    /// The app came to the front, at launch too: who is signed in asked again, and this Mac's
-    /// workspaces looked at, gone ones said so and those come back found, in a task of its own, as a
+    /// The app came to the front, at launch too: who is signed in asked again, this Mac's name read
+    /// again, and its workspaces looked at, gone ones said so and those come back found, in a task of its own, as a
     /// disk that does not answer holds that look alone.
     public func applicationDidBecomeActive(_: Notification) {
         askWhoIsSignedIn()
+        workspaces.readMacName()
         Task { await thisMac.locals.refresh() }
     }
 
@@ -283,8 +284,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         select(.account)
     }
 
-    /// File ▸ Add Workspace, as the + on this Mac's head: in Workspaces.
+    /// File ▸ Add Workspace, as the + on this Mac's head: in Workspaces, while it shows this Mac's
+    /// workspaces (signed in).
     @objc public func addWorkspace(_: Any?) {
+        guard workspaces.addsWorkspaces else { return }
         select(.workspaces)
         workspaces.addWorkspace()
     }
@@ -344,7 +347,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// What a person does on a workspace of this Mac's, done in Sessions: a row's Open shows its tab
     /// with that terminal focused, New Shell opens a shell in its folder, End Session ends it as
-    /// Close does, and Remove from Sail, confirmed, ends its shells. The rest is the page's own.
+    /// Close does, and Remove from Sail, confirmed, ends its shells and lists it no more. The rest
+    /// is the page's own.
     private func onLocal(_ act: LocalWorkspaceView.Act) {
         switch act {
         case let .open(pane):
@@ -352,7 +356,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             select(.sessions)
         case let .newShell(path): thisMac.openShell(in: path)
         case let .end(pane): thisMac.endSession(pane)
-        case let .remove(path): thisMac.endShells(in: path)
+        case let .remove(path): thisMac.remove(path)
         case .showInFinder, .copyPath, .chooseFolder, .openSettings: break
         }
     }
@@ -606,6 +610,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         thisMac.onSessions = { [weak self] in self?.workspaces.localsChanged() }
         workspaces.terminals = { [weak self] path in self?.thisMac.terminals(in: path) ?? .listing }
         workspaces.onLocalShown = { [weak self] in self?.thisMac.restoreOnce() }
+        workspaces.whenListed = { [weak self] then in self?.thisMac.whenListed(then) }
         workspaces.onLocal = { [weak self] act in self?.onLocal(act) }
         workspaces.onOpen = { [weak self] project, name in self?.thisMac.openWorkspace(project: project, name: name) }
         workspaces.remembered = { [defaults] person in ModeMemory.stored(in: defaults, for: person) }
@@ -770,8 +775,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 extension ShellApp: NSMenuItemValidation {
-    /// View ▸ ⌃⌘S says what it will do right now, and is off, with its reason, where it does nothing.
+    /// View ▸ ⌃⌘S says what it will do right now, and is off, with its reason, where it does nothing;
+    /// File ▸ Add Workspace is off while Workspaces shows no workspace of this Mac's (signed out).
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(addWorkspace(_:)) { return workspaces.addsWorkspaces }
         guard item.action == #selector(toggleSidebar(_:)) else { return true }
         let command = sidebarCommand
         item.title = command.title

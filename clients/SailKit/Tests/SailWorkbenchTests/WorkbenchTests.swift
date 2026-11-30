@@ -369,6 +369,26 @@ import Testing
         #expect(bench.localSessions(in: "/home/u/gone", ended: [:]).isEmpty)
     }
 
+    /// In a split whose shells are in two workspaces, each page calls its own pane by its own
+    /// workspace: the tab's title only where the tab is called by that workspace, or named.
+    @MainActor
+    @Test func aSplitAcrossTwoWorkspacesCallsEachPaneByItsOwn() throws {
+        var bench = Workbench()
+        bench.localWorkspaces = Self.locals()
+        let home = bench.newTab(session: "mac-1", place: Self.home)
+        let split = bench.split(.sideBySide, session: "mac-2", place: .thisMac(folder: "/home/u/workspace/sail"), in: Self.room, minimum: Self.least, scale: 2)
+        let sail = try #require(split)
+        bench.focus(home)
+        let tab = try #require(bench.selectedTab)
+        #expect(bench.title(of: tab.id) == "Home")
+        #expect(bench.localSessions(in: "/home/u/workspace/sail", ended: [:]) == [LocalSession(pane: sail, title: "sail", ended: nil)])
+        #expect(bench.localSessions(in: "/home/u", ended: [:]) == [LocalSession(pane: home, title: "Home", ended: nil)])
+        bench.focus(sail)
+        #expect(bench.localSessions(in: "/home/u", ended: [:]) == [LocalSession(pane: home, title: "Home", ended: nil)])
+        bench.rename(tab.id, to: "build")
+        #expect(bench.localSessions(in: "/home/u", ended: [:]).map(\.title) == ["build"] && bench.localSessions(in: "/home/u/workspace/sail", ended: [:]).map(\.title) == ["build"])
+    }
+
     /// Tabs numbered before this Mac's workspaces were told them (a restore), or under a workspace
     /// that a folder added now names, are numbered again by the workspace they are now called by,
     /// in their order; a named tab, or one whose name stands, keeps its own.

@@ -3,7 +3,7 @@ import SailLook
 
 /// A project's tile (`TilePaint`): its lower-case initial in mono, or its icon, in an outlined well,
 /// 20 pt square; the chosen project's in full ink. A bare one is its icon alone, 15 pt, in no well,
-/// as a workspace of this Mac's leads its row.
+/// as a workspace of this Mac's leads its row; a quiet one is in the tertiary ink, as a gone one's.
 @MainActor
 public final class Tile: NSView {
     static let bareIcon = 15.0
@@ -15,16 +15,18 @@ public final class Tile: NSView {
     private let name: String
     package let icon: LineIcon?
     package let bare: Bool
+    package let quiet: Bool
     private let mono: LabelFont
     /// The chosen project's: outlined and lettered in full ink.
     package var chosen = false {
         didSet { if chosen != oldValue { needsDisplay = true } }
     }
 
-    public init(_ name: String, icon: LineIcon? = nil, bare: Bool = false, look: Look, mono: LabelFont) {
+    public init(_ name: String, icon: LineIcon? = nil, bare: Bool = false, quiet: Bool = false, look: Look, mono: LabelFont) {
         self.name = name
         self.icon = icon
         self.bare = bare
+        self.quiet = quiet
         self.look = look
         self.mono = mono
         super.init(frame: NSRect(x: 0, y: 0, width: TilePaint.side, height: TilePaint.side))
@@ -48,16 +50,21 @@ public final class Tile: NSView {
         let paint = TilePaint(look: look, chosen: chosen), points = TilePaint.points
         if bare, let icon {
             let inset = (TilePaint.side - Self.bareIcon) / 2
-            return Draw.icon(icon, in: NSRect(x: inset, y: inset, width: Self.bareIcon, height: Self.bareIcon), ink: paint.ink)
+            return Draw.icon(icon, in: NSRect(x: inset, y: inset, width: Self.bareIcon, height: Self.bareIcon), ink: ink)
         }
         Draw.box(bounds, radius: TilePaint.radius, fill: paint.fill, edge: paint.ring)
         if let icon {
             let inset = (TilePaint.side - TilePaint.icon) / 2
-            return Draw.icon(icon, in: NSRect(x: inset, y: inset, width: TilePaint.icon, height: TilePaint.icon), ink: paint.ink)
+            return Draw.icon(icon, in: NSRect(x: inset, y: inset, width: TilePaint.icon, height: TilePaint.icon), ink: ink)
         }
-        let initial = Draw.text(String(name.prefix(1)).lowercased(), mono.font(points, .semibold) as NSFont, paint.ink)
+        let initial = Draw.text(String(name.prefix(1)).lowercased(), mono.font(points, .semibold) as NSFont, ink)
         let top = (TilePaint.side - points) / 2
         Draw.line(initial, x: (TilePaint.side - Double(initial.size().width)) / 2, baseline: TextLine.baseline(top: top, points: points, lineHeight: points))
+    }
+
+    /// Its icon's or initial's ink: the tertiary while quiet, else the well's.
+    package var ink: Tint {
+        quiet ? look.textTertiary : TilePaint(look: look, chosen: chosen).ink
     }
 }
 
@@ -75,8 +82,9 @@ public final class SidebarRowCell: NSView {
     /// What stands between the disclosure's slot and the name.
     public enum Lead {
         case tile(LineIcon?)
-        /// This Mac's workspace's glyph, a bare tile: Home's house, a folder's folder.
-        case glyph(LineIcon)
+        /// This Mac's workspace's glyph, a bare tile: Home's house, a folder's folder; `quiet`, its
+        /// glyph and name in the tertiary ink (its folder gone).
+        case glyph(LineIcon, quiet: Bool = false)
         case state(PillState)
         /// Nothing: the row is quiet words.
         case words
@@ -136,7 +144,7 @@ public final class SidebarRowCell: NSView {
         self.onPlus = onPlus
         switch lead {
         case let .tile(icon): tile = Tile(name, icon: icon, look: look, mono: mono)
-        case let .glyph(icon): tile = Tile(name, icon: icon, bare: true, look: look, mono: mono)
+        case let .glyph(icon, quiet): tile = Tile(name, icon: icon, bare: true, quiet: quiet, look: look, mono: mono)
         case .state, .words: tile = nil
         }
         self.note = note.map { NSTextField(labelWithAttributedString: Draw.text($0, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary)) }
@@ -210,6 +218,12 @@ public final class SidebarRowCell: NSView {
     /// The name at full weight: the row is chosen, or under the pointer.
     private var strong = false
 
+    /// A tile's or glyph's row's name's ink: quiet's tertiary, stale's secondary, else the text's.
+    private var ink: Tint {
+        if case .glyph(_, quiet: true) = lead { return look.textTertiary }
+        return stale ? look.textSecondary : look.text
+    }
+
     @objc private func pressPlus(_: Any?) {
         onPlus()
     }
@@ -222,7 +236,7 @@ public final class SidebarRowCell: NSView {
         let words: NSAttributedString
         switch lead {
         case .tile, .glyph:
-            words = Draw.text(name, .systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .medium), stale ? look.textSecondary : look.text).cut(.byTruncatingTail)
+            words = Draw.text(name, .systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .medium), ink).cut(.byTruncatingTail)
         case .state:
             words = Draw.text(name, .systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .regular), look.text).cut(.byTruncatingMiddle)
         case .words:
@@ -308,6 +322,6 @@ package final class Disclosure: NSView {
 extension Tile: Marked {
     package var drawnMarks: [Mark] {
         let paint = TilePaint(look: look, chosen: chosen)
-        return look.marks(fill: paint.fill, area: TilePaint.side * TilePaint.side) + look.marks(line: paint.ink) + look.marks(line: paint.ring)
+        return look.marks(fill: paint.fill, area: TilePaint.side * TilePaint.side) + look.marks(line: ink) + look.marks(line: paint.ring)
     }
 }

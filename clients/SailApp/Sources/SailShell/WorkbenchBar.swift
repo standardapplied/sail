@@ -262,7 +262,9 @@ extension WorkbenchView {
         let pane = model.panes[tab.focused]
         switch pane?.place {
         case let .workspace(project, name): return BarWords(place: ([pane?.agent?.display, name, project].compactMap(\.self)).joined(separator: " · "))
-        case .thisMac: return BarWords(place: pane.flatMap(model.localWorkspace(of:)).map(LocalWords.bar) ?? "")
+        case .thisMac:
+            guard case let .local(workspace)? = workspace(of: tab) else { return BarWords() }
+            return BarWords(place: LocalWords.bar(workspace))
         case nil: return BarWords()
         }
     }

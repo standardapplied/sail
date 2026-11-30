@@ -1,6 +1,7 @@
 import AppKit
 @testable import SailAPI
 import SailControls
+import SailFiles
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
@@ -13,16 +14,23 @@ import Testing
 /// This Mac's workspaces as a person meets them: the panel's group headed by the Mac's name, Home
 /// first, a folder added with the chooser, a workspace's page with its shells, New Shell, its tabs
 /// called by it, Remove, a folder gone or closed to Sail, and Files reading a folder. Each runs on a
-/// home folder of its own; only the chooser's answer, the pointer, the terminal host and the looks
-/// at the disk are a test's.
+/// home folder of its own, removed as the test process exits; only the chooser's answer, the
+/// pointer, the terminal host, the files' source and the looks at the disk are a test's.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct LocalWorkspacesViewTests {
     init() {
         ExitWatch.install()
     }
 
+    /// The folder holding every home folder the tests of this process make, removed as it exits.
+    nonisolated static let homes: URL = {
+        let homes = FileManager.default.temporaryDirectory.appending(path: "sail-homes-\(getpid())")
+        atexit { try? FileManager.default.removeItem(at: LocalWorkspacesViewTests.homes) }
+        return homes
+    }()
+
     /// A home folder of a test's own holding `folders`, made now.
     static func folder(_ folders: [String] = []) throws -> String {
-        let home = FileManager.default.temporaryDirectory.appending(path: "sail-home-\(UUID().uuidString.prefix(8))")
+        let home = homes.appending(path: "sail-home-\(UUID().uuidString.prefix(8))")
         for folder in folders + ["."] {
             try FileManager.default.createDirectory(at: home.appending(path: folder), withIntermediateDirectories: true)
         }
@@ -47,7 +55,7 @@ import Testing
     /// its note and whether it has its +.
     static func group(_ panel: LeftPanel) throws -> [String] {
         let rows = try panel.list.entries.compactMap { entry -> String? in
-            guard case let .item(item) = entry, item.id.hasPrefix("/") else { return nil }
+            guard case let .item(item) = entry, WorkspacesModel.isLocal(item.id) else { return nil }
             let cell = try PanelTreeTests.cell(item.id, in: panel).cell
             return [cell.label.stringValue, cell.tile?.icon?.rawValue ?? "-", cell.note?.stringValue ?? "-", cell.plus == nil ? "no +" : "+"].joined(separator: " ")
         }
@@ -73,19 +81,29 @@ import Testing
         return (view, window)
     }
 
-    /// The app on a home of its own holding `folders`, all added, its terminals at `door`, restored,
-    /// signed in to a control plane that lists nothing.
-    static func shell(_ door: FakeRunnerDoor, folders: [String] = []) async throws -> ShellApp {
+    /// The app on `home` kept in `defaults`, its terminals at `door`, signed out, nothing restored.
+    static func app(_ door: FakeRunnerDoor, home: String, defaults: UserDefaults = ReattachTests.defaults()) throws -> ShellApp {
         let file = FileManager.default.temporaryDirectory.appending(path: "sail-local-\(UUID().uuidString.prefix(8)).json")
-        let shell = try ShellApp(
-            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in SoftwarePasskey(file: file) }, vault: MemoryVaultOf(), defaults: ReattachTests.defaults(),
-            home: try Self.folder(folders), host: ThisMacEndingTests.host(at: door)
+        return try ShellApp(
+            fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in SoftwarePasskey(file: file) }, vault: MemoryVaultOf(), defaults: defaults, home: home,
+            host: ThisMacEndingTests.host(at: door)
         )
-        try await Self.add(folders, to: shell.thisMac.locals)
+    }
+
+    /// `shell` signed in to a control plane that lists nothing, Workspaces shown.
+    static func signIn(_ shell: ShellApp) {
         shell.workspaces.person = WorkspacesViewTests.uday
         shell.workspaces.client = SailClient(transport: RecordedServer([]), token: "tok")
         shell.workspaces.macName = { "Uday’s MacBook Pro" }
         shell.workspaces.shown()
+    }
+
+    /// The app on a home of a test's own holding `folders`, all added, its terminals at `door`,
+    /// restored, signed in to a control plane that lists nothing.
+    static func shell(_ door: FakeRunnerDoor, folders: [String] = []) async throws -> ShellApp {
+        let shell = try Self.app(door, home: try Self.folder(folders))
+        try await Self.add(folders, to: shell.thisMac.locals)
+        Self.signIn(shell)
         shell.thisMac.restoreOnce()
         try #require(await RunnerTabTests.until(10) { shell.thisMac.restored }, "the restore never ended")
         return shell
@@ -361,9 +379,270 @@ import Testing
         #expect(view.removing == nil && bench.locals.all.map(\.name) == ["Home"] && door.sessions.count == 1)
     }
 
-    /// A folder gone says Not found on its row, which loses its +; its page says Folder not found
-    /// with Choose Folder and Remove, no New Shell; its open shell keeps running in its tab. The
-    /// folder back, so is the row; Choose Folder lists the folder chosen in its place.
+    /// The app launched again on the home and defaults of one with `folders` added that opened a
+    /// shell in each of `shells` (under its home, "" the home) and quit: Workspaces shown, signed
+    /// in, its terminals not yet restored, those shells running, attached to once restored.
+    static func relaunched(_ door: FakeRunnerDoor, folders: [String], shells: [String]) async throws -> ShellApp {
+        let first = try await Self.shell(door, folders: folders)
+        let home = first.thisMac.locals.home
+        for folder in shells {
+            first.thisMac.openShell(in: folder.isEmpty ? home : home + "/" + folder)
+        }
+        try #require(await RunnerTabTests.until(10) { door.sessions.count == shells.count && first.thisMac.model.tabs.count == shells.count }, "\(door.sessions)")
+        first.thisMac.detachAll()
+        first.window.orderOut(nil)
+        let shell = try Self.app(door, home: home, defaults: first.thisMac.defaults)
+        shell.window.orderFront(nil)
+        Self.signIn(shell)
+        shell.select(.workspaces)
+        try #require(!shell.thisMac.started && shell.thisMac.locals.all.count == folders.count + 1, "the app opened with its terminals restored")
+        return shell
+    }
+
+    /// `shell`'s terminals restored, its tabs attached to their sessions.
+    static func restored(_ shell: ShellApp) async throws {
+        let bench = shell.thisMac
+        bench.restoreOnce()
+        try #require(await RunnerTabTests.until(10) { bench.restored && !bench.panes.isEmpty && bench.panes.values.allSatisfy(\.attachedOnce) }, "the restored tabs never attached")
+    }
+
+    /// Remove from a row's right-click menu at the app's opening (Workspaces shown, this Mac's
+    /// terminals not yet restored, two shells running in that workspace) has the terminals restored
+    /// first and asks only once they are listed, counting both; confirmed, both end, their tabs
+    /// close, and neither comes back when Terminals are shown.
+    @Test func removeBeforeTheRestoreAsksOnceTheShellsAreListedAndEndsThem() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["sail"], shells: ["sail", "sail"])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail"
+        let row = try PanelTreeTests.cell(sail, in: view.panel).row
+        let click = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        try Self.pick("Remove from Sail", in: row.menu(for: click))
+        try #require(await RunnerTabTests.until(10) { view.removing != nil }, "Remove asked nothing")
+        #expect(bench.restored && view.removing?.body.stringValue == "Its 2 shells end. The folder stays.", "asked \(view.removing?.body.stringValue ?? "nothing") with the terminals \(bench.restored ? "" : "un")restored")
+        try NewSessionPanelTests.press(try #require(view.removing).confirm)
+        try #require(await RunnerTabTests.until(10) { door.sessions.isEmpty && bench.model.tabs.isEmpty }, "\(door.sessions), \(Self.titles(bench))")
+        #expect(bench.locals.workspace(sail) == nil && FileManager.default.fileExists(atPath: sail))
+        shell.select(.sessions)
+        #expect(await RunnerTabTests.until(10) { Self.titles(bench) == ["Home"] && door.sessions.count == 1 }, "the shells came back: \(Self.titles(bench)), \(door.sessions)")
+    }
+
+    /// Remove confirmed before the first restore lists this Mac's terminals ends the shells once it
+    /// has, asked for now, and only then lists the workspace no more.
+    @Test func aRemoveBeforeTheRestoreEndsTheShellsOnceTheyAreListed() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["sail"], shells: ["sail", "sail"])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, sail = bench.locals.home + "/sail"
+        bench.remove(sail)
+        #expect(bench.started, "the restore was not asked for")
+        #expect(await RunnerTabTests.until(10) { door.sessions.isEmpty && bench.model.tabs.isEmpty && bench.locals.workspace(sail) == nil }, "\(door.sessions), \(Self.titles(bench))")
+    }
+
+    /// The selected tab's files panel shows workspace `name`'s tree at `path`, its header, the
+    /// tree and the bar's words agreeing, within 10 s.
+    static func filesAgree(_ bench: WorkbenchView, _ name: String, _ path: String) async -> Bool {
+        await RunnerTabTests.until(10) {
+            guard let tab = bench.model.selectedTab, let panel = FilesPanelTests.panel(bench), !panel.isHidden else { return false }
+            return panel.tree.root == FileName(path) && panel.tree.rootName == name && bench.bar.root.stringValue == name && bench.barWords(of: tab).place.hasPrefix(name + " · ")
+        }
+    }
+
+    /// What the selected tab's files panel and bar say, for a failure.
+    static func filesSaid(_ bench: WorkbenchView) -> String {
+        let panel = FilesPanelTests.panel(bench), place = bench.model.selectedTab.map { bench.barWords(of: $0).place } ?? "no tab"
+        return "panel \(panel.map { "\($0.tree.rootName) at \($0.tree.root.shown)\($0.isHidden ? ", hidden" : "")" } ?? "none"), header \(bench.bar.root.stringValue), bar \(place)"
+    }
+
+    /// A tab's files panel follows the workspace the tab is in, the bar saying the same: a folder
+    /// added that holds the tab, two folders of one name told apart, focus moved across a split
+    /// whose shells are in two workspaces, and a folder chosen in a gone one's place.
+    @Test func aTabsFilesFollowItsWorkspaceAndTheBarAgrees() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["notes", "work/app", "sail", "play/app", "elsewhere"], shells: [""])
+        defer { shell.window.orderOut(nil) }
+        try await Self.restored(shell)
+        let bench = shell.thisMac, locals = bench.locals, home = locals.home
+        let left = try #require(bench.model.focusedPane?.id)
+        let sail = home + "/sail", app = home + "/work/app", notes = home + "/notes", elsewhere = home + "/elsewhere"
+        locals.remove(sail)
+        locals.remove(home + "/play/app")
+        locals.remove(elsewhere)
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { bench.model.selectedTab.flatMap { bench.model.panes[$0.focused]?.place } == .thisMac(folder: sail) })
+        bench.toggleFiles(nil)
+        try #require(await Self.filesAgree(bench, "Home", home), Comment(rawValue: Self.filesSaid(bench)))
+        try await Self.add(["sail"], to: locals)
+        #expect(await Self.filesAgree(bench, "sail", sail), "a folder added that holds the tab: \(Self.filesSaid(bench))")
+
+        bench.openShell(in: app)
+        try #require(await RunnerTabTests.until(10) { bench.model.selectedTab.flatMap { bench.model.panes[$0.focused]?.place } == .thisMac(folder: app) })
+        bench.toggleFiles(nil)
+        try #require(await Self.filesAgree(bench, "app", app), Comment(rawValue: Self.filesSaid(bench)))
+        try await Self.add(["play/app"], to: locals)
+        #expect(await Self.filesAgree(bench, "work/app", app), "two of one name told apart: \(Self.filesSaid(bench))")
+
+        bench.focus(left)
+        try #require(await Self.filesAgree(bench, "Home", home), Comment(rawValue: Self.filesSaid(bench)))
+        let session = try #require(bench.model.panes[left]?.session)
+        door.print(session, "\u{1B}]7;file://\(WorkbenchView.hostName)\(sail)\u{07}")
+        try #require(await RunnerTabTests.until(10) { bench.model.panes[left]?.reportedFolder.hasSuffix(sail) == true }, "the shell's folder was not heard")
+        bench.splitRight(nil)
+        #expect(await Self.filesAgree(bench, "sail", sail), "focus on the split in sail: \(Self.filesSaid(bench))")
+        bench.selectPreviousSplit(nil)
+        #expect(await Self.filesAgree(bench, "Home", home), "focus back on the shell in Home: \(Self.filesSaid(bench))")
+
+        bench.openShell(in: notes)
+        try #require(await RunnerTabTests.until(10) { bench.model.selectedTab.flatMap { bench.model.panes[$0.focused]?.place } == .thisMac(folder: notes) })
+        bench.toggleFiles(nil)
+        try #require(await Self.filesAgree(bench, "notes", notes), Comment(rawValue: Self.filesSaid(bench)))
+        try FileManager.default.removeItem(atPath: notes)
+        await locals.refresh()
+        shell.workspaces.chooseFolder = { _, _, answer in answer(elsewhere) }
+        shell.select(.workspaces)
+        shell.workspaces.panel.onChoose(notes)
+        try NewSessionPanelTests.press(try #require(WorkspacesViewTests.found(EmptyState.self, in: shell.workspaces.local).first?.actions.first, "no gone state"))
+        try #require(await RunnerTabTests.until(10) { locals.workspace(elsewhere) != nil }, "the folder chosen was not listed")
+        shell.select(.sessions)
+        #expect(await Self.filesAgree(bench, "Home", home), "a folder chosen in the gone one's place: \(Self.filesSaid(bench))")
+    }
+
+    /// ⌘T from a shell that went to a workspace's folder through a link, or by its name typed in
+    /// another case, opens in that folder by its real path, so the new tab is that workspace's.
+    @Test func aShellThatWentThroughALinkOpensItsNextInTheWorkspaceHoldingIt() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["sail"], shells: [""])
+        defer { shell.window.orderOut(nil) }
+        try await Self.restored(shell)
+        let bench = shell.thisMac, home = bench.locals.home, sail = home + "/sail"
+        try FileManager.default.createSymbolicLink(atPath: home + "/link", withDestinationPath: sail)
+        let first = try #require(bench.model.focusedPane?.id)
+        let session = try #require(bench.model.panes[first]?.session)
+        for (went, title) in [(home + "/link", "sail"), (home + "/SAIL", "sail 2")] {
+            bench.focus(first)
+            door.print(session, "\u{1B}]7;file://\(WorkbenchView.hostName)\(went)\u{07}")
+            try #require(await RunnerTabTests.until(10) { bench.model.panes[first]?.reportedFolder.hasSuffix(went) == true }, "the shell's folder was not heard: \(bench.model.panes[first]?.reportedFolder ?? "no pane"), \(session) in \(door.sessions), status \(bench.panes[first]?.status.says ?? "")")
+            bench.newTab(nil)
+            let opened = await RunnerTabTests.until(10) { bench.model.selectedTab.map { bench.model.title(of: $0.id) } == title }
+            #expect(opened && bench.model.focusedPane?.place == .thisMac(folder: sail), "after cd \(went): \(Self.titles(bench)), \(String(describing: bench.model.focusedPane?.place))")
+        }
+    }
+
+    /// A file of this Mac's opens only to be read: a key typed changes nothing and marks nothing
+    /// unsaved, ⌘S writes nothing and says nothing.
+    @Test func aFileOfThisMacsOpensOnlyToBeRead() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.shell(door, folders: ["sail"])
+        shell.window.orderFront(nil)
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, sail = bench.locals.home + "/sail", file = sail + "/notes.md"
+        try Data("# notes\n".utf8).write(to: URL(filePath: file))
+        shell.select(.sessions)
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { Self.titles(bench).last == "sail" }, "\(Self.titles(bench))")
+        bench.toggleFiles(nil)
+        let panel = try #require(FilesPanelTests.panel(bench))
+        try #require(await RunnerTabTests.until(10) { panel.tree.folders[panel.tree.root]?.entries.contains { $0.name == "notes.md" } == true }, "the folder was not listed")
+        var sent: [Frame] = []
+        panel.onSent = { sent += $0 }
+        #expect(panel.openFile(FileName(file)))
+        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        pane.go(toLine: 1)
+        try #require(await RunnerTabTests.until(10) { pane.editor.string == "# notes\n" && pane.lineNumbers.at == 1 }, "the file was not read whole: \(pane.editor.string)")
+        shell.window.makeFirstResponder(pane.editor)
+        let key = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, characters: "x", charactersIgnoringModifiers: "x",
+            isARepeat: false, keyCode: 7
+        ))
+        pane.editor.keyDown(with: key)
+        #expect(!pane.editor.isEditable && pane.editor.string == "# notes\n" && !pane.unsaved && panel.unsaved == nil, "typed: \(pane.editor.string)")
+        #expect(pane.editor.tryToPerform(#selector(FilePane.saveDocument(_:)), with: nil))
+        let written = sent.contains { if case .filesWrite = $0 { true } else { false } }
+        #expect(!written && pane.statusWords.isEmpty && pane.noteWords == nil, "⌘S wrote \(written) and said \(pane.statusWords) \(pane.noteWords ?? "")")
+        #expect(try String(contentsOfFile: file, encoding: .utf8) == "# notes\n")
+    }
+
+    /// Files for a local tab whose folder this Mac's privacy keeps Sail out of says so on its line,
+    /// with Open Settings.
+    @Test func filesForALocalTabSayWhenSailMayNotReadWithOpenSettings() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.shell(door, folders: ["sail"])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, sail = bench.locals.home + "/sail"
+        shell.select(.sessions)
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { Self.titles(bench).last == "sail" }, "\(Self.titles(bench))")
+        bench.toggleFiles(nil)
+        let panel = try #require(FilesPanelTests.panel(bench))
+        panel.close()
+        panel.source = { PrivacyRefused() }
+        panel.open()
+        let said = await RunnerTabTests.until(10) { panel.shownLine?.words == "Sail may not read Documents." && !panel.line.button.isHidden }
+        #expect(said && panel.line.button.title == "Open Settings" && panel.tree.onThisMac, "the line says \(panel.shownLine?.words ?? "nothing"), its button \(panel.line.button.title)")
+    }
+
+    /// Choose Folder answered with a folder refused says why on the page and moves nothing; pressed
+    /// again while the folder chosen is looked at, it asks nothing, and that folder alone is listed.
+    @Test func chooseFolderRefusedSaysWhyAndAskedTwiceMovesOnce() async throws {
+        let looks = HeldLooks()
+        let locals = try Self.locals(["notes", "elsewhere", "other"]) { looks.run($0, $1) }
+        try await Self.add(["notes"], to: locals)
+        let (view, window) = try await Self.view(locals)
+        defer { window.orderOut(nil) }
+        let notes = locals.home + "/notes", elsewhere = locals.home + "/elsewhere"
+        view.panel.onChoose(notes)
+        try FileManager.default.removeItem(atPath: notes)
+        await locals.refresh()
+        view.localsChanged()
+        var answers = ["/", elsewhere, locals.home + "/other"], asked = 0
+        view.chooseFolder = { _, _, answer in
+            asked += 1
+            answer(answers.removeFirst())
+        }
+        let chooseFolder = { try #require(WorkspacesViewTests.found(EmptyState.self, in: view.local).first?.actions.first, "no gone state: \(view.text)") }
+        try NewSessionPanelTests.press(try chooseFolder())
+        try #require(await RunnerTabTests.until { view.text.contains("is a whole disk. Add a folder on it.") }, "the refusal was not said: \(view.text)")
+        #expect(locals.workspace(notes) != nil && WorkspacesViewTests.found(Banner.self, in: view.local).first?.tone == .error, "\(locals.all.map(\.path))")
+        looks.hold(elsewhere)
+        try NewSessionPanelTests.press(try chooseFolder())
+        try NewSessionPanelTests.press(try chooseFolder())
+        #expect(asked == 2, "Choose Folder asked again while the folder chosen was looked at")
+        looks.release(elsewhere)
+        try #require(await RunnerTabTests.until { view.panel.list.chosen == elsewhere }, "the folder chosen was not listed: \(locals.all.map(\.path))")
+        #expect(locals.all.map(\.name) == ["Home", "elsewhere"], "\(locals.all.map(\.name))")
+    }
+
+    /// Signed out, File ▸ Add Workspace is off and asks nothing: this Mac's workspaces show only in
+    /// Workspaces, which the welcome stands in for; signed in, it is on.
+    @Test func addWorkspaceIsOffWhileSignedOut() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try Self.app(door, home: try Self.folder(["sail"]))
+        defer { shell.window.orderOut(nil) }
+        var asked = 0
+        shell.workspaces.chooseFolder = { _, _, _ in asked += 1 }
+        let item = NSMenuItem(title: LocalWords.addWorkspace, action: #selector(ShellApp.addWorkspace(_:)), keyEquivalent: "")
+        #expect(!shell.validateMenuItem(item), "Add Workspace is on while signed out")
+        shell.addWorkspace(nil)
+        try NewSessionPanelTests.press(shell.workspaces.panel.addWorkspace)
+        #expect(asked == 0 && shell.thisMac.locals.all.count == 1, "Add Workspace asked signed out")
+        Self.signIn(shell)
+        #expect(shell.validateMenuItem(item), "Add Workspace is off while signed in")
+    }
+
+    /// A folder gone says Not found on its row, which loses its + and is drawn quiet (its name and
+    /// glyph in the tertiary ink, as its note); its page says Folder not found with Choose Folder and
+    /// Remove, no New Shell, and neither its ⋯ nor its row's menu offers Show in Finder; its open
+    /// shell keeps running in its tab. The folder back, so is the row; Choose Folder lists the
+    /// folder chosen in its place.
     @Test func aGoneFolderSaysNotFoundAndComesBack() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
@@ -378,6 +657,17 @@ import Testing
         await locals.refresh()
         let gone = try Self.group(view.panel)
         #expect(gone.dropFirst() == ["Home house - +", "notes folder Not found no +", "papers folder - +"], "\(gone)")
+        let ink = { (path: String) throws -> (name: NSColor?, note: NSColor?, quiet: Bool) in
+            let cell = try PanelTreeTests.cell(path, in: view.panel).cell
+            let colour = { (field: NSTextField?) in field?.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor }
+            return (colour(cell.label), colour(cell.note), cell.tile?.ink == view.look.textTertiary)
+        }
+        let quiet = try ink(notes)
+        #expect(quiet.quiet && quiet.name != nil && quiet.name == quiet.note, "the gone row is drawn in \(String(describing: quiet.name)), its note in \(String(describing: quiet.note))")
+        #expect(try !ink(locals.home + "/papers").quiet)
+        let finderless = ["Copy Path", "Remove from Sail"]
+        #expect(view.local.more.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) == finderless, "\(view.local.more.menu?.items.map(\.title) ?? [])")
+        #expect(try #require(view.panel.list.entries.compactMap { if case let .item(item) = $0, item.id == notes { item } else { nil } }.first).actions.map(\.title) == finderless)
         let goneState = try #require(WorkspacesViewTests.found(EmptyState.self, in: view.local).first, "no gone state: \(view.text)")
         #expect(goneState.actions.map(\.title) == ["Choose Folder", "Remove"] && view.local.newShell.isHidden && view.local.newShellIcon.isHidden)
         #expect(view.text == ["Workspaces", "notes", "~/notes", "Folder not found"].joined(separator: "\n"), "\(view.text)")
@@ -386,6 +676,7 @@ import Testing
         await locals.refresh()
         let back = try Self.group(view.panel)
         #expect(back.dropFirst().first { $0.hasPrefix("notes") } == "notes folder - +" && view.text.hasSuffix("\nShell · Running"), "\(back), \(view.text)")
+        #expect(try !ink(notes).quiet && view.local.more.menu?.items.first?.title == "Show in Finder")
         try FileManager.default.removeItem(atPath: notes)
         await locals.refresh()
         var asked: [String] = []
@@ -583,5 +874,33 @@ final class HeldLooks: Sendable {
             return false
         }
         if now { look() }
+    }
+}
+
+/// Files whose every listing this Mac's privacy refuses, as a folder in Documents is before the
+/// person lets Sail in.
+final class PrivacyRefused: FilesSource {
+    let events: AsyncStream<FilesSession.Event>
+    private let sink: AsyncStream<FilesSession.Event>.Continuation
+
+    init() {
+        (events, sink) = AsyncStream.makeStream(of: FilesSession.Event.self, bufferingPolicy: .unbounded)
+    }
+
+    func start() {
+        sink.yield(.phase(.connected))
+        sink.yield(.admitted)
+    }
+
+    func send(_ frames: [Frame]) {
+        for case let .filesList(id, _) in frames {
+            sink.yield(.frame(.filesRefused(id: id, kind: .known(.notPermitted), message: LocalWords.mayNotRead("Documents"))))
+        }
+    }
+
+    func reconnectNow() {}
+
+    func close() {
+        sink.finish()
     }
 }

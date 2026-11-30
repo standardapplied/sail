@@ -450,7 +450,8 @@ struct Step: Decodable {
     /// by default).
     var panelHeads: [String]?
     /// `[create | remove | close | open, folder]`: the folder under the home created (with its parents),
-    /// removed with what it holds, closed to its owner (no permissions), or opened again.
+    /// removed with what it holds (each folder in it opened again first), closed to its owner (no
+    /// permissions), or opened again.
     var localFolder: [String]?
     /// Add Workspace on this Mac's head clicked as a person clicks it, the chooser answered with this
     /// folder ("~/sail-drive/sail") through its seam, never opened; the panel then chooses that
@@ -459,7 +460,8 @@ struct Step: Decodable {
     /// The page's ⋯ clicked as a person clicks it and its item of this title chosen once AppKit
     /// tracks the menu.
     var localMenuItem: String?
-    /// The group's head reads this name in place of this Mac's, "" this Mac's own again.
+    /// The group's head reads this name in place of this Mac's, "" this Mac's own again: drawn whole,
+    /// or cut at its end where long, within `seconds` (5 by default).
     var macName: String?
     /// `[project, "open" | "shut"]`: the left panel's project made so by a click on its disclosure
     /// where it is not so already, waited on until it is.
@@ -489,8 +491,8 @@ struct Step: Decodable {
     /// The session row of this tab title on the page of this Mac's workspace shown clicked, then
     /// Return: Terminals shows its tab, within `seconds` (5 by default).
     var openSession: String?
-    /// No request the control plane was asked names This Mac or this Mac's host, in its path or
-    /// its body.
+    /// No request the control plane was asked names This Mac, this Mac's host or name, or the folder
+    /// of a workspace of this Mac's, in its path or its body.
     var nothingNamesThisMac: Bool?
     /// The window's frame made `[width, height]`, its top left kept: each frame shot at the
     /// design's size.

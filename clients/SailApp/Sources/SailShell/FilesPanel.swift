@@ -20,6 +20,8 @@ final class FilesPanel: NSView {
 
     let project: String
     let workspace: String
+    /// The workspace it was made for, whose files it shows.
+    let place: FilesPlace
     var look: Look {
         didSet { relook() }
     }
@@ -114,8 +116,9 @@ final class FilesPanel: NSView {
         clock: @escaping @MainActor () -> Double = FilesPanel.monotonic
     ) {
         self.init(
-            project: project, workspace: workspace, source: { FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned())) },
-            tree: { FileTree(openedAt: $0) }, look: look, mono: mono, titleFont: titleFont, clock: clock
+            project: project, workspace: workspace, place: .runner(project: project, name: workspace),
+            source: { FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned())) }, tree: { FileTree(openedAt: $0) }, look: look, mono: mono,
+            titleFont: titleFont, clock: clock
         )
     }
 
@@ -124,18 +127,19 @@ final class FilesPanel: NSView {
     /// moving or deleting, and take no drop.
     convenience init(local: LocalWorkspace, home: String, look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double = FilesPanel.monotonic) {
         self.init(
-            project: "", workspace: local.name, source: { LocalFiles(folder: local.path, named: local.name, home: home) },
+            project: "", workspace: local.name, place: .local(local), source: { LocalFiles(folder: local.path, named: local.name, home: home) },
             tree: { FileTree(folder: FileName(local.path), named: local.name, home: home, openedAt: $0) }, look: look, mono: mono, titleFont: titleFont, clock: clock
         )
         list.moves = nil
     }
 
     private init(
-        project: String, workspace: String, source: @escaping @MainActor () -> any FilesSource, tree: @escaping (Double) -> FileTree, look: Look, mono: LabelFont,
-        titleFont: TitleFont, clock: @escaping @MainActor () -> Double
+        project: String, workspace: String, place: FilesPlace, source: @escaping @MainActor () -> any FilesSource, tree: @escaping (Double) -> FileTree, look: Look,
+        mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double
     ) {
         self.project = project
         self.workspace = workspace
+        self.place = place
         self.source = source
         freshTree = tree
         self.look = look

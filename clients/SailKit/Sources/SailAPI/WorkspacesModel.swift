@@ -375,6 +375,12 @@ public struct WorkspacesModel: Sendable {
     public private(set) var chosen: String?
     /// The folder of this Mac's workspace shown, not ``chosen``.
     public private(set) var chosenLocal: String?
+
+    /// Whether `chosen`, a name the panel chose or kept, is a workspace of this Mac's: its folder,
+    /// which starts with "/" as no project's name does.
+    public static func isLocal(_ chosen: String) -> Bool {
+        chosen.hasPrefix("/")
+    }
     public private(set) var chosenRow: String?
     private var projects: [ProjectSummary]?
     private var projectsFailure: SailError?
@@ -425,7 +431,7 @@ public struct WorkspacesModel: Sendable {
     /// and open with those they left `expanded`.
     public init(person: Person, chosen: String? = nil, expanded: [String] = []) {
         self.person = person
-        let local = chosen?.hasPrefix("/") == true
+        let local = chosen.map(Self.isLocal) == true
         chosenLocal = local ? chosen : nil
         self.chosen = local ? nil : chosen
         self.expanded = Set(expanded + [self.chosen].compactMap { $0 })

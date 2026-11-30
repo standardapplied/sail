@@ -175,7 +175,16 @@ stop_drive() {
     { kill -0 "$pid" 2> /dev/null && kill -KILL "$pid" 2> /dev/null; } || true
   done
 }
-trap 'stop_drive; restore_settings; end_hosts || true; [[ ! -s $feeder ]] || kill "$(< "$feeder")" 2> /dev/null || true; declare -F stop_shots > /dev/null && stop_shots; kill "${servers[@]}" 2>/dev/null || true; rm -rf "$passkeys" "$plain" "$private_dir"; restore_keyboard' EXIT
+# The workspaces run's folders, ~/sail-drive, one of which a step closes to its owner: opened again
+# and removed before the run and on every exit, so a run stopped or hung before its own last step
+# leaves nothing in the next run's way.
+remove_drive_folders() {
+  [[ -e $HOME/sail-drive ]] || return 0
+  chmod -R u+rwx "$HOME/sail-drive" 2> /dev/null || true
+  rm -rf "$HOME/sail-drive"
+}
+remove_drive_folders
+trap 'stop_drive; remove_drive_folders || true; restore_settings; end_hosts || true; [[ ! -s $feeder ]] || kill "$(< "$feeder")" 2> /dev/null || true; declare -F stop_shots > /dev/null && stop_shots; kill "${servers[@]}" 2>/dev/null || true; rm -rf "$passkeys" "$plain" "$private_dir"; restore_keyboard' EXIT
 for port in 7979 7980; do
   for _ in $(seq 1 60); do
     curl -fsS "http://127.0.0.1:$port/v1/health" > /dev/null 2>&1 && break
