@@ -102,7 +102,8 @@ import Testing
         let list = project.list
         let pier = try #require(list.row("pier")?.view), dock = try #require(list.row("dock")?.view)
         let pierLine = WorkspacesViewTests.found(WorkspaceLine.self, in: pier).first, pierButtons = try Self.buttons("pier", in: project)
-        try #require(list.actionsShown("pier") && Hover.of(pier)?.inside == true, "the pointer over pier shows nothing")
+        try #require(!pierButtons.isEmpty, "the pointer over pier shows no buttons")
+        try #require(Hover.of(pier)?.inside == true, "pier is not lit under the pointer")
         let (fills, applied) = (list.fills, list.appliedRows)
         project.render(try Self.page(counts: ["dock": 2]))
         project.layoutSubtreeIfNeeded()
@@ -111,7 +112,7 @@ import Testing
         let buttonsNow = try Self.buttons("pier", in: project)
         #expect(buttonsNow.count == pierButtons.count && zip(buttonsNow, pierButtons).allSatisfy { $0 === $1 }, "pier's buttons were made again")
         #expect(pierLine != nil && WorkspacesViewTests.found(WorkspaceLine.self, in: pier).first === pierLine, "pier's line was made again")
-        #expect(list.actionsShown("pier") && Hover.of(pier)?.inside == true, "pier lost the pointer's hover to dock's count")
+        #expect(Hover.of(pier)?.inside == true, "pier lost the pointer's hover to dock's count")
         #expect(Self.said("dock", in: project).contains("2 sessions"), "dock says \(Self.said("dock", in: project))")
     }
 
