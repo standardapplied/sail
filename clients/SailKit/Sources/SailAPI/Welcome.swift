@@ -226,7 +226,7 @@ public struct Welcome: Equatable, Sendable {
         label: "Control plane", placeholder: "sail.example.com", help: "The address your admin gave you. Sail adds https:// when you leave it out.", secure: false
     )
     public static let ticketField = Field(
-        label: "Enrollment ticket", placeholder: "Paste the ticket or its link", help: "A ticket lasts 15 minutes and enrolls one passkey.", secure: true
+        label: "Enrollment ticket", placeholder: "Paste the ticket", help: "A ticket lasts 15 minutes and enrolls one passkey.", secure: true
     )
 
     public var field: Field? {
