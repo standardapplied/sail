@@ -53,12 +53,12 @@ import Testing
         for (capabilities, offered) in [([Capability.read, .write, .build], true), ([.read, .write, .admin], false), ([.read, .build], false), ([.read], false)] {
             var model = WorkspacesModel(person: try Self.person(.member, capabilities))
             #expect(!model.panel.creates, "offered before any project was listed")
-            model.chooseThisMac()
+            model.chooseLocal("/Users/ud")
             #expect(!model.panel.creates, "offered on This Mac before any project was listed")
             model.projectsListed(WorkspacesModelTests.answer(.projects, "projects"))
             #expect(model.panel.creates == offered)
             var none = Self.none(try Self.person(.member, capabilities))
-            none.chooseThisMac()
+            none.chooseLocal("/Users/ud")
             #expect(none.panel.creates == offered, "This Mac shown with no project: \(none.panel.creates)")
         }
     }
@@ -229,11 +229,11 @@ import Testing
     /// is asked (`BuildCardTests`).
     @Test func theCreatedProjectIsChosenOnceListed() throws {
         var model = Self.none(try Self.person(.admin, [.read, .write, .admin, .build]))
-        model.chooseThisMac()
+        model.chooseLocal("/Users/ud")
         model.projectCreated("lighthouse")
         let listed = ProjectList(projects: ["harbor", "lighthouse"].map { ProjectSummary(name: $0, containerStatus: .known(.notCreated), template: .known(.missing)) }, total: 2)
         let request = model.projectsListed(.success(listed))
-        #expect(model.chosen == "lighthouse" && !model.thisMacChosen && request != nil)
+        #expect(model.chosen == "lighthouse" && model.chosenLocal == nil && request != nil)
         model.listed(WorkspacesModelTests.answer(.workspaces(project: "lighthouse"), "workspaces-none"), request: try #require(request), at: WorkspacesModelTests.at)
         model.built("lighthouse", .failure(.unreachable("The request timed out.")))
         model.templateRead("lighthouse", .success(try BuildCardTests.status("template-2c-missing")))

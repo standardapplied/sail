@@ -1,4 +1,5 @@
 import AppKit
+import SailAPI
 import SailControls
 import SailLook
 import SailWorkbench
@@ -46,6 +47,8 @@ final class WorkbenchBar: NSView {
     let state = NSTextField(labelWithString: "")
     /// The files panel's folder, named in its header.
     let root = NSTextField(labelWithString: "")
+    /// The folder's name whole, on hover, only while the header cuts it.
+    let rootTip: Tooltip
     let files: SailButton
     let more: SailButton
     /// Where the pointer is in the window, when the one holding the bar knows better than the
@@ -89,6 +92,7 @@ final class WorkbenchBar: NSView {
         self.ink = ink
         glyph = StateGlyph(side: 10, look: ink.look)
         placeTip = Tooltip("", look: ink.look, mono: nil)
+        rootTip = Tooltip("", look: ink.look, mono: nil)
         files = SailButton(icon: .panel, label: "Show Files", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         more = SailButton(icon: .more, label: "More", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         super.init(frame: .zero)
@@ -101,6 +105,8 @@ final class WorkbenchBar: NSView {
         root.font = ink.mono.font(Look.Step.micro.points, .medium)
         root.lineBreakMode = .byTruncatingTail
         root.isHidden = true
+        rootTip.onlyWhenCut = true
+        rootTip.attach(to: root, saying: "")
         files.says(menuKey: Self.filesKey, mono: ink.mono)
         for view in [place, glyph, state, root, files, more] as [NSView] {
             addSubview(view)
@@ -123,6 +129,7 @@ final class WorkbenchBar: NSView {
         state.textColor = NSColor(ink.look.textSecondary)
         root.textColor = NSColor(ink.look.textSecondary)
         placeTip.look = ink.look
+        rootTip.look = ink.look
         glyph.look = ink.look
         files.look = ink.look
         more.look = ink.look
@@ -247,18 +254,23 @@ extension WorkbenchView {
         bar.show(barWords(of: tab))
         bar.showFiles(filesCommand, shown: filesPanelShown)
         let files = filesPanelShown ? tabViews[tab.id]?.files : nil
-        if let files, bar.root.stringValue != files.tree.rootName { bar.root.stringValue = files.tree.rootName }
+        if let files, bar.root.stringValue != files.tree.rootName {
+            bar.root.stringValue = files.tree.rootName
+            bar.rootTip.text = files.tree.rootName
+        }
         bar.panel = files == nil ? nil : FilesPanel.width
     }
 
     /// A chat's own words; a workspace's terminal its agent (if it runs one), workspace and
-    /// project; one of this Mac's the Mac's name and the folder it opened in.
+    /// project; one of this Mac's its workspace and that workspace's folder ("sail · ~/workspace/sail").
     func barWords(of tab: Tab) -> BarWords {
         if let chat = chats[tab.focused] { return chat.barWords }
         let pane = model.panes[tab.focused]
         switch pane?.place {
         case let .workspace(project, name): return BarWords(place: ([pane?.agent?.display, name, project].compactMap(\.self)).joined(separator: " · "))
-        case let .thisMac(folder): return BarWords(place: "\(nameOfThisMac) · \((folder as NSString).abbreviatingWithTildeInPath)")
+        case .thisMac:
+            guard case let .local(workspace)? = workspace(of: tab) else { return BarWords() }
+            return BarWords(place: LocalWords.bar(workspace))
         case nil: return BarWords()
         }
     }

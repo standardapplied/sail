@@ -20,6 +20,8 @@ final class FilesPanel: NSView {
 
     let project: String
     let workspace: String
+    /// The workspace it was made for, whose files it shows.
+    let place: FilesPlace
     var look: Look {
         didSet { relook() }
     }
@@ -28,6 +30,8 @@ final class FilesPanel: NSView {
     var onDismiss: @MainActor () -> Void = {}
     /// Starts the workspace, answering nil once started or what refused it.
     var onStart: @MainActor (_ project: String, _ name: String) async -> [String]? = { _, _ in nil }
+    /// Opens the system's settings at a pane: the Mac's; a test's own.
+    var openSettings: @MainActor (URL) -> Void = { _ = NSWorkspace.shared.open($0) }
     /// A file row opened (⏎, a double click): the tab's file pane shows it.
     var onOpenFile: @MainActor (FileName, FileEntry) -> Void = { _, _ in }
     /// A terminal path being looked for, place by place, and what to do with what is found. It lives
@@ -59,8 +63,11 @@ final class FilesPanel: NSView {
     package let scroll: QuietScrollView
     package let line: FilesLineView
     private let castShadow: PopShadowView
-    /// Where the tree is read from, made at each open: the workspace's files on the runner.
+    /// Where the tree is read from, made at each open: the workspace's files on the runner, or a
+    /// folder on this Mac.
     var source: @MainActor () -> any FilesSource
+    /// A tree as each open starts it, at the panel's seconds then.
+    private let freshTree: (Double) -> FileTree
     private let mono: LabelFont
     /// Seconds on the panel's own clock: monotonic, and a test's to move.
     package var clock: @MainActor () -> Double
@@ -105,19 +112,44 @@ final class FilesPanel: NSView {
     var pasteInTerminal: @MainActor () -> (@MainActor (String) -> Void)? = { nil }
     let titleFont: TitleFont
 
-    init(
+    /// The files of workspace `workspace` of `project` on the runner.
+    convenience init(
         project: String, workspace: String, tickets: (any TicketSource)?, look: Look, mono: LabelFont, titleFont: TitleFont,
         clock: @escaping @MainActor () -> Double = FilesPanel.monotonic
     ) {
+        self.init(
+            project: project, workspace: workspace, place: .runner(project: project, name: workspace),
+            source: { FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned())) }, tree: { FileTree(openedAt: $0) }, look: look, mono: mono,
+            titleFont: titleFont, clock: clock
+        )
+    }
+
+    /// The files of `local`, a workspace of this Mac's, read from its folder on this Mac's disk with
+    /// `home` the person's by its real path: read only, so its rows offer no making, renaming,
+    /// moving or deleting, and take no drop.
+    convenience init(local: LocalWorkspace, home: String, look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double = FilesPanel.monotonic) {
+        self.init(
+            project: "", workspace: local.name, place: .local(local), source: { LocalFiles(folder: local.path, named: local.name, home: home) },
+            tree: { FileTree(folder: FileName(local.path), named: local.name, home: home, openedAt: $0) }, look: look, mono: mono, titleFont: titleFont, clock: clock
+        )
+        list.moves = nil
+    }
+
+    private init(
+        project: String, workspace: String, place: FilesPlace, source: @escaping @MainActor () -> any FilesSource, tree: @escaping (Double) -> FileTree, look: Look,
+        mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double
+    ) {
         self.project = project
         self.workspace = workspace
-        source = { FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned())) }
+        self.place = place
+        self.source = source
+        freshTree = tree
         self.look = look
         self.mono = mono
         self.titleFont = titleFont
         self.clock = clock
         actions = FileActions(workspace: workspace)
-        tree = FileTree(openedAt: clock())
+        self.tree = tree(clock())
         list = SailList(rowStyle: .tree, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
         line = FilesLineView(look: look)
@@ -203,7 +235,7 @@ final class FilesPanel: NSView {
         listening = nil
         session?.close()
         session = nil
-        tree = FileTree(openedAt: clock())
+        tree = freshTree(clock())
         shownRevision = nil
         phase = .connecting
         startRefusal = nil
@@ -512,7 +544,7 @@ final class FilesPanel: NSView {
                 refresh()
             }
         case .openSettings:
-            NSWorkspace.shared.open(Self.privacySettings)
+            openSettings(Self.privacySettings)
         }
     }
 
@@ -947,11 +979,13 @@ extension FilesPanel {
 
     /// What a row offers on its ⋯ and in its context menu, each the File menu's own with its key.
     func rowActions(_ path: FileName) -> [SailList.Action] {
-        [
+        let reveal = SailList.Action("Reveal in Terminal", onRow: false, enabled: { [weak self] in self?.pasteInTerminal() != nil }) { [weak self] in self?.reveal(from: path) }
+        guard !tree.onThisMac else { return [reveal] }
+        return [
             SailList.Action("New File", key: "n", modifiers: [.option, .command], onRow: false) { [weak self] in self?.beginNew(folder: false, at: path) },
             SailList.Action("New Folder", key: "n", modifiers: [.shift, .command], onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },
             SailList.Action("Rename", key: Self.renameKey, onRow: false, startsGroup: true) { [weak self] in self?.beginRename(path) },
-            SailList.Action("Reveal in Terminal", onRow: false, enabled: { [weak self] in self?.pasteInTerminal() != nil }) { [weak self] in self?.reveal(from: path) },
+            reveal,
             SailList.Action("Delete", key: Self.deleteKey, modifiers: .command, onRow: false, startsGroup: true, destructive: true) { [weak self] in
                 self?.askToDelete(from: path)
             },
@@ -1254,6 +1288,7 @@ extension FilesPanel: NSMenuItemValidation {
     /// to a name field, the file pane and a terminal; New with no row chosen makes at the root.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard window?.firstResponder === list, naming == nil, question == nil else { return false }
+        if tree.onThisMac, item.action != #selector(revealInTerminal(_:)) { return false }
         switch item.action {
         case #selector(newFile(_:)), #selector(newFolder(_:)): return true
         case #selector(revealInTerminal(_:)): return chosenPath != nil && pasteInTerminal() != nil

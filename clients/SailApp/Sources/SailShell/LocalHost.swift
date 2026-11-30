@@ -4,7 +4,7 @@ import Foundation
 import SailTerminal
 import Synchronization
 
-/// This Mac's own terminal host for "This Mac": the one already answering at the person's
+/// This Mac's own terminal host for its local terminals: the one already answering at the person's
 /// socket, or else the bundled `sail _pty-host --local`, started in a session of its own so it
 /// outlives the app (a later spec replaces this with a LaunchAgent). It runs from a copy of the
 /// bundled binary under Application Support, named for its checksum, so no running host keeps an
