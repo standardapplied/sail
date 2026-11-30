@@ -54,6 +54,7 @@ import Testing
         let form = try #require(panel.view.formSwitch)
         #expect(form.choices == [.chat, .terminal] && form.chosen == .terminal && form.frame.height == ButtonSize.small.height, "the Form line reads \(form.choices)")
         let chat = form.rects[0]
+        form.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: NSPoint(x: chat.midX, y: chat.midY), in: form))
         form.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: NSPoint(x: chat.midX, y: chat.midY), in: form))
         #expect(panel.view.formSwitch?.chosen == .chat && panel.view.formSwitch !== form, "the panel did not choose Chat")
         var started: [AgentStart?] = []

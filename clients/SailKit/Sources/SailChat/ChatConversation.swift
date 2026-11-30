@@ -345,16 +345,16 @@ public final class ChatConversation {
         return (skills + commands).filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }
     }
 
-    /// The state's word, for the header: nil for a new chat and an idle one.
+    /// The state's word, for the header: nil for a new chat, and for one waiting on the person,
+    /// idle or its turn ended, which the header in front of them has nothing to say about.
     public var stateWord: String? {
         guard chat != nil else { return nil }
         return switch model.state {
         case .working: "Working"
         case .needsYou: ChatWords.needsYou
-        case .yourTurn: "Your turn"
         case .error: "Error"
         case .ended: "Ended"
-        case .idle: nil
+        case .yourTurn, .idle: nil
         }
     }
 

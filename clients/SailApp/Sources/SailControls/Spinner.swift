@@ -10,7 +10,7 @@ package final class SpinnerRing {
 
     package let layer = CALayer()
     let arc = CAShapeLayer()
-    private let track = CAShapeLayer()
+    let track = CAShapeLayer()
     private let period: Double
 
     package init(size: Double = SpinnerRing.size, width: Double = SpinnerRing.width, period: Double = Look.Timing.turn) {
@@ -77,11 +77,11 @@ package final class SpinnerRing {
     static let turnKey = "turn"
 }
 
-/// A spinner on its own: the look's strong separator with an ink arc.
+/// A spinner on its own, in the working ink (``SpinnerInk/working(_:)``).
 @MainActor
 public final class Spinner: NSView {
     public var look: Look {
-        didSet { ring.paint(.plain(look)) }
+        didSet { ring.paint(.working(look)) }
     }
 
     let ring = SpinnerRing()
@@ -91,7 +91,7 @@ public final class Spinner: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: SpinnerRing.size, height: SpinnerRing.size))
         wantsLayer = true
         layer?.addSublayer(ring.layer)
-        ring.paint(.plain(look))
+        ring.paint(.working(look))
         setAccessibilityElement(true)
         setAccessibilityRole(.progressIndicator)
         setAccessibilityLabel("Busy")

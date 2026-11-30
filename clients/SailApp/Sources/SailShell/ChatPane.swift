@@ -27,11 +27,6 @@ final class ChatPane: NSView, CardHost {
     private let readers: ChatReaders
     private var frameLink: CADisplayLink?
     private var ticker: Timer?
-    /// The tab's title as the strip names it.
-    var tabTitle = Workbench.newChat {
-        didSet { if tabTitle != oldValue { showHeader() } }
-    }
-
     /// How many times it drew: once a display frame at most, however many reads came.
     private(set) var draws = 0
     /// A change is waiting to be drawn: at the next display frame, or once it is in sight.
@@ -94,7 +89,7 @@ final class ChatPane: NSView, CardHost {
     /// The header, the empty state, the composer and its / list, in `ink`.
     private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (ChatHeader, EmptyChat, ComposerView, SkillsList) {
         let workspace = conversation.place.names, harness = conversation.agent.display
-        return (ChatHeader(harness: harness, ink: ink), EmptyChat(harness, workspace: workspace, ink: ink, titles: titles), ComposerView(ink: ink), SkillsList(ink: ink))
+        return (ChatHeader(ink: ink), EmptyChat(harness, workspace: workspace, ink: ink, titles: titles), ComposerView(ink: ink), SkillsList(ink: ink))
     }
 
     /// The parts placed under the banner and told what to do, the composer holding `draft`; the
@@ -224,11 +219,8 @@ final class ChatPane: NSView, CardHost {
 
     private func showHeader() {
         let workspace = conversation.place.names, harness = conversation.agent.display
-        guard conversation.chat != nil else {
-            return header.show(title: Workbench.newChat, place: ChatWords.opening(workspace: workspace.name, project: workspace.project, harness: harness), state: nil, mark: .none)
-        }
         header.show(
-            title: tabTitle, place: ChatWords.place(harness: harness, workspace: workspace.name, project: workspace.project, started: conversation.model.rows.first?.at),
+            place: ChatWords.place(harness: harness, workspace: workspace.name, project: workspace.project, started: conversation.model.rows.first?.at),
             state: conversation.stateWord, mark: ChatStateMark.mark(conversation.model.state)
         )
     }

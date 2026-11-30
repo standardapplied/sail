@@ -796,12 +796,15 @@ extension WorkspacesModelTests {
         #expect(Self.row(paused, "dock")?.menu == [.startAndOpen, .newSession, .copyName, .stop, .delete], "a paused workspace, which can be stopped, offers no Stop")
     }
 
-    /// While what starts in a workspace is asked, its row says so, and no other row does.
+    /// While what starts in a workspace is asked, its row says so, and no other row does: not
+    /// another project's workspace of the same name.
     @Test func aRowSaysWhatStartsInItIsBeingAsked() throws {
         var model = Self.listed(Self.uday)
         #expect(Self.row(model, "dock")?.askingAgents == false)
-        model.askingAgentsIn = "dock"
+        model.askingAgentsIn = ("harbor", "dock")
         #expect(Self.row(model, "dock")?.askingAgents == true && Self.row(model, "pier")?.askingAgents == false)
+        model.askingAgentsIn = ("pier", "dock")
+        #expect(Self.row(model, "dock")?.askingAgents == false, "another project's dock is asked")
         model.askingAgentsIn = nil
         #expect(Self.row(model, "dock")?.askingAgents == false)
     }
