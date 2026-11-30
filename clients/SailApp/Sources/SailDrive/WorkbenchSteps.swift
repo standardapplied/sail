@@ -1102,18 +1102,14 @@ extension Driver {
         var said: [String] = [], up = false
         strip.onCount = {
             let menu = make(), deadline = ContinuousClock.now + .seconds(seconds)
-            let shows = Timer(timeInterval: 0.01, repeats: true) { timer in
-                let done = MainActor.assumeIsolated {
-                    up = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
-                    guard up || ContinuousClock.now >= deadline else { return false }
-                    said = Self.said(menu.items)
-                    menu.cancelTracking()
-                    if up, let choosing, menu.items.indices.contains(choosing - 1) { menu.performActionForItem(at: choosing - 1) }
-                    return true
-                }
-                if done { timer.invalidate() }
+            Timer.onMain(every: 0.01) {
+                up = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
+                guard up || ContinuousClock.now >= deadline else { return false }
+                said = Self.said(menu.items)
+                menu.cancelTracking()
+                if up, let choosing, menu.items.indices.contains(choosing - 1) { menu.performActionForItem(at: choosing - 1) }
+                return true
             }
-            RunLoop.main.add(shows, forMode: .common)
             return menu
         }
         defer { strip.onCount = make }
