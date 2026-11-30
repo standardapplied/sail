@@ -1604,6 +1604,9 @@ class ScopedReadsTest {
       if (asked.equals("incus list ^alpha-w$ --format json")) {
         return new Result(0, "[" + samsWorkspace() + "]", "");
       }
+      if (asked.equals("incus query /1.0/instances/alpha-w")) {
+        return new Result(0, samsWorkspace(), "");
+      }
       for (var container : containers) {
         if (asked.equals("incus list ^" + container + "$ --format json")) {
           return new Result(0, "[" + running(container) + "]", "");

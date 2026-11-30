@@ -121,6 +121,8 @@
                                 <buildArg>--enable-native-access=ALL-UNNAMED</buildArg>
                                 <buildArg>-H:+ForeignAPISupport</buildArg>
                                 <buildArg>-H:+SharedArenaSupport</buildArg>
+                                <!-- GraalVM initialises sun.net at build time, so the JDK server would keep the idle time it read then, not Main's -->
+                                <buildArg>--initialize-at-run-time=sun.net.httpserver.ServerConfig,sun.net.httpserver.ServerImpl</buildArg>
                                 <buildArg>${sail.native.optimization}</buildArg>
                             </buildArgs>
                         </configuration>
