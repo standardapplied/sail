@@ -88,7 +88,11 @@ class TarStreamTest {
         new ProcessBuilder("tar", "-tvf", tar.toString(), "--numeric-owner", "--utc")
             .redirectErrorStream(true)
             .start();
-    var said = new String(listing.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    listing.getOutputStream().close();
+    String said;
+    try (var out = listing.getInputStream()) {
+      said = new String(out.readAllBytes(), StandardCharsets.UTF_8);
+    }
     listing.waitFor(30, TimeUnit.SECONDS);
     assertEquals(0, listing.exitValue(), said);
     assertEquals(
