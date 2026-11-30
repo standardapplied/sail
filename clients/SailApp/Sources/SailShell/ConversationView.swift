@@ -117,10 +117,12 @@ final class ConversationView: NSView {
         return nil
     }
 
-    /// The keys back in that choice's words, on its card made again.
+    /// The keys back in that choice's words, on its card made again, after the words: a field
+    /// taking the keys selects its words whole, for the next key to replace.
     func type(in typing: (row: Int, choice: Int)?) {
-        guard let typing, let choices = (live[typing.row] as? RequestCard)?.choices, choices.indices.contains(typing.choice), let field = choices[typing.choice].field else { return }
-        window?.makeFirstResponder(field)
+        guard let typing, let choices = (live[typing.row] as? RequestCard)?.choices, choices.indices.contains(typing.choice), let field = choices[typing.choice].field,
+              window?.makeFirstResponder(field) == true else { return }
+        field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
     }
 
     /// Draws `model`'s rows past those it holds and those changed since it last drew (a view made

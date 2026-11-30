@@ -401,8 +401,8 @@ import Testing
         view.stopFollowing()
     }
 
-    /// A change of look keeps the keys where they were: in Other's field of the card made again, or
-    /// in the composer.
+    /// A change of look keeps the keys where they were: in Other's field of the card made again,
+    /// after its words, not over them; or in the composer.
     @Test func aChangeOfLookKeepsTheKeysWhereTheyWere() async throws {
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 12), to: 12)
         let window = KeyWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -417,6 +417,7 @@ import Testing
         view.paint(.dark)
         let again = try #require(Self.cards(view).first), field = try #require(again.choices[3].field)
         #expect(again !== card && field.stringValue == "teal" && KeyHolder.holds(field), "the card made again did not take the keys back")
+        #expect(field.currentEditor()?.selectedRange == NSRange(location: 4, length: 0), "the words came back selected, for the next key to replace")
         window.makeFirstResponder(view.composer.field)
         view.paint(.light)
         #expect(view.holdsKeys, "the composer lost the keys to a change of look")
