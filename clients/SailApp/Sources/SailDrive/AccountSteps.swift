@@ -603,6 +603,10 @@ extension Driver {
     /// hairline: the card's colour all along, no line between tab and card. Dark: the card's colour
     /// under the tab's opening, the card's hairline past the feet, and between them nothing brighter
     /// than that hairline, so the hairline runs on round the tab, one line, never two over each other.
+    /// The shot's stored bytes are compared with the tokens as sRGB values, its embedded display
+    /// profile never applied: stored, they are the tokens within 1–2 levels on CI's Mac and on the
+    /// Air, while applied, the profile reads the dark hairline 14 levels lighter (measured on CI).
+    /// Each channel may be 4 levels off, the same in both looks.
     private func joinSeen(in file: URL) -> (Bool, String) {
         let window = shell.window, look = shell.look, strip = shell.thisMac.strip
         guard let tab = strip.tabs.first(where: { $0.isSelected && !$0.isHiddenOrHasHiddenAncestor }), let card = shell.thisMac.superview else { return (true, "no selected tab shown") }
@@ -612,9 +616,12 @@ extension Driver {
         let row = Int(((height - Double(frame.minY) - Look.hairline) * scale).rounded())
         let straight = (Double(edge.minX) + Look.contentRadius + 1) ... (Double(edge.maxX) - Look.contentRadius - 1)
         let canvas = look.canvas, line = look.cardEdge.map { canvas.blended(toward: $0.rgb, by: $0.alpha) }
+        let skip = image.bitmapFormat.contains(.alphaFirst) ? 1 : 0, top = (1 << image.bitsPerSample) - 1
         func pixel(_ column: Int) -> [Int]? {
-            guard row >= 0, row < image.pixelsHigh, column >= 0, column < image.pixelsWide, let colour = image.colorAt(x: column, y: row)?.usingColorSpace(.sRGB) else { return nil }
-            return [colour.redComponent, colour.greenComponent, colour.blueComponent].map { Int((Double($0) * 255).rounded()) }
+            guard row >= 0, row < image.pixelsHigh, column >= 0, column < image.pixelsWide, image.samplesPerPixel >= skip + 3 else { return nil }
+            var samples = [Int](repeating: 0, count: image.samplesPerPixel)
+            image.getPixel(&samples, atX: column, y: row)
+            return samples[skip ..< skip + 3].map { $0 * 255 / top }
         }
         func channels(_ rgb: RGB) -> [Int] {
             [Int(rgb.red), Int(rgb.green), Int(rgb.blue)]
