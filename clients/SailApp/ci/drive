@@ -18,7 +18,9 @@
 # to the drive in a file only it reads, never in the environment a launch passes on, and printed
 # nowhere. Nothing is opened when the window server answers no new process (ci/window-server).
 # Everything the drive makes for its steps goes in this run's private folder (SAIL_DRIVE_PRIVATE),
-# removed when it ends, so two runs on one Mac never share a path. It ends only this account's
+# removed when it ends, so two runs on one Mac never share a path, but for ~/sail-drive, the
+# workspaces run's folders under the home (below): one drive at a time on a Mac keeps runs apart
+# there, as mac-drive's lock does on the build Macs. It ends only this account's
 # processes and, of those, only what this run started: the drives writing into this OUT and the
 # terminal hosts Sail apps start from Application Support, which it ends when it ends; since it ends
 # those, it does not run while this account already has one (a person's Sail, whose terminals would

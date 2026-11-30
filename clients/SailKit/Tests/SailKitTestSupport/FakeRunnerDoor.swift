@@ -60,6 +60,8 @@ public final class FakeRunnerDoor: Sendable {
         var ended: [String: String] = [:]
         /// The connections attached to each session.
         var attached: [String: [Int32]] = [:]
+        /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
+        var listingRefused: HostRefusal?
     }
 
     /// The `Create`s the door holds before it makes their sessions.
@@ -560,6 +562,11 @@ public final class FakeRunnerDoor: Sendable {
         creates.withLock { $0.refusal = refusal }
     }
 
+    /// From now on every ListSessions is refused with `refusal`; nil lists them again.
+    public func refuseListing(with refusal: HostRefusal?) {
+        state.withLock { $0.listingRefused = refusal }
+    }
+
     /// The `Create` that asked for `session`, as it came.
     public func create(of session: String) -> SessionCreate? {
         creates.withLock { $0.made[session] }
@@ -864,6 +871,10 @@ public final class FakeRunnerDoor: Sendable {
             case let .kill(session):
                 answer(killed(session), on: connection)
             case .listSessions:
+                if let refusal = state.withLock({ $0.listingRefused }) {
+                    answer(.refused(refusal), on: connection)
+                    continue
+                }
                 let live = state.withLock { $0.live }.map { SessionInfo(name: $0, instanceID: "i-\($0)", live: true, attached: 0, writerFDE: "", room: "", command: []) }
                 answer(.sessions(SessionPage(sessions: live, next: "")), on: connection)
             default:

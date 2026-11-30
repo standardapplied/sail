@@ -211,7 +211,7 @@ import Testing
         let refused = "is a whole disk. Add a folder on it."
         try NewSessionPanelTests.press(view.panel.addWorkspace)
         try #require(await RunnerTabTests.until { view.text.contains(refused) }, "a refusal over a project's page was not said: \(view.text)")
-        #expect(view.text.contains("dock") && view.panel.list.chosen?.hasPrefix("/") != true && locals.all.count == 1, "\(view.text)")
+        #expect(view.text.contains("dock") && !(view.panel.list.chosen.map(WorkspacesModel.isLocal) ?? false) && locals.all.count == 1, "\(view.text)")
         try NewSessionPanelTests.press(view.panel.addWorkspace)
         #expect(view.panel.addWorkspace.busyWord == "Adding", "the + is not in flight while the folder is looked at")
         let sail = locals.home + "/sail"
@@ -445,6 +445,48 @@ import Testing
         #expect(await RunnerTabTests.until(10) { door.sessions.isEmpty && bench.model.tabs.isEmpty && bench.locals.workspace(sail) == nil }, "\(door.sessions), \(Self.titles(bench))")
     }
 
+    /// The row's + pressed as the app opens, before this Mac's shells are restored, opens its shell
+    /// once they are, numbered after them.
+    @Test func aPlusBeforeTheRestoreOpensAShellNumberedAfterTheRestoredOnes() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["sail"], shells: ["sail"])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, sail = bench.locals.home + "/sail"
+        try NewSessionPanelTests.press(try PanelTreeTests.cell(sail, in: shell.workspaces.panel).cell.plus)
+        try #require(await RunnerTabTests.until(10) { bench.restored && Self.titles(bench) == ["sail", "sail 2"] && door.sessions.count == 2 }, "the tabs are \(Self.titles(bench)), \(door.sessions)")
+        #expect(bench.model.selectedTab.map { bench.model.title(of: $0.id) } == "sail 2")
+    }
+
+    /// Remove from Sail while this Mac's shells cannot be listed asks nothing, keeps nothing for
+    /// later and says why on the page, whose Try Again lists them; listed, nothing asks by itself.
+    @Test func removeWhileTheShellsCannotBeListedSaysWhyAndAsksNothingLater() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["sail"], shells: ["sail", "sail"])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail"
+        door.refuseListing(with: HostRefusal(message: "The host is restarting.", remedy: []))
+        view.panel.onChoose(sail)
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail) == .unlisted }, "\(bench.terminals(in: sail))")
+        let said = LocalWorkspaceView.notRemoved("sail")
+        try Self.pick("Remove from Sail", in: view.local.more.menu)
+        try Self.pick("Remove from Sail", in: view.local.more.menu)
+        let row = try PanelTreeTests.cell(sail, in: view.panel).row
+        let click = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        try Self.pick("Remove from Sail", in: row.menu(for: click))
+        #expect(view.removing == nil && view.text.contains(said), "said \(view.text)")
+        door.refuseListing(with: nil)
+        try NewSessionPanelTests.press(WorkspacesSheetTests.button(LocalWorkspaceView.tryAgain, in: view.local))
+        try #require(await RunnerTabTests.until(10) { bench.restored && bench.terminals(in: sail).rows.count == 2 }, "\(bench.terminals(in: sail))")
+        #expect(view.removing == nil && shell.window.attachedSheet == nil && bench.locals.workspace(sail) != nil, "Remove asked by itself once listed")
+        try Self.pick("Remove from Sail", in: view.local.more.menu)
+        #expect(view.removing?.body.stringValue == "Its 2 shells end. The folder stays." && !view.text.contains(said))
+        try NewSessionPanelTests.press(try #require(view.removing).cancel)
+    }
+
     /// The selected tab's files panel shows workspace `name`'s tree at `path`, its header, the
     /// tree and the bar's words agreeing, within 10 s.
     static func filesAgree(_ bench: WorkbenchView, _ name: String, _ path: String) async -> Bool {
@@ -571,6 +613,28 @@ import Testing
         #expect(try String(contentsOfFile: file, encoding: .utf8) == "# notes\n")
     }
 
+    /// ⌘S on a file of this Mac's still being read says nothing: there is nothing to save.
+    @Test func commandSOnAFileOfThisMacsStillBeingReadSaysNothing() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.shell(door, folders: ["sail"])
+        shell.window.orderFront(nil)
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, sail = bench.locals.home + "/sail", file = sail + "/big.log"
+        try Data(String(repeating: "a line of the log\n", count: 200_000).utf8).write(to: URL(filePath: file))
+        shell.select(.sessions)
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { Self.titles(bench).last == "sail" }, "\(Self.titles(bench))")
+        bench.toggleFiles(nil)
+        let panel = try #require(FilesPanelTests.panel(bench))
+        try #require(await RunnerTabTests.until(10) { panel.tree.folders[panel.tree.root]?.entries.contains { $0.name == "big.log" } == true }, "the folder was not listed")
+        #expect(panel.openFile(FileName(file)))
+        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        try #require(pane.editor.string.utf8.count < 3_600_000, "read whole at once")
+        #expect(pane.editor.tryToPerform(#selector(FilePane.saveDocument(_:)), with: nil))
+        #expect(pane.statusWords.isEmpty && pane.noteWords == nil, "⌘S said \(pane.statusWords) \(pane.noteWords ?? "")")
+    }
+
     /// Files for a local tab whose folder this Mac's privacy keeps Sail out of says so on its line,
     /// with Open Settings.
     @Test func filesForALocalTabSayWhenSailMayNotReadWithOpenSettings() async throws {
@@ -589,6 +653,10 @@ import Testing
         panel.open()
         let said = await RunnerTabTests.until(10) { panel.shownLine?.words == "Sail may not read Documents." && !panel.line.button.isHidden }
         #expect(said && panel.line.button.title == "Open Settings" && panel.tree.onThisMac, "the line says \(panel.shownLine?.words ?? "nothing"), its button \(panel.line.button.title)")
+        var opened: [URL] = []
+        panel.openSettings = { opened.append($0) }
+        try NewSessionPanelTests.press(panel.line.button)
+        #expect(opened == [FilesPanel.privacySettings], "Open Settings opened \(opened)")
     }
 
     /// Choose Folder answered with a folder refused says why on the page and moves nothing; pressed
@@ -617,6 +685,7 @@ import Testing
         try NewSessionPanelTests.press(try chooseFolder())
         try NewSessionPanelTests.press(try chooseFolder())
         #expect(asked == 2, "Choose Folder asked again while the folder chosen was looked at")
+        #expect(try chooseFolder().busyWord == LocalWorkspaceView.choosing, "Choose Folder says \(try chooseFolder().busyWord ?? "nothing") while its folder is looked at")
         looks.release(elsewhere)
         try #require(await RunnerTabTests.until { view.panel.list.chosen == elsewhere }, "the folder chosen was not listed: \(locals.all.map(\.path))")
         #expect(locals.all.map(\.name) == ["Home", "elsewhere"], "\(locals.all.map(\.name))")

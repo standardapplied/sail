@@ -30,6 +30,8 @@ final class FilesPanel: NSView {
     var onDismiss: @MainActor () -> Void = {}
     /// Starts the workspace, answering nil once started or what refused it.
     var onStart: @MainActor (_ project: String, _ name: String) async -> [String]? = { _, _ in nil }
+    /// Opens the system's settings at a pane: the Mac's; a test's own.
+    var openSettings: @MainActor (URL) -> Void = { _ = NSWorkspace.shared.open($0) }
     /// A file row opened (⏎, a double click): the tab's file pane shows it.
     var onOpenFile: @MainActor (FileName, FileEntry) -> Void = { _, _ in }
     /// A terminal path being looked for, place by place, and what to do with what is found. It lives
@@ -542,7 +544,7 @@ final class FilesPanel: NSView {
                 refresh()
             }
         case .openSettings:
-            NSWorkspace.shared.open(Self.privacySettings)
+            openSettings(Self.privacySettings)
         }
     }
 

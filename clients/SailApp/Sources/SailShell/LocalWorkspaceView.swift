@@ -18,10 +18,15 @@ import SystemConfiguration
 @MainActor
 package final class LocalWorkspaceView: NSView {
     enum Act: Equatable {
-        case open(PaneID), end(PaneID), newShell(String), showInFinder(String), copyPath(String), remove(String), chooseFolder(String), openSettings
+        case open(PaneID), end(PaneID), newShell(String), showInFinder(String), copyPath(String), remove(String), chooseFolder(String), openSettings, listAgain
     }
 
-    static let endSession = "End Session", unlisted = "Couldn’t list this Mac’s shells", opening = "Opening", adding = "Adding"
+    static let endSession = "End Session", unlisted = "Couldn’t list this Mac’s shells", tryAgain = "Try Again", opening = "Opening", adding = "Adding", choosing = "Choosing"
+
+    /// Why Remove from Sail asked nothing: this Mac's shells, which it ends, could not be listed.
+    static func notRemoved(_ workspace: String) -> String {
+        "\(unlisted), so \(workspace) was not removed."
+    }
 
     /// This Mac's terminals as the page knows them: still being listed, listed, or their listing failed.
     enum Terminals: Equatable {
@@ -33,13 +38,14 @@ package final class LocalWorkspaceView: NSView {
         }
     }
 
-    /// What the page shows: a workspace, its terminals, whether New Shell waits on its folder's look,
-    /// and why a folder chosen for it was not taken.
+    /// What the page shows: a workspace, its terminals, whether New Shell or Choose Folder waits on
+    /// a folder's look, and why a folder chosen for it was not taken.
     struct Shown: Equatable {
         var workspace: LocalWorkspace
         var terminals: Terminals
         var opening = false
         var refused: String?
+        var choosing = false
     }
 
     /// This Mac as its person knows it, read from the system's configuration each time it is asked,
@@ -82,6 +88,8 @@ package final class LocalWorkspaceView: NSView {
     }
     /// The foot names its keys: a row is chosen in the list holding the keys.
     private var footShows = false
+    /// Drawn since the pointer was last read, and where the head's buttons were then, in the window.
+    private var drawn = false, placed: [NSRect] = []
     private(set) var narrow = false {
         didSet { if narrow != oldValue { redraw() } }
     }
@@ -119,12 +127,17 @@ package final class LocalWorkspaceView: NSView {
         nil
     }
 
-    /// Laid out, after each drawing too, its buttons answer the pointer where they now are: one that
-    /// appeared or moved under a still pointer (New Shell as the first shell is listed, Choose
-    /// Folder as the folder goes) lights, as AppKit tells nothing of a pointer that did not move.
+    /// Laid out after a drawing, or with its head's buttons moved, its buttons answer the pointer
+    /// where they now are: one that appeared or moved under a still pointer (New Shell as the first
+    /// shell is listed, Choose Folder as the folder goes) lights, as AppKit tells nothing of a
+    /// pointer that did not move. Any other pass reads nothing.
     override public func layout() {
         super.layout()
         skeleton.layoutSubtreeIfNeeded()
+        let before = placed
+        placed = [newShell, newShellIcon, more].map { $0.convert($0.bounds, to: nil) }
+        guard drawn || placed != before else { return }
+        drawn = false
         Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer))
     }
 
@@ -185,6 +198,8 @@ package final class LocalWorkspaceView: NSView {
 
     private func redraw() {
         guard let shown else { return }
+        drawn = true
+        needsLayout = true
         let workspace = shown.workspace, offers = workspace.offers, rows = shown.terminals.rows
         skeleton.name(workspace.name, lede: workspace.shownPath, mono: mono, narrow: narrow, look: look, titleFont: titleFont)
         let shells = offers.contains(.newShell) && !rows.isEmpty
@@ -201,9 +216,11 @@ package final class LocalWorkspaceView: NSView {
             views += [PageColumn.spacer(PageColumn.listGap), Banner(.warning, title: note, action: settings, look: look)]
         }
         switch (workspace.presence, shown.terminals) {
-        case (.notFound, _): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(goneState(workspace), look: look)]
+        case (.notFound, _): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(goneState(workspace, choosing: shown.choosing), look: look)]
         case (_, .listing): break
-        case (_, .unlisted): views += [PageColumn.spacer(PageColumn.listGap), Banner(.error, title: Self.unlisted, look: look)]
+        case (_, .unlisted):
+            let again = button(Self.tryAgain, kind: .secondary, size: .small, action: #selector(listAgain(_:)))
+            views += [PageColumn.spacer(PageColumn.listGap), Banner(.error, title: Self.unlisted, action: again, look: look)]
         case (_, .listed([])): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(emptyState(opening: shown.opening), look: look)]
         case let (_, .listed(sessions)):
             list.actionsColumn = narrow ? columns.narrow : columns.wide
@@ -227,12 +244,15 @@ package final class LocalWorkspaceView: NSView {
     }
 
     /// Its folder gone: Choose Folder and Remove, and Home neither.
-    private func goneState(_ workspace: LocalWorkspace) -> EmptyState {
+    private func goneState(_ workspace: LocalWorkspace, choosing: Bool) -> EmptyState {
         let actions = workspace.offers.compactMap { offer -> SailButton? in
             switch offer {
-            case .chooseFolder: button(offer.words, kind: .primary, action: #selector(chooseFolder(_:)))
-            case .remove: button(offer.words, kind: .secondary, action: #selector(remove(_:)))
-            case .newShell, .openSettings: nil
+            case .chooseFolder:
+                let choose = button(offer.words, kind: .primary, action: #selector(chooseFolder(_:)))
+                choose.fly(choosing ? Self.choosing : nil)
+                return choose
+            case .remove: return button(offer.words, kind: .secondary, action: #selector(remove(_:)))
+            case .newShell, .openSettings: return nil
             }
         }
         return EmptyState(icon: .folder, title: LocalWords.folderNotFound, body: "", actions: actions, look: look, titleFont: titleFont, mono: mono)
@@ -252,6 +272,10 @@ package final class LocalWorkspaceView: NSView {
 
     @objc private func remove(_: Any?) {
         shown.map { on(.remove($0.workspace.path)) }
+    }
+
+    @objc private func listAgain(_: Any?) {
+        on(.listAgain)
     }
 
     private func item(_ session: LocalSession, in workspace: String) -> SailList.Item {

@@ -207,13 +207,26 @@ public final class WorkbenchView: NSView {
     }
 
     /// `then` run once this Mac's terminals are listed: now when they are, else after the first
-    /// restore lists them, asked for now. Remove from Sail counts and ends shells only so.
-    func whenListed(_ then: @escaping @MainActor () -> Void) {
-        guard restored else {
-            pending.append(then)
-            return restoreOnce()
+    /// restore lists them, asked for now; false, nothing kept, when that listing failed. Remove from
+    /// Sail counts and ends shells only so.
+    @discardableResult
+    func whenListed(_ then: @escaping @MainActor () -> Void) -> Bool {
+        guard !restored else {
+            then()
+            return true
         }
-        then()
+        guard !unlisted else { return false }
+        pending.append(then)
+        restoreOnce()
+        return true
+    }
+
+    /// Try Again on a listing of this Mac's terminals that failed: listed once more.
+    func listAgain() {
+        guard unlisted else { return }
+        unlisted = false
+        onSessions()
+        Task { await restore() }
     }
 
     /// Remove from Sail, confirmed: every terminal opened in this Mac's workspace at folder `path`
@@ -246,8 +259,8 @@ public final class WorkbenchView: NSView {
         } catch {
             unlisted = true
             onSessions()
-            banner.show(Said.sentence("\(error)"), tone: .error, button: "Try Again") { [weak self] in
-                Task { await self?.restore() }
+            banner.show(Said.sentence("\(error)"), tone: .error, button: LocalWorkspaceView.tryAgain) { [weak self] in
+                self?.listAgain()
             }
             return
         }

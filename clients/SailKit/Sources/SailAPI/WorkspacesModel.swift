@@ -381,6 +381,7 @@ public struct WorkspacesModel: Sendable {
     public static func isLocal(_ chosen: String) -> Bool {
         chosen.hasPrefix("/")
     }
+
     public private(set) var chosenRow: String?
     private var projects: [ProjectSummary]?
     private var projectsFailure: SailError?

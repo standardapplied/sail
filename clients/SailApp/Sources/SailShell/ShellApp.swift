@@ -357,6 +357,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case let .newShell(path): thisMac.openShell(in: path)
         case let .end(pane): thisMac.endSession(pane)
         case let .remove(path): thisMac.remove(path)
+        case .listAgain: thisMac.listAgain()
         case .showInFinder, .copyPath, .chooseFolder, .openSettings: break
         }
     }
@@ -610,7 +611,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         thisMac.onSessions = { [weak self] in self?.workspaces.localsChanged() }
         workspaces.terminals = { [weak self] path in self?.thisMac.terminals(in: path) ?? .listing }
         workspaces.onLocalShown = { [weak self] in self?.thisMac.restoreOnce() }
-        workspaces.whenListed = { [weak self] then in self?.thisMac.whenListed(then) }
+        workspaces.whenListed = { [weak self] then in self?.thisMac.whenListed(then) ?? false }
         workspaces.onLocal = { [weak self] act in self?.onLocal(act) }
         workspaces.onOpen = { [weak self] project, name in self?.thisMac.openWorkspace(project: project, name: name) }
         workspaces.remembered = { [defaults] person in ModeMemory.stored(in: defaults, for: person) }
