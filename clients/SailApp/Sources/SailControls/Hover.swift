@@ -82,10 +82,14 @@ package final class Hover: NSView {
         if changed { told() }
     }
 
-    /// Read again from where the pointer is now, unless it was put there.
+    /// Read again from where the pointer is now, unless it was put there: over the control only
+    /// where the control is what a click there would reach, as AppKit's own tracking sees only what
+    /// is in sight (a row scrolled under the foot, or under a view laid over it, is not).
     private func seed() {
         guard !placed else { return }
-        guard let control, let window, !control.isHiddenOrHasHiddenAncestor, let at = pointer.map({ $0() }) ?? Self.pointer(in: window) else { return set(nil) }
+        guard let control, let window, !control.isHiddenOrHasHiddenAncestor, let at = pointer.map({ $0() }) ?? Self.pointer(in: window),
+              let content = window.contentView, let hit = content.hitTest(content.superview?.convert(at, from: nil) ?? at), hit === control || hit.isDescendant(of: control)
+        else { return set(nil) }
         set(control.convert(at, from: nil))
     }
 
