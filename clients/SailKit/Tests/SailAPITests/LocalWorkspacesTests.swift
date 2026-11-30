@@ -424,6 +424,7 @@ func suite() throws -> UserDefaults {
         try FileManager.default.removeItem(atPath: share)
         let refreshing = Task { await list.refresh() }
         while list.workspace(notes)?.presence != .notFound, await changes.next() != nil {}
+        try #require(list.workspace(notes)?.presence == .notFound, "Home's look held the others: \(looks.asked)")
         #expect(list.workspace(share)?.presence == .found, "\(list.all)")
         let other = disk.folder("home/other"), before = looks.asked.count
         #expect(try await list.add(other) == .added(try #require(list.workspace(other))))

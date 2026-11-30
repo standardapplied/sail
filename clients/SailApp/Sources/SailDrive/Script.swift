@@ -444,12 +444,28 @@ struct Step: Decodable {
     /// The Workspaces row of this name clicked: chosen, with the list holding the keys (its Open
     /// says ⏎), within `seconds` (5 by default).
     var chooseRow: String?
-    /// The left panel's project of this name clicked once the panel lists it; the section then
-    /// names it, within `seconds` (10 by default).
+    /// The left panel's project of this name, or this Mac's workspace of this folder ("~",
+    /// "~/sail-drive/sail"), clicked once the panel lists it; the section then names it, within
+    /// `seconds` (10 by default).
     var chooseProject: String?
     /// The left panel's group heads are these, in order, each its title and its count when it has
-    /// one ("127.0.0.1:7979 9"), within `seconds` (10 by default).
+    /// one ("127.0.0.1:7979 9"), `{this Mac}` this Mac's name as it reads it, within `seconds` (10
+    /// by default).
     var panelHeads: [String]?
+    /// `[create | remove | close | open, folder]`: the folder under the home created (with its parents),
+    /// removed with what it holds (each folder in it opened again first), closed to its owner (no
+    /// permissions), or opened again.
+    var localFolder: [String]?
+    /// Add Workspace on this Mac's head clicked as a person clicks it, the chooser answered with this
+    /// folder ("~/sail-drive/sail") through its seam, never opened; the panel then chooses that
+    /// folder's workspace, within `seconds` (10 by default).
+    var addWorkspace: String?
+    /// The page's ⋯ clicked as a person clicks it and its item of this title chosen once AppKit
+    /// tracks the menu.
+    var localMenuItem: String?
+    /// The group's head reads this name in place of this Mac's, "" this Mac's own again: drawn whole,
+    /// or cut at its end where long, within `seconds` (5 by default).
+    var macName: String?
     /// `[project, "open" | "shut"]`: the left panel's project made so by a click on its disclosure
     /// where it is not so already, waited on until it is.
     var panelDisclose: [String]?
@@ -459,10 +475,11 @@ struct Step: Decodable {
     /// The left panel's row of this id ("harbor/dock") clicked; the page then has that workspace
     /// chosen.
     var panelChoose: String?
-    /// The pointer held over the left panel's row of this id until its + shows; "" gives the
-    /// pointer back.
+    /// The pointer held over the left panel's row of this id ("~/…" a folder of this Mac's) until its
+    /// + shows; "" gives the pointer back.
     var panelHover: String?
-    /// The + of the left panel's row of this id clicked; New Session then opens.
+    /// The + of the left panel's row of this id clicked; New Session then opens. On a row of this
+    /// Mac's ("~/sail-drive/sail") a shell opens in its folder at once, Terminals showing its tab.
     var panelPlus: String?
     /// New Session stands in the window less 8 pt, its top never under the top of the left panel's
     /// row of this id (on it where the window has room, else as high as the box needs).
@@ -471,21 +488,21 @@ struct Step: Decodable {
     /// requests still going where they went: what its host draws, seen with the goldens' answers;
     /// "" gives it back the sign-in's own.
     var panelHost: String?
-    /// This Mac's session row of this title clicked as a person clicks it: chosen, the list holding
-    /// the keys, within `seconds` (5 by default).
+    /// The session row of this tab title on the page of this Mac's workspace shown clicked as a
+    /// person clicks it: chosen, the list holding the keys, within `seconds` (5 by default).
     var chooseSession: String?
-    /// This Mac's session row of this title clicked, then Return: Terminals shows its tab, within
-    /// `seconds` (5 by default).
+    /// The session row of this tab title on the page of this Mac's workspace shown clicked, then
+    /// Return: Terminals shows its tab, within `seconds` (5 by default).
     var openSession: String?
-    /// No request the control plane was asked names This Mac or this Mac's host, in its path or
-    /// its body.
+    /// No request the control plane was asked names This Mac, this Mac's host or name, or the folder
+    /// of a workspace of this Mac's, in its path or its body.
     var nothingNamesThisMac: Bool?
     /// The window's frame made `[width, height]`, its top left kept: each frame shot at the
     /// design's size.
     var window: [Double]?
     /// The window's frame made the least it takes (`ShellApp.leastFrame`), its top left kept.
     var leastWindow: Bool?
-    /// The Workspaces page shown, named so ("this-mac", "project"), has its head in the skeleton's
+    /// The Workspaces page shown, named so ("local", "project"), has its head in the skeleton's
     /// column, where the other page's head stood at the same window width.
     var headInColumn: String?
     /// The Workspaces section no longer says this, within `seconds` (10 by default).

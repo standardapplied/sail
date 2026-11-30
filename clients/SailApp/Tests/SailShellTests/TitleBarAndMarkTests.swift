@@ -17,7 +17,7 @@ import Testing
     /// control plane with no ellipsis; signed out the card holds nothing (the welcome stands in the
     /// section's place).
     @Test func checkingTheHeldSessionIsTheMarkDrawingItself() throws {
-        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts))
+        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts), locals: try LocalWorkspacesViewTests.locals())
         view.waitForSignIn(at: "sail.example.com")
         let mark = try #require(view.card.subviews.first as? BrandMark, "the card holds \(view.card.subviews)")
         #expect(view.card.subviews.count == 1 && mark.presentation == .drawing(label: "Connecting to sail.example.com") && mark.markSide == BrandMark.side)
@@ -30,7 +30,7 @@ import Testing
     /// centres what it draws on it.
     @Test(arguments: [720.0, 721.0])
     func theAskingMarkStandsOnTheCardsCentre(_ width: Double) throws {
-        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts))
+        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts), locals: try LocalWorkspacesViewTests.locals())
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = view
@@ -46,7 +46,7 @@ import Testing
         let motion = Motion.shared, was = motion.reduced
         defer { motion.reduced = was }
         motion.reduced = false
-        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts))
+        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts), locals: try LocalWorkspacesViewTests.locals())
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = view
@@ -163,17 +163,17 @@ import Testing
         #expect(strip.add.frame.minX > strip.lane.frame.maxX && strip.count.frame.minX - strip.add.frame.maxX >= TabRow.stretch, "+ \(strip.add.frame) is not after the tabs")
     }
 
-    /// Invariant 6: a tab at its narrowest shows the drive's longest title of a terminal, "This Mac
-    /// 12", whole, chosen (semibold) or not, centred in the tab; the frames of the first run showed
+    /// Invariant 6: a tab at its narrowest shows the drive's longest title of a terminal, "Home 12",
+    /// whole, chosen (semibold) or not, centred in the tab; the frames of the first run showed
     /// "This…ac 10" at a 24 pt inset.
-    @Test func aTabAtItsNarrowestShowsThisMac12Whole() throws {
+    @Test func aTabAtItsNarrowestShowsHome12Whole() throws {
         let tab = TabButton(id: TabID(12), look: .light)
         tab.frame = NSRect(x: 0, y: 0, width: TabRow.narrowest, height: TabStrip.tabHeight)
         for selected in [false, true] {
-            tab.show(TabStrip.Item(id: TabID(12), title: "This Mac 12", zoomed: false), selected: selected, look: .light)
+            tab.show(TabStrip.Item(id: TabID(12), title: "Home 12", zoomed: false), selected: selected, look: .light)
             tab.layoutSubtreeIfNeeded()
             let wanted = Double(tab.label.intrinsicContentSize.width), given = Double(tab.label.frame.width)
-            #expect(given >= wanted - 0.5, "selected \(selected): \"This Mac 12\" wants \(wanted) pt and is given \(given) pt")
+            #expect(given >= wanted - 0.5, "selected \(selected): \"Home 12\" wants \(wanted) pt and is given \(given) pt")
             let title = tab.label.alignmentRect(forFrame: tab.label.frame)
             #expect(abs(title.midX - tab.bounds.midX) <= 0.5, "selected \(selected): the title's middle at \(title.midX), the tab's at \(tab.bounds.midX)")
         }

@@ -6,14 +6,17 @@ import SailWorkbench
 
 /// The app's one left panel, as the approved navigation draws it, with the Workspaces section's
 /// projects: a 46 pt header with the section's title over a hairline, then two groups to its
-/// bottom edge: THIS MAC, holding the one local project, and the control plane's projects under its
-/// host, as the panel's project rows (disclosure, tile, name, readiness pill). An open
-/// project lists the person's own workspaces under it, 14 pt in, each with its state square and its +
-/// for New Session (the row's under the pointer, else the chosen row's); then one quiet row counting
-/// other people's, and a quiet line where its workspaces could not be listed. → opens a project or
-/// goes to its first row, ← shuts it or goes to the project a row is under, Return opens a workspace.
-/// Who is signed in and where is the user menu's to say. With no project it says so under the control plane's head;
-/// before any is listed it shows skeleton rows there, and, when none could be, why, with Try Again.
+/// bottom edge: this Mac's, headed by its name with Add Workspace at its end, holding its workspaces
+/// (Home first, each its glyph, its name, Not found while its folder is gone, its name and glyph
+/// then in the tertiary ink, its + for New Shell and its right-click menu), and the control plane's
+/// projects under its host, as the panel's project rows (disclosure, tile, name, readiness pill).
+/// An open project lists the person's own workspaces under it, 14 pt in, each with its state square
+/// and its + for New Session (the row's under the pointer, else the chosen row's); then one quiet
+/// row counting other people's, and a quiet line where its workspaces could not be listed. → opens
+/// a project or goes to its first row, ← shuts it or goes to the project a row is under, Return
+/// opens a workspace. Who is signed in and where is the user menu's to say. With no project it says
+/// so under the control plane's head; before any is listed it shows skeleton rows there, and, when
+/// none could be, why, with Try Again.
 /// It is 236 pt by default; its trailing edge drags it between 200 and 360 pt, remembered on this Mac.
 @MainActor
 package final class LeftPanel: NSView {
@@ -22,8 +25,15 @@ package final class LeftPanel: NSView {
     static let nested = (height: 28.0, indent: 14.0)
     static let remembered = "leftPanel.width"
 
-    /// A project chosen, or This Mac; also a project's row of other people's workspaces.
+    /// A project chosen, or a workspace of this Mac's by its folder; also a project's row of other
+    /// people's workspaces.
     var onChoose: @MainActor (String) -> Void = { _ in }
+    /// Add Workspace, on this Mac's head at its end.
+    var onAddWorkspace: @MainActor () -> Void = {}
+    /// What a person does on a row of this Mac's: its + or its menu.
+    var onLocal: @MainActor (LocalWorkspaceView.Act) -> Void = { _ in }
+    /// This Mac's group: its name, and its workspaces, Home first.
+    var local: (name: String, workspaces: [LocalWorkspace]) = (LocalWords.thisMac, [])
     /// The person's own workspace (second) of a project (first) chosen.
     var onChooseRow: @MainActor (String, String) -> Void = { _, _ in }
     /// A project opened or shut.
@@ -48,26 +58,30 @@ package final class LeftPanel: NSView {
     let heading = NSTextField(labelWithString: "Workspaces")
     /// "No projects yet." or "No project is open to you yet.", with none listed, or why none could be.
     let emptyLine = NSTextField(labelWithString: "")
-    /// Under the empty line while no project could be listed and This Mac's page is shown, where
+    /// Under the empty line while no project could be listed and a workspace of this Mac's is shown, where
     /// no card offers its own: the projects asked again.
     package let tryAgain: SailButton
     /// Create Project, a quiet + at the end of the control plane's head, offered to those who
     /// may create and build a project once projects are listed.
     package let createProject: SailButton
+    /// Add Workspace, a quiet + at the end of this Mac's head, in flight while a folder chosen is looked at.
+    package let addWorkspace: SailButton
     /// Skeleton rows, each a tile and a name, before any project is listed.
     private let skeletons: [(tile: Skeleton, name: Skeleton)]
     private let mono: LabelFont
     private(set) var widthConstraint: NSLayoutConstraint!
     private var projects: [WorkspacesModel.Project] = []
     private var headed: String?
+    /// This Mac's group as drawn.
+    private var drawnLocal: (name: String, workspaces: [LocalWorkspace])?
     /// Create Project is on the control plane's head as drawn.
     private var offered = false
     /// The names are drawn in the secondary ink: what is shown failed to refresh.
     private var stale = false
     /// What it last showed, drawn again in a new look.
     private var shown: WorkspacesModel.Panel?
-    /// What each row of the control plane's group is, by its id, as it is drawn: a row whose kind
-    /// changed is made again, and only it.
+    /// What each row is, by its id, as it is drawn: a row whose kind changed is made again, and only
+    /// it, this Mac's as the control plane's.
     private var kinds: [String: Kind] = [:]
     /// Its rows are being drawn from the model: a choice made so is the model's, told no one.
     private var drawing = false
@@ -86,6 +100,7 @@ package final class LeftPanel: NSView {
         /// A quiet row under a project, in its words: other people's, which chooses the project; or a note.
         case others(String, String)
         case note(String, String)
+        case local(LocalWorkspace)
     }
 
     init(look: Look, mono: LabelFont) {
@@ -97,7 +112,10 @@ package final class LeftPanel: NSView {
         skeletons = [70.0, 52, 88, 60, 74].map { (tile: Skeleton(width: TilePaint.side, height: TilePaint.side, look: look), name: Skeleton(width: $0, look: look)) }
         tryAgain = SailButton("Try Again", kind: .quiet, size: .small, look: look, target: nil, action: nil)
         createProject = SailButton(icon: .plus, label: "Create Project", kind: .quiet, size: .row, look: look, target: nil, action: nil)
+        addWorkspace = SailButton(icon: .plus, label: LocalWords.addWorkspace, kind: .quiet, size: .row, look: look, target: nil, action: nil)
         super.init(frame: .zero)
+        addWorkspace.target = self
+        addWorkspace.action = #selector(add(_:))
         createProject.isHidden = true
         createProject.target = self
         createProject.action = #selector(create(_:))
@@ -155,25 +173,30 @@ package final class LeftPanel: NSView {
         list.barInset = look.cardEdge == nil ? 0 : Look.hairline
         tryAgain.look = look
         createProject.look = look
+        addWorkspace.look = look
         for (tile, name) in skeletons {
             tile.look = look
             name.look = look
         }
         projects = []
         headed = nil
+        drawnLocal = nil
         if let shown {
             scroll.keepingScroll { render(shown) }
         }
         needsDisplay = true
     }
 
-    /// Shows `panel`: This Mac's group, then the control plane's projects, its chosen one chosen;
+    /// Shows `panel`: this Mac's group, then the control plane's projects, its chosen one chosen;
     /// before they are listed, skeleton rows in their place, or why none could be with Try Again.
+    /// Only rows that changed are made again (a folder added, removed, gone or back included), so a
+    /// press on another row's control goes on; the rows are filled afresh only in a new look or with
+    /// the control plane's head changed.
     func render(_ panel: WorkspacesModel.Panel) {
         shown = panel
         let failed = !panel.listed && panel.emptyLine != nil
         loading(!panel.listed && !failed)
-        tryAgain.isHidden = !panel.tryAgain || panel.chosen != WorkspacesModel.thisMac
+        tryAgain.isHidden = !panel.tryAgain || panel.chosen.map(WorkspacesModel.isLocal) != true
         createProject.isHidden = !panel.creates
         emptyLine.isHidden = panel.emptyLine == nil
         emptyLine.attributedStringValue = NSAttributedString(string: panel.emptyLine ?? "", attributes: [
@@ -182,15 +205,16 @@ package final class LeftPanel: NSView {
         let was = list.chosen
         drawing = true
         defer { drawing = false }
-        let head = panel.stale != stale || panel.controlPlane != headed || panel.creates != offered
-        if head || panel.projects != projects {
+        let head = panel.stale != stale || panel.controlPlane != headed || panel.creates != offered || drawnLocal == nil
+        if head || panel.projects != projects || drawnLocal.map({ $0 != local }) ?? true {
             projects = panel.projects
             stale = panel.stale
             headed = panel.controlPlane
             offered = panel.creates
+            drawnLocal = local
             let before = kinds
             kinds = [:]
-            let entries = thisMac + [.head(panel.controlPlane, count: nil, icon: .cloud, action: panel.creates ? createProject : nil)] + panel.projects.flatMap(entries)
+            let entries = localEntries + [.head(panel.controlPlane, count: nil, icon: .cloud, action: panel.creates ? createProject : nil)] + panel.projects.flatMap(entries)
             if head {
                 list.entries = entries
             } else {
@@ -222,7 +246,7 @@ package final class LeftPanel: NSView {
         case let .workspace(project, workspace)?: onChooseRow(project, workspace.name)
         case let .others(project, _)?: onChoose(project)
         case .note?: break
-        case .project?, nil: onChoose(id)
+        case .local?, .project?, nil: onChoose(id)
         }
     }
 
@@ -234,6 +258,10 @@ package final class LeftPanel: NSView {
         onCreate()
     }
 
+    @objc private func add(_: Any?) {
+        onAddWorkspace()
+    }
+
     private func loading(_ loading: Bool) {
         for (tile, name) in skeletons {
             tile.isHidden = !loading
@@ -242,11 +270,37 @@ package final class LeftPanel: NSView {
         needsLayout = true
     }
 
-    /// The THIS MAC head and its one project, drawn as a project's row is: the terminal in its
-    /// well and its name, no badge and no action of any kind.
-    private var thisMac: [SailList.Entry] {
-        let name = WorkspacesModel.thisMac, cell = SidebarRowCell(name, lead: .tile(.terminal), look: look, mono: mono)
-        return [.head(name, count: nil, icon: .laptop), .item(SailList.Item(id: name, name: name, voice: name, content: cell))]
+    /// This Mac's head, its name cut at its end where long, with Add Workspace; then a row per
+    /// workspace, by its folder, which no project's name starts as.
+    private var localEntries: [SailList.Entry] {
+        [.head(local.name, count: nil, icon: .laptop, action: addWorkspace, cut: .byTruncatingTail)] + local.workspaces.map { .item(row($0)) }
+    }
+
+    /// A workspace of this Mac's: its glyph and name, Not found while its folder is gone (glyph and
+    /// name then quiet), else its + for New Shell; its right-click menu as its page's ⋯. Its cell is
+    /// made when its row is, as a project's is, its + held or in flight as the panel is then.
+    private func row(_ workspace: LocalWorkspace) -> SailList.Item {
+        kinds[workspace.path] = .local(workspace)
+        let path = workspace.path, plus = workspace.offers.contains(.newShell) ? LocalWords.newShell : nil, look = look, mono = mono
+        let onPlus: @MainActor () -> Void = { [weak self] in self?.onLocal(.newShell(path)) }
+        let pressed: @MainActor () -> (held: Bool, asking: String?) = { [weak self] in (self?.opened == path, self?.openingShell == path ? LocalWorkspaceView.opening : nil) }
+        let voice = ([workspace.name] + [workspace.rowNote].compactMap(\.self)).joined(separator: ", ")
+        return SailList.Item(id: path, name: workspace.name, voice: voice, content: {
+            let lead = SidebarRowCell.Lead.glyph(workspace.isHome ? .house : .folder, quiet: workspace.presence == .notFound)
+            let cell = SidebarRowCell(workspace.name, lead: lead, note: workspace.rowNote, plus: plus, look: look, mono: mono, onPlus: onPlus)
+            let now = pressed()
+            cell.held = now.held
+            cell.asking = now.asking
+            return cell
+        }(), actions: LocalWorkspaceView.menu(workspace) { [weak self] act in self?.onLocal(act) })
+    }
+
+    /// The workspace of this Mac's whose New Shell waits on its folder's look: its + in flight.
+    var openingShell: String? {
+        didSet {
+            guard openingShell != oldValue else { return }
+            for path in [oldValue, openingShell].compactMap({ $0 }) { cell(path)?.asking = path == openingShell ? LocalWorkspaceView.opening : nil }
+        }
     }
 
     /// A project's rows: its own, then, while it is open, what it holds.
@@ -333,7 +387,7 @@ package final class LeftPanel: NSView {
     private static func isUnder(_ kind: Kind) -> Bool {
         switch kind {
         case .workspace, .others: true
-        case .project, .note: false
+        case .project, .note, .local: false
         }
     }
 

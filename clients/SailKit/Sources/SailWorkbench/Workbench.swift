@@ -2,19 +2,18 @@
 import CoreGraphics
 #endif
 import Foundation
+import SailAPI
 
-/// One of This Mac's terminals as its project lists it (``Workbench/localSessions(ended:hostNames:home:)``).
+/// One of this Mac's terminals as its workspace's page lists it (``Workbench/localSessions(in:ended:)``).
 public struct LocalSession: Hashable, Sendable {
     public let pane: PaneID
     public let title: String
-    public let folder: String
     /// How its session ended ("exited 3 · 11:02"), nil while it runs.
     public let ended: String?
 
-    public init(pane: PaneID, title: String, folder: String, ended: String?) {
+    public init(pane: PaneID, title: String, ended: String?) {
         self.pane = pane
         self.title = title
-        self.folder = folder
         self.ended = ended
     }
 }
@@ -45,6 +44,19 @@ public struct Workbench: Hashable, Sendable {
     public static let newChat = "New chat"
 
     public private(set) var tabs: [Tab] = []
+    /// This Mac's workspaces, Home first: a pane of this Mac's is in the one holding the folder its
+    /// shell opened in (``LocalWorkspaces/holder(of:in:)``), and its tab is called by it. Changed
+    /// (a restore's tabs told them, a folder added or removed), each unnamed tab now called anew is
+    /// numbered again among the tabs called so, in their order: "sail", "sail 2".
+    public var localWorkspaces: [LocalWorkspace] = [] {
+        didSet {
+            guard localWorkspaces != oldValue else { return }
+            for tab in tabs where tab.name == nil && numbers[tab.id]?.label != panes[tab.focused].flatMap(named) ?? Self.untitled {
+                numbers[tab.id] = nil
+                number(tab.id, focused: tab.focused)
+            }
+        }
+    }
     public private(set) var selected: TabID? {
         didSet { cameToFront() }
     }
@@ -429,11 +441,11 @@ public struct Workbench: Hashable, Sendable {
         if panes[pane]?.firstHost == nil { panes[pane]?.firstHost = ReportedFolder.host(reported) ?? "" }
     }
 
-    /// The person's name for the tab, else where its focused pane is when that is a workspace, else
-    /// that pane's program title, else ``untitled``; an unnamed tab of a workspace, or untitled, is
-    /// numbered as it opens (the second "acme · try 2", "This Mac 2"), so two are told apart, and
-    /// keeps that number, under a program's title too, until the person names it: closing or moving
-    /// another tab changes no title.
+    /// The person's name for the tab, else where its focused pane is when that is a workspace, on the
+    /// runner or on this Mac, else that pane's program title, else ``untitled``; an unnamed tab of a
+    /// workspace, or untitled, is numbered as it opens (the second "acme · try 2", "Home 2"), so two
+    /// are told apart, and keeps that number, under a program's title too, until the person names
+    /// it: closing or moving another tab changes no title.
     public func title(of tab: TabID) -> String {
         guard let tab = tabs.first(where: { $0.id == tab }) else { return Self.untitled }
         if let name = tab.name { return name }
@@ -446,32 +458,47 @@ public struct Workbench: Hashable, Sendable {
     /// ``untitled`` while its program has said no title; nil for a named tab or a program's title.
     private func label(_ tab: Tab) -> String? {
         guard tab.name == nil, let pane = panes[tab.focused] else { return nil }
-        return pane.label ?? (pane.programTitle.isEmpty ? Self.untitled : nil)
+        return named(pane) ?? (pane.programTitle.isEmpty ? Self.untitled : nil)
+    }
+
+    /// What `pane` is called by where it is: this Mac's workspace it is in, else its own label.
+    public func named(_ pane: Pane) -> String? {
+        localWorkspace(of: pane)?.name ?? pane.label
+    }
+
+    /// This Mac's workspace `pane` is in; nil for a pane on the runner, or with none listed.
+    public func localWorkspace(of pane: Pane) -> LocalWorkspace? {
+        pane.place.onRunner ? nil : LocalWorkspaces.holder(of: pane.place.folder, in: localWorkspaces)
     }
 
     /// Numbers `tab` by its `focused` pane's workspace, or as ``untitled``: the least number no
     /// other tab called so holds.
     private mutating func number(_ tab: TabID, focused: PaneID) {
-        let label = panes[focused]?.label ?? Self.untitled
+        let label = panes[focused].flatMap(named) ?? Self.untitled
         let taken = Set(numbers.values.filter { $0.label == label }.map(\.number))
         var number = 1
         while taken.contains(number) { number += 1 }
         numbers[tab] = Numbered(label: label, number: number)
     }
 
-    /// This Mac's terminals as the This Mac project lists them: a row per pane on this Mac, in the
-    /// order of their tabs and, in a tab, reading order, each called by its tab's title, in the
-    /// folder its shell last reported on this Mac (``ReportedFolder``) or else opened in, `home` said
-    /// as ~, and ended as `ended` says (nil while its session runs).
-    public func localSessions(ended: [PaneID: String], hostNames: Set<String>, home: String) -> [LocalSession] {
+    /// The terminals of this Mac's workspace at folder `workspace` as its page lists them: a row per
+    /// pane in it, in the order of their tabs and, in a tab, reading order, each called as
+    /// ``title(of:in:)`` calls it and ended as `ended` says (nil while its session runs).
+    public func localSessions(in workspace: String, ended: [PaneID: String]) -> [LocalSession] {
         tabs.flatMap { tab in
             tab.layout.leaves.compactMap { id -> LocalSession? in
-                guard let pane = panes[id], !pane.place.onRunner else { return nil }
-                let folder = ReportedFolder.path(pane.reportedFolder, hostNames: hostNames) ?? pane.place.folder
-                let short = folder == home ? "~" : folder.hasPrefix(home + "/") ? "~" + folder.dropFirst(home.count) : folder
-                return LocalSession(pane: id, title: title(of: tab.id), folder: short, ended: ended[id])
+                guard let pane = panes[id], localWorkspace(of: pane)?.path == workspace else { return nil }
+                return LocalSession(pane: id, title: title(of: id, in: tab), ended: ended[id])
             }
         }
+    }
+
+    /// What pane `id` of `tab` is called: the tab's title, but in an unnamed tab called by another
+    /// workspace of this Mac's (a split whose shell went elsewhere), its own workspace's name.
+    public func title(of id: PaneID, in tab: Tab) -> String {
+        let own = panes[id].flatMap(localWorkspace(of:))
+        guard tab.name == nil, let own, own != panes[tab.focused].flatMap(localWorkspace(of:)) else { return title(of: tab.id) }
+        return own.name
     }
 
     /// Where a new tab or split opens: the selected tab's focused pane's reported folder when it is

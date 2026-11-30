@@ -63,6 +63,8 @@ public final class FakeRunnerDoor: Sendable {
         var ended: [String: String] = [:]
         /// The connections attached to each session.
         var attached: [String: [Int32]] = [:]
+        /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
+        var listingRefused: HostRefusal?
     }
 
     /// The `Create`s the door holds before it makes their sessions.
@@ -792,6 +794,11 @@ public final class FakeRunnerDoor: Sendable {
         creates.withLock { $0.refusal = refusal }
     }
 
+    /// From now on every ListSessions is refused with `refusal`; nil lists them again.
+    public func refuseListing(with refusal: HostRefusal?) {
+        state.withLock { $0.listingRefused = refusal }
+    }
+
     /// The `Create` that asked for `session`, as it came.
     public func create(of session: String) -> SessionCreate? {
         creates.withLock { $0.made[session] }
@@ -1111,19 +1118,29 @@ public final class FakeRunnerDoor: Sendable {
         }
     }
 
-    /// This Mac's host serving its person, who may do anything.
+    /// This Mac's host serving its person, who may do anything; a shell made or attached to here hears
+    /// what ``print(_:_:)`` prints.
     private func served(_ connection: Int32) {
         while let frame = frame(on: connection) {
             switch frame {
             case let .create(create):
                 made(create.session)
+                state.withLock { $0.attached[create.session, default: []].append(connection) }
                 answer(.accepted, on: connection)
             case let .attach(session, _, _, _):
-                let live = state.withLock { $0.live.contains(session) }
+                let live = state.withLock { state in
+                    guard state.live.contains(session) else { return false }
+                    state.attached[session, default: []].append(connection)
+                    return true
+                }
                 answer(live ? .accepted : .refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
             case let .kill(session):
                 answer(killed(session), on: connection)
             case .listSessions:
+                if let refusal = state.withLock({ $0.listingRefused }) {
+                    answer(.refused(refusal), on: connection)
+                    continue
+                }
                 let live = state.withLock { $0.live }.map { SessionInfo(name: $0, instanceID: "i-\($0)", live: true, attached: 0, writerFDE: "", room: "", command: []) }
                 answer(.sessions(SessionPage(sessions: live, next: "")), on: connection)
             default:
