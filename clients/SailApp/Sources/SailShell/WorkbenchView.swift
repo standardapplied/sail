@@ -218,13 +218,17 @@ public final class WorkbenchView: NSView {
 
     /// Remove from Sail, confirmed: every terminal opened in this Mac's workspace at folder `path`
     /// ends, its question asked already, its tab closing with its last one, and the workspace
-    /// leaves the list; asked before the first restore, once that has listed them.
+    /// leaves the list once the host has answered for them, so no shell of it is Home's meanwhile;
+    /// asked before the first restore, once that has listed them.
     func remove(_ path: String) {
         whenListed { [weak self] in
             guard let self else { return }
             let ending = leaving(elsewhere: model.localSessions(in: path, ended: [:]).compactMap { self.panes[$0.pane] })
-            if !ending.isEmpty { end(ending) }
-            locals.remove(path)
+            guard !ending.isEmpty else {
+                locals.remove(path)
+                return
+            }
+            end(ending) { [weak self] in _ = self?.locals.remove(path) }
         }
     }
 
@@ -879,10 +883,11 @@ public final class WorkbenchView: NSView {
         if !views.isEmpty { end(views) }
     }
 
-    /// Ends `views`' sessions. A pane stays until its host says its session ended (or had
-    /// already), the focus moving on at once; when the host does not confirm, the pane says so and
-    /// offers to end it again or to close it anyway, never vanishing as if it had ended.
-    private func end(_ views: [TerminalPane]) {
+    /// Ends `views`' sessions, then runs `then` once the host has answered for each. A pane stays
+    /// until its host says its session ended (or had already), the focus moving on at once; when the
+    /// host does not confirm, the pane says so and offers to end it again or to close it anyway,
+    /// never vanishing as if it had ended.
+    private func end(_ views: [TerminalPane], then: @escaping @MainActor () -> Void = {}) {
         var ending: [(TerminalPane, Task<EndOutcome, Never>)] = []
         for view in views where panes[view.id] === view {
             guard let task = view.end() else {
@@ -895,11 +900,16 @@ public final class WorkbenchView: NSView {
         focusPastEnding()
         apply()
         let moves = focusMoves
-        for (view, task) in ending {
-            Task { [weak self] in
-                let outcome = await task.value
-                self?.settle(view, outcome, focusMovesAtEnd: moves)
+        Task { [weak self] in
+            await withTaskGroup(of: Void.self) { group in
+                for (view, task) in ending {
+                    group.addTask { [weak self] in
+                        let outcome = await task.value
+                        await self?.settle(view, outcome, focusMovesAtEnd: moves)
+                    }
+                }
             }
+            then()
         }
     }
 
