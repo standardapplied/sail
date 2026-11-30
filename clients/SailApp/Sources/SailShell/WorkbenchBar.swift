@@ -69,7 +69,7 @@ final class WorkbenchBar: NSView {
         }
     }
 
-    /// Its parts lay out as it does: ⋯'s menu hangs from its leading corner and Files' icon shows
+    /// Its parts lay out as it does: ⋯'s menu is laid out in its direction and Files' icon shows
     /// the panel on its side.
     override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
