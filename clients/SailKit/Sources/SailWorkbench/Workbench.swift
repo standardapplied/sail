@@ -45,8 +45,18 @@ public struct Workbench: Hashable, Sendable {
 
     public private(set) var tabs: [Tab] = []
     /// This Mac's workspaces, Home first: a pane of this Mac's is in the one holding the folder its
-    /// shell opened in (``LocalWorkspaces/holder(of:in:)``), and its tab is called by it.
-    public var localWorkspaces: [LocalWorkspace] = []
+    /// shell opened in (``LocalWorkspaces/holder(of:in:)``), and its tab is called by it. Changed
+    /// (a restore's tabs told them, a folder added or removed), each unnamed tab now called anew is
+    /// numbered again among the tabs called so, in their order: "sail", "sail 2".
+    public var localWorkspaces: [LocalWorkspace] = [] {
+        didSet {
+            guard localWorkspaces != oldValue else { return }
+            for tab in tabs where tab.name == nil && numbers[tab.id]?.label != panes[tab.focused].flatMap(named) ?? Self.untitled {
+                numbers[tab.id] = nil
+                number(tab.id, focused: tab.focused)
+            }
+        }
+    }
     public private(set) var selected: TabID? {
         didSet { cameToFront() }
     }

@@ -369,6 +369,28 @@ import Testing
         #expect(bench.localSessions(in: "/home/u/gone", ended: [:]).isEmpty)
     }
 
+    /// Tabs numbered before this Mac's workspaces were told them (a restore), or under a workspace
+    /// that a folder added now names, are numbered again by the workspace they are now called by,
+    /// in their order; a named tab, or one whose name stands, keeps its own.
+    @MainActor
+    @Test func tabsCalledAnewByALocalWorkspaceAreNumberedAgain() throws {
+        var bench = Workbench()
+        bench.newTab(session: "mac-1", place: Self.home)
+        bench.newTab(session: "mac-2", place: .thisMac(folder: "/home/u/workspace/sail"))
+        let named = try #require(bench.selectedTab).id
+        bench.rename(named, to: "api")
+        bench.newTab(session: "mac-3", place: Self.home)
+        bench.newTab(session: "mac-4", place: .thisMac(folder: "/home/u/workspace/sail/clients"))
+        let restored = Workbench.restore(bench.arrangement, live: ["mac-1", "mac-2", "mac-3", "mac-4"], home: "/home/u")
+        var told = restored
+        told.localWorkspaces = [Self.locals()[0]]
+        #expect(told.tabs.map { told.title(of: $0.id) } == ["Home", "api", "Home 2", "Home 3"], "\(told.tabs.map { told.title(of: $0.id) })")
+        told.localWorkspaces = Self.locals()
+        #expect(told.tabs.map { told.title(of: $0.id) } == ["Home", "api", "Home 2", "sail"], "\(told.tabs.map { told.title(of: $0.id) })")
+        told.newTab(session: "mac-5", place: .thisMac(folder: "/home/u/workspace/sail"))
+        #expect(told.tabs.map { told.title(of: $0.id) } == ["Home", "api", "Home 2", "sail", "sail 2"])
+    }
+
     /// brings back none of its panes.
     @Test func aWorkspaceTabSaysWhereItIsAndStaysOutOfThisMacs() throws {
         var bench = Self.bench()
