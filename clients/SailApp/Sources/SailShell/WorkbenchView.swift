@@ -11,7 +11,7 @@ import SailTerminalWire
 import SailVT
 import SailWorkbench
 
-/// "This Mac": the window's terminals in tabs and splits. Each command changes the `Workbench` value
+/// Terminals: the window's terminals in tabs and splits. Each command changes the `Workbench` value
 /// and `apply()` draws it, kept in user defaults; the first showing restores what lives.
 @MainActor
 public final class WorkbenchView: NSView {
@@ -23,7 +23,7 @@ public final class WorkbenchView: NSView {
     public internal(set) var model = Workbench()
     public private(set) var panes: [PaneID: TerminalPane] = [:]
     var onTitle: @MainActor (String) -> Void = { _ in }
-    /// Asked to show "This Mac", for a command given while it is not shown.
+    /// Asked to show Terminals, for a command given while it is not shown.
     var onShow: @MainActor () -> Void = {}
     /// Who is signed in now and where they ask tickets, nil while no one is: a tab in a workspace
     /// asks it at every ticket (``SignedInTickets``), so it never holds a sign-in of its own.
@@ -615,7 +615,7 @@ public final class WorkbenchView: NSView {
 
     /// This Mac's name as `hostname` says it, read from the kernel: `ProcessInfo.hostName` asks
     /// the network, which can hold the main thread for seconds and has macOS ask the person for
-    /// local network access. It is said on This Mac's page and sent nowhere.
+    /// local network access. It names this Mac when no computer name is set, and is sent nowhere.
     package static let hostName: String = {
         var name = [CChar](repeating: 0, count: 256)
         gethostname(&name, name.count)

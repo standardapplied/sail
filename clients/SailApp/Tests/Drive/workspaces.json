@@ -1290,6 +1290,7 @@
   {"name": "lw-remove-sail", "localMenuItem": "Remove from Sail"},
   {"name": "lw-removed", "sheet": "Remove", "asking": "Remove sail?"},
   {"name": "lw-home-shown", "workspaces": "Workspaces\nHome\n~\n"},
+  {"name": "lw-to-the-tabs", "select": "sessions"},
   {"name": "lw-its-tabs-closed", "arrangement": {"titles": ["harbor · dock 2", "Home", "Home 3"]}, "seconds": 10},
   {"name": "lw-the-drives-folders-removed", "localFolder": ["remove", "sail-drive"]},
   {"name": "pg-home", "select": "workspaces"},

@@ -153,6 +153,28 @@ import Testing
         #expect(try weight(alpha) > weight(locals.home + "/zeta"), "the chosen row is not drawn at full weight")
     }
 
+    /// A row chosen in the list, as a click chooses it, keeps its full weight on the row drawn while
+    /// the panel fills its rows anew: a folder added, then a new look, as the drive's frames go.
+    @Test func aRowChosenInTheListKeepsItsWeightAsThePanelFillsAnew() async throws {
+        let locals = try Self.locals(["sail", "notes"])
+        try await Self.add(["sail"], to: locals)
+        let (view, window) = try await Self.view(locals)
+        defer { window.orderOut(nil) }
+        let sail = locals.home + "/sail"
+        let weight = { (path: String) throws -> Int in
+            let font = try PanelTreeTests.cell(path, in: view.panel).cell.label.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+            return NSFontManager.shared.weight(of: try #require(font))
+        }
+        view.panel.list.choose(sail)
+        try #require(await RunnerTabTests.until { view.text.hasPrefix("Workspaces\nsail\n") }, "choosing sail's row showed \(view.text)")
+        let fills = view.panel.list.fills
+        try await Self.add(["notes"], to: locals)
+        view.localsChanged()
+        view.look = .dark
+        #expect(view.panel.list.fills > fills && view.panel.list.chosen == sail && view.panel.list.blankRows.isEmpty, "the panel filled \(view.panel.list.fills - fills) times")
+        #expect(try weight(sail) > weight(locals.home + "/notes"), "the chosen row is drawn at the rest weight once the panel filled anew")
+    }
+
     /// Add Workspace on the head asks the chooser, its button saying Add, and lists and chooses the
     /// folder chosen, its page opening with no shell; the same folder again, through a link, is
     /// chosen, not added; Cancel changes nothing. Its + is in flight while the folder is looked at.
@@ -187,6 +209,29 @@ import Testing
         try NewSessionPanelTests.press(view.panel.addWorkspace)
         try #require(await RunnerTabTests.until { view.text.contains(refused) }, "a refusal over the workspace's page was not said: \(view.text)")
         #expect(view.panel.list.chosen == sail && WorkspacesViewTests.found(Banner.self, in: view.local).first?.tone == .error, "\(view.text)")
+    }
+
+    /// Add Workspace asked again (File ▸ Add Workspace) while the folder chosen first is still looked
+    /// at asks nothing; that folder is then added and chosen.
+    @Test func addWorkspaceAsksNothingWhileTheFolderChosenIsLookedAt() async throws {
+        let looks = HeldLooks()
+        let locals = try Self.locals(["sail", "notes"]) { looks.run($0, $1) }
+        let (view, window) = try await Self.view(locals)
+        defer { window.orderOut(nil) }
+        let sail = locals.home + "/sail"
+        var asked = 0
+        view.chooseFolder = { _, _, answer in
+            asked += 1
+            answer(asked == 1 ? sail : locals.home + "/notes")
+        }
+        looks.hold(sail)
+        try NewSessionPanelTests.press(view.panel.addWorkspace)
+        try #require(await RunnerTabTests.until { view.panel.addWorkspace.busyWord == "Adding" }, "the + is not in flight while sail is looked at")
+        view.addWorkspace()
+        #expect(asked == 1, "Add Workspace asked again while the folder chosen was still looked at")
+        looks.release(sail)
+        try #require(await RunnerTabTests.until { view.panel.list.chosen == sail }, "sail was not chosen: \(view.text)")
+        #expect(locals.all.map(\.name) == ["Home", "sail"] && view.panel.addWorkspace.busyWord == nil, "\(locals.all.map(\.name))")
     }
 
     /// With no page of a project's or a workspace's shown (no project yet), a folder refused is said

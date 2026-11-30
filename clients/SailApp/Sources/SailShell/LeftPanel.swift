@@ -272,18 +272,21 @@ package final class LeftPanel: NSView {
     }
 
     /// A workspace of this Mac's: its glyph and name, Not found while its folder is gone, else its
-    /// + for New Shell; its right-click menu as its page's ⋯.
+    /// + for New Shell; its right-click menu as its page's ⋯. Its cell is made when its row is, as a
+    /// project's is, its + held or in flight as the panel is then.
     private func row(_ workspace: LocalWorkspace) -> SailList.Item {
         kinds[workspace.path] = .local(workspace)
-        let path = workspace.path, plus = workspace.offers.contains(.newShell) ? LocalWords.newShell : nil
-        let cell = SidebarRowCell(
-            workspace.name, lead: .glyph(workspace.isHome ? .house : .folder), note: workspace.rowNote, plus: plus, look: look, mono: mono,
-            onPlus: { [weak self] in self?.onLocal(.newShell(path)) }
-        )
-        cell.held = path == opened
-        cell.asking = path == openingShell ? LocalWorkspaceView.opening : nil
+        let path = workspace.path, plus = workspace.offers.contains(.newShell) ? LocalWords.newShell : nil, look = look, mono = mono
+        let onPlus: @MainActor () -> Void = { [weak self] in self?.onLocal(.newShell(path)) }
+        let pressed: @MainActor () -> (held: Bool, asking: String?) = { [weak self] in (self?.opened == path, self?.openingShell == path ? LocalWorkspaceView.opening : nil) }
         let voice = ([workspace.name] + [workspace.rowNote].compactMap(\.self)).joined(separator: ", ")
-        return SailList.Item(id: path, name: workspace.name, voice: voice, content: cell, actions: LocalWorkspaceView.menu(workspace) { [weak self] act in self?.onLocal(act) })
+        return SailList.Item(id: path, name: workspace.name, voice: voice, content: {
+            let cell = SidebarRowCell(workspace.name, lead: .glyph(workspace.isHome ? .house : .folder), note: workspace.rowNote, plus: plus, look: look, mono: mono, onPlus: onPlus)
+            let now = pressed()
+            cell.held = now.held
+            cell.asking = now.asking
+            return cell
+        }(), actions: LocalWorkspaceView.menu(workspace) { [weak self] act in self?.onLocal(act) })
     }
 
     /// The workspace of this Mac's whose New Shell waits on its folder's look: its + in flight.

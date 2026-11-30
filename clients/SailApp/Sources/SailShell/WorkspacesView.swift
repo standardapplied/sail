@@ -1028,9 +1028,10 @@ public final class WorkspacesView: NSView {
 
     /// Add Workspace: a folder chosen with the system's chooser, then added, or the workspace already
     /// listing it chosen; while it is looked at the head's + is in flight. A folder refused is said
-    /// where the person is (``refuse(_:)``). Nothing is asked while a sheet already asks.
+    /// where the person is (``refuse(_:)``). Nothing is asked while a sheet already asks, or while a
+    /// folder chosen is still looked at.
     func addWorkspace() {
-        guard let window, window.attachedSheet == nil else { return }
+        guard let window, window.attachedSheet == nil, panel.addWorkspace.busyWord == nil else { return }
         chooseFolder(LocalWords.add, window) { [weak self] chosen in
             guard let self, let chosen else { return }
             panel.addWorkspace.fly(LocalWorkspaceView.adding)
