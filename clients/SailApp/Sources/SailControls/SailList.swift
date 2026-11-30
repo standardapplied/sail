@@ -1104,9 +1104,8 @@ final class RowCell: NSView {
     /// as shown, and its buttons stay while they show the same, each told its new action and ⋯ its
     /// new menu, and a content that holds its own controls (``RenewedRow``) is made over from the
     /// new one, so a press under way on one is not taken from under the pointer and ends as its
-    /// click. A content it already holds (the open create row) is never added again: a view added
-    /// again is taken out of the window and put back, which takes the keys from a field in it and the
-    /// hover from its buttons.
+    /// click. A content it already holds (the open create row, its field holding the keys) is left
+    /// where it is, never added again.
     func configure(_ item: SailList.Item, actionsColumn: Double?, returnKey: Bool, look: Look, inPlace: Bool = false) {
         self.returnKey = returnKey
         let given = item.content
