@@ -157,6 +157,20 @@ class NativeFleetIT {
     }
   }
 
+  /**
+   * The native binary's API keeps a connection no request is using ten minutes, as {@code Main}
+   * sets it, not the 30 s the JDK's server would keep had the image frozen it at build time: it
+   * says {@code timeout=600}, and a connection it answered is still open past the JDK's 30 s.
+   */
+  @Test
+  void theNativeApiKeepsAConnectionNoRequestUsesPastTheJdksThirtySeconds() throws Exception {
+    try (var fleet = NativeFleet.openOrSkip()) {
+      var main = fleet.main("uday", fleet.candidate());
+
+      main.serving(() -> assertEquals("timeout=600 open", main.keepsIdle()));
+    }
+  }
+
   @Test
   void aBoxAnswersAnInteractiveSpecSessionAsItsHandleFromTheMomentItTakesOne() throws Exception {
     try (var fleet = NativeFleet.openOrSkip()) {

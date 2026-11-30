@@ -1721,9 +1721,18 @@ class ClientGoldensTest {
     /** Makes Incus list workspace {@code dock} of harbor, {@code handle}'s by their id. */
     void holdsDockOf(String handle) {
       var dock = dock(idOf(handle));
+      holds("dock", dock);
+      incus.onOk("incus list --format json", "[" + TEMPLATE + "," + dock + "]");
+    }
+
+    /**
+     * Makes Incus answer for workspace {@code name} of harbor, {@code instance}, when it is listed
+     * by its name and when it is asked for alone.
+     */
+    void holds(String name, String instance) {
       incus
-          .onOk("incus list ^harbor-dock$", "[" + dock + "]")
-          .onOk("incus list --format json", "[" + TEMPLATE + "," + dock + "]");
+          .onOk("incus list ^harbor-" + name + "$", "[" + instance + "]")
+          .onOk("incus query /1.0/instances/harbor-" + name, instance);
     }
 
     /** Makes Incus list harbor's template and {@code workspaces}, and nothing else. */
@@ -1859,17 +1868,10 @@ class ClientGoldensTest {
       var claude = Harnesses.of("claude-code");
       var logins = new FdeStore(db).logins();
       logins.store(idOf("dana"), claude, "work", "api-key", "sk-ant-api03-golden-dana-work");
-      incus
-          .onOk(
-              "incus list ^harbor-berth$",
-              "[" + workspace("berth", "Running", "dana", idOf("dana")) + "]")
-          .onOk(
-              "incus list ^harbor-quay$",
-              "[" + workspace("quay", "Stopped", "ana", idOf("ana")) + "]")
-          .onOk(
-              "incus list ^harbor-wreck$",
-              "[" + workspace("wreck", "Stopped", "zed", "fde_zed") + "]")
-          .onOk("incus exec harbor-berth ", "");
+      holds("berth", workspace("berth", "Running", "dana", idOf("dana")));
+      holds("quay", workspace("quay", "Stopped", "ana", idOf("ana")));
+      holds("wreck", workspace("wreck", "Stopped", "zed", "fde_zed"));
+      incus.onOk("incus exec harbor-berth ", "");
       var agents = "/v1/projects/" + PROJECT + "/workspaces/%s/agents";
       record(goldens, "workspace-agents", "GET", agents.formatted("berth"), dana, null);
       record(
@@ -2317,15 +2319,10 @@ class ClientGoldensTest {
       var udayId = idOf("uday");
       logins.store(udayId, claude, "default", "api-key", "sk-ant-api03-golden-uday-default");
       logins.store(udayId, codex, "work", "api-key", "sk-proj-golden-uday-work");
-      incus
-          .onOk(
-              "incus list ^harbor-dock$", "[" + workspace("dock", "Running", "uday", udayId) + "]")
-          .onOk(
-              "incus list ^harbor-pier$", "[" + workspace("pier", "Stopped", "uday", udayId) + "]")
-          .onOk(
-              "incus list ^harbor-quay$",
-              "[" + workspace("quay", "Running", "ana", idOf("ana")) + "]")
-          .onOk("incus exec harbor-dock ", "claude-code\ncodex\n");
+      holds("dock", workspace("dock", "Running", "uday", udayId));
+      holds("pier", workspace("pier", "Stopped", "uday", udayId));
+      holds("quay", workspace("quay", "Running", "ana", idOf("ana")));
+      incus.onOk("incus exec harbor-dock ", "claude-code\ncodex\n");
       var agents = "/v1/projects/" + PROJECT + "/workspaces/%s/agents";
       record(
           goldens, "workspace-agents-dock-signed-in", "GET", agents.formatted("dock"), uday, null);
@@ -2360,8 +2357,7 @@ class ClientGoldensTest {
           agents.formatted("dock"),
           uday,
           null);
-      incus.onOk(
-          "incus list ^harbor-pier$", "[" + workspace("pier", "Stopped", "ben", "fde_ben") + "]");
+      holds("pier", workspace("pier", "Stopped", "ben", "fde_ben"));
       record(
           goldens, "workspace-agents-pier-owner-gone", "GET", agents.formatted("pier"), uday, null);
       logins.remove(udayId, claude, "default");

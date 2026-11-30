@@ -91,14 +91,11 @@ public struct ControlPlane: Hashable, Sendable, CustomStringConvertible {
     }
 }
 
-/// The enrollment ticket in what was pasted: the ticket itself, or the `ticket` of a link
-/// `sail fde enroll` printed.
+/// The enrollment ticket `sail fde enroll` printed, as pasted: letters, digits, `_` and `-` alone,
+/// so nothing else pasted there (a link, an address) is ever sent as one.
 public enum EnrollmentTicket {
     public static func parse(_ text: String) throws(AccountRefusal) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ticket = trimmed.contains("://")
-            ? URLComponents(string: trimmed)?.queryItems?.first { $0.name == "ticket" }?.value ?? ""
-            : trimmed
+        let ticket = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (8 ... 256).contains(ticket.count), ticket.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") })
         else { throw AccountRefusal(.notATicket) }
         return ticket

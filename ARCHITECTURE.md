@@ -584,9 +584,12 @@ message at all is reported as that, never blamed on main's version.
 
 Passkeys stay box-local by design: identity crosses boxes via the roster pull, but a
 WebAuthn credential is an RP-scoped secret bound to one box's origin and never leaves it.
-Each box enrolls its own passkeys (`sail fde enroll`), and each box lists and revokes them
-on its own (`sail fde passkey list|rm`). A person lists and removes their own over HTTP (Keep
-passkeys, `PasskeyOperations`): `GET /v1/passkeys` answers each one's `id` (base64url), `label`,
+Each box enrolls its own passkeys, and each box lists and revokes them on its own
+(`sail fde passkey list|rm`). `sail fde enroll` prints the two values the Sail app's Enroll asks
+for, the control plane and the ticket, and no link, since none opens the app. The control plane is
+the private API address the running server says it is bound to; with none bound, it says the app
+needs that address too. A person lists and removes their own over HTTP (Keep passkeys,
+`PasskeyOperations`): `GET /v1/passkeys` answers each one's `id` (base64url), `label`,
 `created_at`, `last_used_at` once used and `current`, true for the passkey the calling session was
 signed in with (`sessions.credential_id`, written by the sign-in that minted it, which looks the
 passkey up in the write transaction that inserts the session, so a passkey removed mid sign-in mints
@@ -4423,11 +4426,11 @@ which is no refusal: the harness's own sign-in is the other way in), with `insid
 account", "Your ChatGPT account"), `how` it goes (the one line the New Session panel says), `more`,
 what a person must do first that the line cannot hold, said behind the panel's Learn more and only
 where there is something (Codex: turning on device code sign-in in ChatGPT), and `signed_in`,
-whether the workspace holds it: its `SignIn.file` (`~/.claude/.credentials.json`, never
-`~/.claude.json`, Claude Code's own state; `~/.codex/auth.json`) is a regular file and not empty, as
-`test -f` and `test -s` stat it through a link as the harness would read it, never opened
-(`WorkspaceSignIns`, one `incus exec` as the dev user for every installed harness, bounded by five
-seconds, none when none is installed). `signed_in` is said only when it was read: a stopped
+whether the workspace holds it, as the harness's own status command says by its exit alone
+(`SignIn.status`: `claude auth status`, `codex login status`), its output never read
+(`WorkspaceSignIns`, one `incus exec` of a login shell as the dev user for every installed harness,
+each status side by side within three seconds, the whole bounded by five, none when none is
+installed). `signed_in` is said only when it was read: a stopped
 workspace is not started to read it, and a read that fails or does not answer says nothing. A
 harness the project does not install carries `harness_not_installed`, `unavailable` beside it ("Not
 installed in harbor", the few words a list row says, declared with the refusal it shortens in
@@ -5498,7 +5501,7 @@ One control plane, its address in user defaults. SailKit's `Account` (in `SailAP
 holds the flow over two protocols: `PasskeyAuthenticator` (the platform's `PlatformPasskeys` in the
 app, `SoftwarePasskey` in the drive) and `TokenVault` (`KeychainVault`). Enrolling is two calls
 around one ceremony (`register/start` and `register/finish` with `X-Enrollment-Ticket`; the ticket
-is taken bare or from a link's `ticket`, and the field is cleared as it is read); it mints no
+is taken as pasted, nothing else, and the field is cleared as it is read); it mints no
 session, so a first use is two sheets. Signing in is `login/start`, the ceremony, `login/finish`,
 the session into the vault, then `GET /v1/whoami`, asked again at launch and on activation.
 

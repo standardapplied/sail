@@ -16,7 +16,6 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import ai.singlr.sail.Sail;
 import ai.singlr.sail.api.ApiException;
 import ai.singlr.sail.api.ErrorCode;
-import ai.singlr.sail.auth.EnrollmentTickets;
 import ai.singlr.sail.auth.Passkeys;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.SyncConfig;
@@ -38,6 +37,7 @@ import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.ssh.SshPublicKey;
 import ai.singlr.sail.ssh.TestSshKeys;
 import ai.singlr.sail.store.AuthSessionStore;
+import ai.singlr.sail.store.EnrollmentTicketStore;
 import ai.singlr.sail.store.FdeBoxes;
 import ai.singlr.sail.store.FdePairingStore;
 import ai.singlr.sail.store.FdeSshKeyStore;
@@ -99,6 +99,13 @@ class FdeCommandTest {
       SshPublicKey.parse(TestSshKeys.ed25519("host", "root@box"));
   private static final SshPublicKey LAPTOP =
       SshPublicKey.parse(TestSshKeys.ed25519("laptop", "me@mac"));
+
+  private static final Pattern ENROLLED =
+      Pattern.compile(
+          "  ✓ Enrollment ticket for ada \\(expires \\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z\\)\\. In the"
+              + " Sail app:");
+
+  private static final String TICKET_LINE = "    Enrollment ticket  ";
 
   @TempDir Path tempDir;
 
@@ -168,6 +175,7 @@ class FdeCommandTest {
         home(),
         hostKey(),
         workstationKey(),
+        apiListening(),
         keygen);
   }
 
@@ -186,6 +194,15 @@ class FdeCommandTest {
           return 1;
         });
     return command;
+  }
+
+  private Path apiListening() {
+    return tempDir.resolve("api.listening");
+  }
+
+  /** Whether {@code ticket} is an enrollment ticket this box minted and has not spent. */
+  private boolean valid(String ticket) {
+    return inDb(db -> new EnrollmentTicketStore(db).validate(ticket)).isPresent();
   }
 
   private List<String> printed() {
@@ -2956,23 +2973,45 @@ class FdeCommandTest {
   }
 
   @Test
-  void enrollTicketJsonCarriesTicketFdeAndExpiry() {
-    var ticket =
-        new EnrollmentTickets.Ticket("tkt_abc", "uday", Instant.parse("2026-07-07T10:15:30Z"));
-    var json = YamlUtil.dumpJson(FdeCommand.Enroll.ticketJson(ticket, "https://sail.acme.dev"));
-    var parsed = YamlUtil.parseMap(json);
-    assertEquals("tkt_abc", parsed.get("ticket"));
-    assertEquals("uday", parsed.get("fde"));
-    assertEquals("2026-07-07T10:15:30.000Z", parsed.get("expires_at"));
-    assertEquals("https://sail.acme.dev/enroll?ticket=tkt_abc", parsed.get("enroll_url"));
+  void enrollSaysTheControlPlaneAndTheTicketTheAppAsksForAndNoLink() throws IOException {
+    Files.writeString(apiListening(), "100.84.93.13:7443");
+    assertEquals(0, fde("add", "ada"));
+
+    assertEquals(0, fde("enroll", "ada"));
+    var lines = printed();
+    assertEquals(3, lines.size());
+    assertTrue(
+        ENROLLED.matcher(lines.get(0)).matches(), "the first line says whose and until when");
+    assertEquals("    Control plane      http://100.84.93.13:7443", lines.get(1));
+    assertTrue(lines.get(2).startsWith(TICKET_LINE));
+    assertTrue(valid(lines.get(2).substring(TICKET_LINE.length())), "the ticket printed is minted");
+    assertTrue(lines.stream().noneMatch(line -> line.contains("/enroll")), "no link is printed");
+
+    assertEquals(0, fde("enroll", "ada", "--json"));
+    var json = YamlUtil.parseMap(out.toString(StandardCharsets.UTF_8));
+    assertEquals(
+        List.of("ticket", "fde", "expires_at", "control_plane"), List.copyOf(json.keySet()));
+    assertEquals("http://100.84.93.13:7443", json.get("control_plane"));
+    assertEquals("ada", json.get("fde"));
+    assertTrue(valid((String) json.get("ticket")), "the ticket in the JSON is the one minted");
   }
 
   @Test
-  void enrollTicketJsonOmitsEnrollUrlWithoutAConfiguredOrigin() {
-    var ticket =
-        new EnrollmentTickets.Ticket("tkt_abc", "uday", Instant.parse("2026-07-07T10:15:30Z"));
-    var parsed = YamlUtil.parseMap(YamlUtil.dumpJson(FdeCommand.Enroll.ticketJson(ticket, null)));
-    assertFalse(parsed.containsKey("enroll_url"));
+  void enrollWithNoBoundPrivateApiSaysTheTicketAndThatTheAddressIsNeededToo() {
+    assertEquals(0, fde("add", "ada"));
+
+    assertEquals(0, fde("enroll", "ada"));
+    var lines = printed();
+    assertEquals(3, lines.size());
+    assertTrue(
+        ENROLLED.matcher(lines.get(0)).matches(), "the first line says whose and until when");
+    assertTrue(valid(lines.get(1).substring(TICKET_LINE.length())), "the ticket printed is minted");
+    assertEquals("  The app also needs the control plane's address.", lines.get(2));
+
+    assertEquals(0, fde("enroll", "ada", "--json"));
+    assertEquals(
+        List.of("ticket", "fde", "expires_at"),
+        List.copyOf(YamlUtil.parseMap(out.toString(StandardCharsets.UTF_8)).keySet()));
   }
 
   @Test
