@@ -230,7 +230,8 @@ extension WorkbenchView {
     /// The row whose path under the root is `name`, else the first row named so: a name moved out
     /// of a folder is found where it is now, not where its folder's listing still has it.
     private func filesPath(named name: String) -> FileName? {
-        let rows = shownFiles?.tree.rows.filter { $0.kind != .note } ?? [], exact = FileName(FileTree.root.shown + "/" + name)
+        guard let tree = shownFiles?.tree else { return nil }
+        let rows = tree.rows.filter { $0.kind != .note }, exact = FileName(tree.root.shown + "/" + name)
         return rows.first { $0.path == exact }?.path ?? rows.first { $0.name == name }?.path
     }
 

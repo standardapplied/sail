@@ -273,7 +273,7 @@ public final class FilesSession: Sendable {
                     continue
                 }
                 sink.yield(.frame(.filesListing(FileListing(
-                    id: listing.id, version: listing.version, entries: FileTree.sorted(entries), more: false, truncated: listing.truncated
+                    id: listing.id, version: listing.version, entries: FileTree.sorted(entries, onThisMac: false), more: false, truncated: listing.truncated
                 ))))
                 continue
             }
