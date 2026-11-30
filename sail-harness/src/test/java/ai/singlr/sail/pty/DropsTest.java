@@ -33,14 +33,18 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -81,7 +85,7 @@ class DropsTest {
   void setUp() throws IOException {
     home = Files.createDirectory(dir.toRealPath().resolve("home"));
     workspace = Files.createDirectory(home.resolve("workspace"));
-    drops = drops(Drops.RESUMABLE);
+    drops = drops(Drops.RESUMABLE, System::nanoTime);
   }
 
   @AfterEach
@@ -100,7 +104,7 @@ class DropsTest {
     }
   }
 
-  private Drops drops(Duration resumable) {
+  private Drops drops(Duration resumable, LongSupplier clock) {
     files =
         new FileScripts(
             command -> {
@@ -128,6 +132,7 @@ class DropsTest {
             home.toString());
     return new Drops(
         resumable,
+        clock,
         (event, person, container, counts) -> {
           lines.add(event + " " + person + " " + container + " " + counts);
         });
@@ -144,12 +149,17 @@ class DropsTest {
     }
 
     Client(String person, String session, FilesConnection.Writes writes) throws IOException {
+      this(person, session, writes, CONTAINER);
+    }
+
+    Client(String person, String session, FilesConnection.Writes writes, String container)
+        throws IOException {
       pipes.add(pipe);
       place =
           new Drops.Place(
               person,
               new FilesConnection(
-                  files, CONTAINER, "dock", said::add, () -> null, ended -> {}, writes, null),
+                  files, container, "dock", said::add, () -> null, ended -> {}, writes, null),
               name -> name.equals(session),
               said::add);
     }
@@ -223,6 +233,7 @@ class DropsTest {
 
   @Test
   void aDropLandsEveryFolderAndFileWholeUnderItsNamesAndLeavesNoStage() throws Exception {
+    var started = System.nanoTime();
     var client = new Client("uday", "");
     var big = "x".repeat(PtyMessage.DROP_CHUNK + 7);
     var bytes = 5 + big.length() + 3;
@@ -244,6 +255,7 @@ class DropsTest {
     client.send(sent(file("report.pdf", "pdf"), "pdf"));
     client.send(new PtyMessage.DropEnd());
     assertEquals(new PtyMessage.DropLanded(List.of("docs", "report.pdf")), client.answer());
+    var elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
     assertEquals(List.of("docs", "report.pdf"), names(workspace));
     assertEquals("echo!", Files.readString(workspace.resolve("docs/run.sh")));
     assertEquals(big, Files.readString(workspace.resolve("docs/deep/big.txt")));
@@ -271,6 +283,17 @@ class DropsTest {
         lines.stream()
             .map(line -> line.replaceAll(" (ms|hash_ms|wait_ms)=[0-9]+", " $1="))
             .toList());
+    var landed = lines.getFirst();
+    var ms = count(landed, "ms");
+    assertTrue(
+        count(landed, "hash_ms") + count(landed, "wait_ms") <= ms && ms <= elapsed,
+        "the drop's time holds its hashing and waiting, within the test's: " + landed);
+  }
+
+  private static long count(String line, String name) {
+    var found = Pattern.compile(" " + name + "=([0-9]+)").matcher(line);
+    assertTrue(found.find(), name + " in " + line);
+    return Long.parseLong(found.group(1));
   }
 
   @Test
@@ -663,6 +686,44 @@ class DropsTest {
     assertEquals(new PtyMessage.DropLanded(List.of("a.txt", "b.txt")), again.answer());
   }
 
+  /** While its clock stands, the host says progress once for each 4 MiB more it took. */
+  @Test
+  void progressIsSaidOnceForEachFourMiBTheHostTakes() throws Exception {
+    drops = drops(Drops.RESUMABLE, () -> Duration.ofSeconds(1).toNanos());
+    var size = Drops.PROGRESS_BYTES + PtyMessage.DROP_CHUNK;
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, size, keep("big")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(new PtyMessage.DropEntry("big", false, false, 0, size));
+    for (var sent = 0L; sent < size; sent += PtyMessage.DROP_CHUNK) {
+      client.send(new PtyMessage.DropBytes(false, new byte[PtyMessage.DROP_CHUNK]));
+    }
+    client.send(new PtyMessage.DropFileEnd(sha256(new byte[(int) size])), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropProgress(0, Drops.PROGRESS_BYTES), client.next());
+    assertEquals(new PtyMessage.DropLanded(List.of("big")), client.next());
+  }
+
+  /**
+   * The host says progress once a quarter of a second passed since it last said it, timing the drop
+   * on the same clock.
+   */
+  @Test
+  void progressIsSaidOnceAQuarterOfASecondPassed() throws Exception {
+    var ticks = new AtomicLong();
+    var tick = Drops.PROGRESS_EVERY.toNanos() / 2;
+    drops = drops(Drops.RESUMABLE, () -> ticks.getAndAdd(tick));
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 3, keep("a.txt")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(sent(file("a.txt", "abc"), "abc"));
+    client.send(new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropProgress(0, 3), client.next());
+    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), client.next());
+    assertTrue(
+        lines.getFirst().startsWith("drop-landed uday acme-dock items=1 bytes=3 ms=625 "),
+        lines.getFirst());
+  }
+
   /**
    * The host times what its reading thread spends inflating and hashing, and waiting for the
    * workspace to take the bytes, each within the drop's own time.
@@ -701,8 +762,14 @@ class DropsTest {
         List.of(),
         FilesRefusal.UNSAFE,
         "A dropped item has a name Sail does not make.");
-    assertRefused(
-        into(workspace, 1, Long.MAX_VALUE, keep("a")), List.of(), FilesRefusal.NO_SPACE, null);
+    var noRoom =
+        assertRefused(
+            into(workspace, 1, Long.MAX_VALUE, keep("a")), List.of(), FilesRefusal.NO_SPACE, null);
+    assertTrue(
+        noRoom.matches(
+            "The workspace's disk or quota has no room for this drop: [0-9]+ bytes are free\\."
+                + " Nothing was added\\."),
+        noRoom);
     for (var said : List.of("|| exit 42", "|| { printf '\\0'; exit 42; }")) {
       edit.set(script -> script.replace("|| { printf '%s\\0' \"${room:-0}\"; exit 42; }", said));
       assertRefused(
@@ -728,6 +795,20 @@ class DropsTest {
         FilesRefusal.TOO_LARGE,
         "A drop into a session holds up to 256 MB.");
     assertEquals(List.of(), stages());
+    assertEquals(
+        Stream.of(
+                FilesRefusal.OUTSIDE_HOME,
+                FilesRefusal.TOO_LARGE,
+                FilesRefusal.UNSAFE,
+                FilesRefusal.NO_SPACE,
+                FilesRefusal.NO_SPACE,
+                FilesRefusal.NO_SPACE,
+                FilesRefusal.NOT_PERMITTED,
+                FilesRefusal.TOO_LARGE,
+                FilesRefusal.TOO_LARGE)
+            .map(kind -> "drop-refused " + kind.wire() + " uday acme-dock bytes=0")
+            .toList(),
+        lines);
   }
 
   /** Each limit a drop declares holds at its edge: the last value taken, the next refused. */
@@ -792,7 +873,8 @@ class DropsTest {
   }
 
   @Test
-  void aLostConnectionResumesFromTheBytesTheHostHoldsAndOnlyForItsPerson() throws Exception {
+  void aLostConnectionResumesFromTheBytesTheHostHoldsOnlyForItsPersonInItsWorkspace()
+      throws Exception {
     var client = new Client("uday", "");
     client.begin(into(workspace, 2, 10, keep("a.txt"), keep("b.txt")));
     var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
@@ -802,14 +884,17 @@ class DropsTest {
         new PtyMessage.DropBytes(false, "bbb".getBytes(StandardCharsets.UTF_8)));
     client.lose();
     awaitLine("drop-lost uday acme-dock bytes=7");
-    var stranger = new Client("eve", "");
-    stranger.resume(transfer);
-    assertEquals(
+    var unresumable =
         new PtyMessage.FilesRefused(
             0,
             FilesRefusal.NOT_RESUMABLE,
-            "That drop cannot be resumed: it ended, or waited more than 2 minutes. Nothing was added; drop again."),
-        stranger.next());
+            "That drop cannot be resumed: it ended, or waited more than 2 minutes. Nothing was added; drop again.");
+    var stranger = new Client("eve", "");
+    stranger.resume(transfer);
+    assertEquals(unresumable, stranger.next());
+    var elsewhere = new Client("uday", "", writes(() -> null), "acme-other");
+    elsewhere.resume(transfer);
+    assertEquals(unresumable, elsewhere.next());
     var again = new Client("uday", "");
     again.resume(transfer);
     assertEquals(new PtyMessage.DropProgress(1, 3), again.next());
@@ -824,7 +909,7 @@ class DropsTest {
 
   @Test
   void aDropNotResumedInTimeIsCutAndLeavesNothing() throws Exception {
-    drops = drops(Duration.ofMillis(1));
+    drops = drops(Duration.ofMillis(1), System::nanoTime);
     var client = new Client("uday", "");
     client.begin(into(workspace, 1, 4, keep("a.txt")));
     var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
@@ -839,14 +924,24 @@ class DropsTest {
   }
 
   @Test
-  void aCancelledDropLeavesNothingAndTheHostTakesAtMostEightAtOnce() throws Exception {
+  void aCancelledDropLeavesNothingAndTheHostTakesAtMostEightAtOnceAParkedOneAmongThem()
+      throws Exception {
+    var parked = new Client("uday", "");
+    parked.begin(into(workspace, 1, 1, keep("f0")));
+    var transfer = assertInstanceOf(PtyMessage.DropReady.class, parked.next()).transfer();
+    parked.lose();
+    awaitLine("drop-lost uday acme-dock bytes=0");
+    assertEquals(1, drops.underWay());
+    var transfers = new HashSet<>(List.of(transfer));
     var clients = new ArrayList<Client>();
-    for (var i = 0; i < Drops.UNDER_WAY; i++) {
+    for (var i = 1; i < Drops.UNDER_WAY; i++) {
       var client = new Client("uday", "");
       client.begin(into(workspace, 1, 1, keep("f" + i)));
-      assertInstanceOf(PtyMessage.DropReady.class, client.next());
+      transfers.add(assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer());
       clients.add(client);
     }
+    assertEquals(Drops.UNDER_WAY, drops.underWay());
+    assertEquals(Drops.UNDER_WAY, transfers.size(), "each drop's transfer is its own");
     var ninth = new Client("uday", "");
     ninth.begin(into(workspace, 1, 1, keep("f9")));
     assertEquals(
@@ -855,6 +950,10 @@ class DropsTest {
             FilesRefusal.BUSY,
             "The runner has 8 drops under way, the most it takes; try again in a moment."),
         ninth.next());
+    var resumed = new Client("uday", "");
+    resumed.resume(transfer);
+    assertEquals(new PtyMessage.DropProgress(0, 0), resumed.next());
+    clients.add(resumed);
     for (var client : clients) {
       client.send(new PtyMessage.DropCancel());
     }
@@ -904,7 +1003,8 @@ class DropsTest {
                     && frame.getMethodName().equals("put"));
   }
 
-  private void assertRefused(
+  /** Its message, said {@code message} unless that is null. */
+  private String assertRefused(
       PtyMessage.DropBegin begin, List<PtyMessage> frames, FilesRefusal kind, String message)
       throws Exception {
     var client = new Client("uday", "mine");
@@ -914,12 +1014,14 @@ class DropsTest {
       client.send(frames.toArray(PtyMessage[]::new));
       first = client.answer();
     }
-    assertEquals(kind, assertInstanceOf(PtyMessage.FilesRefused.class, first).kind());
+    var refused = assertInstanceOf(PtyMessage.FilesRefused.class, first);
+    assertEquals(kind, refused.kind());
     if (message != null) {
-      assertEquals(message, ((PtyMessage.FilesRefused) first).message());
+      assertEquals(message, refused.message());
     }
     awaitNoDrop();
     assertFalse(Files.exists(workspace.resolve("a")));
+    return refused.message();
   }
 
   private void assertBroken(PtyMessage.DropBegin begin, List<PtyMessage> frames, String why)

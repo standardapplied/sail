@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
 /**
@@ -25,7 +26,8 @@ import java.util.function.Predicate;
  * {@link #RESUMABLE} for the same person to resume it in the same workspace by its transfer, then
  * is cut. Progress is said every {@link #PROGRESS_BYTES} or {@link #PROGRESS_EVERY}, for the
  * client's bar alone: nothing waits for it. A drop's last answer is sent once it holds no slot and,
- * when refused, nothing of it is left. Its log lines carry counts, sizes and times, never a name.
+ * when refused, nothing of it is left. Its log lines carry counts, sizes and times, never a name;
+ * its times are read from {@code clock}, in nanoseconds.
  */
 final class Drops {
 
@@ -59,13 +61,15 @@ final class Drops {
   }
 
   private final Duration resumable;
+  private final LongSupplier clock;
   private final Log log;
   private final Map<String, Held> held = new HashMap<>();
   private final SecureRandom random = new SecureRandom();
   private int serving;
 
-  Drops(Duration resumable, Log log) {
+  Drops(Duration resumable, LongSupplier clock, Log log) {
     this.resumable = resumable;
+    this.clock = clock;
     this.log = log;
   }
 
@@ -88,7 +92,7 @@ final class Drops {
     }
     var transfer = HexFormat.of().formatHex(token());
     place.reply().accept(new PtyMessage.DropReady(transfer, drop.free()));
-    serve(in, transfer, drop, place, System.nanoTime());
+    serve(in, transfer, drop, place, clock.getAsLong());
   }
 
   /** Serves drop {@code m.transfer()} again on {@code in}, when {@code place}'s person may. */
@@ -99,10 +103,10 @@ final class Drops {
       resumed = held.get(m.transfer());
       if (resumed == null
           || !resumed.container().equals(place.container())
-          || !resumed.person().equals(place.person())
-          || !resumed.cut().cancel(false)) {
+          || !resumed.person().equals(place.person())) {
         resumed = null;
       } else {
+        resumed.cut().cancel(false);
         held.remove(m.transfer());
         serving++;
       }
@@ -117,7 +121,7 @@ final class Drops {
     }
     resumed.drop().resumed();
     place.reply().accept(resumed.drop().position());
-    serve(in, m.transfer(), resumed.drop(), place, System.nanoTime());
+    serve(in, m.transfer(), resumed.drop(), place, clock.getAsLong());
   }
 
   /** How many drops the host has under way, waiting ones among them. */
@@ -130,7 +134,7 @@ final class Drops {
   private void serve(ReadableByteChannel in, String transfer, Drop drop, Place place, long started)
       throws InterruptedException {
     var said = drop.bytes();
-    var at = System.nanoTime();
+    var at = clock.getAsLong();
     try {
       while (true) {
         switch (PtyWire.read(in)) {
@@ -149,7 +153,7 @@ final class Drops {
               throw new Drop.Refused(
                   FilesRefusal.FAILED, "A drop's connection carries drop frames alone.");
         }
-        var now = System.nanoTime();
+        var now = clock.getAsLong();
         if (drop.bytes() - said >= PROGRESS_BYTES || now - at >= PROGRESS_EVERY.toNanos()) {
           place.reply().accept(drop.position());
           said = drop.bytes();
@@ -176,7 +180,7 @@ final class Drops {
               .formatted(
                   drop.declared().items(),
                   drop.bytes(),
-                  TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
+                  TimeUnit.NANOSECONDS.toMillis(clock.getAsLong() - started),
                   TimeUnit.NANOSECONDS.toMillis(drop.hashing()),
                   TimeUnit.NANOSECONDS.toMillis(drop.waiting())));
       place.reply().accept(new PtyMessage.DropLanded(names));

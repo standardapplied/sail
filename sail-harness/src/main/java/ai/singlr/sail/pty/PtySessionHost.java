@@ -424,6 +424,7 @@ public final class PtySessionHost implements AutoCloseable {
     this.drops =
         new Drops(
             Drops.RESUMABLE,
+            System::nanoTime,
             (event, person, container, counts) -> log(event, person, container, counts));
     this.files = files;
     this.socketPath = socketPath;
