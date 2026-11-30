@@ -287,7 +287,8 @@ final class Driver {
     }
 
     /// The pointer kept over what `pointerOver` named after a change of look, which reads every
-    /// control's hover again from the real pointer, and makes a list's rows again.
+    /// control's hover again from the drive's pointer (``Hover/driven``, nowhere), and makes a
+    /// list's rows again.
     func keepPointed() {
         guard let pointed, let control = control(saying: pointed.target) ?? (pointed.control.window == nil ? nil : pointed.control) else { return }
         if let at = pointed.at { Hover.put(over: control, at: at) } else { Hover.put(over: control, true) }

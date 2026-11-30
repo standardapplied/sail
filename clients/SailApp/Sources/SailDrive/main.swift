@@ -75,6 +75,7 @@ ShellApp.run(passkeys: { _ in passkey }, connect: { plane in
     goldens ? GoldenDesk.chats as any Transport : URLSessionTransport.longPoll(base: plane.url)
 }, vault: vault) { shell in
     SailList.stopsOnMisuse = true
+    Hover.driven = { _ in nil }
     let driver = Driver(shell: shell, passkey: passkey, signed: signed, local: local, script: script, plan: plan, out: out)
     Task { @MainActor in driver.start() }
 }
