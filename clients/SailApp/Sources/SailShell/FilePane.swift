@@ -9,7 +9,8 @@ import SailTerminalWire
 /// `sail-app-reads-a-file-and-opens-it-at-a-line-from-the-terminal`). Its title is the path, the
 /// folder quiet, with a 6 pt dot while unsaved; under it the one line when the file changed or went
 /// underneath; then the text, or the sentence saying why there is none. A file on this Mac is only
-/// read for now: never typed in, never unsaved, and ⌘S does nothing.
+/// read for now: never typed in, so never unsaved, and ⌘S, which writes only unsaved text, writes
+/// nothing.
 @MainActor
 final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     static let titleHeight = 30.0, lineHeight = 30.0, points = 12.0, barFor = 10.0, updatedFor = 3.0
@@ -315,7 +316,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// ⌘S: the checked save; not connected, it says so and writes nothing; under way, it is saved
     /// again once that one is answered.
     @objc func saveDocument(_: Any?) {
-        guard !readOnly, let text = textToWrite() else { return }
+        guard let text = textToWrite() else { return }
         act { [taken] in $0.save(text, taken: taken) }
         if file.clean { finishLeaving() }
     }
