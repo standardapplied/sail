@@ -140,7 +140,7 @@ public final class ClosesWhatItOpens implements BeforeAllCallback, AfterAllCallb
                 child ->
                     child.pid()
                         + " "
-                        + child.info().commandLine().orElse("(no command line)")
+                        + child.info().commandLine().map(String::strip).orElse("(no command line)")
                         + " holding "
                         + targets.stream().filter(target -> holds(child.pid(), target)).toList())
             .toList();

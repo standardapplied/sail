@@ -18,7 +18,6 @@ import static ai.singlr.sail.pty.DropFrames.writes;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,7 +26,7 @@ import ai.singlr.sail.pty.PtyMessage.DropClash;
 import ai.singlr.sail.pty.PtyMessage.DropItem;
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
-import java.lang.reflect.Modifier;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.Pipe;
 import java.nio.channels.ReadableByteChannel;
@@ -38,19 +37,15 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -779,7 +774,7 @@ class DropsTest {
     client.begin(into(workspace, 2, content.length(), keep("src")));
     assertInstanceOf(PtyMessage.DropReady.class, client.next());
     client.send(folder("src"), file("src/a.txt", content), bytes(content.substring(0, 15_000)));
-    awaitSeen(() -> !stagedNow("a.txt").isEmpty(), "a.txt in the drop's stage");
+    awaitSeen(() -> inStage("a.txt"), "a.txt in the drop's stage");
     assertEquals("", git("status", "--porcelain", "--untracked-files=all"));
     assertEquals("", git("add", "--all", "--dry-run"));
     client.send(bytes(content.substring(15_000)), end(content), new PtyMessage.DropEnd());
@@ -1472,20 +1467,19 @@ class DropsTest {
   void aDropThatKeepsMovingIsNeverCut() throws Exception {
     var later = new Later();
     var idle = Duration.ofMillis(300);
-    var now = new AtomicLong(Duration.ofHours(1).toNanos());
-    var taken = new java.util.concurrent.Semaphore(0);
-    drops = drops(Drops.RESUMABLE, idle, readClock(now, taken), later);
+    var clock = new ReaderClock();
+    drops = drops(Drops.RESUMABLE, idle, clock, later);
     var client = new Client("uday", "");
     var content = "abcdefgh";
     client.begin(into(workspace, 1, content.length(), keep("a.txt")));
     assertInstanceOf(PtyMessage.DropReady.class, client.next());
-    awaitTaken(taken, "the reader to start");
+    clock.awaitTaken("the reader to start");
     client.send(file("a.txt", content));
-    awaitTaken(taken, "the entry");
+    clock.awaitTaken("the entry");
     for (var at = 0; at < content.length(); at += 2) {
-      now.addAndGet(Duration.ofMillis(200).toNanos());
+      clock.now.addAndGet(Duration.ofMillis(200).toNanos());
       client.send(bytes(content.substring(at, at + 2)));
-      awaitTaken(taken, "a chunk");
+      clock.awaitTaken("a chunk");
       later.runNext(idle);
     }
     client.send(end(content), new PtyMessage.DropEnd());
@@ -1500,16 +1494,15 @@ class DropsTest {
   void aResumedDropStartsItsQuietAnew() throws Exception {
     var later = new Later();
     var idle = Duration.ofMillis(300);
-    var now = new AtomicLong(Duration.ofHours(1).toNanos());
-    var taken = new java.util.concurrent.Semaphore(0);
-    drops = drops(Drops.RESUMABLE, idle, readClock(now, taken), later);
+    var clock = new ReaderClock();
+    drops = drops(Drops.RESUMABLE, idle, clock, later);
     var client = new Client("uday", "");
     client.begin(into(workspace, 1, 3, keep("a.txt")));
     var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
     client.send(file("a.txt", "abc"), bytes("ab"));
     client.lose();
     awaitLine("drop-lost uday acme-dock bytes=2");
-    now.addAndGet(Duration.ofHours(1).toNanos());
+    clock.now.addAndGet(Duration.ofHours(1).toNanos());
     var again = new Client("uday", "");
     again.resume(transfer);
     assertEquals(new PtyMessage.DropProgress(0, 2), again.next());
@@ -1583,7 +1576,8 @@ class DropsTest {
         new PtyMessage.DropBytes(true, deflated("aaaa".getBytes(StandardCharsets.UTF_8))));
     client.send(end("aaaa"), new PtyMessage.DropEnd());
     assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), client.answer());
-    assertFalse(Reach.of(drops, later.due).reaches(Drop.class), "a landed drop is let go");
+    assertFalse(
+        DropSlotsTest.Reach.of(drops, later.due).reaches(Drop.class), "a landed drop is let go");
   }
 
   /** A stage the workspace says is not one of a stage's shape in the home is never removed. */
@@ -1686,22 +1680,25 @@ class DropsTest {
   }
 
   /**
-   * The drop's clock, at {@code now}: each look a drop's reader takes released on {@code taken}, so
-   * a test knows the frame before it was taken.
+   * The drop's clock, at {@link #now}: each look a drop's reader takes released on {@link #taken},
+   * so a test knows the frame before it was taken.
    */
-  private static LongSupplier readClock(AtomicLong now, java.util.concurrent.Semaphore taken) {
-    return () -> {
+  private static final class ReaderClock implements LongSupplier {
+    final AtomicLong now = new AtomicLong(Duration.ofHours(1).toNanos());
+    final Semaphore taken = new Semaphore(0);
+
+    @Override
+    public long getAsLong() {
       if (Thread.currentThread().getName().equals("pty-drop-reader")) {
         taken.release();
       }
       return now.get();
-    };
-  }
+    }
 
-  private static void awaitTaken(java.util.concurrent.Semaphore taken, String what)
-      throws InterruptedException {
-    if (!taken.tryAcquire(30, TimeUnit.SECONDS)) {
-      throw new AssertionError("waited 30 s for the drop's reader to take " + what);
+    void awaitTaken(String what) throws InterruptedException {
+      if (!taken.tryAcquire(30, TimeUnit.SECONDS)) {
+        throw new AssertionError("waited 30 s for the drop's reader to take " + what);
+      }
     }
   }
 
@@ -1714,163 +1711,6 @@ class DropsTest {
             frame ->
                 frame.getClassName().equals(DropIntake.class.getName())
                     && frame.getMethodName().equals("finish"));
-  }
-
-  /** A person's last answers are kept and theirs alone: another's settling evicts none of them. */
-  @Test
-  void settlingADropEvictsNoOtherPersonsAnswerNorADropUnderWay() throws Exception {
-    var slots = new DropSlots(Drops.RESUMABLE, new Later());
-    var landed = new PtyMessage.DropLanded(List.of("a"));
-    var hers = slots.admit("ana", CONTAINER, source());
-    slots.settle(hers, landed);
-    var serving = source();
-    var under = slots.admit("ben", CONTAINER, serving);
-    for (var i = 0; i < 3; i++) {
-      slots.settle(slots.admit("ben", CONTAINER, source()), landed);
-    }
-    assertEquals(
-        new DropTransfer.Claim.Ended(landed), slots.claim(hers.id(), "ana", CONTAINER, source()));
-    assertSame(
-        serving,
-        assertInstanceOf(
-                DropTransfer.Claim.Served.class,
-                slots.claim(under.id(), "ben", CONTAINER, source()))
-            .by());
-    assertEquals(1, slots.underWay());
-  }
-
-  /** A kept answer is forgotten once the resume's window passed. */
-  @Test
-  void aKeptAnswerIsForgottenOnceTheWindowPassed() throws Exception {
-    var later = new Later();
-    var slots = new DropSlots(Drops.RESUMABLE, later);
-    var landed = new PtyMessage.DropLanded(List.of("a"));
-    var transfer = slots.admit("ana", CONTAINER, source());
-    slots.settle(transfer, landed);
-    assertEquals(
-        new DropTransfer.Claim.Ended(landed),
-        slots.claim(transfer.id(), "ana", CONTAINER, source()));
-    later.runNext(Drops.RESUMABLE);
-    assertEquals(
-        new DropTransfer.Claim.Ended(
-            new PtyMessage.FilesRefused(0, FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE)),
-        slots.claim(transfer.id(), "ana", CONTAINER, source()));
-  }
-
-  /**
-   * A drop forgotten (cancelled, or refused before it was staged) lets in a resume waiting to take
-   * it over, which then finds it not resumable.
-   */
-  @Test
-  void forgettingADropLetsAWaitingResumeIn() throws Exception {
-    var slots = new DropSlots(Drops.RESUMABLE, new Later());
-    var transfer = slots.admit("ana", CONTAINER, source());
-    var waiting =
-        assertInstanceOf(
-            DropTransfer.Claim.Served.class,
-            slots.claim(transfer.id(), "ana", CONTAINER, source()));
-    assertFalse(waiting.given().isDone());
-    slots.forget(transfer);
-    assertTrue(waiting.given().isDone(), "the waiting resume is let in");
-    assertEquals(
-        new DropTransfer.Claim.Ended(
-            new PtyMessage.FilesRefused(0, FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE)),
-        slots.claim(transfer.id(), "ana", CONTAINER, source()));
-    assertEquals(0, slots.underWay());
-  }
-
-  /**
-   * One person's 40 settled drops leave two answers and no transfer: none is reachable from the
-   * slots or the work they left for later, so ended drops hold no memory but their last answers.
-   */
-  @Test
-  void settledDropsLeaveTheirAnswersAndNoTransfer() throws Exception {
-    var later = new Later();
-    var slots = new DropSlots(Drops.RESUMABLE, later);
-    var ids = new ArrayList<String>();
-    for (var i = 0; i < 40; i++) {
-      var transfer = slots.admit("mallory", CONTAINER, source());
-      ids.add(transfer.id());
-      slots.settle(transfer, new PtyMessage.DropLanded(List.of("a" + i)));
-    }
-    assertFalse(Reach.of(slots, later.due).reaches(DropTransfer.class), "no transfer is held");
-    assertEquals(0, slots.underWay());
-    assertEquals(
-        new DropTransfer.Claim.Ended(new PtyMessage.DropLanded(List.of("a39"))),
-        slots.claim(ids.get(39), "mallory", CONTAINER, source()));
-    assertEquals(
-        new DropTransfer.Claim.Ended(new PtyMessage.DropLanded(List.of("a38"))),
-        slots.claim(ids.get(38), "mallory", CONTAINER, source()));
-    assertEquals(
-        FilesRefusal.NOT_RESUMABLE,
-        assertInstanceOf(
-                PtyMessage.FilesRefused.class,
-                assertInstanceOf(
-                        DropTransfer.Claim.Ended.class,
-                        slots.claim(ids.get(37), "mallory", CONTAINER, source()))
-                    .answer())
-            .kind());
-  }
-
-  /**
-   * What is reachable from some roots through this package's objects, their maps, collections and
-   * arrays: the structure itself, not the collector's timing.
-   */
-  static final class Reach {
-    private final Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-    private final List<Object> next = new ArrayList<>();
-
-    static Reach of(Object... roots) {
-      var reach = new Reach();
-      reach.next.addAll(Arrays.asList(roots));
-      return reach;
-    }
-
-    boolean reaches(Class<?> kind) throws IllegalAccessException {
-      while (!next.isEmpty()) {
-        var at = next.removeLast();
-        if (at == null || !seen.add(at)) {
-          continue;
-        }
-        if (kind.isInstance(at)) {
-          return true;
-        }
-        switch (at) {
-          case Map<?, ?> map -> {
-            next.addAll(List.copyOf(map.keySet()));
-            next.addAll(new ArrayList<>(map.values()));
-          }
-          case Collection<?> all -> next.addAll(new ArrayList<>(all));
-          case Object[] array -> next.addAll(Arrays.asList(array));
-          default -> {
-            if (at.getClass().getName().startsWith(DropsTest.class.getPackageName() + ".")) {
-              fields(at);
-            }
-          }
-        }
-      }
-      return false;
-    }
-
-    private void fields(Object at) throws IllegalAccessException {
-      for (var type = at.getClass();
-          type.getName().startsWith(DropsTest.class.getPackageName() + ".");
-          type = type.getSuperclass()) {
-        for (var field : type.getDeclaredFields()) {
-          if (!Modifier.isStatic(field.getModifiers()) && !field.getType().isPrimitive()) {
-            field.setAccessible(true);
-            next.add(field.get(at));
-          }
-        }
-      }
-    }
-  }
-
-  /** A channel of a pipe of this test's own, closed when it ends. */
-  private ReadableByteChannel source() throws IOException {
-    var pipe = Pipe.open();
-    pipes.add(pipe);
-    return pipe.source();
   }
 
   /** Its message, said {@code message} unless that is null. */
@@ -1912,19 +1752,15 @@ class DropsTest {
     assertEquals(List.of(), stages());
   }
 
-  private List<Path> stagedNow(String name) {
-    try {
-      return staged(name);
-    } catch (IOException walking) {
-      return List.of();
-    }
-  }
-
-  private List<Path> staged(String name) throws IOException {
+  /** Whether a drop's stage holds {@code name} now; not while the stage is walked away. */
+  private boolean inStage(String name) {
     try (var all = Files.walk(workspace)) {
-      return all.filter(path -> path.toString().contains("/" + FileScripts.SAVING))
-          .filter(path -> path.getFileName().toString().equals(name))
-          .toList();
+      return all.anyMatch(
+          path ->
+              path.toString().contains("/" + FileScripts.SAVING)
+                  && path.getFileName().toString().equals(name));
+    } catch (IOException | UncheckedIOException walking) {
+      return false;
     }
   }
 

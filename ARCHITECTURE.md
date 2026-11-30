@@ -4368,10 +4368,10 @@ ticket for the person's own running workspace. The control plane carries no byte
   watch too: a workspace that stops reading once the last frame came (a paused instance, a stalled
   disk) is cut 2 minutes after it, never holding the drop. So is one whose workspace stopped
   taking it. A frame is at most 1 MiB, the host holds at most 2 MiB of a drop on its way to the
-  workspace (`DropIntake.HELD`), a drop declares at most 100,000 items, and the Mac's cancel closes
-  the drop's connection, so it ends a write waiting on a runner that takes nothing, or a wait for
-  the answer, at once. Each drop's frames are read and its bytes hashed on a
-  platform thread of its own, at most 8 by the cap, so drops hashing flat out never hold the
+  workspace (`DropIntake.HELD`), a drop declares at most 100,000 items (32 items and 256 MB into a
+  session), and the Mac's cancel closes the drop's connection, so it ends a write waiting on a
+  runner that takes nothing, or a wait for the answer, at once. Each drop's frames are read and its
+  bytes hashed on a platform thread of its own, at most 8 by the cap, so drops hashing flat out never hold the
   carriers terminals' virtual threads run on. The client's writes on a drop connection have no
   send timeout: a slow disk is backpressure through TCP, and loss is TCP's retransmit bound.
   `DropsTest` (`aCancelledDropLeavesNothingAndTheHostTakesEightAtOnceAndAPersonTwoParkedOnesAmongThem`,
@@ -4393,8 +4393,10 @@ ticket for the person's own running workspace. The control plane carries no byte
   transfer, buffers and declared names are let go at its end, and the inflate buffer is made by the
   first deflated chunk. A host's restart ends every drop under way: none is resumable after it.
   `DropsTest` (`aResumeTakesOverADropItsOldConnectionStillServes`,
-  `aResumeAfterTheDropEndedIsAnsweredAsItEnded`, `settledDropsLeaveTheirAnswersAndNoTransfer`,
-  `anEndedDropKeepsOnlyItsAnswer`), `FileDropTests`; the fleet's storage group cuts
+  `aResumeAfterTheDropEndedIsAnsweredAsItEnded`, `anEndedDropKeepsOnlyItsAnswer`),
+  `DropSlotsTest` (`settledDropsLeaveTheirAnswersAndNoTransfer`,
+  `settlingADropEvictsNoOtherPersonsAnswerNorADropUnderWay`,
+  `aKeptAnswerIsForgottenOnceTheWindowPassed`), `FileDropTests`; the fleet's storage group cuts
   one without a FIN (its packets dropped both ways) and resumes it from a new connection.
 - **D6. Nothing left behind.** Terminal and chat drops land under `~/.sail/drops/<session>/`,
   removed as the session ends. Each stage is recorded, once its run works in it, as a link in
