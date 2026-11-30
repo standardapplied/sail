@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.engine.Child;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,8 +50,10 @@ class DropSweepTest {
   }
 
   @AfterEach
-  void tearDown() {
-    processes.forEach(Process::destroyForcibly);
+  void tearDown() throws IOException, InterruptedException {
+    for (var process : processes) {
+      Child.end(process);
+    }
   }
 
   /**

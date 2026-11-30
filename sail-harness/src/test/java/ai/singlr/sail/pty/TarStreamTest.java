@@ -7,12 +7,12 @@ package ai.singlr.sail.pty;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import ai.singlr.sail.engine.Child;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -85,21 +85,15 @@ class TarStreamTest {
     archive.writeBytes(TarStream.end());
     var tar = Files.write(dir.resolve("drop.tar"), archive.toByteArray());
     var listing =
-        new ProcessBuilder("tar", "-tvf", tar.toString(), "--numeric-owner", "--utc")
-            .redirectErrorStream(true)
-            .start();
-    listing.getOutputStream().close();
-    String said;
-    try (var out = listing.getInputStream()) {
-      said = new String(out.readAllBytes(), StandardCharsets.UTF_8);
-    }
-    listing.waitFor(30, TimeUnit.SECONDS);
-    assertEquals(0, listing.exitValue(), said);
+        Child.run(
+            new ProcessBuilder("tar", "-tvf", tar.toString(), "--numeric-owner", "--utc")
+                .redirectErrorStream(true));
+    assertEquals(0, listing.exit(), listing.stdout());
     assertEquals(
         "drwxr-xr-x 0/0 0 1970-01-01 00:00 docs/\n"
             + "-rwxr-xr-x 0/0 3 2023-11-14 22:13 docs/"
             + deep
             + "\n",
-        said.replaceAll(" +", " "));
+        listing.stdout().replaceAll(" +", " "));
   }
 }

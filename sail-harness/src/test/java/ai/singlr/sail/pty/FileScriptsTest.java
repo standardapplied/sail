@@ -17,6 +17,7 @@ import ai.singlr.sail.engine.ClosesWhatItOpens;
 import ai.singlr.sail.pty.PtyMessage.FileEntry;
 import ai.singlr.sail.pty.PtyMessage.FileKind;
 import java.io.IOException;
+import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -121,7 +122,7 @@ class FileScriptsTest {
   private static String named(String script) {
     for (var field : FileScripts.class.getDeclaredFields()) {
       try {
-        if (java.lang.reflect.Modifier.isStatic(field.getModifiers())
+        if (Modifier.isStatic(field.getModifiers())
             && field.getType() == String.class
             && script.equals(field.get(null))) {
           return "FileScripts." + field.getName();
