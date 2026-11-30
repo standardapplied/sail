@@ -36,12 +36,16 @@ import Testing
         return try #require(page, "harbor's page is not shown")
     }
 
-    /// harbor's list drawn in a key window 1000 pt wide, the pointer over `pointed`'s row.
+    /// harbor's list drawn in a key window 1000 pt wide and laid out, then the pointer over
+    /// `pointed`'s row: before its layout the list has no row there for the pointer to be over.
     static func shown(pointing pointed: String) throws -> (ProjectView, NSWindow) {
         let (project, window) = try WorkspacesViewTests.project(width: 1000, key: true)
         project.render(try Self.page())
+        project.layoutSubtreeIfNeeded()
         project.list.point(at: pointed)
         project.layoutSubtreeIfNeeded()
+        let row = try #require(project.list.row(pointed)?.view, "no row \(pointed)")
+        try #require(Hover.of(row)?.inside == true, "\(pointed) is not lit under the pointer")
         return (project, window)
     }
 
