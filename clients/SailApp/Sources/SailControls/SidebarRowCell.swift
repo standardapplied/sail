@@ -2,24 +2,29 @@ import AppKit
 import SailLook
 
 /// A project's tile (`TilePaint`): its lower-case initial in mono, or its icon, in an outlined well,
-/// 20 pt square; the chosen project's in full ink.
+/// 20 pt square; the chosen project's in full ink. A bare one is its icon alone, 15 pt, in no well,
+/// as a workspace of this Mac's leads its row.
 @MainActor
 public final class Tile: NSView {
+    static let bareIcon = 15.0
+
     public var look: Look {
         didSet { needsDisplay = true }
     }
 
     private let name: String
     private let icon: LineIcon?
+    private let bare: Bool
     private let mono: LabelFont
     /// The chosen project's: outlined and lettered in full ink.
     package var chosen = false {
         didSet { if chosen != oldValue { needsDisplay = true } }
     }
 
-    public init(_ name: String, icon: LineIcon? = nil, look: Look, mono: LabelFont) {
+    public init(_ name: String, icon: LineIcon? = nil, bare: Bool = false, look: Look, mono: LabelFont) {
         self.name = name
         self.icon = icon
+        self.bare = bare
         self.look = look
         self.mono = mono
         super.init(frame: NSRect(x: 0, y: 0, width: TilePaint.side, height: TilePaint.side))
@@ -41,6 +46,10 @@ public final class Tile: NSView {
 
     override public func draw(_: NSRect) {
         let paint = TilePaint(look: look, chosen: chosen), points = TilePaint.points
+        if bare, let icon {
+            let inset = (TilePaint.side - Self.bareIcon) / 2
+            return Draw.icon(icon, in: NSRect(x: inset, y: inset, width: Self.bareIcon, height: Self.bareIcon), ink: paint.ink)
+        }
         Draw.box(bounds, radius: TilePaint.radius, fill: paint.fill, edge: paint.ring)
         if let icon {
             let inset = (TilePaint.side - TilePaint.icon) / 2
@@ -66,6 +75,8 @@ public final class SidebarRowCell: NSView {
     /// What stands between the disclosure's slot and the name.
     public enum Lead {
         case tile(LineIcon?)
+        /// This Mac's workspace's glyph, a bare tile: Home's house, a folder's folder.
+        case glyph(LineIcon)
         case state(PillState)
         /// Nothing: the row is quiet words.
         case words
@@ -85,6 +96,8 @@ public final class SidebarRowCell: NSView {
     package let disclosure: Disclosure?
     package let label = NSTextField(labelWithString: "")
     let pill: Pill?
+    /// Quiet words at its end in place of its +: a workspace of this Mac's that is not found.
+    package let note: NSTextField?
     /// The row's +, shown while it is under the pointer, or chosen while no other row is.
     package let plus: SailButton?
     /// The + opened what is open now: drawn pressed, and shown.
@@ -112,16 +125,21 @@ public final class SidebarRowCell: NSView {
 
     /// A row of `name`, `lead` before it; `disclosure` its chevron, open or shut, nil for none, which
     /// `onDisclose` presses (nil: a press there chooses the row); `plus` the label of its + (nil for
-    /// none), which runs `onPlus`.
+    /// none), which runs `onPlus`; `note` quiet words at its end.
     public init(
-        _ name: String, lead: Lead = .tile(nil), indent: Double = 0, disclosure open: Bool? = nil, template: PillState? = nil, plus: String? = nil,
+        _ name: String, lead: Lead = .tile(nil), indent: Double = 0, disclosure open: Bool? = nil, template: PillState? = nil, note: String? = nil, plus: String? = nil,
         look: Look, mono: LabelFont, onDisclose: (@MainActor () -> Void)? = nil, onPlus: @escaping @MainActor () -> Void = {}
     ) {
         self.name = name
         self.lead = lead
         self.look = look
         self.onPlus = onPlus
-        if case let .tile(icon) = lead { tile = Tile(name, icon: icon, look: look, mono: mono) } else { tile = nil }
+        switch lead {
+        case let .tile(icon): tile = Tile(name, icon: icon, look: look, mono: mono)
+        case let .glyph(icon): tile = Tile(name, icon: icon, bare: true, look: look, mono: mono)
+        case .state, .words: tile = nil
+        }
+        self.note = note.map { NSTextField(labelWithAttributedString: Draw.text($0, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary)) }
         if case let .state(state) = lead {
             let square = PillDot()
             square.paint(state, look: look)
@@ -145,7 +163,7 @@ public final class SidebarRowCell: NSView {
             nameTip.attach(to: label, saying: name)
         }
         let leading: NSView? = tile.map { $0 as NSView } ?? square
-        let end: NSView? = pill.map { $0 as NSView } ?? self.plus
+        let end: NSView? = pill.map { $0 as NSView } ?? self.note ?? self.plus
         let views: [NSView] = [disclosure, leading, label, end].compactMap { $0 }
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -187,7 +205,7 @@ public final class SidebarRowCell: NSView {
     }
 
     /// A workspace's state square, as the design's `.wsq`.
-    static let square = 7.0
+    package static let square = 7.0
 
     /// The name at full weight: the row is chosen, or under the pointer.
     private var strong = false
@@ -203,7 +221,7 @@ public final class SidebarRowCell: NSView {
     private func repaint() {
         let words: NSAttributedString
         switch lead {
-        case .tile:
+        case .tile, .glyph:
             words = Draw.text(name, .systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .medium), stale ? look.textSecondary : look.text).cut(.byTruncatingTail)
         case .state:
             words = Draw.text(name, .systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .regular), look.text).cut(.byTruncatingMiddle)
@@ -211,6 +229,7 @@ public final class SidebarRowCell: NSView {
             words = Draw.text(name, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary).cut(.byTruncatingTail)
         }
         label.attributedStringValue = words
+        if let note { note.attributedStringValue = Draw.text(note.stringValue, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary) }
         tile?.look = look
         pill?.look = look
         plus?.look = look

@@ -83,25 +83,25 @@ package final class PageColumn: NSView {
         ])
     }
 
-    /// The head says `name` in the page title's style and `lede` under it on one line, cut at its
-    /// tail with the whole line as its tooltip. While wide, a page's head is its title and one line
+    /// The head says `name` in the page title's style and `lede` under it on one line, in `mono`
+    /// when given (a folder), cut at its tail with the whole line as its tooltip. While wide, a page's head is its title and one line
     /// tall, said or not, so every page's content starts at one height; narrow, a page saying no
     /// line has a head as tall as its title.
-    func name(_ name: String, lede said: String, narrow: Bool, look: Look, titleFont: TitleFont) {
+    func name(_ name: String, lede said: String, mono: LabelFont? = nil, narrow: Bool, look: Look, titleFont: TitleFont) {
         title.attributedStringValue = NSAttributedString(string: name, attributes: [
             .font: titleFont.font(.title1) as NSFont, .foregroundColor: NSColor(look.text), .kern: -0.012 * Look.Step.title1.points,
             .paragraphStyle: Self.cut(.byTruncatingMiddle),
         ])
         title.toolTip = name
-        lede.attributedStringValue = Self.lede(said, ink: look.textSecondary)
+        lede.attributedStringValue = Self.lede(said, ink: look.textSecondary, font: mono.map { $0.font(Look.Step.callout.points, .regular) as NSFont })
         lede.toolTip = said.isEmpty ? nil : said
         lede.isHidden = said.isEmpty
         room.constant = narrow && said.isEmpty ? 0 : Double(title.intrinsicContentSize.height) + Double(words.spacing) + Self.ledeLine
     }
 
-    private static func lede(_ said: String, ink: Tint) -> NSAttributedString {
+    private static func lede(_ said: String, ink: Tint, font: NSFont? = nil) -> NSAttributedString {
         NSAttributedString(string: said, attributes: [
-            .font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(ink), .paragraphStyle: cut(.byTruncatingTail),
+            .font: font ?? NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(ink), .paragraphStyle: cut(.byTruncatingTail),
         ])
     }
 

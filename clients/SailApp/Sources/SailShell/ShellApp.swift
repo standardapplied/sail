@@ -140,8 +140,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         select(.workspaces)
     }
 
+    /// The app came to the front, at launch too: who is signed in asked again, and this Mac's
+    /// workspaces looked at, gone ones said so and those come back found, in a task of its own, as a
+    /// disk that does not answer holds that look alone.
     public func applicationDidBecomeActive(_: Notification) {
         askWhoIsSignedIn()
+        Task { await thisMac.locals.refresh() }
     }
 
     /// The check asked last of who is signed in: what a test awaits.
@@ -274,6 +278,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         select(.account)
     }
 
+    /// File ▸ Add Workspace, as the + on this Mac's head: in Workspaces.
+    @objc public func addWorkspace(_: Any?) {
+        select(.workspaces)
+        workspaces.addWorkspace()
+    }
+
     /// The Appearance chosen last, taken before the window shows, so it opens in that look.
     static func takeRememberedAppearance(
         from defaults: UserDefaults, into set: (NSAppearance?) -> Void = { NSApplication.shared.appearance = $0 }
@@ -327,15 +337,18 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if endedOn != nil || (waited && rail.selected == .workspaces) { select(.workspaces) }
     }
 
-    /// What a person does on This Mac's page, done in Sessions: a row's Open shows its tab with
-    /// that terminal focused, New Shell opens a shell there at once, End Session ends it as Close does.
-    private func onThisMac(_ act: LocalProjectView.Act) {
+    /// What a person does on a workspace of this Mac's, done in Sessions: a row's Open shows its tab
+    /// with that terminal focused, New Shell opens a shell in its folder, End Session ends it as
+    /// Close does, and Remove from Sail, confirmed, ends its shells. The rest is the page's own.
+    private func onLocal(_ act: LocalWorkspaceView.Act) {
         switch act {
         case let .open(pane):
             thisMac.focus(pane)
             select(.sessions)
-        case .newShell: thisMac.newTab(nil)
+        case let .newShell(path): thisMac.openShell(in: path)
         case let .end(pane): thisMac.endSession(pane)
+        case let .remove(path): thisMac.endShells(in: path)
+        case .showInFinder, .copyPath, .chooseFolder, .openSettings: break
         }
     }
 
@@ -581,12 +594,15 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         workspaces.onSignIn = { [weak self] in self?.select(.account) }
         thisMac.onRunnerTabs = { [weak self] project, name in self?.workspaces.recount(project: project, name: name) }
-        thisMac.onSessions = { [weak self] in
-            guard let self else { return }
-            workspaces.sessions = thisMac.terminals
+        workspaces.locals = thisMac.locals
+        thisMac.locals.onChange = { [weak self] in
+            self?.thisMac.localsChanged()
+            self?.workspaces.localsChanged()
         }
-        workspaces.onThisMacShown = { [weak self] in self?.thisMac.restoreOnce() }
-        workspaces.local.on = { [weak self] act in self?.onThisMac(act) }
+        thisMac.onSessions = { [weak self] in self?.workspaces.localsChanged() }
+        workspaces.terminals = { [weak self] path in self?.thisMac.terminals(in: path) ?? .listing }
+        workspaces.onLocalShown = { [weak self] in self?.thisMac.restoreOnce() }
+        workspaces.onLocal = { [weak self] act in self?.onLocal(act) }
         workspaces.onOpen = { [weak self] project, name in self?.thisMac.openWorkspace(project: project, name: name) }
         workspaces.remembered = { [defaults] person in ModeMemory.stored(in: defaults, for: person) }
         workspaces.memory = workspaces.remembered(workspaces.person)
@@ -647,7 +663,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Quit \(Self.title)", #selector(NSApplication.terminate(_:)), "q"),
         ]
         let file: [NSMenuItem] = [
-            Command.newTab.item(target: terminals), .separator(),
+            Command.newTab.item(target: terminals), item(LocalWords.addWorkspace, #selector(ShellApp.addWorkspace(_:)), "", target: self), .separator(),
             Command.splitRight.item(target: terminals), Command.splitDown.item(target: terminals), .separator(),
             Command.close.item(target: terminals), Command.closeTab.item(target: terminals), Command.closeOtherTabs.item(target: terminals), .separator(),
             item("New File", #selector(FilesPanel.newFile(_:)), "n", [.option, .command]), item("New Folder", #selector(FilesPanel.newFolder(_:)), "N", [.command, .shift]),

@@ -1,0 +1,281 @@
+import AppKit
+import SailAPI
+import SailControls
+import SailLook
+import SailWorkbench
+import SystemConfiguration
+
+/// A workspace of this Mac's, its page in Workspaces, drawn in the page skeleton as a project's is:
+/// its name with its folder under it in mono, New Shell and ⋯ (Show in Finder, Copy Path, and Remove
+/// from Sail but on Home) at the top right, then SHELLS: a row per terminal opened in it (its title,
+/// "Shell 2" for the tab "sail 2", the panel's square and Running or how it ended) and the foot's keys
+/// while a row is chosen; with none open, the empty state with New Shell. Its folder gone, the empty
+/// state offers Choose Folder and Remove in its place, and no New Shell; one Sail may not read says
+/// so over its rows, with Open Settings while this Mac's privacy keeps Sail out. While New Shell
+/// waits on the folder's look its button is in flight. It draws the workbench's panes as it is told
+/// them and keeps none of its own; narrower than its wide rows leave a name room for, New Shell is
+/// its icon and Open loses its ⏎.
+@MainActor
+package final class LocalWorkspaceView: NSView {
+    enum Act: Equatable {
+        case open(PaneID), end(PaneID), newShell(String), showInFinder(String), copyPath(String), remove(String), chooseFolder(String), openSettings
+    }
+
+    static let endSession = "End Session", unlisted = "Couldn’t list this Mac’s shells", opening = "Opening"
+
+    /// This Mac's terminals as the page knows them: still being listed, listed, or their listing failed.
+    enum Terminals: Equatable {
+        case listing, listed([LocalSession]), unlisted
+
+        /// The terminals listed; none until they are.
+        var rows: [LocalSession] {
+            if case let .listed(sessions) = self { sessions } else { [] }
+        }
+    }
+
+    /// What the page shows: a workspace, its terminals, whether New Shell waits on its folder's look,
+    /// and why a folder chosen for it was not taken.
+    struct Shown: Equatable {
+        var workspace: LocalWorkspace
+        var terminals: Terminals
+        var opening = false
+        var refused: String?
+    }
+
+    /// This Mac as its person knows it, read from the system's configuration each time it is asked,
+    /// never asked of the network, and sent nowhere.
+    static func macName() -> String {
+        LocalWords.macName(computer: SCDynamicStoreCopyComputerName(nil, nil) as String?, host: WorkbenchView.hostName)
+    }
+
+    /// What `workspace`'s ⋯ and its panel row's right-click menu offer, each told to `on`: Show in
+    /// Finder, Copy Path, and, but on Home, Remove from Sail.
+    static func menu(_ workspace: LocalWorkspace, on: @escaping @MainActor (Act) -> Void) -> [SailList.Action] {
+        let path = workspace.path
+        return [
+            SailList.Action(LocalWords.showInFinder, onRow: false) { on(.showInFinder(path)) },
+            SailList.Action(LocalWords.copyPath, onRow: false) { on(.copyPath(path)) },
+        ] + (workspace.isHome ? [] : [SailList.Action(LocalWords.removeFromSail, onRow: false, startsGroup: true, destructive: true) { on(.remove(path)) }])
+    }
+
+    var on: @MainActor (Act) -> Void = { _ in }
+    var look: Look {
+        didSet { relook() }
+    }
+
+    package let list: SailList
+    package let skeleton: PageColumn
+    package let newShell: SailButton
+    let newShellIcon: SailButton
+    /// ⋯ at the top right, holding ``menu(_:on:)``.
+    package let more: SailButton
+    private let frameView: ListFrame
+    private let mono: LabelFont
+    private let titleFont: TitleFont
+    /// What it was told last: drawn again in a new look or width.
+    package private(set) var shown: Shown?
+    /// The foot names its keys: a row is chosen in the list holding the keys.
+    private var footShows = false
+    private(set) var narrow = false {
+        didSet { if narrow != oldValue { redraw() } }
+    }
+
+    /// The actions column of a wide row (Open with its ⏎, then ⋯) and of a narrow one (no ⏎),
+    /// measured, so every row's state stands at one x.
+    private lazy var columns = (wide: actionsColumn(returnKey: true), narrow: actionsColumn(returnKey: false))
+
+    init(look: Look, mono: LabelFont, titleFont: TitleFont) {
+        self.look = look
+        self.mono = mono
+        self.titleFont = titleFont
+        list = SailList(rowStyle: .list, look: look, mono: mono)
+        frameView = ListFrame(scrolling: list, look: look)
+        newShell = SailButton(LocalWords.newShell, kind: .secondary, icon: .plus, look: look, target: nil, action: nil)
+        newShellIcon = SailButton(icon: .plus, label: LocalWords.newShell, kind: .secondary, look: look, target: nil, action: nil)
+        more = SailButton(icon: .more, label: "More", kind: .quiet, look: look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
+        skeleton = PageColumn(buttons: [newShell, newShellIcon, more])
+        super.init(frame: .zero)
+        newShell.keyEquivalent = "t"
+        newShell.keyEquivalentModifierMask = .command
+        newShellIcon.shortcut("t", modifiers: .command, mono: mono)
+        for button in [newShell, newShellIcon] {
+            button.target = self
+            button.action = #selector(openShell(_:))
+        }
+        list.onChoose = { [weak self] _ in self?.showKeys() }
+        list.onKeys = { [weak self] in self?.showKeys() }
+        skeleton.fill(self)
+        skeleton.foot([], look: look, mono: mono)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    /// Drawn narrow or wide by its own width, drawn again only when that changes.
+    override public func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        fit()
+    }
+
+    private func fit() {
+        if bounds.width > 0 { narrow = Double(bounds.width) < wide }
+    }
+
+    /// The least width drawn wide: the wide row's columns, insets and frame, and 150 pt for a name.
+    private var wide: Double {
+        2 * PageColumn.padding.sides + 2 + RowStyle.list.leading + RowStyle.list.trailing + WorkspaceLine.pillColumn + columns.wide + 150
+    }
+
+    /// Draws `shown`; the same again draws nothing.
+    func render(_ shown: Shown) {
+        guard self.shown != shown else { return }
+        self.shown = shown
+        let was = narrow
+        fit()
+        if narrow == was { redraw() }
+    }
+
+    /// What the page says in its rows' place: why no row shows, nothing while they are listed or listing.
+    static func instead(_ terminals: Terminals) -> String? {
+        switch terminals {
+        case .listing: nil
+        case .unlisted: Self.unlisted
+        case let .listed(sessions): sessions.isEmpty ? LocalWords.noShells : nil
+        }
+    }
+
+    /// A session of `workspace` as a person reads it: its row title and its state ("Shell 2 ·
+    /// Running", "Shell 3 · Exited 3 · 12:07 AM").
+    static func said(_ session: LocalSession, in workspace: String) -> String {
+        "\(LocalWords.row(session.title, in: workspace)) · \(LocalWords.state(ended: session.ended))"
+    }
+
+    /// Everything the page says now, a line each, as the drive reads it.
+    var text: [String] {
+        guard let shown else { return [] }
+        let workspace = shown.workspace
+        var lines = [workspace.name, workspace.shownPath] + [shown.refused, workspace.pageNote].compactMap(\.self)
+        guard workspace.presence != .notFound else { return lines }
+        lines += Self.instead(shown.terminals).map { [$0] } ?? shown.terminals.rows.map { Self.said($0, in: workspace.name) }
+        return lines
+    }
+
+    private func redraw() {
+        guard let shown else { return }
+        acts = [:]
+        let workspace = shown.workspace, offers = workspace.offers, rows = shown.terminals.rows
+        skeleton.name(workspace.name, lede: workspace.shownPath, mono: mono, narrow: narrow, look: look, titleFont: titleFont)
+        let shells = offers.contains(.newShell) && !rows.isEmpty
+        newShell.isHidden = narrow || !shells
+        newShellIcon.isHidden = !narrow || !shells
+        for button in [newShell, newShellIcon] {
+            button.fly(shown.opening ? Self.opening : nil)
+        }
+        more.menu = RowMenu(Self.menu(workspace) { [weak self] act in self?.on(act) }, look: look)
+        var views: [NSView] = [skeleton.head]
+        if let refused = shown.refused { views += [PageColumn.spacer(PageColumn.listGap), Banner(.error, title: refused, look: look)] }
+        if let note = workspace.pageNote, workspace.presence != .notFound {
+            let settings = offers.contains(.openSettings) ? button(LocalWords.openSettings, kind: .secondary, size: .small, act: .openSettings) : nil
+            views += [PageColumn.spacer(PageColumn.listGap), Banner(.warning, title: note, action: settings, look: look)]
+        }
+        switch (workspace.presence, shown.terminals) {
+        case (.notFound, _): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(goneState(workspace), look: look)]
+        case (_, .listing): break
+        case (_, .unlisted): views += [PageColumn.spacer(PageColumn.listGap), Banner(.error, title: Self.unlisted, look: look)]
+        case (_, .listed([])): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(emptyState(opening: shown.opening), look: look)]
+        case let (_, .listed(sessions)):
+            list.actionsColumn = narrow ? columns.narrow : columns.wide
+            list.returnKeyShown = !narrow
+            let entries: [SailList.Entry] = [.head(LocalWords.shells, count: sessions.count)] + sessions.map { .item(item($0, in: workspace.name)) }
+            list.entries = entries
+            frameView.height = entries.indices.reduce(0.0) { $0 + Double(list.tableView(list, heightOfRow: $1)) }
+            views += [PageColumn.spacer(PageColumn.listGap), frameView, PageColumn.spacer(PageColumn.footGap), skeleton.foot]
+        }
+        skeleton.show(views)
+        showKeys()
+    }
+
+    /// No shell open: the project page's empty state, its one action New Shell, in flight while it waits.
+    private func emptyState(opening: Bool) -> EmptyState {
+        let action = SailButton(LocalWords.newShell, kind: .primary, icon: .plus, look: look, target: self, action: #selector(openShell(_:)))
+        action.shortcut("t", modifiers: .command, mono: mono)
+        action.fly(opening ? Self.opening : nil)
+        return EmptyState(icon: .terminal, title: LocalWords.noShells, body: "", actions: [action], look: look, titleFont: titleFont, mono: mono)
+    }
+
+    /// Its folder gone: Choose Folder and Remove, and Home neither.
+    private func goneState(_ workspace: LocalWorkspace) -> EmptyState {
+        let path = workspace.path
+        let actions = workspace.offers.compactMap { offer -> SailButton? in
+            switch offer {
+            case .chooseFolder: button(offer.words, kind: .primary, act: .chooseFolder(path))
+            case .remove: button(offer.words, kind: .secondary, act: .remove(path))
+            case .newShell, .openSettings: nil
+            }
+        }
+        return EmptyState(icon: .folder, title: LocalWords.folderNotFound, body: "", actions: actions, look: look, titleFont: titleFont, mono: mono)
+    }
+
+    private func button(_ title: String, kind: ButtonKind, size: ButtonSize = .regular, act: Act) -> SailButton {
+        let button = SailButton(title, kind: kind, size: size, look: look, target: self, action: #selector(pressed(_:)))
+        acts[ObjectIdentifier(button)] = act
+        return button
+    }
+
+    /// What each of the page's own buttons tells, by the button.
+    private var acts: [ObjectIdentifier: Act] = [:]
+
+    @objc private func pressed(_ sender: NSButton) {
+        acts[ObjectIdentifier(sender)].map(on)
+    }
+
+    private func item(_ session: LocalSession, in workspace: String) -> SailList.Item {
+        let pane = session.pane, title = LocalWords.row(session.title, in: workspace)
+        let line = WorkspaceLine(
+            title, below: "", cut: .byTruncatingTail, pill: session.ended == nil ? .running : .ended, said: LocalWords.state(ended: session.ended), whose: nil,
+            ownerTip: nil, narrow: narrow, look: look, mono: mono
+        )
+        let actions = [
+            SailList.Action("Open") { [weak self] in self?.on(.open(pane)) },
+            SailList.Action(Self.endSession, key: "w", modifiers: .command, onRow: false) { [weak self] in self?.on(.end(pane)) },
+        ]
+        return SailList.Item(id: "\(pane.value)", name: title, voice: Self.said(session, in: workspace).replacingOccurrences(of: " · ", with: ", "), content: line, actions: actions)
+    }
+
+    /// The foot's keys, each named only while it acts on the chosen row: a row chosen and the list
+    /// holding the keys (``SailList/holdsKeys``), asked again whenever either changes.
+    private func showKeys() {
+        let working = list.chosen != nil && list.holdsKeys
+        guard working != footShows else { return }
+        footShows = working
+        skeleton.foot(working ? Self.keys : [], look: look, mono: mono)
+    }
+
+    /// The keys as the foot names them, as a project's foot does.
+    static let keys = [(key: "⏎", words: "Open"), (key: "⌘T", words: "New"), (key: "⌘W", words: LocalWorkspaceView.endSession)]
+
+    private func relook() {
+        list.look = look
+        frameView.look = look
+        for button in [newShell, newShellIcon, more] {
+            button.look = look
+        }
+        skeleton.foot(footShows ? Self.keys : [], look: look, mono: mono)
+        redraw()
+    }
+
+    /// The widest actions a row shows, Open (with ⏎ when `returnKey`) and ⋯, measured with the gap before them.
+    private func actionsColumn(returnKey: Bool) -> Double {
+        let open = SailButton("Open", kind: .primary, size: .small, look: look, target: nil, action: nil)
+        if returnKey { open.shortcut("\r", mono: mono) }
+        return WorkspaceLine.actionsColumn([open, SailButton(icon: .more, label: "More", size: .small, look: look, target: nil, action: nil)])
+    }
+
+    /// New Shell, its icon or ⌘T: a shell in this workspace, once its folder's look says it is there.
+    @objc private func openShell(_: Any?) {
+        guard let shown, !shown.opening else { return }
+        on(.newShell(shown.workspace.path))
+    }
+}

@@ -388,7 +388,7 @@ import Testing
             var pills: [NSRect] = []
             for line in lines {
                 let cell = try #require(line.superview)
-                let pill = cell.convert(line.pill.alignmentRect(forFrame: line.pill.frame), from: line.pill.superview)
+                let pill = cell.convert(line.pill!.alignmentRect(forFrame: line.pill!.frame), from: line.pill!.superview)
                 let reach = Double(cell.bounds.width) - RowStyle.list.trailing - (narrow ? project.narrowActionsColumn : ProjectView.actionsColumn)
                 #expect(near(line.frame.maxX, reach), "\(width) pt: \(line.title.stringValue.prefix(12))'s line ends at \(line.frame.maxX), not at its actions column \(reach)")
                 for label in [line.title, line.place] {
@@ -423,7 +423,7 @@ import Testing
         project.layoutSubtreeIfNeeded()
         let ends = try Self.lines(project.list).map { line in
             let cell = try #require(line.superview)
-            return Double(cell.convert(line.pill.alignmentRect(forFrame: line.pill.frame), from: line.pill.superview).maxX)
+            return Double(cell.convert(line.pill!.alignmentRect(forFrame: line.pill!.frame), from: line.pill!.superview).maxX)
         }
         #expect(ends.count == 2 && abs(ends[0] - ends[1]) < 0.5, "the pills end at \(ends)")
         for line in Self.lines(project.list) {
@@ -534,12 +534,12 @@ import Testing
         let row = try #require(view.project.list.rowView(atRow: 1, makeIfNecessary: true))
         row.layoutSubtreeIfNeeded()
         let line = try #require(Self.found(WorkspaceLine.self, in: row).first)
-        #expect(line.title.stringValue == "new" && line.place.stringValue == "harbor-new" && line.pill.state == .creating)
+        #expect(line.title.stringValue == "new" && line.place.stringValue == "harbor-new" && line.pill?.state == .creating)
         #expect(Self.found(SailTextField.self, in: row).isEmpty, "the field is still drawn while the create is under way")
         let spinner = try #require(Self.found(Spinner.self, in: row).first)
         let note = try #require(Self.found(NSTextField.self, in: row).first { $0.stringValue == "about 3 s" })
         #expect(!spinner.isHiddenOrHasHiddenAncestor && !note.isHiddenOrHasHiddenAncestor, "the row's end is hidden")
-        let pill = row.convert(line.pill.bounds, from: line.pill), end = row.convert(note.bounds, from: note)
+        let pill = row.convert(line.pill!.bounds, from: line.pill!), end = row.convert(note.bounds, from: note)
         #expect(end.minX > pill.maxX && row.convert(spinner.bounds, from: spinner).minX > end.maxX, "about 3 s and the spinner are not after the pill")
         let foot = try #require(row.subviews.first { String(describing: type(of: $0)) == "ProgressLine" }, "no line along the row's foot")
         #expect(near(foot.frame.height, 2) && near(foot.frame.maxY, row.bounds.height) && near(foot.frame.width, row.bounds.width), "the line is at \(foot.frame)")
@@ -1063,7 +1063,7 @@ import Testing
                     #expect(label.intrinsicContentSize.width <= label.frame.width + 0.5, "\(width) pt: \"\(label.stringValue)\" needs \(label.intrinsicContentSize.width) pt and is drawn in \(label.frame.width)")
                 }
                 #expect((line.whose == nil) == narrow && (!narrow || line.place.stringValue == session.folder), "\(width) pt: \(session.title) reads \"\(line.place.stringValue)\"")
-                let pill = Self.box(line.pill, in: row), end = program.map { Self.box($0, in: row).maxX } ?? pill.maxX
+                let pill = Self.box(line.pill!, in: row), end = program.map { Self.box($0, in: row).maxX } ?? pill.maxX
                 let actionsStart = actions.map(\.minX).min() ?? 0
                 #expect(actionsStart - end >= Look.Space.s - 0.5, "\(width) pt: \(session.title)'s words end at \(end), its actions start at \(actionsStart)")
                 pills.append(pill)
@@ -1083,7 +1083,7 @@ import Testing
         window.makeFirstResponder(project.list)
         project.layoutSubtreeIfNeeded()
         let (line, row, actions) = try Self.chosen("pier", in: project.list)
-        let pill = Self.box(line.pill, in: row), actionsStart = actions.map(\.minX).min() ?? 0
+        let pill = Self.box(line.pill!, in: row), actionsStart = actions.map(\.minX).min() ?? 0
         #expect(project.narrow && actions.count == 3, "\(actions.count) actions shown")
         #expect(actionsStart - pill.maxX >= Look.Space.s - 0.5, "the pill ends at \(pill.maxX), the actions start at \(actionsStart)")
     }
@@ -1109,7 +1109,7 @@ import Testing
                 view.needsLayout = true
             }
             row.layoutSubtreeIfNeeded()
-            let words = try #require(line.title.superview), pill = try #require(line.pill.superview), whose = try #require(line.whose)
+            let words = try #require(line.title.superview), pill = try #require(line.pill?.superview), whose = try #require(line.whose)
             let actions = Self.found(SailButton.self, in: row).filter { !$0.isHiddenOrHasHiddenAncestor }
             placed.append([line, words, pill, whose].map { Self.box($0, in: row) } + actions.map { Self.box($0, in: row) })
             width = Double(row.bounds.width)

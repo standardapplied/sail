@@ -16,7 +16,8 @@ final class WorkspaceLine: NSStackView {
 
     let title: NSTextField
     let place: NSTextField
-    let pill: Pill
+    /// The state's pill; nil where the state is said as a square and words.
+    let pill: Pill?
     /// The owner's column; nil when narrow.
     let whose: NSView?
     /// The owner's handle in full, on hover (a tracking area does not keep its owner).
@@ -36,11 +37,11 @@ final class WorkspaceLine: NSStackView {
         )
     }
 
-    /// A row of `name` over `below` in mono (cut as `cut` says), `pill`, and `whose` in the owner's
-    /// column, `whoseWidth` wide, while wide: a workspace's, or one of This Mac's terminals (its
-    /// folder, its program).
+    /// A row of `name` over `below` in mono (cut as `cut` says; none when empty), `pill`, and `whose`
+    /// in the owner's column, `whoseWidth` wide, while wide: a workspace's; or, with `said`, one of
+    /// this Mac's shells, its state the panel's square and `said` in place of the pill.
     init(
-        _ name: String, below: String, cut: NSLineBreakMode, pill state: PillState, whose column: NSView?, whoseWidth: Double = WorkspaceLine.ownerColumn,
+        _ name: String, below: String, cut: NSLineBreakMode, pill state: PillState, said: String? = nil, whose column: NSView?, whoseWidth: Double = WorkspaceLine.ownerColumn,
         ownerTip: Tooltip?, narrow: Bool, look: Look, mono: LabelFont
     ) {
         Self.made += 1
@@ -50,7 +51,7 @@ final class WorkspaceLine: NSStackView {
         ]).cut(cut))
         titleTip = Self.tip(name, look: look)
         placeTip = Self.tip(below, look: look)
-        pill = Pill(state, look: look, mono: mono)
+        pill = said == nil ? Pill(state, look: look, mono: mono) : nil
         self.ownerTip = ownerTip
         whose = narrow ? nil : Self.column(column, width: whoseWidth)
         super.init(frame: .zero)
@@ -60,13 +61,15 @@ final class WorkspaceLine: NSStackView {
             label.setContentCompressionResistancePriority(Self.cutShort, for: .horizontal)
             tip.attach(to: label, saying: label.stringValue)
         }
+        place.isHidden = below.isEmpty
         let words = NSStackView(views: [title, place])
         words.orientation = .vertical
         words.alignment = .leading
         words.spacing = 3
         words.setHuggingPriority(.defaultLow, for: .horizontal)
-        pill.setContentHuggingPriority(.required, for: .horizontal)
-        let shown: [NSView] = narrow ? [words, pill] : [words, Self.column(pill, width: Self.pillColumn), whose].compactMap { $0 }
+        let stated = pill ?? Self.stated(state, said ?? "", look: look)
+        stated.setContentHuggingPriority(.required, for: .horizontal)
+        let shown: [NSView] = narrow ? [words, stated] : [words, Self.column(stated, width: Self.pillColumn), whose].compactMap { $0 }
         distribution = .fill
         setHuggingPriority(.defaultLow, for: .horizontal)
         for view in shown {
@@ -156,6 +159,18 @@ final class WorkspaceLine: NSStackView {
     static func actionsColumn(_ buttons: [SailButton]) -> Double {
         let boxes = buttons.map { Double($0.alignmentRect(forFrame: NSRect(origin: .zero, size: $0.fittingSize)).width) }
         return (boxes.reduce(0, +) + Double(max(buttons.count - 1, 0)) * PageColumn.buttonGap + Look.Space.s).rounded(.up)
+    }
+
+    /// A state as the left panel's square says it, with `words` after it ("Running").
+    private static func stated(_ state: PillState, _ words: String, look: Look) -> NSView {
+        let square = PillDot()
+        square.paint(state, look: look)
+        square.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: SidebarRowCell.square), square.heightAnchor.constraint(equalToConstant: SidebarRowCell.square)])
+        let row = NSStackView(views: [square, secondary(words, look: look)])
+        row.spacing = 6
+        row.alignment = .centerY
+        return row
     }
 
     /// Words in the owner's column, as a person's handle is set there.

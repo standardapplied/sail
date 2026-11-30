@@ -1,4 +1,5 @@
 import AppKit
+import SailAPI
 import SailControls
 import SailFiles
 import SailLook
@@ -9,21 +10,26 @@ import SailWorkbench
 /// A workspace tab's files panel (``FilesPanel``): 236 pt at the tab's trailing edge under the bar,
 /// which heads it, beside its terminals and an open file, or over them in a tab too narrow to give
 /// the terminals their least room beside it.
-/// ⌃⌘S shows and hides it, remembered per workspace on this Mac. A tab of this Mac has none: files
-/// are for workspaces.
+/// ⌃⌘S shows and hides it, remembered per workspace on this Mac. A tab of this Mac's shows its
+/// workspace's folder, read from this Mac's disk.
 extension WorkbenchView {
     static let filesShownKey = "files.shown"
     /// The least the terminals keep beside the panel; under it the panel floats over them.
     static let filesBeside = 320.0
 
-    /// The workspace the selected tab's terminals are in; nil for one of this Mac's.
-    var selectedWorkspace: (project: String, name: String)? {
+    /// The workspace the selected tab's terminals are in.
+    var selectedWorkspace: FilesPlace? {
         model.selectedTab.flatMap(workspace(of:))
     }
 
-    func workspace(of tab: Tab) -> (project: String, name: String)? {
-        guard case let .workspace(project, name) = model.panes[tab.focused]?.place else { return nil }
-        return (project, name)
+    /// The workspace whose files `tab` shows: its focused pane's on the runner, or the workspace of
+    /// this Mac's it opened in.
+    func workspace(of tab: Tab) -> FilesPlace? {
+        guard let pane = model.panes[tab.focused] else { return nil }
+        switch pane.place {
+        case let .workspace(project, name): return .runner(project: project, name: name)
+        case .thisMac: return model.localWorkspace(of: pane).map(FilesPlace.local)
+        }
     }
 
     private var filesShown: Set<String> {
@@ -31,14 +37,10 @@ extension WorkbenchView {
         set { defaults.set(newValue.sorted(), forKey: Self.filesShownKey) }
     }
 
-    private static func key(_ project: String, _ name: String) -> String {
-        "\(project)/\(name)"
-    }
-
     /// Whether the selected tab's files panel is shown.
     var filesPanelShown: Bool {
-        guard let (project, name) = selectedWorkspace else { return false }
-        return filesShown.contains(Self.key(project, name))
+        guard let place = selectedWorkspace else { return false }
+        return filesShown.contains(place.key)
     }
 
     /// ⌃⌘S (the View item or its key) in a workspace's tab: its files panel shown, the tree taking
@@ -56,8 +58,7 @@ extension WorkbenchView {
     /// The selected tab's files panel shown or put away, remembered for its workspace: the panel
     /// when now shown.
     private func flipFiles() -> FilesPanel? {
-        guard let tab = model.selectedTab, let (project, name) = workspace(of: tab), let view = tabViews[tab.id] else { return nil }
-        let key = Self.key(project, name)
+        guard let tab = model.selectedTab, let key = workspace(of: tab)?.key, let view = tabViews[tab.id] else { return nil }
         if filesShown.contains(key) { filesShown.remove(key) } else { filesShown.insert(key) }
         apply()
         return filesPanelShown ? view.files : nil
@@ -81,8 +82,7 @@ extension WorkbenchView {
     /// What View ▸ ⌃⌘S says and does in this section now: its title, and why it does nothing when
     /// it does nothing.
     var filesCommand: (title: String, enabled: Bool, reason: String?) {
-        guard model.selectedTab != nil else { return ("Show Files", false, "Open a workspace's terminal to see its files.") }
-        guard selectedWorkspace != nil else { return ("Show Files", false, "Files are for workspaces; this tab is this Mac's.") }
+        guard model.selectedTab != nil, selectedWorkspace != nil else { return ("Show Files", false, "Open a workspace's terminal to see its files.") }
         return (filesPanelShown ? "Hide Files" : "Show Files", true, nil)
     }
 
@@ -90,8 +90,8 @@ extension WorkbenchView {
     /// pass, so a pass only places it.
     func prepareFiles() {
         for tab in model.tabs {
-            guard let (project, name) = workspace(of: tab), filesShown.contains(Self.key(project, name)), let view = tabViews[tab.id], view.files == nil else { continue }
-            makeFiles(project: project, name: name, in: view)
+            guard let place = workspace(of: tab), filesShown.contains(place.key), let view = tabViews[tab.id], view.files == nil else { continue }
+            makeFiles(place, in: view)
         }
     }
 
@@ -105,7 +105,7 @@ extension WorkbenchView {
         let onScreen = !filesAway && !isHidden && window?.isMiniaturized != true
         for tab in model.tabs {
             guard let panel = tabViews[tab.id]?.files else { continue }
-            let wanted = tabViews[tab.id]?.filePane != nil || panel.lookingUp || workspace(of: tab).map { filesShown.contains(Self.key($0.project, $0.name)) } == true
+            let wanted = tabViews[tab.id]?.filePane != nil || panel.lookingUp || workspace(of: tab).map { filesShown.contains($0.key) } == true
             let shown = onScreen && tab.id == model.selected && wanted
             if shown { panel.open() } else { panel.close() }
         }
@@ -118,7 +118,7 @@ extension WorkbenchView {
     /// dividers and a drag on them stay in the workbench's own coordinates.
     func placeFiles(of tab: Tab, in view: TabView, trailing: Double = 0) -> CGSize {
         let size = view.bounds.size, rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = FilesPanel.width
-        let shown = workspace(of: tab).map { filesShown.contains(Self.key($0.project, $0.name)) } ?? false
+        let shown = workspace(of: tab).map { filesShown.contains($0.key) } ?? false
         guard shown, let panel = view.files else {
             if let panel = view.files, !panel.isHidden {
                 panel.isHidden = true
@@ -141,16 +141,21 @@ extension WorkbenchView {
 
     /// How wide the files panel stands beside the terminals in `tab`: none when hidden or floating.
     func filesBesideWidth(of tab: Tab, in view: TabView) -> Double {
-        guard let (project, name) = workspace(of: tab), filesShown.contains(Self.key(project, name)), view.files != nil,
+        guard let place = workspace(of: tab), filesShown.contains(place.key), view.files != nil,
               Double(view.bounds.width) >= FilesPanel.width + Self.filesBeside else { return 0 }
         return FilesPanel.width
     }
 
     @discardableResult
-    func makeFiles(project: String, name: String, in view: TabView) -> FilesPanel {
-        let reached = signedIn()
-        let tickets = reached.map { SignedInTickets(for: $0.handle, current: signedIn) }
-        let panel = FilesPanel(project: project, workspace: name, tickets: tickets, look: look, mono: labels, titleFont: titles)
+    func makeFiles(_ place: FilesPlace, in view: TabView) -> FilesPanel {
+        let panel: FilesPanel
+        switch place {
+        case let .runner(project, name):
+            let tickets = signedIn().map { SignedInTickets(for: $0.handle, current: signedIn) }
+            panel = FilesPanel(project: project, workspace: name, tickets: tickets, look: look, mono: labels, titleFont: titles)
+        case let .local(workspace):
+            panel = FilesPanel(local: workspace, home: locals.home, look: look, mono: labels, titleFont: titles)
+        }
         panel.onStart = { [weak self] project, name in await self?.startWorkspace(project, name) }
         panel.pasteInTerminal = { [weak self, weak view] in
             guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }), let terminal = panes[tab.focused]?.terminal,
@@ -171,6 +176,21 @@ extension WorkbenchView {
         view.addSubview(panel)
         view.files = panel
         return panel
+    }
+}
+
+/// Where a tab's files are: a workspace's on the runner, or a workspace of this Mac's folder.
+enum FilesPlace: Equatable {
+    case runner(project: String, name: String)
+    case local(LocalWorkspace)
+
+    /// What it is remembered by on this Mac: the project and the workspace's name, or the folder,
+    /// which starts with "/" as no project's name does.
+    var key: String {
+        switch self {
+        case let .runner(project, name): "\(project)/\(name)"
+        case let .local(workspace): workspace.path
+        }
     }
 }
 

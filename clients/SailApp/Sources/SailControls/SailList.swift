@@ -1264,10 +1264,10 @@ final class RowActions: NSView {
 /// system's accent, not the look's; its words are always its action's, set whole each time, since
 /// clearing an attributed title clears the title with it.
 @MainActor
-final class RowMenu: NSMenu, NSMenuDelegate {
+package final class RowMenu: NSMenu, NSMenuDelegate {
     private let ink: NSColor
 
-    init(_ actions: [SailList.Action], look: Look) {
+    package init(_ actions: [SailList.Action], look: Look) {
         ink = NSColor(Tint(look.error))
         super.init(title: "")
         delegate = self

@@ -625,7 +625,7 @@ extension Driver {
             return (opened, "the rail shows \(shell.rail.selected?.rawValue ?? "nothing"); \(arrangementSaid)")
         }
         if step.nothingNamesThisMac == true {
-            let names = [WorkbenchView.hostName, pane.local.macName].filter { !$0.isEmpty }, asked = await GoldenDesk.shared.asked
+            let names = [WorkbenchView.hostName, LocalWorkspaceView.macName()].filter { !$0.isEmpty }, asked = await GoldenDesk.shared.asked
             let named = asked.filter { request in
                 [request.path, String(decoding: request.body ?? Data(), as: UTF8.self)].contains { sent in
                     (["This Mac", "This%20Mac", "This+Mac"] + names).contains { sent.contains($0) }
@@ -695,7 +695,7 @@ extension Driver {
     /// and a row's + opening New Session beside it.
     private func performPanel(_ step: Step) async -> (Bool, String)? {
         let pane = shell.workspaces, panel = pane.panel, list = panel.list
-        let rows = { list.entries.compactMap { entry -> String? in if case let .item(item) = entry, item.id != WorkspacesModel.thisMac { item.name } else { nil } } }
+        let rows = { list.entries.compactMap { entry -> String? in if case let .item(item) = entry, !item.id.hasPrefix("/") { item.name } else { nil } } }
         let cell = { (id: String) -> SidebarRowCell? in
             Self.row(id, in: list).flatMap { list.rowView(atRow: $0, makeIfNecessary: false) }.flatMap { Self.found(SidebarRowCell.self, in: $0).first }
         }
@@ -1319,7 +1319,7 @@ extension Driver {
     private func chooseSession(_ title: String) async -> Bool {
         let list = shell.workspaces.local.list
         let id = list.entries.lazy.compactMap { entry -> String? in
-            guard case let .item(item) = entry, item.name == LocalProjectView.row(title) else { return nil }
+            guard case let .item(item) = entry, item.name == LocalWords.row(title, in: shell.workspaces.local.shown?.workspace.name ?? "") else { return nil }
             return item.id
         }.first
         guard let id, await clickRow(id, in: list) else { return false }
