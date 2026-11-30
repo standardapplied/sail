@@ -580,7 +580,7 @@ actor Desk: Transport {
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens))
         defer { window.orderOut(nil) }
         let heads = [pane.passkeyList, pane.keyList].map { list -> String in
-            guard case let .head(title, count, _, _)? = list.entries.first else { return "none" }
+            guard case let .head(title, count, _, _, _)? = list.entries.first else { return "none" }
             return "\(title) \(count.map(String.init) ?? "-")"
         }
         #expect(heads == ["Passkeys 2", "Keys 3"], "the lists start with \(heads)")

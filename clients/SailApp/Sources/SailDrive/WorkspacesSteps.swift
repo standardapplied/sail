@@ -604,17 +604,43 @@ extension Driver {
         if let title = step.clickButton {
             return await clickButton(title)
         }
-        if let wanted = step.chooseProject {
+        if let asked = step.chooseProject {
+            let wanted = local(asked)
             let listed = await waitUntil(step.seconds ?? 10) { Self.row(wanted, in: pane.panel.list) != nil }
             guard listed else { return (false, "the panel never listed \(wanted): chosen \(pane.panel.list.chosen ?? "none")") }
             guard await clickRow(wanted, in: pane.panel.list) else { return (false, "the panel's \(wanted) row could not be clicked") }
-            let named = await waitUntil(step.seconds ?? 10) { !pane.busy && pane.text.hasPrefix("Workspaces\n\(wanted)\n") }
+            let name = pane.locals.workspace(wanted)?.name ?? wanted
+            let named = await waitUntil(step.seconds ?? 10) { !pane.busy && pane.text.hasPrefix("Workspaces\n\(name)\n") }
             return (named, "chosen: \(pane.panel.list.chosen ?? "none"); the pane says: " + pane.text.replacingOccurrences(of: "\n", with: " | "))
         }
-        if let wanted = step.panelHeads {
+        if let folder = step.localFolder, folder.count == 2 {
+            return localFolder(folder[0], NSHomeDirectory() + "/" + folder[1])
+        }
+        if let asked = step.addWorkspace {
+            let folder = local(asked)
+            pane.chooseFolder = { _, _, answer in answer(folder) }
+            guard await click(pane.panel.addWorkspace, at: NSPoint(x: pane.panel.addWorkspace.bounds.midX, y: pane.panel.addWorkspace.bounds.midY)) else { return (false, "Add Workspace could not be clicked") }
+            let chosen = await waitUntil(step.seconds ?? 10) { pane.panel.list.chosen == folder && pane.local.workspaceName != nil }
+            return (chosen, "chosen: \(pane.panel.list.chosen ?? "none"); this Mac's: \(pane.locals.all.map(\.name)); the pane says: " + pane.text.replacingOccurrences(of: "\n", with: " | "))
+        }
+        if let title = step.localMenuItem {
+            return await pick(title, from: pane.local.more)
+        }
+        if let name = step.macName {
+            pane.macName = { name.isEmpty ? LocalWorkspaceView.macName() : name }
+            let whole = pane.macName().uppercased(), list = pane.panel.list
+            let drawn = { list.rowView(atRow: 0, makeIfNecessary: false).flatMap { Self.found(HeadCell.self, in: $0).first }?.fitted.string }
+            let fits = await waitUntil(step.seconds ?? 5) {
+                guard let words = drawn() else { return false }
+                return words == whole || (words.hasSuffix("…") && words.count > 8 && whole.hasPrefix(String(words.dropLast())))
+            }
+            return (fits, "the head reads \(pane.macName()) and draws \(drawn() ?? "nothing")")
+        }
+        if let asked = step.panelHeads {
+            let wanted = asked.map { $0 == "{this Mac}" ? LocalWorkspaceView.macName() : $0 }
             let heads = {
                 pane.panel.list.entries.compactMap { entry -> String? in
-                    guard case let .head(title, count, _, _) = entry else { return nil }
+                    guard case let .head(title, count, _, _, _) = entry else { return nil }
                     return count.map { "\(title) \($0)" } ?? title
                 }
             }
@@ -632,20 +658,21 @@ extension Driver {
                 + pane.text.replacingOccurrences(of: "\n", with: " | "))
         }
         if let title = step.openSession {
-            guard await chooseSession(title), let enter = Keys.named("enter", modifiers: []) else { return (false, "This Mac lists no session \(title) to open") }
+            guard await chooseSession(title), let enter = Keys.named("enter", modifiers: []) else { return (false, "the page lists no session \(title) to open") }
             send(enter)
             let bench = shell.thisMac
             let opened = await waitUntil(step.seconds ?? 5) { self.shell.rail.selected == .sessions && bench.model.selectedTab.map { bench.model.title(of: $0.id) } == title }
             return (opened, "the rail shows \(shell.rail.selected?.rawValue ?? "nothing"); \(arrangementSaid)")
         }
         if step.nothingNamesThisMac == true {
-            let names = [WorkbenchView.hostName, pane.local.macName].filter { !$0.isEmpty }, asked = await GoldenDesk.shared.asked
+            let folders = pane.locals.all.filter { !$0.isHome }.flatMap { [$0.path, $0.shownPath] }
+            let names = ([WorkbenchView.hostName, LocalWorkspaceView.macName()] + folders).filter { !$0.isEmpty }, asked = await GoldenDesk.shared.asked
             let named = asked.filter { request in
                 [request.path, String(decoding: request.body ?? Data(), as: UTF8.self)].contains { sent in
                     (["This Mac", "This%20Mac", "This+Mac"] + names).contains { sent.contains($0) }
                 }
             }
-            return (named.isEmpty, "of \(asked.count) requests, these name This Mac or this Mac's host or name: \(named.map(\.route))")
+            return (named.isEmpty, "of \(asked.count) requests, these name This Mac, this Mac's host or name, or a folder of its workspaces: \(named.map(\.route))")
         }
         if let wanted = step.chooseRow {
             guard await clickRow(wanted, in: pane.project.list) else { return (false, "no row \(wanted) to click") }
@@ -689,7 +716,7 @@ extension Driver {
         return await performPanel(step)
     }
 
-    /// The Workspaces page shown, called `page` ("this-mac", "project"): its head stands where the
+    /// The Workspaces page shown, called `page` ("local", "project"): its head stands where the
     /// skeleton's column puts it, and where the other page's stood at this window's width, if it
     /// was measured there.
     private func headInColumn(_ page: String) -> (Bool, String) {
@@ -709,7 +736,7 @@ extension Driver {
     /// and a row's + opening New Session beside it.
     private func performPanel(_ step: Step) async -> (Bool, String)? {
         let pane = shell.workspaces, panel = pane.panel, list = panel.list
-        let rows = { list.entries.compactMap { entry -> String? in if case let .item(item) = entry, item.id != WorkspacesModel.thisMac { item.name } else { nil } } }
+        let rows = { list.entries.compactMap { entry -> String? in if case let .item(item) = entry, !WorkspacesModel.isLocal(item.id) { item.name } else { nil } } }
         let cell = { (id: String) -> SidebarRowCell? in
             Self.row(id, in: list).flatMap { list.rowView(atRow: $0, makeIfNecessary: false) }.flatMap { Self.found(SidebarRowCell.self, in: $0).first }
         }
@@ -733,11 +760,23 @@ extension Driver {
             let chosen = await waitUntil(step.seconds ?? 5) { list.chosen == id && pane.project.list.chosen == workspace }
             return (chosen, "the panel chose \(list.chosen ?? "none"), the page \(pane.project.list.chosen ?? "none")")
         }
-        if let id = step.panelHover {
+        if let asked = step.panelHover {
+            let id = asked.isEmpty ? asked : local(asked)
             list.point(at: id.isEmpty ? nil : id)
             guard !id.isEmpty else { return (true, "the pointer given back") }
             let shown = await waitUntil(step.seconds ?? 5) { cell(id)?.plus?.isHidden == false }
             return (shown, "\(id)'s + \(shown ? "shows" : "does not show") under the pointer")
+        }
+        if let asked = step.panelPlus, asked.hasPrefix("~") {
+            let folder = local(asked), bench = shell.thisMac
+            guard cell(folder)?.plus != nil else { return (false, "\(asked) shows no +; this Mac's: \(pane.locals.all.map(\.name))") }
+            let tabs = bench.model.tabs.count
+            let clicked = await clickWhenReached { cell(folder)?.plus.map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }
+            guard clicked else { return (false, "\(asked)'s + could not be clicked") }
+            let opened = await waitUntil(step.seconds ?? 10) {
+                self.shell.rail.selected == .sessions && bench.model.tabs.count == tabs + 1 && bench.model.selectedTab.flatMap { bench.model.panes[$0.focused]?.place } == .thisMac(folder: folder)
+            }
+            return (opened, "the rail shows \(shell.rail.selected?.rawValue ?? "nothing"), New Session \(pane.newSession.isOpen ? "open" : "closed"); \(arrangementSaid)")
         }
         if let id = step.panelPlus {
             let parts = id.split(separator: "/").map(String.init)
@@ -1329,11 +1368,61 @@ extension Driver {
         return (true, "clicked \(title)")
     }
 
-    /// This Mac's session row of `title` clicked: true once it is chosen with the list holding the keys.
+    /// A folder of this Mac's as the steps name it: "~" the home, "~/…" under it; else as given.
+    private func local(_ named: String) -> String {
+        named == "~" ? shell.workspaces.locals.home : named.hasPrefix("~/") ? shell.workspaces.locals.home + named.dropFirst() : named
+    }
+
+    /// Folder `path` created, removed, closed to its owner or opened again, as `act` says.
+    private func localFolder(_ act: String, _ path: String) -> (Bool, String) {
+        let files = FileManager.default
+        do {
+            switch act {
+            case "create": try files.createDirectory(atPath: path, withIntermediateDirectories: true)
+            case "remove":
+                Self.openAll(path)
+                if files.fileExists(atPath: path) { try files.removeItem(atPath: path) }
+            case "close": try files.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+            case "open": try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+            default: return (false, "no folder act \(act)")
+            }
+        } catch {
+            return (false, "\(act) \(path): \(error)")
+        }
+        return (true, "\(act) \(path)")
+    }
+
+    /// Folder `path` and every folder under it opened to its owner again, so a folder a step closed
+    /// (or a run stopped before opening it) never keeps it from being removed.
+    private static func openAll(_ path: String) {
+        let files = FileManager.default
+        var folder: ObjCBool = false
+        guard (try? files.destinationOfSymbolicLink(atPath: path)) == nil, files.fileExists(atPath: path, isDirectory: &folder), folder.boolValue else { return }
+        try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        for name in (try? files.contentsOfDirectory(atPath: path)) ?? [] {
+            openAll(path + "/" + name)
+        }
+    }
+
+    /// `more` clicked as a person clicks it, and its menu's item of `title` chosen once the menu
+    /// itself says AppKit tracks it (``MenuTracked``).
+    private func pick(_ title: String, from more: SailButton) async -> (Bool, String) {
+        guard let menu = more.menu, let index = menu.items.firstIndex(where: { $0.title == title }) else { return (false, "⋯ offers no \(title): \(more.menu?.items.map(\.title) ?? [])") }
+        let tracked = MenuTracked(menu) { $0.performActionForItem(at: index) }
+        guard await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY)) else {
+            tracked.abandon()
+            return (false, "⋯ could not be clicked")
+        }
+        let chose = await tracked.chosen(within: 5, by: self)
+        return (chose, chose ? "chose \(title) from ⋯" : "the click on ⋯ opened no menu")
+    }
+
+    /// The session row of tab `title` on the local page shown clicked: true once it is chosen with
+    /// the list holding the keys.
     private func chooseSession(_ title: String) async -> Bool {
         let list = shell.workspaces.local.list
         let id = list.entries.lazy.compactMap { entry -> String? in
-            guard case let .item(item) = entry, item.name == LocalProjectView.row(title) else { return nil }
+            guard case let .item(item) = entry, item.name == LocalWords.row(title, in: self.shell.workspaces.local.workspaceName ?? "") else { return nil }
             return item.id
         }.first
         guard let id, await clickRow(id, in: list) else { return false }

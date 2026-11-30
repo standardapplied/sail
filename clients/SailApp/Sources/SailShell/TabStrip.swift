@@ -482,7 +482,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     /// The title is centred in its tab at every width, and kept this far from both edges: room for
     /// the close button on the leading edge and the zoom mark or state mark on the trailing one
     /// (each 4 pt in and 16 pt wide), so a long title is cut between them. A tab at its narrowest
-    /// shows "This Mac 12" whole.
+    /// shows "Home 12" whole.
     public static let titleInset = 20.0
     /// A chat's title's inset on both sides: its icon in the close button's slot and 7 pt (1b's
     /// `gap:7px`), so a centred title is never nearer its icon or its mark than 1b sets it.

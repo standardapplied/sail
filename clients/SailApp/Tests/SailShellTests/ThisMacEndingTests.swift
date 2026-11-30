@@ -328,7 +328,7 @@ import Testing
         try WorkbenchView(fonts: LookTests.fonts, host: Self.host(at: door), look: .light, defaults: ReattachTests.defaults())
     }
 
-    /// Restored for This Mac's page, Terminals not yet shown, the workbench lists the shells that
+    /// Restored for Home's page, Terminals not yet shown, the workbench lists the shells that
     /// live and opens none when none does; the terminals shown first, a restore that finds none
     /// opens one, as it always did.
     @Test func thisMacsPageRestoresWhatLivesAndStartsNothing() async throws {
@@ -339,16 +339,17 @@ import Testing
         }
         let empty = try Self.unshown(at: door)
         empty.restoreOnce()
-        #expect(empty.terminals == .listing)
+        #expect(empty.terminals(in: empty.locals.home) == .listing)
         try #require(await RunnerTabTests.until(10) { empty.restored }, "the restore never ended")
         #expect(empty.model.tabs.isEmpty && door.createsReceived == 0, "the page's restore started a shell nobody asked for")
-        #expect(empty.terminals == .listed([]))
+        #expect(empty.terminals(in: empty.locals.home) == .listed([]))
         let kept = Place.thisMac(folder: "/").newSessionName
         door.hold(kept)
         let restored = try Self.unshown(at: door)
         restored.restoreOnce()
         try #require(await RunnerTabTests.until(10) { restored.restored }, "the restore never ended")
-        #expect(restored.localSessions.map(\.title) == ["This Mac"] && restored.model.panes.values.map(\.session) == [kept], "\(restored.localSessions)")
+        let homes = restored.model.localSessions(in: restored.locals.home, ended: [:])
+        #expect(homes.map(\.title) == ["Home"] && restored.model.panes.values.map(\.session) == [kept], "\(homes)")
         let shown = try Self.unshown(at: other)
         shown.shown()
         #expect(shown.model.tabs.isEmpty, "a shell opened before the restore")
@@ -422,17 +423,17 @@ import Testing
         #expect(bench.model.tabs.count == 2 && bench.model.panes.values.contains { $0.session == kept }, "\(bench.model.tabs.count) tabs after the restore")
     }
 
-    /// A restore that cannot reach this Mac's terminal host tells This Mac's page so: its terminals
-    /// are unlisted, not listed empty.
+    /// A restore that cannot reach this Mac's terminal host tells its workspaces' pages so: their
+    /// terminals are unlisted, not listed empty.
     @Test func aRestoreThatCannotListSaysSo() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         let bench = try Self.unshown(at: door)
         door.stop()
-        var told: [LocalProjectView.Terminals] = []
-        bench.onSessions = { [weak bench] in bench.map { told.append($0.terminals) } }
+        var told: [LocalWorkspaceView.Terminals] = []
+        bench.onSessions = { [weak bench] in bench.map { told.append($0.terminals(in: $0.locals.home)) } }
         bench.restoreOnce()
         #expect(await RunnerTabTests.until(10) { told.last == .unlisted }, "told \(told)")
-        #expect(!bench.restored && bench.terminals == .unlisted)
+        #expect(!bench.restored && bench.terminals(in: bench.locals.home) == .unlisted)
     }
 
     /// End Session asks by its row's title, never Close's own
@@ -455,8 +456,8 @@ import Testing
         #expect(bench.panes[second]?.isEnding == false, "cancelled, the terminal is ending")
     }
 
-    /// A pane of this Mac kept after its session ended is said Ended on This Mac's page, as its host
-    /// said it and when, and the page is told.
+    /// A pane of this Mac kept after its session ended is said ended on its workspace's page, as its
+    /// host said it and when, and the page is told.
     @Test func aKeptPaneThatEndedIsSaidEnded() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
@@ -468,8 +469,9 @@ import Testing
         _ = try #require(bench.makeView(pane, start: .attach, points: 15))
         bench.apply()
         let before = told
-        try #require(await RunnerTabTests.until(10) { bench.localSessions.first?.ended != nil }, "the refused attach was never said ended")
-        let ended = bench.localSessions.first?.ended ?? ""
+        let sessions = { bench.model.localSessions(in: bench.locals.home, ended: bench.endings) }
+        try #require(await RunnerTabTests.until(10) { sessions().first?.ended != nil }, "the refused attach was never said ended")
+        let ended = sessions().first?.ended ?? ""
         #expect(ended.hasPrefix("No live session 'mac-gone' to attach. · ") && told > before, "\(ended)")
     }
 

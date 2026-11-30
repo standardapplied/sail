@@ -109,8 +109,9 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
 
     public enum Entry {
         /// A group head with its count; with none, its title alone (a list still loading); its icon
-        /// before its words when it has one; its action, a quiet button, before its count.
-        case head(String, count: Int?, icon: LineIcon? = nil, action: NSView? = nil)
+        /// before its words when it has one; its action, a quiet button, before its count; its
+        /// words, where a sidebar cuts them, cut as `cut` says.
+        case head(String, count: Int?, icon: LineIcon? = nil, action: NSView? = nil, cut: NSLineBreakMode = .byTruncatingMiddle)
         case item(Item)
     }
 
@@ -389,7 +390,7 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     package static func id(_ entry: Entry) -> String? {
         switch entry {
         case let .item(item): item.id
-        case let .head(title, _, _, _): "\u{0}head\u{0}" + title
+        case let .head(title, _, _, _, _): "\u{0}head\u{0}" + title
         }
     }
 
@@ -611,11 +612,11 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     private func cell(for row: Int) -> NSView? {
         guard entries.indices.contains(row) else { return nil }
         switch entries[row] {
-        case let .head(title, count, icon, action):
+        case let .head(title, count, icon, action, cut):
             let sidebar = rowStyle == .sidebar
             let leading = sidebar ? HeadCell.sidebarLeading : RowStyle.list.leading
             let trailing = sidebar ? rowStyle.margin + rowStyle.trailing + (actionsColumn ?? 0) : nil
-            let head = HeadCell(title, count: count, icon: icon, at: (leading, trailing), look: look, mono: mono, hairline: rowStyle.hairline && row > 0, action: action)
+            let head = HeadCell(title, count: count, icon: icon, at: (leading, trailing), look: look, mono: mono, hairline: rowStyle.hairline && row > 0, action: action, cut: cut)
             head.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             return head
         case let .item(item):
@@ -915,8 +916,8 @@ final class SailRowView: NSTableRowView {
 /// its heads), after its icon when it has one, a list's count 8 pt after them, on the line the
 /// browser puts a 10 pt line in the row's middle. A sidebar's head counts nothing; its action, the
 /// one subview it may hold, ends where its rows' actions end, and the words yield to it: where they
-/// would come within 8 pt of it, or of that end, they are cut in their middle, and its tooltip says
-/// them whole.
+/// would come within 8 pt of it, or of that end, they are cut (in their middle, or at their end where
+/// it is made so), and its tooltip says them whole.
 @MainActor
 package final class HeadCell: NSView {
     package static let countGap = 8.0
@@ -927,6 +928,8 @@ package final class HeadCell: NSView {
     private let icon: LineIcon?
     private let ink: Tint
     private let hairline: Bool
+    /// Where a sidebar cuts its words: in their middle (a host), or at their end (this Mac's name).
+    private let cut: NSLineBreakMode
     /// Where it starts, its icon or else its words: a list's leading inset, or a sidebar's 14 pt.
     package let leading: Double
     /// How far before its trailing edge a sidebar's rows end, where its action ends; nil in a list.
@@ -934,7 +937,7 @@ package final class HeadCell: NSView {
     /// Its words whole, on hover while they are cut.
     package let tooltip: Tooltip
 
-    package init(_ title: String, count: Int?, icon: LineIcon?, at inset: (leading: Double, trailing: Double?), look: Look, mono: LabelFont, hairline: Bool, action: NSView? = nil) {
+    package init(_ title: String, count: Int?, icon: LineIcon?, at inset: (leading: Double, trailing: Double?), look: Look, mono: LabelFont, hairline: Bool, action: NSView? = nil, cut: NSLineBreakMode = .byTruncatingMiddle) {
         precondition(inset.trailing == nil ? action == nil : count == nil, "a list's head holds no action and a sidebar's no count")
         leading = inset.leading
         trailing = inset.trailing
@@ -944,6 +947,7 @@ package final class HeadCell: NSView {
         self.title = Draw.text(title, font, look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true)
         self.count = Draw.text(count.map { "\($0)" } ?? "", font, Tint(look.textTertiary.rgb, alpha: look.textTertiary.alpha * 0.8), tracking: Look.Tracking.eyebrow)
         self.hairline = hairline
+        self.cut = cut
         tooltip = Tooltip(title, look: look, mono: nil)
         super.init(frame: .zero)
         setAccessibilityElement(true)
@@ -979,13 +983,13 @@ package final class HeadCell: NSView {
         action.frame = action.frame(forAlignmentRect: NSRect(x: x, y: top + (Double(bounds.height) - top - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height)))
     }
 
-    /// Its words as drawn: whole, or in a sidebar cut in their middle to end 8 pt before its
-    /// action, or before its rows' end with none.
+    /// Its words as drawn: whole, or in a sidebar cut as made to end 8 pt before its action, or
+    /// before its rows' end with none.
     package var fitted: NSAttributedString {
         guard let trailing else { return title }
         let width = Double(bounds.width), rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         let end = subviews.map { rightToLeft ? width - Double($0.frame.maxX) : Double($0.frame.minX) }.reduce(width - trailing, min)
-        return title.cutInTheMiddle(to: end - Self.countGap - words)
+        return title.cut(to: end - Self.countGap - words, cut)
     }
 
     /// The band its words take, as wide as they are drawn.
@@ -1345,10 +1349,10 @@ final class RowActions: NSView {
 /// system's accent, not the look's; its words are always its action's, set whole each time, since
 /// clearing an attributed title clears the title with it.
 @MainActor
-final class RowMenu: NSMenu, NSMenuDelegate {
+package final class RowMenu: NSMenu, NSMenuDelegate {
     private let ink: NSColor
 
-    init(_ actions: [SailList.Action], look: Look) {
+    package init(_ actions: [SailList.Action], look: Look) {
         ink = NSColor(Tint(look.error))
         super.init(title: "")
         delegate = self
@@ -1377,13 +1381,13 @@ final class RowMenu: NSMenu, NSMenuDelegate {
         }
     }
 
-    func menu(_: NSMenu, willHighlight item: NSMenuItem?) {
+    package func menu(_: NSMenu, willHighlight item: NSMenuItem?) {
         paint(highlighted: item)
     }
 
     /// Opened again, as a row's ⋯ opens the one menu it keeps, it starts at rest: it may have
     /// closed with an item highlighted and no word that the highlight went.
-    func menuWillOpen(_: NSMenu) {
+    package func menuWillOpen(_: NSMenu) {
         paint(highlighted: nil)
     }
 }

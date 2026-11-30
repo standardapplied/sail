@@ -18,7 +18,9 @@
 # to the drive in a file only it reads, never in the environment a launch passes on, and printed
 # nowhere. Nothing is opened when the window server answers no new process (ci/window-server).
 # Everything the drive makes for its steps goes in this run's private folder (SAIL_DRIVE_PRIVATE),
-# removed when it ends, so two runs on one Mac never share a path. It ends only this account's
+# removed when it ends, so two runs on one Mac never share a path, but for ~/sail-drive, the
+# workspaces run's folders under the home (below): one drive at a time on a Mac keeps runs apart
+# there, as mac-drive's lock does on the build Macs. It ends only this account's
 # processes and, of those, only what this run started: the drives writing into this OUT and the
 # terminal hosts Sail apps start from Application Support, which it ends when it ends; since it ends
 # those, it does not run while this account already has one (a person's Sail, whose terminals would
@@ -175,7 +177,17 @@ stop_drive() {
     { kill -0 "$pid" 2> /dev/null && kill -KILL "$pid" 2> /dev/null; } || true
   done
 }
-trap 'stop_drive; restore_settings; end_hosts || true; [[ ! -s $feeder ]] || kill "$(< "$feeder")" 2> /dev/null || true; declare -F stop_shots > /dev/null && stop_shots; kill "${servers[@]}" 2>/dev/null || true; rm -rf "$passkeys" "$plain" "$private_dir"; restore_keyboard' EXIT
+# The workspaces run's folders, ~/sail-drive, one of which a step closes to its owner: opened again
+# and removed before the run and on every exit, so a run stopped or hung before its own last step
+# leaves nothing in the next run's way.
+remove_drive_folders() {
+  [[ -e $HOME/sail-drive ]] || return 0
+  [[ -z ${1:-} ]] || echo "ci/drive: $1" >&2
+  chmod -R u+rwx "$HOME/sail-drive" 2> /dev/null || true
+  rm -rf "$HOME/sail-drive"
+}
+remove_drive_folders "removing ~/sail-drive, left by a run that ended before its clean-up"
+trap 'stop_drive; remove_drive_folders || true; restore_settings; end_hosts || true; [[ ! -s $feeder ]] || kill "$(< "$feeder")" 2> /dev/null || true; declare -F stop_shots > /dev/null && stop_shots; kill "${servers[@]}" 2>/dev/null || true; rm -rf "$passkeys" "$plain" "$private_dir"; restore_keyboard' EXIT
 for port in 7979 7980; do
   for _ in $(seq 1 60); do
     curl -fsS "http://127.0.0.1:$port/v1/health" > /dev/null 2>&1 && break

@@ -62,12 +62,13 @@ final class Told: Sendable {
         #expect(offered.isEmpty, "an ended sign-in's \(listedBefore ? "banner" : "card") offers Try Again")
     }
 
-    /// This Mac's page shown while the first listing finds the session ended: the panel says it
+    /// Home's page shown while the first listing finds the session ended: the panel says it
     /// under the control plane's head with no Try Again.
     @Test func thePanelOffersNoTryAgainForAnEndedFirstListing() async throws {
         let desk = try Desk([])
         await desk.answer(try Self.ending("GET /v1/projects"))
-        let (view, window) = try WorkspacesViewTests.view(desk, chosenLast: WorkspacesModel.thisMac)
+        let locals = try LocalWorkspacesViewTests.locals()
+        let (view, window) = try WorkspacesViewTests.view(desk, chosenLast: locals.home, locals: locals)
         defer { window.orderOut(nil) }
         view.shown()
         await view.projectsAsked?.value
