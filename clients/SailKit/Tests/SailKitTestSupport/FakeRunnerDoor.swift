@@ -819,17 +819,8 @@ public final class FakeRunnerDoor: Sendable {
                 opened = create.session
                 answer(.accepted, on: connection)
             case let .attach(session, write, _, takes):
-                let live = state.withLock { state in
-                    guard state.live.contains(session) else { return false }
-                    let holder = state.writers[session]
-                    if write, holder == nil || takes && (holder != 0 || state.holders[session] == person) { state.writers[session] = number }
-                    state.attached[session, default: []].append(connection)
-                    return true
-                }
-                answer(live ? .accepted : .refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
-                if live, let person {
-                    let (holder, outside) = state.withLock { ($0.writers[session], $0.holders[session]) }
-                    answer(.writerChanged(fde: holder == 0 ? outside ?? "someone" : person, yours: holder == number), on: connection)
+                if !attach(session, write: write, takes: takes, on: connection, number) {
+                    answer(.refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
                 }
             case .takeWrite:
                 guard let person, let session = opened ?? Self.session(of: ticket) else { continue }
@@ -865,6 +856,26 @@ public final class FakeRunnerDoor: Sendable {
             default:
                 continue
             }
+        }
+    }
+
+    /// Connection `number`'s attach to `session`, answered as the real host answers it under its
+    /// session's lock: who holds the keyboard decided, the attach accepted and told that holder,
+    /// and only then the connection counted attached, all at once, so an exit or a move of the
+    /// keyboard reaches it after them, never between; false when the session is not live. Its two
+    /// answers are written under the door's lock, which a new connection's empty buffer never holds.
+    private func attach(_ session: String, write: Bool, takes: Bool, on connection: Int32, _ number: Int) -> Bool {
+        state.withLock { state in
+            guard state.live.contains(session) else { return false }
+            let holder = state.writers[session]
+            if write, holder == nil || takes && (holder != 0 || state.holders[session] == person) { state.writers[session] = number }
+            answer(.accepted, on: connection)
+            if let person {
+                let writer = state.writers[session]
+                answer(.writerChanged(fde: writer == 0 ? state.holders[session] ?? "someone" : person, yours: writer == number), on: connection)
+            }
+            state.attached[session, default: []].append(connection)
+            return true
         }
     }
 
