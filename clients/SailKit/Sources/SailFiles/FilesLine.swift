@@ -103,8 +103,7 @@ public struct FilesLine: Equatable, Sendable {
             break
         }
         if let refusal = tree.refusals[tree.root] {
-            let settings = tree.onThisMac && refusal.kind == .known(.notPermitted)
-            self.init(words: refusal.words, mark: .bad, action: settings ? .openSettings : nil)
+            self.init(words: refusal.words, mark: .bad, action: tree.offersSettings(refusal) ? .openSettings : nil)
         } else if !shown {
             let waited = now - tree.opened
             guard waited >= Self.listingAfter else { return nil }

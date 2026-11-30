@@ -28,8 +28,9 @@ extension FilesSession: FilesSource {}
 /// to its path through the folders held open (``LocalDisk/Place``), so a folder swapped for a link
 /// meanwhile never leads it out; a path whose `..` or links lead out of the folder is refused, or
 /// watched as nothing, before anything out there is looked at. A link in a listing is said by
-/// where that same walk leads: out of the folder it is a link of unknown kind, never followed; one
-/// that leads nowhere or back to itself is shown and never followed. A folder that is gone, or
+/// where that same walk leads: out of the folder, or inside one macOS asks the person about, it is
+/// a link of unknown kind, never followed; one that leads nowhere or back to itself is shown and
+/// never followed. A folder that is gone, or
 /// that Sail may not read, is refused in words a person reads, with Open Settings only where this
 /// Mac's privacy is what keeps Sail out; while the workspace's own folder is refused, it is looked
 /// at each beat, and the tree is admitted again once it can be read. The disk is looked at on the
@@ -206,7 +207,7 @@ public final class LocalFiles: FilesSource {
     /// or gone, is the folder changed meanwhile, never followed, and listed again at the tick.
     func listing(_ id: Int32, _ path: FileName, at place: LocalDisk.Place) -> Frame {
         guard place.node.kind == .folder else { return .filesRefused(id: id, kind: .known(.notAFolder), message: "\(shown(path)) is not a folder.") }
-        switch place.entries(limit: limit) {
+        switch place.entries(limit: limit, closed: guarded) {
         case let .failure(failure) where failure.loops || failure.notFound:
             return .filesRefused(id: id, kind: .known(.changed), message: "\(shown(path)) changed while it was listed.")
         case let .failure(failure):
@@ -215,6 +216,13 @@ public final class LocalFiles: FilesSource {
             let shown = entries.map { Self.entry($0.name, $0.node, $0.target) }
             return .filesListing(FileListing(id: id, version: node.version, entries: FileTree.sorted(shown), more: false, truncated: truncated))
         }
+    }
+
+    /// The folders of the home macOS asks the person about, as they are now: a link in a listing
+    /// leading inside one is a link of unknown kind, so listing a folder never brings up macOS's
+    /// question by itself; opening the link, the person's own act, walks in.
+    private var guarded: [LocalDisk.Node] {
+        LocalWorkspaces.guardedFolders(home: home).compactMap { try? LocalDisk.node(Array($0.utf8), following: true).get() }
     }
 
     /// What `path` is, as request `id`: its own entry, a link with what it leads to, and the version

@@ -59,6 +59,8 @@ public struct FileTree: Sendable {
         public let depth: Int
         public let kind: Kind
         public let expanded: Bool
+        /// A refusal's note: why its folder was refused.
+        public let refusal: Refused?
     }
 
     /// Why a folder was refused: its kind, which decides what is offered, and its sentence.
@@ -165,6 +167,12 @@ public struct FileTree: Sendable {
     /// When the last mark of an entry new at `now` ends.
     public func nextCueEnd(after now: Double) -> Double? {
         appeared.values.map { $0 + Self.newFor }.filter { $0 > now }.min()
+    }
+
+    /// Whether `refused` offers Open Settings: a folder on this Mac that its privacy keeps Sail out
+    /// of, which Settings may change.
+    public func offersSettings(_ refused: Refused) -> Bool {
+        onThisMac && refused.kind == .known(.notPermitted)
     }
 
     /// Whether the root has been listed, or refused.
@@ -311,7 +319,7 @@ public struct FileTree: Sendable {
         func add(_ path: FileName, depth: Int) {
             if let refusal = refusals[path] {
                 guard path != root else { return }
-                rows.append(Row(path: path.noted("note"), name: refusal.words, depth: depth, kind: .note, expanded: false))
+                rows.append(Row(path: path.noted("note"), name: refusal.words, depth: depth, kind: .note, expanded: false, refusal: refusal))
                 return
             }
             guard let folder = folders[path] else { return }
@@ -319,15 +327,15 @@ public struct FileTree: Sendable {
                 let child = path.appending(entry.name)
                 let kind = Self.kind(of: entry)
                 let open = kind == .folder && expanded.contains(child)
-                rows.append(Row(path: child, name: entry.name.shown, depth: depth, kind: kind, expanded: open))
+                rows.append(Row(path: child, name: entry.name.shown, depth: depth, kind: kind, expanded: open, refusal: nil))
                 if open { add(child, depth: depth + 1) }
                 if kind == .brokenLink, explained.contains(child) {
                     let why = entry.target == .known(.loop) ? "This link leads back to itself." : "This link leads nowhere."
-                    rows.append(Row(path: child.noted("why"), name: why, depth: depth + 1, kind: .note, expanded: false))
+                    rows.append(Row(path: child.noted("why"), name: why, depth: depth + 1, kind: .note, expanded: false, refusal: nil))
                 }
             }
             if folder.truncated {
-                rows.append(Row(path: path.noted("more"), name: Self.truncatedNote(folder.entries.count), depth: depth, kind: .note, expanded: false))
+                rows.append(Row(path: path.noted("more"), name: Self.truncatedNote(folder.entries.count), depth: depth, kind: .note, expanded: false, refusal: nil))
             }
         }
         add(root, depth: 0)

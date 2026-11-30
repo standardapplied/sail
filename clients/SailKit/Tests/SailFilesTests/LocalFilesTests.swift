@@ -180,6 +180,46 @@ import Testing
             == FilesLine(words: "The workspace's user may not open ~/workspace.", mark: .bad))
     }
 
+    /// On this Mac a refusal by its privacy offers Open Settings, on the line for the workspace's own
+    /// folder and from a refused folder's note; a refusal for any other reason offers nothing.
+    @Test func aRefusalOnThisMacOffersSettingsOnlyForItsPrivacy() throws {
+        for (kind, offers) in [(FileRefusal.notPermitted, true), (.failed, false)] {
+            var papers = FileTree(folder: "/Users/ud/Documents/papers", named: "~/Documents/papers", home: "/Users/ud")
+            let id = try #require(FileTreeTests.id(listing: papers.root, in: papers.admitted()))
+            _ = papers.receive(.filesRefused(id: id, kind: .known(kind), message: "Sail may not read Documents."), at: 0)
+            #expect(FilesLine(tree: papers, phase: .connected, workspace: "papers", at: 0, treeHoldsKeys: false) { _ in "" }
+                == FilesLine(words: "Sail may not read Documents.", mark: .bad, action: offers ? .openSettings : nil), "\(kind)")
+            var home = FileTree(folder: "/Users/ud", named: "~", home: "/Users/ud")
+            let listed = try #require(FileTreeTests.id(listing: home.root, in: home.admitted()))
+            _ = home.receive(.filesListing(FileListing(id: listed, version: "v1", entries: [FileTreeTests.folder("Documents")], more: false, truncated: false)), at: 0)
+            let opened = try #require(FileTreeTests.id(listing: "/Users/ud/Documents", in: home.expand("/Users/ud/Documents")))
+            _ = home.receive(.filesRefused(id: opened, kind: .known(kind), message: "Sail may not read Documents."), at: 0)
+            let note = try #require(home.rows.first { $0.kind == .note }?.refusal, "\(home.rows)")
+            #expect(note.words == "Sail may not read Documents." && home.offersSettings(note) == offers, "\(kind)")
+        }
+    }
+
+    /// A workspace's folder Sail may open but not search stays refused, beat after beat, until it
+    /// can be listed: never admitted only to be refused again.
+    @Test func aFolderThatMayBeReadButNotSearchedStaysRefusedUntilItCanBeListed() async throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), notes = disk.folder("home/notes")
+        disk.file("home/notes/todo.md")
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: notes)
+        let panel = Panel(notes, home: home)
+        await panel.until { $0.tree.rootKnown }
+        #expect(panel.line() == FilesLine(words: "Sail may not read notes.", mark: .bad))
+        for _ in 0 ..< LocalFiles.beatsPerTick {
+            panel.beats.beat()
+        }
+        await panel.until { $0.heard.contains(.filesTick) }
+        #expect(panel.admissions == 1, "a folder that may not be searched was admitted again")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: notes)
+        panel.beats.beat()
+        await panel.until { $0.row("todo.md") != nil }
+        #expect(panel.admissions == 2)
+    }
+
     @Test func aGoneFolderIsSaidAndComesBackWithItsFolder() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), notes = disk.folder("home/notes")
@@ -246,6 +286,31 @@ import Testing
         #expect(direct == .filesRefused(id: 7, kind: .known(.outsideHome), message: "\(elsewhere) is outside ~/sail, so Sail does not go there."))
         let around = panel.files.listing(8, FileName(sail + "/../../elsewhere"))
         guard case .filesRefused(8, .known(.outsideHome), _) = around else { Issue.record("\(around)"); return }
+    }
+
+    /// A link in the home leading inside a folder macOS asks about (a cloud drive's, inside the
+    /// Library) is listed as a link of unknown kind, so opening Files on Home asks nothing by
+    /// itself; opening the link, the person's own act, lists what it leads to.
+    @Test func aLinkIntoAGuardedFolderIsNotFollowedUntilOpened() async throws {
+        let disk = Scratch()
+        let home = disk.folder("home")
+        disk.file("home/Library/CloudStorage/Dropbox/paper.md")
+        disk.file("home/Documents/papers/draft.md")
+        disk.folder("home/work")
+        disk.link("home/Dropbox", to: home + "/Library/CloudStorage/Dropbox")
+        disk.link("home/papers", to: "Documents/papers")
+        disk.link("home/via", to: "Dropbox")
+        disk.link("home/lib", to: "Library")
+        disk.link("home/work-link", to: "work")
+        let panel = Panel(home, home: home)
+        await panel.until { $0.tree.rootKnown }
+        let entries = try #require(panel.tree.folders[FileName(home)]).entries
+        let targets = Dictionary(uniqueKeysWithValues: entries.map { ($0.name.shown, $0.target) })
+        #expect(["Dropbox", "papers", "via"].allSatisfy { targets[$0] == .known(.other) }, "\(targets)")
+        #expect(targets["lib"] == .known(.folder) && targets["work-link"] == .known(.folder), "\(targets)")
+        let listed = panel.files.listing(9, FileName(home + "/Dropbox"))
+        guard case let .filesListing(listing) = listed else { Issue.record("\(listed)"); return }
+        #expect(listing.entries.map(\.name) == ["paper.md"])
     }
 
     @Test func aPathThatLeadsBackOrIsNoFolderIsRefusedInWords() throws {
@@ -457,7 +522,7 @@ import Testing
         let panel = Panel(sail, home: home)
         await panel.until { $0.tree.rootKnown }
         func look(_ path: String, cwd: String?) async -> TerminalPath.Lookup.Next {
-            var lookup = TerminalPath.Lookup(path: path, cwd: cwd, workspace: "sail", root: panel.tree.root, home: home, firstID: 100)
+            var lookup = TerminalPath.Lookup(path: path, cwd: cwd, workspace: "sail", in: panel.tree, firstID: 100)
             var next = lookup.start()
             while case let .ask(frame) = next {
                 panel.heard = []

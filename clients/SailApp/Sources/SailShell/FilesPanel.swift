@@ -59,13 +59,14 @@ final class FilesPanel: NSView {
     package let scroll: QuietScrollView
     package let line: FilesLineView
     private let castShadow: PopShadowView
-    private let tickets: (any TicketSource)?
+    /// Where the tree is read from, made at each open: the workspace's files on the runner.
+    var source: @MainActor () -> any FilesSource
     private let mono: LabelFont
     /// Seconds on the panel's own clock: monotonic, and a test's to move.
     package var clock: @MainActor () -> Double
     package private(set) var tree: FileTree
     package private(set) var phase = FilesSession.Phase.connecting
-    private var session: FilesSession?
+    private var session: (any FilesSource)?
     private var listening: Task<Void, Never>?
     private var wake: Timer?
     /// The tree's revision as last shown, its rows, and the entries marked new among them.
@@ -110,7 +111,7 @@ final class FilesPanel: NSView {
     ) {
         self.project = project
         self.workspace = workspace
-        self.tickets = tickets
+        source = { FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned())) }
         self.look = look
         self.mono = mono
         self.titleFont = titleFont
@@ -177,7 +178,7 @@ final class FilesPanel: NSView {
     func open() {
         guard session == nil else { return }
         openedAt = CACurrentMediaTime()
-        let session = FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned()))
+        let session = source()
         self.session = session
         listening = Task { [weak self] in
             for await event in session.events {
@@ -275,7 +276,7 @@ final class FilesPanel: NSView {
     func lookUp(_ path: String, cwd: String?, then done: @escaping @MainActor (TerminalPath.Lookup.Next) -> Void) {
         lookup = nil
         if let words = ending(phase) { return done(.said(words)) }
-        var looking = TerminalPath.Lookup(path: path, cwd: cwd, workspace: workspace, root: tree.root, home: tree.home, firstID: nextLookup)
+        var looking = TerminalPath.Lookup(path: path, cwd: cwd, workspace: workspace, in: tree, firstID: nextLookup)
         nextLookup += Int32(TerminalPath.Lookup.places)
         let first = looking.start()
         guard case let .ask(ask) = first else { return done(first) }

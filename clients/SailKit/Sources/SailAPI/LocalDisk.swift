@@ -193,17 +193,17 @@ package enum LocalDisk {
         }
 
         /// Where `relative` leads on from here, a link at its end followed while `following`, or
-        /// why not; nil when it leads out of the folder.
-        package func walked(_ relative: [UInt8], following: Bool = true) -> Result<Place, Failure>? {
+        /// why not; nil when it leads out of the folder, or would look inside one of `closed`.
+        package func walked(_ relative: [UInt8], following: Bool = true, closed: [Node] = []) -> Result<Place, Failure>? {
             guard !relative.contains(0) else { return .failure(Failure(code: EINVAL)) }
             let next = Place(folders: folders + [entered].compactMap { $0 }, opened: [], root: root, base: self, node: node)
             let steps = (name == [dot] || entered != nil ? [] : [name]) + LocalDisk.steps(relative)
-            return next.walk(steps.reversed(), following: following).map { $0.map { next } }
+            return next.walk(steps.reversed(), following: following, closed: closed).map { $0.map { next } }
         }
 
-        /// Where link `name` here leads, walked from its folder.
-        package func leads(_ name: [UInt8]) -> Leads {
-            switch walked(name) {
+        /// Where link `name` here leads, walked from its folder and never inside one of `closed`.
+        package func leads(_ name: [UInt8], closed: [Node] = []) -> Leads {
+            switch walked(name, closed: closed) {
             case nil: .outside
             case let .failure(failure)?: .refused(failure)
             case let .success(place)?: .to(place.node)
@@ -212,9 +212,10 @@ package enum LocalDisk {
 
         /// The folder here listed: its node as opened, at most `limit` of its entries, and whether
         /// it holds more. Each entry is said by its name, its own node and, for a link, where it
-        /// leads as a walk from this folder finds it; one gone between the folder's read and its own
-        /// is left out.
-        package func entries(limit: Int) -> Result<(node: Node, entries: [Entry], truncated: Bool), Failure> {
+        /// leads as a walk from this folder finds it, a walk that would look inside one of the
+        /// folders `closed` ending as outside, so a listing alone never looks there; one gone
+        /// between the folder's read and its own is left out.
+        package func entries(limit: Int, closed: [Node] = []) -> Result<(node: Node, entries: [Entry], truncated: Bool), Failure> {
             let descriptor = terminated(name) { openat(top, $0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
             guard descriptor >= 0 else { return .failure(Failure(code: errno)) }
             guard let listed = fdopendir(descriptor) else {
@@ -230,7 +231,7 @@ package enum LocalDisk {
                 guard name != [dot], name != [dot, dot] else { continue }
                 guard entries.count < limit else { return .success((inside.node, entries, true)) }
                 guard case let .success(own) = at(descriptor, name) else { continue }
-                entries.append(Entry(name: name, node: own, target: own.kind == .link ? inside.leads(name) : nil))
+                entries.append(Entry(name: name, node: own, target: own.kind == .link ? inside.leads(name, closed: closed) : nil))
             }
             return .success((inside.node, entries, false))
         }
@@ -248,8 +249,9 @@ package enum LocalDisk {
             folders[folders.count - 1]
         }
 
-        /// `steps`, the next last, taken from here: nil the moment one leads out of the folder.
-        private func walk(_ steps: [[UInt8]], following: Bool) -> Result<Void, Failure>? {
+        /// `steps`, the next last, taken from here: nil the moment one leads out of the folder, or
+        /// into one of `closed`.
+        private func walk(_ steps: [[UInt8]], following: Bool, closed: [Node]) -> Result<Void, Failure>? {
             var steps = steps, links = 0
             while let step = steps.popLast() {
                 if step == here { continue }
@@ -285,6 +287,7 @@ package enum LocalDisk {
                     return .success(())
                 }
                 guard found.kind == .folder else { return .failure(Failure(code: ENOTDIR)) }
+                guard !closed.contains(where: { found.isSame(as: $0) }) else { return nil }
                 let descriptor = terminated(step) { openat(top, $0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
                 guard descriptor >= 0 else { return .failure(Failure(code: errno)) }
                 folders.append(descriptor)
@@ -326,12 +329,13 @@ package enum LocalDisk {
         path.split(separator: slash).map(Array.init)
     }
 
-    /// Where link `name` in open folder `folder` leads, as it is written.
+    /// Where link `name` in open folder `folder` leads, as it is written: `EINVAL`, a name no
+    /// longer a link since it was looked at, is the name changed, as gone.
     private static func link(_ folder: Int32, _ name: [UInt8]) -> Result<[UInt8], Failure> {
         terminated(name) { name in
             var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
             let count = readlinkat(folder, name, &buffer, buffer.count)
-            guard count >= 0 else { return .failure(Failure(code: errno)) }
+            guard count >= 0 else { return .failure(Failure(code: errno == EINVAL ? ENOENT : errno)) }
             return .success(buffer.prefix(count).map { UInt8(bitPattern: $0) })
         }
     }

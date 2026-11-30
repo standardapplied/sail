@@ -81,9 +81,10 @@ public struct TerminalPath: Equatable, Sendable {
 
     /// Looking for a path, one place at a time, the first file the workspace finds being the one:
     /// as written when absolute (`~/` the home); else in the folder the terminal reported, then in
-    /// the workspace's root, each place resolving `..` on its own. A path leaving the home (or, for a
-    /// folder outside the home, the root) from every place is not asked, and says so; a folder is never the file; none found says where it
-    /// looked; any other refusal is said in its own words.
+    /// the workspace's root, each place resolving `..` on its own. A path leaving the home (on this
+    /// Mac, the workspace's own folder, the most its files answer) from every place is not asked,
+    /// and says so; a folder is never the file; none found says where it looked; any other refusal
+    /// is said in its own words.
     public struct Lookup: Sendable {
         public enum Next: Equatable, Sendable {
             case ask(Frame)
@@ -97,19 +98,21 @@ public struct TerminalPath: Equatable, Sendable {
 
         let asked: String
         private let root: FileName
+        private let outside: String
         private let unfound: String
         private var queue: [FileName] = []
         private var current: (id: Int32, place: FileName)?
         private var folder = false
         private var id: Int32
 
-        /// Looking for `path`, as the terminal shows it, from the folder the terminal reported, in the
-        /// tree of `root` whose `~` is `home`.
-        public init(path: String, cwd: String?, workspace: String, root: FileName, home: String, firstID: Int32) {
+        /// Looking for `path`, as the terminal shows it, from the folder the terminal reported, in
+        /// `tree`'s files.
+        public init(path: String, cwd: String?, workspace: String, in tree: FileTree, firstID: Int32) {
             asked = path
-            self.root = root
+            root = tree.root
             id = firstID
-            let top = root.shown, bound = top == home || top.hasPrefix(home + "/") ? home : top
+            let top = root.shown, home = tree.home, bound = tree.onThisMac ? top : home
+            outside = "\(path) is outside \(tree.onThisMac ? workspace : "the workspace's home"), so Sail does not look for it."
             let absolute = path.hasPrefix("/") || path.hasPrefix("~/")
             let folder = absolute ? nil : cwd.flatMap { Self.plain($0) ? TerminalPath.resolved(".", in: $0, home: home, within: bound) : nil }
             var named: [String] = []
@@ -137,7 +140,7 @@ public struct TerminalPath: Equatable, Sendable {
 
         /// What it asks first, or says at once of a path leaving the home.
         public mutating func start() -> Next {
-            guard !queue.isEmpty else { return .said("\(asked) is outside the workspace's home, so Sail does not look for it.") }
+            guard !queue.isEmpty else { return .said(outside) }
             return next()
         }
 
