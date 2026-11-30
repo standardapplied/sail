@@ -222,8 +222,9 @@ public final class TabStrip: NSView {
         fades.after.solidOnTheLeft = rightToLeft
     }
 
-    /// A hairline in the middle of the gap between each two neighbours shown, none beside the
-    /// selected tab or the one under the pointer, whose shapes reach into the gap.
+    /// A hairline in the middle of the gap between each two neighbours shown, on whole points so it
+    /// is one crisp pixel, none beside the selected tab or the one under the pointer, whose shapes
+    /// reach into the gap.
     private func placeDividers() {
         dividers.frame = lane.bounds
         let shown = tabs.filter { !$0.isHidden && !$0.dragging }
@@ -231,9 +232,9 @@ public final class TabStrip: NSView {
             let (one, next) = pair
             guard !one.isSelected, !next.isSelected, !one.hovering, !next.hovering else { return nil }
             let gapStart = rightToLeft ? Double(next.frame.maxX) : Double(one.frame.maxX)
-            return NSRect(x: gapStart + (TabRow.gap - Look.hairline) / 2, y: Double(one.frame.midY) - TabDividers.height / 2, width: Look.hairline, height: TabDividers.height)
+            return NSRect(x: (gapStart + (TabRow.gap - Look.hairline) / 2).rounded(), y: (Double(one.frame.midY) - TabDividers.height / 2).rounded(), width: Look.hairline, height: TabDividers.height)
         }
-        dividers.lines = lines.map { dividers.backingAlignedRect($0, options: .alignAllEdgesNearest) }
+        dividers.lines = lines
     }
 
     /// A sideways scroll, a trackpad's or a mouse's with Shift, moves the tabs a tab a step and
