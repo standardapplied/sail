@@ -935,8 +935,8 @@ extension Driver {
     /// median sits well under it; a cost every switch pays, as a layer over the panes is, moves the
     /// median with it, while one busy moment moves one switch.
     static let lookShownMedian = 80.0
-    /// How long a switch's frames may take to be told presented before its figures are read, the
-    /// figures being cleared for the next switch.
+    /// How long a switch may take for every pane's change to be shown and measured and its frames
+    /// told presented before its figures are read, the figures being cleared for the next switch.
     static let switchToldWithin = 0.5
     /// How long the switches' holds wait for the main thread's clock to tick after the last of them
     /// ends: a hold is known only once the tick that ends it has come, and a switch shorter than
@@ -953,7 +953,8 @@ extension Driver {
     /// ``lookSwitchHold``, counted as ours and clipped to each, every switch measured by a main
     /// thread still ticking after it, the worst always said; the median of the four switches' worst
     /// pane waits to show the change at most ``lookShownMedian``, each net of the machine's share
-    /// (``shownWait(_:hold:)``), with a change shown in every switch, the worst always said; over every
+    /// (``shownWait(_:hold:)``), with a change shown and measured in every pane of every switch, each
+    /// one not told by its screen updates and frames in flight, the worst always said; over every
     /// pane, before the switches and after each, nothing but ``OverTerminals``' known views covering
     /// more than a sliver or a corner, none of those painting, and no bitmap given to their layers
     /// during the switches. Reported and not judged: the first
@@ -991,7 +992,12 @@ extension Driver {
             let span = Span(at, CACurrentMediaTime())
             if index > 0 { resolvedLater += SymbolInk.resolutions - resolved } else { resolvedFirst = SymbolInk.resolutions - resolved }
             switches.append((at, setting, (ContinuousClock.now - began) / .milliseconds(1), span))
-            _ = await waitUntil(Self.switchToldWithin) { grid.allSatisfy { $0.terminal.latency.unpresented.isEmpty } }
+            _ = await waitUntil(Self.switchToldWithin) {
+                grid.allSatisfy {
+                    let latency = $0.terminal.latency
+                    return latency.unpresented.isEmpty && latency.outputToShown.count > 0
+                }
+            }
             figures.append(grid.map { $0.terminal.latency })
             overWatch.check(grid, in: root, edged: shell.look.cardEdge != nil, "after switch \(index + 1), in \(shell.look == .dark ? "dark" : "light")")
         }
@@ -1021,7 +1027,13 @@ extension Driver {
         let worstPane = worstSwitch.flatMap { index in waits[index].indices.max { waits[index][$0] < waits[index][$1] } }
         let worstSaid = worstSwitch.flatMap { index in worstPane.map { "switch \(index + 1), pane \(($0) + 1): \(flood(figures[index][$0]).said)" } } ?? "none"
         let medianWait = Self.median(worstBySwitch)
-        let measured = figures.map { $0.filter { $0.outputToShown.count > 0 }.count }
+        let unmeasuredPanes = figures.indices.flatMap { index in
+            grid.indices.filter { figures[index][$0].outputToShown.count == 0 }.map { pane in
+                let figure = figures[index][pane]
+                let flying = figure.unpresented.isEmpty ? "no frame in flight" : "in flight \(figure.unpresented.map(\.description).joined(separator: "; "))"
+                return "switch \(index + 1), pane \(pane + 1): \(figure.screenUpdates) screen updates told, \(flying)"
+            }
+        }
         let changes = grid.indices.map { pane in figures.map { $0[pane].changes }.reduce(0, +) }
         let draws = grid.indices.map { pane in figures.map { $0[pane].refresh.max }.max() ?? 0 }.reduce(0, +)
         var closed = (true, "")
@@ -1070,8 +1082,10 @@ extension Driver {
         let measuredSaid = unmeasured.isEmpty ? "every switch measured" : "switches \(unmeasured.map(String.init).joined(separator: ", ")) not measured: the main thread's clock last ticked before they ended"
         let laterSaid = "ours, clipped to each: \(laterHolds) ms, the median \(Self.ms(laterMedian)) ms; the worst, \(Self.ms(later)) ms, at switch \(worstLater.map(String.init) ?? "none"); "
             + "\(measuredSaid); the first, judged on its own: \(firstHold) ms, its CPU time \(firstCPU) ms"
-        let waitSaid = "a change shown and measured in \(measured.reduce(0, +)) of \(times * grid.count) panes' switches; the worst pane a switch, ours, \(worstBySwitch.map { Self.ms($0) }.joined(separator: ", ")) ms, the median \(Self.ms(medianWait)) ms; "
+        let unmeasuredSaid = unmeasuredPanes.isEmpty ? "" : " (not measured: \(unmeasuredPanes.joined(separator: ", ")))"
+        let waitSaid = "a change shown and measured in \(times * grid.count - unmeasuredPanes.count) of \(times * grid.count) panes' switches\(unmeasuredSaid); the worst pane a switch, ours, \(worstBySwitch.map { Self.ms($0) }.joined(separator: ", ")) ms, the median \(Self.ms(medianWait)) ms; "
             + "the worst, \(Self.ms(worstBySwitch.max() ?? 0)) ms, \(worstSaid); the four panes' longest draws summed \(Self.ms(draws)) ms"
+        print("look switch: \(waitSaid)")
         return [
             ("1: the four panes quiet before the switches (\(quiet ? quietSaid : "a screen still changing after 5 s"))", quiet),
             ("2: every pane drew every look (\(drewSaid))", drawn == times && changes.allSatisfy { $0 >= times }),
@@ -1080,7 +1094,7 @@ extension Driver {
             ("5: the first switch held the main thread at most \(Self.ms(Self.firstSwitchHold)) ms and resolved at most one symbol image per one kept (\(firstSaid))",
              (holds.first?.ours ?? 0) <= Self.firstSwitchHold && resolvedFirst <= keptBefore && !unmeasured.contains(1)),
             ("6: switches 2 to \(times) held the main thread at most \(Self.ms(Self.lookSwitchHold)) ms at their median (\(laterSaid))", laterMedian <= Self.lookSwitchHold && unmeasured.isEmpty),
-            ("7: the median switch's worst pane waited at most \(Self.ms(Self.lookShownMedian)) ms to show the change (\(waitSaid))", medianWait <= Self.lookShownMedian && measured.allSatisfy { $0 > 0 }),
+            ("7: the median switch's worst pane waited at most \(Self.ms(Self.lookShownMedian)) ms to show the change (\(waitSaid))", medianWait <= Self.lookShownMedian && unmeasuredPanes.isEmpty),
             ("8: over every pane, nothing but its own scrim and the dividers covers more than 1 pt or 8 × 8 pt, each of those found, nothing covering more paints, and nothing covering more was painted during the switches "
                 + "(checked \(overWatch.checks) times, before the switches and after each, in both looks; \(overWatch.paints) bitmaps painted; "
                 + "\(overWatch.broken.isEmpty ? "nothing broke the rule" : overWatch.broken.joined(separator: "; ")))",
