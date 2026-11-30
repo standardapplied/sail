@@ -596,7 +596,8 @@ extension Driver {
     /// or in full screen the one the window draws) against `titleRow`; each window button's frame
     /// and its centre against the band's, within 1 pt; the shown tabs 33 pt tall standing on the
     /// row's foot, within half a point; the first tab `tabsIn` past the card's leading edge, or its
-    /// foot just clear of the buttons where they reach further, and no tab's foot over a button; the
+    /// foot just clear of the buttons, or where AppKit starts the accessory, whichever is further,
+    /// and no tab's foot over a button; the
     /// card's top `bandHeight` down, its edge the row's last line; and no view of the shell over a button.
     func bandGeometry() -> (Bool, String) {
         let window = shell.window
@@ -622,7 +623,10 @@ extension Driver {
             let frame = tab.convert(tab.bounds, to: nil), buttons = full ? nil : ShellApp.buttons(of: window)
             let found = rightToLeft ? Double(frame.maxX) : Double(frame.minX)
             var wanted = rightToLeft ? Double(edge.maxX) - ShellApp.tabsIn : Double(edge.minX) + ShellApp.tabsIn
-            if let buttons { wanted = rightToLeft ? min(wanted, Double(buttons.minX) - TabButton.foot) : max(wanted, Double(buttons.maxX) + TabButton.foot) }
+            if let buttons {
+                let stripStart = Double(strip.convert(NSPoint.zero, to: nil).x)
+                wanted = rightToLeft ? min(wanted, Double(buttons.minX) - TabButton.foot) : max(wanted, Double(buttons.maxX) + TabButton.foot, stripStart)
+            }
             said.append(String(format: "the first tab x %.1f–%.1f, %.1f pt high, %.1f pt past the card's edge", frame.minX, frame.maxX, frame.height, rightToLeft ? Double(edge.maxX - frame.maxX) : Double(frame.minX - edge.minX)))
             if abs(found - wanted) >= 0.5 { misses.append(String(format: "the first tab starts at %.1f, not %.1f", found, wanted)) }
         }

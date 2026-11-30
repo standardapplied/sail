@@ -448,12 +448,14 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The first tab starts `tabsIn` past the card's leading edge, so the selected tab stands on the
-    /// card, never over the rail, and its foot never reaches a window button. The accessory reaches
-    /// the window's far edge, so all the row beside the buttons is the title bar's (AppKit sets a
-    /// `.left` accessory's height, its view's frame its width), wherever AppKit starts it. Right to
-    /// left (the strip's direction, the title bar's) AppKit puts the buttons at the window's right
-    /// and the accessory at its left: the strip, whose tabs then run from its right edge, ends there.
-    /// In full screen the strip spans the window. A window showing no buttons leaves the strip as it is.
+    /// card, never over the rail, and its foot never reaches a window button; where AppKit starts
+    /// the accessory further on (9 pt after the buttons on one Mac), the first tab starts there.
+    /// The accessory reaches the window's far edge, so all the row beside the buttons is the title
+    /// bar's (AppKit sets a `.left` accessory's height, its view's frame its width). Right to left
+    /// (the strip's direction, the title bar's) AppKit puts the buttons at the window's right and
+    /// the accessory at its left: the strip, whose tabs then run from its right edge, ends there.
+    /// In full screen the strip spans the window. A window showing no buttons leaves the strip as
+    /// it is.
     func fitTheStrip(fullScreen: Bool) {
         let strip = thisMac.strip
         guard strip.window != nil else { return }

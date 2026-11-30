@@ -172,7 +172,7 @@ import Testing
                 if pane == .sessions {
                     let firstTab = try #require(strip.tabs.first)
                     let tab = firstTab.convert(firstTab.bounds, to: nil), past = Double(tab.minX) - cardStart
-                    let wanted = max(cardStart + ShellApp.tabsIn, buttonsEnd + TabButton.foot)
+                    let wanted = max(cardStart + ShellApp.tabsIn, buttonsEnd + TabButton.foot, Double(strip.convert(NSPoint.zero, to: nil).x))
                     #expect(abs(Double(tab.minX) - wanted) < 0.5, "\(name): the first tab starts \(past) pt past the card's edge, its foot \(Double(tab.minX) - TabButton.foot - buttonsEnd) pt after the buttons")
                     #expect(abs(Double(tab.minY) - (Double(root.bounds.height) - band)) < 0.5 && abs(Double(tab.height) - TabStrip.band) < 0.5,
                             "\(name): the first tab \(tab) is not 33 pt standing on the \(band) pt row's foot")

@@ -61,7 +61,8 @@ import Testing
 
     /// Right to left is AppKit's one answer, the window's title bar's direction: whatever the
     /// strip's own direction was, the strip is placed and runs its tabs that way, its first tab
-    /// `tabsIn` past the card's leading edge, its foot clear of the window buttons.
+    /// `tabsIn` past the card's leading edge, its foot clear of the window buttons, and never before
+    /// where AppKit starts the title bar's accessory.
     @Test func theStripRunsTheWayTheTitleBarIsLaidOut() throws {
         let shell = try WorkbenchLookTests.shell(.light)
         let window = shell.window
@@ -75,7 +76,8 @@ import Testing
         strip.layoutSubtreeIfNeeded()
         let buttons = try #require(ShellApp.buttons(of: window)), first = try #require(strip.tabs.first), card = try #require(shell.thisMac.superview)
         let tab = first.convert(first.bounds, to: nil), edge = card.convert(card.bounds, to: nil)
-        let wanted = titleBar == .rightToLeft ? min(Double(edge.maxX) - ShellApp.tabsIn, Double(buttons.minX) - TabButton.foot) : max(Double(edge.minX) + ShellApp.tabsIn, Double(buttons.maxX) + TabButton.foot)
+        let stripStart = Double(strip.convert(NSPoint.zero, to: nil).x)
+        let wanted = titleBar == .rightToLeft ? min(Double(edge.maxX) - ShellApp.tabsIn, Double(buttons.minX) - TabButton.foot) : max(Double(edge.minX) + ShellApp.tabsIn, Double(buttons.maxX) + TabButton.foot, stripStart)
         let found = titleBar == .rightToLeft ? Double(tab.maxX) : Double(tab.minX)
         #expect(strip.userInterfaceLayoutDirection == titleBar, "the strip runs \(strip.userInterfaceLayoutDirection.rawValue), the title bar \(titleBar.rawValue)")
         #expect(abs(found - wanted) < 0.5, "the first tab \(tab) starts at \(found), not \(wanted): the card \(edge), the window buttons \(buttons)")

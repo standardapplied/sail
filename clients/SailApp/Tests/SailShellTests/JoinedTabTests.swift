@@ -15,8 +15,9 @@ import Testing
         ExitWatch.install()
     }
 
-    /// The shell's window drawn at `scale` pixels a point, read from its top.
-    struct Drawn {
+    /// The shell's window drawn at `scale` pixels a point, read from its top. The window's own view
+    /// draws flipped under its frame view, so its layer is drawn turned over when it says so.
+    @MainActor struct Drawn {
         let context: CGContext
         let pixels: UnsafeMutablePointer<UInt8>
         let scale: Double
@@ -28,8 +29,13 @@ import Testing
             let width = Int(Double(view.bounds.width) * scale), height = Int(Double(view.bounds.height) * scale)
             let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
             context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let layer = try #require(view.layer)
+            if layer.contentsAreFlipped() {
+                context.translateBy(x: 0, y: CGFloat(height))
+                context.scaleBy(x: 1, y: -1)
+            }
             context.scaleBy(x: scale, y: scale)
-            try #require(view.layer).render(in: context)
+            layer.render(in: context)
             pixels = try #require(context.data).bindMemory(to: UInt8.self, capacity: width * height * 4)
             self.scale = scale
             self.width = width
@@ -106,6 +112,7 @@ import Testing
             #expect(strip.tabs[1].isSelected, "\(label): the click chose no tab")
             let drawn = try Drawn(root, scale: scale), tab = Self.fromTop(strip.tabs[1], in: root), card = Self.fromTop(try #require(shell.thisMac.superview), in: root)
             let foot = ShellApp.bandHeight, chrome = look.chrome, canvas = look.canvas
+            #expect(Self.near(drawn.at(Double(card.midX), foot + 10), canvas), "\(label): the drawing is not the window the right way up: the bar over the card is \(drawn.at(Double(card.midX), foot + 10))")
             #expect(abs(Double(tab.height) - TabStrip.band) < 0.5 && abs(Double(tab.maxY) - ShellApp.titleRow) < 0.5 && abs(Double(card.minY) - foot) < 0.5,
                     "\(label): the tab \(tab) does not stand 33 pt tall on the card at \(card.minY)")
             let first = Self.fromTop(strip.tabs[0], in: root)
@@ -230,8 +237,11 @@ import Testing
             #expect(abs(Double(strip.fades.after.frame.maxY) - (ShellApp.titleRow - Look.hairline)) < 0.5, "\(direction.rawValue): the fade covers the card's edge")
             #expect(strip.dotsOnTheFades.after && abs(Double(strip.fadeDots.after.frame.midY) - middle) < 0.5, "\(direction.rawValue): the needs-you dot is not on the fade in the band's middle")
             #expect(abs(Double(strip.count.frame.midY) - middle) < 0.5 && abs(Double(strip.add.frame.midY) - middle) < 0.5, "\(direction.rawValue): the count or + is not in the band's middle")
-            let first = strip.tabs[0], second = strip.tabs[1]
+            let first = strip.tabs[0]
             #expect(abs(Double(first.frame.height) - TabStrip.band) < 0.5 && abs(Double(first.frame.minY)) < 0.5, "\(direction.rawValue): the tab \(first.frame) does not stand on the band's foot")
+            strip.frame = NSRect(x: 0, y: 0, width: 1000, height: ShellApp.titleRow)
+            strip.layoutSubtreeIfNeeded()
+            let second = strip.tabs[1]
             var moved: (TabID, Int)?
             strip.onMove = { moved = ($0, $1) }
             let window = NSWindow(contentRect: strip.frame, styleMask: [.borderless], backing: .buffered, defer: true)
