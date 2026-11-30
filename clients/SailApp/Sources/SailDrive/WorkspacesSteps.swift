@@ -1409,7 +1409,10 @@ extension Driver {
     /// for its mouse-up. There each click is queued behind what the app already has, as a person's
     /// arrives (``queued(_:modifiers:on:meanwhile:)``). Given `meanwhile`, the last click's mouse-up
     /// waits for it: it runs once the view has the mouse-down, inside its own tracking, as an answer
-    /// lands between a person's press and release.
+    /// lands between a person's press and release. That click is queued on every OS: sent straight
+    /// from the drive, itself a job of the main queue, the view's tracking would run inside that job,
+    /// where the main queue `meanwhile` runs on is never served, and wait for ever for its mouse-up
+    /// (CI's drive on macOS 15 hung so).
     func click(
         modifiers: NSEvent.ModifierFlags = [], count: Int = 1, on target: @escaping @MainActor () -> (view: NSView, point: NSPoint)?,
         meanwhile: (@MainActor () async -> Void)? = nil
@@ -1424,6 +1427,7 @@ extension Driver {
         guard let (view, point) = target(), let window = view.window else { return false }
         let location = clickPoint(point, in: view)
         for number in 1 ... clicks {
+            if number == clicks, let meanwhile { return await queued(number, modifiers: modifiers, on: target, meanwhile: meanwhile) }
             func event(_ type: NSEvent.EventType) -> NSEvent? {
                 NSEvent.mouseEvent(
                     with: type, location: location, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -1431,7 +1435,7 @@ extension Driver {
                 )
             }
             guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return false }
-            Self.mouseUp(up, after: number == clicks ? meanwhile : nil, atStart: false)
+            NSApp.postEvent(up, atStart: false)
             NSApp.sendEvent(down)
             await Task.yield()
         }
@@ -1449,7 +1453,6 @@ extension Driver {
     /// the mouse-down and is back in its default mode, at most 5 s later. A click given up before the
     /// app took its mouse-down gets its mouse-up queued behind it, so a mouse-down is never left in
     /// the queue without its mouse-up, which a table's drag tracking would wait on for ever.
-    @available(macOS 27, *)
     private func queued(
         _ number: Int, modifiers: NSEvent.ModifierFlags, on target: @escaping @MainActor () -> (view: NSView, point: NSPoint)?, meanwhile: (@MainActor () async -> Void)?
     ) async -> Bool {
