@@ -4,7 +4,7 @@ import Glibc
 import Darwin
 #endif
 import Foundation
-import SailAPI
+@testable import SailAPI
 @testable import SailFiles
 import SailKitTestSupport
 import SailTerminal
@@ -14,9 +14,10 @@ import Testing
 
 /// A local workspace's files, read from this Mac's disk through the tree a workspace's use, in the
 /// order the panel drives it: admitted at once; a folder listed only when shown, its entries as
-/// the disk holds them, links shown and never followed out of the workspace; a folder that may not
-/// be read or is gone said in words, the workspace's own with Open Settings or coming back with
-/// its folder; a change named within a beat, a tick each fourth.
+/// the disk holds them, links shown and never followed out of the workspace, even through a folder
+/// swapped for a link mid-way; a folder that may not be read or is gone said in words, Open
+/// Settings offered only for this Mac's privacy, the workspace's own coming back with its folder; a
+/// change named within a beat, a tick each fourth, the disk looked at on the source's own queue.
 @Suite(.timeLimit(.minutes(1))) struct LocalFilesTests {
     /// The watch's beats, given by the test one at a time: no clock runs.
     final class Beats: Sendable {
@@ -136,7 +137,9 @@ import Testing
         #expect(panel.names.last == FileTree.truncatedNote(10))
     }
 
-    @Test func aFolderThatMayNotBeReadIsSaidAndTheWorkspacesOwnOffersSettings() async throws {
+    /// A folder whose own permissions keep Sail out is said in words, with nothing to open in
+    /// Settings, which cannot change them.
+    @Test func aFolderThatMayNotBeReadIsSaidAndItsPermissionsOfferNoSettings() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), sail = disk.folder("home/sail"), secret = disk.folder("home/sail/secret")
         disk.file("home/sail/secret/key")
@@ -153,14 +156,14 @@ import Testing
         #expect(listed?.entries.first { $0.name == "key" }?.target == .known(.other), "a link into a folder that may not be searched was not said as unknown")
         let away = disk.folder("away/papers")
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: away)
-        #expect(LocalFiles(folder: away, named: away, home: home).listing(1, FileName(away)) == .filesRefused(id: 1, kind: .known(.notPermitted), message: "Sail may not read papers."))
+        #expect(LocalFiles(folder: away, named: away, home: home).listing(1, FileName(away)) == .filesRefused(id: 1, kind: .known(.failed), message: "Sail may not read papers."))
         #expect(panel.line() == nil, "a refused folder inside spoke for the whole tree")
 
         let papers = disk.folder("home/Documents/papers")
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: papers)
         let refused = Panel(papers, home: home)
         await refused.until { $0.tree.rootKnown }
-        #expect(refused.line() == FilesLine(words: "Sail may not read Documents.", mark: .bad, action: .openSettings))
+        #expect(refused.line() == FilesLine(words: "Sail may not read Documents.", mark: .bad), "Settings was offered for a folder's own permissions")
         #expect(refused.tree.rows.isEmpty)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: papers)
         disk.file("home/Documents/papers/draft.md")
@@ -221,19 +224,24 @@ import Testing
         #expect(panel.heard.filter { $0 == .filesTick }.count == 1)
     }
 
+    /// A link that leads out of the workspace's folder, to a folder, a file or nothing, is a link
+    /// of unknown kind: never followed, and what is out there never said.
     @Test func nothingOutsideTheWorkspacesFolderIsRead() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), sail = disk.folder("home/sail"), elsewhere = disk.folder("elsewhere")
         disk.file("elsewhere/secret")
         disk.link("home/sail/out", to: elsewhere)
+        disk.link("home/sail/out-file", to: elsewhere + "/secret")
+        disk.link("home/sail/out-gone", to: elsewhere + "/gone")
         disk.link("home/sail/up", to: "..")
+        disk.link("home/sail/via", to: "up/elsewhere")
         let panel = Panel(sail, home: home)
         await panel.until { $0.tree.rootKnown }
-        #expect(panel.row("out")?.kind == .folder && panel.row("up")?.kind == .folder)
-        panel.files.send(panel.tree.open(FileName(sail + "/out")))
-        panel.files.send(panel.tree.open(FileName(sail + "/up")))
-        await panel.until { $0.tree.refusals.count == 2 }
-        #expect(panel.names == ["out", "  ~/sail/out is outside ~/sail, so Sail does not go there.", "up", "  ~/sail/up is outside ~/sail, so Sail does not go there."], "\(panel.names)")
+        let links = try #require(panel.tree.folders[FileName(sail)]).entries
+        #expect(links.count == 5 && links.allSatisfy { $0.kind == .known(.link) && $0.target == .known(.other) }, "\(links)")
+        #expect(panel.tree.rows.allSatisfy { $0.kind == .other })
+        #expect(panel.tree.open(FileName(sail + "/out")).isEmpty)
+        #expect(panel.files.listing(6, FileName(sail + "/out")) == .filesRefused(id: 6, kind: .known(.outsideHome), message: "~/sail/out is outside ~/sail, so Sail does not go there."))
         let direct = panel.files.listing(7, FileName(elsewhere))
         #expect(direct == .filesRefused(id: 7, kind: .known(.outsideHome), message: "\(elsewhere) is outside ~/sail, so Sail does not go there."))
         let around = panel.files.listing(8, FileName(sail + "/../../elsewhere"))
@@ -356,10 +364,87 @@ import Testing
         let disk = Scratch()
         let home = disk.folder("home"), sail = disk.folder("home/sail")
         let looked = try LocalDisk.node(Array(disk.file("home/sail/a.md", "first").utf8), following: false).get()
-        let other = disk.file("home/sail/b.md", "second")
+        disk.file("home/sail/b.md", "second")
         let files = LocalFiles(folder: sail, named: "~/sail", home: home)
-        let read = LocalDisk.reading(Array(other.utf8)) { files.sent(3, FileName(sail + "/a.md"), $0, as: looked, from: 0, length: 10) }
+        let other = try #require(LocalDisk.Place.folder(Array(sail.utf8)).get().walked(Array("/b.md".utf8))).get()
+        let read = other.reading { files.sent(3, FileName(sail + "/a.md"), $0, as: looked, from: 0, length: 10) }
         #expect(read == .success(.filesRefused(id: 3, kind: .known(.changed), message: "~/sail/a.md changed while it was read; read it again.")))
+    }
+
+    /// A folder on the way swapped for a link to outside once the walk passed it: the listing, the
+    /// read and the stat answered from where the walk got are of what is inside, and a folder or a
+    /// file swapped for a link where the walk ended is refused as changed, never followed.
+    @Test func aFolderSwappedForALinkMidWayIsListedReadAndLookedAtInsideOnly() throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), sail = disk.folder("home/sail"), outside = disk.folder("outside")
+        disk.file("home/sail/a/sub/f", "inside")
+        disk.link("home/sail/a/sub/l", to: "f")
+        disk.file("outside/sub/f", "OUTSIDE")
+        disk.file("outside/sub/SECRET")
+        let files = LocalFiles(folder: sail, named: "~/sail", home: home)
+        let root = try LocalDisk.Place.folder(Array(sail.utf8)).get()
+        func place(_ relative: String, following: Bool = true) throws -> LocalDisk.Place {
+            try #require(root.walked(Array(relative.utf8), following: following)).get()
+        }
+        let sub = try place("/a/sub"), f = try place("/a/sub/f"), l = try place("/a/sub/l", following: false)
+        try FileManager.default.moveItem(atPath: sail + "/a", toPath: sail + "/a-was")
+        disk.link("home/sail/a", to: outside)
+        let listed = files.listing(1, FileName(sail + "/a/sub"), at: sub)
+        guard case let .filesListing(listing) = listed else { Issue.record("\(listed)"); return }
+        #expect(listing.entries.map(\.name) == ["f", "l"], "a listing went outside")
+        let read = files.read(2, FileName(sail + "/a/sub/f"), at: f, from: 0, length: 100)
+        guard case let .filesData(2, _, bytes, true, true, _) = read else { Issue.record("\(read as Any)"); return }
+        #expect(bytes == Array("inside".utf8), "a read went outside")
+        let inside = try LocalDisk.node(Array((sail + "/a-was/sub/f").utf8), following: false).get()
+        guard case let .filesEntry(3, entry, version) = files.stat(3, FileName(sail + "/a/sub/l"), at: l) else { Issue.record("not a stat"); return }
+        #expect(entry.kind == .known(.link) && entry.target == .known(.file) && version == inside.version, "a stat went outside")
+        #expect(files.listing(4, FileName(sail + "/a/sub")) == .filesRefused(id: 4, kind: .known(.outsideHome), message: "~/sail/a/sub is outside ~/sail, so Sail does not go there."))
+        try FileManager.default.moveItem(atPath: sail + "/a-was/sub", toPath: sail + "/a-was/sub-was")
+        disk.link("home/sail/a-was/sub", to: outside + "/sub")
+        #expect(files.listing(5, FileName(sail + "/a/sub"), at: sub) == .filesRefused(id: 5, kind: .known(.changed), message: "~/sail/a/sub changed while it was listed."))
+        try FileManager.default.moveItem(atPath: sail + "/a-was/sub-was/f", toPath: sail + "/a-was/sub-was/f-was")
+        disk.link("home/sail/a-was/sub-was/f", to: outside + "/sub/f")
+        #expect(files.read(6, FileName(sail + "/a/sub/f"), at: f, from: 0, length: 100) == .filesRefused(id: 6, kind: .known(.changed), message: "~/sail/a/sub/f changed while it was read; read it again."))
+    }
+
+    /// An open file as a test gives it: what it is at each look, and its bytes at each read.
+    final class Given: LocalDisk.Readable {
+        private var nodes: [LocalDisk.Node]
+        private var reads: [Result<[UInt8], LocalDisk.Failure>]
+
+        init(_ nodes: [LocalDisk.Node], _ reads: [Result<[UInt8], LocalDisk.Failure>]) {
+            self.nodes = nodes
+            self.reads = reads
+        }
+
+        var node: LocalDisk.Node {
+            nodes.count > 1 ? nodes.removeFirst() : nodes[0]
+        }
+
+        func bytes(at offset: Int64, count: Int) -> Result<[UInt8], LocalDisk.Failure> {
+            reads.removeFirst()
+        }
+    }
+
+    /// A file written, cut short or failing while it is read is never sent as read: changed, and
+    /// the pane reads again; or why not, Open Settings offered only for this Mac's privacy.
+    @Test func aFileThatChangesWhileReadIsRefusedAsChanged() throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), sail = disk.folder("home/sail"), file = disk.file("home/sail/a.md", "0123456789")
+        let before = try LocalDisk.node(Array(file.utf8), following: false).get()
+        disk.file("home/sail/a.md", "0123456789 and more")
+        let after = try LocalDisk.node(Array(file.utf8), following: false).get()
+        let files = LocalFiles(folder: sail, named: "~/sail", home: home)
+        func read(_ given: Given) -> Frame? {
+            files.sent(4, FileName(file), given, as: before, from: 0, length: 100)
+        }
+        let changed = Frame.filesRefused(id: 4, kind: .known(.changed), message: "~/sail/a.md changed while it was read; read it again.")
+        #expect(read(Given([before, after], [.success(Array("0123456789".utf8))])) == changed, "a file written while read was sent")
+        #expect(read(Given([before], [.success([])])) == changed, "a file cut short while read was sent")
+        #expect(read(Given([before], [.success(Array("0123456789".utf8))])) == .filesData(id: 4, version: before.version, bytes: Array("0123456789".utf8), eof: true, whole: true, digest: Self.digest(Array("0123456789".utf8))))
+        #expect(read(Given([before], [.failure(LocalDisk.Failure(code: EIO))])) == .filesRefused(id: 4, kind: .known(.failed), message: "Sail could not read ~/sail/a.md."))
+        #expect(read(Given([before], [.failure(LocalDisk.Failure(code: EPERM))])) == .filesRefused(id: 4, kind: .known(.notPermitted), message: "Sail may not read a.md."))
+        #expect(read(Given([before], [.failure(LocalDisk.Failure(code: EACCES))])) == .filesRefused(id: 4, kind: .known(.failed), message: "Sail may not read a.md."))
     }
 
     /// A path a terminal shows, cmd-clicked in a local shell, is looked for and found on this Mac's
@@ -480,6 +565,49 @@ import Testing
         let again = await changedUntilTheTick()
         #expect(again == [[FileName(sail + "/docs-link")]], "\(again)")
         files.close()
+    }
+
+    /// A watch set naming one path twice holds it once, at the version it was named with first.
+    @Test func aWatchSetNamingAPathTwiceHoldsItsFirstVersion() async throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), sail = disk.folder("home/sail")
+        let beats = Beats()
+        let files = LocalFiles(folder: sail, named: "~/sail", home: home, limit: 10) { _ in await beats.sleep() }
+        var events = files.events.makeAsyncIterator()
+        files.start()
+        let version = try LocalDisk.node(Array(sail.utf8), following: false).get().version
+        files.send([.filesWatch([WatchedPath(path: FileName(sail), version: version), WatchedPath(path: FileName(sail), version: "older")])])
+        for _ in 0 ..< LocalFiles.beatsPerTick {
+            beats.beat()
+        }
+        var changed: [[FileName]] = []
+        while let event = await events.next() {
+            if case .frame(.filesTick) = event { break }
+            if case let .frame(.filesChanged(paths)) = event { changed.append(paths) }
+        }
+        files.close()
+        #expect(changed.isEmpty, "a path named twice was held at its second version: \(changed)")
+    }
+
+    /// The watch looks at the disk on the source's lister, after what the lister was asked already,
+    /// never on the shared pool of Swift's tasks.
+    @Test func theWatchLooksOnTheListerAfterWhatItWasAskedFirst() async {
+        let disk = Scratch()
+        let home = disk.folder("home"), sail = disk.folder("home/sail")
+        for index in 0 ..< 200 {
+            disk.file("home/sail/f\(index)")
+        }
+        let panel = Panel(sail, home: home)
+        await panel.until { $0.tree.rootKnown }
+        panel.files.lister.suspend()
+        panel.files.send([.filesList(id: 77, path: FileName(sail))])
+        for _ in 0 ..< LocalFiles.beatsPerTick {
+            panel.beats.beat()
+        }
+        panel.files.lister.resume()
+        await panel.until { $0.heard.contains(.filesTick) }
+        let listed = panel.heard.firstIndex { if case let .filesListing(listing) = $0 { listing.id == 77 } else { false } }
+        #expect(listed.map { $0 < panel.heard.firstIndex(of: .filesTick)! } == true, "the watch looked ahead of the lister")
     }
 
     /// The one test on the clock: the watch's own beats make a tick within its second, and a close

@@ -1,15 +1,20 @@
 import Foundation
+import Synchronization
 
 /// A folder on this Mac listed as a workspace: opening it opens a shell there. Home is `~`.
 public struct LocalWorkspace: Hashable, Sendable {
     /// Whether its folder is there for Sail, as last looked.
     public enum Presence: Hashable, Sendable {
+        /// There as last looked, or not looked at yet: one inside a folder macOS guards is found
+        /// until it is opened (``LocalWorkspaces/open(_:)``), so a shell is started in it only once
+        /// opening it says it is there, never on a row's found alone.
         case found
         /// Gone: moved, deleted, or on a disk that is out.
         case notFound
-        /// There, but this Mac's privacy, or a folder's permissions, keep Sail out: `folder` is the
-        /// one macOS asks about ("Documents"). Its shells still open.
-        case mayNotRead(String)
+        /// There, but Sail may not read it: `folder` is the one macOS asks about ("Documents"), and
+        /// `privacy` whether this Mac's privacy keeps Sail out, which Settings may change, rather
+        /// than the folder's own permissions. Its shells still open.
+        case mayNotRead(String, privacy: Bool)
     }
 
     /// What its page offers.
@@ -47,16 +52,16 @@ public struct LocalWorkspace: Hashable, Sendable {
         switch presence {
         case .found: nil
         case .notFound: LocalWords.folderNotFound
-        case let .mayNotRead(folder): LocalWords.mayNotRead(folder)
+        case let .mayNotRead(folder, _): LocalWords.mayNotRead(folder)
         }
     }
 
-    /// What its page offers: New Shell while its folder is there, with Open Settings while closed to
-    /// Sail; while gone, Choose Folder and Remove, and Home neither.
+    /// What its page offers: New Shell while its folder is there, with Open Settings while this
+    /// Mac's privacy keeps Sail out; while gone, Choose Folder and Remove, and Home neither.
     public var offers: [Offer] {
         switch presence {
         case .found: [.newShell]
-        case .mayNotRead: [.newShell, .openSettings]
+        case let .mayNotRead(_, privacy): privacy ? [.newShell, .openSettings] : [.newShell]
         case .notFound: isHome ? [] : [.chooseFolder, .remove]
         }
     }
@@ -66,10 +71,13 @@ public struct LocalWorkspace: Hashable, Sendable {
 /// added, A to Z by name. The same folder, however its path is spelled or linked, is listed once:
 /// adding it again chooses it. Each change is kept in this Mac's defaults at once, as paths alone.
 ///
-/// Every look at the disk runs off the main thread, so a disk that hangs (a network one) never holds
-/// the app; what it found is taken on the main thread. A folder inside one macOS asks the person
-/// about (``isGuarded(_:home:)``) is looked at only once the person opens its workspace, so the
-/// list never brings up macOS's question by itself: until then it is listed as found.
+/// Every look at the disk runs on threads of its own, never the main one or Swift's shared pool, one
+/// at a time per folder, each waited for at most ``patience``: a disk that does not answer (a
+/// network one gone) leaves its workspace as last looked, is asked again only once that look
+/// returns, and holds no other look; adding or choosing a folder looks at that folder alone. What
+/// a look found is taken on the main thread. A folder inside one macOS asks the person about
+/// (``isGuarded(_:home:)``) is looked at only once the person opens its workspace, so the list never
+/// brings up macOS's question by itself: until then it is listed as found.
 @MainActor
 public final class LocalWorkspaces {
     /// Why a path was not added, in words a person reads.
@@ -79,6 +87,7 @@ public final class LocalWorkspaces {
         case notAFolder(String)
         case notPermitted(String)
         case wholeDisk(String)
+        case noAnswer(String)
 
         public var description: String {
             switch self {
@@ -87,6 +96,7 @@ public final class LocalWorkspaces {
             case let .notAFolder(path): "\(path) is not a folder."
             case let .notPermitted(name): LocalWords.mayNotRead(name)
             case let .wholeDisk(name): LocalWords.wholeDisk(name)
+            case let .noAnswer(path): "\(path) did not answer."
             }
         }
     }
@@ -113,6 +123,10 @@ public final class LocalWorkspaces {
 
     /// Where the paths added are kept in this Mac's defaults.
     public static let key = "localWorkspaces"
+    /// How long one look at a folder is waited for.
+    nonisolated public static let patience = Duration.seconds(2)
+    /// Where looks at the disk run, side by side.
+    nonisolated private static let disk = DispatchQueue(label: "sh.standardapplied.sail.local.looks", attributes: .concurrent)
     /// The folders of the home macOS asks the person about before an app reads inside them.
     nonisolated static let guarded = ["Desktop", "Documents", "Downloads"]
 
@@ -125,14 +139,26 @@ public final class LocalWorkspaces {
     private var looksAsked = 0
     /// The workspaces inside a guarded folder the person opened or chose: only these are looked at.
     private var opened: Set<String> = []
+    /// Runs a look at a folder off the main thread and the shared pool.
+    private let run: @Sendable (String, @escaping @Sendable () -> Void) -> Void
+    /// Ends when a look at a folder has been waited for long enough.
+    private let patience: @Sendable (String) async -> Void
+    /// The folders a look is under way at: none is asked again until its look returns.
+    nonisolated private let busy = Mutex<Set<String>>([])
 
     /// This Mac's workspaces with `home` the person's home folder by its real path, the added ones
     /// read from `defaults`: a path kept that is not absolute, is `/` or the home, or is listed
     /// already is passed over, as is anything kept there that is not a path. Nothing is looked at
     /// until ``refresh()``.
-    public init(home: String, defaults: UserDefaults) {
+    public convenience init(home: String, defaults: UserDefaults) {
+        self.init(home: home, defaults: defaults, run: { _, look in Self.disk.async(execute: look) }) { _ in try? await Task.sleep(for: Self.patience) }
+    }
+
+    package init(home: String, defaults: UserDefaults, run: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void, patience: @escaping @Sendable (String) async -> Void) {
         self.home = home
         self.defaults = defaults
+        self.run = run
+        self.patience = patience
         rebuild()
     }
 
@@ -166,11 +192,12 @@ public final class LocalWorkspaces {
     }
 
     /// Looks at every folder it may again: a gone one says Not found, one come back is found again,
-    /// one closed to Sail says so. True when anything shown changed.
+    /// one closed to Sail says so, one that does not answer stays as it was. True when anything
+    /// shown changed.
     @discardableResult
     public func refresh() async -> Bool {
-        let asking = ask(), paths = lookable, home = home
-        return take(await Task.detached { Self.looked(at: paths, home: home) }.value, asked: asking)
+        let asking = ask()
+        return take(await looked(at: lookable), asked: asking)
     }
 
     /// The person opened workspace `path`, its page or a shell in it: it is looked at now and from
@@ -180,15 +207,15 @@ public final class LocalWorkspaces {
     public func open(_ path: String) async -> LocalWorkspace? {
         guard workspace(path) != nil else { return nil }
         opened.insert(path)
-        let asking = ask(), home = home
-        take(await Task.detached { Self.looked(at: [path], home: home) }.value, asked: asking)
+        let asking = ask()
+        take(await looked(at: [path]), asked: asking)
         return workspace(path)
     }
 
-    /// Adds folder `path`, or chooses the workspace already listing that folder, as the list is now.
+    /// Adds folder `path`, or chooses the workspace already listing that folder, as the disk is now.
     public func add(_ path: String) async throws(Refusal) -> Added {
-        let (real, look) = try await lookAgain(choosing: path).get()
-        if let listed = listing(real, look.node) { return .chosen(listed) }
+        let (real, look, listed) = try await chosen(path).get()
+        if let listed { return .chosen(listed) }
         keep(kept + [real])
         return .added(taken(real, look))
     }
@@ -197,10 +224,10 @@ public final class LocalWorkspaces {
     /// page), unless another lists that folder already, which is chosen and `path` left as it was.
     /// Nil for Home, or a path not listed: neither has a folder to choose.
     public func move(_ path: String, to: String) async throws(Refusal) -> Added? {
-        let chosen = await lookAgain(choosing: to)
+        let chosen = await chosen(to)
         guard kept.contains(path) else { return nil }
-        let (real, look) = try chosen.get()
-        if let listed = listing(real, look.node), listed.path != path { return .chosen(listed) }
+        let (real, look, listed) = try chosen.get()
+        if let listed, listed.path != path { return .chosen(listed) }
         keep(kept.map { $0 == path ? real : $0 })
         return .added(taken(real, look))
     }
@@ -216,13 +243,58 @@ public final class LocalWorkspaces {
         return true
     }
 
-    /// Every folder looked at again and folder `path` resolved, off the main thread: a choice is
-    /// matched against the list as it is now, never as last looked.
-    private func lookAgain(choosing path: String) async -> Result<(path: String, look: Look), Refusal> {
-        let asking = ask(), paths = lookable, home = home
-        let (fresh, chosen) = await Task.detached { (Self.looked(at: paths, home: home), Self.folder(at: path, home: home)) }.value
+    /// Folder `path` resolved and looked at, and the workspace listing that folder as the disk is
+    /// now: by its path, or by its node, each workspace whose last look held that node looked at
+    /// again. Nothing else is looked at, so a disk that does not answer elsewhere holds no choice.
+    private func chosen(_ path: String) async -> Result<(path: String, look: Look, listed: LocalWorkspace?), Refusal> {
+        let asking = ask(), home = home
+        guard let chosen = await answer(path, { Self.folder(at: path, home: home) }) else { return .failure(.noAnswer(Self.said(Self.shown(path, home: home)))) }
+        let real: String, look: Look
+        switch chosen {
+        case let .failure(refusal): return .failure(refusal)
+        case let .success(found): (real, look) = found
+        }
+        let holds = { (path: String) in self.looks[path]?.look.node.map { look.node?.isSame(as: $0) == true } == true }
+        let same = all.map(\.path).filter { $0 != real && holds($0) }
+        var fresh = await looked(at: same)
+        fresh[real] = look
         take(fresh, asked: asking)
-        return chosen
+        return .success((real, look, workspace(real) ?? all.first { same.contains($0.path) && holds($0.path) }))
+    }
+
+    /// Each of `paths` looked at side by side: what those that answered found.
+    private func looked(at paths: [String]) async -> [String: Look] {
+        let home = home
+        return await withTaskGroup(of: (String, Look?).self) { group in
+            for path in paths {
+                group.addTask { await (path, self.answer(path) { Self.looked(path, home: home) }) }
+            }
+            var found: [String: Look] = [:]
+            for await (path, look) in group {
+                found[path] = look
+            }
+            return found
+        }
+    }
+
+    /// What `work` finds of folder `path`, run by ``run`` and waited for until ``patience`` for it
+    /// ends: nil when it has not returned by then, or while an earlier look at `path` has not.
+    private func answer<T: Sendable>(_ path: String, _ work: @escaping @Sendable () -> T) async -> T? {
+        guard busy.withLock({ $0.insert(path).inserted }) else { return nil }
+        let run = run, patience = patience
+        return await withCheckedContinuation { waiting in
+            let once = Once(waiting)
+            let waited = Task {
+                await patience(path)
+                once.give(nil)
+            }
+            run(path) { [self] in
+                let found = work()
+                busy.withLock { _ = $0.remove(path) }
+                waited.cancel()
+                once.give(found)
+            }
+        }
     }
 
     /// Folder `real`, just kept, as listed: chosen by the person, so looked at from now on.
@@ -261,25 +333,21 @@ public final class LocalWorkspaces {
         return sorted != all
     }
 
-    /// The workspace listing folder `path`, whose node is `node`: by that path, or by the same node
-    /// reached by another.
-    private func listing(_ path: String, _ node: LocalDisk.Node?) -> LocalWorkspace? {
-        all.first { workspace in
-            workspace.path == path || node.map { node in looks[workspace.path]?.look.node?.isSame(as: node) == true } == true
-        }
+    /// Folder `path` looked at.
+    nonisolated static func looked(_ path: String, home: String) -> Look {
+        look(LocalDisk.node(Array(path.utf8), following: true), at: path, home: home)
     }
 
-    /// Each of `paths`, none twice, looked at.
-    nonisolated static func looked(at paths: [String], home: String) -> [String: Look] {
-        Dictionary(uniqueKeysWithValues: paths.map { path in
-            let presence: LocalWorkspace.Presence, node: LocalDisk.Node?
-            switch LocalDisk.node(Array(path.utf8), following: true) {
-            case let .success(found) where found.kind == .folder: (presence, node) = (.found, found)
-            case let .failure(failure) where failure.notPermitted: (presence, node) = (.mayNotRead(asked(about: path, home: home)), nil)
-            default: (presence, node) = (.notFound, nil)
-            }
-            return (path, Look(presence: presence, node: node, parts: displayed(path)))
-        })
+    /// What `found`, a look at folder `path`, says of it: a folder is there, one Sail may not read
+    /// is there and closed, anything else is gone.
+    nonisolated static func look(_ found: Result<LocalDisk.Node, LocalDisk.Failure>, at path: String, home: String) -> Look {
+        let presence: LocalWorkspace.Presence, node: LocalDisk.Node?
+        switch found {
+        case let .success(found) where found.kind == .folder: (presence, node) = (.found, found)
+        case let .failure(failure) where failure.notPermitted: (presence, node) = (.mayNotRead(asked(about: path, home: home), privacy: failure.privacy), nil)
+        default: (presence, node) = (.notFound, nil)
+        }
+        return Look(presence: presence, node: node, parts: displayed(path))
     }
 
     /// Folder `path` resolved, and what it is.
@@ -291,8 +359,8 @@ public final class LocalWorkspaces {
             return .failure(failure.notPermitted ? .notPermitted(asked(about: path, home: home)) : .notFound(shown))
         case let .success((_, node)) where node.kind != .folder:
             return .failure(.notAFolder(shown))
-        case let .success((real, _)) where LocalDisk.isVolumeRoot(real):
-            return .failure(.wholeDisk(FileManager.default.displayName(atPath: String(decoding: real, as: UTF8.self))))
+        case let .success((real, _)) where real == [0x2F]:
+            return .failure(.wholeDisk(FileManager.default.displayName(atPath: "/")))
         case let .success((real, node)):
             let path = String(decoding: real, as: UTF8.self)
             return .success((path, Look(presence: .found, node: node, parts: displayed(path))))
@@ -315,7 +383,8 @@ public final class LocalWorkspaces {
 
     /// Whether `path` is, or lies inside, a folder macOS asks the person about before an app looks
     /// inside: the home's Desktop, Documents, Downloads or Library (iCloud Drive, other apps' data),
-    /// or any disk but the start-up one, under /Volumes, where a network disk may also hang a look.
+    /// or any disk but the start-up one, under /Volumes. A network or FUSE disk mounted elsewhere is
+    /// looked at as any folder; one that hangs holds only its own look.
     nonisolated static func isGuarded(_ path: String, home: String) -> Bool {
         path.hasPrefix("/Volumes/") || (guarded + ["Library"]).contains { path == home + "/" + $0 || path.hasPrefix(home + "/" + $0 + "/") }
     }
@@ -356,5 +425,21 @@ public final class LocalWorkspaces {
             names[path] = own.suffix(depth).joined(separator: "/")
         }
         return names
+    }
+}
+
+/// A look's waiter, resumed by whichever comes first: the look's answer, or its patience ending.
+private final class Once<T: Sendable>: Sendable {
+    private let waiting: Mutex<CheckedContinuation<T?, Never>?>
+
+    init(_ waiting: CheckedContinuation<T?, Never>) {
+        self.waiting = Mutex(waiting)
+    }
+
+    func give(_ answer: T?) {
+        waiting.withLock { waiting in
+            defer { waiting = nil }
+            return waiting
+        }?.resume(returning: answer)
     }
 }

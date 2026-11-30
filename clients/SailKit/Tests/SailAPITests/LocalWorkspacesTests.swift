@@ -1,6 +1,12 @@
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 import Foundation
 @testable import SailAPI
 import SailKitTestSupport
+import Synchronization
 import Testing
 
 /// A throwaway defaults suite, as this Mac keeps the workspaces' paths.
@@ -11,8 +17,9 @@ func suite() throws -> UserDefaults {
 /// This Mac's workspaces: Home first and always there, then the folders added, A to Z by the name
 /// Finder shows, a parent said where two share a name; the same folder however reached is chosen,
 /// never added twice, as the disk is now; a gone folder says so and comes back with it, and one
-/// closed to Sail keeps working; a folder macOS guards looked at only once opened; every change
-/// kept in this Mac's defaults at once, and nothing but paths kept.
+/// closed to Sail keeps working, Settings offered only for this Mac's privacy; a folder macOS guards
+/// looked at only once opened; a disk that does not answer holds no other look; every change kept
+/// in this Mac's defaults at once, and nothing but paths kept.
 @MainActor @Suite struct LocalWorkspacesTests {
     @Test func homeIsFirstAndAlwaysThereAndTheRestAreAToZ() async throws {
         let disk = Scratch(), defaults = try suite()
@@ -103,7 +110,9 @@ func suite() throws -> UserDefaults {
         #expect(added.workspace.path == real && added.workspace.shownPath == real && added.workspace.name == "papers")
     }
 
-    @Test func onlyAFolderThatIsThereAndNoWholeDiskIsAdded() async throws {
+    /// Any folder that is there is added, a disk of its own included; `/`, the start-up disk itself,
+    /// is not.
+    @Test func onlyAFolderThatIsThereAndNotTheStartUpDiskIsAdded() async throws {
         let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home")
         let list = LocalWorkspaces(home: home, defaults: defaults)
@@ -117,13 +126,14 @@ func suite() throws -> UserDefaults {
         for root in ["/", "/.", disk.path + "/../../../../../../.."] {
             await #expect(throws: LocalWorkspaces.Refusal.wholeDisk(disks), "\(root) was added") { try await list.add(root) }
         }
-        await #expect(throws: LocalWorkspaces.Refusal.wholeDisk(FileManager.default.displayName(atPath: "/dev"))) { try await list.add("/dev") }
         #expect(defaults.object(forKey: LocalWorkspaces.key) == nil && list.all.count == 1)
+        #expect(try await list.add("/dev").workspace.path == "/dev", "a disk of its own was refused")
         #expect(LocalWorkspaces.Refusal.notFound("~/gone").description == "No folder at ~/gone.")
         #expect(LocalWorkspaces.Refusal.notAFolder("~/todo.txt").description == "~/todo.txt is not a folder.")
         #expect(LocalWorkspaces.Refusal.notAPath("workspace").description == "workspace is not a folder’s path.")
         #expect(LocalWorkspaces.Refusal.notPermitted("Documents").description == "Sail may not read Documents.")
         #expect(LocalWorkspaces.Refusal.wholeDisk("Macintosh HD").description == "Macintosh HD is a whole disk. Add a folder on it.")
+        #expect(LocalWorkspaces.Refusal.noAnswer("/Volumes/share").description == "/Volumes/share did not answer.")
     }
 
     @Test func aFolderThatMayNotBeSearchedIsSaidSo() async throws {
@@ -182,8 +192,13 @@ func suite() throws -> UserDefaults {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked)
         await list.refresh()
         let closed = try #require(list.workspace(notes))
-        #expect(closed.presence == .mayNotRead("notes") && closed.rowNote == nil && closed.pageNote == "Sail may not read notes.", "\(closed)")
-        #expect(closed.offers == [.newShell, .openSettings] && closed.offers.map(\.words) == ["New Shell", "Open Settings"])
+        #expect(closed.presence == .mayNotRead("notes", privacy: false) && closed.rowNote == nil && closed.pageNote == "Sail may not read notes.", "\(closed)")
+        #expect(closed.offers == [.newShell], "Settings was offered for a folder's own permissions")
+        let privacy = LocalWorkspaces.look(.failure(LocalDisk.Failure(code: EPERM)), at: home + "/Documents/papers", home: home)
+        #expect(privacy.presence == .mayNotRead("Documents", privacy: true) && privacy.node == nil)
+        let kept = LocalWorkspace(path: home + "/Documents/papers", name: "papers", shownPath: "~/Documents/papers", isHome: false, presence: privacy.presence)
+        #expect(kept.offers.map(\.words) == ["New Shell", "Open Settings"] && kept.pageNote == "Sail may not read Documents.")
+        #expect(LocalWorkspaces.look(.failure(LocalDisk.Failure(code: EACCES)), at: notes, home: home).presence == .mayNotRead("notes", privacy: false))
         #expect(LocalWorkspaces.asked(about: home + "/Documents/papers", home: home) == "Documents")
         #expect(LocalWorkspaces.asked(about: home + "/Downloads", home: home) == "Downloads")
         #expect(LocalWorkspaces.asked(about: home + "/Music/papers", home: home) == "papers")
@@ -253,6 +268,103 @@ func suite() throws -> UserDefaults {
         #expect(try await list.move(notes, to: moved) == .added(list.workspace(moved)!))
         #expect(defaults.stringArray(forKey: LocalWorkspaces.key) == [moved, sail] && list.workspace(notes) == nil)
         await #expect(throws: LocalWorkspaces.Refusal.notFound("~/nowhere")) { try await list.move(moved, to: home + "/nowhere") }
+    }
+
+    /// A folder moved from its workspace's path and added by its new one is added, not chosen as
+    /// that workspace: it is looked at again, gone from its path now, and says so.
+    @Test func aFolderMovedAndAddedByItsNewPathIsAdded() async throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), notes = disk.folder("home/notes")
+        let list = LocalWorkspaces(home: home, defaults: try suite())
+        _ = try await list.add(notes)
+        try FileManager.default.moveItem(atPath: notes, toPath: home + "/archive")
+        #expect(try await list.add(home + "/archive") == .added(try #require(list.workspace(home + "/archive"))), "a folder moved was chosen as where it was")
+        #expect(list.workspace(notes)?.presence == .notFound)
+    }
+
+    /// Looks at the disk as a test runs them: each folder asked noted, `hung`'s held and run only
+    /// when the test answers for it, every other's run at once; patience ends at once for `hung`
+    /// alone, and never for any other.
+    final class Looks: Sendable {
+        let hung: String
+        private let state = Mutex<(asked: [String], held: [@Sendable () -> Void])>(([], []))
+
+        init(hung: String) {
+            self.hung = hung
+        }
+
+        var asked: [String] {
+            state.withLock { $0.asked }
+        }
+
+        func run(_ path: String, _ look: @escaping @Sendable () -> Void) {
+            let held = state.withLock { state in
+                state.asked.append(path)
+                if path == hung { state.held.append(look) }
+                return path == hung
+            }
+            if !held { DispatchQueue.global().async(execute: look) }
+        }
+
+        func patience(_ path: String) async {
+            guard path != hung else { return }
+            let gate = Gate()
+            await withTaskCancellationHandler { await gate.wait() } onCancel: { gate.open() }
+        }
+
+        /// The held looks run: the disk answers at last.
+        func answer() {
+            for look in state.withLock({ state in defer { state.held = [] }; return state.held }) {
+                look()
+            }
+        }
+    }
+
+    /// Opened once, and waited on until then.
+    final class Gate: Sendable {
+        private let state = Mutex<(opened: Bool, waiting: CheckedContinuation<Void, Never>?)>((false, nil))
+
+        func wait() async {
+            await withCheckedContinuation { waiting in
+                let now = state.withLock { state in
+                    if !state.opened { state.waiting = waiting }
+                    return state.opened
+                }
+                if now { waiting.resume() }
+            }
+        }
+
+        func open() {
+            state.withLock { state in
+                state.opened = true
+                defer { state.waiting = nil }
+                return state.waiting
+            }?.resume()
+        }
+    }
+
+    /// A folder whose disk does not answer holds no other: it stays as last looked while the rest
+    /// are looked at, is not asked again until its look returns, and adding another folder looks
+    /// at that folder alone; adding it says it did not answer.
+    @Test(.timeLimit(.minutes(1))) func aFolderThatDoesNotAnswerHoldsNoOtherLook() async throws {
+        let disk = Scratch(), defaults = try suite()
+        let home = disk.folder("home"), share = disk.folder("home/share"), notes = disk.folder("home/notes")
+        defaults.set([share, notes], forKey: LocalWorkspaces.key)
+        let looks = Looks(hung: share)
+        let list = LocalWorkspaces(home: home, defaults: defaults, run: looks.run, patience: looks.patience)
+        try FileManager.default.removeItem(atPath: notes)
+        try FileManager.default.removeItem(atPath: share)
+        #expect(await list.refresh())
+        #expect(list.workspace(share)?.presence == .found && list.workspace(notes)?.presence == .notFound, "\(list.all)")
+        await list.refresh()
+        #expect(looks.asked.filter { $0 == share }.count == 1, "a folder whose look is under way was asked again")
+        let other = disk.folder("home/other"), before = looks.asked.count
+        #expect(try await list.add(other) == .added(try #require(list.workspace(other))))
+        #expect(Array(looks.asked.dropFirst(before)) == [other], "adding looked at other folders: \(looks.asked)")
+        await #expect(throws: LocalWorkspaces.Refusal.noAnswer("~/share")) { try await list.add(share) }
+        looks.answer()
+        await list.refresh()
+        #expect(looks.asked.filter { $0 == share }.count == 2, "a folder whose look returned was not asked again")
     }
 
     /// Two looks under way at once: the one asked last has the word, whichever ends first.
