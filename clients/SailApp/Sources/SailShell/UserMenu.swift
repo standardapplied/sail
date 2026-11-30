@@ -432,7 +432,7 @@ package final class UserMenuView: NSView {
         repaint()
     }
 
-    /// The control plane's square: green connected, teal reconnecting, crimson out of reach.
+    /// The control plane's square: green connected, the working accent reconnecting, crimson out of reach.
     var planeInk: Tint? {
         content.plane == nil ? nil : planeRow.ink
     }
