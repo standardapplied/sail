@@ -82,6 +82,30 @@ import Testing
         _ = shell
     }
 
+    /// Files, moved 4 pt under a still pointer as the files panel shows, goes dark where the
+    /// pointer is now off its box, and lights again as the panel hides and Files comes back.
+    @Test func theBarsFilesFollowsAStillPointerAsThePanelToggles() throws {
+        let door = try FakeRunnerDoor(person: "uday")
+        let (shell, bench) = try FilesPanelTests.shell(door)
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = bench
+        defer { window.orderOut(nil) }
+        bench.layoutSubtreeIfNeeded()
+        let files = bench.bar.files, resting = NSPoint(x: files.box.minX + 1, y: files.box.midY), at = files.convert(resting, to: nil)
+        bench.bar.pointer = { at }
+        let entered = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: at, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        try #require(Hover.of(files)).mouseEntered(with: entered)
+        try #require(files.hovered, "Files did not light under the pointer")
+        bench.toggleFiles(nil)
+        bench.layoutSubtreeIfNeeded()
+        try #require(files.convert(at, from: nil).x < files.box.minX, "Files did not move from under the pointer")
+        #expect(!files.hovered, "Files moved from under the pointer kept its hover")
+        bench.toggleFiles(nil)
+        bench.layoutSubtreeIfNeeded()
+        #expect(files.hovered, "Files come back under the pointer stayed dark")
+        _ = shell
+    }
+
     /// A rail item under the pointer takes the hover fill on its wash and its icon in ink; the
     /// chosen one keeps its own wash.
     @Test func aRailItemUnderThePointerTakesTheHoverFill() throws {
