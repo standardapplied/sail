@@ -1359,31 +1359,50 @@ extension Driver {
     }
 
     /// `count` clicks on the view and the point in it that `target` names, numbered as a person's
-    /// double-click numbers them, each mouse-down and mouse-up queued together behind what the app
-    /// already has, as a person's arrive, and taken by the app's own event loop, its monitors and the
-    /// view's tracking. As the app takes the mouse-down off the queue `target` is asked again: what
-    /// was queued before it (a list's fresh answer) may have remade or moved a row since. Where it
-    /// still is, the queued click goes on untouched; where it is not found as the window stands,
-    /// the window is laid out (a list that answer reloaded has its row views again) and asked once
-    /// more; moved, the mouse-down is taken there and its mouse-up put first in the queue (the queued
-    /// one, left behind, reaches a view that saw no mouse-down); gone, the click lands where it was
-    /// queued, as a pointer left there. Each returns once the app took its mouse-down and is back in
-    /// its default mode, at most 5 s later. Queued, not sent straight to the app: on macOS 27 the
-    /// window holds a mouse-down sent straight to it for its gesture recognizers, the click chooses
-    /// nothing, and the held mouse-down later reaches a table's drag tracking, which waits for ever
-    /// for its mouse-up.
+    /// double-click numbers them, each returning once the app has taken its mouse-down. Before
+    /// macOS 27 each mouse-down is sent straight through the app with its mouse-up queued behind it,
+    /// so the view's own tracking takes both and the click is over before the step goes on, as CI's
+    /// runner (macOS 15) has always driven it. On macOS 27 the window holds a mouse-down sent
+    /// straight to it for its gesture recognizers: the click chooses nothing, and the held mouse-down
+    /// later reaches a table's drag tracking, which waits for ever for its mouse-up. There the click
+    /// is queued behind what the app already has, as a person's arrives (``queued(_:modifiers:on:)``).
     func click(modifiers: NSEvent.ModifierFlags = [], count: Int = 1, on target: @escaping @MainActor () -> (view: NSView, point: NSPoint)?) async -> Bool {
         for number in 1 ... max(1, count) {
-            guard await clicked(number, modifiers: modifiers, on: target) else { return false }
+            if #available(macOS 27, *) {
+                guard await queued(number, modifiers: modifiers, on: target) else { return false }
+            } else {
+                guard let (view, point) = target(), let window = view.window else { return false }
+                let location = clickPoint(point, in: view)
+                func event(_ type: NSEvent.EventType) -> NSEvent? {
+                    NSEvent.mouseEvent(
+                        with: type, location: location, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 0, clickCount: number, pressure: type == .leftMouseDown ? 1 : 0
+                    )
+                }
+                guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return false }
+                NSApp.postEvent(up, atStart: false)
+                NSApp.sendEvent(down)
+                await Task.yield()
+            }
         }
         return true
     }
 
-    private func clicked(_ number: Int, modifiers: NSEvent.ModifierFlags, on target: @escaping @MainActor () -> (view: NSView, point: NSPoint)?) async -> Bool {
+    /// A mouse-down queued behind what the app already has. What was queued before it (a list's
+    /// fresh answer) may have remade or moved its row by the time the app takes it, and may have left
+    /// the window's layout owed, so a view found then can be one the next layout throws away (the
+    /// row's ⋯ just after a relist, whose click then opened nothing). So as the app takes it off the
+    /// queue the window is laid out and `target` asked again, and the mouse-down is taken where
+    /// `target` names then, its mouse-up first in the queue, as a person's click lands on what is
+    /// under the pointer as it arrives; named nowhere, the click lands where it was queued, as a
+    /// pointer left there. It returns once the app took the mouse-down and is back in its default
+    /// mode, at most 5 s later.
+    @available(macOS 27, *)
+    private func queued(_ number: Int, modifiers: NSEvent.ModifierFlags, on target: @escaping @MainActor () -> (view: NSView, point: NSPoint)?) async -> Bool {
         let id = Self.nextClick()
-        func place(laidOut: Bool) -> (window: Int, location: NSPoint)? {
+        func place() -> (window: Int, location: NSPoint)? {
             guard let (view, point) = target(), let window = view.window else { return nil }
-            return (window.windowNumber, laidOut ? clickPoint(point, in: view) : view.convert(point, to: nil))
+            return (window.windowNumber, clickPoint(point, in: view))
         }
         func event(_ type: NSEvent.EventType, at place: (window: Int, location: NSPoint)) -> NSEvent? {
             NSEvent.mouseEvent(
@@ -1391,7 +1410,7 @@ extension Driver {
                 windowNumber: place.window, context: nil, eventNumber: id, clickCount: number, pressure: type == .leftMouseDown ? 1 : 0
             )
         }
-        guard let queuedAt = place(laidOut: true), let queued = event(.leftMouseDown, at: queuedAt), let queuedUp = event(.leftMouseUp, at: queuedAt) else { return false }
+        guard let queuedAt = place(), let queued = event(.leftMouseDown, at: queuedAt) else { return false }
         var taken = false
         let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { seen in
             guard seen.eventNumber == id else { return seen }
@@ -1399,15 +1418,13 @@ extension Driver {
                 CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) { taken = true }
                 CFRunLoopWakeUp(CFRunLoopGetMain())
             }
-            if let at = place(laidOut: false), at == queuedAt { return seen }
-            seen.window?.layoutIfNeeded()
-            guard let at = place(laidOut: true), at != queuedAt, let down = event(.leftMouseDown, at: at), let up = event(.leftMouseUp, at: at) else { return seen }
+            let at = place() ?? queuedAt
+            guard let down = event(.leftMouseDown, at: at), let up = event(.leftMouseUp, at: at) else { return seen }
             NSApp.postEvent(up, atStart: true)
             return down
         }
         defer { monitor.map(NSEvent.removeMonitor) }
         NSApp.postEvent(queued, atStart: false)
-        NSApp.postEvent(queuedUp, atStart: false)
         return await waitUntil(5) { taken }
     }
 

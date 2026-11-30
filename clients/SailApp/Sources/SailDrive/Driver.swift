@@ -1120,9 +1120,9 @@ extension Timer {
 
 /// A menu chosen from while AppKit tracks it, once the menu itself says its tracking began
 /// (`NSMenu.didBeginTrackingNotification`): a turn of that tracking loop later the menu is put
-/// away and `choose` done, and `done` comes true. A menu a queued click opens opens as the app
-/// takes the click, a turn or more after it was queued, so neither the click's return nor a time
-/// can say it opened; only the menu can. Abandoned (its step gave up waiting), a menu that opens
+/// away and `choose` done, and `done` comes true. On macOS 27, where the drive's clicks are
+/// queued, a menu a click opens opens as the app takes the click, a turn or more after it was
+/// queued, so neither the click's return nor a time can say it opened; only the menu can. Abandoned (its step gave up waiting), a menu that opens
 /// later is put away and nothing chosen, so no later step runs under it.
 @MainActor
 final class MenuTracked: NSObject {
