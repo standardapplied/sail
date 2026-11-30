@@ -13,8 +13,9 @@ import SailTestPasskey
 /// folder, where the drive makes the files its steps use; `SAIL_SIGNING=on` says the build is signed;
 /// `SAIL_DRIVE_GOLDENS=on` answers every control-plane call from the server's goldens;
 /// `SAIL_DRIVE_LOCAL=on` says it runs on a build Mac, not CI's runner; `--steps` runs the script's
-/// opening and then only the chosen steps (``Script/plan(choosing:)``). Never shipped:
-/// it is its own executable, bundled only for CI's drive runs.
+/// opening and then only the chosen steps (``Script/plan(choosing:)``), whose numbers it writes to
+/// `<out>/plan`, so `ci/drive` knows which step a run is in. Never shipped: it is its own
+/// executable, bundled only for CI's drive runs.
 LineBuffered.standardOutput()
 ExitWatch.watchExceptions()
 let arguments = CommandLine.arguments
@@ -46,6 +47,12 @@ do throws(PlanRefused) {
     plan = try script.plan(choosing: value(after: "--steps").map { $0.split(separator: ",").map(String.init) })
 } catch {
     FileHandle.standardError.write(Data("the drive script \(scriptPath) cannot run the steps asked: \(error.reason)\n".utf8))
+    exit(2)
+}
+do {
+    try plan.map { "\($0 + 1)\n" }.joined().write(to: out.appending(path: "plan"), atomically: true, encoding: .utf8)
+} catch {
+    FileHandle.standardError.write(Data("the drive cannot write its plan into \(out.path): \(error)\n".utf8))
     exit(2)
 }
 ExitMark.arm(at: out.appending(path: "exited"))

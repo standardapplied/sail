@@ -209,8 +209,9 @@ extension Driver {
     }
 
     /// Clicks the tree row of `path` on its name, as a person chooses a row, clear of the folder's
-    /// disclosure, which a press in its slot opens instead; the row found again as the app takes
-    /// each click (``Driver/click(modifiers:count:on:)``).
+    /// disclosure, which a press in its slot opens instead; found by its path as
+    /// ``Driver/click(modifiers:count:on:)`` asks for it, so a double-click's second click lands on
+    /// the row found for the first.
     private func clickName(_ path: String, in shown: FilesShown, twice: Bool = false) async -> Bool {
         let list = shown.list
         return await click(count: twice ? 2 : 1) {

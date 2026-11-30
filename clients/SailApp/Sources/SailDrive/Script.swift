@@ -14,8 +14,9 @@ struct Script: Decodable {
     /// The offsets of the steps a launch runs: every step when `chosen` is nil; otherwise the
     /// opening's, then every later step whose name starts with one of `chosen`; a `FROM..` every
     /// step from the first whose name starts with FROM to the script's end, and a `FROM..TO` to the
-    /// last whose name starts with TO. A prefix no step's name starts with, a TO before its FROM, or
-    /// an opening no step is named, is said rather than run as nothing.
+    /// last whose name starts with TO. A prefix no step's name starts with, a TO before its FROM, an
+    /// opening no step is named, or a choice of only steps inside the opening, is said rather than
+    /// run as nothing or as the opening alone.
     func plan(choosing chosen: [String]?) throws(PlanRefused) -> [Int] {
         guard let chosen else { return Array(steps.indices) }
         let names = steps.map { $0.name ?? "" }
@@ -42,7 +43,9 @@ struct Script: Decodable {
             guard last >= from[0] else { throw PlanRefused(reason: "no step starting \"\(bounds[1])\" comes after the first starting \"\(bounds[0])\"") }
             picked.formUnion(from[0] ... last)
         }
-        return Array(0 ..< opened + 1) + picked.filter { $0 > opened }.sorted()
+        let later = picked.filter { $0 > opened }.sorted()
+        guard !later.isEmpty else { throw PlanRefused(reason: "\(chosen.joined(separator: ",")) chooses only steps of the script's opening, which runs anyway") }
+        return Array(0 ..< opened + 1) + later
     }
 }
 

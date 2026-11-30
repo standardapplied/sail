@@ -394,12 +394,12 @@ extension Driver {
     }
 
     /// The window's own hit testing: a tab's middle reaches the tab, which never moves the window;
-    /// the strip's empty end and the row just after the window's buttons reach no tab and no view
-    /// inside the window's content, but a view that moves the window, which takes the drag and
-    /// performs the double-click System Settings names: inside `NSTitlebarView` on macOS 15; beside
-    /// the buttons, on macOS 27, whose title bar view no longer spans that gap, the full-size
-    /// content view itself, under the title bar. The double-click itself cannot be made in process
-    /// (a made event handed to the title bar's view crashes the app; see the spec's report).
+    /// the strip's empty end and the row just after the window's buttons reach no tab, and a view
+    /// inside the title bar's own view (`NSTitlebarView`) that moves the window, which takes the drag
+    /// and performs the double-click System Settings names. On macOS 27, whose title bar view no
+    /// longer spans the gap beside the buttons, the full-size content view itself, under the title
+    /// bar, is taken too, and no other view. The double-click itself cannot be made in process (a
+    /// made event handed to the title bar's view crashes the app; see the spec's report).
     private func stripHits() -> (Bool, String) {
         let window = shell.window
         guard let frame = window.contentView?.superview, let tab = workbench.strip.tabs.first, let middle = tabMiddle(0),
@@ -416,9 +416,10 @@ extension Driver {
             let empty = frame.hitTest(point)
             let chain = empty.map { sequence(first: $0, next: \.superview).map { "\(type(of: $0))" } } ?? []
             let onTab = empty.map { view in strip.tabs.contains { view === $0 || view.isDescendant(of: $0) } } ?? false
-            let inContent = empty.map { view in window.contentView.map { view !== $0 && view.isDescendant(of: $0) } ?? true } ?? true
-            let moves = empty?.mouseDownCanMoveWindow == true
-            return (!onTab && !inContent && moves, "\(name) hits \(chain.joined(separator: " < "))\(moves ? "" : ", which does not move the window")")
+            var titleBar = chain.contains("NSTitlebarView")
+            if #available(macOS 27, *) { titleBar = titleBar || empty != nil && empty === window.contentView }
+            let titleBars = !onTab && titleBar && empty?.mouseDownCanMoveWindow == true
+            return (titleBars, "\(name) hits \(chain.joined(separator: " < "))")
         }
         let onTab = (hit === tab || hit?.isDescendant(of: tab) == true) && !tab.mouseDownCanMoveWindow
         return (onTab && said.allSatisfy(\.0), "a tab's middle hits \(hit.map { "\(type(of: $0))" } ?? "nothing"); " + said.map(\.1).joined(separator: "; "))

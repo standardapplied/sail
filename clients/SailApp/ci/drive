@@ -246,23 +246,39 @@ mkfifo -m 600 "$SAIL_DRIVE_SHOTS"
 take_shots &
 shooter=$!
 
-# Watches a run's output while it runs. A step that prints nothing past its budget is hung: the
-# larger of 60 s and the step's own `seconds` plus 30 (a step whose own waits are longer declares
-# them there), so a step is never ended inside its own time. Every thread of the drive is sampled
+# The step RUN is in, as "BUDGET step N, NAME": the first of the steps it runs (the drive writes
+# their numbers to OUT/RUN/plan as it starts) after the last one it printed, its quit after the
+# last, or its start before it wrote them. BUDGET is the larger of 60 s and the step's own
+# `seconds` plus 30 (a step whose own waits are longer declares them there).
+current_step() {
+  local run=$1 script=$2 said
+  said=$(grep -E '^drive [0-9]+ ' "$out_dir/$run-output.txt" 2> /dev/null | tail -1 | awk '{ print $2 }' || true)
+  python3 -c '
+import json, os, sys
+steps = json.load(open(sys.argv[1]))["steps"]
+said, plan = int(sys.argv[2]), sys.argv[3]
+if not os.path.exists(plan):
+    print(60, "its start, before it wrote which steps it runs")
+    sys.exit()
+n = next((each for each in map(int, open(plan)) if each > said), len(steps) + 1) - 1
+s = steps[n] if n < len(steps) else {"name": "its quit, after the last step"}
+print(int(max(60, s.get("seconds", 0) + 30)), "step %d, %s" % (n + 1, s["name"]))' "$script" "${said:-0}" "$out_dir/$run/plan"
+}
+
+# Watches a run's output while it runs. A step that prints nothing past its budget
+# (`current_step`) is hung, so a step is never ended inside its own time. Every thread of the drive is sampled
 # for 5 s into OUT, the step is named in $private_dir/$run-hung, and the drive is ended. It is
 # disowned, so it ends itself once this ci/drive is gone, however that ended: a watcher left
 # behind would judge a later drive into the same OUT by this run's output.
 watch_drive() {
-  local run=$1 script=$2 log=$out_dir/$1-output.txt seen=-1 quiet=0 size pids last done budget step
+  local run=$1 script=$2 log=$out_dir/$1-output.txt seen=-1 quiet=0 size pids budget step
   while sleep 5 && kill -0 $$ 2> /dev/null; do
     pids=$(drives)
     [[ -n $pids ]] || continue
     size=$(wc -c < "$log" 2> /dev/null || echo 0)
     if [[ $size != "$seen" ]]; then seen=$size quiet=0; continue; fi
     quiet=$((quiet + 5))
-    last=$(grep -E '^drive [0-9]+ ' "$log" | tail -1 || true)
-    done=$(awk '{ print $2 }' <<< "${last:-drive 0}")
-    read -r budget step < <(python3 -c 'import json, sys; steps = json.load(open(sys.argv[1]))["steps"]; n = int(sys.argv[2]); s = steps[n] if n < len(steps) else {"name": "its quit, after the last step"}; print(int(max(60, s.get("seconds", 0) + 30)), "step %d, %s" % (n + 1, s["name"]))' "$script" "$done")
+    read -r budget step < <(current_step "$run" "$script")
     (( quiet >= budget )) || continue
     echo "ci/drive: the $run run printed nothing for $quiet s, past the ${budget} s budget of $step: it is hung" >&2
     sample $pids 5 -file "$out_dir/$run-hung.txt" > /dev/null 2>&1 || true
@@ -278,7 +294,7 @@ watch_drive() {
 # it printed. `open` tells nothing of the app's exit status, so a run passes only when all of these
 # hold, and returns: 0 passed; 1 a step failed; 125 a step hung past its budget (`watch_drive`
 # named it and sampled the drive); 124 the alarm ended `open` (a hang, the drive then ended); 134 a crash or a hang at quit (no mark of a clean exit, or a new SailDrive crash report),
-# or no report, said with the last step the run printed and the signal that ended it, if one did.
+# or no report, said with the step the app went in and the signal that ended it, if one did.
 # Its folder and output are removed first, so an earlier run's report never passes.
 # SAIL_DRIVE_ALARM_SECONDS (600) bounds it; ci/drive's own check of these sets it short.
 open_drive() {
@@ -313,8 +329,7 @@ open_drive() {
     return 124
   fi
   local last ended
-  last=$(grep -E '^drive [0-9]+ ' "$out_dir/$run-output.txt" | tail -1 | cut -d: -f1 | cut -d' ' -f2,3 || true)
-  last="its last step said was ${last:-none (no step ran)}"
+  last="it went in $(current_step "$run" "$script" | cut -d' ' -f2- || true)"
   crashes=$(find "$HOME/Library/Logs/DiagnosticReports" -name 'SailDrive*.ips' -newer "$private_dir/$run-started" 2> /dev/null || true)
   if [[ -n $crashes ]]; then
     echo "ci/drive: the $run run FAILED: it left a crash report ($last): $crashes" >&2

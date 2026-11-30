@@ -544,11 +544,12 @@ final class Driver {
     /// `keys` presses of "x" one each `interval` ms, the line cleared after, and the latency
     /// against the spec's budgets: key to bytes written p95 ≤ 2 ms; output to frame committed p50 ≤ 1
     /// refresh and p95 ≤ 2; and, on frames the display reported a presentation time for (the CI
-    /// display reports few or none), output to presented p50 ≤ 2 refreshes and p95 ≤ 3, and key to
-    /// echo on the display p95 ≤ 50 ms. Estimated presentation times are reported, never gated. A
-    /// window's frame reaches the glass through WindowServer's next composite, a refresh after it
-    /// is committed at the earliest: a real 60 Hz panel (a build Mac's) tells a frame committed
-    /// 0.6 ms after its output and done on the GPU 1.2 ms later presented 23 ms after its output.
+    /// display reports few or none), key to echo on the display p95 ≤ 50 ms, and output to presented
+    /// against the drive's own budget, p50 ≤ 2 refreshes and p95 ≤ 3, a refresh looser than
+    /// the spec's 1 and 2: a window's frame reaches the glass through WindowServer's next composite,
+    /// a refresh after it is committed at the earliest, and a real 60 Hz panel (a build Mac's) tells
+    /// a frame committed 0.6 ms after its output and done on the GPU 1.2 ms later presented 23 ms
+    /// after its output. Estimated presentation times are reported, never gated.
     func measure(_ keys: Int, interval: Int, name: String) async -> (Bool, String) {
         resetLatency()
         let start = ContinuousClock.now
@@ -1122,17 +1123,15 @@ extension Timer {
 /// (`NSMenu.didBeginTrackingNotification`): a turn of that tracking loop later the menu is put
 /// away and `choose` done, and `done` comes true. On macOS 27, where the drive's clicks are
 /// queued, a menu a click opens opens as the app takes the click, a turn or more after it was
-/// queued, so neither the click's return nor a time can say it opened; only the menu can. Abandoned (its step gave up waiting), a menu that opens
-/// later is put away and nothing chosen, so no later step runs under it.
+/// queued, so neither the click's return nor a time can say it opened; only the menu can. Abandoned
+/// (its step gave up waiting), it stops observing and nothing of it stays registered, so a later
+/// menu, even one holding the same item title, is never put away by it.
 @MainActor
 final class MenuTracked: NSObject {
     private(set) var done = false
     private var abandoned = false
     private let matches: @MainActor (NSMenu) -> Bool
     private let choose: @MainActor (NSMenu) -> Void
-    /// Every one still waiting for its menu, held here (the notification center holds none) until
-    /// its menu is tracked, so one its step abandoned still puts a late menu away.
-    private static var waiting: [MenuTracked] = []
 
     /// `menu` itself, the one a step holds.
     convenience init(_ menu: NSMenu, choose: @escaping @MainActor (NSMenu) -> Void) {
@@ -1149,7 +1148,6 @@ final class MenuTracked: NSObject {
         matches = matching
         self.choose = choose
         super.init()
-        Self.waiting.append(self)
         NotificationCenter.default.addObserver(self, selector: #selector(began(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
     }
 
@@ -1162,12 +1160,12 @@ final class MenuTracked: NSObject {
 
     func abandon() {
         abandoned = true
+        NotificationCenter.default.removeObserver(self)
     }
 
     @objc private func began(_ note: Notification) {
         guard let menu = note.object as? NSMenu, matches(menu) else { return }
         NotificationCenter.default.removeObserver(self)
-        Self.waiting.removeAll { $0 === self }
         Timer.onMain(after: 0) { [self] in
             menu.cancelTracking()
             if !abandoned { choose(menu) }
