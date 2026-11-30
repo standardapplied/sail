@@ -19,6 +19,8 @@ final class ConversationView: NSView {
     static let narrow = 480.0
 
     static let fade = 28.0
+    /// How far Jump to Latest floats above the pane's bottom edge.
+    static let jumpInset = 8.0
 
     let scroll: QuietScrollView
     let document = FlippedView()
@@ -109,10 +111,10 @@ final class ConversationView: NSView {
         fade.look = ink.look
     }
 
-    /// The card row and the choice whose own words hold the keys.
+    /// The card row and the choice whose own words hold the window's keys, key or not.
     var typing: (row: Int, choice: Int)? {
         for (row, view) in live {
-            if let choice = (view as? RequestCard)?.choices.firstIndex(where: { $0.field.map(KeyHolder.holds) == true }) { return (row, choice) }
+            if let choice = (view as? RequestCard)?.choices.firstIndex(where: { $0.field.map(KeyHolder.isFirst) == true }) { return (row, choice) }
         }
         return nil
     }
@@ -177,7 +179,8 @@ final class ConversationView: NSView {
 
     /// Card `view` changes its height under the pointer: through the draw that follows, what is in
     /// sight stays where it is, unless that puts the card's foot, in sight before, out of sight;
-    /// then the foot stays in sight, the pane following the bottom again once it is there.
+    /// then the foot stays in sight, clear of Jump to Latest, the pane following the bottom again
+    /// once it is there.
     func keep(_ view: RowView) {
         guard let index = live.first(where: { $0.value === view })?.key else { return }
         keeping = foot(of: index) <= Double(scroll.contentView.bounds.maxY) ? index : nil
@@ -191,10 +194,10 @@ final class ConversationView: NSView {
     private func keepFoot() {
         guard let index = keeping, tops.indices.contains(index) else { return }
         keeping = nil
-        let shown = scroll.contentView.bounds, foot = foot(of: index)
-        guard foot > Double(shown.maxY) else { return }
+        let shown = scroll.contentView.bounds, foot = foot(of: index), under = Self.gap + Self.jumpInset + ButtonSize.small.height
+        guard foot > Double(shown.maxY) - under else { return }
         let bottom = max(0, Double(document.frame.height) - Double(shown.height))
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(bottom, foot + Self.gap - Double(shown.height))))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(bottom, foot + under - Double(shown.height))))
     }
 
     /// Only the working line's time changed.
@@ -280,7 +283,7 @@ final class ConversationView: NSView {
         jump.isHidden = pinned || rows.isEmpty
         raised.isHidden = jump.isHidden
         let jumpSize = jump.fittingSize
-        jump.frame = NSRect(x: (Double(bounds.width) - Double(jumpSize.width)) / 2, y: Double(bounds.height) - 8 - Double(jumpSize.height), width: Double(jumpSize.width), height: Double(jumpSize.height))
+        jump.frame = NSRect(x: (Double(bounds.width) - Double(jumpSize.width)) / 2, y: Double(bounds.height) - Self.jumpInset - Double(jumpSize.height), width: Double(jumpSize.width), height: Double(jumpSize.height))
         raised.frame = jump.alignmentRect(forFrame: jump.frame)
         fade.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: Self.fade)
     }

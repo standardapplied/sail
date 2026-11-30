@@ -122,7 +122,7 @@ final class ChatPane: NSView, CardHost {
     /// place scrolled to, a banner shown, and the keys.
     func paint(_ look: Look) {
         guard look != ink.look else { return }
-        let held = holdsKeys, typing = rows.typing
+        let held = KeyHolder.isFirst(composer.field), typing = rows.typing
         let draft = composer.text
         ink = ChatInk(look: look, mono: ink.mono)
         [header, empty, composer, skills].forEach { $0.removeFromSuperview() }

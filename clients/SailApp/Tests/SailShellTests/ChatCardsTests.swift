@@ -273,6 +273,11 @@ import Testing
         view.rows.scroll.contentView.bounds.contains(part.convert(part.bounds, to: view.rows.document))
     }
 
+    /// `part` is clear of Jump to Latest: the pill is hidden or does not meet it.
+    static func clearOfJump(_ part: NSView, of view: ChatPane) -> Bool {
+        view.rows.jump.isHidden || !part.convert(part.bounds, to: view.rows).intersects(view.rows.jump.frame)
+    }
+
     static func atBottom(_ view: ChatPane) -> Bool {
         abs(Double(view.rows.scroll.contentView.bounds.maxY) - Double(view.rows.document.frame.height)) < 1
     }
@@ -375,6 +380,7 @@ import Testing
         line.onToggle()
         view.layoutSubtreeIfNeeded()
         #expect(Self.inSight(card.foot, of: view) && Self.onScreen(line, in: view) < near - 1, "where the words do not fit under the line, the buttons left sight")
+        #expect(Self.clearOfJump(card.foot, of: view), "the buttons came to rest under Jump to Latest")
         line.onToggle()
         scroll(roomUnderTheFoot: -40)
         let low = Self.onScreen(line, in: view)
@@ -382,6 +388,21 @@ import Testing
         line.onToggle()
         view.layoutSubtreeIfNeeded()
         #expect(abs(Self.onScreen(line, in: view) - low) < 1, "a foot out of sight before was pulled into sight")
+        view.stopFollowing()
+    }
+
+    /// Opening what Always Allow keeps on a card followed at the bottom with a row under it, at a
+    /// wide window and at the least window's width: the buttons stay in sight, clear of Jump to Latest.
+    @Test(arguments: [900.0, 416]) func whatAlwaysAllowKeepsOpensClearOfJumpToLatestOverARowUnder(width: Double) async throws {
+        let desk = try Self.long()
+        try desk.append("permission", to: Self.six, Self.keeps)
+        try desk.append("message", to: Self.six, ["text": "After it, long enough to take a line or two in the column."])
+        let view = try await Self.pane(desk, to: 43, width: width, height: 684)
+        let card = try #require(Self.cards(view).first)
+        #expect(view.rows.pinned && Self.inSight(card.foot, of: view))
+        _ = try Self.opened(card)
+        view.layoutSubtreeIfNeeded()
+        #expect(Self.inSight(card.foot, of: view) && Self.clearOfJump(card.foot, of: view), "the buttons came to rest under Jump to Latest")
         view.stopFollowing()
     }
 
@@ -402,7 +423,7 @@ import Testing
     }
 
     /// A change of look keeps the keys where they were: in Other's field of the card made again,
-    /// after its words, not over them; or in the composer.
+    /// after its words, not over them; or in the composer; also while the window is not key.
     @Test func aChangeOfLookKeepsTheKeysWhereTheyWere() async throws {
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 12), to: 12)
         let window = KeyWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
@@ -421,6 +442,15 @@ import Testing
         window.makeFirstResponder(view.composer.field)
         view.paint(.light)
         #expect(view.holdsKeys, "the composer lost the keys to a change of look")
+        window.key = false
+        view.paint(.dark)
+        let composerHolds = KeyHolder.isFirst(view.composer.field)
+        #expect(composerHolds, "the composer lost the keys to a change of look while the window was not key")
+        let unkeyed = try #require(Self.cards(view).first?.choices[3].field)
+        window.makeFirstResponder(unkeyed)
+        view.paint(.light)
+        let back = try #require(Self.cards(view).first?.choices[3].field)
+        #expect(back !== unkeyed && KeyHolder.isFirst(back), "Other's field lost the keys to a change of look while the window was not key")
         view.stopFollowing()
     }
 
