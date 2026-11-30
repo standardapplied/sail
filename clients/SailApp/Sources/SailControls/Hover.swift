@@ -58,9 +58,10 @@ package final class Hover: NSView {
     }
 
     /// `screen`, a point on the screen, in `window`'s own coordinates while `window` is the one on
-    /// top there; nil under another window: a popover, a menu, a sheet.
-    package static func pointer(in window: NSWindow, at screen: NSPoint) -> NSPoint? {
-        guard NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == window.windowNumber else { return nil }
+    /// top there, as `top` (the window server) says; nil under another window: a popover, a menu,
+    /// a sheet.
+    package static func pointer(in window: NSWindow, at screen: NSPoint, top: (NSPoint) -> Int = { NSWindow.windowNumber(at: $0, belowWindowWithWindowNumber: 0) }) -> NSPoint? {
+        guard top(screen) == window.windowNumber else { return nil }
         return window.convertPoint(fromScreen: screen)
     }
 

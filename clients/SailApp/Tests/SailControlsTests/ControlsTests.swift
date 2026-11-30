@@ -417,21 +417,15 @@ import Testing
     }
 
     /// The pointer is in a window only where that window is on top: under one laid over it, a
-    /// popover, a menu or a sheet, nothing in it is under the pointer.
+    /// popover, a menu or a sheet, nothing in it is under the pointer. The window server's answer
+    /// is given, as a session without the screen has no windows on it to ask about.
     @Test func thePointerCountsOnlyInTheWindowOnTop() {
         let below = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
-        let above = NSWindow(contentRect: NSRect(x: 250, y: 220, width: 60, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
-        defer {
-            above.orderOut(nil)
-            below.orderOut(nil)
-        }
-        for window in [below, above] { window.level = .floating }
-        below.orderFront(nil)
+        let above = NSRect(x: 250, y: 220, width: 60, height: 40), aboveNumber = below.windowNumber + 1
+        let top = { (point: NSPoint) in above.contains(point) ? aboveNumber : below.frame.contains(point) ? below.windowNumber : 0 }
         let middle = NSPoint(x: 280, y: 240), clear = NSPoint(x: 220, y: 280)
-        #expect(Hover.pointer(in: below, at: middle) == NSPoint(x: 80, y: 40), "the pointer over the window on top is not in it")
-        above.orderFront(nil)
-        #expect(Hover.pointer(in: below, at: middle) == nil, "the pointer over a window laid over another is in the one under it")
-        #expect(Hover.pointer(in: below, at: clear) == NSPoint(x: 20, y: 80), "the pointer beside the window laid over it is not in the one under")
+        #expect(Hover.pointer(in: below, at: middle, top: top) == nil, "the pointer over a window laid over another is in the one under it")
+        #expect(Hover.pointer(in: below, at: clear, top: top) == NSPoint(x: 20, y: 80), "the pointer beside the window laid over it is not in the one under")
     }
 
     /// The app becoming active again reads the pointer anew: a control it rests on lights though
