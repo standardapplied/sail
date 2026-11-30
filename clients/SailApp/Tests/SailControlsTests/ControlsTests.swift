@@ -499,6 +499,40 @@ import Testing
         #expect(hover.inside, "coming back to the app put out the control AppKit's enter lit")
     }
 
+    /// Under the drive the pointer is only where the drive says: AppKit's own enter, move and exit
+    /// change no hover, and no reading takes the machine's pointer, which on a build Mac rests
+    /// anywhere; with the drive's source gone, AppKit's events count again.
+    @Test func underTheDriveOnlyTheDrivesPointerCounts() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let control = NSView(frame: NSRect(x: 10, y: 10, width: 40, height: 20))
+        window.contentView?.addSubview(control)
+        window.orderFront(nil)
+        let hover = Hover(over: control) {}
+        let on = NSPoint(x: 20, y: 10), off = NSPoint(x: 60, y: 10), over = control.convert(on, to: nil)
+        var driven: NSPoint?
+        Hover.driven = { _ in driven }
+        defer { Hover.driven = nil }
+        hover.mouseEntered(with: try Self.pointer(.mouseEntered, at: on, in: control))
+        #expect(!hover.inside, "AppKit's enter lit a control under the drive")
+        hover.mouseMoved(with: try Self.pointer(.mouseMoved, at: on, in: control))
+        #expect(!hover.inside, "AppKit's move lit a control under the drive")
+        driven = over
+        #expect(Hover.pointer(in: window) == over, "under the drive, the pointer read was not the drive's")
+        control.isHidden = true
+        control.isHidden = false
+        #expect(hover.inside, "shown again under the drive's pointer, the control stayed dark")
+        hover.mouseExited(with: try Self.pointer(.mouseExited, at: off, in: control))
+        #expect(hover.inside, "AppKit's exit put out a control under the drive's pointer")
+        hover.mouseMoved(with: try Self.pointer(.mouseMoved, at: off, in: control))
+        #expect(hover.inside, "AppKit's move off the control put it out under the drive's pointer")
+        Hover.driven = nil
+        hover.mouseExited(with: try Self.pointer(.mouseExited, at: off, in: control))
+        #expect(!hover.inside, "without the drive, AppKit's exit did not put the control out")
+        hover.mouseEntered(with: try Self.pointer(.mouseEntered, at: on, in: control))
+        #expect(hover.inside, "without the drive, AppKit's enter did not light the control")
+    }
+
     /// A tooltip answers the pointer while the app is active, as every control's ``Hover`` does,
     /// so in New Session's panel, which never takes the keys, Start's ⏎ hint shows; and it goes
     /// when the app stops being active, which AppKit tells no tracking area. A unit test posts no
