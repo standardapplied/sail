@@ -389,7 +389,7 @@ class TestOperations implements Operations {
 
   @Override
   public Result<AgentOffersResponse> workspaceAgents(
-      String project, String name, boolean terminal) {
+      String project, String name, boolean terminal, boolean signIns) {
     return Result.failure(ErrorCode.NOT_FOUND, "no workspaces here");
   }
 

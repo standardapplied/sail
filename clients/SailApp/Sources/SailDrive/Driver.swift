@@ -59,6 +59,8 @@ final class Driver {
     var panes4: [String: Double] = [:]
     /// The session `remember` kept.
     var remembered: String?
+    /// Every sign-in page the app opened, in order, the browser left alone.
+    var signInPages: [URL] = []
     /// The top line `markTop` kept.
     var markedTop: String?
     /// What `pointerOver` put the pointer over, the control saying it now and where over it, until
@@ -146,6 +148,7 @@ final class Driver {
         goesOn = scriptGoesOn || local
         self.out = out
         askedAtStart = passkey.asked
+        shell.thisMac.openSignInPage = { [weak self] in self?.signInPages.append($0) }
     }
 
     /// CI's runner gives the window the whole of its visible frame: a 1024 × 768 screen less its
@@ -329,7 +332,7 @@ final class Driver {
         "press", "modifiers", "menuItem", "contextMenu", "choose", "arrangement", "at", "fontPoints", "items", "seconds", "name",
         "pasteLogin", "loginSheetSays", "loginSheetIs", "loginSheetClick", "pasteboardHolds", "setPasteboard", "holdAnswers", "unreachable",
         "projectSheetType", "projectSheetClick", "projectSheetIs", "projectSheetReturnTwice", "goldenRenamed", "createAsked", "projects", "noRows", "templateRead", "window", "leastWindow",
-        "accountShot", "accountSays",
+        "accountShot", "accountSays", "signInSays", "signInPrints", "signInEnds", "signInPress", "signInOpened", "signInTyped", "chatSays", "chatAppend",
     ]
 
     /// The step's keys that are set.
@@ -374,7 +377,7 @@ final class Driver {
                 key(character)
                 await Task.yield()
             }
-            return (true, "typed \(text.count) keys")
+            return (true, "typed \(text.count) keys; \(whereKeysGo)")
         }
         if let press = step.press {
             guard let key = Keys.named(press, modifiers: step.modifiers ?? []) else { return (false, "no key named \(press)") }
@@ -916,7 +919,13 @@ final class Driver {
         let window = shell.window
         return "the app is \(NSApp.isActive ? "" : "not ")active, its window is \(window.occlusionState.contains(.visible) ? "" : "not ")"
             + "visible and \(window.isKeyWindow ? "" : "not ")key, the app in front is "
-            + (NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")
+            + (NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none") + "; " + whereKeysGo
+    }
+
+    /// Which window is key and what holds its keys: where a typed key goes.
+    var whereKeysGo: String {
+        let window = NSApp.keyWindow, holder = KeyHolder.of(window?.firstResponder)
+        return "key window \(window.map { "\(type(of: $0)) “\($0.title)”" } ?? "none"), its keys held by \(holder.map { String(describing: type(of: $0)) } ?? "nothing")"
     }
 
     /// The whole screen as it is, so whatever covered the window is seen.

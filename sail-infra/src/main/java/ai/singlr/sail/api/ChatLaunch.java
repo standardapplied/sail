@@ -117,7 +117,7 @@ final class ChatLaunch {
     ask(
         () ->
             doors.admitAgent(
-                project, workspace, new PtyMessage.Agent(harness, mode, inside), person));
+                project, workspace, new PtyMessage.Agent(harness, mode, inside, false), person));
     return fdes.byHandle(person.actor().handle()).map(FdeStore.Fde::id).orElseThrow();
   }
 
@@ -175,7 +175,7 @@ final class ChatLaunch {
                 doors.admitAgent(
                     project,
                     workspace,
-                    new PtyMessage.Agent(chat.harness(), chat.mode(), chat.inside()),
+                    new PtyMessage.Agent(chat.harness(), chat.mode(), chat.inside(), false),
                     person));
     act(() -> doors.enterWorkspace(project, workspace, person));
     if (!halted(chat)) {

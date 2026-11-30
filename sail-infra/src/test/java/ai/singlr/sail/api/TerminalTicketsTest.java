@@ -271,10 +271,19 @@ class TerminalTicketsTest {
             "ana",
             1L,
             "",
-            new PtyMessage.Agent("claude-code", "plan", false));
+            new PtyMessage.Agent("claude-code", "plan", false, false));
     assertEquals(
         Map.of(
-            "harness", "claude-code", "display", "Claude Code", "mode", "plan", "login", "stored"),
+            "harness",
+            "claude-code",
+            "display",
+            "Claude Code",
+            "mode",
+            "plan",
+            "login",
+            "stored",
+            "sign_in",
+            false),
         WorkspaceSessionsResponse.Session.of(agent).toMap().get("agent"));
     assertEquals(
         null,
@@ -300,10 +309,56 @@ class TerminalTicketsTest {
             "ana",
             1L,
             "",
-            new PtyMessage.Agent("tide-cli", "default", true));
+            new PtyMessage.Agent("tide-cli", "default", true, false));
     assertEquals(
-        Map.of("harness", "tide-cli", "display", "tide-cli", "mode", "default", "login", "inside"),
+        Map.of(
+            "harness",
+            "tide-cli",
+            "display",
+            "tide-cli",
+            "mode",
+            "default",
+            "login",
+            "inside",
+            "sign_in",
+            false),
         WorkspaceSessionsResponse.Session.of(unknown).toMap().get("agent"));
+  }
+
+  /**
+   * A session of a harness's own sign-in is listed as one, so an app never takes it for a terminal
+   * of the person's.
+   */
+  @Test
+  void aSignInSessionIsListedAsASignIn() {
+    var signIn =
+        new PtyMessage.SessionInfo(
+            "app-l",
+            "i-l",
+            true,
+            1,
+            "ana",
+            "",
+            List.of("claude", "auth", "login"),
+            "acme",
+            "try",
+            "ana",
+            1L,
+            "",
+            PtyMessage.Agent.signIn("claude-code"));
+    assertEquals(
+        Map.of(
+            "harness",
+            "claude-code",
+            "display",
+            "Claude Code",
+            "mode",
+            "",
+            "login",
+            "inside",
+            "sign_in",
+            true),
+        WorkspaceSessionsResponse.Session.of(signIn).toMap().get("agent"));
   }
 
   private static List<String> names(WorkspaceSessionsResponse listed) {

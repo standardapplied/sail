@@ -607,7 +607,10 @@ public final class WorkspacesView: NSView {
     /// the row's quick item: the last start starts at once when it still can (``NewSession/startsAgain``),
     /// else the panel opens at its harness saying why. The newest press wins: a press during an ask
     /// takes it over, its row then marked asking, and the earlier answer is dropped when it lands.
-    /// `inPanel`, asked from the left panel's row, beside which it opens.
+    /// The panel opens on the quick answer, which reads no sign-in; the answer with the workspace's
+    /// sign-ins, asked beside it, fills them in once it lands, unless the panel shows another
+    /// press's by then; one that fails leaves the quick answer. `inPanel`, asked from the left
+    /// panel's row, beside which it opens.
     private func askAgents(_ name: String, project projectName: String, _ client: SailClient, again: Bool, inPanel: Bool = false) {
         let asked = startingIn.map { $0.project == projectName && $0.name == name } ?? false
         if newSession.isOpen {
@@ -624,6 +627,7 @@ public final class WorkspacesView: NSView {
             guard let self else { return }
             async let asked = Self.result { () async throws(SailError) in try await client.send(.agents(workspace: name, project: projectName)) }
             async let preferences = try? client.send(.preferences)
+            async let full = try? client.send(.agents(workspace: name, project: projectName, signIns: true))
             let (answer, works) = await (asked, preferences)
             guard era == self.era, ask == asks else { return }
             if case let .known(form)? = works?.sessionForm { preference = form }
@@ -643,6 +647,8 @@ public final class WorkspacesView: NSView {
             panelRow = (row, line, inPanel)
             panel.opened = inPanel ? LeftPanel.id(projectName, name) : nil
             project.list.primaryElsewhere = true
+            guard case let .success(quick) = answer, let read = await full, era == self.era, ask == asks else { return }
+            newSession.read(read, over: quick)
         }
     }
 
@@ -697,7 +703,7 @@ public final class WorkspacesView: NSView {
             guard let self else { return }
             let inUse = await useStored(stored, by: client)
             guard era == self.era else { return }
-            let answer = await Self.result { () async throws(SailError) in try await client.send(.agents(workspace: place.name, project: place.project)) }
+            let answer = await Self.result { () async throws(SailError) in try await client.send(.agents(workspace: place.name, project: place.project, signIns: true)) }
             guard era == self.era, newSession.isOpen, startingIn.map({ $0 == place }) == true else { return }
             newSession.show(said(answer), memory: memory, stored: inUse ? line : notUsed, harness: stored.harness, inUse: inUse)
         }

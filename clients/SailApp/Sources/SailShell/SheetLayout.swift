@@ -59,7 +59,7 @@ struct SheetLayout {
     }
 }
 
-/// A sheet's ground and the hairline over its footer.
+/// A sheet's ground and the hairline over its footer, where it has one (`footerTop` past 0).
 @MainActor
 final class SheetGround: NSView {
     var look: Look {
@@ -85,6 +85,7 @@ final class SheetGround: NSView {
     override func draw(_: NSRect) {
         NSColor(Tint(look.surfacePop)).setFill()
         bounds.fill()
+        guard footerTop > 0 else { return }
         NSColor(look.separator).setFill()
         NSRect(x: 0, y: footerTop, width: Double(bounds.width), height: Look.hairline).fill()
     }

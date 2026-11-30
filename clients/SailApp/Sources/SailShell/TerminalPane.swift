@@ -350,6 +350,7 @@ public final class TerminalPane: NSView {
     /// only where a new ticket can succeed (it ended, the runner restarted, or it ended while Sail
     /// was away from the runner), Sign In where the sign-in lapsed, and nothing else.
     private func showEnded(_ end: SessionEnd) {
+        if agent?.signIn == true { return showSignInEnded(end) }
         let again: () -> Void = { [weak self] in MainActor.assumeIsolated { self?.openAgain() } }
         let signIn: () -> Void = { [weak self] in MainActor.assumeIsolated { self?.onSignIn() } }
         switch end {
@@ -367,6 +368,15 @@ public final class TerminalPane: NSView {
             banner.show(end.said.joined(separator: " "), tone: .warning, button: "Sign In", handler: signIn)
         default:
             banner.show(end.said.joined(separator: " "), tone: .warning)
+        }
+    }
+
+    /// How a harness's own sign-in ended, its sheet offering Try Again: an exit leaves the harness's
+    /// own words in the terminal; any other end is said, offering nothing more.
+    private func showSignInEnded(_ end: SessionEnd) {
+        switch end {
+        case .closed, .ended: return
+        default: banner.show(end.said.joined(separator: " "), tone: .warning)
         }
     }
 

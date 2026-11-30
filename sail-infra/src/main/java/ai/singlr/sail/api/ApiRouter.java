@@ -327,7 +327,10 @@ public final class ApiRouter implements HttpHandler, RouteTable {
             call ->
                 ApiResponse.from(
                     operations.workspaceAgents(
-                        call.project(), call.param("workspace"), terminal.isPresent()))),
+                        call.project(),
+                        call.param("workspace"),
+                        terminal.isPresent(),
+                        "true".equals(call.query().get("sign_ins"))))),
         route(
             POST,
             PROJECT + "/workspaces/{workspace}/stop",

@@ -101,7 +101,10 @@ class WorkspaceChangesIT extends AbstractIncusIT {
     return channel;
   }
 
-  /** A session in the workspace, opened as its terminal is, that runs {@code command} and ends. */
+  /**
+   * A session in the workspace, opened as its terminal is, that runs {@code command} and ends with
+   * it: one that ends before its attach arrives is attached still, and replayed to its end.
+   */
   private void inASession(String name, String command) throws IOException {
     try (var channel = SocketChannel.open(StandardProtocolFamily.UNIX)) {
       channel.connect(UnixDomainSocketAddress.of(dir.resolve("h.sock")));
@@ -114,9 +117,12 @@ class WorkspaceChangesIT extends AbstractIncusIT {
               name, List.of("sh", "-c", command), "/tmp", PROJECT, "", 80, 24, WORKSPACE));
       assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(channel), "the session opened");
       PtyWire.write(channel, new PtyMessage.Attach(name, false));
-      while (!(PtyWire.read(channel) instanceof PtyMessage.SessionEnded)) {
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(channel), "the session attached");
+      PtyMessage frame;
+      while (!((frame = PtyWire.read(channel)) instanceof PtyMessage.SessionEnded)) {
         continue;
       }
+      assertEquals(new PtyMessage.SessionEnded("exited(0)"), frame, "the command ended as it does");
     }
   }
 

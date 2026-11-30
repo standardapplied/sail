@@ -116,6 +116,16 @@ public final class WorkbenchView: NSView {
     var parked: [String: ChatConversation] = [:]
     /// Who the chats were read as, which a sign-out keeps them for.
     var chatPerson: String?
+    /// The chats' way through their harness's own sign-in, and the sheet showing it.
+    package private(set) lazy var signIns: SignInFlow = {
+        let flow = SignInFlow { [weak self] in self?.chatClient() }
+        flow.onChange = { [weak self] in self?.signInChanged() }
+        return flow
+    }()
+
+    package var signInSheet: SignInSheet?
+    /// Opens a sign-in's page in the person's browser; the drive's own.
+    package var openSignInPage: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
 
     convenience init(fonts directory: URL, helper: String?, look: Look, defaults: UserDefaults = .standard) throws(ShellError) {
         let host: LocalHost
@@ -448,6 +458,17 @@ public final class WorkbenchView: NSView {
         kept = data
     }
 
+    /// The terminal for `pane`, on this Mac or reached as whoever is signed in now, in no tab yet;
+    /// `kept`, its tickets stay that person's past a sign-out, so the end a sign-out asks of it
+    /// still reaches the runner, since Sail's sign-out forgets the session on this Mac alone.
+    func terminal(_ pane: Pane, start: TerminalPane.Start, points: Double, kept: Bool = false) throws(ShellError) -> TerminalPane {
+        let reached = pane.place.onRunner ? signedIn() : nil
+        let tickets = reached.map { reached in
+            kept ? SignedInTickets(for: reached.handle) { reached } : SignedInTickets(for: reached.handle, current: signedIn)
+        }
+        return try TerminalPane(pane, start: start, host: host, runner: tickets, person: reached?.handle ?? "", fonts: fonts, points: points, look: look)
+    }
+
     /// The view for `pane`, added once to its tab's view; nil, said in the banner, when it cannot
     /// be made.
     @discardableResult
@@ -455,11 +476,7 @@ public final class WorkbenchView: NSView {
         guard let tab = model.tab(holding: pane.id) else { return nil }
         let view: TerminalPane
         do {
-            let reached = pane.place.onRunner ? signedIn() : nil
-            let tickets = reached.map { SignedInTickets(for: $0.handle, current: signedIn) }
-            view = try TerminalPane(
-                pane, start: start, host: host, runner: tickets, person: reached?.handle ?? "", fonts: fonts, points: points, look: look
-            )
+            view = try terminal(pane, start: start, points: points)
         } catch {
             banner.show(Said.sentence(error.description), tone: .error)
             return nil
@@ -1091,6 +1108,7 @@ public final class WorkbenchView: NSView {
             view.fileDivider.look = look
         }
         (window?.attachedSheet as? ConflictSheet)?.look = look
+        signInSheet?.look = look
     }
 }
 

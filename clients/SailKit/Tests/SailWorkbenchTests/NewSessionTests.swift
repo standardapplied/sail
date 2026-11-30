@@ -49,6 +49,20 @@ import Testing
         #expect(panel.mode(of: claude.harness) == claude.modeDefault)
     }
 
+    /// A chat's sign-in sheet runs the harness's own sign-in: in no mode, handed nothing, its
+    /// command the host's; and it is never kept with a start, so nothing restores it as a harness.
+    @Test func aSignInStartRunsTheHarnessesOwnSignInAndIsNeverKept() throws {
+        let start = AgentStart.signIn("claude-code", display: "Claude Code")
+        let create = Place.workspace(project: "harbor", name: "dock").sessionCreate(session: "app-1", size: TerminalSize(columns: 80, rows: 12), agent: start)
+        #expect(create.agent == .signIn("claude-code") && create.command.isEmpty)
+        #expect(start.signIn && start.display == "Claude Code")
+        let kept = try JSONDecoder().decode(AgentStart.self, from: JSONEncoder().encode(start))
+        #expect(!kept.signIn && kept.wire == SessionAgent(harness: "claude-code", mode: "", inside: true))
+        let pane = Pane.signIn(start, in: .workspace(project: "harbor", name: "dock"))
+        #expect(pane.agent == start && pane.form == .terminal && pane.session.hasPrefix(Place.runnerSessions))
+        #expect(NewSessionWords.starting(start, in: "harbor · dock") == "Starting Claude Code's sign-in in harbor · dock")
+    }
+
     @Test func startSendsExactlyTheChosenHarnessAndModeAndNoCommand() throws {
         let agents = try Self.agents("workspace-agents")
         var panel = NewSession(agents, memory: ModeMemory())
@@ -100,11 +114,40 @@ import Testing
         panel.choose(way: .key)
         #expect(panel.way(of: claude.harness) == .key && NewSessionWords.line(claude, way: .key) == "API key “default”")
         #expect(NewSessionWords.signInHelp(claude, way: .key) == nil && NewSessionWords.signInHelp(codex, way: .key) == nil, "the menu's other item is said again under it")
+        #expect(NewSessionWords.signInHelp(claude, way: .key, form: .chat) == nil, "a chat on the key was told it signs in")
         #expect(NewSessionWords.primary(panel.readiness) == "Start Claude Code")
         let made = panel.start()
         #expect(made?.wire == SessionAgent(harness: claude.harness, mode: claude.modeDefault, inside: false))
         let again = NewSession(agents, memory: panel.memory)
         #expect(again.way(of: claude.harness) == .key && again.way(of: codex.harness) == .signIn)
+    }
+
+    /// The panel opens on the quick answer, which says nothing of the workspace's sign-ins, so the
+    /// help says the sign-in's own sentence; the answer with them, landing after, says what the
+    /// workspace holds, every choice the person made meanwhile kept.
+    @Test func theSignInsReadAfterTheQuickAnswerKeepEveryChoice() throws {
+        var quick = NewSession(try Self.agents("workspace-agents-dock-quick"), memory: ModeMemory())
+        #expect(quick.agents.offered.allSatisfy { $0.signIn?.signedIn == nil }, "the quick answer said a sign-in")
+        quick.choose(.harness("codex"))
+        quick.openMore()
+        let codex = try #require(quick.offer("codex"))
+        #expect(NewSessionWords.signInHelp(codex, way: .signIn) == "Choose “Sign in with Device Code” when it starts.")
+        let read = quick.reading(try Self.agents("workspace-agents-dock"))
+        #expect(read.chosen == .harness("codex") && read.more && read.memory == quick.memory)
+        #expect(NewSessionWords.signInHelp(try #require(read.offer("codex")), way: .signIn) == "Already signed in.")
+    }
+
+    /// The answer with the sign-ins, should it no longer offer the harness chosen on the quick one,
+    /// leaves the first row chosen, never a row that is gone.
+    @Test func aHarnessGoneByTheSignInsReadIsNoLongerChosen() throws {
+        var quick = NewSession(try Self.agents("workspace-agents-dock-quick"), memory: ModeMemory())
+        quick.choose(.harness("codex"))
+        #expect(quick.chosen == .harness("codex"))
+        var body = try #require(JSONSerialization.jsonObject(with: try Exchange("workspace-agents-dock").body) as? [String: Any])
+        body["offered"] = (body["offered"] as? [[String: Any]])?.filter { $0["harness"] as? String != "codex" }
+        let full = try Endpoint.agents(workspace: "any", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: body)))
+        let read = quick.reading(full)
+        #expect(read.choices == [.harness("claude-code"), .shell] && read.chosen == .harness("claude-code"))
     }
 
     /// The sign-in chosen, its help says the workspace holds it already where it does; the
@@ -492,6 +535,39 @@ import Testing
         #expect(panel.way(of: "claude-code") == .key, "a chat signed in inside where the harness says it does not")
         let made = panel.start()
         #expect(made?.inside == false)
+    }
+
+    /// A chat on the harness's own sign-in is promised only what it gives: signed in, "Already
+    /// signed in."; signed out where a chat can sign the person in, the server's line for a chat,
+    /// never the terminal's; where none can (a runner with no terminal door says no `sign_in`), the
+    /// sign-in is not offered to a chat at all, so it starts on the key, or with none is refused.
+    @Test func aChatOnItsOwnSignInIsPromisedOnlyWhatItGives() throws {
+        let out = try Self.agents("workspace-agents-dock-signed-out")
+        let claude = try #require(out.offered.first)
+        #expect(claude.chat?.signIn?.word == "/login" && claude.chat?.signIn?.how == [.words("You sign in when you send your first message.")])
+        var panel = NewSession(out, memory: ModeMemory(ways: ["claude-code": .signIn]), preference: .chat)
+        #expect(panel.way(of: "claude-code") == .signIn)
+        #expect(NewSessionWords.signInHelp(claude, way: .signIn, form: .chat) == "You sign in when you send your first message.")
+        #expect(NewSessionWords.signInHelp(claude, way: .signIn, form: .terminal) == "Sign in with Claude when it starts.")
+        #expect(panel.start()?.inside == true)
+        let held = try Self.agents("workspace-agents-dock-signed-in")
+        #expect(NewSessionWords.signInHelp(held.offered[0], way: .signIn, form: .chat) == NewSessionWords.signedIn)
+
+        let doorless = try Exchange("workspace-agents-dock-signed-out").altered(at: ["offered", 0, "chat", "sign_in"], to: nil)
+        let unreached = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: doorless.body))
+        var keyed = NewSession(unreached, memory: ModeMemory(ways: ["claude-code": .signIn]), preference: .chat)
+        #expect(keyed.way(of: "claude-code") == .key, "a chat promised a sign-in no sheet can give here")
+        #expect(keyed.start()?.inside == false)
+        let keyless = try Exchange("workspace-agents-dock-signed-out").altered(at: ["offered", 0, "chat", "sign_in"], to: nil)
+            .altered(at: ["offered", 0, "login"], to: nil)
+        let nothing = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: keyless.body))
+        let refused = NewSession(nothing, memory: ModeMemory(), preference: .chat)
+        #expect(refused.readiness == .refused(Refusal(code: .known(.loginNotStored), message: "Create an API key in the Claude Console.")))
+        let signedInDoorless = try Exchange("workspace-agents-dock-signed-in").altered(at: ["offered", 0, "chat", "sign_in"], to: nil)
+            .altered(at: ["offered", 0, "login"], to: nil)
+        let chats = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: signedInDoorless.body))
+        var signedIn = NewSession(chats, memory: ModeMemory(), preference: .chat)
+        #expect(signedIn.start()?.inside == true, "a workspace signed in already needs no sheet")
     }
 
     /// A chat that signs in only with a key, where none is stored, has no Start: it is refused in

@@ -76,6 +76,9 @@ public final class TerminalView: NSView {
     /// A ⌘-click on a web address, the program's own (OSC 8) or one in its text: opened in the
     /// person's browser; the drive's own.
     public var openURL: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// The program's output changed the screen, drawn or not: what reads its text as it changes,
+    /// a sign-in's link.
+    package var onOutput: @MainActor () -> Void = {}
     /// The link underlined now, ⌘ held over it.
     public internal(set) var shownLink: OverlayLink?
     /// The cell the link was last looked for under, to look again when the text there changes.
@@ -202,7 +205,10 @@ public final class TerminalView: NSView {
         grid = nil
         layoutGrid()
         let wake = ScreenWake(marks: marks) { [weak self] in
-            MainActor.assumeIsolated { self?.drawNowIfIdle() }
+            MainActor.assumeIsolated {
+                self?.drawNowIfIdle()
+                self?.onOutput()
+            }
         }
         link.onScreenChange { updated in wake.changed(at: CACurrentMediaTime() - (ContinuousClock.now - updated) / .seconds(1)) }
         let events = link.events
