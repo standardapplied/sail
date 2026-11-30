@@ -109,18 +109,61 @@ public final class ClosesWhatItOpens implements BeforeAllCallback, AfterAllCallb
       return;
     }
     var left = new ArrayList<String>();
+    var targets = new ArrayList<String>();
     for (var number : OpenDescriptors.opened(before, OpenDescriptors.list()).keySet()) {
       try {
         var target = Files.readSymbolicLink(PROC_FD.resolve(number)).toString();
         if (THE_FORKS.stream().noneMatch(kind -> kind.test(target))) {
           left.add(number + " " + target);
+          targets.add(target);
         }
       } catch (FileSystemException closedMeanwhile) {
         var unused = closedMeanwhile;
       }
     }
     if (!left.isEmpty()) {
-      throw new AssertionError(owner + " left these open: " + String.join(", ", left));
+      throw new AssertionError(
+          owner + " left these open: " + String.join(", ", left) + "; " + holders(targets));
+    }
+  }
+
+  /**
+   * Who may hold {@code targets} open with the fork: each process it started that still runs, by
+   * its pid and command line and which of them it holds too (a pipe's other end), and the fork's
+   * own threads by name, so a leftover names the class that started it.
+   */
+  private static String holders(List<String> targets) {
+    var processes =
+        ProcessHandle.current()
+            .descendants()
+            .map(
+                child ->
+                    child.pid()
+                        + " "
+                        + child.info().commandLine().orElse("(no command line)")
+                        + " holding "
+                        + targets.stream().filter(target -> holds(child.pid(), target)).toList())
+            .toList();
+    var threads =
+        Thread.getAllStackTraces().keySet().stream().map(Thread::getName).sorted().toList();
+    return "processes still running: "
+        + (processes.isEmpty() ? "none" : String.join("; ", processes))
+        + "; threads: "
+        + String.join(", ", threads);
+  }
+
+  private static boolean holds(long pid, String target) {
+    try (var fds = Files.list(Path.of("/proc", Long.toString(pid), "fd"))) {
+      return fds.anyMatch(
+          fd -> {
+            try {
+              return Files.readSymbolicLink(fd).toString().equals(target);
+            } catch (IOException gone) {
+              return false;
+            }
+          });
+    } catch (IOException gone) {
+      return false;
     }
   }
 }

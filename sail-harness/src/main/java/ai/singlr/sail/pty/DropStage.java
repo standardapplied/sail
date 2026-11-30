@@ -35,6 +35,7 @@ final class DropStage {
   private final FileScripts.Script run;
   private final String path;
   private final long free;
+  private final String stuck;
 
   private DropStage(
       FileScripts files,
@@ -42,13 +43,15 @@ final class DropStage {
       String folder,
       FileScripts.Script run,
       String path,
-      long free) {
+      long free,
+      String stuck) {
     this.files = files;
     this.container = container;
     this.folder = folder;
     this.run = run;
     this.path = path;
     this.free = free;
+    this.stuck = stuck;
   }
 
   /**
@@ -74,23 +77,36 @@ final class DropStage {
 
   /**
    * Stages a drop of {@code bytes} into {@code folder} of {@code container}, made first when it is
-   * a session's drops folder: refused when the folder cannot take it or the disk has no room. A
-   * stage not said whole is removed, as its run, ended, cannot remove it (with no path said, the
-   * removal has nothing to take).
+   * a session's drops folder, the workspace asked in the same run for a stuck save when {@code
+   * stuck} says it is still to be asked: refused when the folder cannot take it or the disk has no
+   * room. A stage not said whole is removed, as its run, ended, cannot remove it (with no path
+   * said, the removal has nothing to take).
    */
   static DropStage open(
-      FileScripts files, String container, String folder, long bytes, boolean session)
+      FileScripts files,
+      String container,
+      String folder,
+      long bytes,
+      boolean session,
+      FilesConnection.StuckAsk stuck)
       throws Drop.Refused {
+    var fields = new ArrayList<String>();
+    fields.add(folder);
+    if (stuck != null) {
+      fields.addAll(stuck.running());
+      fields.add("");
+    }
     FileScripts.Script run;
     try {
       run =
           files.start(
               container,
               FileScripts.DROP_STAGE,
-              List.of(folder),
+              fields,
               true,
               Long.toString(bytes),
-              session ? "session" : "folder");
+              session ? "session" : "folder",
+              stuck == null ? "" : Long.toString(stuck.bound().toSeconds()));
     } catch (IOException unstarted) {
       throw new Drop.Refused(FilesRefusal.FAILED, "The workspace could not be reached; try again.");
     }
@@ -106,9 +122,14 @@ final class DropStage {
       if (path == null) {
         throw new IOException("the workspace said no stage of a stage's shape in the home");
       }
-      return new DropStage(files, container, folder, run, path, Long.parseLong(run.field()));
+      var free = Long.parseLong(run.field());
+      var held = run.field();
+      if (held == null) {
+        throw new IOException("the workspace said no stuck save's field");
+      }
+      return new DropStage(files, container, folder, run, path, free, held.isEmpty() ? null : held);
     } catch (IOException | NumberFormatException broken) {
-      new DropStage(files, container, folder, run, path, 0).remove();
+      new DropStage(files, container, folder, run, path, 0, null).remove();
       throw new Drop.Refused(
           FilesRefusal.FAILED, "The workspace did not stage the drop; try again.");
     }
@@ -134,6 +155,11 @@ final class DropStage {
   /** Where the tar stream goes. */
   OutputStream input() {
     return run.input();
+  }
+
+  /** The stuck save the stage's run found when asked for one; null for none, or when not asked. */
+  String stuck() {
+    return stuck;
   }
 
   /** The bytes free where the drop lands, when it was staged. */

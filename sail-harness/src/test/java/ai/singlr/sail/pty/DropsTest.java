@@ -18,15 +18,19 @@ import static ai.singlr.sail.pty.DropFrames.writes;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.engine.Child;
 import ai.singlr.sail.pty.PtyMessage.DropClash;
 import ai.singlr.sail.pty.PtyMessage.DropItem;
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
+import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
 import java.nio.channels.Pipe;
+import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,22 +38,30 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import java.util.zip.Inflater;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +90,7 @@ class DropsTest {
   private Path home;
   private Path workspace;
   private final List<String> lines = new CopyOnWriteArrayList<>();
+  private final List<String> readies = new CopyOnWriteArrayList<>();
   private final AtomicReference<UnaryOperator<String>> edit =
       new AtomicReference<>(UnaryOperator.identity());
   private final AtomicReference<String> unstartable = new AtomicReference<>();
@@ -116,6 +129,11 @@ class DropsTest {
   }
 
   private Drops drops(Duration resumable, Duration idle, LongSupplier clock) {
+    return drops(resumable, idle, clock, DropSlots.Later.REAL);
+  }
+
+  private Drops drops(
+      Duration resumable, Duration idle, LongSupplier clock, DropSlots.Later later) {
     files =
         new FileScripts(
             command -> {
@@ -146,14 +164,83 @@ class DropsTest {
         idle,
         clock,
         (event, person, container, counts) -> {
-          lines.add(event + " " + person + " " + container + " " + counts);
-        });
+          var line = event + " " + person + " " + container + " " + counts;
+          if (event.equals("drop-ready")) {
+            readies.add(line);
+            return;
+          }
+          synchronized (lines) {
+            lines.add(line);
+            lines.notifyAll();
+          }
+        },
+        later);
+  }
+
+  /**
+   * The work a drop leaves for later, run when a test says: each span asked, what then runs, and
+   * whether it was called off.
+   */
+  static final class Later implements DropSlots.Later {
+    record Task(Duration after, Runnable then, CompletableFuture<Void> done) {}
+
+    final BlockingQueue<Task> due = new LinkedBlockingQueue<>();
+
+    @Override
+    public CompletableFuture<Void> after(Duration after, Runnable then) {
+      var task = new Task(after, then, new CompletableFuture<>());
+      due.add(task);
+      return task.done();
+    }
+
+    /** Runs the next task asked for at most {@code within}, the ones before it kept. */
+    void runNext(Duration within) throws InterruptedException {
+      var skipped = new ArrayList<Task>();
+      try {
+        while (true) {
+          var task = due.poll(30, TimeUnit.SECONDS);
+          if (task == null) {
+            throw new AssertionError("nothing was left to run within " + within + " in 30 s");
+          }
+          if (task.after().compareTo(within) > 0) {
+            skipped.add(task);
+            continue;
+          }
+          if (!task.done().isCancelled()) {
+            task.then().run();
+            task.done().complete(null);
+          }
+          return;
+        }
+      } finally {
+        due.addAll(skipped);
+      }
+    }
   }
 
   /** One client connection: what it writes reaches the drop, what the drop says is kept. */
   private final class Client {
     final Pipe pipe = Pipe.open();
     final BlockingQueue<PtyMessage> said = new LinkedBlockingQueue<>();
+    final CountDownLatch closed = new CountDownLatch(1);
+    final ReadableByteChannel channel =
+        new ReadableByteChannel() {
+          @Override
+          public int read(ByteBuffer into) throws IOException {
+            return pipe.source().read(into);
+          }
+
+          @Override
+          public boolean isOpen() {
+            return pipe.source().isOpen();
+          }
+
+          @Override
+          public void close() throws IOException {
+            pipe.source().close();
+            closed.countDown();
+          }
+        };
     final Drops.Place place;
 
     Client(String person, String session) throws IOException {
@@ -192,9 +279,9 @@ class DropsTest {
                   () -> {
                     try {
                       if (first instanceof PtyMessage.DropResume resumed) {
-                        drops.resume(pipe.source(), resumed, place);
+                        drops.resume(channel, resumed, place);
                       } else {
-                        drops.begin(pipe.source(), (PtyMessage.DropBegin) first, place);
+                        drops.begin(channel, (PtyMessage.DropBegin) first, place);
                       }
                     } catch (InterruptedException stopped) {
                       Thread.currentThread().interrupt();
@@ -477,19 +564,23 @@ class DropsTest {
    * The workspace is asked for a stuck save while the drop's stage is made, not before it: an ask
    * that waits for the stage to exist still lets the drop start.
    */
+  /**
+   * A drop's begin runs one script in the workspace: its stage's run asks for a stuck save too, so
+   * its first byte waits on one exec, the person's decision asked alongside it.
+   */
   @Test
-  void theAskForAStuckSaveRunsWhileTheStageIsMade() throws Exception {
-    edit.set(
-        script ->
-            script.replace(
-                "home=$1 bound=$2",
-                "until ls -a '"
-                    + workspace
-                    + "' | grep -q '^"
-                    + FileScripts.SAVING
-                    + "'; do :; done; home=$1 bound=$2"));
-    assertStaged(into(workspace, 1, 0, keep("a")));
-    assertEquals(List.of(), stages());
+  void aDropsBeginRunsOneScriptInTheWorkspace() throws Exception {
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 0, keep("a")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    assertEquals(1, runs.size(), "the runs before the drop was ready");
+    client.send(folder("a"), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("a")), client.answer());
+    assertTrue(
+        readies.stream()
+            .anyMatch(
+                line -> line.matches("drop-ready uday acme-dock stage_ms=[0-9]+ ask_ms=[0-9]+")),
+        readies.toString());
   }
 
   @Test
@@ -696,9 +787,7 @@ class DropsTest {
     client.begin(into(workspace, 2, content.length(), keep("src")));
     assertInstanceOf(PtyMessage.DropReady.class, client.next());
     client.send(folder("src"), file("src/a.txt", content), bytes(content.substring(0, 15_000)));
-    while (staged("a.txt").isEmpty()) {
-      Thread.onSpinWait();
-    }
+    awaitSeen(() -> !stagedNow("a.txt").isEmpty(), "a.txt in the drop's stage");
     assertEquals("", git("status", "--porcelain", "--untracked-files=all"));
     assertEquals("", git("add", "--all", "--dry-run"));
     client.send(bytes(content.substring(15_000)), end(content), new PtyMessage.DropEnd());
@@ -999,14 +1088,14 @@ class DropsTest {
     assertEquals(1, drops.underWay());
     var transfers = new HashSet<>(List.of(transfer));
     var clients = new ArrayList<Client>();
-    for (var i = 1; i < Drops.UNDER_WAY; i++) {
-      var client = new Client(i < Drops.PER_PERSON ? "uday" : "p" + i, "");
+    for (var i = 1; i < DropSlots.UNDER_WAY; i++) {
+      var client = new Client(i < DropSlots.PER_PERSON ? "uday" : "p" + i, "");
       client.begin(into(workspace, 1, 1, keep("f" + i)));
       transfers.add(assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer());
       clients.add(client);
     }
-    assertEquals(Drops.UNDER_WAY, drops.underWay());
-    assertEquals(Drops.UNDER_WAY, transfers.size(), "each drop's transfer is its own");
+    assertEquals(DropSlots.UNDER_WAY, drops.underWay());
+    assertEquals(DropSlots.UNDER_WAY, transfers.size(), "each drop's transfer is its own");
     var ninth = new Client("eve", "");
     ninth.begin(into(workspace, 1, 1, keep("f9")));
     assertEquals(
@@ -1126,25 +1215,22 @@ class DropsTest {
   void aResumeWhileTheOldConnectionLandsTheDropIsAnsweredLanded() throws Exception {
     var gate = dir.resolve("land-gate");
     var landing = dir.resolve("landing");
-    assertEquals(0, new ProcessBuilder("mkfifo", gate.toString()).start().waitFor());
+    mkfifo(gate);
+    mkfifo(landing);
     edit.set(
         script ->
             script.equals(FileScripts.DROP_LAND)
-                ? "touch '" + landing + "'; read -r _ < '" + gate + "'\n" + script
+                ? "echo > '" + landing + "'; read -r _ < '" + gate + "'\n" + script
                 : script);
     var client = new Client("uday", "");
     client.begin(into(workspace, 1, 3, keep("a.txt")));
     var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
     client.send(sent(file("a.txt", "aaa"), "aaa"));
     client.send(new PtyMessage.DropEnd());
-    while (!Files.exists(landing)) {
-      Thread.onSpinWait();
-    }
+    awaitFifo(landing, "the drop's landing to begin");
     var again = new Client("uday", "");
     again.resume(transfer);
-    while (client.pipe.source().isOpen()) {
-      Thread.onSpinWait();
-    }
+    await(client.closed, "the resume to close the old connection");
     Files.writeString(gate, "go\n");
     assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), again.answer());
     assertEquals("aaa", Files.readString(workspace.resolve("a.txt")));
@@ -1219,9 +1305,7 @@ class DropsTest {
                     var unused = stopped;
                   }
                 });
-    while (!readerInPut()) {
-      Thread.onSpinWait();
-    }
+    awaitSeen(DropsTest::readerInPut, "the drop's reader to wait on its hand-off");
     assertTrue(
         writer.isAlive(),
         "the reader holds at most the hand-off's chunks, so the client's last ones wait on the socket");
@@ -1279,7 +1363,7 @@ class DropsTest {
     assertEquals(
         new PtyMessage.FilesRefused(0, FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE),
         forgotten.next(),
-        "a person's last " + Drops.PER_PERSON + " answers are kept");
+        "a person's last " + DropSlots.PER_PERSON + " answers are kept");
     assertEquals(0, drops.underWay());
   }
 
@@ -1311,34 +1395,53 @@ class DropsTest {
 
   /**
    * A drop's reading runs on a platform thread of its own, which the system time-slices: as many
-   * drops hashing flat out as the virtual threads have carriers leave every virtual thread, a
-   * terminal's among them, running (on virtual threads they would hold every carrier).
+   * drops hashing flat out as the virtual threads have carriers (up to the host's bound) leave
+   * every virtual thread, a terminal's among them, running; on virtual threads they would hold
+   * every carrier. Their clients write on platform threads too, as a network does, so nothing a
+   * drop waits on needs a carrier.
    */
   @Test
   void dropsHashingFlatOutLeaveEveryVirtualThreadRunning() throws Exception {
+    var readers = ConcurrentHashMap.<Thread>newKeySet();
+    drops =
+        drops(
+            Drops.RESUMABLE,
+            Drops.IDLE,
+            () -> {
+              readers.add(Thread.currentThread());
+              return System.nanoTime();
+            });
+    edit.set(
+        script ->
+            script.replace("-ge \"$size\"", "-ge 0").replace(TAR, "exec cat > /dev/null; " + TAR));
     var carriers =
         Integer.getInteger(
             "jdk.virtualThreadScheduler.parallelism", Runtime.getRuntime().availableProcessors());
+    var hashing = Math.min(carriers, DropSlots.UNDER_WAY);
+    var size = 1L << 40;
+    var chunk = new PtyMessage.DropBytes(true, deflated(new byte[PtyMessage.DROP_CHUNK]));
     var stop = new AtomicBoolean();
-    var hogs = new ArrayList<Thread>();
-    for (var i = 0; i < carriers; i++) {
-      hogs.add(
-          Drops.reader(
-              () -> {
-                var file =
-                    new DropFile(
-                        new PtyMessage.DropEntry("big", false, false, 0, Long.MAX_VALUE),
-                        new Inflater(true),
-                        new byte[PtyMessage.DROP_CHUNK]);
-                var chunk = new PtyMessage.DropBytes(false, new byte[PtyMessage.DROP_CHUNK]);
-                try {
-                  while (!stop.get()) {
-                    file.take(chunk);
-                  }
-                } catch (Drop.Refused never) {
-                  throw new AssertionError(never);
-                }
-              }));
+    var clients = new ArrayList<Client>();
+    var writers = new ArrayList<Thread>();
+    for (var i = 0; i < hashing; i++) {
+      var client = new Client("p" + i, "");
+      client.begin(into(workspace, 1, size, keep("big" + i)));
+      assertInstanceOf(PtyMessage.DropReady.class, client.next());
+      client.send(new PtyMessage.DropEntry("big" + i, false, false, 0, size));
+      clients.add(client);
+      writers.add(
+          Thread.ofPlatform()
+              .start(
+                  () -> {
+                    try {
+                      while (!stop.get()) {
+                        client.send(chunk);
+                      }
+                      client.send(new PtyMessage.DropCancel());
+                    } catch (IOException cut) {
+                      throw new AssertionError(cut);
+                    }
+                  }));
     }
     try {
       var waiter =
@@ -1351,13 +1454,144 @@ class DropsTest {
                   });
       assertTrue(
           waiter.join(Duration.ofSeconds(20)),
-          "a virtual thread parking 200 times for 1 ms ran beside " + carriers + " drops hashing");
+          "a virtual thread parking 200 times for 1 ms ran beside " + hashing + " drops hashing");
     } finally {
       stop.set(true);
-      for (var hog : hogs) {
-        hog.join();
+      for (var writer : writers) {
+        writer.join();
       }
     }
+    awaitNoDrop();
+    var named =
+        readers.stream().filter(thread -> thread.getName().equals("pty-drop-reader")).toList();
+    assertEquals(hashing, named.size(), "each drop read on a reader of its own: " + readers);
+    assertTrue(
+        named.stream().noneMatch(Thread::isVirtual), "every drop's reader is a platform thread");
+    assertTrue(
+        readers.stream().filter(Thread::isVirtual).allMatch(thread -> thread.getName().isEmpty()),
+        "no drop read on a virtual thread: " + readers);
+  }
+
+  /**
+   * A drop that keeps moving is never cut, however long it runs: each frame starts its quiet anew,
+   * so its idle watch finds it moved within the bound each time it looks.
+   */
+  @Test
+  void aDropThatKeepsMovingIsNeverCut() throws Exception {
+    var later = new Later();
+    var idle = Duration.ofMillis(300);
+    var now = new AtomicLong(Duration.ofHours(1).toNanos());
+    var taken = new java.util.concurrent.Semaphore(0);
+    drops = drops(Drops.RESUMABLE, idle, readClock(now, taken), later);
+    var client = new Client("uday", "");
+    var content = "abcdefgh";
+    client.begin(into(workspace, 1, content.length(), keep("a.txt")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    awaitTaken(taken, "the reader to start");
+    client.send(file("a.txt", content));
+    awaitTaken(taken, "the entry");
+    for (var at = 0; at < content.length(); at += 2) {
+      now.addAndGet(Duration.ofMillis(200).toNanos());
+      client.send(bytes(content.substring(at, at + 2)));
+      awaitTaken(taken, "a chunk");
+      later.runNext(idle);
+    }
+    client.send(end(content), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), client.answer());
+  }
+
+  /**
+   * A resumed drop starts its quiet anew: an hour parked is not quiet held against it, so its idle
+   * watch finds it within the bound and it lands.
+   */
+  @Test
+  void aResumedDropStartsItsQuietAnew() throws Exception {
+    var later = new Later();
+    var idle = Duration.ofMillis(300);
+    var now = new AtomicLong(Duration.ofHours(1).toNanos());
+    var taken = new java.util.concurrent.Semaphore(0);
+    drops = drops(Drops.RESUMABLE, idle, readClock(now, taken), later);
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 3, keep("a.txt")));
+    var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
+    client.send(file("a.txt", "abc"), bytes("ab"));
+    client.lose();
+    awaitLine("drop-lost uday acme-dock bytes=2");
+    now.addAndGet(Duration.ofHours(1).toNanos());
+    var again = new Client("uday", "");
+    again.resume(transfer);
+    assertEquals(new PtyMessage.DropProgress(0, 2), again.next());
+    later.runNext(idle);
+    later.runNext(idle);
+    again.send(file("a.txt", "abc"), bytes("c"), end("abc"), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), again.answer());
+  }
+
+  /**
+   * A workspace that stops reading once the drop's last frame came (a paused instance, a stalled
+   * disk) does not hold the drop: its stream's end is taken under the idle watch, which cuts it in
+   * plain words on its own connection, answers the resume waiting on it the same, and leaves no
+   * slot, stage or run.
+   */
+  @Test
+  void aWorkspaceThatStopsReadingAfterTheLastFrameIsCutAtTheIdleBound() throws Exception {
+    var later = new Later();
+    var idle = Duration.ofMillis(300);
+    var now = new AtomicLong(Duration.ofHours(1).toNanos());
+    drops = drops(Drops.RESUMABLE, idle, now::get, later);
+    var size = 8L * PtyMessage.DROP_CHUNK;
+    edit.set(
+        script ->
+            script.replace(
+                TAR,
+                "head -c "
+                    + (512 + 4L * PtyMessage.DROP_CHUNK)
+                    + " > /dev/null; exec sleep 600; "
+                    + TAR));
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, size, keep("big")));
+    var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
+    client.send(new PtyMessage.DropEntry("big", false, false, 0, size));
+    for (var i = 0; i < 8; i++) {
+      client.send(new PtyMessage.DropBytes(false, new byte[PtyMessage.DROP_CHUNK]));
+    }
+    client.send(new PtyMessage.DropFileEnd(sha256(new byte[(int) size])), new PtyMessage.DropEnd());
+    awaitSeen(DropsTest::readerFinishing, "the drop's reader to wait on its stream's end");
+    var again = new Client("uday", "");
+    again.resume(transfer);
+    await(client.closed, "the resume to wait on the drop");
+    now.addAndGet(idle.toNanos());
+    later.runNext(idle);
+    var idled =
+        new PtyMessage.FilesRefused(
+            0,
+            FilesRefusal.FAILED,
+            "The drop moved no bytes for 2 minutes, so Sail ended it and nothing was added; drop"
+                + " again.");
+    assertEquals(idled, client.answer());
+    assertEquals(idled, again.next());
+    assertEquals(0, drops.underWay());
+    assertEquals(List.of(), stages());
+    assertRunsEnded();
+  }
+
+  /**
+   * Once a drop ends only its answer is kept: no drop, and with it no inflate buffer or declared
+   * names, is reachable from the host's drops or the work they left for later.
+   */
+  @Test
+  void anEndedDropKeepsOnlyItsAnswer() throws Exception {
+    var later = new Later();
+    drops = drops(Drops.RESUMABLE, Drops.IDLE, System::nanoTime, later);
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 4, keep("a.txt")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(
+        file("a.txt", "aaaa"),
+        new PtyMessage.DropBytes(true, deflated("aaaa".getBytes(StandardCharsets.UTF_8))));
+    client.send(end("aaaa"), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), client.answer());
+    assertFalse(Reach.of(drops, later.due).reaches(Drop.class), "a landed drop is let go");
   }
 
   /** A stage the workspace says is not one of a stage's shape in the home is never removed. */
@@ -1366,8 +1600,8 @@ class DropsTest {
     edit.set(
         script ->
             script.replace(
-                "printf 'ready\\0%s\\0%s\\0' \"$stage\" \"$room\"",
-                "printf 'ready\\0%s\\0%s\\0' \"$home\" \"$room\""));
+                "printf 'ready\\0%s\\0%s\\0%s\\0' \"$stage\" \"$room\" \"$stuck\"",
+                "printf 'ready\\0%s\\0%s\\0%s\\0' \"$home\" \"$room\" \"$stuck\""));
     assertRefused(
         into(workspace, 1, 0, keep("a")),
         List.of(),
@@ -1412,19 +1646,32 @@ class DropsTest {
 
   /**
    * What drops left that nothing ended is swept from what is on disk: drops folders of sessions no
-   * longer live, and stages left over two minutes ago that no process works in; a live session's
-   * folder, a young stage and one a process works in are kept.
+   * longer live, and every recorded stage no process works in, however young; a live session's
+   * folder and a stage a process works in are kept; a record naming what is no stage of the home's,
+   * or reached through a link, is dropped and what it names kept.
    */
   @Test
   void theSweepRemovesWhatDropsLeftThatNothingEnded() throws Exception {
     var drops = home.resolve(DropStage.DROPS);
     var dead = Files.createDirectories(drops.resolve("gone"));
     var live = Files.createDirectories(drops.resolve("mine"));
-    var old = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Stale00001.part/d"));
-    var young = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Young00001.part"));
+    var stages = Files.createDirectories(drops.resolve(".stages"));
+    var young = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Young00001.part/d"));
     var held = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Held000001.part/d"));
-    for (var stage : List.of(old.getParent(), held.getParent())) {
-      assertTrue(stage.toFile().setLastModified(1_700_000_000_000L));
+    var unrecorded = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Other00001.part"));
+    var outside = Files.createDirectories(dir.resolve(FileScripts.SAVING + "Outer00001.part"));
+    var linked = Files.createSymbolicLink(home.resolve("linked"), dir);
+    var unshaped = Files.createDirectories(workspace.resolve("keep"));
+    var records = new ArrayList<Path>();
+    for (var stage :
+        List.of(
+            young.getParent(),
+            held.getParent(),
+            outside,
+            linked.resolve(outside.getFileName()),
+            unshaped,
+            workspace.resolve(FileScripts.SAVING + "Gone000001.part"))) {
+      records.add(Files.createSymbolicLink(stages.resolve("r" + records.size()), stage));
     }
     var working = new ProcessBuilder("cat").directory(held.toFile()).start();
     processes.add(working);
@@ -1433,9 +1680,204 @@ class DropsTest {
     }
     assertFalse(Files.exists(dead));
     assertTrue(Files.exists(live));
-    assertFalse(Files.exists(old.getParent()));
-    assertTrue(Files.exists(young));
+    assertFalse(Files.exists(young.getParent()), "a young stage nothing works in is swept");
     assertTrue(Files.exists(held));
+    assertTrue(Files.exists(unrecorded), "only what is recorded is swept, never a walk's find");
+    assertTrue(Files.exists(outside));
+    assertTrue(Files.exists(unshaped));
+    assertEquals(
+        List.of(records.get(1).getFileName().toString()),
+        names(stages),
+        "only the held stage's record is kept");
+  }
+
+  /**
+   * The drop's clock, at {@code now}: each look a drop's reader takes released on {@code taken}, so
+   * a test knows the frame before it was taken.
+   */
+  private static LongSupplier readClock(AtomicLong now, java.util.concurrent.Semaphore taken) {
+    return () -> {
+      if (Thread.currentThread().getName().equals("pty-drop-reader")) {
+        taken.release();
+      }
+      return now.get();
+    };
+  }
+
+  private static void awaitTaken(java.util.concurrent.Semaphore taken, String what)
+      throws InterruptedException {
+    if (!taken.tryAcquire(30, TimeUnit.SECONDS)) {
+      throw new AssertionError("waited 30 s for the drop's reader to take " + what);
+    }
+  }
+
+  /** Whether a drop's reader waits for the workspace to take its stream's end. */
+  private static boolean readerFinishing() {
+    return Thread.getAllStackTraces().entrySet().stream()
+        .filter(thread -> thread.getKey().getName().equals("pty-drop-reader"))
+        .flatMap(thread -> Stream.of(thread.getValue()))
+        .anyMatch(
+            frame ->
+                frame.getClassName().equals(DropIntake.class.getName())
+                    && frame.getMethodName().equals("finish"));
+  }
+
+  /** A person's last answers are kept and theirs alone: another's settling evicts none of them. */
+  @Test
+  void settlingADropEvictsNoOtherPersonsAnswerNorADropUnderWay() throws Exception {
+    var slots = new DropSlots(Drops.RESUMABLE, new Later());
+    var landed = new PtyMessage.DropLanded(List.of("a"));
+    var hers = slots.admit("ana", CONTAINER, source());
+    slots.settle(hers, landed);
+    var serving = source();
+    var under = slots.admit("ben", CONTAINER, serving);
+    for (var i = 0; i < 3; i++) {
+      slots.settle(slots.admit("ben", CONTAINER, source()), landed);
+    }
+    assertEquals(
+        new DropTransfer.Claim.Ended(landed),
+        slots.claim(hers.id(), "ana", CONTAINER, source()));
+    assertSame(
+        serving,
+        assertInstanceOf(
+                DropTransfer.Claim.Served.class,
+                slots.claim(under.id(), "ben", CONTAINER, source()))
+            .by());
+    assertEquals(1, slots.underWay());
+  }
+
+  /** A kept answer is forgotten once the resume's window passed. */
+  @Test
+  void aKeptAnswerIsForgottenOnceTheWindowPassed() throws Exception {
+    var later = new Later();
+    var slots = new DropSlots(Drops.RESUMABLE, later);
+    var landed = new PtyMessage.DropLanded(List.of("a"));
+    var transfer = slots.admit("ana", CONTAINER, source());
+    slots.settle(transfer, landed);
+    assertEquals(
+        new DropTransfer.Claim.Ended(landed),
+        slots.claim(transfer.id(), "ana", CONTAINER, source()));
+    later.runNext(Drops.RESUMABLE);
+    assertEquals(
+        new DropTransfer.Claim.Ended(
+            new PtyMessage.FilesRefused(0, FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE)),
+        slots.claim(transfer.id(), "ana", CONTAINER, source()));
+  }
+
+  /**
+   * A drop forgotten (cancelled, or refused before it was staged) lets in a resume waiting to take
+   * it over, which then finds it not resumable.
+   */
+  @Test
+  void forgettingADropLetsAWaitingResumeIn() throws Exception {
+    var slots = new DropSlots(Drops.RESUMABLE, new Later());
+    var transfer = slots.admit("ana", CONTAINER, source());
+    var waiting =
+        assertInstanceOf(
+            DropTransfer.Claim.Served.class,
+            slots.claim(transfer.id(), "ana", CONTAINER, source()));
+    assertFalse(waiting.given().isDone());
+    slots.forget(transfer);
+    assertTrue(waiting.given().isDone(), "the waiting resume is let in");
+    assertEquals(
+        new DropTransfer.Claim.Ended(
+            new PtyMessage.FilesRefused(0, FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE)),
+        slots.claim(transfer.id(), "ana", CONTAINER, source()));
+    assertEquals(0, slots.underWay());
+  }
+
+  /**
+   * One person's 40 settled drops leave two answers and no transfer: none is reachable from the
+   * slots or the work they left for later, so ended drops hold no memory but their last answers.
+   */
+  @Test
+  void settledDropsLeaveTheirAnswersAndNoTransfer() throws Exception {
+    var later = new Later();
+    var slots = new DropSlots(Drops.RESUMABLE, later);
+    var ids = new ArrayList<String>();
+    for (var i = 0; i < 40; i++) {
+      var transfer = slots.admit("mallory", CONTAINER, source());
+      ids.add(transfer.id());
+      slots.settle(transfer, new PtyMessage.DropLanded(List.of("a" + i)));
+    }
+    assertFalse(Reach.of(slots, later.due).reaches(DropTransfer.class), "no transfer is held");
+    assertEquals(0, slots.underWay());
+    assertEquals(
+        new DropTransfer.Claim.Ended(new PtyMessage.DropLanded(List.of("a39"))),
+        slots.claim(ids.get(39), "mallory", CONTAINER, source()));
+    assertEquals(
+        new DropTransfer.Claim.Ended(new PtyMessage.DropLanded(List.of("a38"))),
+        slots.claim(ids.get(38), "mallory", CONTAINER, source()));
+    assertEquals(
+        FilesRefusal.NOT_RESUMABLE,
+        assertInstanceOf(
+                PtyMessage.FilesRefused.class,
+                assertInstanceOf(
+                        DropTransfer.Claim.Ended.class,
+                        slots.claim(ids.get(37), "mallory", CONTAINER, source()))
+                    .answer())
+            .kind());
+  }
+
+  /**
+   * What is reachable from some roots through this package's objects, their maps, collections and
+   * arrays: the structure itself, not the collector's timing.
+   */
+  static final class Reach {
+    private final Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final List<Object> next = new ArrayList<>();
+
+    static Reach of(Object... roots) {
+      var reach = new Reach();
+      reach.next.addAll(Arrays.asList(roots));
+      return reach;
+    }
+
+    boolean reaches(Class<?> kind) throws IllegalAccessException {
+      while (!next.isEmpty()) {
+        var at = next.removeLast();
+        if (at == null || !seen.add(at)) {
+          continue;
+        }
+        if (kind.isInstance(at)) {
+          return true;
+        }
+        switch (at) {
+          case Map<?, ?> map -> {
+            next.addAll(List.copyOf(map.keySet()));
+            next.addAll(new ArrayList<>(map.values()));
+          }
+          case Collection<?> all -> next.addAll(new ArrayList<>(all));
+          case Object[] array -> next.addAll(Arrays.asList(array));
+          default -> {
+            if (at.getClass().getName().startsWith(DropsTest.class.getPackageName() + ".")) {
+              fields(at);
+            }
+          }
+        }
+      }
+      return false;
+    }
+
+    private void fields(Object at) throws IllegalAccessException {
+      for (var type = at.getClass();
+          type.getName().startsWith(DropsTest.class.getPackageName() + ".");
+          type = type.getSuperclass()) {
+        for (var field : type.getDeclaredFields()) {
+          if (!Modifier.isStatic(field.getModifiers()) && !field.getType().isPrimitive()) {
+            field.setAccessible(true);
+            next.add(field.get(at));
+          }
+        }
+      }
+    }
+  }
+
+  /** A channel of a pipe of this test's own, closed when it ends. */
+  private ReadableByteChannel source() throws IOException {
+    var pipe = Pipe.open();
+    pipes.add(pipe);
+    return pipe.source();
   }
 
   /** Its message, said {@code message} unless that is null. */
@@ -1477,6 +1919,14 @@ class DropsTest {
     assertEquals(List.of(), stages());
   }
 
+  private List<Path> stagedNow(String name) {
+    try {
+      return staged(name);
+    } catch (IOException walking) {
+      return List.of();
+    }
+  }
+
   private List<Path> staged(String name) throws IOException {
     try (var all = Files.walk(workspace)) {
       return all.filter(path -> path.toString().contains("/" + FileScripts.SAVING))
@@ -1505,15 +1955,70 @@ class DropsTest {
     runs.clear();
   }
 
-  private void awaitNoDrop() {
-    while (drops.underWay() != 0) {
+  /** Waits for every drop to end: each logs a line once it let go of its slot. */
+  private void awaitNoDrop() throws InterruptedException {
+    awaitLogged(() -> drops.underWay() == 0, "every drop to end");
+  }
+
+  private void awaitLine(String line) throws InterruptedException {
+    awaitLogged(() -> lines.contains(line), "the line " + line);
+  }
+
+  /** Waits for {@code done}, asked again as each line is logged: failing after 30 s naming it. */
+  private void awaitLogged(BooleanSupplier done, String what) throws InterruptedException {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+    synchronized (lines) {
+      while (!done.getAsBoolean()) {
+        var left = deadline - System.nanoTime();
+        if (left <= 0) {
+          throw new AssertionError("waited 30 s for " + what + "; logged: " + lines);
+        }
+        lines.wait(TimeUnit.NANOSECONDS.toMillis(left) + 1);
+      }
+    }
+  }
+
+  /**
+   * Waits for {@code done}, a state no event announces (a file on disk, a thread's stack), looked
+   * at until it holds: failing after 30 s naming it.
+   */
+  private static void awaitSeen(BooleanSupplier done, String what) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+    while (!done.getAsBoolean()) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("waited 30 s for " + what);
+      }
       Thread.onSpinWait();
     }
   }
 
-  private void awaitLine(String line) {
-    while (!lines.contains(line)) {
-      Thread.onSpinWait();
+  /** Waits for {@code latch}: failing after 30 s naming {@code what}. */
+  private static void await(CountDownLatch latch, String what) throws InterruptedException {
+    if (!latch.await(30, TimeUnit.SECONDS)) {
+      throw new AssertionError("waited 30 s for " + what);
     }
+  }
+
+  /** Reads FIFO {@code fifo} to its end, as a script writes it: failing after 30 s naming it. */
+  private static void awaitFifo(Path fifo, String what) throws Exception {
+    var read = new CompletableFuture<byte[]>();
+    Thread.ofVirtual()
+        .start(
+            () -> {
+              try {
+                read.complete(Files.readAllBytes(fifo));
+              } catch (IOException failed) {
+                read.completeExceptionally(failed);
+              }
+            });
+    try {
+      read.get(30, TimeUnit.SECONDS);
+    } catch (TimeoutException late) {
+      throw new AssertionError("waited 30 s for " + what);
+    }
+  }
+
+  private static void mkfifo(Path path) throws Exception {
+    assertEquals(0, Child.run(new ProcessBuilder("mkfifo", path.toString())).exit());
   }
 }

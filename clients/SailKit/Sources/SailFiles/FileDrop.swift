@@ -107,9 +107,15 @@ public final class FileDrop: Sendable {
         (progress, sink) = AsyncStream.makeStream(of: Progress.self, bufferingPolicy: .bufferingNewest(1))
     }
 
-    /// Stops the drop: the runner told, so nothing of it is left. A drop already landing lands.
+    /// Stops the drop: its connection is closed, so a write waiting on a runner that takes nothing
+    /// and a wait for the runner's answer both end at once, and the runner is told on a connection
+    /// of its own, so nothing of it is left. A drop already landing lands, and is said to.
     public func cancel() {
-        state.withLock { $0.cancelled = true }
+        let connection = state.withLock { state in
+            state.cancelled = true
+            return state.connection
+        }
+        connection?.close()
         alarm.ring()
     }
 
@@ -122,6 +128,7 @@ public final class FileDrop: Sendable {
     /// Makes the drop, from walking its items to the runner's answer.
     public func run() async -> Outcome {
         defer { sink.finish() }
+        if case .local = door { return .failed(Self.notHere) }
         let walked = await Self.onThread { [walk] in Result { try walk.totals() } }
         let totals: DropWalk.Totals
         do {
@@ -143,8 +150,8 @@ public final class FileDrop: Sendable {
         var wait = retry
         while true {
             if cancelled {
-                if let transfer { await cancelParked(transfer) }
-                return .cancelled
+                guard let transfer else { return .cancelled }
+                return await cancelParked(transfer, totals: totals)
             }
             switch await attempt(begin, transfer: transfer, totals: totals) {
             case let .ended(outcome):
@@ -244,12 +251,18 @@ public final class FileDrop: Sendable {
             return .ended(.failed(Self.outOfTurn))
         }
         connection.stream()
-        connection.paced()
+        do throws(TerminalError) {
+            try connection.paced()
+        } catch {
+            return .lost(error.description, transfer: staged, served: true)
+        }
         let answers = Answers()
         let reader = Thread { self.read(connection, answers, totals) }
         reader.name = Self.threadName
         reader.start()
-        switch send(from: at, on: connection, totals: totals) {
+        let stop = send(from: at, on: connection, totals: totals)
+        guard !cancelled else { return .lost("cancelled", transfer: staged, served: true) }
+        switch stop {
         case .cancelled?:
             try? connection.send(.dropCancel)
             return .ended(.cancelled)
@@ -380,17 +393,28 @@ public final class FileDrop: Sendable {
         }
     }
 
-    /// Ends a drop parked by the runner after a lost connection, as far as it can be reached now.
-    private func cancelParked(_ transfer: String) async {
-        guard let entry = try? await door.entry(for: .files(project: project, workspace: workspace)) else { return }
-        await Self.onThread { [timeout] in
-            guard let connection = try? Connection.connect(to: entry.address, timeout: timeout) else { return }
+    /// Ends drop `transfer` on a connection of its own, as far as the runner can be reached now: how
+    /// it truly ended, landed when the runner landed it first, else cancelled.
+    private func cancelParked(_ transfer: String, totals: DropWalk.Totals) async -> Outcome {
+        guard let entry = try? await door.entry(for: .files(project: project, workspace: workspace)) else { return .cancelled }
+        return await Self.onThread { [timeout] () -> Outcome in
+            guard let connection = try? Connection.connect(to: entry.address, timeout: timeout) else { return .cancelled }
             defer { connection.close() }
-            guard (try? connection.admit(token: entry.token)) != nil, (try? connection.send(.dropResume(transfer: transfer))) != nil else { return }
-            if case .dropProgress? = try? connection.next() { try? connection.send(.dropCancel) }
+            guard (try? connection.admit(token: entry.token)) != nil, (try? connection.send(.dropResume(transfer: transfer))) != nil else { return .cancelled }
+            let answer: Frame? = (try? connection.next()) ?? nil
+            switch answer {
+            case let .dropLanded(names)?:
+                return .landed(names: names, skipped: totals.skipped)
+            case .dropProgress?:
+                try? connection.send(.dropCancel)
+                return .cancelled
+            default:
+                return .cancelled
+            }
         }
     }
 
+    private static let notHere = "Dropping into a workspace on this Mac comes later; nothing was added."
     private static let changed = "The files changed while they were dropped, so nothing was added; drop them again."
     private static let outOfTurn = "The runner answered the drop out of turn, so nothing was added."
 
@@ -411,7 +435,7 @@ public final class FileDrop: Sendable {
     }
 
     private static func unreadable(_ error: any Error) -> String {
-        (error as? DropWalk.Unreadable).map { unreadable($0.path) } ?? "The items could not be read on this Mac, so nothing was added."
+        (error as? DropWalk.Unreadable).map { unreadable($0.path, $0.refusal) } ?? "The items could not be read on this Mac, so nothing was added."
     }
 
     /// What `work` answers, run on a thread of its own, as every blocking exchange with a runner is.

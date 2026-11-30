@@ -20,30 +20,31 @@ import java.util.function.Predicate;
  * time-slices, so drops hashing flat out never hold the carriers every terminal's virtual threads
  * run on; the host cap bounds how many such threads there are.
  *
- * <p>The bounds, every one said in ARCHITECTURE.md's drop door: at most {@link #UNDER_WAY} drops
- * under way on the host and {@link #PER_PERSON} for one person, the ones waiting to be resumed
- * among them; a drop whose connection is lost waits {@link #RESUMABLE} for the same person to
- * resume it in the same workspace by its transfer, then is cut; a drop that moves no bytes, from
- * its client or into its workspace, for {@link #IDLE} is cut and refused in words saying so.
+ * <p>The bounds, every one said in ARCHITECTURE.md's drop door: how many drops may be under way, on
+ * the host and for one person, are {@link DropSlots}'; a drop whose connection is lost waits {@link
+ * #RESUMABLE} for the same person to resume it in the same workspace by its transfer, then is cut;
+ * a drop that moves no bytes, from its client or into its workspace, for {@link #IDLE} is cut and
+ * refused in words saying so, its stream's end and the workspace's unpacking of it among them.
  *
  * <p>A resume for a drop still served on another connection (a roam, a sleep, a path that died
  * without a word) takes it over: that connection is closed, and the drop goes on here once it let
  * go. A drop's last answer, landed or refused, is kept for {@link #RESUMABLE} (a person's last
- * {@link #PER_PERSON}), so a client that lost its connection before the answer came is told it on
- * resuming, never "nothing was added" for a drop that landed. A drop's answer is sent once it holds
- * no slot and, when refused, nothing of it is left; whatever ends its reading, it is cut unless it
- * landed or was parked. Progress is said every {@link #PROGRESS_BYTES} or {@link #PROGRESS_EVERY},
- * for the client's bar alone: nothing waits for it. Its log lines carry counts, sizes and times,
- * never a name; its times are read from {@code clock}, in nanoseconds.
+ * {@link DropSlots#PER_PERSON}), so a client that lost its connection before the answer came is
+ * told it on resuming, never "nothing was added" for a drop that landed. A drop's answer is sent
+ * once it holds no slot and, when refused, nothing of it is left; whatever ends its reading, it is
+ * cut unless it landed or was parked. Progress is said every {@link #PROGRESS_BYTES} or {@link
+ * #PROGRESS_EVERY}, for the client's bar alone: nothing waits for it. Its log lines carry counts,
+ * sizes and times, never a name; its times are read from {@code clock}, in nanoseconds.
  */
 final class Drops {
 
-  static final int UNDER_WAY = 8;
-  static final int PER_PERSON = 2;
   static final Duration RESUMABLE = Duration.ofMinutes(2);
   static final Duration IDLE = Duration.ofMinutes(2);
   static final long PROGRESS_BYTES = 4L << 20;
   static final Duration PROGRESS_EVERY = Duration.ofMillis(250);
+
+  /** Why a second begin or a resume on a drop's own connection is refused. */
+  static final String UNDER_WAY = "A drop's connection carries one drop at a time.";
 
   static final String UNRESUMABLE =
       "That drop cannot be resumed: it ended, or waited more than 2 minutes; drop again whatever"
@@ -76,7 +77,11 @@ final class Drops {
   private final Log log;
 
   Drops(Duration resumable, Duration idle, LongSupplier clock, Log log) {
-    this.slots = new DropSlots(resumable);
+    this(resumable, idle, clock, log, DropSlots.Later.REAL);
+  }
+
+  Drops(Duration resumable, Duration idle, LongSupplier clock, Log log, DropSlots.Later later) {
+    this.slots = new DropSlots(resumable, later);
     this.idle = idle;
     this.clock = clock;
     this.log = log;
@@ -108,7 +113,16 @@ final class Drops {
       }
       throw crashed;
     }
-    place.reply().accept(new PtyMessage.DropReady(transfer.id(), transfer.drop().free()));
+    var drop = transfer.drop();
+    place.reply().accept(new PtyMessage.DropReady(transfer.id(), drop.free()));
+    log.line(
+        "drop-ready",
+        place.person(),
+        place.container(),
+        "stage_ms=%d ask_ms=%d"
+            .formatted(
+                TimeUnit.NANOSECONDS.toMillis(drop.staging()),
+                TimeUnit.NANOSECONDS.toMillis(drop.asking())));
     serve(transfer, in, place, clock.getAsLong());
   }
 
@@ -162,36 +176,35 @@ final class Drops {
 
   /** Reads the drop's frames until it settles: landed, cut, refused or parked, never none. */
   private void served(DropTransfer transfer, ReadableByteChannel in, Place place, long started) {
-    var settled = false;
     var drop = transfer.drop();
+    var settled = false;
     transfer.watch(in, started, clock, idle);
     try {
-      settled = stream(transfer, in, place, started);
+      stream(transfer, drop, in, place, started);
+      settled = true;
     } catch (Drop.Refused refused) {
-      settled = ended(transfer, place, transfer.idle() ? idled() : refused);
+      settled = ended(transfer, drop, place, refused);
     } catch (PtyWire.Corrupt corrupt) {
-      settled = ended(transfer, place, transfer.idle() ? idled() : unreadable());
+      settled = ended(transfer, drop, place, unreadable());
     } catch (IOException lost) {
-      if (transfer.idle()) {
-        settled = ended(transfer, place, idled());
-      } else if (transfer.unstaged()) {
-        settled = ended(transfer, place, drop.stopped());
-      } else {
-        settled = park(transfer, place);
-      }
+      settled =
+          transfer.parking() ? park(transfer, drop, place) : ended(transfer, drop, place, null);
     } catch (InterruptedException stopped) {
-      settled = ended(transfer, place, stoppedTaking());
+      settled = ended(transfer, drop, place, stoppedTaking());
     } finally {
       if (!settled) {
-        ended(transfer, place, stoppedTaking());
+        ended(transfer, drop, place, stoppedTaking());
       }
     }
   }
 
-  /** Takes the drop's frames: true once it landed or was cancelled. */
-  private boolean stream(DropTransfer transfer, ReadableByteChannel in, Place place, long started)
+  /**
+   * Takes the drop's frames until it landed or was cancelled; its stream's end and the workspace's
+   * unpacking of it are taken while its idle watch still bounds them, then it lands.
+   */
+  private void stream(
+      DropTransfer transfer, Drop drop, ReadableByteChannel in, Place place, long started)
       throws Drop.Refused, IOException, InterruptedException {
-    var drop = transfer.drop();
     var said = drop.bytes();
     var at = clock.getAsLong();
     while (true) {
@@ -200,18 +213,22 @@ final class Drops {
         case PtyMessage.DropBytes chunk -> drop.bytes(chunk);
         case PtyMessage.DropFileEnd end -> drop.fileEnd(end);
         case PtyMessage.DropEnd end -> {
+          drop.finish();
           if (!transfer.landing()) {
-            throw idled();
+            throw cut(transfer, drop);
           }
-          landed(transfer, place, started);
-          return true;
+          landed(transfer, drop, place, started);
+          return;
         }
         case PtyMessage.DropCancel cancel -> {
+          var bytes = drop.bytes();
           drop.cut();
           slots.forget(transfer);
-          log.line("drop-cancelled", place.person(), place.container(), "bytes=" + drop.bytes());
-          return true;
+          log.line("drop-cancelled", place.person(), place.container(), "bytes=" + bytes);
+          return;
         }
+        case PtyMessage.DropBegin again -> throw new Drop.Refused(FilesRefusal.FAILED, UNDER_WAY);
+        case PtyMessage.DropResume again -> throw new Drop.Refused(FilesRefusal.FAILED, UNDER_WAY);
         default ->
             throw new Drop.Refused(
                 FilesRefusal.FAILED, "A drop's connection carries drop frames alone.");
@@ -226,60 +243,71 @@ final class Drops {
     }
   }
 
-  private void landed(DropTransfer transfer, Place place, long started)
+  private void landed(DropTransfer transfer, Drop drop, Place place, long started)
       throws InterruptedException {
-    var drop = transfer.drop();
     try {
       var landed = new PtyMessage.DropLanded(drop.land(place.connection()));
-      slots.settle(transfer, landed);
-      log.line(
-          "drop-landed",
-          place.person(),
-          place.container(),
+      var counts =
           "items=%d bytes=%d ms=%d hash_ms=%d wait_ms=%d"
               .formatted(
                   drop.declared().items(),
                   drop.bytes(),
                   TimeUnit.NANOSECONDS.toMillis(clock.getAsLong() - started),
                   TimeUnit.NANOSECONDS.toMillis(drop.hashing()),
-                  TimeUnit.NANOSECONDS.toMillis(drop.waiting())));
+                  TimeUnit.NANOSECONDS.toMillis(drop.waiting()));
+      slots.settle(transfer, landed);
+      log.line("drop-landed", place.person(), place.container(), counts);
       place.reply().accept(landed);
     } catch (Drop.Refused refused) {
-      ended(transfer, place, refused);
+      ended(transfer, drop, place, refused);
     }
   }
 
-  /** Cuts the drop and answers {@code refused}, kept for a resume: true, as it settled it. */
-  private boolean ended(DropTransfer transfer, Place place, Drop.Refused refused) {
-    var drop = transfer.drop();
+  /**
+   * Cuts the drop and answers why, kept for a resume: as its idle watch or its run's end cut it,
+   * else {@code refused}, else as stopped; true, as it settled it.
+   */
+  private boolean ended(DropTransfer transfer, Drop drop, Place place, Drop.Refused refused) {
+    var why =
+        transfer.state() == DropTransfer.State.IDLE || refused == null
+            ? cut(transfer, drop)
+            : refused;
+    var bytes = drop.bytes();
     drop.cut();
-    slots.settle(transfer, refused.frame());
+    slots.settle(transfer, why.frame());
     log.line(
-        "drop-refused " + refused.kind().wire(),
-        place.person(),
-        place.container(),
-        "bytes=" + drop.bytes());
-    refuse(place, refused);
+        "drop-refused " + why.kind().wire(), place.person(), place.container(), "bytes=" + bytes);
+    refuse(place, why);
     return true;
+  }
+
+  /** Why a drop that was cut ended: idle, its workspace's run's words, or stopped. */
+  private static Drop.Refused cut(DropTransfer transfer, Drop drop) {
+    return switch (transfer.state()) {
+      case IDLE -> idled();
+      case UNSTAGED -> drop.stopped();
+      default -> stoppedTaking();
+    };
   }
 
   /**
    * Parks the drop for its person to resume, logged before a resume waiting for it is let in: true,
    * as it settled it.
    */
-  private boolean park(DropTransfer transfer, Place place) {
-    log.line("drop-lost", place.person(), place.container(), "bytes=" + transfer.drop().bytes());
+  private boolean park(DropTransfer transfer, Drop drop, Place place) {
+    log.line("drop-lost", place.person(), place.container(), "bytes=" + drop.bytes());
     slots.park(transfer, () -> expire(transfer));
     return true;
   }
 
   private void expire(DropTransfer transfer) {
-    if (!slots.expire(transfer)) {
+    var drop = slots.expire(transfer);
+    if (drop == null) {
       return;
     }
-    var drop = transfer.drop();
+    var bytes = drop.bytes();
     drop.cut();
-    log.line("drop-expired", transfer.person(), transfer.container(), "bytes=" + drop.bytes());
+    log.line("drop-expired", transfer.person(), transfer.container(), "bytes=" + bytes);
   }
 
   private void refuse(Place place, Drop.Refused refused) {

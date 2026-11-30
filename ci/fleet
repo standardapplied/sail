@@ -152,7 +152,8 @@ Usage:
                                 exec's input, tar -x, one sync, sha256sum) measured into the
                                 report, and a drop from client of one 1 GiB file, 10,000 small
                                 files, 200 of 5 MB, a cut one resumed, one whose connection died
-                                without a word taken over, and one left past 2 minutes, each judged against the slower of the link and the
+                                without a word taken over, one left past 2 minutes, and a third
+                                refused busy while two are under way, each judged against the slower of the link and the
                                 stages, beside the save and the terminal upload of today, refused a
                                 delete while a command runs in it, and deleted with force; a second
                                 is created and stopped,
@@ -1976,7 +1977,8 @@ conn.close()'
 # keys typed meanwhile in a terminal of the same workspace, of 10,000 files of 4 KiB in 400 folders,
 # of 200 files of 5 MB, one cut after a whole file and resumed on a new ticket, one whose connection
 # dies without a word (its packets dropped both ways on this box) taken over by a resume on a new
-# ticket, and one cut and left past the runner's 2 minutes. Each is judged against the slower of the link's one stream and tar -x
+# ticket, one cut and left past the runner's 2 minutes, and a third refused busy while two are
+# under way, one of them parked. Each is judged against the slower of the link's one stream and tar -x
 # and sync of the same payload in that workspace, given as its arguments (MB/s, MB/s, ms).
 readonly DROP_ROWS='import hashlib, json, os, socket, struct, subprocess, sys, threading, time, urllib.error, urllib.request
 ip, workspace = sys.argv[1], sys.argv[2]
@@ -2347,6 +2349,39 @@ left = stages.split(b"stages-")[-1].split(b"-left")[0] if b"-left" in stages els
 print("P9 a connection cut and left past 2 minutes: the resume answered frame %d %r, %s stages left, %s" % (kind, field(payload, 4)[0].decode(errors="replace") if kind == 55 else "", left.decode(errors="replace"), "nothing added" if b"fleet-drop-lost" not in typed("ls /home/dev", "listed") else "the file was added"))
 if kind != 55 or field(payload, 4)[0] != b"not_resumable" or left != b"0":
     failed.append("P9 a drop past 2 minutes left something or resumed")
+def begun(name):
+    drop = Drop("/home/dev", [name])
+    drop.file(name, 16 * MIB)
+    conn = opened("files")
+    conn.sendall(drop.begin()[0])
+    return conn
+def staged(name, what):
+    conn = begun(name)
+    return conn, ready(conn, what)
+def cancelled(conn):
+    try:
+        conn.sendall(frame(70))
+        while True:
+            read(conn)
+    except ConnectionError:
+        pass
+    conn.close()
+cut_off, transfer = staged("fleet-drop-a.bin", "the first of two drops")
+kept, _ = staged("fleet-drop-b.bin", "the second of two drops")
+cut_off.close()
+third = begun("fleet-drop-c.bin")
+kind, payload = read(third)
+cancelled(third)
+cancelled(kept)
+again = opened("files")
+again.sendall(frame(71, text(transfer)))
+resumed = read(again)[0]
+cancelled(again)
+stages = typed("echo stages-$(ls -a /home/dev | grep -c \"^[.]sail-save-\")-left", "counted")
+left = stages.split(b"stages-")[-1].split(b"-left")[0] if b"-left" in stages else b"?"
+print("P11 a third drop while two of the person are under way, one parked by its connection closed without a word: %s; the second cancelled, the parked one resumed (frame %d) and cancelled, %s stages left" % (said(kind, payload), resumed, left.decode(errors="replace")))
+if said(kind, payload) != "refused busy: You have 2 drops under way, the most one person may; drop again once one has ended." or resumed != 67 or left != b"0":
+    failed.append("P11 a third drop was not refused busy while two were under way, or a cancelled one left a stage")
 typed("rm -rf /home/dev/fleet-drop*", "removed")
 seq[0] += 1
 terminal.sendall(frame(3, struct.pack(">qi", seq[0], 5) + b"exit\r"))
@@ -2399,9 +2434,10 @@ drop_stages() {
 # The drop rows from FROM into WORKSPACE (a workspace name, its container CONTAINER) on HOST as
 # HANDLE, judged against the link and the stages measured before them, each line into the report;
 # then the host's own account of the 1 GiB drop: how fast its reading thread inflated and hashed,
-# and how long it waited for the workspace to take the bytes.
+# how long it waited for the workspace to take the bytes, and its first byte split into the stage
+# and the person's files decision asked alongside it.
 drop_rows() {
-  local run=$1 host=$2 from=$3 handle=$4 workspace=$5 container=$6 report link one many said landed status=0
+  local run=$1 host=$2 from=$3 handle=$4 workspace=$5 container=$6 report link one many said journal landed ready status=0
   report="$(log_dir "$run")/report.txt"
   link=$(sed -n "s|^link from $from to $host: one TCP stream: .*, \([0-9]*\) MB/s, round trip.*|\1|p" "$report" | tail -n 1)
   one=$(sed -n "s|^drop stages on $host: one 1 GiB file: .*; tar -x and sync \([0-9]*\) MB/s.*|\1|p" "$report" | tail -n 1)
@@ -2411,9 +2447,16 @@ drop_rows() {
   said=$(privately "$run" "$host" "$from" "$handle" "$DROP_ROWS" "$workspace" "$link" "$one" "$many" 2>&1) || status=1
   printf '%s\n' "$said" | grep -E '^(before|P[0-9]+|gain|failed)' | sed "s/^/drop on $host: /" | tee -a "$report"
   [[ $status == 0 ]] || { printf '%s\n' "$said" | tail -n 5; return 1; }
-  landed=$(on "$run" "$host" "sudo journalctl --since '-30min' --no-pager -o cat" | grep -F "pty-host: drop-landed " | grep -F "session=$container " | grep -F "bytes=1073741824 " | tail -n 1)
+  journal=$(on "$run" "$host" "sudo journalctl --since '-30min' --no-pager -o cat" | grep -F "session=$container ")
+  landed=$(grep -F "pty-host: drop-landed " <<< "$journal" | grep -F "bytes=1073741824 " | tail -n 1)
+  ready=$(awk '/pty-host: drop-ready /{ready=$0} /pty-host: drop-landed .*bytes=1073741824 /{print ready}' <<< "$journal" | tail -n 1)
   [[ $landed =~ ms=([0-9]+)\ hash_ms=([0-9]+)\ wait_ms=([0-9]+) ]] || { echo "the host logged no landing of the 1 GiB drop: '$landed'"; return 1; }
   echo "drop stages on $host, after: the 1 GiB drop took ${BASH_REMATCH[1]} ms on the host; its reading thread inflated and hashed for ${BASH_REMATCH[2]} ms ($(( 1073741824 / 1000 / (BASH_REMATCH[2] > 0 ? BASH_REMATCH[2] : 1) )) MB/s) and waited ${BASH_REMATCH[3]} ms for the workspace to take the bytes" | tee -a "$report"
+  if [[ $ready =~ stage_ms=([0-9]+)\ ask_ms=([0-9]+) ]]; then
+    echo "drop on $host: P4 split on the host: stage_ms=${BASH_REMATCH[1]} ask_ms=${BASH_REMATCH[2]} (the workspace's stage until it said ready, the person's files decision asked alongside)" | tee -a "$report"
+  else
+    echo "drop on $host: P4 split on the host: no drop-ready line before the 1 GiB drop's landing" | tee -a "$report"
+  fi
 }
 
 # The link from FROM to HOST: one TCP stream of 1 GiB and the round trip, into the report.
@@ -3498,7 +3541,7 @@ storage() {
     link_rate "$run" main client
   check "$run" "the stages of a drop into eng's workspace on main are measured: incus exec's input, tar -x of one 1 GiB file and of 10,000 small files, one sync, sha256sum where they landed" \
     drop_stages "$run" main acme-eng-own
-  check "$run" "from client, eng drops into her workspace on main: one 1 GiB file and 200 of 5 MB at 80% or more of the slower of the link and tar -x with one sync there, 10,000 small files within 5 s of the slower, the first byte under 250 ms, a key's echo meanwhile under 50 ms more at p95, a cut connection resumed past its whole file, one that died without a word taken over by a resume, and one left past 2 minutes leaving nothing; today's save and terminal upload timed first" \
+  check "$run" "from client, eng drops into her workspace on main: one 1 GiB file and 200 of 5 MB at 80% or more of the slower of the link and tar -x with one sync there, 10,000 small files within 5 s of the slower, the first byte under 250 ms, a key's echo meanwhile under 50 ms more at p95, a cut connection resumed past its whole file, one that died without a word taken over by a resume, one left past 2 minutes leaving nothing, and a third refused busy while two of hers are under way, one parked, both then ended leaving no stage; today's save and terminal upload timed first" \
     drop_rows "$run" main client eng eng-own acme-eng-own
   check "$run" "from client, the agents route of eng's workspace on main answers 200 on 30 new connections and 30 calls on one kept connection, its p50 and p95 for each in the report, beside a TCP handshake alone; the server says Keep-Alive timeout=600 and the kept connection is still open after 90 s idle" \
     agents_answer_timed "$run"

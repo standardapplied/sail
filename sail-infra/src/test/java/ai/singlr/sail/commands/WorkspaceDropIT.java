@@ -304,9 +304,10 @@ class WorkspaceDropIT extends AbstractIncusIT {
   }
 
   /**
-   * A workspace stopped outside Sail mid-drop: nothing is added, and whatever the stop left on disk
-   * (its run killed, its stage's removal unreachable) is swept once the workspace is started and
-   * its files opened, a stage older than two minutes that no process works in.
+   * A workspace stopped outside Sail mid-drop: the drop is refused in the runner's own words on its
+   * own connection, nothing is added, and the stage the stop left on disk (its run killed, its
+   * removal unreachable) is swept, however young, once the workspace is started and its files
+   * opened: a recorded stage no process works in.
    */
   private void aStoppedWorkspaceLeavesNothing(PtySessionHost host) throws Exception {
     var bytes = randomBytes(64 << 20);
@@ -327,28 +328,17 @@ class WorkspaceDropIT extends AbstractIncusIT {
       }
       assertTrue(!stages().isEmpty(), "the drop's stage, mid-drop");
       assertTrue(shell.exec(List.of("incus", "stop", "--force", INSTANCE)).ok());
-      PtyMessage cut;
-      try {
-        cut = answer(drop);
-      } catch (IOException closed) {
-        cut = null;
-      }
+      var cut = answer(drop);
       System.out.println("a drop cut by a stop outside Sail is answered " + cut);
-      assertTrue(
-          cut == null
-              || cut instanceof PtyMessage.FilesRefused refused
-                  && refused.kind() == PtyMessage.FilesRefusal.FAILED
-                  && refused.message().contains("nothing was added")
-              || cut instanceof PtyMessage.Err stopped
-                  && stopped.code().equals("workspace_stopped"),
-          "refused as failed, ended as stopped, or its connection closed: " + cut);
+      assertEquals(
+          new PtyMessage.FilesRefused(
+              0,
+              PtyMessage.FilesRefusal.FAILED,
+              "The workspace did not take the drop; nothing was added."),
+          cut);
     }
     assertTrue(shell.exec(List.of("incus", "start", INSTANCE)).ok());
-    var left = stages();
-    System.out.println("a stop mid-drop left these stages on disk: " + left);
-    for (var stage : left) {
-      inInstance("touch -d '-3 min' " + FOLDER + "/" + stage);
-    }
+    System.out.println("a stop mid-drop left these stages on disk: " + stages());
     var deadline = System.nanoTime() + 60_000_000_000L;
     while (!stages().isEmpty()) {
       assertTrue(System.nanoTime() < deadline, "the stop's stage was never swept: " + stages());

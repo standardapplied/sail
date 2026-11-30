@@ -110,6 +110,10 @@ public final class FakeRunnerDoor: Sendable {
         var pauseDrop: (bytes: Int64, then: @Sendable () -> Void)?
         /// The next drop staged is answered so in place of its ready.
         var answerDrop: Frame?
+        /// Drops landed are not answered on their own connection; a resume of one is answered as
+        /// it landed.
+        var withholdLanding = false
+        var landedUnsaid: [String: Frame] = [:]
     }
 
     /// A drop the door holds: what it declared, its whole entries, the file under way and its bytes,
@@ -445,6 +449,12 @@ public final class FakeRunnerDoor: Sendable {
         files.withLock { $0.answerDrop = frame }
     }
 
+    /// Every drop landed from now on is not answered on its own connection, as a runner whose answer
+    /// is lost on the way; a resume of it is answered as it landed.
+    public func withholdLandings() {
+        files.withLock { $0.withholdLanding = true }
+    }
+
     /// The next drop's connection is cut, once, when the door holds `bytes` of its files' bytes.
     public func cutDrop(after bytes: Int64) {
         files.withLock { $0.cutDrop = bytes }
@@ -499,6 +509,7 @@ public final class FakeRunnerDoor: Sendable {
                 files.dropped.append("resume")
                 defer { files.answerDrop = nil }
                 if let answer = files.answerDrop { return answer }
+                if let landed = files.landedUnsaid.removeValue(forKey: resumed) { return landed }
                 guard var drop = files.drops[resumed] else { return nil }
                 drop.repeating = drop.open != nil
                 files.drops[resumed] = drop
@@ -589,6 +600,10 @@ public final class FakeRunnerDoor: Sendable {
                 let name = names[drop.begin.tops.firstIndex { $0.name.shown == top } ?? 0].shown
                 files.versions += 1
                 files.contents[FileName(folder + "/" + name + path.dropFirst(top.count))] = (bytes, "v\(files.versions)")
+            }
+            guard !files.withholdLanding else {
+                files.landedUnsaid[transfer] = .dropLanded(names: names)
+                return .some(nil)
             }
             return .some(.dropLanded(names: names))
         case .dropCancel:

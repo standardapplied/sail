@@ -34,6 +34,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -60,6 +61,8 @@ class FileChangesTest {
   Map<String, String> env;
   final List<List<String>> commands = new CopyOnWriteArrayList<>();
   final LinkedBlockingQueue<PtyMessage> said = new LinkedBlockingQueue<>();
+  final List<WorkspaceChanges> made = new CopyOnWriteArrayList<>();
+  final List<Process> processes = new CopyOnWriteArrayList<>();
 
   @BeforeEach
   void setUp() throws IOException {
@@ -76,11 +79,49 @@ class FileChangesTest {
   }
 
   private FileScripts scripts(UnaryOperator<String> edit) {
-    return FileScriptsTest.over(home, commands, env, edit);
+    return over(env, edit);
+  }
+
+  /** Scripts run with {@code env}, each first edited by {@code edit}, each process kept to end. */
+  private FileScripts over(Map<String, String> env, UnaryOperator<String> edit) {
+    return FileScriptsTest.over(
+        home,
+        commands,
+        env,
+        edit,
+        process -> {
+          processes.add(process);
+          return process;
+        });
+  }
+
+  /** A workspace's changes over {@code files}, waited for until idle once the test ends. */
+  private WorkspaceChanges made(FileScripts files, Duration patience) {
+    var changes = new WorkspaceChanges(files, CONTAINER, patience, () -> {});
+    made.add(changes);
+    return changes;
+  }
+
+  /**
+   * Every changes run a test asked has ended and every script it started is ended and closed, so no
+   * run of this class starts a script, or holds its pipes, inside the next class.
+   */
+  @AfterEach
+  void tearDown() throws Exception {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+    for (var changes : made) {
+      while (!changes.idle()) {
+        assertTrue(System.nanoTime() < deadline, "a changes run outlived its test by 20 s");
+        Thread.onSpinWait();
+      }
+    }
+    for (var process : processes) {
+      Child.end(process);
+    }
   }
 
   private WorkspaceChanges changes(UnaryOperator<String> edit, Duration patience) {
-    return new WorkspaceChanges(scripts(edit), CONTAINER, patience, () -> {});
+    return made(scripts(edit), patience);
   }
 
   /** One run's answer, asked of a workspace's changes alone. */
@@ -587,9 +628,9 @@ class FileChangesTest {
     poisoned.put("GIT_CONFIG_VALUE_0", marker(markers, "envcount").toString());
     poisoned.put("GIT_TRACE", markers.resolve("trace-env").toString());
     poisoned.put("GIT_TRACE2_EVENT", markers.resolve("trace2-env").toString());
-    var sail = FileScriptsTest.over(home, commands, poisoned);
+    var sail = over(poisoned, UnaryOperator.identity());
 
-    var answer = asked(new WorkspaceChanges(sail, CONTAINER, WorkspaceChanges.PATIENCE, () -> {}));
+    var answer = asked(made(sail, WorkspaceChanges.PATIENCE));
     assertEquals(0, answer.status());
     assertTrue(
         entries(answer)
@@ -689,7 +730,7 @@ class FileChangesTest {
     assertTrue(text(diff(raw, 1 << 20)).contains("+raw changed\n"));
 
     var files = scripts(UnaryOperator.identity());
-    connection(new WorkspaceChanges(files, CONTAINER, WorkspaceChanges.PATIENCE, () -> {}), files)
+    connection(made(files, WorkspaceChanges.PATIENCE), files)
         .diff(new PtyMessage.FilesDiff(1, bin.toString()));
     assertEquals(
         new PtyMessage.FilesRefused(
@@ -735,7 +776,7 @@ class FileChangesTest {
     }
 
     var files = scripts(UnaryOperator.identity());
-    connection(new WorkspaceChanges(files, CONTAINER, WorkspaceChanges.PATIENCE, () -> {}), files)
+    connection(made(files, WorkspaceChanges.PATIENCE), files)
         .changes(new PtyMessage.FilesChanges(1));
     var framed = new HashMap<String, PtyMessage.FilesChangeList>();
     for (var frame : answers(Set.of(1)).get(1)) {
@@ -805,7 +846,7 @@ class FileChangesTest {
                         "\"$@\" | head -c $((cap + 1))",
                         "\"$@\" > /dev/null; head -c 600000 /dev/zero; exec sleep 30")
                     : script);
-    connection(new WorkspaceChanges(stalls, CONTAINER, Duration.ofMillis(800), () -> {}), stalls)
+    connection(made(stalls, Duration.ofMillis(800)), stalls)
         .diff(new PtyMessage.FilesDiff(1, file.toString()));
 
     var frames = answers(Set.of(1)).get(1);
@@ -1008,7 +1049,7 @@ class FileChangesTest {
                 script.equals(FileScripts.CHANGES)
                     ? "echo start >> '" + log + "'; sleep 0.5; echo end >> '" + log + "'\n" + script
                     : script);
-    var changes = new WorkspaceChanges(slow, CONTAINER, WorkspaceChanges.PATIENCE, () -> {});
+    var changes = made(slow, WorkspaceChanges.PATIENCE);
     var one = connection(changes, slow);
     var two = connection(changes, slow);
     var ids = new HashSet<Integer>();
@@ -1058,7 +1099,7 @@ class FileChangesTest {
   void aChangesAsksIdIsFreeAtItsLastFrame() throws Exception {
     git(workspace, "init", "-q");
     var files = scripts(UnaryOperator.identity());
-    var changes = new WorkspaceChanges(files, CONTAINER, WorkspaceChanges.PATIENCE, () -> {});
+    var changes = made(files, WorkspaceChanges.PATIENCE);
     var self = new java.util.concurrent.atomic.AtomicReference<FilesConnection>();
     var again = new AtomicBoolean();
     var connection =
@@ -1108,7 +1149,7 @@ class FileChangesTest {
                 script.equals(FileScripts.CHANGES)
                     ? "echo run >> '" + log + "'; sleep 0.5\n" + script
                     : script);
-    var changes = new WorkspaceChanges(slow, CONTAINER, WorkspaceChanges.PATIENCE, () -> {});
+    var changes = made(slow, WorkspaceChanges.PATIENCE);
     var connection = connection(changes, slow);
     connection.changes(new PtyMessage.FilesChanges(1));
     var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -1138,7 +1179,7 @@ class FileChangesTest {
     git(workspace, "init", "-q");
     var hung =
         scripts(script -> script.equals(FileScripts.CHANGES) ? "sleep 30\n" + script : script);
-    var changes = new WorkspaceChanges(hung, CONTAINER, Duration.ofMillis(300), () -> {});
+    var changes = made(hung, Duration.ofMillis(300));
     connection(changes, hung).changes(new PtyMessage.FilesChanges(1));
 
     var refused =
@@ -1158,7 +1199,7 @@ class FileChangesTest {
   void aConnectionSlowToReadHoldsNoOthersAnswer() throws Exception {
     git(workspace, "init", "-q");
     var files = scripts(UnaryOperator.identity());
-    var changes = new WorkspaceChanges(files, CONTAINER, WorkspaceChanges.PATIENCE, () -> {});
+    var changes = made(files, WorkspaceChanges.PATIENCE);
     var held = new java.util.concurrent.CountDownLatch(1);
     var stalled = new LinkedBlockingQueue<PtyMessage>();
     var slow =
@@ -1195,7 +1236,7 @@ class FileChangesTest {
   @Test
   void aConnectionSaysNoRepositoryInItsOwnWords() throws Exception {
     var files = scripts(UnaryOperator.identity());
-    connection(new WorkspaceChanges(files, CONTAINER, WorkspaceChanges.PATIENCE, () -> {}), files)
+    connection(made(files, WorkspaceChanges.PATIENCE), files)
         .changes(new PtyMessage.FilesChanges(1));
     assertEquals(
         new PtyMessage.FilesRefused(
@@ -1220,9 +1261,7 @@ class FileChangesTest {
     Files.writeString(file, ("b".repeat(39) + "\n").repeat(15_000));
     Files.write(binary, new byte[] {0, 2});
     var files = scripts(UnaryOperator.identity());
-    var connection =
-        connection(
-            new WorkspaceChanges(files, CONTAINER, WorkspaceChanges.PATIENCE, () -> {}), files);
+    var connection = connection(made(files, WorkspaceChanges.PATIENCE), files);
 
     connection.diff(new PtyMessage.FilesDiff(1, file.toString()));
     var frames = answers(Set.of(1)).get(1);
@@ -1252,8 +1291,7 @@ class FileChangesTest {
                         "\"$@\" | head -c $((cap + 1))",
                         "\"$@\" > /dev/null; head -c $((cap + 1)) /dev/zero")
                     : script);
-    connection(
-            new WorkspaceChanges(endless, CONTAINER, WorkspaceChanges.PATIENCE, () -> {}), endless)
+    connection(made(endless, WorkspaceChanges.PATIENCE), endless)
         .diff(new PtyMessage.FilesDiff(3, file.toString()));
     var cut = answers(Set.of(3)).get(3);
     assertEquals(

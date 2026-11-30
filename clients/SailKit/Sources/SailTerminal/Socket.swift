@@ -77,10 +77,14 @@ final class Socket: Sendable {
         }
     }
 
-    /// How long a write may wait for a peer that takes nothing, nil for as long as it takes.
-    func setSendTimeout(seconds: Int?) {
+    /// How long a write may wait for a peer that takes nothing, nil for as long as it takes: refused
+    /// as unreachable when the system will not set it, as macOS refuses an option on a unix socket
+    /// its peer has closed.
+    func setSendTimeout(seconds: Int?) throws(TerminalError) {
         var limit = timeval(tv_sec: seconds ?? 0, tv_usec: 0)
-        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        guard setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size)) == 0 else {
+            throw .unreachable("the write timeout could not be set: \(Self.reason(errno))")
+        }
     }
 
     /// How long a read may wait, nil for as long as it takes.
@@ -190,7 +194,7 @@ final class Socket: Sendable {
 
     private func configure(tcp: Bool) throws(TerminalError) {
         var on: Int32 = 1
-        setSendTimeout(seconds: Self.sendTimeout)
+        try setSendTimeout(seconds: Self.sendTimeout)
         guard tcp else { return }
         let options: [(Int32, Int32, Int32)] = [
             (Int32(IPPROTO_TCP), TCP_NODELAY, 1),

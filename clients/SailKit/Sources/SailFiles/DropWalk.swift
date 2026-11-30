@@ -30,9 +30,11 @@ struct DropWalk: Sendable {
         var tops: [DropItem] = []
     }
 
-    /// A folder this Mac could not list, so the drop cannot be whole.
+    /// An item this Mac could not read as the walk found it, a folder it could not list among them,
+    /// so the drop cannot be whole.
     struct Unreadable: Error {
         let path: FileName
+        var refusal: DropReader.Refusal = .unreadable
     }
 
     /// Two top-level items of one name, which one folder cannot hold.
@@ -53,11 +55,20 @@ struct DropWalk: Sendable {
         return skipped
     }
 
-    /// The whole walk's totals: refused when two top-level items have one name.
+    /// The whole walk's totals: refused when two top-level items have one name, or a file cannot be
+    /// read as it was found, each file opened once and closed, so the drop fails before its first
+    /// byte rather than after the ones before it.
     func totals() throws -> Totals {
         var totals = Totals()
         var named = Set<String>()
         totals.skipped = try walk { item in
+            if !item.entry.folder {
+                do throws(DropReader.Refusal) {
+                    _ = try DropReader(item.local, as: item.entry)
+                } catch {
+                    throw Unreadable(path: item.entry.path, refusal: error)
+                }
+            }
             totals.items += 1
             totals.bytes += item.entry.size
             if let clash = item.clash {
@@ -134,23 +145,27 @@ struct DropReader: ~Copyable {
         let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard descriptor >= 0 else { throw .unreadable }
         var status = stat()
-        guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
-              fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) & ~O_NONBLOCK) == 0
-        else {
+        guard fstat(descriptor, &status) == 0, fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) & ~O_NONBLOCK) == 0 else {
             close(descriptor)
             throw .unreadable
         }
-        guard !Self.isDataless(status) else {
+        if let refusal = Self.refusal(status, for: entry) {
             close(descriptor)
-            throw .notOnThisMac
-        }
-        let stamp = Self.stamp(status)
-        guard stamp.size == entry.size, Int64(stamp.seconds) == entry.mtimeSeconds else {
-            close(descriptor)
-            throw .changed
+            throw refusal
         }
         self.descriptor = descriptor
-        opened = stamp
+        opened = Self.stamp(status)
+    }
+
+    /// Why a file of `status`, open, cannot be read as `entry` the walk found: not a regular file,
+    /// a placeholder iCloud has yet to download (said before its size, which a placeholder may
+    /// still say right), or another size or time; nil when it can.
+    static func refusal(_ status: stat, for entry: DropEntry) -> Refusal? {
+        guard status.st_mode & S_IFMT == S_IFREG else { return .unreadable }
+        guard !isDataless(status) else { return .notOnThisMac }
+        let stamp = stamp(status)
+        guard stamp.size == entry.size, Int64(stamp.seconds) == entry.mtimeSeconds else { return .changed }
+        return nil
     }
 
     deinit {

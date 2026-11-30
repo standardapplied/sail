@@ -14,17 +14,37 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.LongSupplier;
 
 /**
- * One drop's transfer, from its admission to its last answer kept: its id, whose it is and in which
- * workspace, the drop, the connection serving it (none while it waits to be resumed), and how it
- * ended. Each change of its state is one step under its monitor, so the connection serving it, a
- * resume taking it over, its expiry and its idle watch never see it half made.
+ * One drop's transfer, from its admission to its end: its id, whose it is and in which workspace,
+ * the drop, the connection serving it (none while it waits to be resumed), and where it stands
+ * ({@link State}). Each change of its state is one step under its monitor, so the connection
+ * serving it, a resume taking it over, its expiry and its idle watch never see it half made. Once
+ * it ends it holds no drop, so whatever still refers to it holds a few names, never the drop's
+ * buffers or its declared names.
  */
 final class DropTransfer {
+
+  /** Where a transfer stands. */
+  enum State {
+    /** A connection serves it. */
+    SERVING,
+    /** Its stream ended whole and it lands; nothing cuts it now. */
+    LANDING,
+    /** Its idle watch cut it, and its reading refuses it as idle. */
+    IDLE,
+    /**
+     * Its workspace's run ended before it landed, and its reading refuses it in the run's words.
+     */
+    UNSTAGED,
+    /** Its connection was lost and it waits to be resumed. */
+    PARKED,
+    /** It ended, and holds no drop. */
+    ENDED
+  }
 
   /** What a resume finds of a transfer. */
   sealed interface Claim {
 
-    /** It ended, and is answered as it was: landed or refused. */
+    /** It ended, and is answered as it was: landed or refused; or it is none of theirs. */
     record Ended(PtyMessage answer) implements Claim {}
 
     /** {@code by} still serves it: once that connection let go, {@code given} completes. */
@@ -32,8 +52,9 @@ final class DropTransfer {
 
       /**
        * Closes the connection still serving it, so its reading wakes and lets it go, and waits for
-       * that: at once when it waits on its client, once the workspace took its last piece when it
-       * waits on that, which the idle watch bounds.
+       * that: at once when it waits on its client; when it waits on its workspace taking its bytes,
+       * its stream's end among them, once the workspace took them or the idle watch cut it; when it
+       * lands, once its landing ended.
        */
       void takeOver() throws InterruptedException {
         close(by);
@@ -52,22 +73,25 @@ final class DropTransfer {
   private final String id;
   private final String person;
   private final String container;
+  private final DropSlots.Later later;
   private Drop drop;
+  private State state = State.SERVING;
   private ReadableByteChannel serving;
   private CompletableFuture<Void> given = new CompletableFuture<>();
   private CompletableFuture<Void> expiry;
-  private PtyMessage ended;
-  private long order;
   private volatile long moved;
-  private boolean landing;
-  private boolean idle;
-  private boolean unstaged;
 
-  DropTransfer(String id, String person, String container, ReadableByteChannel serving) {
+  DropTransfer(
+      String id,
+      String person,
+      String container,
+      ReadableByteChannel serving,
+      DropSlots.Later later) {
     this.id = id;
     this.person = person;
     this.container = container;
     this.serving = serving;
+    this.later = later;
   }
 
   String id() {
@@ -87,6 +111,7 @@ final class DropTransfer {
     return this.person.equals(person) && this.container.equals(container);
   }
 
+  /** The drop it carries once staged; null before, and once it ended. */
   synchronized Drop drop() {
     return drop;
   }
@@ -96,56 +121,56 @@ final class DropTransfer {
     this.drop = drop;
   }
 
-  /** Whether it is still under way: served or waiting to be resumed, not ended. */
-  synchronized boolean underWay() {
-    return ended == null;
-  }
-
-  /** The order it ended in among the host's drops; zero while under way. */
-  synchronized long order() {
-    return order;
+  synchronized State state() {
+    return state;
   }
 
   /**
-   * Taken by a resume on {@code in}: answered as it ended, waited for while another connection
-   * serves it, or served on {@code in} from now, its expiry called off.
+   * Taken by a resume on {@code in}: waited for while another connection serves it, or served on
+   * {@code in} from now, its expiry called off.
    */
   synchronized Claim claim(ReadableByteChannel in) {
-    if (ended != null) {
-      return new Claim.Ended(ended);
-    }
     if (serving != null) {
       return new Claim.Served(serving, given);
     }
     expiry.cancel(false);
     serving = in;
+    state = State.SERVING;
     given = new CompletableFuture<>();
-    idle = false;
     return new Claim.Resumed(this);
   }
 
-  /** Ended with {@code answer}, the {@code order}th drop to end; no connection serves it now. */
-  synchronized void end(PtyMessage answer, long order) {
-    ended = answer;
-    this.order = order;
+  /** Ended: no connection serves it now, and it lets go of its drop, which it answers. */
+  synchronized Drop end() {
+    var held = drop;
+    drop = null;
+    state = State.ENDED;
     letGo();
+    return held;
+  }
+
+  /**
+   * Its connection lost while it was served, not cut: true, and it is parked, though a resume waits
+   * until {@link #parked(CompletableFuture)} lets it in; false when its idle watch or its run's end
+   * cut it first.
+   */
+  synchronized boolean parking() {
+    if (state != State.SERVING) {
+      return false;
+    }
+    state = State.PARKED;
+    return true;
   }
 
   /** Waits to be resumed, cut by {@code expiry} unless it is; no connection serves it now. */
-  synchronized void park(CompletableFuture<Void> expiry) {
+  synchronized void parked(CompletableFuture<Void> expiry) {
     this.expiry = expiry;
     letGo();
   }
 
   /** Whether it waits to be resumed, and so its expiry may cut it. */
   synchronized boolean parked() {
-    return serving == null && ended == null;
-  }
-
-  /** Lets in whoever waits to take it over: it is forgotten, or ended, or waits to be resumed. */
-  synchronized void letGo() {
-    serving = null;
-    given.complete(null);
+    return state == State.PARKED && serving == null;
   }
 
   /** Its client or its workspace moved bytes at {@code now}, in nanoseconds. */
@@ -155,11 +180,11 @@ final class DropTransfer {
 
   /**
    * Watches {@code in}, serving it from {@code started} on {@code clock}: once it moved no bytes
-   * for {@code idle}, from its client or into its workspace, and is not landing, {@code in}'s
-   * reading is stopped and its workspace's run ended, so its reading wakes wherever it waits and
-   * refuses it as idle; once its workspace's run ended before it lands (a full disk, a stopped
-   * workspace), {@code in}'s reading is stopped, so its reading, waiting on its client, wakes and
-   * refuses it in the run's words. Either answer still reaches the client on {@code in}.
+   * for {@code idle}, from its client or into its workspace, and is not landing, it is cut as idle:
+   * {@code in}'s reading is stopped and its workspace's run ended, so its reading wakes wherever it
+   * waits; once its workspace's run ended before it lands (a full disk, a stopped workspace), it is
+   * cut as unstaged and {@code in}'s reading is stopped, so its reading, waiting on its client,
+   * wakes. Either answer still reaches the client on {@code in}.
    */
   void watch(ReadableByteChannel in, long started, LongSupplier clock, Duration idle) {
     moved(started);
@@ -167,7 +192,7 @@ final class DropTransfer {
     drop()
         .onEnd(
             () -> {
-              if (unstaged(in)) {
+              if (cut(in, State.UNSTAGED)) {
                 unread(in);
               }
             });
@@ -175,7 +200,7 @@ final class DropTransfer {
 
   private void idleAfter(
       Duration after, ReadableByteChannel in, LongSupplier clock, Duration idle) {
-    DropSlots.later(
+    later.after(
         after,
         () -> {
           var left = idleIn(in, clock.getAsLong(), idle.toNanos());
@@ -183,58 +208,55 @@ final class DropTransfer {
             idleAfter(Duration.ofNanos(left), in, clock, idle);
           } else if (left == 0) {
             unread(in);
-            drop().stop();
+            var held = drop();
+            if (held != null) {
+              held.stop();
+            }
           }
         });
   }
 
   /**
-   * Its landing begun, unless its idle watch cut it first: false then, and it is refused as idle.
+   * Its stream ended whole and its landing begins, unless it was cut first: false then, and its
+   * reading refuses it as it was cut.
    */
   synchronized boolean landing() {
-    if (idle) {
+    if (state != State.SERVING) {
       return false;
     }
-    landing = true;
+    state = State.LANDING;
     return true;
   }
 
   /**
    * How long, in nanoseconds, {@code in} may still serve it moving nothing before it is idle, at
    * {@code now}, of {@code bound}: zero once it has just become idle, so it is cut; below zero once
-   * {@code in} no longer serves it or it lands, so it is watched no more.
+   * {@code in} no longer serves it or it is no longer streaming, so it is watched no more.
    */
   private synchronized long idleIn(ReadableByteChannel in, long now, long bound) {
-    if (serving != in || landing) {
+    if (serving != in || state != State.SERVING) {
       return -1;
     }
     var left = Math.max(0, bound - (now - moved));
     if (left == 0) {
-      idle = true;
+      state = State.IDLE;
     }
     return left;
   }
 
-  /** Whether its idle watch cut it. */
-  synchronized boolean idle() {
-    return idle;
-  }
-
-  /**
-   * Its workspace's run ended while {@code in} serves it and before it lands: true then, and its
-   * reading is refused in the run's words.
-   */
-  private synchronized boolean unstaged(ReadableByteChannel in) {
-    if (serving != in || landing) {
+  /** Cut as {@code why} while {@code in} serves it streaming: true then, false once it is not. */
+  private synchronized boolean cut(ReadableByteChannel in, State why) {
+    if (serving != in || state != State.SERVING) {
       return false;
     }
-    unstaged = true;
+    state = why;
     return true;
   }
 
-  /** Whether its workspace's run ended before it landed. */
-  synchronized boolean unstaged() {
-    return unstaged;
+  /** Lets in whoever waits to take it over: it ended, or waits to be resumed. */
+  private void letGo() {
+    serving = null;
+    given.complete(null);
   }
 
   /**

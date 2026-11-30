@@ -344,6 +344,101 @@ import Testing
         #expect(throws: DropReader.Refusal.unreadable) { _ = try DropReader(path, as: entry) }
     }
 
+    /// A drop cancelled while it waits for the runner's answer ends at once, its connection closed,
+    /// and says what truly happened: the runner had landed it, so it landed, never "cancelled".
+    @Test func aDropCancelledWhileItsAnswerIsAwaitedEndsAtOnceSayingItLanded() async throws {
+        let door = try FakeRunnerDoor()
+        door.withholdLandings()
+        let disk = try Disk()
+        let drop = Self.drop(door, [.init(path: try disk.file("a.txt", [1, 2, 3]), clash: .keepBoth)])
+        let running = Task { await drop.run() }
+        await Self.heard(door, "end")
+        drop.cancel()
+        #expect(await running.value == .landed(names: ["a.txt"], skipped: 0))
+        #expect(door.dropped.suffix(2) == ["end", "resume"])
+        #expect(door.file("/home/dev/workspace/a.txt") == [1, 2, 3])
+    }
+
+    /// A drop cancelled while it streams is ended at the runner on a connection of its own, so the
+    /// runner holds nothing of it.
+    @Test func aDropCancelledWhileItStreamsIsEndedAtTheRunner() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        try disk.file("big.bin", Self.bytes(4 << 20, seed: 8))
+        let dropping = Mutex<FileDrop?>(nil)
+        door.pauseDrop(after: 1) { dropping.withLock { $0 }?.cancel() }
+        let drop = Self.drop(door, [.init(path: disk.path("big.bin"), clash: .keepBoth)])
+        dropping.withLock { $0 = drop }
+        #expect(await drop.run() == .cancelled)
+        await Self.heard(door, "cancel")
+        #expect(door.dropsHeld == 0)
+    }
+
+    /// A file this Mac cannot read is found before the stream starts, by name, and nothing is asked
+    /// of the runner.
+    @Test(.enabled(if: getuid() != 0)) func anUnreadableFileIsFoundBeforeTheDropStarts() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        try disk.file("drop/a.txt", [1])
+        let locked = try disk.file("drop/b.txt", [2])
+        #expect(chmod(locked, 0) == 0)
+        defer { _ = chmod(locked, 0o600) }
+        let outcome = await Self.drop(door, [.init(path: disk.path("drop"), clash: .keepBoth)]).run()
+        #expect(outcome == .failed("drop/b.txt could not be read on this Mac, so nothing was added."))
+        #expect(door.dropped.isEmpty)
+    }
+
+    /// A file that turns unreadable once the drop streams still ends it, by name, and nothing lands.
+    @Test(.enabled(if: getuid() != 0)) func aFileThatTurnsUnreadableMidDropEndsItNamingIt() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        try disk.file("drop/a.bin", [UInt8](repeating: 7, count: 32 << 20))
+        let later = try disk.file("drop/b.txt", [2])
+        defer { _ = chmod(later, 0o600) }
+        door.pauseDrop(after: 1) { _ = chmod(later, 0) }
+        let outcome = await Self.drop(door, [.init(path: disk.path("drop"), clash: .keepBoth)]).run()
+        #expect(outcome == .failed("drop/b.txt could not be read on this Mac, so nothing was added."))
+        await Self.heard(door, "cancel")
+        #expect(door.file("/home/dev/workspace/drop/a.bin") == nil)
+    }
+
+    /// A drop to this Mac's own host is not offered yet: it fails at once, nothing asked.
+    @Test func aDropIntoAWorkspaceOnThisMacIsNotOfferedYet() async throws {
+        let disk = try Disk()
+        let drop = FileDrop(
+            project: "harbor", workspace: "dock", door: .local(.unix(path: "/nonexistent/sail.sock")), target: .folder("/home/dev/workspace"),
+            sources: [.init(path: try disk.file("a", [1]), clash: .keepBoth)]
+        )
+        #expect(await drop.run() == .failed("Dropping into a workspace on this Mac comes later; nothing was added."))
+    }
+
+    /// The open file's own stat decides whether it reads as the walk found it: not a regular file is
+    /// unreadable; on macOS a placeholder iCloud has yet to download is said so before its size is
+    /// asked; another size or time is changed.
+    @Test func anOpenFilesStatDecidesWhetherItIsReadAsTheWalkFoundIt() {
+        let entry = DropEntry(path: "a.txt", folder: false, executable: false, mtimeSeconds: 1_700_000_000, size: 3)
+        var status = stat()
+        status.st_mode = S_IFREG | 0o644
+        status.st_size = 3
+        #if canImport(Darwin)
+        status.st_mtimespec.tv_sec = 1_700_000_000
+        #else
+        status.st_mtim.tv_sec = 1_700_000_000
+        #endif
+        #expect(DropReader.refusal(status, for: entry) == nil)
+        var other = status
+        other.st_size = 4
+        #expect(DropReader.refusal(other, for: entry) == .changed)
+        var fifo = status
+        fifo.st_mode = S_IFIFO | 0o644
+        #expect(DropReader.refusal(fifo, for: entry) == .unreadable)
+        #if canImport(Darwin)
+        var placeholder = other
+        placeholder.st_flags = 0x4000_0000
+        #expect(DropReader.refusal(placeholder, for: entry) == .notOnThisMac)
+        #endif
+    }
+
     /// Two top-level items of one name are refused before anything is asked of the runner.
     @Test func twoItemsOfOneNameAreRefusedBeforeTheRunnerIsAsked() async throws {
         let door = try FakeRunnerDoor()

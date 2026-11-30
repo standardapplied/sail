@@ -9,30 +9,61 @@ import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.nio.channels.ReadableByteChannel;
 import java.security.SecureRandom;
 import java.time.Duration;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The host's drop transfers against the bounds {@link Drops} names: admitted while the host has
- * fewer than {@link Drops#UNDER_WAY} under way and their person fewer than {@link
- * Drops#PER_PERSON}, the ones waiting to be resumed among them; found again only by their person in
- * their workspace; a parked one cut once it waited {@code resumable}; an ended one's answer kept
- * for {@code resumable}, a person's last {@link Drops#PER_PERSON} alone. Admitting, finding and
- * cutting are each one step under its monitor, so a resume and an expiry never both take one.
+ * The host's drop transfers against their bounds: admitted while the host has fewer than {@link
+ * #UNDER_WAY} under way and their person fewer than {@link #PER_PERSON}, the ones waiting to be
+ * resumed among them; found again only by their person in their workspace; a parked one cut once it
+ * waited {@code resumable}. Once a transfer ends only its answer is kept, for {@code resumable} and
+ * a person's last {@link #PER_PERSON} alone, so what one person's ended drops hold is two answers,
+ * never their transfers. Admitting, finding and cutting are each one step under its monitor, so a
+ * resume and an expiry never both take one.
  */
 final class DropSlots {
 
-  private final Duration resumable;
-  private final Map<String, DropTransfer> transfers = new HashMap<>();
-  private final SecureRandom random = new SecureRandom();
-  private long endings;
+  /** The most drops under way on the host, waiting ones among them. */
+  static final int UNDER_WAY = 8;
 
-  DropSlots(Duration resumable) {
+  /** The most drops under way for one person, and the most answers kept for one. */
+  static final int PER_PERSON = 2;
+
+  /** Runs work once a span has passed: an expiry, a kept answer's end, an idle watch's look. */
+  @FunctionalInterface
+  interface Later {
+    CompletableFuture<Void> after(Duration after, Runnable then);
+
+    /**
+     * On a virtual thread of its own once the span passed, as the work may cut a drop, which runs a
+     * workspace's script and waits for it.
+     */
+    Later REAL =
+        (after, then) ->
+            CompletableFuture.runAsync(
+                then,
+                CompletableFuture.delayedExecutor(
+                    after.toNanos(),
+                    TimeUnit.NANOSECONDS,
+                    work -> Thread.ofVirtual().name("pty-drop-later").start(work)));
+  }
+
+  /** An ended drop's answer, kept for a resume by its person in its workspace. */
+  private record Kept(String person, String container, PtyMessage answer) {}
+
+  private final Duration resumable;
+  private final Later later;
+  private final Map<String, DropTransfer> transfers = new HashMap<>();
+  private final Map<String, Kept> kept = new LinkedHashMap<>();
+  private final SecureRandom random = new SecureRandom();
+
+  DropSlots(Duration resumable, Later later) {
     this.resumable = resumable;
+    this.later = later;
   }
 
   /**
@@ -40,22 +71,23 @@ final class DropSlots {
    */
   DropTransfer admit(String person, String container, ReadableByteChannel in) throws Drop.Refused {
     synchronized (transfers) {
-      var under = transfers.values().stream().filter(DropTransfer::underWay).toList();
-      if (under.size() >= Drops.UNDER_WAY) {
+      if (transfers.size() >= UNDER_WAY) {
         throw new Drop.Refused(
             FilesRefusal.BUSY,
             "The runner has "
-                + Drops.UNDER_WAY
+                + UNDER_WAY
                 + " drops under way, the most it takes; try again in a moment.");
       }
-      if (under.stream().filter(drop -> drop.person().equals(person)).count() >= Drops.PER_PERSON) {
+      if (transfers.values().stream().filter(drop -> drop.person().equals(person)).count()
+          >= PER_PERSON) {
         throw new Drop.Refused(
             FilesRefusal.BUSY,
             "You have "
-                + Drops.PER_PERSON
+                + PER_PERSON
                 + " drops under way, the most one person may; drop again once one has ended.");
       }
-      var transfer = new DropTransfer(HexFormat.of().formatHex(token()), person, container, in);
+      var transfer =
+          new DropTransfer(HexFormat.of().formatHex(token()), person, container, in, later);
       transfers.put(transfer.id(), transfer);
       return transfer;
     }
@@ -69,68 +101,80 @@ final class DropSlots {
   DropTransfer.Claim claim(String id, String person, String container, ReadableByteChannel in) {
     synchronized (transfers) {
       var transfer = transfers.get(id);
-      if (transfer == null || !transfer.of(person, container)) {
-        return new DropTransfer.Claim.Ended(
-            new Drop.Refused(FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE).frame());
+      if (transfer != null && transfer.of(person, container)) {
+        return transfer.claim(in);
       }
-      return transfer.claim(in);
+      var answer = kept.get(id);
+      if (answer != null
+          && answer.person().equals(person)
+          && answer.container().equals(container)) {
+        return new DropTransfer.Claim.Ended(answer.answer());
+      }
+      return new DropTransfer.Claim.Ended(
+          new Drop.Refused(FilesRefusal.NOT_RESUMABLE, Drops.UNRESUMABLE).frame());
     }
   }
 
   /**
-   * Ends {@code transfer} with {@code answer}, kept for a resume for {@link #resumable} among its
-   * person's last {@link Drops#PER_PERSON}, older ones forgotten.
+   * Ends {@code transfer} with {@code answer}, which alone is kept for a resume, for {@link
+   * #resumable} among its person's last {@link #PER_PERSON}, older ones forgotten.
    */
   void settle(DropTransfer transfer, PtyMessage answer) {
+    var id = transfer.id();
     synchronized (transfers) {
-      transfer.end(answer, ++endings);
-      transfers.values().stream()
-          .filter(kept -> !kept.underWay() && kept.person().equals(transfer.person()))
-          .sorted(Comparator.comparingLong(DropTransfer::order).reversed())
-          .skip(Drops.PER_PERSON)
-          .toList()
-          .forEach(evicted -> transfers.remove(evicted.id()));
+      transfers.remove(id, transfer);
+      transfer.end();
+      kept.put(id, new Kept(transfer.person(), transfer.container(), answer));
+      var theirs =
+          kept.entrySet().stream()
+              .filter(one -> one.getValue().person().equals(transfer.person()))
+              .map(Map.Entry::getKey)
+              .toList();
+      theirs.subList(0, theirs.size() - Math.min(theirs.size(), PER_PERSON)).forEach(kept::remove);
     }
-    later(resumable, () -> forget(transfer));
+    later.after(resumable, () -> forgetAnswer(id));
   }
 
   /**
    * Parks {@code transfer} for its person to resume, {@code expired} run once it waited too long.
    */
   void park(DropTransfer transfer, Runnable expired) {
-    transfer.park(later(resumable, expired));
+    transfer.parked(later.after(resumable, expired));
   }
 
-  /** Whether {@code transfer}, still parked, is cut now as it waited too long: forgotten if so. */
-  boolean expire(DropTransfer transfer) {
+  /**
+   * The drop {@code transfer}, still parked, held, now that it waited too long: it is forgotten;
+   * null when it is no longer parked.
+   */
+  Drop expire(DropTransfer transfer) {
     synchronized (transfers) {
       if (transfers.get(transfer.id()) != transfer || !transfer.parked()) {
-        return false;
+        return null;
       }
       transfers.remove(transfer.id());
-      return true;
+      return transfer.end();
     }
   }
 
-  /** Forgets {@code transfer}, whoever waits to take it over let in. */
+  /** Forgets {@code transfer}, keeping no answer, whoever waits to take it over let in. */
   void forget(DropTransfer transfer) {
     synchronized (transfers) {
       transfers.remove(transfer.id(), transfer);
-      transfer.letGo();
+      transfer.end();
     }
   }
 
   /** How many drops the host has under way, waiting ones among them. */
   int underWay() {
     synchronized (transfers) {
-      return (int) transfers.values().stream().filter(DropTransfer::underWay).count();
+      return transfers.size();
     }
   }
 
-  /** Runs {@code then} once {@code after} has passed. */
-  static CompletableFuture<Void> later(Duration after, Runnable then) {
-    return CompletableFuture.runAsync(
-        then, CompletableFuture.delayedExecutor(after.toNanos(), TimeUnit.NANOSECONDS));
+  private void forgetAnswer(String id) {
+    synchronized (transfers) {
+      kept.remove(id);
+    }
   }
 
   private byte[] token() {

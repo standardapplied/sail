@@ -99,10 +99,10 @@ package final class Connection: Sendable {
     }
 
     /// From now on a write waits as long as the host takes nothing: what it writes into is the
-    /// pace, a disk as much as a link, and a dead peer is found by TCP's own retransmit bound, not
-    /// by how long a write waited.
-    package func paced() {
-        socket.setSendTimeout(seconds: nil)
+    /// pace, a disk as much as a link, and on macOS a dead peer is found by TCP's own retransmit
+    /// bound, not by how long a write waited. Throws when the system will not set it.
+    package func paced() throws(TerminalError) {
+        try socket.setSendTimeout(seconds: nil)
     }
 
     /// The write timeout the connection's socket holds now, in seconds: 0 for none.

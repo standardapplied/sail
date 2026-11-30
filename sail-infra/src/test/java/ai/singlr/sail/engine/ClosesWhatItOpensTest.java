@@ -6,6 +6,7 @@
 package ai.singlr.sail.engine;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -58,6 +59,36 @@ class ClosesWhatItOpensTest {
       assertTrue(
           named(refusal).containsAll(List.of(path.toString(), path + "-wal", path + "-shm")),
           refusal.getMessage());
+    }
+  }
+
+  /**
+   * A process a class started and left running names itself: its pid, its command line and the
+   * pipes it holds with the fork, so the leftover says which class it is.
+   */
+  @Test
+  void aClassThatLeavesAProcessRunningFailsNamingItAndThePipesItHolds() throws Exception {
+    var before = OpenDescriptors.list();
+    var process = new ProcessBuilder("cat").start();
+    try {
+      var refusal =
+          assertThrows(AssertionError.class, () -> ClosesWhatItOpens.assertClosed("Leaky", before));
+
+      var pipes = named(refusal);
+      assertEquals(3, pipes.size(), refusal.getMessage());
+      assertTrue(
+          refusal
+              .getMessage()
+              .contains("processes still running: " + process.pid() + " /usr/bin/cat holding "),
+          refusal.getMessage());
+      assertTrue(
+          pipes.stream().allMatch(pipe -> refusal.getMessage().contains(pipe)),
+          refusal.getMessage());
+    } finally {
+      process.destroyForcibly().waitFor();
+      process.getInputStream().close();
+      process.getErrorStream().close();
+      process.getOutputStream().close();
     }
   }
 
@@ -115,7 +146,8 @@ class ClosesWhatItOpensTest {
   private static List<String> named(AssertionError refusal) {
     var prefix = "Leaky left these open: ";
     assertTrue(refusal.getMessage().startsWith(prefix), refusal.getMessage());
-    return Arrays.stream(refusal.getMessage().substring(prefix.length()).split(", "))
+    var listed = refusal.getMessage().substring(prefix.length());
+    return Arrays.stream(listed.substring(0, listed.indexOf("; ")).split(", "))
         .map(left -> left.substring(left.indexOf(' ') + 1))
         .toList();
   }

@@ -46,17 +46,31 @@ import Testing
         session.close()
     }
 
-    /// A TCP connection's writes, as a drop's are, give up after the send timeout until it is paced:
-    /// then a write waits as long as the host takes nothing, a slow disk being backpressure, not loss.
-    @Test func aPacedConnectionsWritesWaitAsLongAsTheHostTakesNothing() async throws {
-        let host = try FakeHost(tcp: ())
+    /// A connection's writes, as a drop's are, give up after the send timeout until it is paced:
+    /// then a write waits as long as the host takes nothing, a slow disk being backpressure, not
+    /// loss; over TCP, as a drop's connection is, and over a unix socket, its peer alive on both.
+    @Test(arguments: [true, false]) func aPacedConnectionsWritesWaitAsLongAsTheHostTakesNothing(tcp: Bool) async throws {
+        let host = tcp ? try FakeHost(tcp: ()) : try FakeHost()
         let client = try Connection.connect(to: host.address, timeout: Patience.answer)
-        _ = try await host.accept()
+        let peer = try await host.accept()
         #expect(client.sendTimeout == Socket.sendTimeout)
-        client.paced()
+        try client.paced()
         #expect(client.sendTimeout == 0)
         client.close()
+        peer.close()
     }
+
+    /// Pacing a unix socket whose peer has closed it fails loudly, as macOS refuses any option on
+    /// it: never a write timeout silently left in place.
+    #if canImport(Darwin)
+    @Test func pacingAUnixSocketItsPeerClosedFails() async throws {
+        let host = try FakeHost()
+        let client = try Connection.connect(to: host.address, timeout: Patience.answer)
+        try await host.accept().close()
+        #expect(throws: TerminalError.self) { try client.paced() }
+        client.close()
+    }
+    #endif
 
     /// The fake host ends a connection as the host does: it closes it, not only shuts it down. On
     /// macOS a unix socket's shutdown does not always wake a client already blocked reading it

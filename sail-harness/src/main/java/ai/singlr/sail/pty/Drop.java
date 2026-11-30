@@ -7,9 +7,11 @@ package ai.singlr.sail.pty;
 
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
+import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
 /**
@@ -18,10 +20,11 @@ import java.util.zip.Inflater;
  * DropStage}; each file's bytes inflated where flagged and hashed as they pass, on the connection's
  * reading thread, while the workspace takes the last ones on a thread of its own ({@link
  * DropIntake}). Nothing it holds is visible until {@link #land}, which lands it as a write of its
- * files connection: the workspace asked once for a stuck save before it is staged, and under the
- * write lock the lock found to be the host's, no save stuck, and the decision asked again. Whatever
- * ends it otherwise, {@link #cut} removes the stage. Not thread-safe: one connection's reading
- * thread feeds it at a time.
+ * files connection once {@link #finish} saw its stream unpacked whole: the workspace asked for a
+ * stuck save by the stage's own run, and under the write lock the lock found to be the host's, no
+ * save stuck, and the decision asked again. Whatever ends it otherwise, {@link #cut} removes the
+ * stage. Not thread-safe: one connection's reading thread feeds it at a time; its inflater and the
+ * chunk it inflates into are made by the first deflated chunk.
  */
 final class Drop {
 
@@ -52,8 +55,10 @@ final class Drop {
   private final DropDeclared declared;
   private final DropStage stage;
   private final DropIntake intake;
-  private final Inflater inflater = new Inflater(true);
-  private final byte[] inflated = new byte[PtyMessage.DROP_CHUNK];
+  private final long staging;
+  private final long asking;
+  private Inflater inflater;
+  private byte[] inflated;
   private DropFile open;
   private boolean repeat;
   private long entries;
@@ -61,21 +66,31 @@ final class Drop {
   private long hashing;
   private long waiting;
 
-  private Drop(PtyMessage.DropBegin begin, DropDeclared declared, DropStage stage) {
+  private Drop(
+      PtyMessage.DropBegin begin,
+      DropDeclared declared,
+      DropStage stage,
+      long staging,
+      long asking) {
     this.begin = begin;
     this.declared = declared;
     this.stage = stage;
+    this.staging = staging;
+    this.asking = asking;
     this.intake = new DropIntake(stage.input());
   }
+
+  /** The person's decision as a begin asked it: why it refused, null when it did not; how long. */
+  private record Asked(Refused refused, long nanos) {}
 
   /**
    * Checks {@code begin} whole and stages it, a write of {@code connection}'s: refused when a name,
    * a count or a size is one a drop does not make, when the folder is not one in the home, when the
-   * person may no longer change the workspace, when the workspace cannot say whether a save is
-   * stuck there, or when the disk has no room for its bytes. The person's decision and the stuck
-   * save are asked while the stage is made, so a drop's first byte waits for the slower of the two,
-   * not both; it is answered once both ended. {@code session} says whether a session's drops folder
-   * is the person's own, asked only for a drop into one.
+   * person may no longer change the workspace, or when the disk has no room for its bytes. The
+   * person's decision is asked while the stage's one run asks the workspace for a stuck save (once
+   * for its lock) and makes the stage, so a drop's first byte waits for one exec and the slower of
+   * the two, not both; it is answered once both ended. {@code session} says whether a session's
+   * drops folder is the person's own, asked only for a drop into one.
    */
   static Drop begin(
       PtyMessage.DropBegin begin, FilesConnection connection, Predicate<String> session)
@@ -86,34 +101,43 @@ final class Drop {
     var asking =
         CompletableFuture.supplyAsync(
             () -> asked(connection), ask -> Thread.ofVirtual().name("pty-drop-ask").start(ask));
+    var started = System.nanoTime();
     DropStage stage;
-    Refused refused;
+    long staging;
+    Asked asked;
     try {
+      var stuck = connection.stuckUnasked();
       stage =
           DropStage.open(
-              files, connection.container(), folder, begin.bytes(), !begin.session().isBlank());
+              files,
+              connection.container(),
+              folder,
+              begin.bytes(),
+              !begin.session().isBlank(),
+              stuck);
+      staging = System.nanoTime() - started;
+      if (stuck != null) {
+        connection.stuckAsked(stage.stuck());
+      }
     } finally {
-      refused = asking.join();
+      asked = asking.join();
     }
-    if (refused != null) {
+    if (asked.refused() != null) {
       stage.remove();
-      throw refused;
+      throw asked.refused();
     }
-    return new Drop(begin, declared, stage);
+    return new Drop(begin, declared, stage, staging, asked.nanos());
   }
 
-  /**
-   * Whether the drop may be staged, asked while it is: the person's decision, then a stuck save;
-   * null when it may.
-   */
-  private static Refused asked(FilesConnection connection) {
+  /** The person's decision, asked while the drop is staged, and how long it took. */
+  private static Asked asked(FilesConnection connection) {
+    var started = System.nanoTime();
     try {
       permitted(connection);
+      return new Asked(null, System.nanoTime() - started);
     } catch (Refused refused) {
-      return refused;
+      return new Asked(refused, System.nanoTime() - started);
     }
-    var unasked = connection.askedOnce();
-    return unasked == null ? null : new Refused(FilesRefusal.FAILED, unasked);
   }
 
   /**
@@ -137,6 +161,16 @@ final class Drop {
   /** What the drop was declared: its first frame. */
   PtyMessage.DropBegin declared() {
     return begin;
+  }
+
+  /** How long, in nanoseconds, its stage's run took to say it was ready. */
+  long staging() {
+    return staging;
+  }
+
+  /** How long, in nanoseconds, the person's decision took to answer while it was staged. */
+  long asking() {
+    return asking;
   }
 
   /** The bytes free where it lands, when it was staged. */
@@ -193,7 +227,7 @@ final class Drop {
       entries++;
       return;
     }
-    open = new DropFile(entry, inflater, inflated);
+    open = new DropFile(entry);
   }
 
   /** Takes the next bytes of the file under way, inflated where flagged. */
@@ -202,7 +236,7 @@ final class Drop {
       throw Refused.broken("bytes came with no file under way");
     }
     var started = System.nanoTime();
-    var raw = open.take(chunk);
+    var raw = open.take(chunk.deflated() ? inflate(chunk.bytes()) : chunk.bytes());
     hashing += System.nanoTime() - started;
     pass(raw);
     bytes += raw.length;
@@ -220,12 +254,11 @@ final class Drop {
   }
 
   /**
-   * Ends the stream once every entry came, then, as a write of {@code connection}'s under the
-   * workspace's write lock, renames each top-level item into place and syncs the folder once: the
-   * names each landed under. Refused, nothing landed, when the lock is no longer the host's, a save
-   * is stuck in the workspace, or the person may no longer change it.
+   * Ends the stream once every entry came, and waits for the workspace to take its last pieces and
+   * unpack it whole: refused, nothing landed, when it did not; a workspace that takes nothing more
+   * holds it until the idle watch stops its run.
    */
-  List<String> land(FilesConnection connection) throws Refused, InterruptedException {
+  void finish() throws Refused, InterruptedException {
     if (open != null
         || entries != begin.items()
         || bytes != begin.bytes()
@@ -239,6 +272,15 @@ final class Drop {
       throw stage.stopped();
     }
     stage.staged();
+  }
+
+  /**
+   * As a write of {@code connection}'s under the workspace's write lock, renames each top-level
+   * item of the stream {@link #finish} saw whole into place and syncs the folder once: the names
+   * each landed under. Refused, nothing landed, when the lock is no longer the host's, a save is
+   * stuck in the workspace, or the person may no longer change it.
+   */
+  List<String> land(FilesConnection connection) throws Refused, InterruptedException {
     var writes = connection.writes();
     writes.lock().lockInterruptibly();
     try {
@@ -254,7 +296,7 @@ final class Drop {
       return stage.land(begin.tops());
     } finally {
       writes.lock().unlock();
-      inflater.end();
+      endInflater();
     }
   }
 
@@ -265,7 +307,7 @@ final class Drop {
   void cut() {
     stage.remove();
     intake.stop();
-    inflater.end();
+    endInflater();
   }
 
   /**
@@ -284,6 +326,31 @@ final class Drop {
   /** Why its workspace stopped taking it, in what the workspace's run said. */
   Refused stopped() {
     return stage.stopped();
+  }
+
+  /** {@code deflated}, a whole chunk's deflate, inflated: refused when it is not one. */
+  private byte[] inflate(byte[] deflated) throws Refused {
+    if (inflater == null) {
+      inflater = new Inflater(true);
+      inflated = new byte[PtyMessage.DROP_CHUNK];
+    }
+    inflater.reset();
+    inflater.setInput(deflated);
+    try {
+      var length = inflater.inflate(inflated);
+      if (!inflater.finished() || inflater.getRemaining() != 0) {
+        throw Refused.broken("a deflated chunk was not whole, or held more than a chunk");
+      }
+      return Arrays.copyOf(inflated, length);
+    } catch (DataFormatException corrupt) {
+      throw Refused.broken("a deflated chunk was not deflate");
+    }
+  }
+
+  private void endInflater() {
+    if (inflater != null) {
+      inflater.end();
+    }
   }
 
   private void pass(byte[] piece) throws Refused, InterruptedException {

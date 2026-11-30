@@ -1350,6 +1350,36 @@ final class FilesConnection {
   }
 
   /**
+   * The workspace's ask for a stuck save, made by a drop's own stage run: the temporaries of the
+   * saves this host runs there, and the save bound.
+   */
+  record StuckAsk(List<String> running, Duration bound) {}
+
+  /**
+   * What a drop's stage asks the workspace for a stuck save once for its lock, as {@link
+   * #askedOnce()} would: null once it was asked.
+   */
+  StuckAsk stuckUnasked() {
+    var lock = writes.lock();
+    synchronized (lock.asking) {
+      return lock.asked ? null : new StuckAsk(running(), writes.afterGo());
+    }
+  }
+
+  /**
+   * The workspace said {@code held}, the stuck save its lock now holds back writes for, or none.
+   */
+  void stuckAsked(String held) {
+    var lock = writes.lock();
+    synchronized (lock.asking) {
+      if (!lock.asked) {
+        lock.held = held;
+        lock.asked = true;
+      }
+    }
+  }
+
+  /**
    * The sentence a write in the workspace is refused in while a save there is stuck, its process
    * asked again first: null when none is. Asked by a holder of the write lock, a request's as a
    * drop's landing.
@@ -1405,15 +1435,9 @@ final class FilesConnection {
    * cannot be asked.
    */
   private String stuckIn() throws IOException {
-    var mine = saving("");
-    var running =
-        writes.saving().stream()
-            .filter(saving -> saving.startsWith(mine))
-            .map(saving -> saving.substring(mine.length()))
-            .toList();
     try (var stuck =
         files.start(
-            container, FileScripts.STUCK, running, false, "" + writes.afterGo().toSeconds())) {
+            container, FileScripts.STUCK, running(), false, "" + writes.afterGo().toSeconds())) {
       var held = stuck.field();
       while (stuck.field() != null) {
         continue;
@@ -1427,6 +1451,15 @@ final class FilesConnection {
       }
       return null;
     }
+  }
+
+  /** The temporaries of the saves this host runs in the workspace. */
+  private List<String> running() {
+    var mine = saving("");
+    return writes.saving().stream()
+        .filter(saving -> saving.startsWith(mine))
+        .map(saving -> saving.substring(mine.length()))
+        .toList();
   }
 
   private int probe(String temporary) {
