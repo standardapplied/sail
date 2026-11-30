@@ -78,14 +78,14 @@
 	<key>NSSupportsAutomaticTermination</key>
 	<false/>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>A program running in Sail wants to read your Desktop folder.</string>
+	<string>Sail shows the files in your Desktop folder and opens shells there.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>A program running in Sail wants to read your Documents folder.</string>
+	<string>Sail shows the files in your Documents folder and opens shells there.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>A program running in Sail wants to read your Downloads folder.</string>
+	<string>Sail shows the files in your Downloads folder and opens shells there.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>A program running in Sail wants to read a network volume.</string>
+	<string>Sail shows the files on network volumes and opens shells there.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>A program running in Sail wants to read a removable volume.</string>
+	<string>Sail shows the files on removable volumes and opens shells there.</string>
 </dict>
 </plist>

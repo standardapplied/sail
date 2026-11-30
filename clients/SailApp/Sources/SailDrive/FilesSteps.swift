@@ -14,7 +14,7 @@ import SailTerminalWire
 /// or drops its files connections as a step says. Keys and clicks are a person's: ⌃⌘S and the
 /// arrows by `press`, rows and the line's button by a click sent through the app.
 extension Driver {
-    static let filesRoot = FileTree.root.shown
+    static let filesRoot = FileTree().root.shown
 
     /// An entry as a step spells it: a trailing "/" a folder.
     nonisolated static func fileEntry(_ spelled: String) -> FileEntry {

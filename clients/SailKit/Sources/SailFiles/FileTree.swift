@@ -1,4 +1,5 @@
 import Foundation
+import SailAPI
 import SailTerminalWire
 
 /// What a workspace's files panel holds of its tree, and what it asks the host: the listings of the
@@ -16,14 +17,6 @@ import SailTerminalWire
 /// Nothing here speaks to a connection: each change answers the frames to send, and the caller sends
 /// them, so the whole of it is tested on its own.
 public struct FileTree: Sendable {
-    /// The folder the tree shows: the workspace's own, under its home.
-    public static let root: FileName = "/home/dev/workspace"
-    /// How the root is named on screen.
-    public static let rootName = "~/workspace"
-    /// How this tree's root is named on screen, as its panel's header names it.
-    public var rootName: String {
-        Self.rootName
-    }
     /// How long the tree may hear no tick and still say it is live.
     public static let silence = 2.0
     /// How long an entry that appeared through the watch is marked new.
@@ -66,13 +59,29 @@ public struct FileTree: Sendable {
         public let depth: Int
         public let kind: Kind
         public let expanded: Bool
+        /// A refusal's note: why its folder was refused.
+        public let refusal: Refused?
     }
 
+    /// Why a folder was refused: its kind, which decides what is offered, and its sentence.
+    public struct Refused: Equatable, Sendable {
+        public let kind: Open<FileRefusal>
+        public let words: String
+    }
+
+    /// The folder this tree shows, and how it is named on screen.
+    public let root: FileName
+    public let rootName: String
+    /// The folder `~` names where the tree's files are: the workspace's home on the runner, or the
+    /// person's on this Mac.
+    public let home: String
+    /// The folder is on this Mac, read from its disk, not a workspace's on the runner.
+    public let onThisMac: Bool
     public private(set) var folders: [FileName: Folder] = [:]
-    public private(set) var expanded: Set<FileName> = [Self.root]
+    public private(set) var expanded: Set<FileName>
     /// The folders expanded, the oldest expansion first: which the watch follows past its cap.
     private var recency: [FileName] = []
-    public private(set) var refusals: [FileName: String] = [:]
+    public private(set) var refusals: [FileName: Refused] = [:]
     /// When each entry that appeared in a folder already shown was first listed.
     private var appeared: [FileName: Double] = [:]
     /// Broken links opened: each says why under it.
@@ -116,7 +125,23 @@ public struct FileTree: Sendable {
     /// been waited for is counted from here.
     public let opened: Double
 
+    /// A workspace's tree on the runner, its folder under the workspace's home, asked for at `opened`.
     public init(openedAt opened: Double = 0) {
+        self.init(root: "/home/dev/workspace", named: "~/workspace", home: "/home/dev", onThisMac: false, openedAt: opened)
+    }
+
+    /// The tree of `folder` on this Mac, named `name` on screen ("~/workspace/sail"), `home` the
+    /// person's home folder.
+    public init(folder: FileName, named name: String, home: String, openedAt opened: Double = 0) {
+        self.init(root: folder, named: name, home: home, onThisMac: true, openedAt: opened)
+    }
+
+    private init(root: FileName, named name: String, home: String, onThisMac: Bool, openedAt opened: Double) {
+        self.root = root
+        rootName = name
+        self.home = home
+        self.onThisMac = onThisMac
+        expanded = [root]
         self.opened = opened
     }
 
@@ -144,9 +169,15 @@ public struct FileTree: Sendable {
         appeared.values.map { $0 + Self.newFor }.filter { $0 > now }.min()
     }
 
+    /// Whether `refused` offers Open Settings: a folder on this Mac that its privacy keeps Sail out
+    /// of, which Settings may change.
+    public func offersSettings(_ refused: Refused) -> Bool {
+        onThisMac && refused.kind == .known(.notPermitted)
+    }
+
     /// Whether the root has been listed, or refused.
     public var rootKnown: Bool {
-        folders[Self.root] != nil || refusals[Self.root] != nil
+        folders[root] != nil || refusals[root] != nil
     }
 
     /// The first folder, by path, whose listings were refused as changed ``unsettledAfter`` times in
@@ -158,7 +189,7 @@ public struct FileTree: Sendable {
     }
 
     /// How a folder is named to a person: under the root by its path there, the root by its name.
-    public static func shownName(of path: FileName) -> String {
+    public func shownName(of path: FileName) -> String {
         path == root ? rootName : FileName(Array(path.bytes.dropFirst(root.bytes.count + 1))).shown
     }
 
@@ -170,7 +201,7 @@ public struct FileTree: Sendable {
     /// The watch set: the open file first, then the root and the folders expanded most recently, up
     /// to ``watchCap`` in all, each held at the version its listing or read came at.
     public var watchSet: [WatchedPath] {
-        let followed = [Self.root] + recency.suffix(Self.watchCap - 1 - (file == nil ? 0 : 1))
+        let followed = [root] + recency.suffix(Self.watchCap - 1 - (file == nil ? 0 : 1))
         let shown = followed.sorted { $0.bytes.lexicographicallyPrecedes($1.bytes) }.compactMap { path in folders[path].map { WatchedPath(path: path, version: $0.version) } }
         return shown + [file].compactMap { $0 }
     }
@@ -231,7 +262,7 @@ public struct FileTree: Sendable {
 
     /// Collapses folder `path`: it, and every folder expanded under it, is dropped and no longer watched.
     public mutating func collapse(_ path: FileName) -> [Frame] {
-        guard path != Self.root, expanded.contains(path) else { return [] }
+        guard path != root, expanded.contains(path) else { return [] }
         drop(path)
         return connected ? watch() : []
     }
@@ -258,7 +289,7 @@ public struct FileTree: Sendable {
             hear(at: now)
             guard latest[held.path] == listing.id else { return batchDone() }
             lastListed = held.path
-            return took(Folder(entries: Self.sorted(held.entries), version: listing.version, truncated: listing.truncated), for: held.path, at: now)
+            return took(Folder(entries: Self.sorted(held.entries, onThisMac: onThisMac), version: listing.version, truncated: listing.truncated), for: held.path, at: now)
         case let .filesRefused(id, kind, message):
             guard let held = pending.removeValue(forKey: id) else { return [] }
             hear(at: now)
@@ -268,7 +299,7 @@ public struct FileTree: Sendable {
                 refusedInARow[held.path, default: 0] += 1
                 return batchDone()
             }
-            refusals[held.path] = message
+            refusals[held.path] = Refused(kind: kind, words: message)
             folders[held.path] = nil
             revision += 1
             for path in expanded where path.isUnder(held.path) {
@@ -287,38 +318,38 @@ public struct FileTree: Sendable {
         var rows: [Row] = []
         func add(_ path: FileName, depth: Int) {
             if let refusal = refusals[path] {
-                guard path != Self.root else { return }
-                rows.append(Row(path: path.noted("note"), name: refusal, depth: depth, kind: .note, expanded: false))
+                guard path != root else { return }
+                rows.append(Row(path: path.noted("note"), name: refusal.words, depth: depth, kind: .note, expanded: false, refusal: refusal))
                 return
             }
             guard let folder = folders[path] else { return }
             for entry in folder.entries {
                 let child = path.appending(entry.name)
-                let kind = Self.kind(of: entry)
+                let kind = Self.kind(of: entry, onThisMac: onThisMac)
                 let open = kind == .folder && expanded.contains(child)
-                rows.append(Row(path: child, name: entry.name.shown, depth: depth, kind: kind, expanded: open))
+                rows.append(Row(path: child, name: entry.name.shown, depth: depth, kind: kind, expanded: open, refusal: nil))
                 if open { add(child, depth: depth + 1) }
                 if kind == .brokenLink, explained.contains(child) {
                     let why = entry.target == .known(.loop) ? "This link leads back to itself." : "This link leads nowhere."
-                    rows.append(Row(path: child.noted("why"), name: why, depth: depth + 1, kind: .note, expanded: false))
+                    rows.append(Row(path: child.noted("why"), name: why, depth: depth + 1, kind: .note, expanded: false, refusal: nil))
                 }
             }
             if folder.truncated {
-                rows.append(Row(path: path.noted("more"), name: Self.truncatedNote(folder.entries.count), depth: depth, kind: .note, expanded: false))
+                rows.append(Row(path: path.noted("more"), name: Self.truncatedNote(folder.entries.count), depth: depth, kind: .note, expanded: false, refusal: nil))
             }
         }
-        add(Self.root, depth: 0)
+        add(root, depth: 0)
         return rows
     }
 
     /// The entry at `path`, as its folder's listing shown holds it.
     public func entry(at path: FileName) -> FileEntry? {
-        guard let parent = Self.parent(of: path) else { return nil }
+        guard let parent = parent(of: path) else { return nil }
         return folders[parent]?.entries.first { parent.appending($0.name) == path }
     }
 
     /// The folder holding `path`, nil for the root.
-    public static func parent(of path: FileName) -> FileName? {
+    public func parent(of path: FileName) -> FileName? {
         guard path != root, let slash = path.bytes.lastIndex(of: 0x2F) else { return nil }
         return FileName(Array(path.bytes[..<slash]))
     }
@@ -337,8 +368,8 @@ public struct FileTree: Sendable {
         refusedInARow[path] = nil
         listedAt[path] = now
         revision += 1
-        let shown = Set(folder.entries.filter { Self.kind(of: $0) == .folder }.map { path.appending($0.name) })
-        for child in expanded where Self.parent(of: child) == path && !shown.contains(child) {
+        let shown = Set(folder.entries.filter { Self.kind(of: $0, onThisMac: onThisMac) == .folder }.map { path.appending($0.name) })
+        for child in expanded where parent(of: child) == path && !shown.contains(child) {
             drop(child)
         }
         return relisted(path) + batchDone()
@@ -405,8 +436,10 @@ public struct FileTree: Sendable {
     }
 
     /// How an entry is shown: a folder or a link to one expands; a link that leads nowhere or back to
-    /// itself is broken.
-    static func kind(of entry: FileEntry) -> Row.Kind {
+    /// itself is broken. On this Mac a link of unknown kind expands too: a listing never follows one
+    /// out of the workspace or into a folder macOS asks about, so the person's opening it is what
+    /// learns where it leads, and its listing, or the sentence saying why not, is shown under it.
+    static func kind(of entry: FileEntry, onThisMac: Bool) -> Row.Kind {
         switch entry.kind {
         case .known(.folder): return .folder
         case .known(.file): return .file
@@ -415,17 +448,18 @@ public struct FileTree: Sendable {
             case .known(.folder): return .folder
             case .known(.file): return .file
             case .known(.missing), .known(.loop): return .brokenLink
-            default: return .other
+            default: return onThisMac ? .folder : .other
             }
         default: return .other
         }
     }
 
-    /// Folders first, then as Finder sorts names. The connection's reader sorts each whole listing
-    /// so before the main thread has it; sorted again here, a listing already in order costs one pass.
-    public static func sorted(_ entries: [FileEntry]) -> [FileEntry] {
+    /// Folders first, as a tree on this Mac or not shows them, then as Finder sorts names. The
+    /// connection's reader sorts each whole listing so before the main thread has it; sorted again
+    /// here, a listing already in order costs one pass.
+    public static func sorted(_ entries: [FileEntry], onThisMac: Bool) -> [FileEntry] {
         entries.sorted { one, other in
-            let oneFolder = kind(of: one) == .folder, otherFolder = kind(of: other) == .folder
+            let oneFolder = kind(of: one, onThisMac: onThisMac) == .folder, otherFolder = kind(of: other, onThisMac: onThisMac) == .folder
             if oneFolder != otherFolder { return oneFolder }
             let order = one.name.shown.localizedStandardCompare(other.name.shown)
             return order == .orderedSame ? one.name.bytes.lexicographicallyPrecedes(other.name.bytes) : order == .orderedAscending
