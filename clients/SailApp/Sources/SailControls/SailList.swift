@@ -1092,7 +1092,8 @@ final class RowCell: NSView {
     /// Made over whole for `item`: its content, its actions, note and tooltip, the actions put away.
     /// `inPlace`, its item changed where it stands (``SailList/apply(_:changed:)``): its actions stay
     /// as shown, and its buttons stay while they show the same, each told its new action and ⋯ its
-    /// new menu, so a press under way on one is not taken from under the pointer and ends as its
+    /// new menu, and a content that holds its own controls (``RenewedRow``) is made over from the
+    /// new one, so a press under way on one is not taken from under the pointer and ends as its
     /// click.
     func configure(_ item: SailList.Item, actionsColumn: Double?, returnKey: Bool, look: Look, inPlace: Bool = false) {
         self.returnKey = returnKey
@@ -1101,11 +1102,13 @@ final class RowCell: NSView {
         if let sharer {
             SailList.misused("\(item.id)'s content is shown by \(sharer.itemID ?? "another") row too; build each item's content inside its closure")
         }
-        if content !== given, content.superview === self { content.removeFromSuperview() }
-        content = given
         self.item = item
-        addSubview(content, positioned: .below, relativeTo: actions)
-        sharer?.contentTaken()
+        if !inPlace || sharer != nil || content === given || (content as? RenewedRow)?.renew(as: given) != true {
+            if content !== given, content.superview === self { content.removeFromSuperview() }
+            content = given
+            addSubview(content, positioned: .below, relativeTo: actions)
+            sharer?.contentTaken()
+        }
         runs = item.full ? [] : item.actions.map { Run($0) }
         let onRow = runs.filter { $0.action.onRow }
         let face = Face(buttons: onRow.map { Face.Button(title: $0.action.title, busy: $0.action.busy) }, more: rowStyle != .sidebar && runs.contains { !$0.action.onRow })
@@ -1519,4 +1522,14 @@ extension MarkedRow {
     package var hoverAction: Bool {
         false
     }
+}
+
+/// A row's content holding a control of its own that a press can be under way on (the side panel's
+/// +): when its item changes where it stands (``SailList/apply(_:changed:)``), it is made over from
+/// the content the new item builds instead of giving way to it, so that control stays in the window
+/// and the press ends as the new item's click, as a row's own buttons do.
+@MainActor package protocol RenewedRow: AnyObject {
+    /// Made over as `new` draws, its controls kept and pointed at `new`'s actions; false, untouched,
+    /// when `new` is drawn with other controls: `new` then takes its place.
+    func renew(as new: NSView) -> Bool
 }

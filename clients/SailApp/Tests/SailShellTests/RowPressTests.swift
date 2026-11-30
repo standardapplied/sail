@@ -7,9 +7,10 @@ import SailLook
 import SailWorkbench
 import Testing
 
-/// A press on a row's ⋯ or + outlives the list's answers: a project's list draws an answer by making
-/// again only the rows it changes, each where it stands, so the control a mouse-down landed on is
-/// still in the window under the pointer when its mouse-up comes, and acts for its row. A unit test
+/// A press on a row's ⋯ or + outlives the list's answers: a project's list, and the side panel's,
+/// draws an answer by making again only the rows it changes, each where it stands, so the control a
+/// mouse-down landed on is still in the window under the pointer when its mouse-up comes, and acts
+/// for its row as it is now. A unit test
 /// sends no mouse event through the window (`ViewTests`' rules): AppKit's own tracking holds the
 /// view the mouse-down landed on, and so do these tests; the drive's real click on ⋯ while a count
 /// arrives is the same press through AppKit.
@@ -134,6 +135,65 @@ import Testing
         project.layoutSubtreeIfNeeded()
         let said = (project.plus("dock") as? SailButton)?.accessibilityLabel()
         #expect(said == "\(NewSessionWords.asking), busy", "dock's + says \(said ?? "nothing")")
+    }
+
+    /// The mouse-down on dock's + in the side panel, the pointer over it; a stop asked of dock, which
+    /// changes dock's own row; the mouse-up: the + is still the view under the pointer, in the window
+    /// and lit, the row says it is stopping, and the + asks for New Session in dock.
+    @Test func aPressOnASidePanelRowsPlusOutlivesItsRowChanging() throws {
+        var model = WorkspacesModel(person: WorkspacesViewTests.uday, chosen: "harbor")
+        let harbor = ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(.ready))
+        let listed = model.projectsListed(.success(ProjectList(projects: [harbor], total: 1)))
+        let rows = ["dock", "pier"].map { WorkspaceRow(name: $0, instance: "harbor-" + $0, state: .known(.running), owner: "uday") }
+        model.listed(.success(WorkspaceList(project: "harbor", workspaces: rows)), request: try #require(listed), at: Date())
+        let panel = LeftPanel(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = panel
+        window.orderFront(nil)
+        var asked: [String] = []
+        panel.onNewSession = { asked.append(LeftPanel.id($0, $1)) }
+        panel.render(model.panel)
+        panel.layoutSubtreeIfNeeded()
+        panel.list.point(at: "harbor/dock")
+        panel.layoutSubtreeIfNeeded()
+        let plus = try #require(panel.plus("harbor", "dock") as? SailButton, "dock shows no + under the pointer")
+        Hover.put(over: plus, true)
+        let at = plus.convert(NSPoint(x: plus.bounds.midX, y: plus.bounds.midY), to: nil)
+        try #require(Hover.hit(in: window, at: at)?.isDescendant(of: plus) == true, "a mouse-down on dock's + lands elsewhere")
+        let (fills, applied) = (panel.list.fills, panel.list.appliedRows)
+        try #require(model.ask(.stop, "dock", terminals: 0) != nil, "dock cannot be stopped")
+        panel.render(model.panel)
+        panel.layoutSubtreeIfNeeded()
+        let said = panel.list.row("harbor/dock")?.view.accessibilityLabel() ?? ""
+        #expect(panel.list.fills == fills && panel.list.appliedRows == applied + 1 && said.contains("stopping"), "the stop made \(panel.list.appliedRows - applied) rows in \(panel.list.fills - fills) fills; dock says \(said)")
+        #expect(plus.window === window && Hover.hit(in: window, at: at)?.isDescendant(of: plus) == true, "dock's stop took its + from under the press")
+        #expect(Hover.of(plus)?.inside == true && !plus.isHiddenOrHasHiddenAncestor, "dock's stop put out its + under the pointer")
+        _ = plus.sendAction(plus.action, to: plus.target)
+        #expect(asked == ["harbor/dock"], "the press asked New Session in \(asked)")
+    }
+
+    /// A side panel's workspace row made over where it stands keeps its + and presses it into the
+    /// action of the row as it is now, not the one it was made with; a row whose + went gives way.
+    @Test func aKeptPlusActsForItsRowAsItIsNow() throws {
+        let mono = try LabelFont(directory: LookTests.fonts), panel = LeftPanel(look: .light, mono: mono)
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = panel
+        var acts: [String] = []
+        let dock = { (act: String, state: PillState, plus: String?) in
+            SailList.Item(id: "dock", name: "dock", voice: "dock", content: SidebarRowCell("dock", lead: .state(state), plus: plus, look: .light, mono: mono) { acts.append(act) }, height: 28)
+        }
+        let cell = { try WorkspacesViewTests.found(SidebarRowCell.self, in: #require(panel.list.row("dock")?.view)).first }
+        panel.list.entries = [.item(dock("first", .running, NewSessionWords.newSession))]
+        panel.layoutSubtreeIfNeeded()
+        let made = try #require(try cell()), plus = try #require(made.plus)
+        panel.list.apply([.item(dock("now", .stopping, NewSessionWords.newSession))], changed: ["dock"])
+        #expect(try cell() === made && made.plus === plus && plus.window === window, "dock's row was made again around its +")
+        _ = plus.sendAction(plus.action, to: plus.target)
+        #expect(acts == ["now"], "the kept + did \(acts)")
+        panel.list.apply([.item(dock("bare", .stopped, nil))], changed: ["dock"])
+        #expect(try cell().map { $0 !== made && $0.plus == nil } == true, "a row whose + went kept it")
     }
 
     /// The same rows drawn again in another look or at another width are drawn anew in it: names in

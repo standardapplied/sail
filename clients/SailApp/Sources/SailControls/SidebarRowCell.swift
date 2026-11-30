@@ -106,9 +106,10 @@ public final class SidebarRowCell: NSView {
     /// The row offers its +: under the pointer, or chosen while no other row is.
     private var offers = false
     private let name: String
-    private let lead: Lead
+    private var lead: Lead
+    private let indent: Double
     package let nameTip: Tooltip?
-    private let onPlus: @MainActor () -> Void
+    private var onPlus: @MainActor () -> Void
 
     /// A row of `name`, `lead` before it; `disclosure` its chevron, open or shut, nil for none, which
     /// `onDisclose` presses (nil: a press there chooses the row); `plus` the label of its + (nil for
@@ -119,6 +120,7 @@ public final class SidebarRowCell: NSView {
     ) {
         self.name = name
         self.lead = lead
+        self.indent = indent
         self.look = look
         self.onPlus = onPlus
         if case let .tile(icon) = lead { tile = Tile(name, icon: icon, look: look, mono: mono) } else { tile = nil }
@@ -223,6 +225,23 @@ extension SidebarRowCell.Lead {
     /// A workspace's name yields in its middle, as a host does: its two ends tell workspaces apart.
     var cutInTheMiddle: Bool {
         if case .state = self { true } else { false }
+    }
+}
+
+extension SidebarRowCell: RenewedRow {
+    /// A workspace's row made over as `new`, the same workspace with the same +, draws it: its state
+    /// square, its + held and in flight as `new`'s and pressed into `new`'s action. Any other row,
+    /// which holds no control a press stays on, gives way to `new`.
+    package func renew(as new: NSView) -> Bool {
+        guard let plus, let new = new as? SidebarRowCell, new.plus?.title == plus.title, new.name == name, new.indent == indent,
+              case .state = lead, case .state = new.lead
+        else { return false }
+        lead = new.lead
+        onPlus = new.onPlus
+        held = new.held
+        if asking != new.asking { asking = new.asking }
+        repaint()
+        return true
     }
 }
 
