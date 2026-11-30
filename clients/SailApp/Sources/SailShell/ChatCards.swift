@@ -354,8 +354,8 @@ final class RequestCard: CardRow {
 
 /// One choice of a question (4d): its mark at the leading edge, a ring for one choice and a box for
 /// several, its label and what it means under it, the whole row choosing; chosen, in the soft
-/// accent fill under an accent hairline, unboxed otherwise. Other's second line is the person's own
-/// words, typed in place, which choose it.
+/// accent fill under an accent hairline, unboxed otherwise, on a row's hover fill under the
+/// pointer. Other's second line is the person's own words, typed in place, which choose it.
 @MainActor
 final class ChoiceRow: Fitted {
     static let pad = (x: 10.0, y: 7.0), mark = 14.0
@@ -366,8 +366,14 @@ final class ChoiceRow: Fitted {
     let field: NSTextField?
     private(set) var chosen = false
     private let ink: ChatInk
+    private var hover: Hover?
     var onChoose: @MainActor () -> Void = {}
     var onWords: @MainActor (String) -> Void = { _ in }
+
+    /// Its fill: the soft accent chosen, a row's hover fill under the pointer.
+    var fill: Tint? {
+        chosen ? ink.look.fillSelected : RowPaint(RowState(hovered: hover?.inside == true)).fill(ink.look)
+    }
 
     init(label: String?, about: String?, multiple: Bool, ink: ChatInk) {
         self.label = label
@@ -388,6 +394,7 @@ final class ChoiceRow: Fitted {
             field.delegate = self
             addSubview(field)
         }
+        hover = Hover(over: self) { [weak self] in self?.paint() }
         show(chosen: false, words: "")
     }
 
@@ -413,9 +420,13 @@ final class ChoiceRow: Fitted {
     func show(chosen: Bool, words: String) {
         self.chosen = chosen
         if let field, field.stringValue != words { field.stringValue = words }
+        paint()
+    }
+
+    private func paint() {
         layer?.borderWidth = chosen ? Look.hairline : 0
         layer?.borderColor = NSColor(Tint(ink.look.accent)).cgColor
-        layer?.backgroundColor = chosen ? NSColor(ink.look.fillSelected).cgColor : nil
+        layer?.backgroundColor = fill.map { NSColor($0).cgColor }
         needsDisplay = true
     }
 
@@ -471,23 +482,39 @@ extension ChoiceRow: NSTextFieldDelegate {
 }
 
 /// A line that opens what it names in place (`›` What Always Allow keeps): quiet, its chevron
-/// turning down while open; a click anywhere on it opens or closes.
+/// turning down while open, it and its words one step brighter under the pointer, as a menu's
+/// segment; a click anywhere on it opens or closes.
 @MainActor
 final class Disclosure: Fitted {
     let words: MessageText
+    private let title: String
     private let ink: ChatInk
+    private var hover: Hover?
     var onToggle: @MainActor () -> Void = {}
     var open = false {
         didSet { if open != oldValue { needsDisplay = true } }
     }
 
+    /// Its words' and chevron's ink: the tertiary, the secondary under the pointer.
+    var wordsInk: Tint {
+        hover?.inside == true ? ink.look.textSecondary : ink.look.textTertiary
+    }
+
     init(_ title: String, ink: ChatInk) {
+        self.title = title
         self.ink = ink
-        let font = NSFont.systemFont(ofSize: 12)
-        words = MessageText(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(ink.look.textTertiary), .paragraphStyle: ink.style(font, line: 1.5)]))
+        words = MessageText(NSAttributedString())
         super.init(frame: .zero)
         words.isSelectable = false
         addSubview(words)
+        hover = Hover(over: self) { [weak self] in self?.paint() }
+        paint()
+    }
+
+    private func paint() {
+        let font = NSFont.systemFont(ofSize: 12)
+        words.show(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(wordsInk), .paragraphStyle: ink.style(font, line: 1.5)]))
+        needsDisplay = true
     }
 
     @available(*, unavailable)
@@ -513,7 +540,7 @@ final class Disclosure: Fitted {
     }
 
     override func draw(_: NSRect) {
-        Draw.disclosure(open: open, in: NSRect(x: 0, y: (Double(bounds.height) - 10) / 2, width: 10, height: 10), ink: ink.look.textTertiary, rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
+        Draw.disclosure(open: open, in: NSRect(x: 0, y: (Double(bounds.height) - 10) / 2, width: 10, height: 10), ink: wordsInk, rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
     }
 }
 

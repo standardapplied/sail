@@ -56,6 +56,20 @@ public final class WorkbenchView: NSView {
     /// The files panels' questions' titles, as every sheet's.
     let titles: TitleFont
     private(set) var tabViews: [TabID: TabView] = [:]
+    /// The bar over the tabs (``showBar()``).
+    private(set) lazy var bar = makeBar()
+
+    /// The one direction the bar and every files panel lay out in, as the workbench places the
+    /// panels by it: the panel's header in the bar stands over the panel on either side, and the
+    /// panel's separator on its inner edge.
+    override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet {
+            bar.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            tabViews.values.forEach { $0.files?.userInterfaceLayoutDirection = userInterfaceLayoutDirection }
+        }
+    }
+    /// This Mac's name, said in the bar of its tabs: asked of the system once.
+    lazy var nameOfThisMac = LocalProjectView.current()
     private var shownSelected: TabID?
     private let banner: Card
     private let emptyLabel = NSTextField(labelWithString: "No terminal is open")
@@ -342,10 +356,8 @@ public final class WorkbenchView: NSView {
                 unended: tab.layout.leaves.contains { panes[$0]?.unended == true }, chat: model.panes[tab.focused]?.converses == true, mark: model.mark(of: tab.id)
             )
         }
-        for (id, chat) in chats {
-            chat.tabTitle = model.tab(holding: id).map { model.title(of: $0.id) } ?? Workbench.newChat
-        }
         strip.show(items, selected: model.selected)
+        showBar()
         let tabs = TabMenu(model)
         if tabs != listed {
             listed = tabs
@@ -377,6 +389,7 @@ public final class WorkbenchView: NSView {
 
     private func layout(_ tab: Tab, in view: TabView) {
         tabLayouts += 1
+        if view.frame != roomFrame { view.frame = roomFrame }
         let give = filePaneGive(of: tab, in: view, panelWidth: filesBesideWidth(of: tab, in: view))
         let room = placeFiles(of: tab, in: view, trailing: give)
         placeFilePane(of: tab, in: view, room: room, give: give)
@@ -398,8 +411,7 @@ public final class WorkbenchView: NSView {
 
     func tabView(_ id: TabID) -> TabView {
         if let view = tabViews[id] { return view }
-        let room = TabView(frame: bounds)
-        room.autoresizingMask = [.width, .height]
+        let room = TabView(frame: roomFrame)
         room.onDrag = { [weak self] path, position in self?.drag(path, to: position) }
         room.onDragEnded = { [weak self] in self?.keepSoon() }
         addSubview(room, positioned: .below, relativeTo: banner)
@@ -538,8 +550,14 @@ public final class WorkbenchView: NSView {
         window.map { Double($0.backingScaleFactor) } ?? 2
     }
 
-    private var room: CGSize {
-        bounds.size
+    /// A tab's room, under the bar.
+    package var room: CGSize {
+        CGSize(width: Double(bounds.width), height: max(0, Double(bounds.height) - WorkbenchBar.height))
+    }
+
+    /// Where a tab's view stands: its room, under the bar.
+    private var roomFrame: NSRect {
+        NSRect(origin: NSPoint(x: 0, y: WorkbenchBar.height), size: room)
     }
 
     /// The least a pane of the selected tab may be: 10 columns by 3 rows and the padding, at the
@@ -605,8 +623,8 @@ public final class WorkbenchView: NSView {
     /// The last sentence ``tell(_:)`` said, which the end of a restore leaves in the banner.
     private var told: String?
 
-    /// Where the banner's top sits: 32 pt below the terminals' top, or lower, a small gap below the
-    /// first row of the tallest font shown.
+    /// Where the banner's top sits: 32 pt below the terminals' top under the bar, or lower, a small
+    /// gap below the first row of the tallest font shown.
     private var bannerTop = NSLayoutConstraint()
 
     /// Says `sentence` in the banner for 10 s, unless something else is said meanwhile. The banner
@@ -617,7 +635,7 @@ public final class WorkbenchView: NSView {
             let metrics = pane.terminal.metrics
             return Double(metrics.padding.height + metrics.height) / metrics.scale
         }.max() ?? 0
-        bannerTop.constant = max(Look.Space.x3l, firstRow + Look.Space.s)
+        bannerTop.constant = WorkbenchBar.height + max(Look.Space.x3l, firstRow + Look.Space.s)
         told = sentence
         banner.show(sentence)
         Task { [weak self] in
@@ -1026,8 +1044,9 @@ public final class WorkbenchView: NSView {
         empty.spacing = Look.Space.m
         empty.translatesAutoresizingMaskIntoConstraints = false
         banner.translatesAutoresizingMaskIntoConstraints = false
-        bannerTop = banner.topAnchor.constraint(equalTo: topAnchor, constant: Look.Space.x3l)
+        bannerTop = banner.topAnchor.constraint(equalTo: topAnchor, constant: WorkbenchBar.height + Look.Space.x3l)
         addSubview(empty)
+        addSubview(bar)
         addSubview(banner)
         NSLayoutConstraint.activate([
             empty.centerXAnchor.constraint(equalTo: centerXAnchor), empty.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -1059,6 +1078,7 @@ public final class WorkbenchView: NSView {
         newTerminal.look = look
         banner.look = look
         strip.look = look
+        bar.look = look
         panes.values.forEach { $0.look = look }
         repaintChats()
         tabViews.values.forEach { $0.paint(look) }

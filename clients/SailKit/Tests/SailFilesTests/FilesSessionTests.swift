@@ -102,7 +102,7 @@ import Testing
 
     @Test func admittedItHandsOnTheListingsAndTicks() async throws {
         let door = try FakeRunnerDoor()
-        door.setFolder(FileTree.root.shown, [FileTreeTests.file("README.md")])
+        door.setFolder(FileTree().root.shown, [FileTreeTests.file("README.md")])
         let desk = Desk(door)
         let session = Self.session(desk)
         let heard = Heard(session)
@@ -110,7 +110,7 @@ import Testing
         defer { session.close() }
         #expect(await heard.until { heard.admissions == 1 }, "never admitted: \(heard.phases)")
         #expect(desk.requests == [.files(project: "harbor", workspace: "dock")])
-        session.send([.filesList(id: 1, path: FileTree.root)])
+        session.send([.filesList(id: 1, path: FileTree().root)])
         #expect(await heard.until { heard.frames.contains { if case .filesListing = $0 { true } else { false } } }, "no listing: \(heard.frames)")
         door.tickFiles()
         #expect(await heard.until { heard.frames.contains(.filesTick) }, "the tick was not handed on")
@@ -121,13 +121,13 @@ import Testing
     /// reader: the tree is handed one whole listing in the order it shows.
     @Test func aListingIsHandedOnWholeAndSorted() async throws {
         let door = try FakeRunnerDoor()
-        door.setFolder(FileTree.root.shown, (0 ..< 12_000).reversed().map { FileTreeTests.file("f\($0)") } + [FileTreeTests.folder("src")])
+        door.setFolder(FileTree().root.shown, (0 ..< 12_000).reversed().map { FileTreeTests.file("f\($0)") } + [FileTreeTests.folder("src")])
         let session = Self.session(Desk(door))
         let heard = Heard(session)
         session.start()
         defer { session.close() }
         #expect(await heard.until { heard.admissions == 1 })
-        session.send([.filesList(id: 1, path: FileTree.root)])
+        session.send([.filesList(id: 1, path: FileTree().root)])
         #expect(await heard.until { heard.frames.contains { if case .filesListing = $0 { true } else { false } } })
         let listings = heard.frames.compactMap { if case let .filesListing(listing) = $0 { listing } else { nil } }
         #expect(listings.count == 1 && listings[0].more == false && listings[0].entries.count == 12_001, "\(listings.map { ($0.entries.count, $0.more) })")
@@ -208,13 +208,13 @@ import Testing
     /// words; a name free in a folder there is made.
     @Test func thePlayedDoorChangesANameOnlyWhereTheHostWould() async throws {
         let door = try FakeRunnerDoor()
-        door.setFolder(FileTree.root.shown, [FileTreeTests.file("README.md")])
+        door.setFolder(FileTree().root.shown, [FileTreeTests.file("README.md")])
         let session = Self.session(Desk(door))
         let heard = Heard(session)
         session.start()
         defer { session.close() }
         #expect(await heard.until { heard.admissions == 1 })
-        let root = FileTree.root.shown
+        let root = FileTree().root.shown
         session.send([
             .filesCreate(id: 1, path: FileName(root + "/gone/notes.md"), folder: false),
             .filesMove(id: 2, from: FileName(root + "/README.md"), to: FileName(root + "/gone/README.md")),

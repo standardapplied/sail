@@ -468,7 +468,7 @@ import Testing
         runner.stop()
     }
 
-    /// The workbench's own sentence sits 32 pt below the terminals' top, or a small gap below the first
+    /// The workbench's own sentence sits 32 pt below the terminals' top under the bar, or a small gap below the first
     /// row of the tallest font shown (the band and its tab strip are above the terminals, so it never
     /// reaches them), two card lines tall at most (a tab's name and where its keyboard is), and never over a pane's card at the foot: in one pane, side by side and stacked,
     /// with the sentence showing, every action of every card is reached (the drive once clicked
@@ -497,7 +497,7 @@ import Testing
         let sentence = try #require(bench.subviews.compactMap { $0 as? Card }.first { !$0.isHidden })
         let place = sentence.frame
         let rows = panes.map { Double($0.terminal.metrics.padding.height + $0.terminal.metrics.height) / $0.terminal.metrics.scale }
-        #expect(abs(Double(place.minY) - max(32, (rows.max() ?? 0) + Look.Space.s)) < 0.5 && Double(place.height) <= 60, "the sentence is at \(place) (two lines at most), the first rows end at \(rows)")
+        #expect(abs(Double(place.minY) - WorkbenchBar.height - max(32, (rows.max() ?? 0) + Look.Space.s)) < 0.5 && Double(place.height) <= 60, "the sentence is at \(place) (two lines at most), the first rows end at \(rows)")
         for pane in panes {
             let metrics = pane.terminal.metrics
             let paneFrame = bench.convert(pane.bounds, from: pane)

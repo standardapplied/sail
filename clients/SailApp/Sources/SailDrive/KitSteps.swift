@@ -7,10 +7,10 @@ import Synchronization
 /// The controls' gallery: one sheet of controls in every state, in a window of its own for each
 /// look (light, dark, and each under Increase Contrast), with motion reduced so every shot is
 /// still. Focus is reached by Tab, text by typing, and Space presses each focused button. Hover and
-/// a press are set through the control's own `mouseEntered` and its highlight: the window server,
-/// not `sendEvent`, makes a tracking area's enter events, and moving the real pointer needs the
+/// a press are set through the control's ``Hover`` and its highlight: the window server, not
+/// `sendEvent`, makes a tracking area's enter events, and moving the real pointer needs the
 /// Accessibility permission the drive is built not to need; a real click ends its press before a
-/// shot can see it. The unit tests check the tracking area is the box. The window is taken
+/// shot can see it. The window is taken
 /// as the screen shows it (`screencapture -l`), at rest and once per focused specimen, and cut into
 /// `<control>-<state>-<look>.png` beside the whole sheet's `<sheet>-<look>.png`.
 extension Driver {
@@ -188,16 +188,12 @@ extension Driver {
 
     /// Hover, a press, disabled, in flight, a refusal, or text typed into a field.
     private func prepare(_ specimen: Specimen, in window: NSWindow) async -> Bool {
-        let hover = NSEvent.enterExitEvent(
-            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-            trackingNumber: 0, userData: nil
-        )
         if let list = specimen.list {
-            if specimen.state.contains("hover"), let hover { specimen.crop.mouseEntered(with: hover) }
+            if specimen.state.contains("hover") { Hover.put(over: specimen.crop, true) }
             if specimen.state.contains("chosen") { list.choose(specimen.id) }
             return true
         }
-        if specimen.state.contains("hover"), let hover { specimen.view.mouseEntered(with: hover) }
+        if specimen.state.contains("hover") { Hover.put(over: specimen.view, true) }
         if let button = specimen.view as? SailButton {
             if specimen.state.contains("pressed") { button.highlight(true) }
             if let word = specimen.busy { button.fly(word) }

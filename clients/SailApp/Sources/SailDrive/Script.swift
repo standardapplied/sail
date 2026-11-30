@@ -7,6 +7,51 @@ struct Script: Decodable {
     /// A failed step is recorded and the next one runs: a script whose frames each set their own
     /// state shows every frame whatever fails, and fails at its end naming every failed step.
     var goesOn: Bool?
+    /// The name of the last step of the script's opening, which a run of chosen steps (`--steps`)
+    /// runs first: what every later part of the script stands on, such as the sign-in.
+    var opening: String?
+
+    /// The offsets of the steps a launch runs: every step when `chosen` is nil; otherwise the
+    /// opening's, then every later step whose name starts with one of `chosen`; a `FROM..` every
+    /// step from the first whose name starts with FROM to the script's end, and a `FROM..TO` to the
+    /// last whose name starts with TO. A prefix no step's name starts with, a TO before its FROM, an
+    /// opening no step is named, or a choice of only steps inside the opening, is said rather than
+    /// run as nothing or as the opening alone.
+    func plan(choosing chosen: [String]?) throws(PlanRefused) -> [Int] {
+        guard let chosen else { return Array(steps.indices) }
+        let names = steps.map { $0.name ?? "" }
+        var opened = -1
+        if let opening {
+            guard let last = names.firstIndex(of: opening) else { throw PlanRefused(reason: "no step is named \(opening), the script's opening") }
+            opened = last
+        }
+        func starting(_ prefix: String) throws(PlanRefused) -> [Int] {
+            let matching = names.indices.filter { !prefix.isEmpty && names[$0].hasPrefix(prefix) }
+            guard !matching.isEmpty else { throw PlanRefused(reason: "no step's name starts with \"\(prefix)\"") }
+            return matching
+        }
+        var picked = Set<Int>()
+        for item in chosen {
+            let bounds = item.components(separatedBy: "..")
+            guard bounds.count <= 2 else { throw PlanRefused(reason: "\(item) is not PREFIX, FROM.. or FROM..TO") }
+            let from = try starting(bounds[0])
+            guard bounds.count == 2 else {
+                picked.formUnion(from)
+                continue
+            }
+            let last = try bounds[1].isEmpty ? names.count - 1 : starting(bounds[1]).last ?? 0
+            guard last >= from[0] else { throw PlanRefused(reason: "no step starting \"\(bounds[1])\" comes after the first starting \"\(bounds[0])\"") }
+            picked.formUnion(from[0] ... last)
+        }
+        let later = picked.filter { $0 > opened }.sorted()
+        guard !later.isEmpty else { throw PlanRefused(reason: "\(chosen.joined(separator: ",")) chooses only steps of the script's opening, which runs anyway") }
+        return Array(0 ..< opened + 1) + later
+    }
+}
+
+/// Why a script's steps cannot be chosen as asked.
+struct PlanRefused: Error {
+    let reason: String
 }
 
 struct Step: Decodable {
@@ -653,6 +698,16 @@ struct Step: Decodable {
     var kill: String?
     /// The tab strip's hit testing: a tab's middle reaches the tab, the empty end moves the window.
     var stripHits: Bool?
+    /// The bar's Files says these words within `seconds` (5 by default), enabled unless
+    /// `barFilesOff`, as `barFiles` in WorkbenchSteps checks.
+    var barFiles: String?
+    var barFilesOff: Bool?
+    /// The bar's Files clicked as a person clicks it, its mouse-up queued before its mouse-down is
+    /// sent, since the button's own tracking loop waits for the mouse-up.
+    var barFilesPress: Bool?
+    /// The bar's ⋯ clicked as a person clicks it, left to right and right to left, in both looks:
+    /// the tab's menu opens laid out so, 2 pt under ⋯'s box from its leading corner.
+    var barMore: Bool?
     /// The four-pane measure (scenario 32), the look switched with their scrollback full among it.
     /// Its own waits reach 180 + 60 s, so its script gives `seconds` (300) as the step's whole budget,
     /// which ci/drive's hang watcher reads.
@@ -744,6 +799,8 @@ struct Step: Decodable {
     var chatSignOut: Bool?
     /// The chat in front says each of these, within `seconds` (10 by default).
     var chatSays: [String]?
+    /// With `chatSays`: the chat in front says none of these.
+    var chatSaysNot: [String]?
     /// The chat in front's conversation scrolled to its top.
     var chatScrollTop: Bool?
     /// The chat in front's Jump to Latest clicked, as the person does to read on after a card.
@@ -762,6 +819,10 @@ struct Step: Decodable {
     var chatDeliver: Bool?
     /// A chat is in front, or not, within `seconds` (10 by default).
     var chatInFront: Bool?
+    /// The pointer put over the control in the window that says this (a button's title or tooltip,
+    /// a tab's title, the open user menu's Appearance segment), within `seconds` (5 by default),
+    /// held there through changes of look; "" gives it back.
+    var pointerOver: String?
     /// The button of this title, or the line opening what it names, on the newest card of the chat
     /// in front that offers one, clicked with real mouse events, within `seconds` (10 by default).
     var chatPress: String?

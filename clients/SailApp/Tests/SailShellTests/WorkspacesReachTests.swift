@@ -325,7 +325,7 @@ import Testing
                 {
                     faults.append("\(named(label)) clipped: its words need more than its \(label.frame.height) pt")
                 }
-                let drawnThings: Set = ["Initial", "Spinner", "Tile", "ProgressLine", "MenuRow", "MenuSegments"]
+                let drawnThings: Set = ["Initial", "Spinner", "Tile", "ProgressLine", "MenuRow", "Segments<Appearance>"]
                 if !place.isEmpty, child is NSButton || child is Pill || drawnThings.contains(String(describing: type(of: child))) || (child is NSTextField && !words.isEmpty) {
                     leaves.append((child, place))
                 }

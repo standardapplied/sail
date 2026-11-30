@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SailControls
 import SailKitTestSupport
 import SailLook
 import SailVT
@@ -56,10 +57,8 @@ import Testing
         #expect(other.layer?.backgroundColor == NSColor.clear.cgColor)
         #expect(other.label.textColor == NSColor(look.textSecondary))
         #expect(selected.close.isHidden && other.close.isHidden, "\(name): a close button shows without the pointer on its tab")
-        other.mouseEntered(with: try #require(NSEvent.otherEvent(
-            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
-        )))
-        #expect(other.layer?.backgroundColor == NSColor.clear.cgColor, "\(name): a hovered tab is filled")
+        Hover.put(over: other, true)
+        #expect(other.layer?.backgroundColor == NSColor.clear.cgColor && other.label.textColor == NSColor(look.textSecondary), "\(name): a hovered tab took a fill or ink")
         #expect(!other.close.isHidden)
         for button in [selected.close, other.close, strip.add] {
             #expect(!button.isBordered, "\(name): \(button.toolTip ?? "") draws the system's bezel")
@@ -88,24 +87,22 @@ import Testing
         #expect(pressed == TabID(2), "VoiceOver's press selects no tab")
     }
 
-    /// A tab's title starts at its leading inset, as frame 1e sets titles, at three widths, with the
-    /// close button shown (the pointer on the tab) and hidden; a title too long for the tab is cut in
-    /// the middle, clear of the close button and the zoom mark.
+    /// A tab's title is centred in it at three widths, with the close button shown (the pointer on
+    /// the tab) and hidden; a title too long for the tab is cut in the middle, filling the room from
+    /// its leading inset, clear of the close button and the zoom mark.
     @Test(arguments: [100.0, 180.0, 240.0])
-    func aTabsTitleStartsAtItsLeadingInset(_ width: Double) throws {
-        let hover = try #require(NSEvent.otherEvent(
-            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
-        ))
+    func aTabsTitleIsCentredClearOfItsButtons(_ width: Double) throws {
         for title in ["api", "linuxuser@lightgrid: ~/a/rather/long/working/directory"] {
             let tab = TabButton(id: TabID(1), look: .dark)
             tab.frame = NSRect(x: 0, y: 0, width: width, height: 20)
             tab.show(TabStrip.Item(id: TabID(1), title: title, zoomed: true), selected: true, look: .dark)
             for hovered in [false, true] {
-                if hovered { tab.mouseEntered(with: hover) }
+                if hovered { Hover.put(over: tab, true) }
                 tab.layoutSubtreeIfNeeded()
                 let label = tab.label.alignmentRect(forFrame: tab.label.frame)
                 #expect(tab.close.isHidden == !hovered)
-                #expect(abs(Double(label.minX) - TabButton.titleInset) <= 0.5, "\(title) at \(width) pt, hovered \(hovered): the title starts at \(label.minX)")
+                #expect(abs(label.midX - tab.bounds.midX) <= 0.5, "\(title) at \(width) pt, hovered \(hovered): the title's middle at \(label.midX), the tab's at \(tab.bounds.midX)")
+                #expect(title == "api" || abs(Double(label.minX) - TabButton.titleInset) <= 0.5, "\(title) at \(width) pt, hovered \(hovered): the cut title starts at \(label.minX)")
                 #expect(label.minX >= tab.close.frame.maxX - 1 && label.maxX <= tab.bounds.maxX - TabButton.titleInset + 1, "\(title) at \(width) pt overlaps the close button or the zoom mark: \(label)")
             }
             #expect(tab.label.lineBreakMode == .byTruncatingMiddle)
@@ -622,7 +619,7 @@ import Testing
         let chats = try String(contentsOf: sources.appending(path: "WorkbenchChats.swift"), encoding: .utf8)
         #expect(chats.matches(of: /addSubview\(/).isEmpty && chats.matches(of: /\.addPane\(/).count == 1, "a chat pane is added other than when it is made")
         let added = source.matches(of: /addSubview\((\w+)/).map { String($0.output.1) }
-        #expect(Set(added) == ["room", "empty", "banner", "pane", "divider", "fileDivider"], "\(added)")
+        #expect(Set(added) == ["room", "empty", "bar", "banner", "pane", "divider", "fileDivider"], "\(added)")
         #expect(added.filter { $0 == "pane" }.count == 1)
         #expect(source.matches(of: /\.addPane\(/).count == 1, "a pane's view is added again somewhere")
         #expect(source.contains("func addPane(_ pane: NSView) {\n        addSubview(pane, positioned: .below, relativeTo: dividers.first)"))

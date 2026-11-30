@@ -288,7 +288,7 @@ import Testing
     /// scrolled up elsewhere, the person stays where they are.
     @Test func aTallCardLandsOnceWithItsTopInSight() async throws {
         let desk = try Self.long()
-        let view = try await Self.pane(desk, to: 41, height: 684)
+        let view = try await Self.pane(desk, to: 41, height: 684 - WorkbenchBar.height)
         let clip = view.rows.scroll.contentView
         #expect(view.rows.pinned && Self.atBottom(view))
         try desk.append("question", to: Self.six, Self.tall("q-1"))
@@ -512,6 +512,11 @@ import Testing
         view.composer.text = "the berths"
         view.composer.skillsPressed()
         #expect(!view.skills.isHidden && view.skills.listed.count == 3)
+        view.layoutSubtreeIfNeeded()
+        let rows = view.skills.rows, second = view.skills.convert(NSPoint(x: rows[1].bounds.midX, y: rows[1].bounds.midY), from: rows[1])
+        Hover.put(over: view.skills, at: second)
+        #expect(view.skills.pointed == 1 && rows[1].layer?.backgroundColor == NSColor(view.look.fillHover).cgColor && rows[0].layer?.backgroundColor == NSColor(view.look.fillSelected).cgColor, "the row under the pointer is not on the hover fill")
+        Hover.put(over: view.skills, false)
         _ = view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.moveDown(_:)))
         _ = view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:)))
         #expect(view.composer.text == "/simplify the berths")
@@ -544,6 +549,7 @@ import Testing
         #expect(await RunnerTabTests.until { desk.requests.contains { $0.path.hasSuffix("/messages") } })
         #expect(view.composer.text == "half typed")
         #expect(await RunnerTabTests.until { card.foot.buttons.isEmpty }, "Try Again stayed while a turn was open")
+        try #require(await RunnerTabTests.until { view.conversation.model.sending.isEmpty }, "the message sent again never came into the log")
         try desk.append("text", to: Self.six)
         try desk.append("turn_ended", to: Self.six)
         #expect(await RunnerTabTests.until { view.conversation.model.state == .yourTurn && view.drawPending == false })

@@ -30,6 +30,15 @@ import Testing
         #expect(LineIcon.width == 1.75 && LineIcon.side == 24)
     }
 
+    /// Files' `i-side`: the window, its panel's edge and three ticks; drawn mirrored right to left,
+    /// as the shut disclosure is, and no other icon.
+    @Test func filesIsTheDesignsSideAndMirrors() {
+        #expect(LineIcon.panel.strokes.suffix(4) == [
+            Self.line((14.5, 4.5), (14.5, 19.5)), Self.line((16.6, 8), (18.2, 8)), Self.line((16.6, 10.6), (18.2, 10.6)), Self.line((16.6, 13.2), (18.2, 13.2)),
+        ])
+        #expect(LineIcon.allCases.filter(\.mirrors) == [.right, .panel])
+    }
+
     /// The cloud's outline (`M7 18.5h10.2a4.3 4.3 0 0 0 .7-8.5 6 6 0 0 0-11.5 1.3A3.6 3.6 0 0 0 7 18.5z`)
     /// drawn as its arcs, clockwise from the bottom left, each meeting the next where the path does.
     @Test func theCloudIsOneOutline() {

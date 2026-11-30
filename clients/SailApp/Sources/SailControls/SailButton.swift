@@ -4,7 +4,7 @@ import SailLook
 /// The app's button, in five kinds and three sizes (`ButtonPaint`, `ButtonSize`), drawn whole by
 /// itself so neither the system accent nor a bezel reaches it. Its frame keeps `Look.haloRoom`
 /// around the box for the focus halo (the alignment rect is the box), so nothing of its own clips
-/// the halo. Hover comes from a tracking area on the box, pressed from the cell's highlight, focus
+/// the halo. Hover comes from ``Hover`` over the box, pressed from the cell's highlight, focus
 /// from being first responder, which a button only becomes with keyboard navigation on, as on
 /// macOS. In flight it shows a spinner and its "-ing" word, keeps at least its width, and ignores
 /// presses. Return answers it only when it is `isDefault`.
@@ -47,8 +47,10 @@ public final class SailButton: NSButton {
     private let popUp: Bool
     private var showsShortcut = false
     private var mono: LabelFont?
-    private(set) var hovered = false
-    private var hoverArea: NSTrackingArea?
+    private var hover: Hover?
+    var hovered: Bool {
+        hover?.inside == true
+    }
     private(set) var focused = false
     private var heldWidth = 0.0
     let spinner = SpinnerRing()
@@ -96,6 +98,7 @@ public final class SailButton: NSButton {
         clipsToBounds = false
         layer?.addSublayer(spinner.layer)
         spinner.place(at: .zero, hidden: true)
+        hover = Hover(over: self, area: { [weak self] in self?.box ?? .zero }) { [weak self] in self?.needsDisplay = true }
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
         NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: nil)
@@ -113,6 +116,19 @@ public final class SailButton: NSButton {
         invalidateIntrinsicContentSize()
         retell()
     }
+
+    /// The key of the menu item it does the work of (Files' ⌃⌘S), named in its tooltip while that
+    /// key works: the menu takes the key, not the button.
+    public func says(menuKey words: String, mono: LabelFont) {
+        menuKey = words
+        self.mono = mono
+        tooltip?.chip.hint(words, mono: mono)
+        invalidateIntrinsicContentSize()
+        retell()
+    }
+
+    /// The key shown by ``says(menuKey:mono:)``.
+    private var menuKey: String?
 
     /// The key that presses it shown after the label, where the key reaches it through `holder`,
     /// not its key equivalent (Create ⏎, pressed by Return in the name field it sits beside; Start ⏎,
@@ -169,6 +185,7 @@ public final class SailButton: NSButton {
     /// The shortcut's words, from the key equivalent or the hint; nil when it shows none.
     var shortcutWords: String? {
         if let hintKey { return Shortcut.said(hintKey) }
+        if let menuKey { return menuKey }
         guard showsShortcut, !keyEquivalent.isEmpty else { return nil }
         let held = keyEquivalentModifierMask
         return Shortcut.said(keyEquivalent, control: held.contains(.control), option: held.contains(.option), shift: held.contains(.shift), command: held.contains(.command))
@@ -181,6 +198,7 @@ public final class SailButton: NSButton {
             needsDisplay = true
             setAccessibilityLabel(title)
             NSAccessibility.post(element: self, notification: .titleChanged)
+            if iconOnly, why == nil { tooltip?.text = title }
         }
     }
 
@@ -299,7 +317,7 @@ public final class SailButton: NSButton {
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         if let halo = paint.halo { Draw.halo(halo, around: box, radius: size.radius) }
         Draw.box(box, radius: size.radius, fill: paint.fill, edge: paint.edge)
-        if busyWord == nil, let mark, let icon { Draw.icon(icon, in: mark, ink: paint.label) }
+        if busyWord == nil, let mark, let icon { Draw.icon(icon, in: mark, ink: paint.label, mirrored: icon.mirrors && userInterfaceLayoutDirection == .rightToLeft) }
         if !iconOnly { label.draw(in: labelRect) }
         if let hintRect, popUp, busyWord == nil { Draw.icon(.down, in: hintRect, ink: paint.label) }
         if let hintRect, let hintText, namesKey {
@@ -355,29 +373,11 @@ public final class SailButton: NSButton {
         return super.hitTest(point)
     }
 
-    override public func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: box, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
-        addTrackingArea(area)
-        hoverArea = area
-    }
-
     /// A click puts the tooltip away: AppKit sends the tooltip, a tracking area's owner, only enter
     /// and exit, and the click goes to the button.
     override public func mouseDown(with event: NSEvent) {
         tooltip?.hide()
         super.mouseDown(with: event)
-    }
-
-    override public func mouseEntered(with _: NSEvent) {
-        hovered = true
-        needsDisplay = true
-    }
-
-    override public func mouseExited(with _: NSEvent) {
-        hovered = false
-        needsDisplay = true
     }
 
     /// In a panel floating over the window, which never takes the keys (the New Session panel),

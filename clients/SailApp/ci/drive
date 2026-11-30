@@ -29,10 +29,32 @@
 # saved, nor while a drive that did not end has left that file, which it names with the command
 # that puts the settings back. The file is written whole, beside the pid of the run that wrote it:
 # while that ci/drive still runs, it is named, and no command to undo its save is given.
+# SAIL_DRIVE_RUNS (a build Mac's drive) names some of the runs, which run in their order: RUN, or
+# RUN:PREFIX,… for its script's opening and then only its steps whose names start with a PREFIX.
+# The second stands on what the first left, so it is not named without it. With SAIL_DRIVE_LOCAL=on
+# a failed run does not end the drive: the next runs run too, and the drive fails at the end, so a
+# build Mac shows every run's frames at once.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: ci/drive DRIVE_APP OUT" >&2; exit 2; }
 readonly app=$1 out=$2
+readonly every_run="first second third shots workspaces kit kit-rtl"
+readonly chosen_runs=${SAIL_DRIVE_RUNS:-$every_run}
+# What SAIL_DRIVE_RUNS chose of RUN: "all" its steps, its prefixes, or nothing when it does not run.
+chosen() {
+  local item
+  for item in $chosen_runs; do
+    [[ ${item%%:*} == "$1" ]] || continue
+    if [[ $item == *:* ]]; then echo "${item#*:}"; else echo all; fi
+    return 0
+  done
+}
+for item in $chosen_runs; do
+  [[ " $every_run " == *" ${item%%:*} "* && $item != *: ]] \
+    || { echo "ci/drive: SAIL_DRIVE_RUNS names $item, not RUN or RUN:PREFIX,… of the runs $every_run" >&2; exit 2; }
+done
+[[ -z $(chosen second) || -n $(chosen first) ]] \
+  || { echo "ci/drive: SAIL_DRIVE_RUNS names the second run without the first, whose sign-in and settings it stands on" >&2; exit 2; }
 codesign --verify --deep --strict "$app" \
   || { echo "ci/drive: $app is not soundly signed (codesign --verify --deep --strict failed above); the drive runs no half-signed app" >&2; exit 1; }
 cd "$(dirname "$0")/.."
@@ -224,21 +246,39 @@ mkfifo -m 600 "$SAIL_DRIVE_SHOTS"
 take_shots &
 shooter=$!
 
-# Watches a run's output while it runs. A step that prints nothing past its budget is hung: the
-# larger of 60 s and the step's own `seconds` plus 30 (a step whose own waits are longer declares
-# them there), so a step is never ended inside its own time. Every thread of the drive is sampled
-# for 5 s into OUT, the step is named in $private_dir/$run-hung, and the drive is ended.
+# The step RUN is in, as "BUDGET step N, NAME": the first of the steps it runs (the drive writes
+# their numbers to OUT/RUN/plan as it starts) after the last one it printed, its quit after the
+# last, or its start before it wrote them. BUDGET is the larger of 60 s and the step's own
+# `seconds` plus 30 (a step whose own waits are longer declares them there).
+current_step() {
+  local run=$1 script=$2 said
+  said=$(grep -E '^drive [0-9]+ ' "$out_dir/$run-output.txt" 2> /dev/null | tail -1 | awk '{ print $2 }' || true)
+  python3 -c '
+import json, os, sys
+steps = json.load(open(sys.argv[1]))["steps"]
+said, plan = int(sys.argv[2]), sys.argv[3]
+if not os.path.exists(plan):
+    print(60, "its start, before it wrote which steps it runs")
+    sys.exit()
+n = next((each for each in map(int, open(plan)) if each > said), len(steps) + 1) - 1
+s = steps[n] if n < len(steps) else {"name": "its quit, after the last step"}
+print(int(max(60, s.get("seconds", 0) + 30)), "step %d, %s" % (n + 1, s["name"]))' "$script" "${said:-0}" "$out_dir/$run/plan"
+}
+
+# Watches a run's output while it runs. A step that prints nothing past its budget
+# (`current_step`) is hung, so a step is never ended inside its own time. Every thread of the drive is sampled
+# for 5 s into OUT, the step is named in $private_dir/$run-hung, and the drive is ended. It is
+# disowned, so it ends itself once this ci/drive is gone, however that ended: a watcher left
+# behind would judge a later drive into the same OUT by this run's output.
 watch_drive() {
-  local run=$1 script=$2 log=$out_dir/$1-output.txt seen=-1 quiet=0 size pids last done budget step
-  while sleep 5; do
+  local run=$1 script=$2 log=$out_dir/$1-output.txt seen=-1 quiet=0 size pids budget step
+  while sleep 5 && kill -0 $$ 2> /dev/null; do
     pids=$(drives)
     [[ -n $pids ]] || continue
     size=$(wc -c < "$log" 2> /dev/null || echo 0)
     if [[ $size != "$seen" ]]; then seen=$size quiet=0; continue; fi
     quiet=$((quiet + 5))
-    last=$(grep -E '^drive [0-9]+ ' "$log" | tail -1 || true)
-    done=$(awk '{ print $2 }' <<< "${last:-drive 0}")
-    read -r budget step < <(python3 -c 'import json, sys; steps = json.load(open(sys.argv[1]))["steps"]; n = int(sys.argv[2]); s = steps[n] if n < len(steps) else {"name": "its quit, after the last step"}; print(int(max(60, s.get("seconds", 0) + 30)), "step %d, %s" % (n + 1, s["name"]))' "$script" "$done")
+    read -r budget step < <(current_step "$run" "$script")
     (( quiet >= budget )) || continue
     echo "ci/drive: the $run run printed nothing for $quiet s, past the ${budget} s budget of $step: it is hung" >&2
     sample $pids 5 -file "$out_dir/$run-hung.txt" > /dev/null 2>&1 || true
@@ -254,7 +294,8 @@ watch_drive() {
 # it printed. `open` tells nothing of the app's exit status, so a run passes only when all of these
 # hold, and returns: 0 passed; 1 a step failed; 125 a step hung past its budget (`watch_drive`
 # named it and sampled the drive); 124 the alarm ended `open` (a hang, the drive then ended); 134 a crash or a hang at quit (no mark of a clean exit, or a new SailDrive crash report),
-# or no report. Its folder and output are removed first, so an earlier run's report never passes.
+# or no report, said with the step the app went in and the signal that ended it, if one did.
+# Its folder and output are removed first, so an earlier run's report never passes.
 # SAIL_DRIVE_ALARM_SECONDS (600) bounds it; ci/drive's own check of these sets it short.
 open_drive() {
   local run=$1 goldens=$2 opened=0 crashes
@@ -287,20 +328,24 @@ open_drive() {
     stop_drive
     return 124
   fi
+  local last ended
+  last="it went in $(current_step "$run" "$script" | cut -d' ' -f2- || true)"
   crashes=$(find "$HOME/Library/Logs/DiagnosticReports" -name 'SailDrive*.ips' -newer "$private_dir/$run-started" 2> /dev/null || true)
   if [[ -n $crashes ]]; then
-    echo "ci/drive: the $run run left a crash report: $crashes" >&2
+    echo "ci/drive: the $run run FAILED: it left a crash report ($last): $crashes" >&2
     return 134
   fi
   if [[ ! -e $out_dir/$run/exited ]]; then
-    echo "ci/drive: the $run run did not exit cleanly: it crashed or hung as it quit, or never started" >&2
+    ended="no signal it could mark ended it: it was killed (SIGKILL), hung as it quit, or never started"
+    if [[ -s $out_dir/$run/signal ]]; then ended="signal $(< "$out_dir/$run/signal") (SIG$(kill -l "$(< "$out_dir/$run/signal")")) ended it"; fi
+    echo "ci/drive: the $run run FAILED: the app went without a clean exit and no crash report ($last); $ended" >&2
     return 134
   fi
   case $(plutil -extract passed raw "$out_dir/$run/report.json" 2> /dev/null || echo none) in
     true) return 0 ;;
     false) return 1 ;;
     *)
-      echo "ci/drive: the $run run left no report" >&2
+      echo "ci/drive: the $run run FAILED: it exited with no report ($last)" >&2
       return 134
       ;;
   esac
@@ -333,7 +378,10 @@ report_figures() {
   } >> "$GITHUB_STEP_SUMMARY"
 }
 
-for run in first second third shots workspaces kit kit-rtl; do
+failed_run=0
+for run in $every_run; do
+  steps=$(chosen "$run")
+  [[ -n $steps ]] || continue
   if [[ $run == third ]]; then
     echo "ci/drive: another copy's host, and a client on it"
     end_hosts
@@ -358,7 +406,8 @@ for run in first second third shots workspaces kit kit-rtl; do
   echo "ci/drive: $run"
   goldens=off
   [[ $run == workspaces ]] && goldens=on
-  script=$run directions=()
+  script=$run directions=() choosing=()
+  [[ $steps == all ]] || choosing=(--steps "$steps")
   if [[ $run == kit* ]]; then
     if [[ ${CI:-} != true && ${SAIL_DRIVE_KEYBOARD_NAVIGATION:-} != on ]]; then
       echo "ci/drive: $run skipped: it turns on Keyboard Navigation, a setting of this whole Mac; SAIL_DRIVE_KEYBOARD_NAVIGATION=on lets it, and it is put back after"
@@ -369,7 +418,7 @@ for run in first second third shots workspaces kit kit-rtl; do
   fi
   [[ $run == kit-rtl ]] && directions=(-AppleTextDirection YES -NSForceRightToLeftWritingDirection YES)
   status=0
-  open_drive "$run" "$goldens" --drive "$scripts/$script.json" --out "$out_dir/$run" ${directions[@]+"${directions[@]}"} || status=$?
+  open_drive "$run" "$goldens" --drive "$scripts/$script.json" --out "$out_dir/$run" ${directions[@]+"${directions[@]}"} ${choosing[@]+"${choosing[@]}"} || status=$?
   echo "ci/drive: the arrangement the $run saved, which the next launch restores; a live This Mac session it does not hold is an extra tab then:"
   defaults export "$bundle_id" - 2> /dev/null \
     | python3 -c 'import plistlib, sys; print(plistlib.loads(sys.stdin.buffer.read()).get("workbench.arrangement", b"none saved").decode())' 2>&1 || true
@@ -388,12 +437,18 @@ for run in first second third shots workspaces kit kit-rtl; do
     elif (( status > 128 )); then
       echo "ci/drive: the drive left no crash report in $reports within 90 s" >&2
     fi
+    if [[ ${SAIL_DRIVE_LOCAL:-} == on ]]; then
+      echo "ci/drive: the $run run failed (exit $status); the next runs run too, as the drive is local" >&2
+      (( failed_run )) || failed_run=$status
+      continue
+    fi
     report_figures
     exit "$status"
   }
 done
 report_figures
+(( failed_run == 0 )) || exit "$failed_run"
 # The third script measures nothing: its sampler never runs, and its last line says so rather
 # than judging the CPU share of a watcher that had no period to run in.
-grep -qF "the main thread's sampler never ran: no step measured a wait" "$out/third-output.txt" \
+[[ -z $(chosen third) ]] || grep -qF "the main thread's sampler never ran: no step measured a wait" "$out/third-output.txt" \
   || { echo "ci/drive: the third script measured nothing, yet its last line did not say its sampler never ran" >&2; exit 1; }

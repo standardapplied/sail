@@ -195,7 +195,7 @@ package final class UserMenuView: NSView {
     package private(set) var content = UserMenuContent.signedOut(lastUsed: nil)
     package private(set) var chosenLook = Appearance.auto
     package private(set) var items: [MenuRow] = []
-    package private(set) var segments: MenuSegments
+    package private(set) var segments: Segments<Appearance>
     private let name = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
     /// The control plane's line, the Account pane's own.
@@ -207,7 +207,7 @@ package final class UserMenuView: NSView {
     init(look: Look, mono: LabelFont) {
         self.look = look
         self.mono = mono
-        segments = MenuSegments(look: look)
+        segments = Segments(Appearance.allCases, chosen: .auto, step: .micro, height: ButtonSize.small.height, style: .menu, voice: "Appearance", look: look, said: \.said)
         planeRow = ControlPlaneRow(look: look, mono: mono)
         super.init(frame: .zero)
         for label in [name, detail] {
@@ -432,7 +432,7 @@ package final class UserMenuView: NSView {
         repaint()
     }
 
-    /// The control plane's square: green connected, teal reconnecting, crimson out of reach.
+    /// The control plane's square: green connected, the working accent reconnecting, crimson out of reach.
     var planeInk: Tint? {
         content.plane == nil ? nil : planeRow.ink
     }
@@ -520,13 +520,17 @@ package final class MenuRow: NSView {
     /// Pressed: a mouse-down taken and its mouse-up not yet.
     private(set) var pressed = false
     private let mono: LabelFont
+    private var hover: Hover?
 
     init(_ item: UserMenuContent.Item, look: Look, mono: LabelFont) {
         self.item = item
         self.look = look
         self.mono = mono
         super.init(frame: .zero)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        hover = Hover(over: self) { [weak self] in
+            guard let self else { return }
+            hover?.inside == true ? onHover() : onLeave()
+        }
         setAccessibilityElement(true)
         setAccessibilityRole(.menuItem)
         setAccessibilityLabel(item.rawValue)
@@ -571,14 +575,6 @@ package final class MenuRow: NSView {
         cap.draw(at: NSPoint(x: box.minX + 4, y: box.midY - capSize.height / 2))
     }
 
-    package override func mouseEntered(with _: NSEvent) {
-        onHover()
-    }
-
-    package override func mouseExited(with _: NSEvent) {
-        onLeave()
-    }
-
     /// A click chooses it.
     package override func mouseUp(with event: NSEvent) {
         ups += 1
@@ -614,125 +610,6 @@ extension MenuRow: Marked {
     }
 }
 
-/// Appearance's three segments, Light, Dark and Auto, in a 1 pt outline; the chosen one turned over.
-@MainActor
-package final class MenuSegments: NSView {
-    static let height = 26.0, pad = 2.0
-
-    var look: Look {
-        didSet { needsDisplay = true }
-    }
-
-    var chosen = Appearance.auto {
-        didSet {
-            needsDisplay = true
-            for (segment, appearance) in zip(buttons, Appearance.allCases) {
-                segment.setAccessibilityValue(appearance == chosen ? 1 : 0)
-            }
-        }
-    }
-
-    var highlighted = false {
-        didSet { needsDisplay = true }
-    }
-
-    var onChoose: @MainActor (Appearance) -> Void = { _ in }
-    private(set) var buttons: [NSView] = []
-    /// The track is Paper and ink's outline, never filled; a fill here is counted as a control's,
-    /// even in a ground's colour, where it reads as a well.
-    let trackFill: Tint? = nil
-
-    init(look: Look) {
-        self.look = look
-        super.init(frame: .zero)
-        buttons = Appearance.allCases.map { appearance in
-            let segment = NSView()
-            segment.setAccessibilityElement(true)
-            segment.setAccessibilityRole(.radioButton)
-            segment.setAccessibilityLabel(appearance.said)
-            addSubview(segment)
-            return segment
-        }
-        setAccessibilityElement(true)
-        setAccessibilityRole(.radioGroup)
-        setAccessibilityLabel("Appearance")
-    }
-
-    @available(*, unavailable)
-    package required init?(coder: NSCoder) {
-        nil
-    }
-
-    package override var isFlipped: Bool {
-        true
-    }
-
-    private var words: [NSAttributedString] {
-        Appearance.allCases.map { appearance in
-            let ink = appearance == chosen ? look.menuHighlight.ink : look.textTertiary
-            return NSAttributedString(string: appearance.said, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.micro.points, weight: .medium), .foregroundColor: NSColor(ink)])
-        }
-    }
-
-    /// Each segment's rect, padded 9 pt about its word, Light at the leading end.
-    package var rects: [NSRect] {
-        var x = Self.pad
-        let laid = words.map { word in
-            let width = ceil(Double(word.size().width)) + 18
-            defer { x += width }
-            return NSRect(x: x, y: Self.pad, width: width, height: Self.height - 2 * Self.pad)
-        }
-        guard userInterfaceLayoutDirection == .rightToLeft else { return laid }
-        let whole = x + Self.pad
-        return laid.map { NSRect(x: whole - $0.maxX, y: $0.minY, width: $0.width, height: $0.height) }
-    }
-
-    package override var fittingSize: NSSize {
-        NSSize(width: (rects.map(\.maxX).max() ?? 0) + Self.pad, height: Self.height)
-    }
-
-    package override func layout() {
-        super.layout()
-        for (segment, rect) in zip(buttons, rects) {
-            segment.frame = rect
-        }
-    }
-
-    package override func draw(_: NSRect) {
-        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.contentRadius - 0.5, yRadius: Look.contentRadius - 0.5)
-        if let trackFill {
-            NSColor(trackFill).setFill()
-            edge.fill()
-        }
-        NSColor(highlighted ? look.textSecondary : look.separatorStrong).setStroke()
-        edge.lineWidth = 1
-        edge.stroke()
-        for (appearance, (rect, word)) in zip(Appearance.allCases, zip(rects, words)) {
-            if appearance == chosen, let fill = look.menuHighlight.fill {
-                NSColor(fill).setFill()
-                NSBezierPath(roundedRect: rect, xRadius: Look.innerRadius, yRadius: Look.innerRadius).fill()
-            }
-            let size = word.size()
-            word.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
-        }
-    }
-
-    package override func mouseDown(with _: NSEvent) {}
-
-    package override func acceptsFirstMouse(for _: NSEvent?) -> Bool {
-        true
-    }
-
-    package override func mouseUp(with event: NSEvent) {
-        let at = convert(event.locationInWindow, from: nil)
-        guard let index = rects.firstIndex(where: { $0.contains(at) }) else { return }
-        let appearance = Appearance.allCases[index]
-        guard appearance != chosen else { return }
-        chosen = appearance
-        onChoose(appearance)
-    }
-}
-
 extension Appearance {
     /// The app's appearance for this choice: Auto is none of its own, the Mac's.
     package var appearance: NSAppearance? {
@@ -744,10 +621,3 @@ extension Appearance {
     }
 }
 
-extension MenuSegments: Marked {
-    package var drawnMarks: [Mark] {
-        let track = look.marks(fill: trackFill, area: Double(bounds.width * bounds.height), inControl: true)
-        guard let index = Appearance.allCases.firstIndex(of: chosen), rects.indices.contains(index) else { return track }
-        return track + look.marks(fill: look.menuHighlight.fill, area: Double(rects[index].width * rects[index].height))
-    }
-}

@@ -6,7 +6,7 @@ import Testing
 /// The panel's one quiet line: only when the tree is not the workspace's live truth, in the words the
 /// design gives, gone once it no longer applies.
 @Suite struct FilesLineTests {
-    static let root = FileTree.root
+    static let root = FileTree().root
 
     static func listed(_ entries: [FileEntry], at now: Double = 0) throws -> FileTree {
         var tree = FileTree()

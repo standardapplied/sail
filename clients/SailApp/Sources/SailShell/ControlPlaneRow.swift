@@ -4,7 +4,7 @@ import SailControls
 import SailLook
 
 /// The control plane as the user menu's line: a 6 pt square in its state's colour (green connected,
-/// teal reconnecting, crimson out of reach), the address in mono in the secondary ink cut in its
+/// the working accent reconnecting, crimson out of reach), the address in mono in the secondary ink cut in its
 /// middle, and the state's word at the line's end in the tertiary ink (crimson when out of reach), at
 /// the micro step. Mirrored right to left.
 @MainActor
@@ -61,11 +61,11 @@ final class ControlPlaneRow: NSView {
         NSSize(width: NSView.noIntrinsicMetric, height: height)
     }
 
-    /// The square's ink: green connected, teal reconnecting, crimson out of reach.
+    /// The square's ink: green connected, a wait's accent reconnecting, crimson out of reach.
     var ink: Tint? {
         switch plane {
         case .connected?: Tint(look.success)
-        case .reconnecting?: Tint(look.info)
+        case .reconnecting?: SpinnerInk.working(look).arc
         case .unreachable?: Tint(look.error)
         case nil: nil
         }
