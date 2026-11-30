@@ -337,7 +337,24 @@ class DropsTest {
     Client hungLanding(String at, List<String> names) throws Exception {
       var later = new Later();
       var now = new AtomicLong(Duration.ofHours(1).toNanos());
-      drops = drops(Drops.RESUMABLE, Drops.IDLE, now::get, later);
+      var heard = new Semaphore(0);
+      drops =
+          drops(
+              Drops.RESUMABLE,
+              Drops.IDLE,
+              () -> {
+                if (StackWalker.getInstance()
+                    .walk(
+                        frames ->
+                            frames.anyMatch(
+                                frame ->
+                                    frame.getClassName().equals(DropLanding.class.getName())
+                                        && frame.getMethodName().equals("said")))) {
+                  heard.release();
+                }
+                return now.get();
+              },
+              later);
       var reached = dir.resolve("reached");
       var gate = dir.resolve("gate");
       mkfifo(reached);
@@ -364,6 +381,9 @@ class DropsTest {
       }
       send(new PtyMessage.DropEnd());
       awaitFifo(reached, "the landing to reach its hung step");
+      if (!heard.tryAcquire(Math.max(1, names.size() - 1), 30, TimeUnit.SECONDS)) {
+        throw new AssertionError("waited 30 s for the host to hear the names said before the hang");
+      }
       var resume = new Client("uday", "");
       resume.resume(transfer);
       await(closed, "the resume to wait on the landing");
