@@ -269,6 +269,25 @@ class HarnessContractTest {
                 List.of(host)));
   }
 
+  /** A sign-in names at least one host its page's link is on, or no link of it would ever open. */
+  @Test
+  void aSignInNamesTheHostsItsLinkIsOn() {
+    var refused =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new SignIn(
+                    "Yours",
+                    Remedy.of("Sign in."),
+                    Remedy.NONE,
+                    "x in",
+                    "x status",
+                    1,
+                    Remedy.of("Here."),
+                    List.of()));
+    assertEquals("a sign-in names the hosts its page's link is on", refused.getMessage());
+  }
+
   /**
    * A status's signed-out exit is one the harness gives of its own: never 0, which is signed in,
    * nor what a shell or a timeout ends it with (124 and up), which is no answer.
