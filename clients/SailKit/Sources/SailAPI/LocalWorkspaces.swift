@@ -157,11 +157,18 @@ public final class LocalWorkspaces {
         self.init(home: home, defaults: defaults) { _, look in Thread(block: look).start() }
     }
 
-    package init(home: String, defaults: UserDefaults, run: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void) {
-        self.home = (try? LocalDisk.real(Array(home.utf8)).get()).map { String(decoding: $0, as: UTF8.self) } ?? home
+    /// The same, each look run by `run`: on a thread of its own, or when a test says.
+    init(home: String, defaults: UserDefaults, run: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void) {
+        self.home = Self.real(home)
         self.defaults = defaults
         self.run = run
         rebuild()
+    }
+
+    /// Folder `path` by its real path, every link resolved and each name as the disk spells it, as
+    /// the list keeps folders and ``holder(of:)`` compares them; `path` itself where it leads nowhere.
+    nonisolated public static func real(_ path: String) -> String {
+        (try? LocalDisk.real(Array(path.utf8)).get()).map { String(decoding: $0, as: UTF8.self) } ?? path
     }
 
     /// The paths kept, as listed: Home is never kept.
@@ -185,7 +192,13 @@ public final class LocalWorkspaces {
     /// The workspace a shell opened in `folder`, by its real path as Sail started the shell there, is
     /// in: the deepest one holding it, else Home.
     public func holder(of folder: String) -> LocalWorkspace {
-        all.filter { folder == $0.path || folder.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count } ?? homeWorkspace
+        Self.holder(of: folder, in: all) ?? homeWorkspace
+    }
+
+    /// The workspace of `workspaces`, Home first, that a shell opened in `folder` is in: the deepest
+    /// one holding it, else the first; nil when there are none.
+    nonisolated public static func holder(of folder: String, in workspaces: [LocalWorkspace]) -> LocalWorkspace? {
+        workspaces.filter { folder == $0.path || folder.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count } ?? workspaces.first
     }
 
     /// Looks at Home and each added folder outside a guarded one or opened again, side by side,

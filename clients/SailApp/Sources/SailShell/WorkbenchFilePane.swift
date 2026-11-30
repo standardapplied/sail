@@ -45,7 +45,7 @@ extension WorkbenchView {
                 if let view { self?.showFile(path, entry, in: view, line: line) }
             })
         }
-        let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, look: look, mono: labels)
+        let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, readOnly: panel.tree.onThisMac, look: look, mono: labels)
         pane.wantsLayer = true
         pane.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         pane.send = { [weak panel] frames in panel?.send(frames) }
@@ -83,9 +83,9 @@ extension WorkbenchView {
     /// terminal whose shell is on another machine (``Pane/elsewhere``) offers no path.
     func openTerminalPath(in text: String, at column: Int, from pane: TerminalPane) {
         guard let found = TerminalPath.find(in: text, at: column), let shell = model.panes[pane.id], !shell.elsewhere,
-              let tab = model.tabs.first(where: { $0.layout.leaves.contains(pane.id) }), let view = tabViews[tab.id], let (project, name) = workspace(of: tab)
+              let tab = model.tabs.first(where: { $0.layout.leaves.contains(pane.id) }), let view = tabViews[tab.id], let place = workspace(of: tab)
         else { return }
-        let panel = view.files ?? makeFiles(project: project, name: name, in: view)
+        let panel = files(of: tab, in: view) ?? makeFiles(place, in: view)
         let cwd = Self.reportedPath(shell.reportedFolder)
         panel.lookUp(found.path, cwd: cwd) { [weak self, weak view, weak pane] next in
             guard let self else { return }
@@ -132,10 +132,10 @@ extension WorkbenchView {
     /// How much of the tab's width the file pane and its divider take beside the terminals: none
     /// when it has none, is hidden by a zoom, or takes the terminals' place in a narrow tab.
     func filePaneGive(of tab: Tab, in view: TabView, panelWidth: Double) -> Double {
-        guard view.filePane != nil, tab.zoomed == nil, let (project, name) = workspace(of: tab) else { return 0 }
+        guard view.filePane != nil, tab.zoomed == nil, let key = workspace(of: tab)?.key else { return 0 }
         let total = Double(view.bounds.width) - panelWidth
         guard total >= Self.filePaneLeast + Self.filesBeside + DividerLine.width else { return 0 }
-        let wanted = filePaneWidths["\(project)/\(name)"] ?? total / 2
+        let wanted = filePaneWidths[key] ?? total / 2
         return min(max(wanted, Self.filePaneLeast), total - Self.filesBeside - DividerLine.width) + DividerLine.width
     }
 
@@ -170,9 +170,9 @@ extension WorkbenchView {
         if view.fileDivider.frame != dividerFrame { view.fileDivider.frame = dividerFrame }
         view.fileDivider.look = look
         view.fileDivider.onDrag = { [weak self, weak view] delta in
-            guard let self, let view, let tab = self.model.tabs.first(where: { self.tabViews[$0.id] === view }), let (project, name) = self.workspace(of: tab) else { return }
+            guard let self, let view, let tab = self.model.tabs.first(where: { self.tabViews[$0.id] === view }), let key = self.workspace(of: tab)?.key else { return }
             let now = Double(view.filePane?.frame.width ?? 0)
-            self.filePaneWidths["\(project)/\(name)"] = now + (rightToLeft ? delta : -delta)
+            self.filePaneWidths[key] = now + (rightToLeft ? delta : -delta)
             self.apply()
         }
     }

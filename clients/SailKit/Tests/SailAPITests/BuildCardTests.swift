@@ -177,7 +177,7 @@ import Testing
     @Test func theReadsStopWhenThePageIsLeftOrTheBuildEnds() throws {
         var model = try Self.model()
         #expect(model.templateShown == "lighthouse" && model.readsAgain("lighthouse"))
-        model.chooseThisMac()
+        model.chooseLocal("/Users/ud")
         #expect(model.templateShown == nil && !model.readsAgain("lighthouse"))
         _ = model.choose("lighthouse")
         #expect(model.readsAgain("lighthouse"))

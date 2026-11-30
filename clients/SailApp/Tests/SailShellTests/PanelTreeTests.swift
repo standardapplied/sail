@@ -40,7 +40,7 @@ import Testing
         open: [String] = [], harbor: Exchange? = nil, also: [Exchange] = [], width: Double = 1000, height: Double = 640
     ) async throws -> (view: WorkspacesView, window: KeyWindow, server: RecordedServer, kept: Kept) {
         let server = RecordedServer([try Self.projects(["harbor", "lighthouse"]), try harbor ?? Exchange("workspaces-three"), try Self.rows("lighthouse", Self.lighthouse)] + also)
-        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts))
+        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts), locals: try LocalWorkspacesViewTests.locals())
         let kept = Kept()
         view.lastChosen = { _ in "harbor" }
         view.lastExpanded = { _ in open }
@@ -103,7 +103,7 @@ import Testing
     @Test func anOpenProjectListsTheirOwnWorkspacesUnderIt() async throws {
         let (view, window, server, _) = try await Self.shown()
         defer { window.orderOut(nil) }
-        #expect(Self.ids(view.panel) == [WorkspacesModel.thisMac, "harbor", "harbor/dock", "harbor/pier", "harbor\u{0}others", "lighthouse"])
+        #expect(Self.ids(view.panel) == [view.locals.home, "harbor", "harbor/dock", "harbor/pier", "harbor\u{0}others", "lighthouse"])
         #expect(await Self.asked(server, "lighthouse") == 0, "a shut project was asked")
         let harbor = try Self.cell("harbor", in: view.panel), dock = try Self.cell("harbor/dock", in: view.panel), pier = try Self.cell("harbor/pier", in: view.panel)
         let others = try Self.cell("harbor\u{0}others", in: view.panel), lighthouse = try Self.cell("lighthouse", in: view.panel)

@@ -177,15 +177,18 @@ extension NSAttributedString {
         return cut
     }
 
-    /// These words whole where they are at most `width` wide, else cut in their middle with one
-    /// ellipsis, keeping as much of both ends as fits (a host is known by its ends); nothing where
-    /// not even the ellipsis fits. Measured, not left to the line's drawing, so what is drawn is
-    /// what was fitted.
-    package func cutInTheMiddle(to width: Double) -> NSAttributedString {
+    /// These words whole where they are at most `width` wide, else cut with one ellipsis where
+    /// `mode` says: in their middle, keeping as much of both ends as fits (a host is known by its
+    /// ends), or at their end; nothing where not even the ellipsis fits. Measured, not left to the
+    /// line's drawing, so what is drawn is what was fitted.
+    package func cut(to width: Double, _ mode: NSLineBreakMode = .byTruncatingMiddle) -> NSAttributedString {
         guard Double(size().width) > width else { return self }
         let characters = Array(string), attributes = length > 0 ? attributes(at: 0, effectiveRange: nil) : [:]
         func keeping(_ kept: Int) -> NSAttributedString {
-            NSAttributedString(string: String(characters.prefix((kept + 1) / 2)) + "\u{2026}" + String(characters.suffix(kept / 2)), attributes: attributes)
+            let words = mode == .byTruncatingTail
+                ? String(characters.prefix(kept)) + "\u{2026}"
+                : String(characters.prefix((kept + 1) / 2)) + "\u{2026}" + String(characters.suffix(kept / 2))
+            return NSAttributedString(string: words, attributes: attributes)
         }
         var fits = -1, over = characters.count
         while over - fits > 1 {

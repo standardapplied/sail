@@ -11,7 +11,7 @@ import SailTerminalWire
 import SailVT
 import SailWorkbench
 
-/// "This Mac": the window's terminals in tabs and splits. Each command changes the `Workbench` value
+/// Terminals: the window's terminals in tabs and splits. Each command changes the `Workbench` value
 /// and `apply()` draws it, kept in user defaults; the first showing restores what lives.
 @MainActor
 public final class WorkbenchView: NSView {
@@ -23,7 +23,7 @@ public final class WorkbenchView: NSView {
     public internal(set) var model = Workbench()
     public private(set) var panes: [PaneID: TerminalPane] = [:]
     var onTitle: @MainActor (String) -> Void = { _ in }
-    /// Asked to show "This Mac", for a command given while it is not shown.
+    /// Asked to show Terminals, for a command given while it is not shown.
     var onShow: @MainActor () -> Void = {}
     /// Who is signed in now and where they ask tickets, nil while no one is: a tab in a workspace
     /// asks it at every ticket (``SignedInTickets``), so it never holds a sign-in of its own.
@@ -33,14 +33,14 @@ public final class WorkbenchView: NSView {
     /// A runner tab in a workspace attached or went, so what counts its sessions counts again.
     var onRunnerTabs: @MainActor (_ project: String, _ name: String) -> Void = { _, _ in }
     /// This Mac's terminals changed (one opened, went, was titled, moved folder or ended) or could
-    /// not be listed, which This Mac's page says (``terminals``).
+    /// not be listed, which the pages of this Mac's workspaces say (``terminals(in:)``).
     var onSessions: @MainActor () -> Void = {}
     /// The tabs' list changed (one opened, closed, moved, renamed, retitled or selected): the Window
     /// menu lists them again.
     var onTabsListed: @MainActor () -> Void = {}
     private var listed = TabMenu(Workbench())
     /// How each of this Mac's panes whose session ended, the pane kept, ended ("exited 3 · 11:02").
-    private var endings: [PaneID: String] = [:]
+    private(set) var endings: [PaneID: String] = [:]
     /// The window is closed or in the Dock: no workspace's files are followed.
     var filesAway = false
     /// Starts a workspace for its files panel's Start, answering nil once started or what refused it.
@@ -71,8 +71,6 @@ public final class WorkbenchView: NSView {
             }
         }
     }
-    /// This Mac's name, said in the bar of its tabs: asked of the system once.
-    lazy var nameOfThisMac = LocalProjectView.current()
     private var shownSelected: TabID?
     private let banner: Card
     private let emptyLabel = NSTextField(labelWithString: "No terminal is open")
@@ -87,7 +85,7 @@ public final class WorkbenchView: NSView {
     static let keepDelay = 0.3
     /// The arrangement is the person's from here on: restored, so worth keeping.
     private(set) var restored = false
-    /// The last restore could not list what lives: This Mac's page says so.
+    /// The last restore could not list what lives: the pages of this Mac's workspaces say so.
     private(set) var unlisted = false
     /// Workspaces asked to open, and sessions asked to start, before the first restore, done in turn
     /// once it has replaced the model; a session only for the person who asked for it there.
@@ -127,24 +125,29 @@ public final class WorkbenchView: NSView {
     /// Opens a sign-in's page in the person's browser; the drive's own.
     package var openSignInPage: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
 
-    convenience init(fonts directory: URL, helper: String?, look: Look, defaults: UserDefaults = .standard) throws(ShellError) {
+    convenience init(fonts directory: URL, helper: String?, look: Look, defaults: UserDefaults = .standard, home: String = NSHomeDirectory()) throws(ShellError) {
         let host: LocalHost
         do {
             host = try LocalHost(binary: helper)
         } catch {
             throw .host("this Mac's terminal host has no place to listen: \(error)")
         }
-        try self.init(fonts: directory, host: host, look: look, defaults: defaults)
+        try self.init(fonts: directory, host: host, look: look, defaults: defaults, home: home)
     }
 
-    /// Where the arrangement is kept, and which workspaces show their files: the app's own defaults,
-    /// or a test's.
+    /// Where the arrangement is kept, which workspaces show their files, and this Mac's workspaces:
+    /// the app's own defaults, or a test's.
     let defaults: UserDefaults
+    /// This Mac's workspaces, which its tabs are called by and its files read in: the one list the
+    /// shell's Workspaces section draws too, kept in ``defaults`` with `home` the person's home, or
+    /// a test's.
+    let locals: LocalWorkspaces
 
-    init(fonts directory: URL, host: LocalHost, look: Look, defaults: UserDefaults = .standard) throws(ShellError) {
+    init(fonts directory: URL, host: LocalHost, look: Look, defaults: UserDefaults = .standard, home: String = NSHomeDirectory()) throws(ShellError) {
         self.look = look
         self.host = host
         self.defaults = defaults
+        locals = LocalWorkspaces(home: home, defaults: defaults)
         do {
             fonts = try TerminalFonts(directory: directory)
             labels = try LabelFont(directory: directory)
@@ -156,6 +159,7 @@ public final class WorkbenchView: NSView {
         strip = TabStrip(look: look, mono: labels)
         newTerminal = SailButton("New Terminal", kind: .primary, look: look, target: nil, action: #selector(WorkbenchView.newTab(_:)))
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        model.localWorkspaces = locals.all
         compose()
     }
 
@@ -172,7 +176,7 @@ public final class WorkbenchView: NSView {
         model.focusedPane.flatMap { panes[$0.id] }
     }
 
-    /// The first showing restores what lives, or, This Mac's page having restored none, opens a
+    /// The first showing restores what lives, or, a local page having restored none, opens a
     /// shell as a first showing always did; every showing gives the focused pane the keys.
     func shown() {
         if let focused { window?.makeFirstResponder(focused.terminal) }
@@ -188,7 +192,7 @@ public final class WorkbenchView: NSView {
         onShow()
     }
 
-    /// What lives restored, once, whether or not the terminals are shown: This Mac's page lists
+    /// What lives restored, once, whether or not the terminals are shown: the local pages list
     /// them. A restore that finds none opens a tab only for the terminals shown, never for the page.
     func restoreOnce() {
         guard !started else { return }
@@ -196,18 +200,65 @@ public final class WorkbenchView: NSView {
         Task { await restore() }
     }
 
-    /// This Mac's terminals as its page knows them: being listed until the first restore lists
-    /// them, unlisted while it could not.
-    var terminals: LocalProjectView.Terminals {
-        restored ? .listed(localSessions) : unlisted ? .unlisted : .listing
+    /// The terminals of this Mac's workspace at folder `path` as its page knows them: being listed
+    /// until the first restore lists them, unlisted while it could not.
+    func terminals(in path: String) -> LocalWorkspaceView.Terminals {
+        restored ? .listed(model.localSessions(in: path, ended: endings)) : unlisted ? .unlisted : .listing
     }
 
-    /// This Mac's terminals as its page lists them, a row each.
-    var localSessions: [LocalSession] {
-        model.localSessions(ended: endings, hostNames: [Self.hostName], home: NSHomeDirectory())
+    /// This Mac's workspaces changed: its tabs are called by them as they are now.
+    func localsChanged() {
+        change { $0.localWorkspaces = locals.all }
     }
 
-    /// Pane `id` focused and its tab chosen: Open on This Mac's row.
+    /// A shell in a new tab in this Mac's folder `path`, shown: New Shell on a workspace's page or
+    /// row. Asked before the first restore, it opens once that is done.
+    func openShell(in path: String) {
+        showForATab()
+        guard restored else { return pending.append({ [weak self] in self?.openTab(in: .thisMac(folder: path)) }) }
+        openTab(in: .thisMac(folder: path))
+    }
+
+    /// `then` run once this Mac's terminals are listed: now when they are, else after the first
+    /// restore lists them, asked for now; false, nothing kept, when that listing failed. Remove from
+    /// Sail counts and ends shells only so.
+    @discardableResult
+    func whenListed(_ then: @escaping @MainActor () -> Void) -> Bool {
+        guard !restored else {
+            then()
+            return true
+        }
+        guard !unlisted else { return false }
+        pending.append(then)
+        restoreOnce()
+        return true
+    }
+
+    /// Try Again on a listing of this Mac's terminals that failed: listed once more.
+    func listAgain() {
+        guard unlisted else { return }
+        unlisted = false
+        onSessions()
+        Task { await restore() }
+    }
+
+    /// Remove from Sail, confirmed: every terminal opened in this Mac's workspace at folder `path`
+    /// ends, its question asked already, its tab closing with its last one, and the workspace
+    /// leaves the list once the host has answered for them, so no shell of it is Home's meanwhile;
+    /// asked before the first restore, once that has listed them.
+    func remove(_ path: String) {
+        whenListed { [weak self] in
+            guard let self else { return }
+            let ending = leaving(elsewhere: model.localSessions(in: path, ended: [:]).compactMap { self.panes[$0.pane] })
+            guard !ending.isEmpty else {
+                locals.remove(path)
+                return
+            }
+            end(ending) { [weak self] in _ = self?.locals.remove(path) }
+        }
+    }
+
+    /// Pane `id` focused and its tab chosen: Open on a workspace of this Mac's row.
     func focus(_ id: PaneID) {
         change { $0.focus(id) }
     }
@@ -221,8 +272,8 @@ public final class WorkbenchView: NSView {
         } catch {
             unlisted = true
             onSessions()
-            banner.show(Said.sentence("\(error)"), tone: .error, button: "Try Again") { [weak self] in
-                Task { await self?.restore() }
+            banner.show(Said.sentence("\(error)"), tone: .error, button: LocalWorkspaceView.tryAgain) { [weak self] in
+                self?.listAgain()
             }
             return
         }
@@ -230,7 +281,8 @@ public final class WorkbenchView: NSView {
         if banner.shown != told { banner.hide() }
         let kept = defaults.data(forKey: Self.arrangementKey).flatMap { try? JSONDecoder().decode(Arrangement.self, from: $0) }
         let person = signedIn()?.handle
-        model = Workbench.restore(kept, live: listed.filter(\.live).map(\.name) + (kept?.runnerSessions(for: person) ?? []), home: NSHomeDirectory())
+        model = Workbench.restore(kept, live: listed.filter(\.live).map(\.name) + (kept?.runnerSessions(for: person) ?? []), home: locals.home)
+        model.localWorkspaces = locals.all
         if person == nil, let kept {
             held = kept.runnerTabs
             heldFor = kept.runner
@@ -596,9 +648,11 @@ public final class WorkbenchView: NSView {
     }
 
     /// Where a new pane opens: as the focused one, in the folder its shell reported when that is
-    /// on this Mac, else where it opened; in the home folder with no tab.
+    /// on this Mac, else where it opened; in the home folder with no tab. The folder is taken by its
+    /// real path, as the workspaces' are, so a shell that went there through a link, or by a name
+    /// typed in another case, is in the workspace holding it.
     private func newPlace() -> Place {
-        .thisMac(folder: model.folderForNewPane(hostNames: [Self.hostName], isFolder: Self.isFolder) ?? NSHomeDirectory())
+        .thisMac(folder: model.folderForNewPane(hostNames: [Self.hostName], isFolder: Self.isFolder).map(LocalWorkspaces.real) ?? locals.home)
     }
 
     /// How a session of this Mac ended, its pane kept, and when, as `locale` tells the time:
@@ -614,7 +668,7 @@ public final class WorkbenchView: NSView {
 
     /// This Mac's name as `hostname` says it, read from the kernel: `ProcessInfo.hostName` asks
     /// the network, which can hold the main thread for seconds and has macOS ask the person for
-    /// local network access. It is said on This Mac's page and sent nowhere.
+    /// local network access. It names this Mac when no computer name is set, and is sent nowhere.
     package static let hostName: String = {
         var name = [CChar](repeating: 0, count: 256)
         gethostname(&name, name.count)
@@ -762,16 +816,17 @@ public final class WorkbenchView: NSView {
         end(pane, asking: "Close this terminal?")
     }
 
-    /// End Session on This Mac's row: pane `id`'s session ended as Close ends it, its question
-    /// naming the terminal, which is not on screen there.
+    /// End Session on a workspace of this Mac's row: pane `id`'s session ended as Close ends it, its
+    /// question naming the terminal, which is not on screen there.
     func endSession(_ id: PaneID) {
         guard let pane = panes[id] else { return }
         end(pane, asking: endQuestion(id))
     }
 
-    /// What End Session asks: "Close Shell 2?", the terminal's row as This Mac's page names it.
+    /// What End Session asks: "Close Shell 2?", the terminal's row as its workspace's page names it.
     func endQuestion(_ id: PaneID) -> String {
-        "Close \(model.tab(holding: id).map { LocalProjectView.row(model.title(of: $0.id)) } ?? "this terminal")?"
+        let workspace = model.panes[id].flatMap(model.localWorkspace(of:))?.name ?? ""
+        return "Close \(model.tab(holding: id).map { LocalWords.row(model.title(of: id, in: $0), in: workspace) } ?? "this terminal")?"
     }
 
     private func end(_ pane: TerminalPane, asking question: String) {
@@ -861,10 +916,11 @@ public final class WorkbenchView: NSView {
         if !views.isEmpty { end(views) }
     }
 
-    /// Ends `views`' sessions. A pane stays until its host says its session ended (or had
-    /// already), the focus moving on at once; when the host does not confirm, the pane says so and
-    /// offers to end it again or to close it anyway, never vanishing as if it had ended.
-    private func end(_ views: [TerminalPane]) {
+    /// Ends `views`' sessions, then runs `then` once the host has answered for each. A pane stays
+    /// until its host says its session ended (or had already), the focus moving on at once; when the
+    /// host does not confirm, the pane says so and offers to end it again or to close it anyway,
+    /// never vanishing as if it had ended.
+    private func end(_ views: [TerminalPane], then: @escaping @MainActor () -> Void = {}) {
         var ending: [(TerminalPane, Task<EndOutcome, Never>)] = []
         for view in views where panes[view.id] === view {
             guard let task = view.end() else {
@@ -877,11 +933,16 @@ public final class WorkbenchView: NSView {
         focusPastEnding()
         apply()
         let moves = focusMoves
-        for (view, task) in ending {
-            Task { [weak self] in
-                let outcome = await task.value
-                self?.settle(view, outcome, focusMovesAtEnd: moves)
+        Task { [weak self] in
+            await withTaskGroup(of: Void.self) { group in
+                for (view, task) in ending {
+                    group.addTask { [weak self] in
+                        let outcome = await task.value
+                        await self?.settle(view, outcome, focusMovesAtEnd: moves)
+                    }
+                }
             }
+            then()
         }
     }
 
@@ -987,7 +1048,7 @@ public final class WorkbenchView: NSView {
     package func tabItems() -> [NSMenuItem] {
         let font = NSFont.menuFont(ofSize: 0)
         return TabMenu(model).entries.map { entry in
-            let title = NSAttributedString(string: entry.title, attributes: [.font: font]).cutInTheMiddle(to: Self.listedTitleWidth).string
+            let title = NSAttributedString(string: entry.title, attributes: [.font: font]).cut(to: Self.listedTitleWidth).string
             let item = NSMenuItem(title: title, action: #selector(selectTab(_:)), keyEquivalent: entry.key ?? "")
             item.keyEquivalentModifierMask = .command
             item.target = self

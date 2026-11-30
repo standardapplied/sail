@@ -196,7 +196,18 @@ import Testing
             _ = home.receive(.filesRefused(id: opened, kind: .known(kind), message: "Sail may not read Documents."), at: 0)
             let note = try #require(home.rows.first { $0.kind == .note }?.refusal, "\(home.rows)")
             #expect(note.words == "Sail may not read Documents." && home.offersSettings(note) == offers, "\(kind)")
+            #expect(FilesLine(tree: home, phase: .connected, workspace: "Home", at: 0, treeHoldsKeys: true) { _ in "" }
+                == (offers ? FilesLine(words: "Sail may not read Documents.", mark: .bad, action: .openSettings) : nil), "\(kind): the line under a refused folder inside")
         }
+    }
+
+    /// A local tree is only read: its empty folder names no ⌥⌘N, which a runner's names while the
+    /// tree holds the keys.
+    @Test func anEmptyFolderOnThisMacNamesNoNewFile() throws {
+        var notes = FileTree(folder: "/Users/ud/notes", named: "notes", home: "/Users/ud")
+        let id = try #require(FileTreeTests.id(listing: notes.root, in: notes.admitted()))
+        _ = notes.receive(.filesListing(FileListing(id: id, version: "v1", entries: [], more: false, truncated: false)), at: 0)
+        #expect(FilesLine(tree: notes, phase: .connected, workspace: "notes", at: 0, treeHoldsKeys: true) { _ in "" } == FilesLine(words: "notes is empty.", mark: .none))
     }
 
     /// A workspace's folder Sail may open but not search stays refused, beat after beat, until it

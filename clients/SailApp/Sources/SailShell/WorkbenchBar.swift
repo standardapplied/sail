@@ -1,4 +1,5 @@
 import AppKit
+import SailAPI
 import SailControls
 import SailLook
 import SailWorkbench
@@ -284,13 +285,15 @@ extension WorkbenchView {
     }
 
     /// A chat's own words; a workspace's terminal its agent (if it runs one), workspace and
-    /// project; one of this Mac's the Mac's name and the folder it opened in.
+    /// project; one of this Mac's its workspace and that workspace's folder ("sail · ~/workspace/sail").
     func barWords(of tab: Tab) -> BarWords {
         if let chat = chats[tab.focused] { return chat.barWords }
         let pane = model.panes[tab.focused]
         switch pane?.place {
         case let .workspace(project, name): return BarWords(place: ([pane?.agent?.display, name, project].compactMap(\.self)).joined(separator: " · "))
-        case let .thisMac(folder): return BarWords(place: "\(nameOfThisMac) · \((folder as NSString).abbreviatingWithTildeInPath)")
+        case .thisMac:
+            guard case let .local(workspace)? = workspace(of: tab) else { return BarWords() }
+            return BarWords(place: LocalWords.bar(workspace))
         case nil: return BarWords()
         }
     }
