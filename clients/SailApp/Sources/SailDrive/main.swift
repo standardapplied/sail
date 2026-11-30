@@ -42,11 +42,10 @@ do {
     exit(2)
 }
 let plan: [Int]
-switch script.plan(choosing: value(after: "--steps").map { $0.split(separator: ",").map(String.init) }) {
-case let .success(chosen):
-    plan = chosen
-case let .failure(refused):
-    FileHandle.standardError.write(Data("the drive script \(scriptPath) cannot run the steps asked: \(refused.reason)\n".utf8))
+do throws(PlanRefused) {
+    plan = try script.plan(choosing: value(after: "--steps").map { $0.split(separator: ",").map(String.init) })
+} catch {
+    FileHandle.standardError.write(Data("the drive script \(scriptPath) cannot run the steps asked: \(error.reason)\n".utf8))
     exit(2)
 }
 ExitMark.arm(at: out.appending(path: "exited"))

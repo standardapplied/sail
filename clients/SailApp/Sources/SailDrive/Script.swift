@@ -12,26 +12,37 @@ struct Script: Decodable {
     var opening: String?
 
     /// The offsets of the steps a launch runs: every step when `chosen` is nil; otherwise the
-    /// opening's, then every later step whose name starts with one of `chosen`, and for a `PREFIX..`
-    /// every step from the first whose name starts with PREFIX to the script's end. A prefix no
-    /// step's name starts with, or an opening no step is named, is said rather than run as nothing.
-    func plan(choosing chosen: [String]?) -> Result<[Int], PlanRefused> {
-        guard let chosen else { return .success(Array(steps.indices)) }
+    /// opening's, then every later step whose name starts with one of `chosen`; a `FROM..` every
+    /// step from the first whose name starts with FROM to the script's end, and a `FROM..TO` to the
+    /// last whose name starts with TO. A prefix no step's name starts with, a TO before its FROM, or
+    /// an opening no step is named, is said rather than run as nothing.
+    func plan(choosing chosen: [String]?) throws(PlanRefused) -> [Int] {
+        guard let chosen else { return Array(steps.indices) }
         let names = steps.map { $0.name ?? "" }
         var opened = -1
         if let opening {
-            guard let last = names.firstIndex(of: opening) else { return .failure(PlanRefused(reason: "no step is named \(opening), the script's opening")) }
+            guard let last = names.firstIndex(of: opening) else { throw PlanRefused(reason: "no step is named \(opening), the script's opening") }
             opened = last
+        }
+        func starting(_ prefix: String) throws(PlanRefused) -> [Int] {
+            let matching = names.indices.filter { !prefix.isEmpty && names[$0].hasPrefix(prefix) }
+            guard !matching.isEmpty else { throw PlanRefused(reason: "no step's name starts with \"\(prefix)\"") }
+            return matching
         }
         var picked = Set<Int>()
         for item in chosen {
-            let onwards = item.hasSuffix("..")
-            let prefix = onwards ? String(item.dropLast(2)) : item
-            let matching = names.indices.filter { !prefix.isEmpty && names[$0].hasPrefix(prefix) }
-            guard let first = matching.first else { return .failure(PlanRefused(reason: "no step's name starts with \"\(prefix)\"")) }
-            picked.formUnion(onwards ? Array(first ..< names.count) : matching)
+            let bounds = item.components(separatedBy: "..")
+            guard bounds.count <= 2 else { throw PlanRefused(reason: "\(item) is not PREFIX, FROM.. or FROM..TO") }
+            let from = try starting(bounds[0])
+            guard bounds.count == 2 else {
+                picked.formUnion(from)
+                continue
+            }
+            let last = try bounds[1].isEmpty ? names.count - 1 : starting(bounds[1]).last ?? 0
+            guard last >= from[0] else { throw PlanRefused(reason: "no step starting \"\(bounds[1])\" comes after the first starting \"\(bounds[0])\"") }
+            picked.formUnion(from[0] ... last)
         }
-        return .success(Array(0 ..< opened + 1) + picked.filter { $0 > opened }.sorted())
+        return Array(0 ..< opened + 1) + picked.filter { $0 > opened }.sorted()
     }
 }
 
