@@ -13,6 +13,8 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case laptop, terminal
     /// The bar's Files button: a window with its panel at the trailing side (SF's `sidebar.right`).
     case panel
+    /// The composer's Skills.
+    case slash
 
     public static let side = 24.0, width = 1.75
 
@@ -82,6 +84,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .laptop: return Self.box(4.5, 5, 15, 10.5, corner: 1.5) + [line((2.5, 18.5), (21.5, 18.5))]
         case .terminal: return Self.box(3, 4.5, 18, 15, corner: 2.5) + [line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), line((12.5, 15), (16.5, 15))]
         case .panel: return Self.box(3.5, 4.5, 17, 15, corner: 2.5) + [line((14.5, 4.5), (14.5, 19.5)), line((16.6, 8.5), (18.2, 8.5)), line((16.6, 11.5), (18.2, 11.5))]
+        case .slash: return [line((15, 4), (9, 20))]
         }
     }
 
