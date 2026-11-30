@@ -27,6 +27,11 @@ package final class Hover: NSView {
     /// Put there by one that knows where the pointer is (``put(over:_:)``): no reading of AppKit's
     /// pointer overrules it, only AppKit's own events, a hide or leaving the window.
     private var placed = false
+    /// Where the pointer is in a window in place of the machine's own pointer, set by one that drives
+    /// the app and cannot move that pointer (the drive), so a pointer resting on the Mac's screen
+    /// lights nothing it did not put there: while set, no control reads the machine's pointer and
+    /// AppKit's own enter, move and exit change no hover. nil, as outside the drive: the real pointer.
+    package static var driven: (@MainActor (NSWindow) -> NSPoint?)?
 
     /// Over `control`, or only over the part of it `area` says (a button's box inside its halo's
     /// room), telling it of each change; `moves`, of every move over it too.
@@ -55,12 +60,14 @@ package final class Hover: NSView {
     }
 
     /// Where the pointer is in `window`, while the app is active: the one rule for every control;
-    /// where `placed` says, when the one holding the control knows better (a test, the drive).
+    /// where `placed` says, when the one holding the control knows better (a test, the drive);
+    /// where ``driven`` says, while the drive runs the app.
     /// Given `control`, nil where the pointer is off it, without asking the window server, which
     /// costs about 28 µs a control (200 controls coming back to the app or changing look: 5.5 ms,
     /// and their hit tests 2.6 ms more, measured), so a window asks about once.
     package static func pointer(in window: NSWindow?, over control: NSView? = nil, placed: (@MainActor () -> NSPoint?)? = nil) -> NSPoint? {
         if let placed { return placed() }
+        if let driven { return window.flatMap { driven($0) } }
         guard let window, NSApplication.shared.isActive else { return nil }
         let screen = NSEvent.mouseLocation
         if let control, !control.bounds.contains(control.convert(window.convertPoint(fromScreen: screen), from: nil)) { return nil }
@@ -149,16 +156,19 @@ package final class Hover: NSView {
     }
 
     override package func mouseEntered(with event: NSEvent) {
+        guard Self.driven == nil else { return }
         placed = false
         set(inSight(event))
     }
 
     override package func mouseMoved(with event: NSEvent) {
+        guard Self.driven == nil else { return }
         placed = false
         set(inSight(event))
     }
 
     override package func mouseExited(with _: NSEvent) {
+        guard Self.driven == nil else { return }
         placed = false
         set(nil)
     }
