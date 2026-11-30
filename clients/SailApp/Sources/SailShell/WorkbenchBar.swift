@@ -204,22 +204,11 @@ final class WorkbenchBar: NSView {
         place.isHidden = placeWidth < 40
         let wordsEnd = label(place, inkAt: Self.leading, width: placeWidth)
         var x = place.isHidden ? Self.leading : wordsEnd + 10
-        let wordAt = glyph.isHidden ? x : x + glyph.side + 6, slip = state.isHidden ? 0 : wholePoint(state, inkAt: wordAt) - wordAt
         if !glyph.isHidden {
-            x += slip / 2
             put(glyph, NSRect(x: x, y: middle - glyph.side / 2, width: glyph.side, height: glyph.side))
+            x += glyph.side + 6
         }
-        if !state.isHidden { _ = label(state, inkAt: wordAt + slip, width: stateWidth) }
-    }
-
-    /// Where `label`'s ink starts once its frame stands on a whole point, nearest `x`: AppKit draws
-    /// a label's words from a whole point whatever its frame says, so a frame set between two
-    /// would put the word up to half a point from where it was measured. The glyph before it
-    /// takes half of that slip, so neither gap is more than a quarter point off.
-    private func wholePoint(_ label: NSTextField, inkAt x: Double) -> Double {
-        let start = inkSpan(of: label, width: Double(label.fittingSize.width)).start
-        let edge = userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - (x - start) : x - start
-        return x + (userInterfaceLayoutDirection == .rightToLeft ? edge - edge.rounded() : edge.rounded() - edge)
+        if !state.isHidden { _ = label(state, inkAt: x, width: stateWidth) }
     }
 
     private func mirrored(_ rect: NSRect) -> NSRect {
