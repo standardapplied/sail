@@ -23,9 +23,9 @@ final class Driver {
     let shell: ShellApp
     let passkey: SoftwarePasskey
     let signed: Bool
-    /// The drive runs on a build Mac, not CI's runner (`SAIL_DRIVE_LOCAL=on`): a step that cannot
-    /// run there says why and is skipped, the window starts the size CI's screen gives it, and every
-    /// script goes on past a failed step, so an author sees every frame and every failure at once.
+    /// The drive runs on a build Mac, not CI's runner (`SAIL_DRIVE_LOCAL=on`): the window starts the
+    /// size CI's screen gives it, and every script goes on past a failed step, so an author sees
+    /// every frame and every failure at once.
     let local: Bool
     var tokens: Set<String> = []
     /// Every login value a step pasted, which the sweep searches for.
@@ -193,11 +193,6 @@ final class Driver {
                 Self.say("drive \(index) \(name): skipped on \(signed ? "a signed" : "an unsigned") build")
                 continue
             }
-            if local, let reason = step.notLocally {
-                results.append(Result(index: index, name: name, ok: true, skipped: true, seconds: 0, detail: "skipped on a build Mac: \(reason)"))
-                Self.say("drive \(index) \(name): skipped on a build Mac: \(reason)")
-                continue
-            }
             notCleanInStep = false
             var (ok, detail) = await perform(step, name: name)
             if notCleanInStep { notClean.append("\(index) \(name)") }
@@ -285,7 +280,7 @@ final class Driver {
         "press", "modifiers", "menuItem", "contextMenu", "choose", "arrangement", "at", "fontPoints", "items", "seconds", "name",
         "pasteLogin", "loginSheetSays", "loginSheetIs", "loginSheetClick", "pasteboardHolds", "setPasteboard", "holdAnswers", "unreachable",
         "projectSheetType", "projectSheetClick", "projectSheetIs", "projectSheetReturnTwice", "goldenRenamed", "createAsked", "projects", "noRows", "templateRead", "window", "leastWindow",
-        "accountShot", "accountSays", "notLocally",
+        "accountShot", "accountSays",
     ]
 
     /// The step's keys that are set.

@@ -214,9 +214,6 @@ struct Step: Decodable {
     var sweep: Bool?
     /// The step runs only on a signed build, or only on an unsigned one; skipped otherwise.
     var signed: Bool?
-    /// Why the step cannot run on a build Mac's local drive (`SAIL_DRIVE_LOCAL=on`), where it is
-    /// skipped, saying this; it runs everywhere else.
-    var notLocally: String?
     /// The workbench must come to this within `seconds` (5 by default).
     var arrangement: Expected?
     /// A click at the middle of the selected tab's pane at this place in reading order.

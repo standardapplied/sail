@@ -423,10 +423,13 @@ extension Driver {
                   let index = menu.items.firstIndex(where: { $0.title == pick[1] })
             else { return (false, "\(pick[0])'s ⋯ menu has no \(pick[1])") }
             var opened = false
-            Timer.onMain(after: 0.3) {
+            let deadline = ContinuousClock.now + .seconds(2)
+            Timer.onMain(every: 0.01) {
                 opened = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
+                guard opened || ContinuousClock.now >= deadline else { return false }
                 menu.cancelTracking()
                 menu.performActionForItem(at: index)
+                return true
             }
             guard await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY)) else { return (false, "⋯ could not be clicked") }
             return (opened, opened ? "chose \(pick[1]) from \(pick[0])'s menu" : "the click on ⋯ opened no menu")
@@ -1135,7 +1138,9 @@ extension Driver {
 
     /// Every window the window server shows in front of `sheet` and over it, by its owner and name: a
     /// suggestion such as Passwords' AutoFill, whoever draws it; nil when the sheet is not on screen,
-    /// so nothing was compared and nothing is claimed.
+    /// so nothing was compared and nothing is claimed. The window server's own (the pointer) and a
+    /// window as large as the screen (the Dock's layer, there whenever the Dock shows, as on a
+    /// build Mac) are no suggestion.
     private static func inFrontOf(_ sheet: NSWindow) -> [String]? {
         let listed = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         guard let at = listed.firstIndex(where: { $0[kCGWindowNumber as String] as? Int == sheet.windowNumber }), let screen = sheet.screen else { return nil }
@@ -1143,7 +1148,8 @@ extension Driver {
         let shown = CGRect(x: Double(frame.minX), y: top - Double(frame.maxY), width: Double(frame.width), height: Double(frame.height))
         return listed[..<at].compactMap { window in
             guard let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0 as CFDictionary) }),
-                  bounds.intersects(shown), (window[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { return nil }
+                  bounds.intersects(shown), (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  window[kCGWindowOwnerName as String] as? String != "Window Server", bounds.size != screen.frame.size else { return nil }
             return "\(window[kCGWindowOwnerName as String] as? String ?? "?") \(window[kCGWindowName as String] as? String ?? "")"
         }
     }
