@@ -67,7 +67,7 @@ struct DropWalk: Sendable {
         totals.skipped = try walk { item in
             if !item.entry.folder {
                 do throws(DropReader.Refusal) {
-                    _ = try DropReader.open(item)
+                    _ = try DropReader.opened(item)
                 } catch {
                     throw Unreadable(path: item.entry.path, refusal: error)
                 }
@@ -146,7 +146,7 @@ struct DropReader: ~Copyable {
 
     /// `item` opened as the walk found it: refused as not on this Mac, unopened, when the walk found
     /// it a placeholder.
-    static func open(_ item: DropWalk.Item) throws(Refusal) -> DropReader {
+    static func opened(_ item: DropWalk.Item) throws(Refusal) -> DropReader {
         guard !item.placeholder else { throw .notOnThisMac }
         return try DropReader(item.local, as: item.entry)
     }

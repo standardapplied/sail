@@ -441,10 +441,10 @@ import Testing
         let entry = DropEntry(path: "a.txt", folder: false, executable: false, mtimeSeconds: 1_700_000_000, size: 3)
         let nowhere = "/nonexistent/a.txt"
         #expect(throws: DropReader.Refusal.notOnThisMac) {
-            _ = try DropReader.open(DropWalk.Item(local: nowhere, entry: entry, clash: nil, placeholder: true))
+            _ = try DropReader.opened(DropWalk.Item(local: nowhere, entry: entry, clash: nil, placeholder: true))
         }
         #expect(throws: DropReader.Refusal.unreadable) {
-            _ = try DropReader.open(DropWalk.Item(local: nowhere, entry: entry, clash: nil, placeholder: false))
+            _ = try DropReader.opened(DropWalk.Item(local: nowhere, entry: entry, clash: nil, placeholder: false))
         }
         var status = stat()
         status.st_mode = S_IFREG | 0o644
