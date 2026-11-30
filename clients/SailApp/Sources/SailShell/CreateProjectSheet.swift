@@ -532,12 +532,7 @@ package final class AgentCheck: NSView {
         Draw.box(bounds, radius: Look.contentRadius, fill: Tint(look.surface), edge: look.separatorStrong)
         let x = leftToRight ? Self.padding : Double(bounds.width) - Self.padding - Self.box
         let box = NSRect(x: x, y: (Double(bounds.height) - Self.box) / 2, width: Self.box, height: Self.box)
-        if checked {
-            Draw.box(box, radius: Self.boxRadius, fill: Tint(look.accent), edge: nil)
-            Draw.icon(.check, in: box.insetBy(dx: 1.5, dy: 1.5), ink: Tint(look.onAccent))
-        } else {
-            Draw.box(box, radius: Self.boxRadius, fill: nil, edge: look.separatorStrong)
-        }
+        Draw.checkBox(box, checked: checked, radius: Self.boxRadius, look: look)
         let words = NSAttributedString(string: label, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(look.text)])
         let size = words.size(), room = Double(bounds.width) - 3 * Self.padding - Self.box
         let textX = leftToRight ? Self.padding * 2 + Self.box : Double(bounds.width) - Self.padding * 2 - Self.box - min(Double(size.width), room)
