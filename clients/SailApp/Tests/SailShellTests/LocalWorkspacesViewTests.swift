@@ -412,6 +412,7 @@ import Testing
         view.panel.onChoose(sail)
         view.panel.onChoose(notes)
         looks.release(notes)
+        _ = await locals.open(notes)
         view.panel.onChoose(sail)
         looks.hold(sail)
         try NewSessionPanelTests.press(try #require(WorkspacesViewTests.found(EmptyState.self, in: view.local).first?.actions.first))
