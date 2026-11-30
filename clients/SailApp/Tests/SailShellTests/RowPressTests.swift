@@ -229,6 +229,24 @@ import Testing
         #expect(try cell().map { $0 !== made && $0.plus == nil } == true, "a row whose + went kept it")
     }
 
+    /// A changed row whose height changed is drawn at its new height, not made over where it stood
+    /// at its old one.
+    @Test func aRowThatChangesHeightIsDrawnAtItsNewHeight() throws {
+        let mono = try LabelFont(directory: LookTests.fonts), panel = LeftPanel(look: .light, mono: mono)
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = panel
+        let dock = { (height: Double) in SailList.Item(id: "dock", name: "dock", voice: "dock", content: SidebarRowCell("dock", lead: .words, look: .light, mono: mono), height: height) }
+        let list = panel.list
+        list.entries = [.item(dock(28))]
+        panel.layoutSubtreeIfNeeded()
+        let was = list.rect(ofRow: 0).height
+        list.apply([.item(dock(40))], changed: ["dock"])
+        panel.layoutSubtreeIfNeeded()
+        let drawn = list.rect(ofRow: 0).height, wanted = list.tableView(list, heightOfRow: 0)
+        #expect(drawn == wanted && drawn > was, "dock grown from \(was) pt to \(wanted) pt is drawn \(drawn) pt high")
+    }
+
     /// The same rows drawn again in another look or at another width are drawn anew in it: names in
     /// the dark look's ink, the create row's buttons in the dark look, and narrow rows without the
     /// owner's column.
