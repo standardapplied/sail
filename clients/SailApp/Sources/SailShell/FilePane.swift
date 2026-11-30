@@ -131,6 +131,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     }
 
     private func build() {
+        editor.userInterfaceLayoutDirection = .leftToRight
         folderLabel.lineBreakMode = .byTruncatingHead
         nameLabel.lineBreakMode = .byTruncatingMiddle
         title()
