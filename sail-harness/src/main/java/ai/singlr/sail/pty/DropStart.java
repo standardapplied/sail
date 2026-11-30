@@ -82,12 +82,13 @@ final class DropStart {
    */
   private static Asked asked(FilesConnection connection, LongSupplier clock) {
     var started = clock.getAsLong();
+    Drop.Refused refused = null;
     try {
       permitted(connection);
-      return new Asked(null, clock.getAsLong() - started);
-    } catch (Drop.Refused refused) {
-      return new Asked(refused, clock.getAsLong() - started);
+    } catch (Drop.Refused refusal) {
+      refused = refusal;
     }
+    return new Asked(refused, clock.getAsLong() - started);
   }
 
   /**
