@@ -23,22 +23,6 @@ import Testing
         ])
     }
 
-    @Test func aRequestSaysWhatItAsksAndHowItClosed() throws {
-        func requests(_ model: ChatModel) -> [(words: String, open: Bool)] {
-            model.rows.compactMap { row in
-                guard case let .request(request) = row.kind else { return nil }
-                return ChatWords.request(request)
-            }
-        }
-        var asking = ChatModel()
-        asking.take(try written().items.filter { $0.seq <= 18 }, ended: false)
-        let open = requests(asking)
-        #expect(open.map(\.open) == [true, true] && open[1].words.hasPrefix("Which"))
-        let closed = requests(try Self.model())
-        #expect(closed.map(\.open) == [false, false, false])
-        #expect(closed[0].words == open[0].words + " · not answered" && closed[2].words == "A plan to approve · withdrawn")
-    }
-
     /// The rows of items of `types` written to a chat in order, each with its fields, as read.
     static func read(_ items: [(type: String, fields: [String: any Sendable])]) async throws -> ChatModel {
         let desk = try ChatDesk()
@@ -48,30 +32,6 @@ import Testing
         var model = ChatModel()
         try await model.read("c", from: desk)
         return model
-    }
-
-    static func requests(_ model: ChatModel) -> [(words: String, open: Bool)] {
-        model.rows.compactMap { row in
-            guard case let .request(request) = row.kind else { return nil }
-            return ChatWords.request(request)
-        }
-    }
-
-    /// Each answer closes its request in its own word; an answer the server refused as answered
-    /// already was answered elsewhere; a request this app cannot read, or a question without words,
-    /// still says what it is.
-    @Test func eachWayARequestClosesIsSaid() async throws {
-        var said: [String] = []
-        for decision in ["allow", "allow_always", "deny", "answer"] {
-            said += Self.requests(try await Self.read([("permission", [:]), ("answered", ["request": "req-2", "decision": decision])])).map(\.words)
-        }
-        #expect(said == ["Run the tests · allowed", "Run the tests · always allowed", "Run the tests · denied", "Run the tests · answered"])
-        var model = try await Self.read([("permission", [:])])
-        model.answer("req-2", with: .allow)
-        model.notAnswered("req-2", try refusal(.answer("req-2", chat: six, with: .allow), "refusal-chat-request-answered"))
-        #expect(Self.requests(model).map(\.words) == ["Run the tests · answered elsewhere"])
-        let unread = Self.requests(try await Self.read([("permission", ["words": 5]), ("question", ["questions": [[String: String]]()])]))
-        #expect(unread.map(\.words) == ["A request this app cannot read", "A question"] && unread.allSatisfy(\.open))
     }
 
     /// An item this app cannot read, of a type it knows or of a size it cannot show, is one line.

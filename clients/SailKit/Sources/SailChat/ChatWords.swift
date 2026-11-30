@@ -12,6 +12,9 @@ public enum ChatWords {
     public static let clipped = "Cut for length"
     public static let ended = "Chat ended"
     public static let working = "Working"
+    public static let needsYou = "Needs you"
+    /// A request held that this app cannot read, which only Stop answers.
+    public static let unreadable = "A request this app cannot read"
     /// Why a message the sign-in ended was not sent, still true once signed in again.
     public static let signInEnded = "Your sign-in ended before it was sent."
 
@@ -26,30 +29,6 @@ public enum ChatWords {
         case let .unreadable(unreadable): unreadable.tooLarge ? "Too large to show" : "This item could not be read"
         case .undecodable: "This item could not be read"
         }
-    }
-
-    /// What a request asks, and how it closed; open while nothing closed it.
-    public static func request(_ request: ChatModel.Request) -> (words: String, open: Bool) {
-        let asked: String = switch request.asked {
-        case let .permission(permission): permission.words
-        case let .question(question): question.questions.first?.question ?? question.questions.first?.header ?? "A question"
-        case .plan: "A plan to approve"
-        case .unreadable: "A request this app cannot read"
-        }
-        guard let closed = request.closed else { return (asked, true) }
-        let how: String = switch closed {
-        case let .answered(answered):
-            switch answered.decision {
-            case .known(.allow): "allowed"
-            case .known(.allowAlways): "always allowed"
-            case .known(.deny): "denied"
-            default: "answered"
-            }
-        case .withdrawn: "withdrawn"
-        case .ended: "not answered"
-        case .refused: "answered elsewhere"
-        }
-        return ("\(asked) · \(how)", false)
     }
 
     /// What a call acted on, as its detail names it: the command, the file, the search, the address.

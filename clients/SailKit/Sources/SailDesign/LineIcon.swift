@@ -11,6 +11,8 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case right, down
     /// This Mac's: its group's head, its project's tile and a shell (New session's Shell tile too).
     case laptop, terminal
+    /// The composer's Skills.
+    case slash
 
     public static let side = 24.0, width = 1.75
 
@@ -79,6 +81,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .more: return [.dot(Point(5.5, 12), radius: 1.2), .dot(Point(12, 12), radius: 1.2), .dot(Point(18.5, 12), radius: 1.2)]
         case .laptop: return Self.box(4.5, 5, 15, 10.5, corner: 1.5) + [line((2.5, 18.5), (21.5, 18.5))]
         case .terminal: return Self.box(3, 4.5, 18, 15, corner: 2.5) + [line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), line((12.5, 15), (16.5, 15))]
+        case .slash: return [line((15, 4), (9, 20))]
         }
     }
 

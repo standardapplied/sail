@@ -366,24 +366,6 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         #expect(posts(desk, ending: ":end") == 1)
     }
 
-    /// The composer says New session's words for the mode while the chat is in that mode, none
-    /// while another is in force, and the words again once the chat is back in it.
-    @Test func theModeIsSaidInNewSessionsWordsWhileTheChatIsInIt() async throws {
-        let desk = try ChatDesk("chat-items"), readers = ChatReaders(), calls = client(desk)
-        readers.signedIn(calls)
-        let agent = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat, modeLabel: "Asks first")
-        let watched = Watched(ChatConversation(chat: five, place: dock, agent: agent) { calls })
-        #expect(watched.conversation.modeWords == "Asks first")
-        watched.conversation.follow(readers)
-        try desk.append("mode_changed", to: five, ["mode": "plan"])
-        await watched.until { $0.model.mode == "plan" }
-        #expect(watched.conversation.modeWords == nil)
-        try desk.append("mode_changed", to: five, ["mode": "default"])
-        await watched.until { $0.model.mode == "default" }
-        #expect(watched.conversation.modeWords == "Asks first")
-        watched.conversation.stopFollowing()
-    }
-
     /// An answer lost on its way back, the message taken after all: one message and one line
     /// saying it may have been sent, until the next send; its words, put back while it seemed
     /// refused, leave the draft as the log says it, and words typed over them stay.

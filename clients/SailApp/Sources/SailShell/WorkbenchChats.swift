@@ -27,6 +27,7 @@ extension WorkbenchView {
             self?.chatClient()
         }
         let id = pane.id
+        conversation.person = { [weak self] in self?.signedIn()?.handle }
         let view = ChatPane(pane, conversation: conversation, readers: readers, look: look, mono: labels, titles: titles)
         conversation.onOpened = { [weak self] chat in self?.bind(id, to: chat) ?? false }
         view.onRead = { [weak self] view in self?.read(view) }
@@ -119,8 +120,38 @@ extension WorkbenchView {
 
     /// The chat in front's words, every label and text of it: what the drive reads.
     package var chatWords: [String] {
-        guard let chat = model.focusedPane.flatMap({ chats[$0.id] }) else { return [] }
-        return Self.words(in: chat)
+        frontChat.map { Self.words(in: $0) } ?? []
+    }
+
+    private var frontChat: ChatPane? {
+        model.focusedPane.flatMap { chats[$0.id] }
+    }
+
+    /// The button titled `title`, the line opening what it names, or the first choice of that
+    /// label (Other for Other's), on the newest card of the chat in front that offers one.
+    package func cardControl(_ title: String) -> NSView? {
+        frontChat?.rows.live.sorted { $0.key < $1.key }.compactMap { _, row -> NSView? in
+            guard let card = row as? CardRow else { return nil }
+            if let always = (card as? RequestCard)?.always, always.words.string == title { return always }
+            if let choice = (card as? RequestCard)?.choices.first(where: { $0.name.string == title }) { return choice }
+            return card.foot.buttons.first { $0.title == title }
+        }.last
+    }
+
+    /// The chat in front's Jump to Latest while it shows.
+    package var chatJump: NSView? {
+        frontChat.map(\.rows.jump).flatMap { $0.isHidden ? nil : $0 }
+    }
+
+    /// The chat in front's mode menu, as its button.
+    package var modeButton: NSButton? {
+        frontChat?.composer.mode.button
+    }
+
+    /// The chat in front's composer holds `words`, as typed over what it held: false with no chat.
+    package func setChatDraft(_ words: String) -> Bool {
+        frontChat?.composer.text = words
+        return frontChat != nil
     }
 
     private static func words(in view: NSView) -> [String] {
@@ -131,7 +162,7 @@ extension WorkbenchView {
 
     /// The chat in front's conversation scrolled to its top: false with no chat in front.
     package func scrollChatToTop() -> Bool {
-        guard let chat = model.focusedPane.flatMap({ chats[$0.id] }) else { return false }
+        guard let chat = frontChat else { return false }
         chat.rows.scroll.contentView.scroll(to: .zero)
         chat.rows.scroll.reflectScrolledClipView(chat.rows.scroll.contentView)
         return true

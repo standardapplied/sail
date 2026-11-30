@@ -136,6 +136,11 @@ public struct Look: Equatable, Sendable {
         InkMark(fill: Tint(inverse), ink: Tint(onInverse), edge: nil)
     }
 
+    /// A chosen row and the current option: the accent's soft fill.
+    public var fillSelected: Tint {
+        Tint(accent, alpha: palette.isDark ? 0.16 : 0.12)
+    }
+
     /// The rail's user button while its menu is open: outlined in the secondary ink.
     public var railOpen: InkMark {
         InkMark(fill: nil, ink: text, edge: textSecondary)
@@ -241,6 +246,8 @@ public struct Look: Equatable, Sendable {
     /// Letter spacing, in ems: eyebrows and group heads, pills, the sidebar's smaller pills.
     public enum Tracking {
         public static let eyebrow = 0.2
+        /// A label in caps inside a surface, such as a card's eyebrow: quieter than a section's.
+        public static let label = 0.12
         public static let pill = 0.08
         public static let smallPill = 0.06
     }
