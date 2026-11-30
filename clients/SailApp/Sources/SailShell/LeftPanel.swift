@@ -7,7 +7,7 @@ import SailWorkbench
 /// The app's one left panel, as the approved navigation draws it, with the Workspaces section's
 /// projects: a 46 pt header with the section's title over a hairline, then two groups to its
 /// bottom edge: THIS MAC, holding the one local project, and the control plane's projects under its
-/// host with their count, as the panel's project rows (disclosure, tile, name, readiness pill). An open
+/// host, as the panel's project rows (disclosure, tile, name, readiness pill). An open
 /// project lists the person's own workspaces under it, 14 pt in, each with its state square and its +
 /// for New Session (the row's under the pointer, else the chosen row's); then one quiet row counting
 /// other people's, and a quiet line where its workspaces could not be listed. → opens a project or
@@ -32,7 +32,7 @@ package final class LeftPanel: NSView {
     var onNewSession: @MainActor (String, String) -> Void = { _, _ in }
     /// Return on a workspace's row.
     var onOpen: @MainActor (String, String) -> Void = { _, _ in }
-    /// Create Project, on the control plane's head beside its count.
+    /// Create Project, on the control plane's head at its end.
     var onCreate: @MainActor () -> Void = {}
     /// Try Again under the control plane's head, which could list no project.
     var onTryAgain: @MainActor () -> Void = {}
@@ -51,7 +51,7 @@ package final class LeftPanel: NSView {
     /// Under the empty line while no project could be listed and This Mac's page is shown, where
     /// no card offers its own: the projects asked again.
     package let tryAgain: SailButton
-    /// Create Project, a quiet + on the control plane's head before its count, offered to those who
+    /// Create Project, a quiet + at the end of the control plane's head, offered to those who
     /// may create and build a project once projects are listed.
     package let createProject: SailButton
     /// Skeleton rows, each a tile and a name, before any project is listed.
@@ -60,8 +60,6 @@ package final class LeftPanel: NSView {
     private(set) var widthConstraint: NSLayoutConstraint!
     private var projects: [WorkspacesModel.Project] = []
     private var headed: String?
-    /// The control plane's head's count as drawn, nil before its projects are listed.
-    private var counted: Int?
     /// Create Project is on the control plane's head as drawn.
     private var offered = false
     /// The names are drawn in the secondary ink: what is shown failed to refresh.
@@ -98,7 +96,7 @@ package final class LeftPanel: NSView {
         scroll = QuietScrollView(look: look)
         skeletons = [70.0, 52, 88, 60, 74].map { (tile: Skeleton(width: TilePaint.side, height: TilePaint.side, look: look), name: Skeleton(width: $0, look: look)) }
         tryAgain = SailButton("Try Again", kind: .quiet, size: .small, look: look, target: nil, action: nil)
-        createProject = SailButton(icon: .plus, label: "Create Project", kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        createProject = SailButton(icon: .plus, label: "Create Project", kind: .quiet, size: .row, look: look, target: nil, action: nil)
         super.init(frame: .zero)
         createProject.isHidden = true
         createProject.target = self
@@ -181,20 +179,18 @@ package final class LeftPanel: NSView {
         emptyLine.attributedStringValue = NSAttributedString(string: panel.emptyLine ?? "", attributes: [
             .font: NSFont.systemFont(ofSize: Look.Step.footnote.points), .foregroundColor: NSColor(look.textTertiary),
         ])
-        let count = panel.listed ? panel.projects.count : nil
         let was = list.chosen
         drawing = true
         defer { drawing = false }
-        let head = panel.stale != stale || panel.controlPlane != headed || count != counted || panel.creates != offered
+        let head = panel.stale != stale || panel.controlPlane != headed || panel.creates != offered
         if head || panel.projects != projects {
             projects = panel.projects
             stale = panel.stale
             headed = panel.controlPlane
-            counted = count
             offered = panel.creates
             let before = kinds
             kinds = [:]
-            let entries = thisMac + [.head(panel.controlPlane, count: count, icon: .cloud, action: panel.creates ? createProject : nil)] + panel.projects.flatMap(entries)
+            let entries = thisMac + [.head(panel.controlPlane, count: nil, icon: .cloud, action: panel.creates ? createProject : nil)] + panel.projects.flatMap(entries)
             if head {
                 list.entries = entries
             } else {
@@ -278,7 +274,8 @@ package final class LeftPanel: NSView {
         }())
     }
 
-    /// One of the person's own workspaces under `project`: its state square, its name, its +.
+    /// One of the person's own workspaces under `project`: its state square, its name, its +, in
+    /// flight while what starts in it is asked.
     private func row(_ workspace: WorkspacesModel.Workspace, in project: String) -> SailList.Item {
         let id = Self.id(project, workspace.name), look = look, mono = mono, state = WorkspaceLine.pill(state: workspace.state, busy: workspace.busy)
         kinds[id] = .workspace(project, workspace)
@@ -287,6 +284,7 @@ package final class LeftPanel: NSView {
             onPlus: { [weak self] in self?.onNewSession(project, workspace.name) }
         )
         cell.held = id == opened
+        cell.asking = workspace.askingAgents ? NewSessionWords.asking : nil
         return SailList.Item(id: id, name: workspace.name, voice: "\(workspace.name), \(state.label.lowercased())", content: cell, height: Self.nested.height)
     }
 

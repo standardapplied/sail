@@ -139,8 +139,10 @@ public final class TooltipChip: NSView {
 }
 
 /// A tooltip on a view: the chip in a borderless child panel the pointer passes through, shown
-/// after 0.6 s of hover (the platform's timing) and gone when the pointer leaves or clicks. The
-/// view's VoiceOver help says the same words.
+/// after 0.6 s of hover (the platform's timing) and gone when the pointer leaves or clicks. It
+/// answers the pointer while the app is active, as every control's ``Hover`` does (a panel that
+/// never takes the keys, New Session's, shows its tooltips too), and goes when the app stops being
+/// active, which AppKit tells no tracking area. The view's VoiceOver help says the same words.
 @MainActor
 public final class Tooltip: NSResponder {
     /// When the last tooltip went: within the style's warm period the next shows at once.
@@ -156,6 +158,11 @@ public final class Tooltip: NSResponder {
         chip = TooltipChip(text, hint: hint, look: look, mono: mono)
         self.beside = beside
         super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(appLeft), name: NSApplication.didResignActiveNotification, object: nil)
+    }
+
+    @objc private func appLeft() {
+        hide(warming: false)
     }
 
     @available(*, unavailable)
@@ -202,7 +209,7 @@ public final class Tooltip: NSResponder {
     /// Shows on `view`'s hover from now on.
     public func attach(to view: NSView, saying text: String) {
         anchor = view
-        view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+        view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
         view.setAccessibilityHelp(text)
     }
 

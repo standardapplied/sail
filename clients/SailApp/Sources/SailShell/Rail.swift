@@ -1,4 +1,5 @@
 import AppKit
+import SailControls
 import SailLook
 import SailTerminalView
 
@@ -47,7 +48,7 @@ public final class Rail: NSView {
         didSet { show(selected) }
     }
 
-    private var buttons: [Item: NSButton] = [:]
+    private var buttons: [Item: RailButton] = [:]
     /// The wash under each item, shown under the chosen one: a plain view sized ``wash`` square by its
     /// constraints, so its size does not depend on how a button draws its own frame.
     private var washes: [Item: NSView] = [:]
@@ -60,6 +61,7 @@ public final class Rail: NSView {
         for item in Item.allCases {
             let button = RailButton(image: Self.image(item, colour: look.textSecondary), target: self, action: #selector(pick(_:)))
             button.isBordered = false
+            button.onPointer = { [weak self] in self.map { $0.show($0.selected) } }
             button.toolTip = item.title
             button.setAccessibilityLabel(item.title)
             if item == .account {
@@ -106,7 +108,7 @@ public final class Rail: NSView {
 
     /// Whether the press being acted on is the pointer's: a click, not the keys or VoiceOver.
     var pressedByPointer: Bool {
-        buttons.values.contains { ($0 as? RailButton)?.clicked == true }
+        buttons.values.contains(where: \.clicked)
     }
 
     /// The user button while its menu is open: outlined in the look's `railOpen`, its icon in ink.
@@ -129,12 +131,12 @@ public final class Rail: NSView {
         layer?.backgroundColor = NSColor.clear.cgColor
         for (each, button) in buttons {
             bars[each]?.layer?.backgroundColor = NSColor(chosenInk.bar).cgColor
-            let chosen = each == item
-            washes[each]?.layer?.backgroundColor = chosen ? chosenInk.fill.map { NSColor($0).cgColor } ?? NSColor.clear.cgColor : NSColor.clear.cgColor
+            let chosen = each == item, hover = chosen ? nil : button.wash(look)
+            washes[each]?.layer?.backgroundColor = (chosen ? chosenInk.fill : hover).map { NSColor($0).cgColor } ?? NSColor.clear.cgColor
             let open = menuOpen && each == .account
             washes[each]?.layer?.borderWidth = open ? 1 : 0
             washes[each]?.layer?.borderColor = look.railOpen.edge.map { NSColor($0).cgColor }
-            button.image = Self.image(each, colour: chosen ? chosenInk.icon : open ? look.railOpen.ink : look.textSecondary)
+            button.image = Self.image(each, colour: chosen ? chosenInk.icon : open ? look.railOpen.ink : hover != nil ? look.text : look.textSecondary)
             bars[each]?.isHidden = !chosen
         }
     }
@@ -176,10 +178,16 @@ extension Rail: Marked {
 }
 
 /// A rail item's button, which knows while a click is acting on it: its action runs inside the
-/// click's tracking, so the user menu can tell the pointer from the keys and VoiceOver.
+/// click's tracking, so the user menu can tell the pointer from the keys and VoiceOver. Under the
+/// pointer or pressed its item takes a quiet button's fill on its wash, as Mast's rail item does.
 @MainActor
-final class RailButton: NSButton {
+final class RailButton: PointerButton {
     private(set) var clicked = false
+    var onPointer: @MainActor () -> Void = {}
+
+    override func pointerChanged() {
+        onPointer()
+    }
 
     override func mouseDown(with event: NSEvent) {
         clicked = true

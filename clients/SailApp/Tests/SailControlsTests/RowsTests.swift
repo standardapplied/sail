@@ -26,7 +26,7 @@ import Testing
                 SailList.Action("Copy Name", key: "c", modifiers: .command, onRow: false) { counts.copied += 1 },
             ])
         }
-        list.entries = [.head("Yours", count: 2), .item(item("pier")), .item(item("dock"))]
+        list.entries = [.head("Yours", count: style == .sidebar ? nil : 2), .item(item("pier")), .item(item("dock"))]
         list.frame = NSRect(x: 0, y: 0, width: 440, height: 160)
         return list
     }
@@ -43,7 +43,7 @@ import Testing
 
     /// A list's rows on paper: the head is its eyebrow alone, with no band; the hairline above a row
     /// is one pixel; the chosen row is not filled, with the keys or without, and is found by its
-    /// 2 × 24 bar; the hovered row is not filled. At 1x and 2x, both looks.
+    /// 2 × 24 bar; the hovered row stands on the hover fill. At 1x and 2x, both looks.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func aListsRowsAreTheSheets(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
@@ -74,15 +74,15 @@ import Testing
             }
             let rest = try Self.row(list, 1)
             rest.hovered = true
-            let hovered = backdrop.colour(at: NSPoint(x: 200, y: pier.midY), scale: scale)
-            #expect(ControlsTests.tells(hovered, bare, from: grey), "\(name) at \(scale)x: the hovered row is filled, \(hovered)")
+            let hovered = backdrop.colour(at: NSPoint(x: 200, y: pier.midY), scale: scale), washed = ControlsTests.swatch(canvas, [NSColor(look.fillHover)], scale: scale)
+            #expect(ControlsTests.tells(hovered, washed, from: bare), "\(name) at \(scale)x: the hovered row is not on the hover fill, \(hovered)")
             rest.hovered = false
         }
         #expect(chosen.paint.bar && chosen.paint.strong, "\(name): the chosen row is not found by its bar and weight")
     }
 
     /// The sidebar's rows, as the left panel draws a project: 30 pt with no gap between rows, no fill
-    /// hovered or chosen, and the chosen row's bar at the list's own edge, 2 × 14.
+    /// chosen, the hover fill hovered, and the chosen row's bar at the list's own edge, 2 × 14.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theSidebarsRowsAreTheSheets(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
@@ -107,7 +107,7 @@ import Testing
         #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 0.5, y: dock.minY + 8.5), scale: 2), accent, from: bare), "\(name): the bar is shorter than 14 pt")
         let leadingCorner = backdrop.colour(at: NSPoint(x: 0.25, y: dock.minY + 8.25), scale: 2), trailingCorner = backdrop.colour(at: NSPoint(x: 1.75, y: dock.minY + 8.25), scale: 2)
         #expect(leadingCorner.near(accent) && !trailingCorner.near(accent), "\(name): the bar's corners are \(leadingCorner) and \(trailingCorner), not square at the edge and rounded away from it")
-        #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 100, y: pier.midY), scale: 2), bare, from: grey), "\(name): the hovered row is filled")
+        #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 100, y: pier.midY), scale: 2), ControlsTests.swatch(canvas, [NSColor(look.fillHover)], scale: 2), from: bare), "\(name): the hovered row is not on the hover fill")
         chosen.isEmphasized = false
         let idle = ControlsTests.swatch(canvas, [NSColor(look.barIdle)], scale: 2)
         #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 0.5, y: dock.midY), scale: 2), idle, from: accent), "\(name): the bar without the keys is not the quiet ink")
@@ -474,7 +474,7 @@ import Testing
     }
 
     /// Every kind of row a list holds, by what its item carries.
-    static func kinds() -> [(String, SailList.Entry)] {
+    static func kinds(_ style: RowStyle) -> [(String, SailList.Entry)] {
         let accessory = { NSView(frame: NSRect(x: 0, y: 0, width: 12, height: 12)) }
         let actions = [SailList.Action("Open") {}, SailList.Action("Copy Name", key: "c", modifiers: .command, onRow: false) {}]
         return [
@@ -485,7 +485,7 @@ import Testing
             ("create row", .item(SailList.Item(id: "k", name: "", voice: "A new workspace's name", content: NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 40)), height: 88, paint: .naming, full: true))),
             ("tree", .item(SailList.Item(id: "k", name: "src", voice: "src, folder, expanded", content: NSTextField(labelWithString: "src"), outline: SailList.Outline(level: 2, expanded: true)))),
             ("inert", .item(SailList.Item(id: "k", name: "note", voice: "note", content: NSTextField(labelWithString: "note"), inert: true))),
-            ("head", .head("Yours", count: 3)),
+            ("head", .head("Yours", count: style == .sidebar ? nil : 3)),
         ]
     }
 
@@ -528,7 +528,7 @@ import Testing
     }
 
     private func madeOverAsFresh(_ style: RowStyle, _ look: Look, _ direction: NSUserInterfaceLayoutDirection) throws {
-        let mono = try ControlsTests.mono(), kinds = Self.kinds(), said = "\(style == .list ? "list" : style == .sidebar ? "sidebar" : "tree"), \(look == .dark ? "dark" : "light"), \(direction == .rightToLeft ? "right to left" : "left to right")"
+        let mono = try ControlsTests.mono(), kinds = Self.kinds(style), said = "\(style == .list ? "list" : style == .sidebar ? "sidebar" : "tree"), \(look == .dark ? "dark" : "light"), \(direction == .rightToLeft ? "right to left" : "left to right")"
         func shown(_ entry: SailList.Entry) -> (SailList, TestWindow) {
             let list = SailList(rowStyle: style, look: look, mono: mono)
             list.userInterfaceLayoutDirection = direction
@@ -695,6 +695,8 @@ import Testing
         let list = try Self.list(.list, look: .light, counts: Counts())
         let (window, _) = Self.shown(list)
         defer { window.orderOut(nil) }
+        let over = list.convert(NSPoint(x: 20, y: try Self.row(list, 1).frame.midY), to: nil)
+        list.pointer = { over }
         try Self.row(list, 1).hovered = true
         for redraw in [{ list.entries = list.entries }, { list.look = .dark }] {
             redraw()

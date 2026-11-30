@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import SailAPI
-import SailControls
+@testable import SailControls
 import SailChat
 import SailKitTestSupport
 import SailLook
@@ -359,6 +359,28 @@ import Testing
         view.stopFollowing()
     }
 
+    /// The working dots are the accent in each look, as every wait in the app is drawn, never the
+    /// info tone; a change of look repaints them.
+    @Test func theWorkingDotsAreTheSpinnersInkInEachLook() throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, look: .light)
+        for look in [Look.light, .dark] {
+            view.paint(look)
+            let ink = NSColor(Tint(look.accent)).cgColor
+            #expect(view.rows.working.dots.allSatisfy { $0.backgroundColor == ink }, "the dots are \(view.rows.working.dots.map(\.backgroundColor)) in \(look.palette.isDark ? "dark" : "light")")
+            #expect(!view.rows.working.dots.contains { $0.backgroundColor == NSColor(Tint(look.info)).cgColor })
+        }
+    }
+
+    /// A chat's working glyph, the tab's and the header's and a menu's, turns in the accent, as every
+    /// wait does; needs you keeps the error ink, a filled dot, apart from the working ring.
+    @Test(arguments: [Look.light, .dark])
+    func theWorkingGlyphTurnsInTheAccent(_ look: Look) throws {
+        let glyph = StateGlyph(side: 9, look: look)
+        glyph.mark = .working
+        #expect(glyph.ring.arc.strokeColor == NSColor(Tint(look.accent)).cgColor && !glyph.ring.layer.isHidden)
+        #expect(StateGlyph.paint(.working, look: look).ring == SpinnerInk.working(look).track && StateGlyph.paint(.needsYou, look: look).fill == Tint(look.error))
+    }
+
     /// The open call is said once, on the working line with what it acts on (1a); its row waits
     /// until it closes, then shows above.
     @Test func theOpenCallIsSaidOnTheWorkingLineAlone() async throws {
@@ -387,23 +409,30 @@ import Testing
 
     /// The bar says a chat's place and state as one phrase (1a): the state's glyph 10 pt after the
     /// ink of where it runs, its word's ink 6 pt after the glyph; short of room, where it runs gives
-    /// way and the state stays whole, clear of Files and ⋯.
+    /// way and the state stays whole, clear of Files and ⋯, and only then does its tooltip say the
+    /// line whole.
     @Test(arguments: [1276.0, 420.0, 300.0])
     func theBarSaysAChatsStateAfterWhereItRuns(_ width: Double) async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 600))
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        for type in ["message", "failed", "turn_ended"] {
+            try desk.append(type, to: Self.five)
+        }
+        #expect(await RunnerTabTests.until { view.conversation.model.state == .error })
         Self.settle(view)
         let header = try Self.bar(view.barWords, width: width)
         #expect(!header.state.isHidden && !header.glyph.isHidden, "no state at \(width)")
         #expect(header.state.frame.width == header.state.fittingSize.width && header.state.frame.maxX <= header.files.frame.minX, "the state is cut or under Files at \(width): \(header.state.frame)")
+        try #require(!header.place.isHidden, "no words before the state at \(width)")
+        let before = try #require(try Self.ink(in: header, header.place.frame), "no ink before the state at \(width)")
         let word = try #require(try Self.ink(in: header, header.state.frame), "no state's word at \(width)")
-        if !header.place.isHidden {
-            let before = try #require(try Self.ink(in: header, header.place.frame), "no words before the state at \(width)")
-            #expect(abs(Double(header.glyph.frame.minX) - before.upperBound - 10) <= 1.25, "the glyph is \(Double(header.glyph.frame.minX) - before.upperBound) pt after the words before it at \(width)")
-        }
+        #expect(abs(Double(header.glyph.frame.minX) - before.upperBound - 10) <= 1.25, "the glyph is \(Double(header.glyph.frame.minX) - before.upperBound) pt after the words before it at \(width)")
         #expect(abs(word.lowerBound - Double(header.glyph.frame.maxX) - 6) <= 1.25, "the state's word is \(word.lowerBound - Double(header.glyph.frame.maxX)) pt after its glyph at \(width)")
         if width > 1000 { #expect(!header.place.isHidden && header.place.frame.width == header.place.fittingSize.width && Double(header.glyph.frame.minX) < width / 2) }
+        let cut = Double(header.place.fittingSize.width) > Double(header.place.frame.width) + 0.5
+        #expect(header.place.toolTip == nil && header.placeTip.text == header.place.stringValue && header.placeTip.shows == cut, "at \(width), cut \(cut), the line's tooltip shows \(header.placeTip.shows)")
+        #expect(width > 1000 ? !cut : width < 400 ? cut : true, "at \(width) the line is cut \(cut)")
         view.stopFollowing()
     }
 
@@ -787,14 +816,48 @@ import Testing
         view.stopFollowing()
     }
 
+    /// A chat waiting on the person in front of it says no state in the bar, neither glyph nor
+    /// word; working again, it says so.
+    @Test func aChatWaitingOnThePersonSaysNoState() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("turn_ended", to: Self.five)
+        #expect(await RunnerTabTests.until { view.conversation.model.state == .yourTurn }, "the turn did not end")
+        Self.settle(view)
+        let idle = try Self.bar(view.barWords, width: 900)
+        #expect(view.barWords.state == nil && view.barWords.mark == .none && idle.glyph.isHidden && idle.state.isHidden, "an idle chat's bar says \(view.barWords)")
+        try desk.append("message", to: Self.five)
+        #expect(await RunnerTabTests.until { view.conversation.model.state == .working }, "the turn did not open")
+        Self.settle(view)
+        let working = try Self.bar(view.barWords, width: 900)
+        #expect(!working.glyph.isHidden && working.glyph.mark == .working && working.state.stringValue == "Working")
+        view.stopFollowing()
+    }
+
+    /// The bar over a chat is one quiet line, with what, where and since when, then the state where
+    /// there is one: no harness chip and no title, which the tab above already says.
+    @Test func theBarIsOneQuietLineOverAChat() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        Self.settle(view)
+        let bar = try Self.bar(view.barWords, width: 900), labels = bar.subviews.compactMap { $0 as? NSTextField }
+        #expect(labels.count == 3 && labels.contains { $0 === bar.place } && labels.contains { $0 === bar.state } && labels.contains { $0 === bar.root }, "the bar's words: \(labels.map(\.stringValue))")
+        #expect(bar.place.stringValue.hasPrefix("Claude Code · dock · harbor · started ") && !bar.subviews.contains { $0 is HarnessChip })
+        #expect(abs(Double(bar.place.frame.minX) - 16) <= 0.5, "the line starts at \(bar.place.frame.minX)")
+        view.stopFollowing()
+    }
+
     /// Invariant 5: a new chat says where it works, the composer below it; nothing in the bar but
-    /// where.
+    /// where, and the empty chat keeps its chip (1d).
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func aNewChatSaysWhereItWillWork(_ name: String, _ look: Look) throws {
         let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
         #expect(!view.empty.isHidden && view.rows.isHidden, "\(name)")
         #expect(view.empty.title.stringValue == "Start a conversation in dock")
         #expect(view.barWords == BarWords(place: "Claude Code · dock · harbor"), "the bar says \(view.barWords)")
+        #expect(!view.empty.chip.isHidden, "the empty chat's own chip went")
         #expect(view.composer.placeholder.stringValue == "Ask Claude Code to change, explain or build something in harbor")
     }
 

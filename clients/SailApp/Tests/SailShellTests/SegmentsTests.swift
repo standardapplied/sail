@@ -15,13 +15,10 @@ import Testing
     }
 
     static func click(_ segments: Segments<String>, _ index: Int) throws {
-        let rect = segments.rects[index], window = NSWindow(contentRect: segments.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: segments.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView?.addSubview(segments)
-        let event = try #require(NSEvent.mouseEvent(
-            with: .leftMouseUp, location: segments.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0
-        ))
-        segments.mouseUp(with: event)
+        segments.mouseDown(with: try event(.leftMouseDown, index, segments))
+        segments.mouseUp(with: try event(.leftMouseUp, index, segments))
     }
 
     @Test func eachSegmentIsAsWideAsTheLongestWordAndMirrors() {
@@ -46,6 +43,67 @@ import Testing
         segments.isEnabled = true
         try Self.click(segments, 1)
         #expect(told == ["Chat"] && segments.chosen == "Chat")
+    }
+
+    /// A press begun on one segment and let go over another chooses nothing, as a button pressed
+    /// and let go off it is not clicked.
+    @Test func aPressLetGoOverAnotherSegmentChoosesNothing() throws {
+        let segments = Self.segments()
+        var told: [String] = []
+        segments.onChoose = { told.append($0) }
+        try Self.click(segments, 0)
+        segments.mouseDown(with: try Self.event(.leftMouseDown, 0, segments))
+        segments.mouseDragged(with: try Self.event(.leftMouseDragged, 1, segments))
+        segments.mouseUp(with: try Self.event(.leftMouseUp, 1, segments))
+        #expect(told.isEmpty && segments.chosen == "Terminal", "a press begun on Terminal and let go over Chat chose \(told)")
+    }
+
+    /// A pointer event of `type` over segment `index`, in `segments`' window.
+    static func event(_ type: NSEvent.EventType, _ index: Int, _ segments: Segments<String>) throws -> NSEvent {
+        let rect = segments.rects[index]
+        return try #require(NSEvent.mouseEvent(
+            with: type, location: segments.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: segments.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 0
+        ))
+    }
+
+    /// The colour `segments` draws just inside segment `index`'s corner, away from its word.
+    static func ground(_ segments: Segments<String>, _ index: Int) throws -> [Double] {
+        let image = try #require(segments.bitmapImageRepForCachingDisplay(in: segments.bounds))
+        segments.cacheDisplay(in: segments.bounds, to: image)
+        let rect = segments.rects[index], scale = Double(image.pixelsWide) / Double(segments.bounds.width)
+        let colour = try #require(image.colorAt(x: Int((Double(rect.minX) + 4) * scale), y: Int((Double(rect.minY) + 3) * scale))?.usingColorSpace(.sRGB))
+        return [colour.redComponent, colour.greenComponent, colour.blueComponent, colour.alphaComponent].map { Double($0) }
+    }
+
+    /// A segment under the pointer has its word one step brighter and nothing else, as Mast's
+    /// toggle: no fill; pressed it stays so while the pointer stays on it, and dragged off the
+    /// press lets go; the chosen one keeps its thumb; disabled, none answers.
+    @Test(arguments: [Segments<String>.Style.pane, .menu])
+    func aSegmentUnderThePointerTurnsOnlyItsWord(_ style: Segments<String>.Style) throws {
+        let look = Look.light, segments = Segments(["Terminal", "Chat"], chosen: "Terminal", step: .micro, height: 22, style: style, look: look) { $0 }
+        segments.frame = NSRect(x: 0, y: 0, width: Double(segments.fittingSize.width), height: 22)
+        let window = NSWindow(contentRect: segments.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView?.addSubview(segments)
+        let hover = try #require(Hover.of(segments)), rest = style == .pane ? look.textSecondary : look.textTertiary, lit = style == .pane ? look.text : look.textSecondary
+        let chosen = style == .pane ? look.text : look.menuHighlight.ink, bare = try Self.ground(segments, 1)
+        #expect(segments.ink(1) == rest && segments.ink(0) == chosen)
+        hover.mouseMoved(with: try Self.event(.mouseMoved, 1, segments))
+        #expect(segments.pointed == 1 && segments.ink(1) == lit && segments.ink(0) == chosen, "\(style): the segment under the pointer is in \(segments.ink(1))")
+        #expect(try Self.ground(segments, 1) == bare, "\(style): a segment under the pointer took a fill")
+        segments.mouseDown(with: try Self.event(.leftMouseDown, 1, segments))
+        #expect(segments.pressing == 1 && segments.ink(1) == lit)
+        segments.mouseDragged(with: try Self.event(.leftMouseDragged, 0, segments))
+        #expect(segments.pressing == nil, "\(style): dragged off, the press stayed")
+        segments.mouseDragged(with: try Self.event(.leftMouseDragged, 1, segments))
+        segments.mouseUp(with: try Self.event(.leftMouseUp, 1, segments))
+        #expect(segments.pressing == nil && segments.chosen == "Chat")
+        guard style == .pane else { return }
+        hover.mouseMoved(with: try Self.event(.mouseMoved, 0, segments))
+        segments.isEnabled = false
+        #expect(segments.ink(0) == look.textTertiary, "a disabled control answers the pointer")
+        hover.mouseExited(with: try Self.event(.mouseMoved, 0, segments))
+        #expect(segments.pointed == nil)
     }
 
     /// The darkest ink `segments` draws over its track, as a brightness from 0 to 1: its rounded

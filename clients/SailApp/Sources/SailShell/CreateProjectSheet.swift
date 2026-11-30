@@ -492,7 +492,8 @@ final class SheetBody: NSView {
 
 /// An agent's check (`.chk`): a 34 pt tile on the surface in a 1 pt edge, the box (the accent with
 /// its check while chosen, an empty ring while not), then the harness's name. A click turns it,
-/// while it is enabled.
+/// while it is enabled; then the pointer over it turns its edge to ink and a press held on it takes
+/// the pressed fill, as a secondary button's.
 @MainActor
 package final class AgentCheck: NSView {
     static let height = 34.0, box = 14.0, padding = 10.0, boxRadius = 3.0
@@ -511,11 +512,26 @@ package final class AgentCheck: NSView {
 
     var onToggle: @MainActor (Bool) -> Void = { _ in }
     package let label: String
+    private var hover: Hover?
+    package var hovered: Bool {
+        hover?.inside == true
+    }
+
+    /// A press is held on it, the pointer still over it.
+    package private(set) var pressed = false {
+        didSet { if pressed != oldValue { needsDisplay = true } }
+    }
+
+    /// Its tile's paint now: a secondary button's.
+    package var paint: ButtonPaint {
+        ButtonPaint(.secondary, ButtonState(enabled: isEnabled, hovered: hovered, pressed: pressed), look: look)
+    }
 
     init(_ label: String, look: Look) {
         self.label = label
         self.look = look
         super.init(frame: .zero)
+        hover = Hover(over: self) { [weak self] in self?.needsDisplay = true }
     }
 
     @available(*, unavailable)
@@ -529,7 +545,7 @@ package final class AgentCheck: NSView {
 
     package override func draw(_: NSRect) {
         let leftToRight = userInterfaceLayoutDirection != .rightToLeft
-        Draw.box(bounds, radius: Look.contentRadius, fill: Tint(look.surface), edge: look.separatorStrong)
+        Draw.box(bounds, radius: Look.contentRadius, fill: paint.fill, edge: paint.edge)
         let x = leftToRight ? Self.padding : Double(bounds.width) - Self.padding - Self.box
         let box = NSRect(x: x, y: (Double(bounds.height) - Self.box) / 2, width: Self.box, height: Self.box)
         Draw.checkBox(box, checked: checked, radius: Self.boxRadius, look: look)
@@ -539,9 +555,16 @@ package final class AgentCheck: NSView {
         words.draw(with: NSRect(x: textX, y: (Double(bounds.height) - Double(size.height)) / 2, width: room, height: Double(size.height)), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
-    package override func mouseDown(with _: NSEvent) {}
+    package override func mouseDown(with event: NSEvent) {
+        pressed = isEnabled && bounds.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    package override func mouseDragged(with event: NSEvent) {
+        pressed = isEnabled && bounds.contains(convert(event.locationInWindow, from: nil))
+    }
 
     package override func mouseUp(with event: NSEvent) {
+        pressed = false
         guard isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         checked.toggle()
         onToggle(checked)

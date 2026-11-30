@@ -616,7 +616,7 @@ public final class WorkspacesView: NSView {
         }
         asks += 1
         let ask = asks
-        model.askingAgentsIn = name
+        model.askingAgentsIn = (projectName, name)
         startingIn = (projectName, name)
         render()
         let era = self.era

@@ -4,7 +4,7 @@ import SailLook
 /// The app's button, in five kinds and three sizes (`ButtonPaint`, `ButtonSize`), drawn whole by
 /// itself so neither the system accent nor a bezel reaches it. Its frame keeps `Look.haloRoom`
 /// around the box for the focus halo (the alignment rect is the box), so nothing of its own clips
-/// the halo. Hover comes from a tracking area on the box, pressed from the cell's highlight, focus
+/// the halo. Hover comes from ``Hover`` over the box, pressed from the cell's highlight, focus
 /// from being first responder, which a button only becomes with keyboard navigation on, as on
 /// macOS. In flight it shows a spinner and its "-ing" word, keeps at least its width, and ignores
 /// presses. Return answers it only when it is `isDefault`.
@@ -47,8 +47,10 @@ public final class SailButton: NSButton {
     private let popUp: Bool
     private var showsShortcut = false
     private var mono: LabelFont?
-    private(set) var hovered = false
-    private var hoverArea: NSTrackingArea?
+    private var hover: Hover?
+    var hovered: Bool {
+        hover?.inside == true
+    }
     private(set) var focused = false
     private var heldWidth = 0.0
     let spinner = SpinnerRing()
@@ -96,6 +98,7 @@ public final class SailButton: NSButton {
         clipsToBounds = false
         layer?.addSublayer(spinner.layer)
         spinner.place(at: .zero, hidden: true)
+        hover = Hover(over: self, area: { [weak self] in self?.box ?? .zero }) { [weak self] in self?.needsDisplay = true }
         setAccessibilityRole(.button)
         setAccessibilityLabel(title)
         NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: nil)
@@ -370,29 +373,11 @@ public final class SailButton: NSButton {
         return super.hitTest(point)
     }
 
-    override public func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: box, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
-        addTrackingArea(area)
-        hoverArea = area
-    }
-
     /// A click puts the tooltip away: AppKit sends the tooltip, a tracking area's owner, only enter
     /// and exit, and the click goes to the button.
     override public func mouseDown(with event: NSEvent) {
         tooltip?.hide()
         super.mouseDown(with: event)
-    }
-
-    override public func mouseEntered(with _: NSEvent) {
-        hovered = true
-        needsDisplay = true
-    }
-
-    override public func mouseExited(with _: NSEvent) {
-        hovered = false
-        needsDisplay = true
     }
 
     /// In a panel floating over the window, which never takes the keys (the New Session panel),

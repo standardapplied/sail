@@ -849,11 +849,11 @@ import Testing
 
     /// The panel's two groups: THIS MAC with its laptop, holding the one local project drawn as a
     /// project's row (the terminal in its well, no badge, no action of any kind, so no Delete, Build
-    /// Template or New Workspace), then the control plane's projects under its host with their count.
+    /// Template or New Workspace), then the control plane's projects under its host, counted nowhere.
     @Test func thisMacIsListedFirstUnderItsOwnHead() async throws {
         let (view, window, _) = try await Self.listed()
         defer { window.orderOut(nil) }
-        #expect(Self.said(view.panel.list.entries) == ["head This Mac - laptop", "item This Mac []", "head 127.0.0.1 1 cloud", "item harbor []"])
+        #expect(Self.said(view.panel.list.entries) == ["head This Mac - laptop", "item This Mac []", "head 127.0.0.1 - cloud", "item harbor []"])
         let local = try #require(Self.item(view.panel.list.entries, 1), "no This Mac row")
         #expect(local.voice == "This Mac" && Self.found(Pill.self, in: local.content).isEmpty)
     }
@@ -1281,7 +1281,7 @@ import Testing
     }
 
     /// A slow control plane holds This Mac's page behind nothing: chosen last it shows before the
-    /// projects answer, and stays shown once they do, the head then counting them.
+    /// projects answer, and stays shown once they do, the projects then listed under the head.
     @Test func aSlowListingHoldsThisMacsPageBehindNothing() async throws {
         let transport = Held(RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")]), holding: "GET /v1/projects")
         let (view, window) = try Self.view(transport, chosenLast: WorkspacesModel.thisMac)
@@ -1289,7 +1289,7 @@ import Testing
         view.shown()
         #expect(!view.local.isHidden && view.project.isHidden && view.panel.tryAgain.isHidden, "\(view.text)")
         transport.release()
-        try #require(await RunnerTabTests.until { Self.said(view.panel.list.entries).contains("head 127.0.0.1 1 cloud") }, "\(Self.said(view.panel.list.entries))")
+        try #require(await RunnerTabTests.until { Self.said(view.panel.list.entries).contains("item harbor []") }, "\(Self.said(view.panel.list.entries))")
         #expect(!view.local.isHidden && view.panel.list.chosen == WorkspacesModel.thisMac)
     }
 

@@ -33,6 +33,7 @@ import Testing
     static func click(_ form: FormPreference, in pane: AccountPane) throws {
         let segments = pane.workChoice, index = try #require(segments.choices.firstIndex(of: form))
         let at = segments.rects[index]
+        segments.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: NSPoint(x: at.midX, y: at.midY), in: segments))
         segments.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: NSPoint(x: at.midX, y: at.midY), in: segments))
     }
 
