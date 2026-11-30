@@ -230,15 +230,15 @@ extension SidebarRowCell.Lead {
 
 extension SidebarRowCell: RenewedRow {
     /// A workspace's row made over as `new`, the same workspace with the same +, draws it: its state
-    /// square, its + held and in flight as `new`'s and pressed into `new`'s action. Any other row,
-    /// which holds no control a press stays on, gives way to `new`.
+    /// square, its + in flight as `new`'s and pressed into `new`'s action; whether it is ``held`` its
+    /// owner tells the row shown. Any other row, which holds no control a press stays on, gives way
+    /// to `new`.
     package func renew(as new: NSView) -> Bool {
         guard let plus, let new = new as? SidebarRowCell, new.plus?.title == plus.title, new.name == name, new.indent == indent,
               case .state = lead, case .state = new.lead
         else { return false }
         lead = new.lead
         onPlus = new.onPlus
-        held = new.held
         if asking != new.asking { asking = new.asking }
         repaint()
         return true

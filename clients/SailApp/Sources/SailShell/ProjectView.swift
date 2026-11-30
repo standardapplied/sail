@@ -313,6 +313,9 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
 
     /// The table the list last drew, in the look and at the width it drew it.
     private var drawnTable: (table: WorkspacesModel.Table, look: Look, narrow: Bool)?
+    /// The create row drawn, with the line and look it was made for: kept while they stay, so a
+    /// press on its Create or Cancel outlives an answer that changes other rows.
+    private var createRow: (line: WorkspacesModel.CreateLine, look: Look, row: CreateRow)?
 
     /// The list's entries: Yours (the create row first), then Other people's. Filled afresh in
     /// another look or at another width; else only the rows that differ from the table drawn are made
@@ -348,8 +351,8 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     }
 
     /// The ids of the rows `new` draws otherwise than `old`: a workspace whose line changed, a head
-    /// whose count did, and the create and creating rows, which every fill makes anew (the create
-    /// row takes the one name field into the row made for it).
+    /// whose count did, and the create and creating rows, which every fill draws again (the create
+    /// row at the height its field's lines take now, the same row while its line and look stay).
     private static func changed(from old: WorkspacesModel.Table, to new: WorkspacesModel.Table) -> Set<String> {
         let drawn = Dictionary((old.yours + old.others).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         let lines = (new.yours + new.others).filter { line in drawn[line.name].map { $0 != line } ?? false }.map(\.name)
@@ -427,7 +430,9 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         field.error = refused ? create.refusal.joined(separator: " ") : nil
         field.help = WorkspacesModel.nameRule
         if field.field.stringValue != create.name { field.field.stringValue = create.name }
-        let row = CreateRow(field: field, existing: create.existing, look: look, mono: mono) { [weak self] act in self?.on(act) }
+        let row = createRow.flatMap { $0.line == create && $0.look == look ? $0.row : nil }
+            ?? CreateRow(field: field, existing: create.existing, look: look, mono: mono) { [weak self] act in self?.on(act) }
+        createRow = (create, look, row)
         let room = PageColumn.frame(width: Double(bounds.width)).width - 2 - RowStyle.list.leading - RowStyle.list.trailing
         let height = row.height(room: bounds.width > 0 ? room : CreateRow.column + CreateRow.gap + Double(row.buttons.fittingSize.width))
         let paint: RowPaint = refused ? .refused : .naming

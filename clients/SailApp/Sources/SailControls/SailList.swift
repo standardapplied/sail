@@ -1092,9 +1092,9 @@ final class RowCell: NSView {
     /// Made over whole for `item`: its content, its actions, note and tooltip, the actions put away.
     /// `inPlace`, its item changed where it stands (``SailList/apply(_:changed:)``): its actions stay
     /// as shown, and its buttons stay while they show the same, each told its new action and ⋯ its
-    /// new menu, and a content that holds its own controls (``RenewedRow``) is made over from the
-    /// new one, so a press under way on one is not taken from under the pointer and ends as its
-    /// click.
+    /// new menu; a content it already holds stays where it is, and one that holds its own controls
+    /// (``RenewedRow``) is made over from the new one, so a press under way on one is not taken from
+    /// under the pointer and ends as its click.
     func configure(_ item: SailList.Item, actionsColumn: Double?, returnKey: Bool, look: Look, inPlace: Bool = false) {
         self.returnKey = returnKey
         let given = item.content
@@ -1103,7 +1103,8 @@ final class RowCell: NSView {
             SailList.misused("\(item.id)'s content is shown by \(sharer.itemID ?? "another") row too; build each item's content inside its closure")
         }
         self.item = item
-        if !inPlace || sharer != nil || content === given || (content as? RenewedRow)?.renew(as: given) != true {
+        let kept = given.superview === self || inPlace && sharer == nil && (content as? RenewedRow)?.renew(as: given) == true
+        if !kept {
             if content !== given, content.superview === self { content.removeFromSuperview() }
             content = given
             addSubview(content, positioned: .below, relativeTo: actions)
