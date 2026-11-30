@@ -4,16 +4,15 @@ import SailControls
 import SailLook
 
 /// A chat's sign-in (frames A and D2): a sheet on the window, 640 pt or the window less 12 pt each
-/// side. Its title names the harness, one line says what to do, and a small terminal runs the
+/// side. Its title names the harness, one line in the server's words says what to do there, and a
+/// small terminal, the design's 12 pt type in its 232 pt well, runs the
 /// harness's own sign-in, holding the keyboard, so ⌘V pastes the code straight into the harness's
 /// prompt; Cancel on the left, and one primary on the right: Open Sign-In Page, off until a link
 /// was printed, or Try Again once the sign-in ended unsigned. Neither answers Return, which is the
 /// terminal's. Every frame is set by ``show(_:)``; it follows a change of look while it is up.
 @MainActor
 package final class SignInSheet: NSPanel {
-    static let width = 640.0, inset = 12.0, terminalHeight = 208.0
-    /// The small terminal's type, small enough that a sign-in's whole link stays in sight.
-    static let points = 11.0
+    static let width = 640.0, inset = 12.0, terminalHeight = 232.0, points = 12.0
     static let padding = (top: 20.0, sides: 22.0), gap = 12.0, lineGap = 4.0, footer = 14.0
 
     var look: Look {
@@ -90,7 +89,7 @@ package final class SignInSheet: NSPanel {
         let layout = SheetLayout(width: width, direction: .leftToRight, look: look, titleFont: titleFont)
         heading.attributedStringValue = layout.titled(ChatWords.signInTitle(sheet.display))
         var y = layout.place(heading, x: x, y: Self.padding.top, width: inner) + Self.lineGap
-        line.attributedStringValue = layout.text(ChatWords.signInLine, .footnote, look.textSecondary, wraps: true)
+        line.attributedStringValue = layout.text(sheet.signIn.lineSaid ?? "", .footnote, look.textSecondary, wraps: true)
         y = layout.place(line, x: x, y: y, width: inner) + Self.gap
         well.frame = NSRect(x: x, y: y, width: inner, height: Self.terminalHeight)
         well.layer?.borderColor = NSColor(look.separator).cgColor

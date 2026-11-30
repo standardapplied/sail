@@ -42,6 +42,8 @@ public struct ChatModel: Sendable {
     private var sends = 0
     private var spoke = false
     private var unmatched = 0
+    /// The first row a sign-in may send a message again for: those before it it sent again.
+    var signInFrom = 0
 
     public struct Queued: Identifiable, Equatable, Sendable {
         public let id: Int64

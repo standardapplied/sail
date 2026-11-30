@@ -277,7 +277,8 @@ final class ClaudeCode implements Harness {
    * own: it prints the sign-in page's link and reads the code that page shows from its prompt, so
    * it works where no browser opens. {@code claude auth status} reads what Claude Code itself holds
    * and exits 1 when it holds none, a store of {@code {}} included, with no request made (2.1.327,
-   * measured); its output, the account's address among it, is never read.
+   * measured); its output, the account's address among it, is never read. The link it prints is on
+   * {@code claude.com} ({@code https://claude.com/cai/oauth/authorize?…}, 2.1.327, recorded).
    */
   @Override
   public SignIn signIn() {
@@ -286,7 +287,9 @@ final class ClaudeCode implements Harness {
         Remedy.of("Sign in with Claude when it starts."),
         Remedy.NONE,
         BINARY + " auth login",
-        BINARY + " auth status");
+        BINARY + " auth status",
+        Remedy.of("Sign in in your browser, then paste the code here."),
+        List.of("claude.com"));
   }
 
   /**

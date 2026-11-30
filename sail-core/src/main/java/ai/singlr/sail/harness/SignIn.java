@@ -7,7 +7,9 @@ package ai.singlr.sail.harness;
 
 import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
+import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * A harness's own sign-in, which a person makes inside their workspace with a subscription or the
@@ -18,8 +20,23 @@ import java.util.Objects;
  * keeps in their workspace, and the {@code status} command that says whether the workspace holds
  * it, by its exit alone (0 for yes): neither is ever read beyond that, and the harness's store is
  * never opened by Sail. Both are run as a shell reads them, as the harness's own commands are.
+ *
+ * <p>What a client shows beside the command's terminal is declared here too: the one {@code line}
+ * that says what the person does there, and the {@code hosts} the sign-in page's link is on, as the
+ * command prints it. A client opens a printed link in the person's browser only when it is {@code
+ * https} on one of them exactly, since a workspace's profile prints into the same terminal first.
  */
-public record SignIn(String name, Remedy how, Remedy more, String command, String status) {
+public record SignIn(
+    String name,
+    Remedy how,
+    Remedy more,
+    String command,
+    String status,
+    Remedy line,
+    List<String> hosts) {
+
+  private static final Pattern HOST =
+      Pattern.compile("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+");
 
   public SignIn {
     Strings.requireNonBlank(name, "name");
@@ -27,5 +44,16 @@ public record SignIn(String name, Remedy how, Remedy more, String command, Strin
     Objects.requireNonNull(more, "more");
     Strings.requireNonBlank(command, "command");
     Strings.requireNonBlank(status, "status");
+    Objects.requireNonNull(line, "line");
+    hosts = List.copyOf(hosts);
+    if (hosts.isEmpty()) {
+      throw new IllegalArgumentException("a sign-in names the hosts its page's link is on");
+    }
+    for (var host : hosts) {
+      if (!HOST.matcher(host).matches()) {
+        throw new IllegalArgumentException(
+            "'" + host + "' is not a host in lower case with no port, path or trailing dot");
+      }
+    }
   }
 }

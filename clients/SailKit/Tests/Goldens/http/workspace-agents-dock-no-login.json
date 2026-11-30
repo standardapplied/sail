@@ -31,9 +31,17 @@
               }
             ],
             "sign_in": {
+              "hosts": [
+                "claude.com"
+              ],
               "how": [
                 {
                   "text": "You sign in when you send your first message."
+                }
+              ],
+              "line": [
+                {
+                  "text": "Sign in in your browser, then paste the code here."
                 }
               ],
               "word": "/login"

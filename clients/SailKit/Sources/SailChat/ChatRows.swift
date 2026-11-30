@@ -161,6 +161,26 @@ extension ChatModel {
         rows.lastIndex { if case let .signedOut(out) = $0.kind { out.asks } else { false } }
     }
 
+    /// The messages a sign-in sends again for the signed-out row `row`, oldest first: its own and
+    /// those of the signed-out turns straight before it, a message queued behind one that came back
+    /// signed out among them; none a sign-in sent again already.
+    public func heldBySignIn(at row: Int) -> [String] {
+        var held: [String] = []
+        for index in stride(from: row, through: signInFrom, by: -1) {
+            switch rows[index].kind {
+            case let .signedOut(out): held.insert(contentsOf: out.message.map { [$0] } ?? [], at: 0)
+            case .said: continue
+            default: return held
+            }
+        }
+        return held
+    }
+
+    /// A sign-in sends the messages it held again: no row before now is held again.
+    mutating func sentAgain() {
+        signInFrom = rows.count
+    }
+
     /// A message said: the signed-out row asking before it asks no more, its line kept.
     mutating func settleSignIn() {
         guard let row = signInAsked, case var .signedOut(out) = rows[row].kind else { return }

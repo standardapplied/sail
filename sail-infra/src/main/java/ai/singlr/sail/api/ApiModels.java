@@ -26,6 +26,7 @@ import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.harness.SessionForm;
+import ai.singlr.sail.harness.SignIn;
 import ai.singlr.sail.identity.ProjectScope;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.store.ChangeLog;
@@ -2278,8 +2279,9 @@ record AgentOffersResponse(
  * modes, the one a chat starts in, and whether a chat may take its sign-in inside ({@code chat}),
  * the same {@link Harness#chat} a chat's open reads; and, where a chat takes it and a terminal door
  * lets a client run the harness's own sign-in ({@code PtyMessage.Agent#signIn}), how a chat signs a
- * person in: the word typed in the harness to sign in, which a chat does not send, and the one line
- * New Session says of it ({@code chat.sign_in}).
+ * person in: the word typed in the harness to sign in, which a chat does not send, the one line New
+ * Session says of it, the line its sheet says beside the sign-in's terminal and the only hosts a
+ * link it prints is opened on ({@code chat.sign_in}, from {@link SignIn}).
  */
 record AgentOffer(
     Harness harness,
@@ -2347,8 +2349,18 @@ record AgentOffer(
               var signsIn = inside && chat.signsInInside();
               said.put("inside", signsIn);
               if (signsIn && terminal) {
+                var signIn = harness.signIn();
                 said.put(
-                    "sign_in", Map.of("word", chat.signInWord(), "how", CHAT_SIGN_IN.toMaps()));
+                    "sign_in",
+                    Map.of(
+                        "word",
+                        chat.signInWord(),
+                        "how",
+                        CHAT_SIGN_IN.toMaps(),
+                        "line",
+                        signIn.line().toMaps(),
+                        "hosts",
+                        signIn.hosts()));
               }
               m.put("chat", said);
             });

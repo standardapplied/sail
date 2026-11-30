@@ -149,15 +149,23 @@ public final class ChatConversation {
     }
 
     /// Takes `read`; a turn of the message this pane sent last coming back signed out asks for
-    /// the sign-in, holding that message.
+    /// the sign-in, holding that message and those signed out before it.
     private func take(_ read: ChatRead) {
         let asked = model.signInAsked
         model.take(read)
-        if let row = model.signInAsked, row != asked, case let .signedOut(out) = model.rows[row].kind, let sent = awaiting, out.message == sent {
-            awaiting = nil
-            signIn?.ask(self, holding: SignInFlow.Held(text: sent, inDraft: false))
+        if let row = model.signInAsked, row != asked, case let .signedOut(out) = model.rows[row].kind {
+            signIn?.foundSignedOut(signInWorkspace)
+            if let sent = awaiting, out.message == sent {
+                awaiting = nil
+                signIn?.ask(self, holding: held(at: row))
+            }
         }
         onChange()
+    }
+
+    /// What a sign-in sends again for the signed-out line at `row`.
+    private func held(at row: Int) -> [SignInFlow.Held] {
+        model.heldBySignIn(at: row).map { SignInFlow.Held(text: $0, inDraft: false) }
     }
 
     /// The workspace and harness whose sign-in it asks for.
@@ -170,29 +178,43 @@ public final class ChatConversation {
         await signIn?.read(signInWorkspace)
     }
 
-    /// The signed-out line's Sign In: the sign-in asked again, for the message its turn was sent for.
-    public func signInAgain() {
-        guard let row = model.signInAsked, case let .signedOut(out) = model.rows[row].kind else { return }
-        signIn?.ask(self, holding: out.message.map { SignInFlow.Held(text: $0, inDraft: false) })
+    /// The signed-out line's Sign In: its workspace read again; signed in by now, elsewhere
+    /// perhaps, the messages its turn and those signed out before it were sent for are sent again
+    /// at once, and otherwise the sign-in is asked for them.
+    public func signInAgain() async {
+        guard let signIn, signIn.word(of: signInWorkspace) != nil else { return }
+        await signIn.read(signInWorkspace)
+        guard let row = model.signInAsked else { return }
+        if signIn.signedIn(signInWorkspace) { return signedIn(held(at: row)) }
+        signIn.ask(self, holding: held(at: row))
     }
 
-    /// The workspace is signed in: `held` is sent, words from the draft leaving it.
-    func signedIn(_ held: SignInFlow.Held) {
-        if held.inDraft { clearing = held.text }
+    /// The workspace is signed in: each of `held` is sent, in order, words from the draft leaving
+    /// it; the signed-out lines before are a sign-in's no more.
+    func signedIn(_ held: [SignInFlow.Held]) {
+        guard !held.isEmpty else { return }
+        model.sentAgain()
+        if let draft = held.first(where: \.inDraft) { clearing = draft.text }
         guard let readers else { return }
-        Task { _ = await send(held.text, following: readers) }
+        Task {
+            for one in held {
+                _ = await send(one.text, following: readers)
+            }
+        }
     }
 
-    /// Whether `text` is the harness's sign-in word, which a chat never sends.
+    /// Whether `text` is the harness's sign-in word, which a chat never sends: its first word that
+    /// word in any case, alone or with more after it, as the harness reads it.
     private func isSignInWord(_ text: String) -> Bool {
-        guard let word = signIn?.word(of: signInWorkspace) else { return false }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines) == word
+        guard let word = signIn?.word(of: signInWorkspace), let first = text.split(whereSeparator: \.isWhitespace).first else { return false }
+        return first.lowercased() == word.lowercased()
     }
 
-    /// Whether `text` waits in the draft for the sign-in its workspace is known not to hold.
+    /// Whether `text` waits in the draft for the sign-in its workspace does not hold, read again
+    /// first where it was last read signed out.
     private func waitsForSignIn(_ text: String) -> Bool {
         guard let signIn, signIn.signedOut(signInWorkspace) else { return false }
-        return signIn.ask(self, holding: SignInFlow.Held(text: text, inDraft: true))
+        return signIn.ask(self, holding: [SignInFlow.Held(text: text, inDraft: true)])
     }
 
     /// The model's drawn rows are the view's.
@@ -212,8 +234,10 @@ public final class ChatConversation {
     public func send(_ text: String, following readers: ChatReaders) async -> String? {
         guard !text.allSatisfy(\.isWhitespace), chat != nil || !opening else { return text }
         self.readers = readers
+        await signIn?.reread(signInWorkspace)
+        guard chat != nil || !opening else { return text }
         if isSignInWord(text) {
-            signIn?.ask(self, holding: nil)
+            signIn?.ask(self, holding: [])
             return nil
         }
         if waitsForSignIn(text) { return text }

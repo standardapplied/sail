@@ -443,10 +443,14 @@ public final class WorkbenchView: NSView {
         kept = data
     }
 
-    /// The terminal for `pane`, on this Mac or reached as whoever is signed in now, in no tab yet.
-    func terminal(_ pane: Pane, start: TerminalPane.Start, points: Double) throws(ShellError) -> TerminalPane {
+    /// The terminal for `pane`, on this Mac or reached as whoever is signed in now, in no tab yet;
+    /// `kept`, its tickets stay that person's past a sign-out, so the end a sign-out asks of it
+    /// still reaches the runner, since Sail's sign-out forgets the session on this Mac alone.
+    func terminal(_ pane: Pane, start: TerminalPane.Start, points: Double, kept: Bool = false) throws(ShellError) -> TerminalPane {
         let reached = pane.place.onRunner ? signedIn() : nil
-        let tickets = reached.map { SignedInTickets(for: $0.handle, current: signedIn) }
+        let tickets = reached.map { reached in
+            kept ? SignedInTickets(for: reached.handle) { reached } : SignedInTickets(for: reached.handle, current: signedIn)
+        }
         return try TerminalPane(pane, start: start, host: host, runner: tickets, person: reached?.handle ?? "", fonts: fonts, points: points, look: look)
     }
 

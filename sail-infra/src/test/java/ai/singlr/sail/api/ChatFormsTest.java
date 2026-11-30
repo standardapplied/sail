@@ -39,7 +39,10 @@ class ChatFormsTest {
 
   private static final Harness CLAUDE = Harnesses.of("claude-code");
 
-  /** L10: Claude Code offers a chat in its chat modes, signing in inside; Codex offers none. */
+  /**
+   * L10: Claude Code offers a chat in its chat modes, signing in inside, with what its sign-in's
+   * sheet says and the one host a link it prints is opened on; Codex offers none.
+   */
   @Test
   void eachOfferSaysTheFormsItsHarnessTakesAndHowItChats() {
     var claude = new AgentOffer(CLAUDE, null, true, null, null, true).toMap();
@@ -57,7 +60,11 @@ class ChatFormsTest {
                 "word",
                 "/login",
                 "how",
-                List.of(Map.of("text", "You sign in when you send your first message."))),
+                List.of(Map.of("text", "You sign in when you send your first message.")),
+                "line",
+                List.of(Map.of("text", "Sign in in your browser, then paste the code here.")),
+                "hosts",
+                List.of("claude.com")),
             "modes",
             CLAUDE.chat().orElseThrow().modes().stream()
                 .map(

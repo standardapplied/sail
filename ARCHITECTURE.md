@@ -4065,7 +4065,7 @@ tick, never once each. An accept that fails while the listener stays bound (out 
 passed over after 100 ms and never ends the door. A presented ticket's credential is resolved
 again against the roster. The connection then keeps `TCP_NODELAY` and TCP keepalive (a vanished peer
 found dead within about a minute, its slot, attachment and write token released), speaks the unix
-socket's `SAILPTY7` frames for its ticket's one action on its one target alone (an open ticket
+socket's `SAILPTY8` frames for its ticket's one action on its one target alone (an open ticket
 creates one session in its project and attaches to it), and may end that one session only while it
 holds its write token, so an observer never ends one (`PtyTickets.Ticket#refusal`, the host's
 ownership check still deciding the kill), each frame decided again as on the unix
@@ -4095,7 +4095,7 @@ entry counts toward no cap and holds its name for no one. A listing asked while 
 refused, never a short page. Attaching to one is the ticket above. The same listing names the caller's own
 chats in the workspace beside them ("A chat in its workspace's listing", below).
 
-**Whose keyboard (`PtySession#attach`, `SAILPTY7`).** An `Attach` that asks to write names its
+**Whose keyboard (`PtySession#attach`, `SAILPTY8`).** An `Attach` that asks to write names its
 client, which keeps its name across its own reconnects, and says whether the person asked now
 (`takes`: an open, an explicit attach). A keyboard no client holds goes to one asked now, or to the
 session's opener; anyone else (an admin's restore) watches until it takes it. A keyboard the same

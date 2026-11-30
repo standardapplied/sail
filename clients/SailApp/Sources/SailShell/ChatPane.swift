@@ -75,7 +75,7 @@ final class ChatPane: NSView {
         addSubview(scrim)
         place(draft: pane.draft)
         rows.harness = conversation.agent.display
-        rows.onSignIn = { [weak self] in self?.conversation.signInAgain() }
+        rows.onSignIn = { [conversation] in Task { await conversation.signInAgain() } }
         conversation.onChange = { [weak self] in self?.changed() }
         drawNow()
     }

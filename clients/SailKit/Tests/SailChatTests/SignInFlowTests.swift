@@ -90,18 +90,60 @@ import Testing
         conversation.stopFollowing()
     }
 
-    /// The harness's sign-in word opens the sheet and is never sent, signed in or not; only the
-    /// word itself does; a cancel closes the sheet.
+    /// The harness's sign-in word opens the sheet and is never sent, signed in or not: a message
+    /// whose first word is the word, in any case, with words after it or not, as the harness reads
+    /// it; a cancel closes the sheet; the word further in is a message like any.
     @Test func theSignInWordOpensTheSheetAndIsNeverSent() async throws {
         let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
         desk.agents(as: "workspace-agents-dock-signed-in")
         let conversation = await made(desk, flow, readers: readers).conversation
-        #expect(await pressed(conversation, "  /login\n", following: readers) == "")
-        #expect(flow.sheet?.stage == .signingIn(link: nil) && posts(desk, ending: "/chats") == 0)
+        for word in ["  /login\n", "/LOGIN", "/login please", "/Login\tnow"] {
+            #expect(await pressed(conversation, word, following: readers) == "")
+            #expect(flow.sheet?.stage == .signingIn(link: nil) && posts(desk, ending: "/chats") == 0, "\(word.debugDescription) did not open the sheet")
+            flow.cancel()
+            #expect(flow.sheet == nil)
+        }
+        #expect(await pressed(conversation, "how do I /login?", following: readers) == "")
+        #expect(said(desk) == ["how do I /login?"] && flow.sheet == nil)
+        let calls = client(desk), unread = ChatConversation(chat: nil, place: dock, agent: claude) { calls }
+        unread.signIn = SignInFlow { calls }
+        #expect(await pressed(unread, "/login", following: readers) == "")
+        #expect(unread.signIn?.sheet != nil && said(desk) == ["how do I /login?"], "the word went out before its workspace's sign-in was read")
+        conversation.stopFollowing()
+    }
+
+    /// Before the sheet opens for a Send or the line's Sign In, the workspace is read again: signed
+    /// in by now, in a terminal, another window or another Mac, the message is just sent, and
+    /// nothing opens; a cancel leaves nothing that asks again once it is.
+    @Test func aWorkspaceSignedInSinceItWasReadIsSentToWithNoSheet() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        let watched = await made(desk, flow, readers: readers)
+        let conversation = watched.conversation
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        #expect(await pressed(conversation, "hi", following: readers) == "")
+        #expect(flow.sheet == nil && said(desk) == ["hi"], "a workspace signed in since its read asked for a sign-in")
+        let chat = try #require(conversation.chat)
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        try desk.append("signed_out", to: chat)
+        try desk.append("turn_ended", to: chat)
+        await watched.until { $0.model.signInAsked != nil }
+        try #require(flow.sheet != nil)
         flow.cancel()
-        #expect(flow.sheet == nil)
-        #expect(await pressed(conversation, "/login please", following: readers) == "")
-        #expect(said(desk) == ["/login please"] && flow.sheet == nil)
+        #expect(await pressed(conversation, "again", following: readers) == "again")
+        try #require(flow.sheet != nil, "a workspace still signed out took a message")
+        flow.cancel()
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        #expect(conversation.draft("again") == "again")
+        #expect(await pressed(conversation, "again", following: readers) == "")
+        #expect(flow.sheet == nil && said(desk) == ["hi", "again"], "a cancel left the workspace asking for a sign-in it holds")
+        await watched.until { $0.model.rows.count == 3 }
+        try desk.append("signed_out", to: chat)
+        await watched.until { $0.model.signInAsked == 3 }
+        flow.cancel()
+        await conversation.signInAgain()
+        #expect(flow.sheet == nil, "the line's Sign In opened a sheet for a workspace signed in")
+        await watched.until { $0.model.rows.count == 6 }
+        #expect(said(desk) == ["hi", "again", "hi", "again"], "the messages that found no sign-in were not each sent again once")
         conversation.stopFollowing()
     }
 
@@ -164,14 +206,15 @@ import Testing
         await watched.until { $0.model.signInAsked != nil }
         flow.cancel()
         #expect(conversation.model.signInAsked == 1 && said(desk) == [Self.asked])
-        conversation.signInAgain()
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        await conversation.signInAgain()
         #expect(flow.sheet?.stage == .signingIn(link: nil))
         desk.agents(as: "workspace-agents-dock-signed-in")
         await Self.ended(flow)
         await watched.until { $0.model.rows.count == 3 }
         #expect(said(desk) == [Self.asked, Self.asked])
-        conversation.signInAgain()
-        #expect(flow.sheet == nil, "a line that asks no more signed in again")
+        await conversation.signInAgain()
+        #expect(flow.sheet == nil && said(desk) == [Self.asked, Self.asked], "a line that asks no more signed in again")
         conversation.stopFollowing()
     }
 
@@ -181,7 +224,7 @@ import Testing
     /// does nothing.
     @Test func aSignInThatEndsSignedOutFailsAndTriesAgain() async throws {
         let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
-        #expect(!flow.printed(Self.link), "a link opened with no sheet up")
+        #expect(flow.printed { [Self.link.absoluteString] } == nil, "a link opened with no sheet up")
         flow.retry()
         flow.cancel()
         await Self.ended(flow)
@@ -190,7 +233,7 @@ import Testing
         _ = await pressed(conversation, Self.asked, following: readers)
         flow.retry()
         #expect(flow.sheet?.run == 1, "a sign-in still running ran again")
-        #expect(flow.printed(Self.link) && !flow.printed(URL(string: "https://example.com")!))
+        #expect(flow.printed { [Self.link.absoluteString] } == Self.link && flow.printed { ["https://claude.com/other"] } == nil)
         #expect(flow.sheet?.link == Self.link)
         await Self.ended(flow)
         #expect(flow.sheet?.stage == .failed(link: Self.link) && flow.sheet?.link == Self.link)
@@ -213,6 +256,7 @@ import Testing
         let ending = Task { await held.ended(run: 1) }
         await gate.holding()
         held.cancel()
+        desk.agents(as: "workspace-agents-dock-signed-out")
         _ = await pressed(other.conversation, Self.asked, following: readers)
         gate.release()
         await ending.value
@@ -220,6 +264,79 @@ import Testing
         #expect(said(desk).isEmpty, "an end read after a cancel sent the message")
         conversation.stopFollowing()
         other.conversation.stopFollowing()
+    }
+
+    /// A message queued behind one whose turn came back signed out comes back signed out too: the
+    /// sheet opens for it, holding both, and once signed in each is sent again once, in order.
+    @Test func aMessageQueuedBehindASignedOutOneIsSentAgainAfterIt() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        let watched = await made(desk, flow, readers: readers)
+        let conversation = watched.conversation
+        #expect(await pressed(conversation, "The berths", following: readers) == "")
+        let chat = try #require(conversation.chat)
+        desk.turnOpen(chat, true)
+        #expect(await pressed(conversation, "The piers", following: readers) == "")
+        let queued = try #require(desk.queued(in: chat).first)
+        desk.turnOpen(chat, false)
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        try desk.append("signed_out", to: chat)
+        try desk.append("turn_ended", to: chat)
+        await watched.until { $0.model.signInAsked == 1 }
+        #expect(flow.sheet == nil, "the sheet opened for a turn this pane did not send last")
+        try desk.append("delivered", to: chat, ["message": queued])
+        try desk.append("signed_out", to: chat)
+        try desk.append("turn_ended", to: chat)
+        await watched.until { $0.model.signInAsked == 3 }
+        try #require(flow.sheet != nil, "the queued message's turn did not open the sheet")
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        await Self.ended(flow)
+        await watched.until { $0.model.rows.count == 6 }
+        #expect(said(desk) == ["The berths", "The piers", "The berths", "The piers"])
+        #expect(conversation.model.rows.suffix(2).map(\.kind) == [.said("The berths"), .said("The piers")])
+        try desk.append("signed_out", to: chat)
+        await watched.until { $0.model.signInAsked == 6 }
+        #expect(conversation.model.heldBySignIn(at: 6) == ["The piers"], "a message a sign-in sent again was held again")
+        conversation.stopFollowing()
+    }
+
+    /// The chats of one workspace read its sign-in once between them: a read asked while one is
+    /// under way waits for it, so N chats start one status run, not N.
+    @Test func theChatsOfAWorkspaceShareOneReadOfItsSignIn() async throws {
+        let desk = try Self.signedOut(), gate = HoldingDesk(desk, holding: "/agents")
+        let calls = client(gate), flow = SignInFlow { calls }
+        let conversations = (0 ..< 3).map { _ in ChatConversation(chat: nil, place: dock, agent: claude) { calls } }
+        conversations.forEach { $0.signIn = flow }
+        let first = Task { await conversations[0].readSignIn() }
+        await gate.holding()
+        let others = conversations.dropFirst().map { conversation in Task { await conversation.readSignIn() } }
+        await Task.yield()
+        gate.release()
+        await first.value
+        for other in others {
+            await other.value
+        }
+        #expect(gate.arrived == 1, "\(gate.arrived) reads of one workspace's sign-in")
+        #expect(flow.word(of: conversations[2].signInWorkspace) == "/login" && flow.signedOut(conversations[2].signInWorkspace))
+    }
+
+    /// Frame A's link: only an `https` one on a host the harness declares for its sign-in opens,
+    /// by itself or from the button; a link the workspace's profile printed first, or one on a
+    /// host that only looks like it, never does, and the button stays off until the real one.
+    @Test func onlyALinkOnTheHarnesssOwnHostOpens() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        let conversation = await made(desk, flow, readers: readers).conversation
+        _ = await pressed(conversation, Self.asked, following: readers)
+        let sheet = try #require(flow.sheet)
+        #expect(sheet.signIn.lineSaid == "Sign in in your browser, then paste the code here." && sheet.signIn.hosts == ["claude.com"])
+        let lookalikes = [
+            "https://evil.example/login", "https://claude.com.evil.example/x", "https://claude.com@evil.example/",
+            "https://CLAUDE.COM/x", "https://claude.com./x", "https://claude.com:443/x", "http://claude.com/x",
+        ]
+        #expect(flow.printed { lookalikes } == nil && flow.sheet?.link == nil, "a link not on the harness's host was taken")
+        #expect(flow.printed { ["https://evil.example/login", Self.link.absoluteString] } == Self.link)
+        #expect(flow.sheet?.link == Self.link)
+        conversation.stopFollowing()
     }
 
     /// A second chat in the same workspace waits on the one sheet up; signed in, both go on, each
@@ -274,12 +391,12 @@ import Testing
         let chat = try #require(conversation.chat)
         try desk.append("signed_out", to: chat)
         await watched.until { $0.model.signInAsked != nil }
-        conversation.signInAgain()
+        await conversation.signInAgain()
         #expect(flow.sheet == nil && said(desk) == ["/login", Self.asked])
         let unfollowed = ChatConversation(chat: nil, place: dock, agent: claude) { nil }
         unfollowed.signIn = SignInFlow { nil }
         await unfollowed.readSignIn()
-        unfollowed.signedIn(SignInFlow.Held(text: Self.asked, inDraft: false))
+        unfollowed.signedIn([SignInFlow.Held(text: Self.asked, inDraft: false)])
         #expect(unfollowed.model.sending.isEmpty)
         conversation.stopFollowing()
     }

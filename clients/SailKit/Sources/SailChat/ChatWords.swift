@@ -26,8 +26,6 @@ public enum ChatWords {
         "Sign in to \(display)"
     }
 
-    /// The sign-in sheet's one line above its terminal.
-    public static let signInLine = "Sign in in your browser, then paste the code here."
     public static let signIn = "Sign In"
     public static let openSignInPage = "Open Sign-In Page"
     public static let tryAgain = "Try Again"

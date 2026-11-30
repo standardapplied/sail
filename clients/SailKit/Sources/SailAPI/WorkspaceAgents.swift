@@ -77,14 +77,34 @@ public struct AgentChat: Codable, Equatable, Sendable {
 }
 
 /// How a chat signs a person in: the word typed in the harness to sign in (`/login`), which a chat
-/// never sends, and the one line New Session says of it, in the server's words.
+/// never sends; the one line New Session says of it, and the one its sheet says beside the
+/// sign-in's terminal (`line`), in the server's words; and the hosts the harness's sign-in prints
+/// its page's link on, the only ones such a link is opened on.
 public struct ChatSignIn: Codable, Equatable, Sendable {
     public let word: String
     public let how: [RemedyPart]
+    public let line: [RemedyPart]
+    public let hosts: [String]
 
     /// The line as a sentence a person reads; nil when it names a command.
     public var said: String? {
         how.sentence
+    }
+
+    /// The sheet's line as a sentence a person reads; nil when it names a command.
+    public var lineSaid: String? {
+        line.sentence
+    }
+
+    /// `address` as a sign-in's sheet opens it in the person's browser: `https`, on one of
+    /// ``hosts`` exactly, no other case, no trailing dot, no port and no name or password before
+    /// its host; nil for any other, since the workspace's own profile prints into the sign-in's
+    /// terminal before the harness does.
+    public func opens(_ address: String) -> URL? {
+        guard let parts = URLComponents(string: address), parts.scheme == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil, let host = parts.percentEncodedHost, hosts.contains(host)
+        else { return nil }
+        return parts.url
     }
 }
 

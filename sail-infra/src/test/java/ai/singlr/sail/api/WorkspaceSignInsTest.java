@@ -6,7 +6,6 @@
 package ai.singlr.sail.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.ContainerExec;
 import ai.singlr.sail.engine.ScriptedShellExecutor;
@@ -119,32 +118,39 @@ class WorkspaceSignInsTest {
   }
 
   /**
-   * A status that hangs costs only its own harness, within its bound: the others are still said,
-   * and the read ends well inside {@link WorkspaceSignIns#TIMEOUT}.
+   * A status that hangs costs only its own harness, within its bound: Claude Code's waits on a pipe
+   * no one writes, and Codex is still said.
    */
   @Test
   @EnabledOnOs(OS.LINUX)
   void aStatusThatHangsCostsOnlyItsOwnHarness() throws Exception {
-    binary("claude", "exec sleep 30\n");
+    pipes("never");
+    binary("claude", "read x < \"$HOME/never\"\nexit 0\n");
     binary("codex", "exit 0\n");
-    var started = System.nanoTime();
 
     assertEquals("codex\n", heldHere());
-    var took = Duration.ofNanos(System.nanoTime() - started);
-    assertTrue(took.compareTo(WorkspaceSignIns.TIMEOUT) < 0, "the read took " + took);
   }
 
-  /** The statuses run side by side: two slow ones cost about one. */
+  /**
+   * The statuses run side by side: each waits on the other through a pipe, so both are said only
+   * when both run at once; one after the other, the first waits out its bound and neither is.
+   */
   @Test
   @EnabledOnOs(OS.LINUX)
   void theStatusesRunSideBySide() throws Exception {
-    binary("claude", "sleep 2.7\nexit 0\n");
-    binary("codex", "sleep 2.7\nexit 0\n");
-    var started = System.nanoTime();
+    pipes("a", "b");
+    binary("claude", "printf x > \"$HOME/a\"\nread x < \"$HOME/b\"\nexit 0\n");
+    binary("codex", "read x < \"$HOME/a\"\nprintf x > \"$HOME/b\"\nexit 0\n");
 
     assertEquals("claude-code\ncodex\n", heldHere());
-    var took = Duration.ofNanos(System.nanoTime() - started);
-    assertTrue(took.compareTo(Duration.ofSeconds(4)) < 0, "the read took " + took);
+  }
+
+  /** Named pipes {@code names} in {@code home}, which open only once both ends are opened. */
+  private void pipes(String... names) throws Exception {
+    for (var name : names) {
+      var made = new ProcessBuilder("mkfifo", home.resolve(name).toString()).inheritIO().start();
+      assertEquals(0, made.waitFor(), "mkfifo " + name);
+    }
   }
 
   /** A harness the workspace does not hold is not signed in, and the read still answers. */

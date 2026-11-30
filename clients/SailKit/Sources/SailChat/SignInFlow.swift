@@ -7,8 +7,9 @@ import SailWorkbench
 /// wait for it. One sheet at a time, for one workspace; every chat there that asks waits on it,
 /// and once the sign-in's session ended with the workspace signed in, the sheet closes and each
 /// message is sent. What each workspace says of its harness's sign-in (the word typed to sign in,
-/// whether it holds one) is read from its agents; a harness that declares no word signs no one in
-/// here: no sheet, the chat as it was.
+/// the sheet's line, the hosts its link is on, whether it holds one) is read from its agents, one
+/// read at a time for all its chats; a harness that declares no word signs no one in here: no
+/// sheet, the chat as it was.
 @MainActor
 public final class SignInFlow {
     /// A harness in a workspace, whose sign-in the workspace holds or not.
@@ -29,11 +30,12 @@ public final class SignInFlow {
         case failed(link: URL?)
     }
 
-    /// The sheet up: the workspace it signs in, its harness's name, how far the sign-in got, and
-    /// which run of it this is, each Try Again the next.
+    /// The sheet up: the workspace it signs in, its harness's name and what it says of its sign-in,
+    /// how far the sign-in got, and which run of it this is, each Try Again the next.
     public struct Sheet: Equatable, Sendable {
         public let workspace: Workspace
         public let display: String
+        public let signIn: ChatSignIn
         public internal(set) var stage: Stage
         public internal(set) var run: Int
 
@@ -58,17 +60,19 @@ public final class SignInFlow {
     }
 
     private struct Known {
-        let word: String?
+        let signIn: ChatSignIn?
         let signedIn: Bool?
     }
 
     private struct Waiting {
         weak var conversation: ChatConversation?
-        let held: Held?
+        let held: [Held]
     }
 
     public private(set) var sheet: Sheet?
     private var known: [Workspace: Known] = [:]
+    /// The read of each workspace under way, which every chat asking meanwhile waits for.
+    private var reading: [Workspace: Task<Void, Never>] = [:]
     private var waiting: [Waiting] = []
     private var runs = 0
     private let client: @MainActor () -> SailClient?
@@ -82,7 +86,7 @@ public final class SignInFlow {
     /// The word typed in a chat to sign in to `workspace`'s harness, which is never sent; nil where
     /// a chat signs no one in there, or before it was read.
     public func word(of workspace: Workspace) -> String? {
-        known[workspace]?.word
+        known[workspace]?.signIn?.word
     }
 
     /// Whether `workspace` said it holds no sign-in of its harness the last time it was read.
@@ -90,25 +94,53 @@ public final class SignInFlow {
         known[workspace]?.signedIn == false
     }
 
-    /// What `workspace`'s agents say of its harness's sign-in now; a read that fails changes
-    /// nothing known.
+    /// Whether `workspace` said it holds a sign-in of its harness the last time it was read.
+    public func signedIn(_ workspace: Workspace) -> Bool {
+        known[workspace]?.signedIn == true
+    }
+
+    /// What `workspace`'s agents say of its harness's sign-in now, read once for every chat that
+    /// asks while the read is under way; a read that fails changes nothing known.
     public func read(_ workspace: Workspace) async {
+        if let underWay = reading[workspace] { return await underWay.value }
+        let read = Task { await fetch(workspace) }
+        reading[workspace] = read
+        await read.value
+        if reading[workspace] == read { reading[workspace] = nil }
+    }
+
+    /// `workspace` read again where a message is about to rest on it: never read, or last read
+    /// signed out, which a sign-in elsewhere may have mended since. Last read signed in, it is
+    /// taken at its word, since a turn that finds it signed out says so; and where its harness
+    /// signs no one in here, nothing rests on it.
+    func reread(_ workspace: Workspace) async {
+        guard known[workspace].map({ $0.signIn != nil && $0.signedIn != true }) ?? true else { return }
+        await read(workspace)
+    }
+
+    /// A turn in `workspace` came back signed out: so it is now, until it is read again.
+    func foundSignedOut(_ workspace: Workspace) {
+        guard let signIn = known[workspace]?.signIn else { return }
+        known[workspace] = Known(signIn: signIn, signedIn: false)
+    }
+
+    private func fetch(_ workspace: Workspace) async {
         guard case let .workspace(project, name) = workspace.place, let client = client(),
               let agents = try? await client.send(.agents(workspace: name, project: project)) else { return }
         let offer = agents.offered.first { $0.harness == workspace.harness }
-        known[workspace] = Known(word: offer?.chat?.signIn?.word, signedIn: offer?.signIn?.signedIn)
+        known[workspace] = Known(signIn: offer?.chat?.signIn, signedIn: offer?.signIn?.signedIn)
     }
 
     /// `conversation` asks for its workspace's sign-in, `held` waiting for it: the sheet opens for
     /// that workspace, or it waits on the one up for it. False, nothing asked, where its harness
     /// signs no one in, or while another workspace's sheet is up.
     @discardableResult
-    func ask(_ conversation: ChatConversation, holding held: Held?) -> Bool {
+    func ask(_ conversation: ChatConversation, holding held: [Held]) -> Bool {
         let workspace = conversation.signInWorkspace
-        guard word(of: workspace) != nil, sheet.map({ $0.workspace == workspace }) ?? true else { return false }
+        guard let signIn = known[workspace]?.signIn, sheet.map({ $0.workspace == workspace }) ?? true else { return false }
         if sheet == nil {
             runs += 1
-            sheet = Sheet(workspace: workspace, display: conversation.agent.display, stage: .signingIn(link: nil), run: runs)
+            sheet = Sheet(workspace: workspace, display: conversation.agent.display, signIn: signIn, stage: .signingIn(link: nil), run: runs)
         }
         waiting.removeAll { $0.conversation == nil || $0.conversation === conversation }
         waiting.append(Waiting(conversation: conversation, held: held))
@@ -126,13 +158,16 @@ public final class SignInFlow {
         onChange()
     }
 
-    /// The sheet's terminal shows `link`: whether to open it in the browser now, only the first a
-    /// run printed.
-    public func printed(_ link: URL) -> Bool {
-        guard case .signingIn(nil)? = sheet?.stage else { return false }
-        sheet?.stage = .signingIn(link: link)
+    /// The sheet's terminal printed more: while its run has no link yet, `addresses`, what the
+    /// terminal finished printing, is read, and the first its harness's sign-in opens
+    /// (``ChatSignIn/opens(_:)``) is the run's link, which it returns to open in the browser now,
+    /// once. No other address it printed is ever opened.
+    public func printed(_ addresses: () -> [String]) -> URL? {
+        guard let sheet, case .signingIn(nil) = sheet.stage,
+              let link = addresses().lazy.compactMap(sheet.signIn.opens).first else { return nil }
+        self.sheet?.stage = .signingIn(link: link)
         onChange()
-        return true
+        return link
     }
 
     /// Run `run`'s session ended, for whatever reason, and the workspace is read again: signed in,
@@ -141,7 +176,7 @@ public final class SignInFlow {
     /// whether it ended then or while the workspace was read.
     public func ended(run: Int) async {
         guard let asked = sheet, asked.run == run else { return }
-        await read(asked.workspace)
+        await fetch(asked.workspace)
         guard let sheet, sheet.run == asked.run else { return }
         guard known[sheet.workspace]?.signedIn == true else {
             self.sheet?.stage = .failed(link: sheet.link)
@@ -152,7 +187,7 @@ public final class SignInFlow {
         self.sheet = nil
         onChange()
         for one in went {
-            if let held = one.held { one.conversation?.signedIn(held) }
+            one.conversation?.signedIn(one.held)
         }
     }
 

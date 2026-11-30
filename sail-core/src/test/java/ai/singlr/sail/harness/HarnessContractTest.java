@@ -232,6 +232,40 @@ class HarnessContractTest {
           command.startsWith(harness.binaryName() + " "),
           "the sign-in is made and read by the harness itself, never by Sail: " + command);
     }
+    assertFalse(signIn.line().isEmpty(), harness.yamlName());
+    assertEquals(
+        List.of(), signIn.line().commands(), "the sheet's line is words: " + signIn.line());
+  }
+
+  /**
+   * A sign-in's hosts are plain hosts a client compares a link's host with exactly: a scheme, a
+   * port, a path, a trailing dot, upper case, a name with no dot or no host at all is refused.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://claude.com",
+        "claude.com:443",
+        "claude.com/",
+        "claude.com.",
+        "Claude.com",
+        "localhost",
+        "user@claude.com",
+        ".claude.com",
+        ""
+      })
+  void aSignInsHostIsAPlainHost(String host) {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new SignIn(
+                "Yours",
+                Remedy.of("Sign in."),
+                Remedy.NONE,
+                "x in",
+                "x status",
+                Remedy.of("Here."),
+                List.of(host)));
   }
 
   /**

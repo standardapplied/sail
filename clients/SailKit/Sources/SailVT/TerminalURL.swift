@@ -26,18 +26,11 @@ public enum TerminalURL {
         return nil
     }
 
-    /// The first `https` address in `text`, as ``find(in:at:)`` reads one; nil where there is none.
-    /// What a sign-in sheet opens in the browser by itself: the harness's own link, nothing else
-    /// of what it printed read.
-    public static func firstSecure(in text: String) -> URL? {
-        guard let pattern else { return nil }
+    /// Every address in `text`, in order, each as ``find(in:at:)`` reads one.
+    public static func addresses(in text: String) -> [String] {
+        guard let pattern else { return [] }
         let line = text as NSString
-        for match in pattern.matches(in: text, range: NSRange(location: 0, length: line.length)) {
-            if let url = URL(string: trimmed(line.substring(with: match.range))), url.scheme?.lowercased() == "https", url.host != nil {
-                return url
-            }
-        }
-        return nil
+        return pattern.matches(in: text, range: NSRange(location: 0, length: line.length)).map { trimmed(line.substring(with: $0.range)) }
     }
 
     /// `address` less what ends a sentence after it, and closing brackets it never opened.

@@ -449,6 +449,25 @@ func answer<Response>(
         #expect(gone.refusal?.code == .known(.ownerGone) && gone.offered.isEmpty && gone.owner == nil)
     }
 
+    /// A chat's sign-in says the sheet's line and the hosts its harness's sign-in link is on, and
+    /// opens a link only where it is `https` on one of them exactly: a host that only looks like
+    /// it, another case, a trailing dot, a port or a name before the host is refused.
+    @Test func aChatsSignInOpensALinkOnlyOnItsHarnesssOwnHost() throws {
+        let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(response(try Exchange("workspace-agents-dock-signed-out")))
+        let signIn = try #require(agents.offered.first?.chat?.signIn)
+        #expect(signIn.lineSaid == "Sign in in your browser, then paste the code here." && signIn.hosts == ["claude.com"])
+        let link = "https://claude.com/cai/oauth/authorize?code=true&state=s"
+        #expect(signIn.opens(link) == URL(string: link))
+        for refused in [
+            "https://claude.com.evil.example/cai", "https://evilclaude.com/", "https://claude.com@evil.example/", "https://me@claude.com/",
+            "https://me:pw@claude.com/", "https://CLAUDE.COM/cai", "https://Claude.com/cai", "https://claude.com./cai",
+            "https://claude.com:443/cai", "https://claude.com:8443/cai", "http://claude.com/cai", "HTTPS://claude.com/cai",
+            "https://evil.example/?https://claude.com/", "javascript:alert(1)", "https://claude.com\\@evil.example/", "",
+        ] {
+            #expect(signIn.opens(refused) == nil, "\(refused) was opened")
+        }
+    }
+
     /// On a box with no terminal door the server offers Claude Code alone, for a chat, and the app
     /// reads that offer as it reads it beside a door but for its forms and its chat's sign-in, which
     /// are the server's: it holds no rule of doors.
