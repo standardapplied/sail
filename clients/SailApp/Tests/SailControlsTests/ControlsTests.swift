@@ -347,6 +347,25 @@ import Testing
         #expect(!button.hovered)
     }
 
+    /// The pointer put over a control by one that knows where it is (a list, the drive, a test)
+    /// stays put as the control comes into a window and changes look: no reading of AppKit's own
+    /// pointer, which may be anywhere, overrules it; only leaving the window does.
+    @Test func aPointerPutOverAControlStaysThroughAWindowAndALook() {
+        let button = Self.sized(SailButton("Open", kind: .quiet, look: .light, target: nil, action: nil))
+        Hover.put(over: button, true)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView?.addSubview(button)
+        window.orderFront(nil)
+        #expect(button.hovered, "coming into a window, the button gave up the pointer put over it")
+        for name in [NSAppearance.Name.darkAqua, .aqua] {
+            button.appearance = NSAppearance(named: name)
+            #expect(button.hovered, "a change of look to \(name.rawValue) gave up the pointer put over it")
+        }
+        button.removeFromSuperview()
+        #expect(!button.hovered, "out of its window, it kept the pointer")
+    }
+
     /// A control hidden under the pointer gives its hover up, and shown again does not come back
     /// already lit, where the pointer is elsewhere: a tab's ×, a row's +.
     @Test func aControlHiddenUnderThePointerComesBackAtRest() throws {

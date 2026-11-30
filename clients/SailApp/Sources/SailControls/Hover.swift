@@ -20,6 +20,9 @@ package final class Hover: NSView {
     /// Where the pointer is in the window, when the control's holder knows better than AppKit (a
     /// list or a panel the drive and the tests place it over); nil, unknown.
     private let pointer: (@MainActor () -> NSPoint?)?
+    /// Put there by one that knows where the pointer is (``put(over:_:)``): no reading of AppKit's
+    /// pointer overrules it, only AppKit's own events, a hide or leaving the window.
+    private var placed = false
 
     /// Over `control`, or only over the part of it `area` says (a button's box inside its halo's
     /// room), telling it of each change; `moves`, of every move over it too.
@@ -58,12 +61,15 @@ package final class Hover: NSView {
     package static func put(over control: NSView, _ over: Bool) {
         guard let hover = of(control) else { return }
         let area = hover.area?() ?? control.bounds
+        hover.placed = over
         hover.set(over ? NSPoint(x: area.midX, y: area.midY) : nil, over: over)
     }
 
     /// The pointer put at `point` over `control`, in its own coordinates.
     package static func put(over control: NSView, at point: NSPoint) {
-        of(control)?.set(point)
+        guard let hover = of(control) else { return }
+        hover.placed = true
+        hover.set(point)
     }
 
     /// The pointer at `point` over the control (its own coordinates), or off it (nil); over its
@@ -76,8 +82,9 @@ package final class Hover: NSView {
         if changed { told() }
     }
 
-    /// Read again from where the pointer is now.
+    /// Read again from where the pointer is now, unless it was put there.
     private func seed() {
+        guard !placed else { return }
         guard let control, let window, !control.isHiddenOrHasHiddenAncestor, let at = pointer.map({ $0() }) ?? Self.pointer(in: window) else { return set(nil) }
         set(control.convert(at, from: nil))
     }
@@ -87,14 +94,23 @@ package final class Hover: NSView {
     }
 
     override package func mouseEntered(with event: NSEvent) {
+        placed = false
         set(at(event))
     }
 
     override package func mouseMoved(with event: NSEvent) {
+        placed = false
         set(at(event))
     }
 
     override package func mouseExited(with _: NSEvent) {
+        placed = false
+        set(nil)
+    }
+
+    /// Off the control, wherever it was put.
+    private func leave() {
+        placed = false
         set(nil)
     }
 
@@ -104,7 +120,7 @@ package final class Hover: NSView {
 
     override package func viewDidHide() {
         super.viewDidHide()
-        set(nil)
+        leave()
     }
 
     override package func viewDidUnhide() {
@@ -114,7 +130,7 @@ package final class Hover: NSView {
 
     override package func viewWillMove(toWindow window: NSWindow?) {
         super.viewWillMove(toWindow: window)
-        set(nil)
+        if window == nil { leave() }
     }
 
     override package func viewDidMoveToWindow() {
@@ -128,6 +144,6 @@ package final class Hover: NSView {
     }
 
     @objc private func appLeft() {
-        set(nil)
+        leave()
     }
 }
