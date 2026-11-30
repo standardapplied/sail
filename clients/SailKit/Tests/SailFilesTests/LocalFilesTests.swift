@@ -58,9 +58,9 @@ import Testing
         private var events: AsyncStream<FilesSession.Event>.AsyncIterator
         var now = 0.0
 
-        init(_ folder: String, home: String, limit: Int = LocalFiles.limit) {
+        init(_ folder: String, home: String, limit: Int = LocalFiles.limit, readCap: Int64 = OpenFile.limit) {
             let beats = beats
-            files = LocalFiles(folder: folder, named: LocalWorkspaces.shown(folder, home: home), home: home, limit: limit) { _ in await beats.sleep() }
+            files = LocalFiles(folder: folder, named: LocalWorkspaces.shown(folder, home: home), home: home, limit: limit, readCap: readCap) { _ in await beats.sleep() }
             tree = FileTree(folder: FileName(folder), named: LocalWorkspaces.shown(folder, home: home), home: home)
             events = files.events.makeAsyncIterator()
             files.start()
@@ -336,9 +336,10 @@ import Testing
         #expect(panel.names == shown, "the home listed again shut a link opened in it")
     }
 
-    /// A Documents that is itself a link guards the folder it leads to: a link into that folder is
-    /// not followed by a listing either, and opening it lists it.
-    @Test func aDocumentsThatIsALinkGuardsTheFolderItLeadsTo() async throws {
+    /// A listing guards the home's folders by name, as the list does, never looking behind one that
+    /// is a link: a Documents that is itself a link guards nothing, so it and a link into the folder
+    /// it leads to are followed as any link inside the workspace.
+    @Test func aDocumentsThatIsALinkGuardsNothing() async throws {
         let disk = Scratch()
         let home = disk.folder("home")
         disk.file("home/real-docs/papers/draft.md")
@@ -346,10 +347,10 @@ import Testing
         disk.link("home/papers", to: "real-docs/papers")
         let panel = Panel(home, home: home)
         await panel.until { $0.tree.rootKnown }
-        let papers = FileName(home + "/papers")
-        #expect(panel.tree.entry(at: papers)?.target == .known(.other), "a link into a linked Documents was followed: \(String(describing: panel.tree.entry(at: papers)))")
-        panel.files.send(panel.tree.open(papers))
-        await panel.until { $0.row("draft.md") != nil }
+        for name in ["Documents", "papers"] {
+            let entry = panel.tree.entry(at: FileName(home + "/" + name))
+            #expect(entry?.target == .known(.folder), "\(name) was guarded through a linked Documents: \(String(describing: entry))")
+        }
     }
 
     @Test func aPathThatLeadsBackOrIsNoFolderIsRefusedInWords() throws {
@@ -414,21 +415,22 @@ import Testing
     }
 
     /// A file past what a pane shows is read to that bound and no further, never to its end: the
-    /// pane says it is too large, as it says of a runner's.
+    /// pane says it is too large, as it says of a runner's. The bound is the pane's; a small one
+    /// proves it here.
     @Test func aFilePastWhatAPaneShowsIsReadToThatBoundAlone() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), sail = disk.folder("home/sail")
-        let large = try FileHandle(forWritingTo: URL(filePath: disk.file("home/sail/large.log")))
-        try large.truncate(atOffset: UInt64(LocalFiles.readCap) + 10)
-        try large.close()
-        let panel = Panel(sail, home: home)
+        #expect(LocalFiles(folder: sail, named: "~/sail", home: home).readCap == OpenFile.limit)
+        let cap: Int64 = 10
+        disk.file("home/sail/large.log", String(repeating: "x", count: Int(cap) + 10))
+        let panel = Panel(sail, home: home, readCap: cap)
         await panel.until { $0.tree.rootKnown }
         panel.files.send([.filesRead(id: 8, path: FileName(sail + "/large.log"), offset: 0, length: OpenFile.limit + 1)])
         await panel.until { Self.ended(8, in: $0.heard) }
         let read = Self.answers(8, in: panel.heard)
         let total = read.reduce(0) { total, frame in if case let .filesData(_, _, piece, _, _, _) = frame { total + piece.count } else { total } }
         guard case let .filesData(_, _, _, eof, whole, digest) = read.last else { Issue.record("\(read.last as Any)"); return }
-        #expect(Int64(total) == LocalFiles.readCap && !eof && !whole && digest.count == 64)
+        #expect(Int64(total) == cap && !eof && !whole && digest.count == 64)
     }
 
     @Test func aReadOrAStatThatCannotBeAnsweredIsRefusedInWords() async throws {
@@ -638,7 +640,7 @@ import Testing
         try aged()
         disk.link("home/sail/out", to: outside)
         let beats = Beats()
-        let files = LocalFiles(folder: sail, named: "~/sail", home: home, limit: 10) { _ in await beats.sleep() }
+        let files = LocalFiles(folder: sail, named: "~/sail", home: home, limit: 10, readCap: OpenFile.limit) { _ in await beats.sleep() }
         var events = files.events.makeAsyncIterator()
         files.start()
         func version(_ name: String) -> String {
@@ -676,7 +678,7 @@ import Testing
         let disk = Scratch()
         let home = disk.folder("home"), sail = disk.folder("home/sail")
         let beats = Beats()
-        let files = LocalFiles(folder: sail, named: "~/sail", home: home, limit: 10) { _ in await beats.sleep() }
+        let files = LocalFiles(folder: sail, named: "~/sail", home: home, limit: 10, readCap: OpenFile.limit) { _ in await beats.sleep() }
         var events = files.events.makeAsyncIterator()
         files.start()
         let version = try LocalDisk.node(Array(sail.utf8), following: false).get().version

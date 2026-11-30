@@ -244,9 +244,10 @@ func suite() throws -> UserDefaults {
         }
     }
 
-    /// A Documents that is itself a link guards the folder it leads to: a workspace kept by that
-    /// folder's real path is not looked at by the list alone either.
-    @Test func aDocumentsThatIsALinkGuardsTheFolderItLeadsTo() async throws {
+    /// The guarded folders are the home's by name, never resolved: a Documents that is itself a link
+    /// guards nothing, and a workspace kept by the real path of the folder it leads to is looked at
+    /// as any folder.
+    @Test func aDocumentsThatIsALinkGuardsNothing() async throws {
         let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home"), papers = disk.folder("home/real-docs/papers")
         disk.link("home/Documents", to: "real-docs")
@@ -254,8 +255,31 @@ func suite() throws -> UserDefaults {
         let list = LocalWorkspaces(home: home, defaults: defaults)
         try FileManager.default.removeItem(atPath: papers)
         await list.refresh()
-        #expect(list.workspace(papers)?.presence == .found, "a workspace in a linked Documents was looked at: \(list.all)")
-        #expect(await list.open(papers)?.presence == .notFound)
+        #expect(list.workspace(papers)?.presence == .notFound, "a workspace in a linked Documents was not looked at: \(list.all)")
+        #expect(LocalWorkspaces.guardedFolders(home: home) == ["Desktop", "Documents", "Downloads", "Library"].map { home + "/" + $0 })
+    }
+
+    /// A Documents linked onto a disk that does not answer holds only the looks on that disk: Home's
+    /// look never goes where the link leads, so the other workspaces are looked at, and Home opens
+    /// and is chosen, while a workspace on that disk waits for its own look.
+    @Test func aHungTargetBehindALinkInHomeDelaysNothingElse() async throws {
+        let disk = Scratch(), defaults = try suite()
+        let home = disk.folder("home"), notes = disk.folder("home/notes"), papers = disk.folder("share/docs/papers")
+        disk.link("home/Documents", to: disk.path + "/share/docs")
+        defaults.set([notes, papers], forKey: LocalWorkspaces.key)
+        let looks = Looks(holding: [papers]), heard = Heard()
+        let list = LocalWorkspaces(home: home, defaults: defaults, run: looks.run)
+        list.onChange = heard.hear
+        var changes = heard.changes.makeAsyncIterator()
+        try FileManager.default.removeItem(atPath: notes)
+        let refreshing = Task { await list.refresh() }
+        while list.workspace(notes)?.presence != .notFound, await changes.next() != nil {}
+        #expect(Set(looks.asked) == [home, notes, papers], "\(looks.asked)")
+        #expect(await list.open(home) == list.homeWorkspace)
+        #expect(try await list.add(home) == .chosen(list.homeWorkspace))
+        await Task { looks.answer() }.value
+        await refreshing.value
+        #expect(list.workspace(papers)?.presence == .found)
     }
 
     /// A folder added or chosen is matched against the disk as it is now: one that came back since
@@ -385,23 +409,21 @@ func suite() throws -> UserDefaults {
         #expect(heard.count == 1 && list.workspace(papers)?.presence == .notFound)
     }
 
-    /// A folder whose disk does not answer holds no other: the rest are taken as they answer and
-    /// said, adding another folder looks at that folder alone, a call about the hung one waits for
-    /// its one look, and its answer, however late, is taken and said.
+    /// A folder whose disk does not answer holds no other, Home's own as much as any: the rest are
+    /// taken as they answer and said, adding another folder looks at that folder alone, a call
+    /// about the hung one waits for its one look, and its answer, however late, is taken and said.
     @Test func aFolderThatDoesNotAnswerHoldsNoOtherLook() async throws {
         let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home"), share = disk.folder("home/share"), notes = disk.folder("home/notes")
         defaults.set([share, notes], forKey: LocalWorkspaces.key)
-        let looks = Looks(holding: [share]), heard = Heard()
+        let looks = Looks(holding: [share, home]), heard = Heard()
         let list = LocalWorkspaces(home: home, defaults: defaults, run: looks.run)
         list.onChange = heard.hear
         var changes = heard.changes.makeAsyncIterator()
         try FileManager.default.removeItem(atPath: notes)
         try FileManager.default.removeItem(atPath: share)
         let refreshing = Task { await list.refresh() }
-        while list.workspace(notes)?.presence != .notFound {
-            _ = await changes.next()
-        }
+        while list.workspace(notes)?.presence != .notFound, await changes.next() != nil {}
         #expect(list.workspace(share)?.presence == .found, "\(list.all)")
         let other = disk.folder("home/other"), before = looks.asked.count
         #expect(try await list.add(other) == .added(try #require(list.workspace(other))))

@@ -118,8 +118,6 @@ public final class LocalWorkspaces {
         let found: Result<LocalDisk.Node, LocalDisk.Failure>
         let presence: LocalWorkspace.Presence
         let parts: [String]
-        /// The home's look alone: its folders macOS asks about, as they lead now.
-        var guarded: [String] = []
 
         /// The folder there, as a folder's identity is matched.
         var node: LocalDisk.Node? {
@@ -190,13 +188,13 @@ public final class LocalWorkspaces {
         all.filter { folder == $0.path || folder.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count } ?? homeWorkspace
     }
 
-    /// Looks at every folder it may again, each answer taken as it comes: a gone one says Not
-    /// found, one come back is found again, one closed to Sail says so. Home first, whose look
-    /// says where its guarded folders lead, then each added one outside them or opened. Returns
-    /// once every look has answered; one that does not answer holds this call alone.
+    /// Looks at Home and each added folder outside a guarded one or opened again, side by side,
+    /// each answer taken as it comes: a gone one says Not found, one come back is found again, one
+    /// closed to Sail says so. Returns once every look has answered; one that does not answer holds
+    /// this call alone.
     public func refresh() async {
-        let guarded = await looked(at: [home])[0].guarded
-        await looked(at: kept.filter { !Self.isGuarded($0, in: guarded) || opened.contains($0) })
+        let guarded = Self.guardedFolders(home: home)
+        await looked(at: [home] + kept.filter { !Self.isGuarded($0, in: guarded) || opened.contains($0) })
     }
 
     /// The person opened workspace `path`, its page or a shell in it: it is looked at now and from
@@ -312,11 +310,9 @@ public final class LocalWorkspaces {
         onChange()
     }
 
-    /// Path `path` looked at: resolved, and what it leads to; the home with its guarded folders.
+    /// Path `path` looked at: resolved, and what it leads to.
     nonisolated static func looked(_ path: String, home: String) -> Look {
-        var look = look(LocalDisk.real(Array(path.utf8)).flatMap { real in LocalDisk.node(real, following: true).map { (real, $0) } }, at: path, home: home)
-        if path == home { look.guarded = guardedFolders(home: home) }
-        return look
+        look(LocalDisk.real(Array(path.utf8)).flatMap { real in LocalDisk.node(real, following: true).map { (real, $0) } }, at: path, home: home)
     }
 
     /// What `found`, a look at path `path`, says of it: a folder is there, one Sail may not read is
@@ -378,14 +374,11 @@ public final class LocalWorkspaces {
     }
 
     /// The folders of `home` macOS asks the person about before an app looks inside them, the
-    /// Desktop, Documents, Downloads and Library (iCloud Drive, other apps' data), each by its real
-    /// path, where it leads now: a Documents that is itself a link guards the folder it leads to.
-    /// One not there is taken by its own path. Both the list and a listing guard by this alone.
+    /// Desktop, Documents, Downloads and Library (iCloud Drive, other apps' data), by name alone:
+    /// where a link among them leads is never looked up, as that lookup is on the disk it leads to,
+    /// so a Documents that is a link guards nothing. Both the list and a listing guard by this alone.
     nonisolated package static func guardedFolders(home: String) -> [String] {
-        (guarded + ["Library"]).map { name in
-            let path = home + "/" + name
-            return (try? LocalDisk.real(Array(path.utf8)).get()).map { String(decoding: $0, as: UTF8.self) } ?? path
-        }
+        (guarded + ["Library"]).map { home + "/" + $0 }
     }
 
     /// The folder macOS asks the person about when Sail may not read `path`: the guarded folder of

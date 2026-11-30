@@ -43,8 +43,6 @@ public final class LocalFiles: FilesSource {
     static let beat = Duration.milliseconds(250)
     /// How many beats make the tick that says the watch is live.
     static let beatsPerTick = 4
-    /// The most bytes one read sends, as the runner's host sends: the most a file pane shows.
-    static let readCap = OpenFile.limit
     /// The most bytes one data frame carries, as the runner's host's do.
     static let chunk = 256 * 1024
 
@@ -54,6 +52,8 @@ public final class LocalFiles: FilesSource {
     private let name: String
     private let home: String
     private let limit: Int
+    /// The most bytes one read sends, as the runner's host sends: the most a file pane shows.
+    let readCap: Int64
     private let sleep: @Sendable (Duration) async throws -> Void
     private let sink: AsyncStream<FilesSession.Event>.Continuation
     /// Where listings and stats are answered, one at a time, and reads on their own, so a long read
@@ -89,14 +89,15 @@ public final class LocalFiles: FilesSource {
     /// home folder. The watch's beats may come up to a fifth of one late, so this Mac can gather
     /// its wakeups.
     public convenience init(folder: String, named name: String, home: String) {
-        self.init(folder: folder, named: name, home: home, limit: Self.limit) { try await Task.sleep(for: $0, tolerance: .milliseconds(50)) }
+        self.init(folder: folder, named: name, home: home, limit: Self.limit, readCap: OpenFile.limit) { try await Task.sleep(for: $0, tolerance: .milliseconds(50)) }
     }
 
-    package init(folder: String, named name: String, home: String, limit: Int, sleep: @escaping @Sendable (Duration) async throws -> Void) {
+    package init(folder: String, named name: String, home: String, limit: Int, readCap: Int64, sleep: @escaping @Sendable (Duration) async throws -> Void) {
         self.folder = FileName(folder)
         self.name = name
         self.home = home
         self.limit = limit
+        self.readCap = readCap
         self.sleep = sleep
         (events, sink) = AsyncStream.makeStream(of: FilesSession.Event.self, bufferingPolicy: .unbounded)
     }
@@ -218,9 +219,9 @@ public final class LocalFiles: FilesSource {
         }
     }
 
-    /// The home's folders macOS asks the person about, by where they lead now, as the list guards
-    /// them (``LocalWorkspaces/guardedFolders(home:)``): no listing looks inside one. Their real
-    /// paths hold no link, so nothing is followed again here.
+    /// The home's folders macOS asks the person about, by name, as the list guards them
+    /// (``LocalWorkspaces/guardedFolders(home:)``): no listing looks inside one. Each is its own
+    /// node in the home, a link's never followed, so finding them looks in the home alone.
     private var guarded: [LocalDisk.Node] {
         LocalWorkspaces.guardedFolders(home: home).compactMap { try? LocalDisk.node(Array($0.utf8), following: false).get() }
     }
@@ -268,7 +269,7 @@ public final class LocalFiles: FilesSource {
         case .folder:
             return .filesRefused(id: id, kind: .known(.isFolder), message: "\(shown(path)) is a folder, so it is listed, not read.")
         case .file:
-            switch place.reading({ sent(id, path, $0, as: place.node, from: offset, length: min(length, Self.readCap)) }) {
+            switch place.reading({ sent(id, path, $0, as: place.node, from: offset, length: min(length, readCap)) }) {
             case let .failure(failure) where failure.loops || failure.notFound: return changed(id, path)
             case let .failure(failure): return refused(id, path, .refused(failure), .read)
             case let .success(last): return last
