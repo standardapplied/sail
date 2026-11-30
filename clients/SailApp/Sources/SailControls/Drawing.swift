@@ -78,6 +78,12 @@ package enum Draw {
         if let edge { stroke(box.insetBy(dx: 0.5, dy: 0.5), radius: radius - 0.5, width: 1, ink: edge, dash: dash) }
     }
 
+    /// A check box in `box`: filled in the accent with its check when checked, else outlined.
+    package static func checkBox(_ box: NSRect, checked: Bool, radius: Double, look: Look) {
+        Draw.box(box, radius: radius, fill: checked ? Tint(look.accent) : nil, edge: checked ? nil : look.separatorStrong)
+        if checked { icon(.check, in: box.insetBy(dx: 1.5, dy: 1.5), ink: Tint(look.onAccent)) }
+    }
+
     /// The halo outside `box`: the gap, then the 3 pt ring, each following the box's corners.
     package static func halo(_ halo: Halo, around box: NSRect, radius: Double) {
         if let gap = halo.gap, halo.gapWidth > 0 {

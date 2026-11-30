@@ -100,7 +100,7 @@ public struct AgentSignIn: Codable, Equatable, Sendable {
 
 /// A mode a harness starts in: its name as a start asks for it, what the harness calls it and does
 /// in it, and whether it skips the harness's own permission checks (`risky`).
-public struct AgentMode: Codable, Equatable, Sendable {
+public struct AgentMode: Codable, Hashable, Sendable {
     public let mode: String
     public let label: String
     public let about: String
