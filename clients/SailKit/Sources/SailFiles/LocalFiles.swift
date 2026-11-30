@@ -218,9 +218,11 @@ public final class LocalFiles: FilesSource {
         }
     }
 
-    /// The home's folders macOS asks the person about, as they are now: no listing looks inside one.
+    /// The home's folders macOS asks the person about, by where they lead now, as the list guards
+    /// them (``LocalWorkspaces/guardedFolders(home:)``): no listing looks inside one. Their real
+    /// paths hold no link, so nothing is followed again here.
     private var guarded: [LocalDisk.Node] {
-        LocalWorkspaces.guardedFolders(home: home).compactMap { try? LocalDisk.node(Array($0.utf8), following: true).get() }
+        LocalWorkspaces.guardedFolders(home: home).compactMap { try? LocalDisk.node(Array($0.utf8), following: false).get() }
     }
 
     /// What `path` is, as request `id`: its own entry, a link with what it leads to, and the version

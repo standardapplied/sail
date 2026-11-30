@@ -19,8 +19,9 @@ func suite() throws -> UserDefaults {
 /// never added twice, as the disk is now; a gone folder says so and comes back with it, and one
 /// closed to Sail keeps working, Settings offered only for this Mac's privacy; a folder macOS guards
 /// looked at only once opened; a disk that does not answer holds no other look; every change kept
-/// in this Mac's defaults at once, and nothing but paths kept.
-@MainActor @Suite struct LocalWorkspacesTests {
+/// in this Mac's defaults at once, and nothing but paths kept. The minute's limit only ends a run
+/// that hangs: no test waits on a clock.
+@MainActor @Suite(.timeLimit(.minutes(1))) struct LocalWorkspacesTests {
     @Test func homeIsFirstAndAlwaysThereAndTheRestAreAToZ() async throws {
         let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home/ud")
@@ -236,11 +237,25 @@ func suite() throws -> UserDefaults {
         #expect(list.workspace(papers)?.presence == .found, "a guarded folder opened was not looked at again")
         #expect(await list.open(home + "/never") == nil)
         for guarded in ["home/Documents", "home/Desktop/a", "home/Downloads/b/c", "home/Library/Mobile Documents/x"].map({ disk.path + "/" + $0 }) + ["/Volumes/Backup/work"] {
-            #expect(LocalWorkspaces.isGuarded(guarded, home: home), "\(guarded)")
+            #expect(LocalWorkspaces.isGuarded(guarded, in: LocalWorkspaces.guardedFolders(home: home)), "\(guarded)")
         }
         for open in ["home/Documents-old", "home/Musik/Documents", "home"].map({ disk.path + "/" + $0 }) + ["/Volumes"] {
-            #expect(!LocalWorkspaces.isGuarded(open, home: home), "\(open)")
+            #expect(!LocalWorkspaces.isGuarded(open, in: LocalWorkspaces.guardedFolders(home: home)), "\(open)")
         }
+    }
+
+    /// A Documents that is itself a link guards the folder it leads to: a workspace kept by that
+    /// folder's real path is not looked at by the list alone either.
+    @Test func aDocumentsThatIsALinkGuardsTheFolderItLeadsTo() async throws {
+        let disk = Scratch(), defaults = try suite()
+        let home = disk.folder("home"), papers = disk.folder("home/real-docs/papers")
+        disk.link("home/Documents", to: "real-docs")
+        defaults.set([papers], forKey: LocalWorkspaces.key)
+        let list = LocalWorkspaces(home: home, defaults: defaults)
+        try FileManager.default.removeItem(atPath: papers)
+        await list.refresh()
+        #expect(list.workspace(papers)?.presence == .found, "a workspace in a linked Documents was looked at: \(list.all)")
+        #expect(await list.open(papers)?.presence == .notFound)
     }
 
     /// A folder added or chosen is matched against the disk as it is now: one that came back since

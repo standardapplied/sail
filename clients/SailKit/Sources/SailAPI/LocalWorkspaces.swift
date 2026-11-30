@@ -72,10 +72,10 @@ public struct LocalWorkspace: Hashable, Sendable {
 /// and said through ``onChange``.
 ///
 /// Every look at the disk runs on a thread of its own, never the main one or a shared pool, and is
-/// taken on the main thread the moment it answers, however late. A folder is looked at once at a
-/// time: a call for a folder whose look is under way waits for that look, so a disk that does not
+/// taken on the main thread the moment it answers, however late. A path is looked at once at a
+/// time: a call for a path whose look is under way waits for that look, so a disk that does not
 /// answer (a network one gone) holds one thread and the calls about it, and nothing else. A
-/// folder inside one macOS asks the person about (``isGuarded(_:home:)``) is looked at only once
+/// folder inside one macOS asks the person about (``isGuarded(_:in:)``) is looked at only once
 /// the person opens its workspace, so the list never brings up macOS's question by itself: until
 /// then it is listed as found.
 @MainActor
@@ -118,6 +118,8 @@ public final class LocalWorkspaces {
         let found: Result<LocalDisk.Node, LocalDisk.Failure>
         let presence: LocalWorkspace.Presence
         let parts: [String]
+        /// The home's look alone: its folders macOS asks about, as they lead now.
+        var guarded: [String] = []
 
         /// The folder there, as a folder's identity is matched.
         var node: LocalDisk.Node? {
@@ -135,7 +137,8 @@ public final class LocalWorkspaces {
     /// Home, then the rest A to Z.
     public private(set) var all: [LocalWorkspace] = []
     /// Called on the main thread each time ``all`` changes, whatever changed it: a look answering,
-    /// late or not, or the person adding, moving or removing a workspace.
+    /// late or not, or the person adding, moving or removing a workspace. A look under way holds
+    /// this list until it answers, so its answer may still be said after the app lets the list go.
     public var onChange: () -> Void = {}
     private let defaults: UserDefaults
     /// What each path was when last looked.
@@ -173,11 +176,6 @@ public final class LocalWorkspaces {
         defaults.set(paths, forKey: Self.key)
     }
 
-    /// The paths a look may look at: Home, and each added one outside a guarded folder or opened.
-    private var lookable: [String] {
-        [home] + kept.filter { !Self.isGuarded($0, home: home) || opened.contains($0) }
-    }
-
     public var homeWorkspace: LocalWorkspace {
         all[0]
     }
@@ -193,10 +191,12 @@ public final class LocalWorkspaces {
     }
 
     /// Looks at every folder it may again, each answer taken as it comes: a gone one says Not
-    /// found, one come back is found again, one closed to Sail says so. Returns once every look
-    /// has answered; one that does not answer holds this call alone.
+    /// found, one come back is found again, one closed to Sail says so. Home first, whose look
+    /// says where its guarded folders lead, then each added one outside them or opened. Returns
+    /// once every look has answered; one that does not answer holds this call alone.
     public func refresh() async {
-        await looked(at: lookable)
+        let guarded = await looked(at: [home])[0].guarded
+        await looked(at: kept.filter { !Self.isGuarded($0, in: guarded) || opened.contains($0) })
     }
 
     /// The person opened workspace `path`, its page or a shell in it: it is looked at now and from
@@ -312,9 +312,11 @@ public final class LocalWorkspaces {
         onChange()
     }
 
-    /// Path `path` looked at: resolved, and what it leads to.
+    /// Path `path` looked at: resolved, and what it leads to; the home with its guarded folders.
     nonisolated static func looked(_ path: String, home: String) -> Look {
-        look(LocalDisk.real(Array(path.utf8)).flatMap { real in LocalDisk.node(real, following: true).map { (real, $0) } }, at: path, home: home)
+        var look = look(LocalDisk.real(Array(path.utf8)).flatMap { real in LocalDisk.node(real, following: true).map { (real, $0) } }, at: path, home: home)
+        if path == home { look.guarded = guardedFolders(home: home) }
+        return look
     }
 
     /// What `found`, a look at path `path`, says of it: a folder is there, one Sail may not read is
@@ -367,17 +369,23 @@ public final class LocalWorkspaces {
         path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
-    /// Whether `path` is, or lies inside, a folder macOS asks the person about before an app looks
-    /// inside: the home's Desktop, Documents, Downloads or Library (iCloud Drive, other apps' data),
-    /// or any disk but the start-up one, under /Volumes. A network or FUSE disk mounted elsewhere is
-    /// looked at as any folder; one that hangs holds only its own look.
-    nonisolated static func isGuarded(_ path: String, home: String) -> Bool {
-        path.hasPrefix("/Volumes/") || guardedFolders(home: home).contains { path == $0 || path.hasPrefix($0 + "/") }
+    /// Whether real path `path` is, or lies inside, a folder macOS asks the person about before an
+    /// app looks inside: one of `guarded` (``guardedFolders(home:)``), or any disk but the start-up
+    /// one, under /Volumes. A network or FUSE disk mounted elsewhere is looked at as any folder; one
+    /// that hangs holds only its own look.
+    nonisolated static func isGuarded(_ path: String, in guarded: [String]) -> Bool {
+        path.hasPrefix("/Volumes/") || guarded.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
-    /// The folders of `home` macOS asks the person about before an app looks inside them.
+    /// The folders of `home` macOS asks the person about before an app looks inside them, the
+    /// Desktop, Documents, Downloads and Library (iCloud Drive, other apps' data), each by its real
+    /// path, where it leads now: a Documents that is itself a link guards the folder it leads to.
+    /// One not there is taken by its own path. Both the list and a listing guard by this alone.
     nonisolated package static func guardedFolders(home: String) -> [String] {
-        (guarded + ["Library"]).map { home + "/" + $0 }
+        (guarded + ["Library"]).map { name in
+            let path = home + "/" + name
+            return (try? LocalDisk.real(Array(path.utf8)).get()).map { String(decoding: $0, as: UTF8.self) } ?? path
+        }
     }
 
     /// The folder macOS asks the person about when Sail may not read `path`: the guarded folder of
