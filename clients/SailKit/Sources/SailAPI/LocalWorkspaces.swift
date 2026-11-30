@@ -71,11 +71,12 @@ public struct LocalWorkspace: Hashable, Sendable {
 /// added, A to Z by name. The same folder, however its path is spelled or linked, is listed once:
 /// adding it again chooses it. Each change is kept in this Mac's defaults at once, as paths alone.
 ///
-/// Every look at the disk runs on threads of its own, never the main one or Swift's shared pool, one
-/// at a time per folder, each waited for at most ``patience``: a disk that does not answer (a
-/// network one gone) leaves its workspace as last looked, is asked again only once that look
-/// returns, and holds no other look; adding or choosing a folder looks at that folder alone. What
-/// a look found is taken on the main thread. A folder inside one macOS asks the person about
+/// Every look at the disk runs on a thread of its own, one at a time per folder, never the main one
+/// or a shared pool (Swift's, or Dispatch's, which busy work can hold for seconds, so a look waiting
+/// there for a thread would be taken for a disk that does not answer). Each is waited for at most
+/// ``patience``: a disk that does not answer (a network one gone) leaves its workspace as last
+/// looked, is asked again only once that look returns, and holds no other look; adding or choosing
+/// a folder looks at that folder alone. What a look found is taken on the main thread. A folder inside one macOS asks the person about
 /// (``isGuarded(_:home:)``) is looked at only once the person opens its workspace, so the list never
 /// brings up macOS's question by itself: until then it is listed as found.
 @MainActor
@@ -125,8 +126,6 @@ public final class LocalWorkspaces {
     public static let key = "localWorkspaces"
     /// How long one look at a folder is waited for.
     nonisolated public static let patience = Duration.seconds(2)
-    /// Where looks at the disk run, side by side.
-    nonisolated private static let disk = DispatchQueue(label: "sh.standardapplied.sail.local.looks", attributes: .concurrent)
     /// The folders of the home macOS asks the person about before an app reads inside them.
     nonisolated static let guarded = ["Desktop", "Documents", "Downloads"]
 
@@ -139,7 +138,7 @@ public final class LocalWorkspaces {
     private var looksAsked = 0
     /// The workspaces inside a guarded folder the person opened or chose: only these are looked at.
     private var opened: Set<String> = []
-    /// Runs a look at a folder off the main thread and the shared pool.
+    /// Runs a look at a folder off the main thread and every shared pool.
     private let run: @Sendable (String, @escaping @Sendable () -> Void) -> Void
     /// Ends when a look at a folder has been waited for long enough.
     private let patience: @Sendable (String) async -> Void
@@ -151,7 +150,7 @@ public final class LocalWorkspaces {
     /// already is passed over, as is anything kept there that is not a path. Nothing is looked at
     /// until ``refresh()``.
     public convenience init(home: String, defaults: UserDefaults) {
-        self.init(home: home, defaults: defaults, run: { _, look in Self.disk.async(execute: look) }) { _ in try? await Task.sleep(for: Self.patience) }
+        self.init(home: home, defaults: defaults, run: { _, look in Thread(block: look).start() }) { _ in try? await Task.sleep(for: Self.patience) }
     }
 
     package init(home: String, defaults: UserDefaults, run: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void, patience: @escaping @Sendable (String) async -> Void) {
