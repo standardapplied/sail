@@ -1296,13 +1296,13 @@ package final class RowMenu: NSMenu, NSMenuDelegate {
         }
     }
 
-    func menu(_: NSMenu, willHighlight item: NSMenuItem?) {
+    package func menu(_: NSMenu, willHighlight item: NSMenuItem?) {
         paint(highlighted: item)
     }
 
     /// Opened again, as a row's ⋯ opens the one menu it keeps, it starts at rest: it may have
     /// closed with an item highlighted and no word that the highlight went.
-    func menuWillOpen(_: NSMenu) {
+    package func menuWillOpen(_: NSMenu) {
         paint(highlighted: nil)
     }
 }
