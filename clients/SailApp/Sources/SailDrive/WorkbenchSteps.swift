@@ -68,6 +68,18 @@ extension Driver {
         if step.stripHits == true {
             return stripHits()
         }
+        if step.barFilesPress == true {
+            let shown = workbench.barShown, button = shown.files
+            guard !shown.hidden, button.isEnabled else { return (false, "the bar's Files is hidden or off: \(shown.words)") }
+            let clicked = await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
+            return (clicked, clicked ? "clicked Files" : "Files is in no window")
+        }
+        if step.barMore == true {
+            return await barMore()
+        }
+        if let words = step.barFiles {
+            return await barFiles(words, enabled: step.barFilesOff != true, within: step.seconds ?? 5)
+        }
         if let kind = step.contextMenu {
             return contextMenu(kind, at: step.at ?? 0, items: step.items, choose: step.choose)
         }
@@ -260,7 +272,7 @@ extension Driver {
         if let focused = workbench.focused, shell.window.isKeyWindow, shell.window.firstResponder !== focused.terminal {
             misses.append("the focused pane is not the first responder")
         }
-        let room = workbench.bounds.size
+        let room = workbench.room
         let (width, height) = (Double(room.width), Double(room.height))
         let frames = model.frames(in: room, scale: Double(shell.window.backingScaleFactor)).panes
         for id in tab.layout.leaves {
@@ -293,15 +305,16 @@ extension Driver {
     /// Scenario 17: the divider pressed at its middle and moved `by` points in `moves` moves,
     /// `interval` ms apart; the panes must follow each move.
     private func dragDivider(_ index: Int, by distance: Double, moves: Int, interval: Int) async -> (Bool, String) {
-        let dividers = workbench.model.frames(in: workbench.bounds.size, scale: Double(shell.window.backingScaleFactor)).dividers
+        let dividers = workbench.model.frames(in: workbench.room, scale: Double(shell.window.backingScaleFactor)).dividers
         guard dividers.indices.contains(index), let tab = workbench.model.selectedTab else { return (false, "no divider \(index)") }
+        let below = Double(workbench.bounds.height - workbench.room.height)
         let divider = dividers[index]
         let first = tab.layout.leaves.first.flatMap { workbench.panes[$0] }
         let before = first?.frame ?? .zero
         let start = (x: Double(divider.line.midX), y: Double(divider.line.midY))
         let along = divider.axis == .sideBySide
         func windowPoint(_ offset: Double) -> NSPoint {
-            clickPoint(NSPoint(x: start.x + (along ? offset : 0), y: start.y + (along ? 0 : offset)), in: workbench)
+            clickPoint(NSPoint(x: start.x + (along ? offset : 0), y: below + start.y + (along ? 0 : offset)), in: workbench)
         }
         mouse(.leftMouseDown, at: windowPoint(0), clicks: 1)
         var followed = 0
@@ -423,6 +436,77 @@ extension Driver {
         }
         let onTab = (hit === tab || hit?.isDescendant(of: tab) == true) && !tab.mouseDownCanMoveWindow
         return (onTab && said.allSatisfy(\.0), "a tab's middle hits \(hit.map { "\(type(of: $0))" } ?? "nothing"); " + said.map(\.1).joined(separator: "; "))
+    }
+
+    /// The bar's Files says `words` (the View item's title, or its reason while off), enabled or not
+    /// as asked, held pressed exactly while the files show, its panel's header over the panel; the
+    /// bar's line, Files and ⋯ inside the bar, apart; the terminals and a chat under it.
+    private func barFiles(_ words: String, enabled: Bool, within seconds: Double) async -> (Bool, String) {
+        let ok = await waitUntil(seconds) { let shown = self.workbench.barShown; return shown.words == words && shown.files.isEnabled == enabled && !shown.hidden && self.gridFits().fits }
+        workbench.layoutSubtreeIfNeeded()
+        let shown = workbench.barShown, grid = gridFits()
+        let apart = shown.parts.allSatisfy { shown.bounds.contains($0) } && zip(shown.parts, shown.parts.dropFirst()).allSatisfy { !$0.intersects($1) }
+        let headed = shown.panel == shown.panelBelow && shown.held == (shown.panelBelow != nil)
+        return (ok && apart && headed && shown.under,
+                "Files says \(shown.words), enabled \(shown.files.isEnabled), held \(shown.held); the line, Files and ⋯ at \(shown.parts) in \(shown.bounds); the panel's header \(shown.panel.map { "\($0) pt" } ?? "none") over a panel \(shown.panelBelow.map { "\($0) pt" } ?? "not shown"); the tab under the bar \(shown.under); \(grid.said)")
+    }
+
+    /// ⋯ clicked in each direction and look, each menu shot (`bar-more`, `bar-more-rtl`) and
+    /// measured as the kit's ⋯ is (KitSteps' more-click): laid out in the bar's direction, its top
+    /// edge 2 pt under ⋯'s box, its trailing edge at the box's.
+    private func barMore() async -> (Bool, String) {
+        let bench = workbench, before = bench.userInterfaceLayoutDirection
+        defer {
+            bench.userInterfaceLayoutDirection = before
+            bench.setFrameSize(bench.frame.size)
+        }
+        var fits = true, said: [String] = []
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            bench.userInterfaceLayoutDirection = direction
+            bench.setFrameSize(bench.frame.size)
+            bench.layoutSubtreeIfNeeded()
+            let rightToLeft = direction == .rightToLeft
+            let (shot, shotSaid) = await inBothLooks(rightToLeft ? "bar-more-rtl" : "bar-more") { file in
+                let (opens, words) = await self.opensUnder(self.workbench.barShown.more, rightToLeft: rightToLeft, shot: file)
+                fits = fits && opens
+                said.append("\(file.lastPathComponent): \(words)")
+            }
+            fits = fits && shot
+            said.append(shotSaid)
+        }
+        return (fits, said.joined(separator: "; "))
+    }
+
+    /// `more` clicked with a real mouse-down and its mouse-up queued; the menu its action opens is
+    /// shot into `file` a second later, measured, and closed.
+    private func opensUnder(_ more: NSView, rightToLeft: Bool, shot file: URL) async -> (Bool, String) {
+        guard let window = more.window else { return (false, "⋯ is in no window") }
+        let box = window.convertToScreen(more.convert(more.alignmentRect(forFrame: more.bounds), to: nil))
+        let opened = OpenedMenu()
+        let watch = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            nonisolated(unsafe) let menu = note.object as? NSMenu
+            MainActor.assumeIsolated { opened.caught(menu) }
+        }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        let shot = Shot.begin(.menu, to: file)
+        _ = await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY))
+        await shot?.taken()
+        guard let menu = opened.menu else { return (false, "the click on ⋯ opened no menu") }
+        guard let frame = opened.frame else { return (false, "the menu opened, but AppKit listed no menu window to measure") }
+        let laid = menu.userInterfaceLayoutDirection == (rightToLeft ? .rightToLeft : .leftToRight)
+        let gap = Double(box.minY - frame.maxY), edge = rightToLeft ? Double(box.minX - frame.minX) : Double(frame.maxX - box.maxX)
+        let words = String(format: "the %.0f pt wide menu laid out %@, its top %.1f pt under the box, its %@ edge %.1f pt from the box's", Double(frame.width), laid ? "as the bar" : "against the bar", gap, rightToLeft ? "left" : "right", edge)
+        return (shot != nil && laid && abs(gap - 2) <= 1 && abs(edge) <= 1, words)
+    }
+
+    /// The focused terminal told its program the grid its view holds now: the bar and the files
+    /// panel took their room before the size was reported, never after.
+    private func gridFits() -> (fits: Bool, said: String) {
+        guard let terminal = workbench.focused?.terminal else { return (true, "no terminal in front") }
+        let scale = Double(shell.window.backingScaleFactor), largest = TerminalSession.largestGrid
+        let fitted = terminal.metrics.grid(fitting: PixelSize(width: max(1, Int((Double(terminal.bounds.width) * scale).rounded())), height: max(1, Int((Double(terminal.bounds.height) * scale).rounded()))))
+        let columns = min(fitted.columns, largest.columns), rows = min(fitted.rows, largest.rows)
+        return (terminal.grid?.columns == columns && terminal.grid?.rows == rows, "the terminal \(terminal.bounds.size) told \(terminal.grid.map(\.description) ?? "nothing"), its view holds \(columns)x\(rows)")
     }
 
     /// The most memory the process has held resident so far, in MB.
@@ -1429,5 +1513,22 @@ extension Driver {
     static func p95(_ values: [Double]) -> Double {
         let sorted = values.sorted()
         return sorted.isEmpty ? .infinity : sorted[min(sorted.count - 1, Int((Double(sorted.count) * 0.95).rounded(.up)) - 1)]
+    }
+}
+
+/// The menu a click opened, caught as it began tracking: its window's frame a second later, closed
+/// at 2.5 s, after the shot begun with the click is taken, as the kit's more-click closes its menu.
+@MainActor
+final class OpenedMenu {
+    private(set) var menu: NSMenu?
+    private(set) var frame: NSRect?
+
+    func caught(_ menu: NSMenu?) {
+        guard self.menu == nil, let menu else { return }
+        self.menu = menu
+        Timer.onMain(after: 1) { [self] in
+            frame = NSApp.windows.first { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }?.frame
+        }
+        menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
     }
 }

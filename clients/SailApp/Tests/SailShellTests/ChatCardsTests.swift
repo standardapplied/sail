@@ -288,7 +288,7 @@ import Testing
     /// scrolled up elsewhere, the person stays where they are.
     @Test func aTallCardLandsOnceWithItsTopInSight() async throws {
         let desk = try Self.long()
-        let view = try await Self.pane(desk, to: 41, height: 684)
+        let view = try await Self.pane(desk, to: 41, height: 684 - WorkbenchBar.height)
         let clip = view.rows.scroll.contentView
         #expect(view.rows.pinned && Self.atBottom(view))
         try desk.append("question", to: Self.six, Self.tall("q-1"))

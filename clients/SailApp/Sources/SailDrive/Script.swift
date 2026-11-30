@@ -698,6 +698,16 @@ struct Step: Decodable {
     var kill: String?
     /// The tab strip's hit testing: a tab's middle reaches the tab, the empty end moves the window.
     var stripHits: Bool?
+    /// The bar's Files says these words within `seconds` (5 by default), enabled unless
+    /// `barFilesOff`, as `barFiles` in WorkbenchSteps checks.
+    var barFiles: String?
+    var barFilesOff: Bool?
+    /// The bar's Files clicked as a person clicks it, its mouse-up queued before its mouse-down is
+    /// sent, since the button's own tracking loop waits for the mouse-up.
+    var barFilesPress: Bool?
+    /// The bar's ⋯ clicked as a person clicks it, left to right and right to left, in both looks:
+    /// the tab's menu opens laid out so, 2 pt under ⋯'s box from its leading corner.
+    var barMore: Bool?
     /// The four-pane measure (scenario 32), the look switched with their scrollback full among it.
     /// Its own waits reach 180 + 60 s, so its script gives `seconds` (300) as the step's whole budget,
     /// which ci/drive's hang watcher reads.

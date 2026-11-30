@@ -117,6 +117,19 @@ public final class SailButton: NSButton {
         retell()
     }
 
+    /// The key of the menu item it does the work of (Files' ⌃⌘S), named in its tooltip while that
+    /// key works: the menu takes the key, not the button.
+    public func says(menuKey words: String, mono: LabelFont) {
+        menuKey = words
+        self.mono = mono
+        tooltip?.chip.hint(words, mono: mono)
+        invalidateIntrinsicContentSize()
+        retell()
+    }
+
+    /// The key shown by ``says(menuKey:mono:)``.
+    private var menuKey: String?
+
     /// The key that presses it shown after the label, where the key reaches it through `holder`,
     /// not its key equivalent (Create ⏎, pressed by Return in the name field it sits beside; Start ⏎,
     /// by Return in the New Session panel's keys): named only while `holder` holds the keys, asked
@@ -172,6 +185,7 @@ public final class SailButton: NSButton {
     /// The shortcut's words, from the key equivalent or the hint; nil when it shows none.
     var shortcutWords: String? {
         if let hintKey { return Shortcut.said(hintKey) }
+        if let menuKey { return menuKey }
         guard showsShortcut, !keyEquivalent.isEmpty else { return nil }
         let held = keyEquivalentModifierMask
         return Shortcut.said(keyEquivalent, control: held.contains(.control), option: held.contains(.option), shift: held.contains(.shift), command: held.contains(.command))
@@ -184,6 +198,7 @@ public final class SailButton: NSButton {
             needsDisplay = true
             setAccessibilityLabel(title)
             NSAccessibility.post(element: self, notification: .titleChanged)
+            if iconOnly, why == nil { tooltip?.text = title }
         }
     }
 
@@ -302,7 +317,7 @@ public final class SailButton: NSButton {
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         if let halo = paint.halo { Draw.halo(halo, around: box, radius: size.radius) }
         Draw.box(box, radius: size.radius, fill: paint.fill, edge: paint.edge)
-        if busyWord == nil, let mark, let icon { Draw.icon(icon, in: mark, ink: paint.label) }
+        if busyWord == nil, let mark, let icon { Draw.icon(icon, in: mark, ink: paint.label, mirrored: icon.mirrors && userInterfaceLayoutDirection == .rightToLeft) }
         if !iconOnly { label.draw(in: labelRect) }
         if let hintRect, popUp, busyWord == nil { Draw.icon(.down, in: hintRect, ink: paint.label) }
         if let hintRect, let hintText, namesKey {

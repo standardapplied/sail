@@ -286,7 +286,7 @@ extension Driver {
     }
 
     /// The window in both looks at 1024, 1276 and 1600 × 800, then at its least frame, then as it
-    /// was; at each, the header starts at the skeleton's column's leading edge (its right, right to
+    /// was; at each, the header starts at Account's centred column's leading edge (its right, right to
     /// left) and the groups span the column.
     private func accountShot(_ name: String) async -> (Bool, String) {
         let was = shell.window.frame, pane = shell.account
@@ -295,7 +295,7 @@ extension Driver {
         for (suffix, size) in sizes {
             shell.window.setFrame(NSRect(x: was.minX, y: was.maxY - size.height, width: size.width, height: size.height), display: true)
             pane.layoutSubtreeIfNeeded()
-            let column = PageColumn.frame(width: Double(pane.scroll.contentSize.width))
+            let column = AccountPane.column(width: Double(pane.scroll.contentSize.width))
             let groups = pane.groups, disc = pane.disc.frame
             let start = pane.userInterfaceLayoutDirection == .rightToLeft ? Double(disc.maxX) - column.width : Double(disc.minX)
             let placed = abs(start - column.x) < 0.5 && abs(Double(groups.minX) - column.x) < 0.5 && abs(Double(groups.width) - column.width) < 0.5
