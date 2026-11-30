@@ -1,8 +1,10 @@
 import AppKit
 import SailAPI
 import SailControls
+import SailKitTestSupport
 import SailLook
 @testable import SailShell
+import SailWorkbench
 import Testing
 
 /// A press on a row's ⋯ or + outlives the list's answers: a project's list draws an answer by making
@@ -69,7 +71,7 @@ import Testing
         defer { window.orderOut(nil) }
         var acts: [ProjectView.Act] = []
         project.on = { acts.append($0) }
-        let more = try Self.more("dock", in: project), plus = try #require(project.plus("dock"), "dock shows no +")
+        let more = try Self.more("dock", in: project), plus = try #require(project.plus("dock") as? SailButton, "dock shows no +")
         var pressed: [(control: SailButton, at: NSPoint)] = []
         for control in [more, plus] {
             Hover.put(over: control, true)
@@ -125,7 +127,7 @@ import Testing
         #expect(project.list.row("quay")?.view === quay && offered.contains("Start and Open"), "stopped quay offers \(offered)")
         project.list.point(at: "dock")
         project.layoutSubtreeIfNeeded()
-        let said = project.plus("dock")?.accessibilityLabel()
+        let said = (project.plus("dock") as? SailButton)?.accessibilityLabel()
         #expect(said == "\(NewSessionWords.asking), busy", "dock's + says \(said ?? "nothing")")
     }
 
