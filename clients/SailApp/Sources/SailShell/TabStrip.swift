@@ -227,12 +227,12 @@ public final class TabStrip: NSView {
         fades.after.solidOnTheLeft = rightToLeft
     }
 
-    /// A hairline in the middle of the gap between each two neighbours shown, on whole points so it
-    /// is one crisp pixel, none beside the selected tab or the one under the pointer, whose shapes
-    /// reach into the gap.
+    /// A hairline in the middle of the gap between each two neighbours shown whole, on whole points
+    /// so it is one crisp pixel; none beside a tab under a fade, which the fade hides, nor beside the
+    /// selected tab or the one under the pointer, whose shapes reach into the gap.
     private func placeDividers() {
         dividers.frame = lane.bounds
-        let shown = tabs.filter { !$0.isHidden && !$0.dragging }
+        let row = self.row, shown = tabs.indices.filter { row.shows($0) && !tabs[$0].isHidden && !tabs[$0].dragging }.map { tabs[$0] }
         let lines = zip(shown, shown.dropFirst()).compactMap { pair -> NSRect? in
             let (one, next) = pair
             guard !one.isSelected, !next.isSelected, !one.hovering, !next.hovering else { return nil }
@@ -518,8 +518,6 @@ public final class TabButton: NSView, NSTextFieldDelegate {
             part.actions = Dictionary(uniqueKeysWithValues: ["path", "fillColor", "strokeColor", "hidden", "bounds", "position"].map { ($0, NSNull()) })
         }
         pill.actions = Dictionary(uniqueKeysWithValues: ["backgroundColor", "borderColor", "hidden", "bounds", "position"].map { ($0, NSNull()) })
-        outline.fillColor = nil
-        outline.lineWidth = Look.hairline
         pill.cornerRadius = Look.contentRadius
         pill.borderWidth = 2
         for (index, part) in [shape, outline, pill].enumerated() {
@@ -757,31 +755,50 @@ public final class TabButton: NSView, NSTextFieldDelegate {
 
     /// The shape for what the tab is now: selected, the card's colour down to its foot and the
     /// card's hairline round it where the card has one; under the pointer (not renamed), the same
-    /// shape at half strength over the chrome, ending a point short of the card's edge; else none.
+    /// shape at half strength over the chrome, never over the card: on its hairline in dark, a point
+    /// of chrome above it in light, as the page draws them; else none. The tab's bottom row is the
+    /// card's top row. In light that row is the card's canvas, so the feet end tangent on its top
+    /// edge: the page's 6 pt feet, on a card a point higher. In dark it is the card's own hairline,
+    /// the feet's last stretch: the outline stops above it, so the two never lie over each other.
     private func drawShape() {
-        let width = Double(bounds.width), height = Double(bounds.height), ink = shapeInk
+        let width = Double(bounds.width), height = Double(bounds.height), ink = shapeInk, hairline = Look.hairline
+        let base = look.cardEdge == nil ? hairline : 0
         shape.isHidden = ink.fill == nil
         outline.isHidden = ink.edge == nil
         shape.fillColor = ink.fill.map { NSColor($0).cgColor }
-        outline.strokeColor = ink.edge.map { NSColor($0).cgColor }
-        let whole = Self.outline(width: width, height: height, inset: 0, closed: true)
-        shape.path = isSelected ? whole : whole.intersection(CGPath(rect: CGRect(x: -Self.foot, y: Look.hairline, width: width + 2 * Self.foot, height: max(0, height - Look.hairline)), transform: nil))
-        outline.path = Self.outline(width: width, height: height, inset: Look.hairline / 2, closed: false)
-        pill.frame = CGRect(x: 0, y: (height - TabRow.addSide - 2) / 2, width: width, height: TabRow.addSide + 2)
+        outline.fillColor = ink.edge.map { NSColor($0).cgColor }
+        let whole = Self.outline(width: width, height: height, base: base, inset: 0, closed: true)
+        shape.path = isSelected ? whole : whole.intersection(Self.above(base + hairline, width: width, height: height))
+        let traced = Self.outline(width: width, height: height, base: base, inset: hairline / 2, closed: false)
+        outline.path = traced.copy(strokingWithWidth: hairline, lineCap: .butt, lineJoin: .miter, miterLimit: 10).intersection(Self.above(hairline, width: width, height: height))
+        pill.frame = CGRect(x: Self.pillInset, y: (height - TabRow.addSide - 2) / 2, width: max(0, width - 2 * Self.pillInset), height: TabRow.addSide + 2)
+    }
+
+    /// How far the rename's pill stands in from the tab's sides, so it reads as a field in the tab.
+    static let pillInset = 4.0
+
+    /// The tab's room from `y` up, its feet's reach on both sides.
+    private static func above(_ y: Double, width: Double, height: Double) -> CGPath {
+        CGPath(rect: CGRect(x: -foot, y: y, width: width + 2 * foot, height: max(0, height - y)), transform: nil)
     }
 
     /// The tab's edge, in its own space (y up from its foot): its sides and its 6 pt top corners,
-    /// and past each side a foot curving out to the foot's line; `inset` points inside the shape
-    /// (half a hairline puts a 1 pt line on whole pixels). Closed, along the foot.
-    static func outline(width: Double, height: Double, inset: Double, closed: Bool) -> CGPath {
-        let foot = Self.foot, top = Look.contentRadius, path = CGMutablePath()
-        path.move(to: CGPoint(x: -foot, y: inset))
-        path.addArc(center: CGPoint(x: inset - foot, y: inset + foot), radius: foot, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
+    /// and past each side a foot curving out to the foot's line `base` up; `inset` points inside
+    /// the shape (half a hairline puts a 1 pt line on whole pixels). Closed, along the foot's line
+    /// and down under the tab to its bottom.
+    static func outline(width: Double, height: Double, base: Double, inset: Double, closed: Bool) -> CGPath {
+        let foot = Self.foot, top = Look.contentRadius, line = base + inset, path = CGMutablePath()
+        path.move(to: CGPoint(x: -foot, y: line))
+        path.addArc(center: CGPoint(x: inset - foot, y: line + foot), radius: foot, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
         path.addArc(center: CGPoint(x: top, y: height - top), radius: top - inset, startAngle: .pi, endAngle: .pi / 2, clockwise: true)
         path.addArc(center: CGPoint(x: width - top, y: height - top), radius: top - inset, startAngle: .pi / 2, endAngle: 0, clockwise: true)
-        path.addArc(center: CGPoint(x: width - inset + foot, y: inset + foot), radius: foot, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: false)
-        path.addLine(to: CGPoint(x: width + foot, y: inset))
-        if closed { path.closeSubpath() }
+        path.addArc(center: CGPoint(x: width - inset + foot, y: line + foot), radius: foot, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: false)
+        path.addLine(to: CGPoint(x: width + foot, y: line))
+        guard closed else { return path }
+        for point in [CGPoint(x: width, y: line), CGPoint(x: width, y: 0), CGPoint(x: 0, y: 0), CGPoint(x: 0, y: line)] {
+            path.addLine(to: point)
+        }
+        path.closeSubpath()
         return path
     }
 }

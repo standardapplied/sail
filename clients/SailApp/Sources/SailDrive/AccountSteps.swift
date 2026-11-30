@@ -3,6 +3,7 @@ import ImageIO
 import SailAccount
 import SailAPI
 import SailControls
+import SailLook
 import SailShell
 import SailTestPasskey
 import SailVT
@@ -555,7 +556,8 @@ extension Driver {
     /// platform's buttons shown; the band is the chrome under the buttons, in the middle and at the
     /// end, and the rail under it is too; and the band's geometry holds (``bandGeometry()``). The top of
     /// the window, the band and the card's first rows, is saved in each look as `<name>-<look>.png`
-    /// (`-rtl` right to left) beside the window's other shots.
+    /// (`-rtl` right to left) beside the window's other shots, and the selected tab's join to the card
+    /// is read in it (``joinSeen(in:)``).
     private func titleBar(_ name: String) async -> (Bool, String) {
         let window = shell.window
         guard window.styleMask.contains(.fullSizeContentView), window.titlebarAppearsTransparent, window.toolbarStyle == .unifiedCompact,
@@ -568,6 +570,9 @@ extension Driver {
             said.append("\(self.shell.look == .dark ? "dark" : "light"): \(chromeSaid); \(geometrySaid)")
             await self.capture(.window(window.windowNumber), to: file)
             Self.keepTheTop(of: file, points: ShellApp.bandHeight + 48, window: window)
+            let (joined, joinSaid) = self.joinSeen(in: file)
+            held = held && joined
+            said.append(joinSaid)
         }
         return (held && taken, said.joined(separator: " | ") + "; " + shots)
     }
@@ -590,6 +595,54 @@ extension Driver {
             samples.allSatisfy { Self.near($0.1, chrome) },
             samples.map { "\($0.0) #" + String(format: "%06X", $0.1) }.joined(separator: ", ") + String(format: " (wanted #%06X)", chrome)
         )
+    }
+
+    /// The selected tab's join to the card as the window server drew it, read in the shot `file`:
+    /// along the card's top row, the row the tab stands on, from 6 pt past one foot to 6 pt past the
+    /// other (no nearer the card's corners than its straight edge). Light, where the card has no
+    /// hairline: the card's colour all along, no line between tab and card. Dark: the card's colour
+    /// under the tab's opening, the card's hairline past the feet, and between them nothing brighter
+    /// than that hairline, so the hairline runs on round the tab, one line, never two over each other.
+    private func joinSeen(in file: URL) -> (Bool, String) {
+        let window = shell.window, look = shell.look, strip = shell.thisMac.strip
+        guard let tab = strip.tabs.first(where: { $0.isSelected && !$0.isHiddenOrHasHiddenAncestor }), let card = shell.thisMac.superview else { return (true, "no selected tab shown") }
+        guard let data = try? Data(contentsOf: file), let image = NSBitmapImageRep(data: data) else { return (false, "the shot \(file.lastPathComponent) could not be read") }
+        let scale = Double(image.pixelsWide) / Double(window.frame.width), height = Double(window.frame.height)
+        let frame = tab.convert(tab.bounds, to: nil), edge = card.convert(card.bounds, to: nil), foot = TabButton.foot, past = 6.0
+        let row = Int(((height - Double(frame.minY) - Look.hairline) * scale).rounded())
+        let straight = (Double(edge.minX) + Look.contentRadius + 1) ... (Double(edge.maxX) - Look.contentRadius - 1)
+        let canvas = look.canvas, line = look.cardEdge.map { canvas.blended(toward: $0.rgb, by: $0.alpha) }
+        func pixel(_ column: Int) -> [Int]? {
+            guard row >= 0, row < image.pixelsHigh, column >= 0, column < image.pixelsWide, let colour = image.colorAt(x: column, y: row)?.usingColorSpace(.sRGB) else { return nil }
+            return [colour.redComponent, colour.greenComponent, colour.blueComponent].map { Int((Double($0) * 255).rounded()) }
+        }
+        func channels(_ rgb: RGB) -> [Int] {
+            [Int(rgb.red), Int(rgb.green), Int(rgb.blue)]
+        }
+        var faults: [String] = [], read = 0
+        let first = Int((max(Double(frame.minX) - foot - past, straight.lowerBound) * scale).rounded(.up)), last = Int((min(Double(frame.maxX) + foot + past, straight.upperBound) * scale).rounded(.down))
+        for column in first ..< max(first, last) {
+            guard let found = pixel(column) else { return (false, "the card's top row \(row) is not in the shot \(image.pixelsWide)×\(image.pixelsHigh)") }
+            read += 1
+            let x = (Double(column) + 0.5) / scale
+            let opening = x > Double(frame.minX) + 1 && x < Double(frame.maxX) - 1, beyond = x < Double(frame.minX) - foot || x > Double(frame.maxX) + foot
+            let wanted: [Int]?, said: String
+            if let line, beyond {
+                (wanted, said) = (channels(line), "the card's hairline")
+            } else if line == nil || opening {
+                (wanted, said) = (channels(canvas), "the card's colour")
+            } else {
+                (wanted, said) = (nil, "")
+            }
+            if let wanted, zip(found, wanted).contains(where: { abs($0 - $1) > 4 }) {
+                faults.append("x \(String(format: "%.1f", x)) is \(found), not \(said) \(wanted)")
+            } else if let line, wanted == nil, zip(found, channels(line)).contains(where: { $0 > $1 + 4 }) {
+                faults.append("x \(String(format: "%.1f", x)) is \(found), brighter than the card's hairline \(channels(line)): two lines over each other")
+            }
+        }
+        let shown = faults.prefix(4).joined(separator: "; ") + (faults.count > 4 ? "; and \(faults.count - 4) more" : "")
+        let span = String(format: "the card's top row %d at %.0fx under the selected tab x %.1f–%.1f, %d pixels", row, scale, frame.minX, frame.maxX, read)
+        return (faults.isEmpty && read > 0, (faults.isEmpty ? (read > 0 ? "joined: " : "MISSED the join: nothing read: ") : "MISSED the join: " + shown + "; ") + span)
     }
 
     /// The band as AppKit and the shell laid it out, said in window points: its title row (AppKit's,

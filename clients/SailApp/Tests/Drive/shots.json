@@ -13,6 +13,7 @@
   {"name": "s-a-long-title", "renameTab": 1, "rename": "linuxuser@lightgrid: ~/workspace/a/rather/long/path", "renameWith": "enter"},
   {"name": "s-the-long-title-applied", "arrangement": {"titles": ["This Mac", "linuxuser@lightgrid: ~/workspace/a/rather/long/path", "This Mac 3", "This Mac 4", "This Mac 5"], "selected": 1}},
   {"name": "s-five-tabs-one-long-title", "shot": "2-five-tabs"},
+  {"name": "s-the-selected-of-five-joined-to-the-card", "titleBar": true},
   {"name": "s-renaming-the-third", "renameTab": 2, "rename": "build", "renameWith": "none"},
   {"name": "s-the-field-holds-the-keys", "renaming": true},
   {"name": "s-a-tab-being-renamed", "shot": "3-renaming"},
