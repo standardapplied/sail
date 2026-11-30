@@ -277,6 +277,9 @@ struct Step: Decodable {
     /// The New Session panel is open and says these words among its own, in this order, within
     /// `seconds` (5 by default).
     var newSessionSays: [String]?
+    /// The New Session panel says these words in this order while the press that opened it is
+    /// still under way, an answer it waits on held (`holdAnswers`), within `seconds` (5 by default).
+    var newSessionSaysMeanwhile: [String]?
     /// The panel's chosen row is the one of this name.
     var newSessionChosen: String?
     /// `[title, "on" | "off"]`: the panel's primary is titled so and offered or not; with a third,

@@ -393,7 +393,7 @@
   {"name": "s1-the-sign-ins-held", "holdAnswers": "GET /v1/projects/harbor/workspaces/dock/agents?sign_ins=true"},
   {"name": "s1-dock-chosen", "chooseRow": "dock"},
   {"name": "s1-the-rows-plus", "clickRowButton": ["dock", "New Session"]},
-  {"name": "s1-before-the-sign-ins", "newSessionSays": ["Claude Code", "Your Claude account", "Sign in", "Your Claude account", "Sign in with Claude when it starts."]},
+  {"name": "s1-before-the-sign-ins", "newSessionSaysMeanwhile": ["Claude Code", "Your Claude account", "Sign in", "Your Claude account", "Sign in with Claude when it starts."]},
   {"name": "s1-before-shown", "shotScreen": "new-session-before-sign-ins"},
   {"name": "s1-the-sign-ins-read", "releaseAnswers": "GET /v1/projects/harbor/workspaces/dock/agents?sign_ins=true"},
   {"name": "s1-after-the-sign-ins", "newSessionSays": ["Claude Code", "Your Claude account", "Sign in", "Your Claude account", "Already signed in."]},

@@ -799,6 +799,10 @@ extension Driver {
             let found = await waitUntil(step.seconds ?? 5) { !pane.busy && panel.isOpen && Self.inOrder(words, in: panel.view.words) }
             return (found, said())
         }
+        if let words = step.newSessionSaysMeanwhile {
+            let found = await waitUntil(step.seconds ?? 5) { pane.busy && panel.isOpen && Self.inOrder(words, in: panel.view.words) }
+            return (found, "\(pane.busy ? "under way" : "no longer under way"); " + said())
+        }
         if let name = step.newSessionChosen {
             let chosen = { panel.view.rows.first(where: \.chosen)?.name.stringValue }
             let found = await waitUntil(step.seconds ?? 5) { panel.isOpen && chosen() == name }
