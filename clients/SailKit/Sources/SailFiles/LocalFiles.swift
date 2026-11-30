@@ -218,9 +218,7 @@ public final class LocalFiles: FilesSource {
         }
     }
 
-    /// The folders of the home macOS asks the person about, as they are now: a link in a listing
-    /// leading inside one is a link of unknown kind, so listing a folder never brings up macOS's
-    /// question by itself; opening the link, the person's own act, walks in.
+    /// The home's folders macOS asks the person about, as they are now: no listing looks inside one.
     private var guarded: [LocalDisk.Node] {
         LocalWorkspaces.guardedFolders(home: home).compactMap { try? LocalDisk.node(Array($0.utf8), following: true).get() }
     }

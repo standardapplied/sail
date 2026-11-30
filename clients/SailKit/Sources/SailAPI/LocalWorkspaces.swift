@@ -166,7 +166,7 @@ public final class LocalWorkspaces {
     /// The paths kept, as listed: Home is never kept.
     private var kept: [String] {
         var seen: Set<String> = [home]
-        return (defaults.array(forKey: Self.key) ?? []).compactMap { $0 as? String }.filter(Self.isPath).map(Self.plain).filter { $0 != "/" && seen.insert($0).inserted }
+        return (defaults.array(forKey: Self.key) ?? []).compactMap { $0 as? String }.filter(Self.isPath).map(Self.lexical).filter { $0 != "/" && seen.insert($0).inserted }
     }
 
     private func keep(_ paths: [String]) {
@@ -350,8 +350,8 @@ public final class LocalWorkspaces {
         path.hasPrefix("/") && !path.contains("\u{0}")
     }
 
-    /// `path` in its plain spelling: no empty, `.` or `..` part.
-    nonisolated private static func plain(_ path: String) -> String {
+    /// Absolute `path` as written, its `.` and `..` taken and no part empty: no link is resolved.
+    nonisolated package static func lexical(_ path: String) -> String {
         var parts: [Substring] = []
         for part in path.split(separator: "/") where part != "." {
             if part == ".." { _ = parts.popLast() } else { parts.append(part) }
