@@ -159,6 +159,11 @@ class DropSweepTest {
     Files.createSymbolicLink(stages.resolve("Land000001.part"), stage);
     sweep(List.of());
     assertFalse(Files.exists(stage));
+    try (var listed = Files.list(workspace)) {
+      assertEquals(
+          List.of(".env", "b.txt", "c.txt"),
+          listed.map(path -> path.getFileName().toString()).sorted().toList());
+    }
     assertEquals("old", Files.readString(workspace.resolve("b.txt")));
     assertEquals("old env", Files.readString(workspace.resolve(".env")));
     assertEquals("new c", Files.readString(workspace.resolve("c.txt")));
@@ -182,6 +187,7 @@ class DropSweepTest {
             false)) {
       assertEquals(FileScripts.EXISTS, landing.status());
     }
+    assertTrue(Files.exists(workspace.resolve("b.txt")), "b.txt is put back");
     assertEquals("old", Files.readString(workspace.resolve("b.txt")));
     assertTrue(Files.isDirectory(stage), "the host removes the stage");
   }
