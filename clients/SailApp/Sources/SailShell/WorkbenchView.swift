@@ -33,7 +33,7 @@ public final class WorkbenchView: NSView {
     /// A runner tab in a workspace attached or went, so what counts its sessions counts again.
     var onRunnerTabs: @MainActor (_ project: String, _ name: String) -> Void = { _, _ in }
     /// This Mac's terminals changed (one opened, went, was titled, moved folder or ended) or could
-    /// not be listed, which This Mac's page says (``terminals``).
+    /// not be listed, which the pages of this Mac's workspaces say (``terminals(in:)``).
     var onSessions: @MainActor () -> Void = {}
     /// The tabs' list changed (one opened, closed, moved, renamed, retitled or selected): the Window
     /// menu lists them again.
@@ -82,7 +82,7 @@ public final class WorkbenchView: NSView {
     static let keepDelay = 0.3
     /// The arrangement is the person's from here on: restored, so worth keeping.
     private(set) var restored = false
-    /// The last restore could not list what lives: This Mac's page says so.
+    /// The last restore could not list what lives: the pages of this Mac's workspaces say so.
     private(set) var unlisted = false
     /// Workspaces asked to open, and sessions asked to start, before the first restore, done in turn
     /// once it has replaced the model; a session only for the person who asked for it there.
@@ -163,7 +163,7 @@ public final class WorkbenchView: NSView {
         model.focusedPane.flatMap { panes[$0.id] }
     }
 
-    /// The first showing restores what lives, or, This Mac's page having restored none, opens a
+    /// The first showing restores what lives, or, a local page having restored none, opens a
     /// shell as a first showing always did; every showing gives the focused pane the keys.
     func shown() {
         if let focused { window?.makeFirstResponder(focused.terminal) }
@@ -179,7 +179,7 @@ public final class WorkbenchView: NSView {
         onShow()
     }
 
-    /// What lives restored, once, whether or not the terminals are shown: This Mac's page lists
+    /// What lives restored, once, whether or not the terminals are shown: the local pages list
     /// them. A restore that finds none opens a tab only for the terminals shown, never for the page.
     func restoreOnce() {
         guard !started else { return }

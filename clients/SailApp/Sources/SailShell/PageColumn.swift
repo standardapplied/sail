@@ -8,7 +8,7 @@ import SailLook
 /// line under it at the leading edge, its buttons at the trailing edge, 20 pt between them (the
 /// design's `.ph`); the foot, a keycap tall, its count at the leading edge and its keys at the
 /// trailing edge. A Workspaces page is drawn in this view, pinned to its edges. A stack's width
-/// alignment holds no part to the column by itself: This Mac's head, never pinned to it, hugged
+/// alignment holds no part to the column by itself: a local page's head, never pinned to it, hugged
 /// its words and stood at the right of a wide window.
 @MainActor
 package final class PageColumn: NSView {

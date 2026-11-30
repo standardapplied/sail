@@ -1,5 +1,5 @@
 import AppKit
-import SailAPI
+@testable import SailAPI
 import SailControls
 import SailKitTestSupport
 import SailLook
@@ -149,28 +149,51 @@ import Testing
     /// Add Workspace on the head asks the chooser, its button saying Add, and lists and chooses the
     /// folder chosen, its page opening with no shell; the same folder again, through a link, is
     /// chosen, not added; Cancel changes nothing. Its + is in flight while the folder is looked at.
+    /// A folder refused is said where the person is: over the project's page shown, or over the
+    /// workspace's page shown.
     @Test func addWorkspaceListsTheChosenFolderOrChoosesTheOneListingIt() async throws {
         let locals = try Self.locals(["sail", "notes"])
         try FileManager.default.createSymbolicLink(atPath: locals.home + "/link", withDestinationPath: locals.home + "/sail")
         let (view, window) = try await Self.view(locals)
         defer { window.orderOut(nil) }
-        var asked: [String] = [], answers: [String?] = [locals.home + "/sail", locals.home + "/link", nil]
+        var asked: [String] = [], answers: [String?] = ["/", locals.home + "/sail", locals.home + "/link", nil, "/"]
         view.chooseFolder = { prompt, _, answer in
             asked.append(prompt)
             answer(answers.removeFirst())
         }
+        let refused = "is a whole disk. Add a folder on it."
+        try NewSessionPanelTests.press(view.panel.addWorkspace)
+        try #require(await RunnerTabTests.until { view.text.contains(refused) }, "a refusal over a project's page was not said: \(view.text)")
+        #expect(view.text.contains("dock") && view.panel.list.chosen?.hasPrefix("/") != true && locals.all.count == 1, "\(view.text)")
         try NewSessionPanelTests.press(view.panel.addWorkspace)
         #expect(view.panel.addWorkspace.busyWord == "Adding", "the + is not in flight while the folder is looked at")
         let sail = locals.home + "/sail"
         try #require(await RunnerTabTests.until { view.panel.list.chosen == sail }, "sail was not chosen: \(view.text)")
-        #expect(view.panel.addWorkspace.busyWord == nil && asked == ["Add"])
+        #expect(view.panel.addWorkspace.busyWord == nil && asked == ["Add", "Add"])
         #expect(view.text == ["Workspaces", "sail", "~/sail", "No shells open"].joined(separator: "\n"), "\(view.text)")
         view.panel.onChoose(locals.home)
         try NewSessionPanelTests.press(view.panel.addWorkspace)
         try #require(await RunnerTabTests.until { view.panel.list.chosen == sail }, "the same folder through a link was not chosen")
         #expect(locals.all.map(\.name) == ["Home", "sail"], "the same folder was added twice: \(locals.all.map(\.name))")
         try NewSessionPanelTests.press(view.panel.addWorkspace)
-        #expect(asked == ["Add", "Add", "Add"] && locals.all.count == 2 && view.panel.list.chosen == sail && view.panel.addWorkspace.busyWord == nil)
+        #expect(asked == ["Add", "Add", "Add", "Add"] && locals.all.count == 2 && view.panel.list.chosen == sail && view.panel.addWorkspace.busyWord == nil)
+        try NewSessionPanelTests.press(view.panel.addWorkspace)
+        try #require(await RunnerTabTests.until { view.text.contains(refused) }, "a refusal over the workspace's page was not said: \(view.text)")
+        #expect(view.panel.list.chosen == sail && WorkspacesViewTests.found(Banner.self, in: view.local).first?.tone == .error, "\(view.text)")
+    }
+
+    /// With no page of a project's or a workspace's shown (no project yet), a folder refused is said
+    /// over Home's page, chosen to say it.
+    @Test func aFolderRefusedWithNoPageToSayItOnIsSaidOverHome() async throws {
+        let locals = try Self.locals()
+        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects-none")]), locals: locals)
+        defer { window.orderOut(nil) }
+        view.chooseFolder = { _, _, answer in answer("/") }
+        view.shown()
+        try #require(await RunnerTabTests.until { view.text != "Workspaces" }, "nothing listed: \(view.text)")
+        try NewSessionPanelTests.press(view.panel.addWorkspace)
+        try #require(await RunnerTabTests.until { view.text.contains("is a whole disk. Add a folder on it.") }, "the refusal was not said: \(view.text)")
+        #expect(view.panel.list.chosen == locals.home && view.local.workspaceName == "Home", "\(view.text)")
     }
 
     /// A workspace's page: its name, its folder in mono, its shells a row each (Shell, Shell 2,
@@ -207,6 +230,10 @@ import Testing
         try Self.pick("Remove from Sail", in: view.local.more.menu)
         let asked = try #require(view.removing, "Remove asked nothing")
         #expect(asked.body.stringValue == "Its shell ends. The folder stays.", "an ended shell was counted: \(asked.body.stringValue)")
+        var chooser = 0
+        view.chooseFolder = { _, _, _ in chooser += 1 }
+        try NewSessionPanelTests.press(view.panel.addWorkspace)
+        #expect(window.attachedSheet != nil && chooser == 0, "Add Workspace asked over the question open")
         try NewSessionPanelTests.press(asked.cancel)
         view.panel.onChoose(locals.home)
         #expect(view.local.more.menu?.items.map(\.title) == ["Show in Finder", "Copy Path"], "Home offers Remove")

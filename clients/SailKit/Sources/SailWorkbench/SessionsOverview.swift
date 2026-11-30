@@ -45,7 +45,7 @@ public struct SessionsOverview: Hashable, Sendable {
         }
     }
 
-    /// One pane: its title as the strip says it, where it is ("harbor · dock", "This Mac"), its
+    /// One pane: its title as the strip says it, where it is ("harbor · dock", "sail"), its
     /// form and mark, and when its session ended.
     public struct Card: Hashable, Sendable {
         public let pane: PaneID

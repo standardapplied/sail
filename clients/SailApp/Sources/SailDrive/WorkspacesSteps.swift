@@ -639,7 +639,7 @@ extension Driver {
                 + pane.text.replacingOccurrences(of: "\n", with: " | "))
         }
         if let title = step.openSession {
-            guard await chooseSession(title), let enter = Keys.named("enter", modifiers: []) else { return (false, "This Mac lists no session \(title) to open") }
+            guard await chooseSession(title), let enter = Keys.named("enter", modifiers: []) else { return (false, "the page lists no session \(title) to open") }
             send(enter)
             let bench = shell.thisMac
             let opened = await waitUntil(step.seconds ?? 5) { self.shell.rail.selected == .sessions && bench.model.selectedTab.map { bench.model.title(of: $0.id) } == title }
@@ -696,7 +696,7 @@ extension Driver {
         return await performPanel(step)
     }
 
-    /// The Workspaces page shown, called `page` ("this-mac", "project"): its head stands where the
+    /// The Workspaces page shown, called `page` ("local", "project"): its head stands where the
     /// skeleton's column puts it, and where the other page's stood at this window's width, if it
     /// was measured there.
     private func headInColumn(_ page: String) -> (Bool, String) {
@@ -1348,7 +1348,6 @@ extension Driver {
         return (true, "clicked \(title)")
     }
 
-    /// This Mac's session row of `title` clicked: true once it is chosen with the list holding the keys.
     /// A folder of this Mac's as the steps name it: "~" the home, "~/…" under it; else as given.
     private func local(_ named: String) -> String {
         named == "~" ? shell.workspaces.locals.home : named.hasPrefix("~/") ? shell.workspaces.locals.home + named.dropFirst() : named
@@ -1386,6 +1385,8 @@ extension Driver {
         return (chose, chose ? "chose \(title) from ⋯" : "the click on ⋯ opened no menu")
     }
 
+    /// The session row of tab `title` on the local page shown clicked: true once it is chosen with
+    /// the list holding the keys.
     private func chooseSession(_ title: String) async -> Bool {
         let list = shell.workspaces.local.list
         let id = list.entries.lazy.compactMap { entry -> String? in

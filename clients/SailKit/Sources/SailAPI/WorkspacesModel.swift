@@ -757,6 +757,15 @@ public struct WorkspacesModel: Sendable {
         refused[project] = (Notice(tone: .warning, title: "\(name) is not asked about yet: answer the question open, then choose \(verb) again.", line: "", tryAgain: false), listing.latest)
     }
 
+    /// A folder this Mac would not take as a workspace, asked for while a project's page is shown:
+    /// said over that page, as a refusal of the panel's is, until the next list. False when no
+    /// project's page is shown to say it on.
+    public mutating func folderRefused(_ words: String) -> Bool {
+        guard chosenLocal == nil, let project = chosen, projects?.contains(where: { $0.name == project }) == true else { return false }
+        refused[project] = (Notice(tone: .error, title: words, line: "", tryAgain: false), listing.latest)
+        return true
+    }
+
     private mutating func open(_ question: Question) -> Question {
         questionsAsked += 1
         let asked = Question(

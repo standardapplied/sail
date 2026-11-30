@@ -1,5 +1,5 @@
 import AppKit
-import SailAPI
+@testable import SailAPI
 import SailControls
 import SailKitTestSupport
 import SailLook

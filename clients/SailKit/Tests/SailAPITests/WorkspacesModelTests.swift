@@ -22,8 +22,8 @@ import Testing
     }
     static let at = Date(timeIntervalSince1970: 1_800_000_000)
 
-    /// The panel's two groups: This Mac, the one local project, first, and chosen when it is; then
-    /// the control plane's projects under its host as a person reads it, with their count.
+    /// The panel's two groups: this Mac's workspaces first, one chosen by its folder when it is;
+    /// then the control plane's projects under its host as a person reads it.
     @Test func aLocalWorkspaceIsChosenApartFromTheControlPlanesProjects() throws {
         var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "https://main.acme.dev:8443"))
         model.projectsListed(Self.answer(.projects, "projects"))
@@ -40,9 +40,9 @@ import Testing
         #expect(local.chosen == "/Users/ud" && local.controlPlane == "main.acme.dev:8443" && local.projects.map(\.name) == ["harbor"])
     }
 
-    /// Choosing This Mac asks the control plane nothing and sends no name of it anywhere: the
-    /// project chosen there stays the one its requests name, and listing the projects again lists
-    /// that project, never This Mac. Chosen last, This Mac opens again; choosing a project leaves it.
+    /// Choosing a workspace of this Mac's asks the control plane nothing and sends no folder of it
+    /// anywhere: the project chosen there stays the one its requests name, and listing the projects
+    /// again lists that project. Chosen last, the workspace opens again; choosing a project leaves it.
     @Test func aLocalWorkspaceIsChosenWithoutAskingTheControlPlane() throws {
         var model = Self.listed(Self.uday)
         model.chooseLocal("/Users/ud")
@@ -67,7 +67,7 @@ import Testing
         }
     }
 
-    /// This Mac needs nothing from the control plane: chosen last it opens before any project is
+    /// A workspace of this Mac's needs nothing from the control plane: chosen last it opens before any project is
     /// listed, chosen while they load it shows at once, and it stays when their first listing fails,
     /// the control plane's group then counting nothing and saying why under its head. Not chosen,
     /// the section waits or says why as before, the same panel beside it.
@@ -109,6 +109,24 @@ import Testing
             return
         }
         #expect(!away.panel.listed && away.panel.emptyLine == "Can’t reach the control plane.")
+    }
+
+    /// A folder this Mac would not take, asked for while a project's page is shown, is said over
+    /// that page until the next list; with a workspace of this Mac's shown, or no project's page
+    /// (the one chosen last not yet listed), the model says it has nowhere to say it.
+    @Test func aFolderRefusedOverAProjectsPageIsSaidThereUntilTheNextList() {
+        var model = Self.listed(Self.uday)
+        let said = model.folderRefused("Macintosh HD is a whole disk. Add a folder on it.")
+        #expect(said)
+        #expect(Self.page(model)?.banner == WorkspacesModel.Notice(tone: .error, title: "Macintosh HD is a whole disk. Add a folder on it.", line: "", tryAgain: false))
+        let again = model.listAgain()
+        model.listed(Self.answer(.workspaces(project: "harbor"), "workspaces-three"), request: again, at: Self.at)
+        #expect(Self.page(model)?.banner == nil, "the refusal outlived the next list")
+        model.chooseLocal("/Users/ud")
+        let overLocal = model.folderRefused("No folder at /Users/ud/gone.")
+        var empty = WorkspacesModel(person: Self.uday, chosen: "harbor")
+        let overNothing = empty.folderRefused("No folder at /Users/ud/gone.")
+        #expect(!overLocal && !overNothing)
     }
 
     static func answer<Response>(_ endpoint: Endpoint<Response>, _ golden: String) -> Result<Response, SailError> {

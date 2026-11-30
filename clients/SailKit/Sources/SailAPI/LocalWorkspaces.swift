@@ -40,14 +40,6 @@ public struct LocalWorkspace: Hashable, Sendable {
     public let isHome: Bool
     public let presence: Presence
 
-    public init(path: String, name: String, shownPath: String, isHome: Bool, presence: Presence) {
-        self.path = path
-        self.name = name
-        self.shownPath = shownPath
-        self.isHome = isHome
-        self.presence = presence
-    }
-
     /// What its row says after its name: Not found while its folder is gone.
     public var rowNote: String? {
         presence == .notFound ? LocalWords.notFound : nil
@@ -166,7 +158,7 @@ public final class LocalWorkspaces {
     }
 
     /// The same, each look run by `run`: on a thread of its own, or when a test says.
-    public init(home: String, defaults: UserDefaults, run: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void) {
+    init(home: String, defaults: UserDefaults, run: @escaping @Sendable (String, @escaping @Sendable () -> Void) -> Void) {
         self.home = (try? LocalDisk.real(Array(home.utf8)).get()).map { String(decoding: $0, as: UTF8.self) } ?? home
         self.defaults = defaults
         self.run = run

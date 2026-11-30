@@ -601,7 +601,7 @@ public final class WorkspacesView: NSView {
 
     /// Reads the template of the project whose page shows its build: once each time that page is
     /// shown, then every 2 s while the build runs or a read got no answer, one read at a time.
-    /// Leaving the page (another project, This Mac, another section, the window off screen), signing
+    /// Leaving the page (another project, a workspace of this Mac's, another section, the window off screen), signing
     /// out, the build ending or a refusal stops the reads; a project gone lists the projects again.
     private func readTemplate() {
         let wanted = door == .signedIn && !isHiddenOrHasHiddenAncestor && !away ? model.templateShown : nil
@@ -1027,10 +1027,10 @@ public final class WorkspacesView: NSView {
     }
 
     /// Add Workspace: a folder chosen with the system's chooser, then added, or the workspace already
-    /// listing it chosen; while it is looked at the head's + is in flight. A folder refused is said on
-    /// the page shown.
+    /// listing it chosen; while it is looked at the head's + is in flight. A folder refused is said
+    /// where the person is (``refuse(_:)``). Nothing is asked while a sheet already asks.
     func addWorkspace() {
-        guard let window else { return }
+        guard let window, window.attachedSheet == nil else { return }
         chooseFolder(LocalWords.add, window) { [weak self] chosen in
             guard let self, let chosen else { return }
             panel.addWorkspace.fly(LocalWorkspaceView.adding)
@@ -1042,17 +1042,26 @@ public final class WorkspacesView: NSView {
                     choose(added.workspace.path)
                 } catch {
                     panel.addWorkspace.fly(nil)
-                    refusedFolder = model.chosenLocal.map { (path: $0, words: error.description) }
-                    render()
+                    refuse(error.description)
                 }
             }
         }
     }
 
+    /// Why a folder chosen to add was not taken, said where the person is: over the page of this
+    /// Mac's workspace shown, else over the project's page shown as the panel's refusals are, else
+    /// over Home's page, chosen to say it.
+    private func refuse(_ words: String) {
+        if model.chosenLocal == nil, model.folderRefused(words) { return render() }
+        if model.chosenLocal == nil { choose(locals.home) }
+        refusedFolder = (model.chosenLocal ?? locals.home, words)
+        render()
+    }
+
     /// Choose Folder on gone workspace `path`'s page: the folder chosen lists it in its place, or the
     /// workspace already listing that folder is chosen.
     private func chooseAnotherFolder(for path: String) {
-        guard let window else { return }
+        guard let window, window.attachedSheet == nil else { return }
         chooseFolder(LocalWords.chooseFolder, window) { [weak self] chosen in
             guard let self, let chosen else { return }
             Task { [weak self] in
