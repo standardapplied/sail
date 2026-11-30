@@ -165,10 +165,12 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         #expect(try ControlPlane(address: "http://[::1]").named == "[::1]")
     }
 
-    @Test func aTicketIsTakenBareOrFromTheLinkSailFdeEnrollPrinted() throws {
+    @Test func aTicketIsTakenAsPastedAndNothingElseIs() throws {
         #expect(try EnrollmentTicket.parse("  \(aTicket)\n") == aTicket)
-        #expect(try EnrollmentTicket.parse("https://sail.standardapplied.com/enroll?ticket=\(aTicket)") == aTicket)
-        for junk in ["", "short", "https://sail.standardapplied.com/enroll", "enr_0123 456789abcdef", "enr_0123456789abcdef&x=1"] {
+        for junk in [
+            "", "short", "https://sail.standardapplied.com/enroll?ticket=\(aTicket)", "http://100.84.93.13:7443", "enr_0123 456789abcdef",
+            "enr_0123456789abcdef&x=1",
+        ] {
             do {
                 _ = try EnrollmentTicket.parse(junk)
                 Issue.record("'\(junk)' was taken as a ticket")
@@ -183,7 +185,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
     @Test func enrollingGivesTheServersCeremonyToThePasskeyUnchangedAndSpendsTheTicket() async throws {
         let passkey = ToldPasskey()
         let (account, server) = try makeAccount([Exchange("passkey-register-start"), Exchange("passkey-register-finish")], passkey: passkey)
-        let enrolled = try await account.enroll(ticket: "https://sail.standardapplied.com/enroll?ticket=\(aTicket)", at: plane())
+        let enrolled = try await account.enroll(ticket: aTicket, at: plane())
         #expect(enrolled.fde == "uday")
         let options = try JSONSerialization.jsonObject(with: Exchange("passkey-register-start").body) as? [String: Any]
         let publicKey = try #require(options?["public_key"] as? [String: Any])
