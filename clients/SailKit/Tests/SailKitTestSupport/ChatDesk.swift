@@ -86,6 +86,16 @@ public final class ChatDesk: Transport, Sendable {
         return try log(in: session) { _, seq in Self.item(item, seq: seq, fields) }.seq
     }
 
+    /// The words of the messages chat `session` logged, in order: a message is in its log only once
+    /// its request is answered, after ``requests`` holds it.
+    public func messages(in session: String) -> [String] {
+        state.withLock { state in
+            (state.chats[session]?.items ?? []).compactMap { item in
+                (try? JSONSerialization.jsonObject(with: item.json) as? [String: Any]).flatMap { $0["type"] as? String == "message" ? $0["text"] as? String : nil }
+            }
+        }
+    }
+
     /// The seqs of the messages chat `session` logged while a turn was open, in order.
     public func queued(in session: String) -> [Int64] {
         state.withLock { state in
