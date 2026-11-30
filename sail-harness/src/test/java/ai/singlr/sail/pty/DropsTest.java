@@ -1125,17 +1125,21 @@ class DropsTest {
   @Test
   void aResumeWhileTheOldConnectionLandsTheDropIsAnsweredLanded() throws Exception {
     var gate = dir.resolve("land-gate");
+    var landing = dir.resolve("landing");
     assertEquals(0, new ProcessBuilder("mkfifo", gate.toString()).start().waitFor());
     edit.set(
         script ->
             script.equals(FileScripts.DROP_LAND)
-                ? "read -r _ < '" + gate + "'\n" + script
+                ? "touch '" + landing + "'; read -r _ < '" + gate + "'\n" + script
                 : script);
     var client = new Client("uday", "");
     client.begin(into(workspace, 1, 3, keep("a.txt")));
     var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
     client.send(sent(file("a.txt", "aaa"), "aaa"));
     client.send(new PtyMessage.DropEnd());
+    while (!Files.exists(landing)) {
+      Thread.onSpinWait();
+    }
     var again = new Client("uday", "");
     again.resume(transfer);
     while (client.pipe.source().isOpen()) {
