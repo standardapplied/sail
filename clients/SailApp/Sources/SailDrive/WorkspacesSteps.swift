@@ -423,14 +423,11 @@ extension Driver {
                   let index = menu.items.firstIndex(where: { $0.title == pick[1] })
             else { return (false, "\(pick[0])'s ⋯ menu has no \(pick[1])") }
             var opened = false
-            let choose = Timer(timeInterval: 0.3, repeats: false) { _ in
-                MainActor.assumeIsolated {
-                    opened = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
-                    menu.cancelTracking()
-                    menu.performActionForItem(at: index)
-                }
+            Timer.onMain(after: 0.3) {
+                opened = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
+                menu.cancelTracking()
+                menu.performActionForItem(at: index)
             }
-            RunLoop.main.add(choose, forMode: .common)
             guard await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY)) else { return (false, "⋯ could not be clicked") }
             return (opened, opened ? "chose \(pick[1]) from \(pick[0])'s menu" : "the click on ⋯ opened no menu")
         }
@@ -461,17 +458,12 @@ extension Driver {
             // AppKit's tracking loop runs the common modes' timers: one samples the thumb while the
             // drag is held, one lets go of it.
             var sampled = 0, drawnDragged = 0
-            let sampler = Timer(timeInterval: 0.005, repeats: true) { _ in
-                MainActor.assumeIsolated {
-                    sampled += 1
-                    if scroller.dragging { drawnDragged += 1 }
-                }
+            let sampler = Timer.onMain(every: 0.005) {
+                sampled += 1
+                if scroller.dragging { drawnDragged += 1 }
+                return false
             }
-            let letGo = Timer(timeInterval: 0.08, repeats: false) { _ in
-                MainActor.assumeIsolated { NSApp.postEvent(up, atStart: false) }
-            }
-            RunLoop.main.add(sampler, forMode: .common)
-            RunLoop.main.add(letGo, forMode: .common)
+            Timer.onMain(after: 0.08) { NSApp.postEvent(up, atStart: false) }
             NSApp.postEvent(drag, atStart: false)
             window.sendEvent(down)
             sampler.invalidate()
@@ -913,13 +905,10 @@ extension Driver {
         if step.newSessionModesDismissed == true {
             guard panel.isOpen, let menu = panel.view.modes?.menu, let before = panel.view.modes?.title, let key = Keys.named("m", modifiers: ["command"]) else { return (false, "no mode menu; " + said()) }
             var opened = false
-            let dismiss = Timer(timeInterval: 0.3, repeats: false) { _ in
-                MainActor.assumeIsolated {
-                    opened = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
-                    menu.cancelTracking()
-                }
+            Timer.onMain(after: 0.3) {
+                opened = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
+                menu.cancelTracking()
             }
-            RunLoop.main.add(dismiss, forMode: .common)
             send(key)
             let kept = await waitUntil(step.seconds ?? 2) { panel.isOpen && panel.view.modes?.title == before }
             return (opened && kept, (opened ? "the mode menu opened and was put away" : "⌘M opened no menu") + "; " + said())
@@ -978,14 +967,11 @@ extension Driver {
     /// a menu opened, and whether `chosen` came true within `seconds`.
     private func pressing(_ key: Keys.Key, choose index: Int, in menu: NSMenu, seconds: Double, until chosen: @MainActor () -> Bool) async -> (opened: Bool, chosen: Bool) {
         var opened = false
-        let choose = Timer(timeInterval: 0.3, repeats: false) { _ in
-            MainActor.assumeIsolated {
-                opened = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
-                menu.cancelTracking()
-                menu.performActionForItem(at: index)
-            }
+        Timer.onMain(after: 0.3) {
+            opened = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
+            menu.cancelTracking()
+            menu.performActionForItem(at: index)
         }
-        RunLoop.main.add(choose, forMode: .common)
         send(key)
         let done = await waitUntil(seconds, chosen)
         return (opened, done)
@@ -1225,34 +1211,27 @@ extension Driver {
         else { return (false, "no mode menu to open") }
         let menuShown = { NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue } }
         var opened = false, way: String?, unreached = false
-        let queued = Timer(timeInterval: 0.3, repeats: false) { _ in
-            MainActor.assumeIsolated {
-                opened = menuShown()
-                for type in [NSEvent.EventType.keyDown, .keyUp] {
-                    guard let event = NSEvent.keyEvent(
-                        with: type, location: .zero, modifierFlags: escape.flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
-                        characters: escape.characters, charactersIgnoringModifiers: escape.ignoring, isARepeat: false, keyCode: escape.code
-                    ) else { continue }
-                    NSApp.postEvent(event, atStart: false)
-                }
-                way = "an Escape posted to the app's event queue"
+        let queued = Timer.onMain(after: 0.3) {
+            opened = menuShown()
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                guard let event = NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: escape.flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+                    characters: escape.characters, charactersIgnoringModifiers: escape.ignoring, isARepeat: false, keyCode: escape.code
+                ) else { continue }
+                NSApp.postEvent(event, atStart: false)
             }
+            way = "an Escape posted to the app's event queue"
         }
-        let windowServer = Timer(timeInterval: 0.9, repeats: false) { _ in
-            MainActor.assumeIsolated {
-                guard menuShown() else { return }
-                for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(escape.code), keyDown: down)?.postToPid(getpid()) }
-                way = "an Escape posted to this process through the window server"
-            }
+        let windowServer = Timer.onMain(after: 0.9) {
+            guard menuShown() else { return }
+            for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(escape.code), keyDown: down)?.postToPid(getpid()) }
+            way = "an Escape posted to this process through the window server"
         }
-        let last = Timer(timeInterval: 1.6, repeats: false) { _ in
-            MainActor.assumeIsolated {
-                guard menuShown() else { return }
-                unreached = true
-                menu.cancelTracking()
-            }
+        let last = Timer.onMain(after: 1.6) {
+            guard menuShown() else { return }
+            unreached = true
+            menu.cancelTracking()
         }
-        [queued, windowServer, last].forEach { RunLoop.main.add($0, forMode: .common) }
         send(open)
         let kept = await waitUntil(3) { !menuShown() && panel.isOpen && panel.view.modes?.title == before }
         [queued, windowServer, last].forEach { $0.invalidate() }

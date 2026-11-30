@@ -124,10 +124,7 @@ extension Driver {
         }
         guard let down = click(.leftMouseDown), let up = click(.leftMouseUp) else { return (false, "no click could be made") }
         let shot = Shot.begin(.menu, to: out.appending(path: "more-click-light.png"))
-        let measure = Timer(timeInterval: 1.5, repeats: false) { _ in
-            MainActor.assumeIsolated { watch.frame = NSApp.windows.first { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }?.frame }
-        }
-        RunLoop.main.add(measure, forMode: .common)
+        Timer.onMain(after: 1.5) { watch.frame = NSApp.windows.first { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }?.frame }
         menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
         NSApp.postEvent(up, atStart: false)
         window.sendEvent(down)
