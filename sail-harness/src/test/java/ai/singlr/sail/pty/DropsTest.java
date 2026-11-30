@@ -237,6 +237,7 @@ class DropsTest {
           }
         };
     final Drops.Place place;
+    volatile Thread served;
 
     Client(String person, String session) throws IOException {
       this(person, session, writes(() -> null));
@@ -283,6 +284,7 @@ class DropsTest {
                     }
                   });
       serving.add(thread);
+      served = thread;
     }
 
     void send(PtyMessage... messages) throws IOException {
@@ -1730,6 +1732,9 @@ class DropsTest {
       assertEquals(message, refused.message());
     }
     awaitNoDrop();
+    client.served.join(Duration.ofSeconds(30));
+    assertFalse(client.served.isAlive(), "the drop's serving ended within 30 s");
+    assertEquals(List.of(), List.copyOf(client.said), "the drop is answered once");
     assertFalse(Files.exists(workspace.resolve("a")));
     return refused.message();
   }
