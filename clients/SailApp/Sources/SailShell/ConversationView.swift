@@ -291,7 +291,7 @@ final class ConversationView: NSView {
         jump.frame = NSRect(x: (Double(bounds.width) - Double(jumpSize.width)) / 2, y: Double(bounds.height) - Self.jumpInset - Double(jumpSize.height), width: Double(jumpSize.width), height: Double(jumpSize.height))
         raised.frame = jump.alignmentRect(forFrame: jump.frame)
         fade.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: Self.fade)
-        if placement != before { Hover.read(under: document, at: pointer.map { $0() } ?? Hover.pointer(in: window)) }
+        if placement != before { Hover.read(under: document, at: Hover.pointer(in: window, placed: pointer)) }
     }
 
     /// Where what is in sight stands: the place scrolled to, each row's frame, and whether Jump to

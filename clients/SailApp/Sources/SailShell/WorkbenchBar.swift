@@ -156,7 +156,7 @@ final class WorkbenchBar: NSView {
     override func layout() {
         super.layout()
         let before = [files.frame, more.frame]
-        defer { if [files.frame, more.frame] != before { Hover.read(under: self, at: pointer.map { $0() } ?? Hover.pointer(in: window)) } }
+        defer { if [files.frame, more.frame] != before { Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer)) } }
         let width = Double(bounds.width), middle = Self.height / 2
         func put(_ view: NSView, _ rect: NSRect) {
             let frame = mirrored(rect)

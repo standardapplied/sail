@@ -136,6 +136,18 @@ extension WorkbenchView {
         }.last
     }
 
+    /// The pointer resting on the middle of the chat in front's Jump to Latest, read by every
+    /// control in its conversation as a click there reaches it: the choice under the pill and
+    /// whether it lit, and whether the pill lit; nil with no pill over a choice.
+    package func pointJump() -> (choice: String, lit: Bool, jumpLit: Bool)? {
+        guard let chat = frontChat, !chat.rows.jump.isHidden else { return nil }
+        let jump = chat.rows.jump, at = jump.convert(NSPoint(x: jump.bounds.midX, y: jump.bounds.midY), to: nil)
+        let choices = chat.rows.live.values.compactMap { ($0 as? RequestCard)?.choices }.joined()
+        guard let under = choices.first(where: { $0.convert($0.bounds, to: nil).contains(at) }) else { return nil }
+        Hover.read(under: chat.rows, at: at)
+        return (under.name.string, Hover.of(under)?.inside == true, Hover.of(jump)?.inside == true)
+    }
+
     /// The chat in front's Jump to Latest while it shows.
     package var chatJump: NSView? {
         frontChat.map(\.rows.jump).flatMap { $0.isHidden ? nil : $0 }

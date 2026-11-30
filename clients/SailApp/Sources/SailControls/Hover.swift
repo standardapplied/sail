@@ -54,11 +54,13 @@ package final class Hover: NSView {
         control.subviews.lazy.compactMap { $0 as? Hover }.first
     }
 
-    /// Where the pointer is in `window`, while the app is active: the one rule for every control.
+    /// Where the pointer is in `window`, while the app is active: the one rule for every control;
+    /// where `placed` says, when the one holding the control knows better (a test, the drive).
     /// Given `control`, nil where the pointer is off it, without asking the window server, which
     /// costs about 28 µs a control (200 controls coming back to the app or changing look: 5.5 ms,
     /// and their hit tests 2.6 ms more, measured), so a window asks about once.
-    package static func pointer(in window: NSWindow?, over control: NSView? = nil) -> NSPoint? {
+    package static func pointer(in window: NSWindow?, over control: NSView? = nil, placed: (@MainActor () -> NSPoint?)? = nil) -> NSPoint? {
+        if let placed { return placed() }
         guard let window, NSApplication.shared.isActive else { return nil }
         let screen = NSEvent.mouseLocation
         if let control, !control.bounds.contains(control.convert(window.convertPoint(fromScreen: screen), from: nil)) { return nil }
@@ -67,9 +69,9 @@ package final class Hover: NSView {
 
     /// `screen`, a point on the screen, in `window`'s own coordinates while `window` is the one on
     /// top there, as `top` (the window server) says; nil under another window: a popover, a menu,
-    /// a sheet.
+    /// a sheet; nil too while a sheet is attached to `window`, which then takes no click.
     package static func pointer(in window: NSWindow, at screen: NSPoint, top: (NSPoint) -> Int = { NSWindow.windowNumber(at: $0, belowWindowWithWindowNumber: 0) }) -> NSPoint? {
-        guard top(screen) == window.windowNumber else { return nil }
+        guard window.attachedSheet == nil, top(screen) == window.windowNumber else { return nil }
         return window.convertPoint(fromScreen: screen)
     }
 
@@ -122,15 +124,15 @@ package final class Hover: NSView {
 
     /// `at`, a point in the window, in the control's own coordinates where the control is what a
     /// click there reaches, `hit`; nil elsewhere: a row scrolled under the foot, under a view laid
-    /// over it.
+    /// over it, in a window with a sheet attached, which AppKit still tells of the pointer.
     private func reached(_ at: NSPoint, hit: NSView?) -> NSPoint? {
-        guard let control, !control.isHiddenOrHasHiddenAncestor, let hit, hit === control || hit.isDescendant(of: control) else { return nil }
+        guard let control, control.window?.attachedSheet == nil, !control.isHiddenOrHasHiddenAncestor, let hit, hit === control || hit.isDescendant(of: control) else { return nil }
         return control.convert(at, from: nil)
     }
 
     /// Where the pointer is now over the control, as ``reached(_:hit:)`` says; nil off it.
     private func reading() -> NSPoint? {
-        guard let control, let window, let at = pointer.map({ $0() }) ?? Self.pointer(in: window, over: control),
+        guard let control, let window, let at = Self.pointer(in: window, over: control, placed: pointer),
               control.bounds.contains(control.convert(at, from: nil))
         else { return nil }
         return reached(at, hit: Self.hit(in: window, at: at))

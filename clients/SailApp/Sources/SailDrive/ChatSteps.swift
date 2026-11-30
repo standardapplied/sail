@@ -134,6 +134,10 @@ extension Driver {
             let clicked = await click(jump, at: NSPoint(x: jump.bounds.midX, y: jump.bounds.midY))
             return (clicked, clicked ? "clicked Jump to Latest" : "could not click Jump to Latest")
         }
+        if step.chatJumpOverChoice == true {
+            guard let read = shell.thisMac.pointJump() else { return (false, "the chat in front shows no Jump to Latest over a choice") }
+            return (!read.lit && read.jumpLit, "the pointer on Jump to Latest over \(read.choice): the choice \(read.lit ? "lit" : "dark"), the pill \(read.jumpLit ? "lit" : "dark")")
+        }
         if step.chatDeliver == true {
             let seqs = desk.queued(in: newest)
             for seq in seqs {

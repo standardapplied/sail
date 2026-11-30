@@ -462,6 +462,30 @@ import Testing
         #expect(!hover.inside, "moved onto the view laid over it, the control stayed lit")
     }
 
+    /// A window with a sheet attached takes no click beside the sheet, so nothing in it is under
+    /// the pointer there: AppKit's own enter does not light a control beside the sheet, and the
+    /// pointer the window server places is in no part of the window; the sheet gone, both count.
+    @Test func aControlBesideASheetDoesNotLight() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+        let control = NSView(frame: NSRect(x: 10, y: 10, width: 120, height: 40))
+        window.contentView?.addSubview(control)
+        let hover = Hover(over: control) {}
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        window.beginSheet(sheet) { _ in }
+        try #require(await Self.until(5) { window.attachedSheet === sheet }, "no sheet was attached")
+        let at = NSPoint(x: 30, y: 20), screen = window.convertPoint(toScreen: control.convert(at, to: nil)), top = { (_: NSPoint) in window.windowNumber }
+        hover.mouseEntered(with: try Self.pointer(.mouseEntered, at: at, in: control))
+        #expect(!hover.inside, "AppKit's enter lit a control beside a sheet")
+        #expect(Hover.pointer(in: window, at: screen, top: top) == nil, "the pointer beside a sheet is in the sheet's window")
+        window.endSheet(sheet)
+        try #require(await Self.until(5) { window.attachedSheet == nil }, "the sheet did not end")
+        hover.mouseEntered(with: try Self.pointer(.mouseEntered, at: at, in: control))
+        #expect(hover.inside, "with the sheet gone, the control under the pointer stayed dark")
+        #expect(Hover.pointer(in: window, at: screen, top: top) != nil, "with the sheet gone, the pointer is in no part of the window")
+    }
+
     /// Coming back to the app only lights: a control AppKit's own enter lit stays lit though the
     /// window server, at that instant, still names the other app's window on top.
     @Test func comingBackToTheAppNeverPutsAControlOut() throws {

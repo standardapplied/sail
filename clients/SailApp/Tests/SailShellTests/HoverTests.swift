@@ -106,6 +106,35 @@ import Testing
         _ = shell
     }
 
+    /// Tabs moved under a still pointer answer it where they now are: the tab a close slides under
+    /// the pointer shows its ×, so a second click there closes it too, and two steps of a sideways
+    /// scroll (the first only insets the row past the leading fade) move the hover onto the tab
+    /// they bring under the pointer.
+    @Test func tabsMovedUnderAStillPointerAnswerIt() throws {
+        for (count, closing) in [(3, true), (12, false)] {
+            let strip = try TitleBarAndMarkTests.shown(count, selected: 1)
+            let window = NSWindow(contentRect: strip.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = strip
+            window.orderFront(nil)
+            defer { window.orderOut(nil) }
+            strip.layoutSubtreeIfNeeded()
+            let second = strip.tabs[1], resting = NSPoint(x: second.bounds.midX, y: second.bounds.midY), at = second.convert(resting, to: nil)
+            strip.pointer = { at }
+            try ChatCardsTests.enter(second, at: resting)
+            try #require(second.hovering && !second.close.isHidden, "the tab did not show its × under the pointer")
+            if closing {
+                strip.show(TitleBarAndMarkTests.items(count).filter { $0.id != second.id }, selected: TabID(1))
+                strip.layoutSubtreeIfNeeded()
+            } else {
+                try TitleBarAndMarkTests.scroll(strip, -1)
+                try TitleBarAndMarkTests.scroll(strip, -1)
+            }
+            let under = try #require(strip.tabs.first { !$0.isHidden && $0.convert($0.bounds, to: nil).contains(at) }, "no tab came under the pointer")
+            try #require(under !== second, "the tabs did not move")
+            #expect(under.hovering && !under.close.isHidden && !strip.tabs.contains { $0 !== under && $0.hovering }, "\(closing ? "after a close" : "after a sideways scroll") the hover is on \(strip.tabs.filter(\.hovering).map(\.id)), not on \(under.id) under the pointer")
+        }
+    }
+
     /// A rail item under the pointer takes the hover fill on its wash and its icon in ink; the
     /// chosen one keeps its own wash.
     @Test func aRailItemUnderThePointerTakesTheHoverFill() throws {

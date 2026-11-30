@@ -839,6 +839,10 @@ struct Step: Decodable {
     /// moves the list past its last row in sight; the list taken anew in each look, as a change of
     /// look makes it again.
     var chatSkillsScrolledShot: String?
+    /// The pointer resting on the middle of the chat in front's Jump to Latest over a choice, read
+    /// by every control in the conversation as a click there reaches it: the pill lit, the choice
+    /// under it dark.
+    var chatJumpOverChoice: Bool?
     /// The chat in front's composer holds these words, as if typed over what it held.
     var chatDraft: String?
 }

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import SailAPI
 import SailChat
-import SailControls
+@testable import SailControls
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
@@ -647,6 +647,111 @@ import Testing
         let under = try #require(rows.firstIndex { $0.convert($0.bounds, to: list).contains(at) }, "no row under the pointer")
         try #require(under != 2 && under != list.chosen, "the list did not scroll a row under the pointer: \(under)")
         #expect(rows[under].layer?.backgroundColor == NSColor(view.look.fillHover).cgColor && rows[2].layer?.backgroundColor == nil, "the hover stayed on the row that scrolled away")
+        view.stopFollowing()
+    }
+
+    /// A choice the pointer rests on goes dark as the / list floats up over it, and lights again
+    /// as the list goes: the pointer never moved.
+    @Test func theSlashListOverAChoiceUnderAStillPointerPutsItOut() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 11)
+        try desk.append("session", to: Self.six, ["skills": ["code-review", "simplify"], "commands": ["code-review", "simplify", "compact", "context", "cost", "doctor", "effort", "init", "memory", "model", "review"]])
+        try desk.append("question", to: Self.six, Self.small)
+        let view = try await Self.pane(desk, to: 13, height: 684)
+        let window = Self.window(holding: view)
+        defer { window.orderOut(nil) }
+        let choice = try #require(Self.cards(view).first?.choices.last), resting = NSPoint(x: 20, y: choice.bounds.midY), at = choice.convert(resting, to: nil)
+        view.rows.pointer = { at }
+        try Self.enter(choice, at: resting)
+        try #require(choice.fill == view.look.fillHover, "the choice did not light under the pointer")
+        view.composer.text = "/"
+        view.layoutSubtreeIfNeeded()
+        try #require(!view.skills.isHidden && view.skills.frame.contains(view.convert(at, from: nil)), "the / list does not cover the choice: \(view.skills.frame)")
+        #expect(choice.fill == nil, "the choice under the / list kept its hover")
+        view.composer.text = ""
+        view.layoutSubtreeIfNeeded()
+        try #require(view.skills.isHidden, "the / list stayed")
+        #expect(choice.fill == view.look.fillHover, "the choice the / list left under the pointer stayed dark")
+        view.stopFollowing()
+    }
+
+    /// A permission or plan card is still while its answer sends: every decision is held, none
+    /// lights under the pointer, and a click on any sends nothing and leaves the composer's words;
+    /// refused and still open, it lights and answers again.
+    @Test(arguments: [(Int64(6), "00000000-0000-7000-8000-000000000009", "Allow"), (14, "00000000-0000-7000-8000-000000000013", "Approve")])
+    func aCardSendingHoldsEveryDecision(seq: Int64, id: String, title: String) async throws {
+        let desk = try ChatDesk("chat-items-answered", through: seq), gate = HoldingDesk(desk, holding: "/requests/\(id)")
+        desk.refuse(.answer, as: "refusal-chat-answer-not-taken")
+        let view = try await Self.pane(gate, to: seq)
+        let window = Self.window(holding: view)
+        defer { window.orderOut(nil) }
+        view.composer.text = "kept"
+        let card = try #require(Self.cards(view).first), pressed = try #require(card.foot.buttons.first { $0.title == title })
+        try #require(card.foot.buttons.count > 1)
+        card.pressed(pressed)
+        await gate.holding()
+        try #require(await RunnerTabTests.until { pressed.held && !view.drawPending }, "the card never drew its answer sending")
+        for button in card.foot.buttons where button !== pressed {
+            let rest = button.paint
+            try Self.enter(button, at: NSPoint(x: button.box.midX, y: button.box.midY))
+            try #require(button.hovered, "the pointer did not reach \(button.title)")
+            #expect(button.paint == rest, "\(button.title) lit under the pointer while \(title) sent")
+            try #require(!button.isEnabled, "\(button.title) takes a click while \(title) sends")
+            button.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: NSPoint(x: button.box.midX, y: button.box.midY), in: button))
+        }
+        #expect(gate.arrived == 1 && view.composer.text == "kept", "a click on a card sending answered it or took the composer's words: \(view.composer.text)")
+        gate.release()
+        try #require(await RunnerTabTests.until { Self.cards(view).first?.refusal?.isHidden == false && !view.drawPending }, "the answer was not refused")
+        let again = try #require(Self.cards(view).first?.foot.trailing.last)
+        try Self.enter(again, at: NSPoint(x: again.box.midX, y: again.box.midY))
+        #expect(again.isEnabled && again.paint.fill == view.look.fillHover, "refused and still open, \(again.title) stayed dark under the pointer")
+        card.pressed(again)
+        #expect(await RunnerTabTests.until { Self.cards(view).isEmpty }, "refused and still open, \(again.title) did not answer")
+        view.stopFollowing()
+    }
+
+    /// Keys typed into `window` as a person types them, each a key-down through the window.
+    static func typed(_ text: String, in window: NSWindow) throws {
+        for character in text {
+            window.sendEvent(try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                characters: String(character), charactersIgnoringModifiers: String(character), isARepeat: false, keyCode: 0
+            )))
+        }
+    }
+
+    /// Other's field holding the keys as Answer is pressed gives them to the composer: what is
+    /// typed next is in the composer, never on the card, whose words stay those sent; refused and
+    /// still open, the card is chosen in again.
+    @Test func otherHoldingTheKeysAsItsAnswerSendsGivesThemToTheComposer() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 12), gate = HoldingDesk(desk, holding: "/requests/00000000-0000-7000-8000-000000000012")
+        desk.refuse(.answer, as: "refusal-chat-answer-not-taken")
+        let view = try await Self.pane(gate, to: 12)
+        let window = KeyWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        view.layoutSubtreeIfNeeded()
+        let card = try #require(Self.cards(view).first), id = try #require(card.request?.id)
+        try #require(card.choices.count == 7)
+        let at = NSPoint(x: 20, y: card.choices[1].bounds.midY), other = try #require(card.choices[6].field)
+        try Self.click(card.choices[0], at: at)
+        try Self.click(card.choices[6], at: at)
+        try Self.typed("teal", in: window)
+        try #require(other.stringValue == "teal" && card.choices[6].chosen, "the keys typed did not reach Other's field: \(other.stringValue)")
+        let answer = try #require(card.foot.buttons.first { $0.title == "Answer" })
+        card.pressed(answer)
+        await gate.holding()
+        try #require(await RunnerTabTests.until { answer.held && !view.drawPending }, "the card never drew its answer sending")
+        try Self.typed("next", in: window)
+        #expect(view.composer.text == "next" && view.holdsKeys, "the keys Other's field held went nowhere: the composer holds “\(view.composer.text)”")
+        #expect(other.stringValue == "teal" && view.conversation.drafts[id]?.words(in: 1) == "teal", "Other's words changed while its answer sent: \(other.stringValue)")
+        gate.release()
+        try #require(await RunnerTabTests.until { Self.cards(view).first?.refusal?.isHidden == false && !view.drawPending }, "the answer was not refused")
+        let shown = try #require(Self.cards(view).first), blue = shown.choices[1]
+        try Self.enter(blue, at: at)
+        #expect(blue.fill == view.look.fillHover, "refused and still open, a choice stayed dark under the pointer")
+        try Self.click(blue, at: at)
+        #expect(blue.chosen && shown.choices[6].field?.isEnabled == true, "refused and still open, the card took no choice")
         view.stopFollowing()
     }
 

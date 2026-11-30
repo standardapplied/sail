@@ -1539,6 +1539,7 @@
   {"name": "a2-blue-pointed", "pointerOver": "Blue"},
   {"name": "a2-blue-pointed-shown", "shot": "card-question-hover"},
   {"name": "a2-jump-pointed", "pointerOver": "Jump to Latest"},
+  {"name": "a2-jump-over-choice", "chatJumpOverChoice": true},
   {"name": "a2-jump-pointed-shown", "shot": "card-question-jump-hover"},
   {"name": "a2-pointer-back", "pointerOver": ""},
   {"name": "a2-other", "chatPress": "Other"},

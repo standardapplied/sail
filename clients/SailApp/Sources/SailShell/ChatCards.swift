@@ -12,6 +12,8 @@ protocol CardHost: AnyObject {
     func deny(_ id: String)
     func sendAgain(_ text: String)
     func resized(_ card: CardRow)
+    /// A row that held the keys left: the composer takes them.
+    func keysLeft()
 }
 
 /// A card on the conversation's column (2a, 4c, 4i): the surface in content corners under a
@@ -216,9 +218,15 @@ final class RequestCard: CardRow {
         foot.isHidden = !open
         for (kind, button) in chosen {
             button.held = request.sending?.decision == kind
+            button.isEnabled = request.sending == nil || button.held
+        }
+        let answerable = open && request.sending == nil
+        if !answerable, choices.contains(where: { $0.field.map(KeyHolder.isFirst) == true }) {
+            window?.makeFirstResponder(nil)
+            host?.keysLeft()
         }
         for choice in choices {
-            choice.isEnabled = open && request.sending == nil
+            choice.isEnabled = answerable
         }
         refreshChoices()
         _ = refresh()
@@ -374,6 +382,7 @@ final class ChoiceRow: Fitted {
     /// Its card can be answered.
     var isEnabled = true {
         didSet {
+            guard isEnabled != oldValue else { return }
             field?.isEnabled = isEnabled
             if !isEnabled { pressed = false }
             paint()
