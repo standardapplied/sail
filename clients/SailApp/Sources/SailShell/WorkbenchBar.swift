@@ -84,14 +84,14 @@ final class WorkbenchBar: NSView {
     }
 
     /// Its parts lay out as it does: ⋯'s menu is laid out in its direction and Files' icon shows
-    /// the panel on its side. The labels a cut can leave short of their frames are set against
-    /// its leading edge, where ``inkSpan(of:width:)`` measures their ink from.
+    /// the panel on its side. The labels are set against its leading edge, whatever slack their
+    /// frames have, where ``inkSpan(of:width:)`` measures their ink from.
     override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             for view in subviews {
                 view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             }
-            for label in [place, root] {
+            for label in [place, root, state] {
                 label.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
             }
             needsLayout = true
@@ -118,6 +118,7 @@ final class WorkbenchBar: NSView {
         root.isHidden = true
         place.alignment = .left
         root.alignment = .left
+        state.alignment = .left
         rootTip.onlyWhenCut = true
         rootTip.attach(to: root, saying: "")
         files.says(menuKey: Self.filesKey, mono: ink.mono)
@@ -203,11 +204,22 @@ final class WorkbenchBar: NSView {
         place.isHidden = placeWidth < 40
         let wordsEnd = label(place, inkAt: Self.leading, width: placeWidth)
         var x = place.isHidden ? Self.leading : wordsEnd + 10
+        let wordAt = glyph.isHidden ? x : x + glyph.side + 6, slip = state.isHidden ? 0 : wholePoint(state, inkAt: wordAt) - wordAt
         if !glyph.isHidden {
+            x += slip / 2
             put(glyph, NSRect(x: x, y: middle - glyph.side / 2, width: glyph.side, height: glyph.side))
-            x += glyph.side + 6
         }
-        if !state.isHidden { _ = label(state, inkAt: x, width: stateWidth) }
+        if !state.isHidden { _ = label(state, inkAt: wordAt + slip, width: stateWidth) }
+    }
+
+    /// Where `label`'s ink starts once its frame stands on a whole point, nearest `x`: AppKit draws
+    /// a label's words from a whole point whatever its frame says, so a frame set between two
+    /// would put the word up to half a point from where it was measured. The glyph before it
+    /// takes half of that slip, so neither gap is more than a quarter point off.
+    private func wholePoint(_ label: NSTextField, inkAt x: Double) -> Double {
+        let start = inkSpan(of: label, width: Double(label.fittingSize.width)).start
+        let edge = userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - (x - start) : x - start
+        return x + (userInterfaceLayoutDirection == .rightToLeft ? edge - edge.rounded() : edge.rounded() - edge)
     }
 
     private func mirrored(_ rect: NSRect) -> NSRect {
@@ -226,7 +238,7 @@ final class WorkbenchBar: NSView {
         let line = CTLineCreateWithAttributedString(words)
         let shown = CTLineCreateTruncatedLine(line, room, .end, CTLineCreateWithAttributedString(ellipsis)) ?? line
         let bounds = CTLineGetBoundsWithOptions(shown, .useGlyphPathBounds), advance = min(room, Double(CTLineGetTypographicBounds(shown, nil, nil, nil)))
-        let ink = bounds.isNull ? (0.0, 0.0) : (max(0, Double(bounds.minX)), min(advance, Double(bounds.maxX)))
+        let ink = bounds.isNull ? (0.0, 0.0) : (Double(bounds.minX), Double(bounds.maxX))
         let span = userInterfaceLayoutDirection == .rightToLeft ? (advance - ink.1, advance - ink.0) : ink
         return (ChatInk.labelPadding + span.0, ChatInk.labelPadding + span.1)
     }

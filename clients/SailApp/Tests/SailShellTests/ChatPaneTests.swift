@@ -415,7 +415,8 @@ import Testing
     /// The bar says a chat's place and state as one phrase (1a): the line's ink 16 pt in, the
     /// state's glyph 10 pt after the ink of where it runs, its word's ink 6 pt after the glyph, in
     /// both directions and for a word whose first letter is round ("Working") or straight
-    /// ("Error"); short of room, where it runs gives way and the state stays whole, clear of Files
+    /// ("Error"), the word within half a point and the bitmap's one pixel (a W's thin tip is
+    /// found a pixel before its outline starts: measured 0.28 pt); short of room, where it runs gives way and the state stays whole, clear of Files
     /// and ⋯, and only then does its tooltip say the line whole.
     @Test(arguments: [1276.0, 420.0, 300.0])
     func theBarSaysAChatsStateAfterWhereItRuns(_ width: Double) async throws {
@@ -444,7 +445,7 @@ import Testing
             let wordGap = rtl ? Double(glyph.minX) - word.upperBound : word.lowerBound - Double(glyph.maxX)
             #expect(abs(lineIn - WorkbenchBar.leading) <= 0.5, "the line's ink starts \(lineIn) pt in: \(said)")
             #expect(abs(glyphGap - 10) <= 0.5, "the glyph is \(glyphGap) pt after the words before it: \(said)")
-            #expect(abs(wordGap - 6) <= 0.5, "the state's word is \(wordGap) pt after its glyph: \(said)")
+            #expect(abs(wordGap - 6) <= 0.75, "the state's word is \(wordGap) pt after its glyph: \(said)")
             if width > 1000 { #expect(bar.place.frame.width == bar.place.fittingSize.width && (rtl ? Double(glyph.maxX) > width / 2 : Double(glyph.minX) < width / 2)) }
             let cut = Double(bar.place.fittingSize.width) > Double(bar.place.frame.width) + 0.5
             #expect(bar.place.toolTip == nil && bar.placeTip.text == bar.place.stringValue && bar.placeTip.shows == cut, "cut \(cut), the line's tooltip shows \(bar.placeTip.shows): \(said)")
@@ -881,7 +882,8 @@ import Testing
         let bar = try Self.bar(view.barWords, width: 900), labels = bar.subviews.compactMap { $0 as? NSTextField }
         #expect(labels.count == 3 && labels.contains { $0 === bar.place } && labels.contains { $0 === bar.state } && labels.contains { $0 === bar.root }, "the bar's words: \(labels.map(\.stringValue))")
         #expect(bar.place.stringValue.hasPrefix("Claude Code · dock · harbor · started ") && !bar.subviews.contains { $0 is HarnessChip })
-        #expect(abs(Double(bar.place.frame.minX) - 16) <= 0.5, "the line starts at \(bar.place.frame.minX)")
+        let ink = try #require(try Self.ink(in: bar, bar.place.frame), "the line draws no ink")
+        #expect(abs(ink.lowerBound - 16) <= 0.5, "the line's ink starts at \(ink.lowerBound)")
         view.stopFollowing()
     }
 
