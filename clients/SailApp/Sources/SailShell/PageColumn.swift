@@ -99,9 +99,14 @@ package final class PageColumn: NSView {
         room.constant = narrow && said.isEmpty ? 0 : Double(title.intrinsicContentSize.height) + Double(words.spacing) + Self.ledeLine
     }
 
+    /// The line under the title; in `font` (a folder in mono) held to the system font's line, so
+    /// every page's content starts at one height.
     private static func lede(_ said: String, ink: Tint, font: NSFont? = nil) -> NSAttributedString {
-        NSAttributedString(string: said, attributes: [
-            .font: font ?? NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(ink), .paragraphStyle: cut(.byTruncatingTail),
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        if font != nil { style.maximumLineHeight = ledeLine }
+        return NSAttributedString(string: said, attributes: [
+            .font: font ?? NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(ink), .paragraphStyle: style,
         ])
     }
 

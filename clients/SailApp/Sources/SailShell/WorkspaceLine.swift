@@ -41,7 +41,8 @@ final class WorkspaceLine: NSStackView {
     /// in the owner's column, `whoseWidth` wide, while wide: a workspace's; or, with `said`, one of
     /// this Mac's shells, its state the panel's square and `said` in place of the pill.
     init(
-        _ name: String, below: String, cut: NSLineBreakMode, pill state: PillState, said: String? = nil, whose column: NSView?, whoseWidth: Double = WorkspaceLine.ownerColumn,
+        _ name: String, below: String, cut: NSLineBreakMode, pill state: PillState, said: String? = nil, saidWidth: Double = WorkspaceLine.pillColumn, whose column: NSView?,
+        whoseWidth: Double = WorkspaceLine.ownerColumn,
         ownerTip: Tooltip?, narrow: Bool, look: Look, mono: LabelFont
     ) {
         Self.made += 1
@@ -69,7 +70,7 @@ final class WorkspaceLine: NSStackView {
         words.setHuggingPriority(.defaultLow, for: .horizontal)
         let stated = pill ?? Self.stated(state, said ?? "", look: look)
         stated.setContentHuggingPriority(.required, for: .horizontal)
-        let shown: [NSView] = narrow ? [words, stated] : [words, Self.column(stated, width: Self.pillColumn), whose].compactMap { $0 }
+        let shown: [NSView] = narrow ? [words, stated] : [words, Self.column(stated, width: saidWidth), whose].compactMap { $0 }
         distribution = .fill
         setHuggingPriority(.defaultLow, for: .horizontal)
         for view in shown {
@@ -161,6 +162,13 @@ final class WorkspaceLine: NSStackView {
         return (boxes.reduce(0, +) + Double(max(buttons.count - 1, 0)) * PageColumn.buttonGap + Look.Space.s).rounded(.up)
     }
 
+    /// How wide a state said as `words` is drawn: the square, its gap and the words.
+    static func saidWidth(_ words: String, look: Look) -> Double {
+        (SidebarRowCell.square + Self.saidGap + Double(secondary(words, look: look).intrinsicContentSize.width)).rounded(.up)
+    }
+
+    static let saidGap = 6.0
+
     /// A state as the left panel's square says it, with `words` after it ("Running").
     private static func stated(_ state: PillState, _ words: String, look: Look) -> NSView {
         let square = PillDot()
@@ -168,7 +176,7 @@ final class WorkspaceLine: NSStackView {
         square.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: SidebarRowCell.square), square.heightAnchor.constraint(equalToConstant: SidebarRowCell.square)])
         let row = NSStackView(views: [square, secondary(words, look: look)])
-        row.spacing = 6
+        row.spacing = saidGap
         row.alignment = .centerY
         return row
     }

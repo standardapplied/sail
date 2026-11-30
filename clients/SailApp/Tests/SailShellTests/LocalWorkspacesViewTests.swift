@@ -196,7 +196,7 @@ import Testing
         let lines = WorkspacesViewTests.lines(view.local.list)
         #expect(lines.map(\.title.stringValue) == ["Shell", "Shell 2"] && lines.allSatisfy { $0.pill == nil && $0.place.isHidden }, "\(lines.map(\.title.stringValue))")
         let menu = ["Show in Finder", "Copy Path", "Remove from Sail"]
-        #expect(view.local.more.menu?.items.map(\.title) == menu && view.local.more.target === MenuOpener.shared)
+        #expect(view.local.more.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) == menu && view.local.more.target === MenuOpener.shared, "\(view.local.more.menu?.items.map(\.title) ?? [])")
         #expect(try #require(view.panel.list.entries.compactMap { if case let .item(item) = $0, item.id == sail { item } else { nil } }.first).actions.map(\.title) == menu)
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
         view.copied = pasteboard
@@ -216,23 +216,32 @@ import Testing
     /// a local tab is called by its workspace ("sail", "sail 2"), its bar saying the workspace and
     /// its folder, and one opened in no workspace's folder is Home's.
     @Test func theRowsPlusOpensAShellAtOnceCalledByItsWorkspace() async throws {
+        let locals = try Self.locals(["sail"])
+        try await Self.add(["sail"], to: locals)
+        let (view, window) = try await Self.view(locals)
+        defer { window.orderOut(nil) }
+        var asked: [LocalWorkspaceView.Act] = []
+        view.onLocal = { asked.append($0) }
+        let sail = locals.home + "/sail"
+        try NewSessionPanelTests.press(try PanelTreeTests.cell(sail, in: view.panel).cell.plus)
+        try #require(await RunnerTabTests.until { !asked.isEmpty }, "the + asked nothing")
+        #expect(asked == [.newShell(sail)] && !view.newSession.isOpen && view.panel.list.chosen == sail, "the + asked \(asked)")
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
         let shell = try await Self.shell(door, folders: ["sail"])
         defer { shell.window.orderOut(nil) }
-        let bench = shell.thisMac, sail = bench.locals.home + "/sail"
-        shell.select(.workspaces)
+        let bench = shell.thisMac, path = bench.locals.home + "/sail"
         for _ in 0 ..< 2 {
             shell.select(.workspaces)
-            try NewSessionPanelTests.press(try PanelTreeTests.cell(sail, in: shell.workspaces.panel).cell.plus)
-            #expect(shell.workspaces.newSession.view.window == nil, "the + asked a New Session")
-            try #require(await RunnerTabTests.until(10) { shell.rail.selected == .sessions }, "Terminals were not shown")
+            shell.workspaces.onLocal(.newShell(path))
+            #expect(shell.rail.selected == .sessions, "Terminals were not shown")
         }
         try #require(await RunnerTabTests.until(10) { Self.titles(bench) == ["sail", "sail 2"] }, "the tabs are \(Self.titles(bench))")
         let tab = try #require(bench.model.selectedTab)
-        #expect(bench.barWords(of: tab).place == "sail · ~/sail" && bench.model.panes[tab.focused]?.place == .thisMac(folder: sail))
+        #expect(bench.barWords(of: tab).place == "sail · ~/sail" && bench.model.panes[tab.focused]?.place == .thisMac(folder: path))
         bench.openShell(in: "/")
-        #expect(Self.titles(bench) == ["sail", "sail 2", "Home"] && bench.barWords(of: try #require(bench.model.selectedTab)).place == "Home · ~")
+        let home = try #require(bench.model.selectedTab)
+        #expect(Self.titles(bench) == ["sail", "sail 2", "Home"] && bench.barWords(of: home).place == "Home · ~")
         #expect(await RunnerTabTests.until(10) { door.sessions.count == 3 }, "\(door.sessions)")
     }
 
@@ -448,7 +457,8 @@ import Testing
             row.layoutSubtreeIfNeeded()
             placed.append([line.title].map { WorkspacesViewTests.box($0, in: row) })
         }
-        let width = Double(try #require(local.list.rowView(atRow: 1, makeIfNecessary: false)).bounds.width)
+        let shown = try #require(local.list.rowView(atRow: 1, makeIfNecessary: false))
+        let width = Double(shown.bounds.width)
         #expect(near(placed[1][0].minX, width - placed[0][0].maxX), "the title stands at \(placed[0][0]) left to right and \(placed[1][0]) right to left")
     }
 }

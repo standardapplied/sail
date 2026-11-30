@@ -789,7 +789,7 @@ import Testing
     }
 
     /// A failed refresh draws the control plane's names in the secondary ink, as the stale frame
-    /// does, and leaves This Mac's, its tiles and its chosen row's bar as they are.
+    /// does, and leaves this Mac's workspaces, its tiles and its chosen row's bar as they are.
     @Test func aStalePanelSaysItsNamesInTheSecondaryInk() throws {
         var model = WorkspacesModel(person: Self.uday)
         model.projectsListed(.success(ProjectList(projects: [ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(.ready))], total: 1)))
@@ -800,6 +800,7 @@ import Testing
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: LeftPanel.width.standard, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
         window.contentView = panel
+        panel.local = ("Uday’s MacBook Pro", try LocalWorkspacesViewTests.locals().all)
         panel.render(stale)
         panel.layoutSubtreeIfNeeded()
         let ink = { (index: Int) throws -> NSColor? in
@@ -810,7 +811,7 @@ import Testing
             return name.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
         }
         #expect(try ink(3) == NSColor(Look.light.textSecondary), "harbor, the control plane's, is not in the secondary ink")
-        #expect(try ink(1) == NSColor(Look.light.text), "This Mac, listed on this Mac, is drawn stale")
+        #expect(try ink(1) == NSColor(Look.light.text), "Home, listed on this Mac, is drawn stale")
         #expect(panel.list.alphaValue == 1, "the panel is dimmed whole, its tiles and bar too")
     }
 

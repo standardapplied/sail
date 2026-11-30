@@ -613,7 +613,7 @@ extension Driver {
             return await pick(title, from: pane.local.more)
         }
         if let name = step.macName {
-            pane.macName = name.isEmpty ? LocalWorkspaceView.macName : { name }
+            pane.macName = { name.isEmpty ? LocalWorkspaceView.macName() : name }
             pane.localsChanged()
             return (true, "the head reads \(pane.macName())")
         }

@@ -289,7 +289,7 @@ import Testing
         #expect(near(panel.list.barInset, Look.hairline), "back in dark: the bar starts \(panel.list.barInset) pt in")
     }
 
-    /// The loading panel lists This Mac, then keeps the control plane's head, with no count, over
+    /// The loading panel lists this Mac's workspaces under its name, then keeps the control plane's head, with no count, over
     /// its skeleton rows; each head starts 14 pt in, its icon first, as the design's panel draws it.
     @Test(arguments: [Look.light, .dark])
     func theLoadingPanelHasItsHead(_ look: Look) throws {
@@ -297,11 +297,12 @@ import Testing
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: LeftPanel.width.standard, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
         window.contentView = panel
+        panel.local = ("Uday’s MacBook Pro", try LocalWorkspacesViewTests.locals().all)
         panel.render(WorkspacesModel(person: WorkspacesViewTests.uday).panel)
         panel.layoutSubtreeIfNeeded()
         #expect(!panel.scroll.isHidden && panel.list.numberOfRows == 3, "the loading panel shows \(panel.list.numberOfRows) rows")
         let heads = try [0, 2].map { try #require(panel.list.view(atColumn: 0, row: $0, makeIfNecessary: true) as? HeadCell) }
-        #expect(heads.map { $0.accessibilityLabel() } == ["This Mac", "127.0.0.1"], "the heads say \(heads.map { $0.accessibilityLabel() })")
+        #expect(heads.map { $0.accessibilityLabel() } == ["Uday’s MacBook Pro", "127.0.0.1"], "the heads say \(heads.map { $0.accessibilityLabel() })")
         #expect(heads.map(\.leading) == [14, 14], "the heads start \(heads.map(\.leading)) pt in")
         #expect(panel.tryAgain.isHidden && panel.emptyLine.isHidden, "the loading panel says it failed")
     }
@@ -323,9 +324,10 @@ import Testing
             (Self.fortyHost, LeftPanel.width.standard, true), (Self.fortyHost, LeftPanel.width.least, true), (Self.fortyHost, LeftPanel.width.most, true),
         ]
         let glyph = Double(Draw.text("M", font, look.textTertiary, tracking: Look.Tracking.eyebrow).size().width)
-        let rightToLeft = direction == .rightToLeft
+        let rightToLeft = direction == .rightToLeft, home = try LocalWorkspacesViewTests.locals().all
         for (host, width, cut) in cases {
             let panel = LeftPanel(look: look, mono: mono)
+            panel.local = ("Uday’s MacBook Pro", home)
             panel.resize(to: width)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
             defer { window.orderOut(nil) }

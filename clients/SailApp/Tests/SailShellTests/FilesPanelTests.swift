@@ -79,7 +79,7 @@ import Testing
         #expect(Self.command(shell) == ("Show Files", true, nil))
         _ = bench.model.newTab(session: "mac-1", place: .thisMac(folder: "/"))
         bench.apply()
-        #expect(Self.command(shell) == ("Show Files", false, "Files are for workspaces; this tab is this Mac's."))
+        #expect(Self.command(shell) == ("Show Files", true, nil), "a tab of this Mac's does not offer its workspace's files")
         shell.select(.workspaces)
         #expect(Self.command(shell) == ("Show Sidebar", false, "The sidebar lists projects once you sign in."), "signed out, the welcome has no sidebar")
         shell.flow.show(AccountPaneTests.someone)

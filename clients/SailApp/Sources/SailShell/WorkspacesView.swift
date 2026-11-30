@@ -924,7 +924,7 @@ public final class WorkspacesView: NSView {
             card.isHidden = true
             panel.render(panelModel)
             setPanel(shown: true)
-            local.isHidden = true
+            if case .local = content {} else { local.isHidden = true }
             switch content {
             case let .project(page):
                 project.isHidden = false

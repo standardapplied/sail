@@ -129,7 +129,13 @@ package final class LocalWorkspaceView: NSView {
 
     /// The least width drawn wide: the wide row's columns, insets and frame, and 150 pt for a name.
     private var wide: Double {
-        2 * PageColumn.padding.sides + 2 + RowStyle.list.leading + RowStyle.list.trailing + WorkspaceLine.pillColumn + columns.wide + 150
+        2 * PageColumn.padding.sides + 2 + RowStyle.list.leading + RowStyle.list.trailing + stateColumn + columns.wide + 150
+    }
+
+    /// The states' column: as wide as the widest state a row says, a pill's column at least, so
+    /// every state is drawn whole and stands at one x.
+    private var stateColumn: Double {
+        (shown?.terminals.rows ?? []).map { WorkspaceLine.saidWidth(LocalWords.state(ended: $0.ended), look: look) }.reduce(WorkspaceLine.pillColumn, max)
     }
 
     /// Draws `shown`; the same again draws nothing.
@@ -238,7 +244,7 @@ package final class LocalWorkspaceView: NSView {
     private func item(_ session: LocalSession, in workspace: String) -> SailList.Item {
         let pane = session.pane, title = LocalWords.row(session.title, in: workspace)
         let line = WorkspaceLine(
-            title, below: "", cut: .byTruncatingTail, pill: session.ended == nil ? .running : .ended, said: LocalWords.state(ended: session.ended), whose: nil,
+            title, below: "", cut: .byTruncatingTail, pill: session.ended == nil ? .running : .ended, said: LocalWords.state(ended: session.ended), saidWidth: stateColumn, whose: nil,
             ownerTip: nil, narrow: narrow, look: look, mono: mono
         )
         let actions = [
