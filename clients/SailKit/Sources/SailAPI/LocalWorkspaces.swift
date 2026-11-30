@@ -138,7 +138,7 @@ public final class LocalWorkspaces {
     /// late or not, or the person adding, moving or removing a workspace.
     public var onChange: () -> Void = {}
     private let defaults: UserDefaults
-    /// What each folder was when last looked.
+    /// What each path was when last looked.
     private var looks: [String: Look] = [:]
     /// The workspaces inside a guarded folder the person opened or chose: only these are looked at.
     private var opened: Set<String> = []
@@ -236,7 +236,6 @@ public final class LocalWorkspaces {
         guard kept.contains(path) else { return false }
         keep(kept.filter { $0 != path })
         opened.remove(path)
-        looks[path] = nil
         rebuild()
         return true
     }
@@ -293,9 +292,8 @@ public final class LocalWorkspaces {
         return workspace(real)!
     }
 
-    /// What a look found taken for the workspace listing `path`, when one does.
+    /// What a look found taken for `path`: only a listed path's is ever read.
     private func take(_ look: Look, for path: String) {
-        guard path == home || kept.contains(path) else { return }
         looks[path] = look
         rebuild()
     }
