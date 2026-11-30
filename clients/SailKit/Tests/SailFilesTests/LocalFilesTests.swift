@@ -265,7 +265,7 @@ import Testing
     }
 
     /// A link that leads out of the workspace's folder, to a folder, a file or nothing, is a link
-    /// of unknown kind: never followed, and what is out there never said.
+    /// of unknown kind: never followed, and what is out there never said. Opened, it says so.
     @Test func nothingOutsideTheWorkspacesFolderIsRead() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), sail = disk.folder("home/sail"), elsewhere = disk.folder("elsewhere")
@@ -279,8 +279,10 @@ import Testing
         await panel.until { $0.tree.rootKnown }
         let links = try #require(panel.tree.folders[FileName(sail)]).entries
         #expect(links.count == 5 && links.allSatisfy { $0.kind == .known(.link) && $0.target == .known(.other) }, "\(links)")
-        #expect(panel.tree.rows.allSatisfy { $0.kind == .other })
-        #expect(panel.tree.open(FileName(sail + "/out")).isEmpty)
+        #expect(panel.tree.rows.allSatisfy { $0.kind == .folder }, "\(panel.tree.rows)")
+        panel.files.send(panel.tree.open(FileName(sail + "/out")))
+        await panel.until { $0.tree.refusals[FileName(sail + "/out")] != nil }
+        #expect(panel.names.contains("  ~/sail/out is outside ~/sail, so Sail does not go there."), "\(panel.names)")
         #expect(panel.files.listing(6, FileName(sail + "/out")) == .filesRefused(id: 6, kind: .known(.outsideHome), message: "~/sail/out is outside ~/sail, so Sail does not go there."))
         let direct = panel.files.listing(7, FileName(elsewhere))
         #expect(direct == .filesRefused(id: 7, kind: .known(.outsideHome), message: "\(elsewhere) is outside ~/sail, so Sail does not go there."))
@@ -289,28 +291,65 @@ import Testing
     }
 
     /// A link in the home leading inside a folder macOS asks about (a cloud drive's, inside the
-    /// Library) is listed as a link of unknown kind, so opening Files on Home asks nothing by
-    /// itself; opening the link, the person's own act, lists what it leads to.
+    /// Library; one in Documents), however it is written, is listed as a link of unknown kind, so
+    /// opening Files on Home asks nothing by itself. It is shown as a folder, among the folders, and
+    /// opening it in the tree, the person's own act, lists what it leads to, or says under it that
+    /// it leads nowhere or to no folder; it stays open when the home is listed again.
     @Test func aLinkIntoAGuardedFolderIsNotFollowedUntilOpened() async throws {
         let disk = Scratch()
         let home = disk.folder("home")
         disk.file("home/Library/CloudStorage/Dropbox/paper.md")
-        disk.file("home/Documents/papers/draft.md")
+        disk.file("home/Documents/x/draft.md")
+        disk.file("home/Documents/memo.txt")
+        disk.file("home/notes.txt")
         disk.folder("home/work")
         disk.link("home/Dropbox", to: home + "/Library/CloudStorage/Dropbox")
-        disk.link("home/papers", to: "Documents/papers")
+        disk.link("home/drive", to: "Library/CloudStorage/Dropbox")
+        disk.link("home/x", to: "Documents/x")
         disk.link("home/via", to: "Dropbox")
+        disk.link("home/gone", to: "Documents/gone")
+        disk.link("home/memo", to: "Documents/memo.txt")
         disk.link("home/lib", to: "Library")
         disk.link("home/work-link", to: "work")
         let panel = Panel(home, home: home)
         await panel.until { $0.tree.rootKnown }
         let entries = try #require(panel.tree.folders[FileName(home)]).entries
         let targets = Dictionary(uniqueKeysWithValues: entries.map { ($0.name.shown, $0.target) })
-        #expect(["Dropbox", "papers", "via"].allSatisfy { targets[$0] == .known(.other) }, "\(targets)")
+        let unknown = ["Dropbox", "drive", "x", "via", "gone", "memo"]
+        #expect(unknown.allSatisfy { targets[$0] == .known(.other) }, "a listing looked inside a guarded folder: \(targets)")
         #expect(targets["lib"] == .known(.folder) && targets["work-link"] == .known(.folder), "\(targets)")
-        let listed = panel.files.listing(9, FileName(home + "/Dropbox"))
-        guard case let .filesListing(listing) = listed else { Issue.record("\(listed)"); return }
-        #expect(listing.entries.map(\.name) == ["paper.md"])
+        #expect(unknown.allSatisfy { panel.row($0)?.kind == .folder }, "\(panel.tree.rows)")
+        #expect(panel.tree.rows.last?.name == "notes.txt", "a link opened as a folder is not among the folders: \(panel.names)")
+        for name in unknown {
+            panel.files.send(panel.tree.open(FileName(home + "/" + name)))
+        }
+        let opened = { (panel: Panel) in unknown.allSatisfy { panel.tree.folders[FileName(home + "/" + $0)] != nil || panel.tree.refusals[FileName(home + "/" + $0)] != nil } }
+        await panel.until(opened)
+        for name in ["Dropbox", "drive", "via"] {
+            #expect(panel.tree.folders[FileName(home + "/" + name)]?.entries.map(\.name) == ["paper.md"], "\(name)")
+        }
+        #expect(panel.tree.folders[FileName(home + "/x")]?.entries.map(\.name) == ["draft.md"])
+        #expect(panel.names.contains("  No folder at ~/gone.") && panel.names.contains("  ~/memo is not a folder."), "\(panel.names)")
+        let shown = panel.names, heard = panel.heard.count
+        panel.files.reconnectNow()
+        await panel.until { $0.admissions == 2 && $0.heard.count == heard + 1 + unknown.count }
+        #expect(panel.names == shown, "the home listed again shut a link opened in it")
+    }
+
+    /// A Documents that is itself a link guards the folder it leads to: a link into that folder is
+    /// not followed by a listing either, and opening it lists it.
+    @Test func aDocumentsThatIsALinkGuardsTheFolderItLeadsTo() async throws {
+        let disk = Scratch()
+        let home = disk.folder("home")
+        disk.file("home/real-docs/papers/draft.md")
+        disk.link("home/Documents", to: "real-docs")
+        disk.link("home/papers", to: "real-docs/papers")
+        let panel = Panel(home, home: home)
+        await panel.until { $0.tree.rootKnown }
+        let papers = FileName(home + "/papers")
+        #expect(panel.tree.entry(at: papers)?.target == .known(.other), "a link into a linked Documents was followed: \(String(describing: panel.tree.entry(at: papers)))")
+        panel.files.send(panel.tree.open(papers))
+        await panel.until { $0.row("draft.md") != nil }
     }
 
     @Test func aPathThatLeadsBackOrIsNoFolderIsRefusedInWords() throws {

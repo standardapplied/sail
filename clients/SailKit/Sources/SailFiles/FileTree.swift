@@ -289,7 +289,7 @@ public struct FileTree: Sendable {
             hear(at: now)
             guard latest[held.path] == listing.id else { return batchDone() }
             lastListed = held.path
-            return took(Folder(entries: Self.sorted(held.entries), version: listing.version, truncated: listing.truncated), for: held.path, at: now)
+            return took(Folder(entries: Self.sorted(held.entries, onThisMac: onThisMac), version: listing.version, truncated: listing.truncated), for: held.path, at: now)
         case let .filesRefused(id, kind, message):
             guard let held = pending.removeValue(forKey: id) else { return [] }
             hear(at: now)
@@ -325,7 +325,7 @@ public struct FileTree: Sendable {
             guard let folder = folders[path] else { return }
             for entry in folder.entries {
                 let child = path.appending(entry.name)
-                let kind = Self.kind(of: entry)
+                let kind = Self.kind(of: entry, onThisMac: onThisMac)
                 let open = kind == .folder && expanded.contains(child)
                 rows.append(Row(path: child, name: entry.name.shown, depth: depth, kind: kind, expanded: open, refusal: nil))
                 if open { add(child, depth: depth + 1) }
@@ -368,7 +368,7 @@ public struct FileTree: Sendable {
         refusedInARow[path] = nil
         listedAt[path] = now
         revision += 1
-        let shown = Set(folder.entries.filter { Self.kind(of: $0) == .folder }.map { path.appending($0.name) })
+        let shown = Set(folder.entries.filter { Self.kind(of: $0, onThisMac: onThisMac) == .folder }.map { path.appending($0.name) })
         for child in expanded where parent(of: child) == path && !shown.contains(child) {
             drop(child)
         }
@@ -436,8 +436,10 @@ public struct FileTree: Sendable {
     }
 
     /// How an entry is shown: a folder or a link to one expands; a link that leads nowhere or back to
-    /// itself is broken.
-    static func kind(of entry: FileEntry) -> Row.Kind {
+    /// itself is broken. On this Mac a link of unknown kind expands too: a listing never follows one
+    /// out of the workspace or into a folder macOS asks about, so the person's opening it is what
+    /// learns where it leads, and its listing, or the sentence saying why not, is shown under it.
+    static func kind(of entry: FileEntry, onThisMac: Bool) -> Row.Kind {
         switch entry.kind {
         case .known(.folder): return .folder
         case .known(.file): return .file
@@ -446,17 +448,18 @@ public struct FileTree: Sendable {
             case .known(.folder): return .folder
             case .known(.file): return .file
             case .known(.missing), .known(.loop): return .brokenLink
-            default: return .other
+            default: return onThisMac ? .folder : .other
             }
         default: return .other
         }
     }
 
-    /// Folders first, then as Finder sorts names. The connection's reader sorts each whole listing
-    /// so before the main thread has it; sorted again here, a listing already in order costs one pass.
-    public static func sorted(_ entries: [FileEntry]) -> [FileEntry] {
+    /// Folders first, as a tree on this Mac or not shows them, then as Finder sorts names. The
+    /// connection's reader sorts each whole listing so before the main thread has it; sorted again
+    /// here, a listing already in order costs one pass.
+    public static func sorted(_ entries: [FileEntry], onThisMac: Bool) -> [FileEntry] {
         entries.sorted { one, other in
-            let oneFolder = kind(of: one) == .folder, otherFolder = kind(of: other) == .folder
+            let oneFolder = kind(of: one, onThisMac: onThisMac) == .folder, otherFolder = kind(of: other, onThisMac: onThisMac) == .folder
             if oneFolder != otherFolder { return oneFolder }
             let order = one.name.shown.localizedStandardCompare(other.name.shown)
             return order == .orderedSame ? one.name.bytes.lexicographicallyPrecedes(other.name.bytes) : order == .orderedAscending

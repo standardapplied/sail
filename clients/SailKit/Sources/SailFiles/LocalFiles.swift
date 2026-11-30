@@ -214,7 +214,7 @@ public final class LocalFiles: FilesSource {
             return refused(id, path, .refused(failure), .list)
         case let .success((node, entries, truncated)):
             let shown = entries.map { Self.entry($0.name, $0.node, $0.target) }
-            return .filesListing(FileListing(id: id, version: node.version, entries: FileTree.sorted(shown), more: false, truncated: truncated))
+            return .filesListing(FileListing(id: id, version: node.version, entries: FileTree.sorted(shown, onThisMac: true), more: false, truncated: truncated))
         }
     }
 
