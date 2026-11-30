@@ -480,14 +480,23 @@ public final class HoldingDesk: Transport, Sendable {
         state.withLock { $0.arrived }
     }
 
-    /// Returns once the first such call is held.
+    /// Returns once the first such call is held, or once the waiting task is cancelled, as a test's
+    /// time limit cancels it, so a call that never comes fails the test rather than hanging it.
     public func holding() async {
-        await withCheckedContinuation { (watching: CheckedContinuation<Void, Never>) in
-            let now = state.withLock { state in
-                if state.held == nil { state.watcher = watching }
-                return state.held != nil
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (watching: CheckedContinuation<Void, Never>) in
+                let now = state.withLock { state in
+                    let now = state.held != nil || Task.isCancelled
+                    if !now { state.watcher = watching }
+                    return now
+                }
+                if now { watching.resume() }
             }
-            if now { watching.resume() }
+        } onCancel: {
+            state.withLock { state in
+                defer { state.watcher = nil }
+                return state.watcher
+            }?.resume()
         }
     }
 

@@ -22,6 +22,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -38,12 +40,14 @@ class PtySessionTest {
 
   private static final class Collector implements PtySession.Client {
     final ConcurrentLinkedQueue<PtyMessage> messages = new ConcurrentLinkedQueue<>();
+    final Set<Thread> deliveredOn = ConcurrentHashMap.newKeySet();
     final CountDownLatch ended = new CountDownLatch(1);
     volatile long sleepMillis;
     volatile CountDownLatch gate;
 
     @Override
     public void deliver(PtyMessage message) {
+      deliveredOn.add(Thread.currentThread());
       var g = gate;
       if (g != null) {
         try {
@@ -661,6 +665,7 @@ class PtySessionTest {
       assertEquals(PtySession.STATUS_LOST, session.endedReason());
       var late = new Collector();
       session.attach(late, true, "uday");
+      assertTrue(late.ended.await(10, TimeUnit.SECONDS), "the replay reached its end");
       assertEquals(
           List.of("Resized", "ReplayBegin", "ReplayEnd", "SessionEnded"),
           late.messages.stream()
@@ -670,7 +675,6 @@ class PtySessionTest {
       assertEquals(
           new PtyMessage.SessionEnded(PtySession.STATUS_LOST),
           List.copyOf(late.messages).getLast());
-      assertEquals(0, session.attachedCount(), "an ended session's replay holds no subscriber");
     } finally {
       session.close();
     }
@@ -1424,14 +1428,45 @@ class PtySessionTest {
 
       var late = new Collector();
       session.attach(late, true, "uday");
+      assertTrue(late.ended.await(10, TimeUnit.SECONDS), "the replay reached its end");
       assertTrue(late.outputText().contains("bye"), late.outputText());
       assertEquals(new PtyMessage.SessionEnded("exited(3)"), List.copyOf(late.messages).getLast());
-      assertEquals(0, session.attachedCount(), "a late attach holds no subscriber");
       assertEquals(-1, session.writerId(), "nor the keyboard");
     } finally {
       session.close();
     }
     assertThrows(IOException.class, () -> session.attach(new Collector(), false, "uday"));
+  }
+
+  /**
+   * A late attach's replay is sent by a sender of its own, never on the attaching thread, so a
+   * client that does not read holds up no one but itself (the host attaches under the session's
+   * lock, which its close takes); and while it is under way it counts as attached, which the
+   * subscriber cap bounds, and no longer once its end is sent, holding no keyboard throughout.
+   */
+  @Test
+  void aLateAttachsReplayIsSentOffTheAttachingThreadAndCountedUntilItsEnd() throws Exception {
+    var session = session("read go; echo bye; exit 3");
+    try {
+      var first = new Collector();
+      var id = session.attach(first, true, "uday");
+      session.input(id, 1, "\n".getBytes(StandardCharsets.UTF_8));
+      assertTrue(first.ended.await(10, TimeUnit.SECONDS), "the session ended");
+      var stalled = new Collector();
+      stalled.gate = new CountDownLatch(1);
+
+      session.attach(stalled, true, "uday");
+
+      assertEquals(2, session.attachedCount(), "the first subscriber and the stalled replay");
+      assertEquals(id, session.writerId(), "the replay took the keyboard");
+      stalled.gate.countDown();
+      assertTrue(stalled.ended.await(10, TimeUnit.SECONDS), "the replay reached its end");
+      assertFalse(
+          stalled.deliveredOn.contains(Thread.currentThread()), "sent on the attach's thread");
+    } finally {
+      session.close();
+    }
+    assertEquals(0, session.attachedCount(), "a replay whose end was sent still counts as attached");
   }
 
   @Test

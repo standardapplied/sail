@@ -210,10 +210,12 @@ public struct NewSession: Equatable, Sendable {
     }
 
     /// The same panel on `agents`, the answer that read its workspace's sign-ins after it opened on
-    /// the quick one: what it says of each harness from now on, every choice the person made kept.
+    /// the quick one: what it says of each harness from now on, every choice the person made kept,
+    /// the row chosen too where it is still a row; else the first row is.
     public func reading(_ agents: WorkspaceAgents) -> NewSession {
         var read = self
         read.agents = agents
+        if !read.choices.contains(read.chosen) { read.chosen = read.choices.first ?? .shell }
         return read
     }
 

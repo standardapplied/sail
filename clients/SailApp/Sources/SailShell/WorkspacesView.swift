@@ -647,8 +647,8 @@ public final class WorkspacesView: NSView {
             panelRow = (row, line, inPanel)
             panel.opened = inPanel ? LeftPanel.id(projectName, name) : nil
             project.list.primaryElsewhere = true
-            guard let read = await full, era == self.era, ask == asks else { return }
-            newSession.read(read)
+            guard case let .success(quick) = answer, let read = await full, era == self.era, ask == asks else { return }
+            newSession.read(read, over: quick)
         }
     }
 

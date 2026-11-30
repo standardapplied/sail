@@ -18,10 +18,10 @@ import java.util.regex.Pattern;
  * that the line cannot hold ({@code more}, said behind Learn more; none for nothing), the {@code
  * command} that runs it in a terminal of its own, which the person completes there and the harness
  * keeps in their workspace, and the {@code status} command that says whether the workspace holds
- * it, by its exit alone: 0 for yes, 1 for no, and any other end, a status that does not finish in
- * time included, no answer, so an adapter whose harness says "signed out" otherwise maps it to 1 in
- * this command. Neither is ever read beyond that, and the harness's store is never opened by Sail.
- * Both are run as a shell reads them, as the harness's own commands are.
+ * it, by its exit alone: 0 for yes, the {@code signedOut} exit the harness is measured to give for
+ * no, and any other end, a status that does not finish in time or cannot run included, no answer,
+ * never taken for no. Neither is ever read beyond that, and the harness's store is never opened by
+ * Sail. Both are run as a shell reads them, as the harness's own commands are.
  *
  * <p>What a client shows beside the command's terminal is declared here too: the one {@code line}
  * that says what the person does there, and the {@code hosts} the sign-in page's link is on, as the
@@ -34,8 +34,12 @@ public record SignIn(
     Remedy more,
     String command,
     String status,
+    int signedOut,
     Remedy line,
     List<String> hosts) {
+
+  /** The highest exit a status can give of its own: from 124 up, a timeout's or the shell's. */
+  public static final int LAST_OWN_EXIT = 123;
 
   private static final Pattern HOST =
       Pattern.compile("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+");
@@ -46,6 +50,13 @@ public record SignIn(
     Objects.requireNonNull(more, "more");
     Strings.requireNonBlank(command, "command");
     Strings.requireNonBlank(status, "status");
+    if (signedOut < 1 || signedOut > LAST_OWN_EXIT) {
+      throw new IllegalArgumentException(
+          "a status's signed-out exit is its own, 1 to "
+              + LAST_OWN_EXIT
+              + ", never 0 or the shell's or a timeout's: "
+              + signedOut);
+    }
     Objects.requireNonNull(line, "line");
     hosts = List.copyOf(hosts);
     if (hosts.isEmpty()) {

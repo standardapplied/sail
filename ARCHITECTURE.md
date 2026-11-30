@@ -4097,7 +4097,10 @@ and keeps it ended, so a client back later says why it ended rather than that it
 entry counts toward no cap and holds its name for no one. For `JUST_ENDED` (30 s, by the host's
 clock) after its end, a session whose ring is still kept (one that ended on its own, not one a
 yield or a kill ended) is attached still: the attach hears its geometry, its replay and its
-`SessionEnded`, at once and as no subscriber, holding no keyboard, so a session that ends before its
+`SessionEnded`, holding no keyboard, sent by a sender of its own as a live attach's are, so a client
+that does not read holds up no other (the host attaches under the session's lock, which its close
+takes); until its end is sent it counts as attached, so the subscriber cap bounds how many replays
+are under way and the session is not reaped under one. So a session that ends before its
 opener's `Attach` arrives (a harness's sign-in in a workspace whose template predates the harness
 exits within milliseconds) shows what it printed and how it ended, never "No live session"; past
 that, or with its ring gone, the attach is refused as before. A sign-in's ended entry (`agent.sign_in`)
@@ -4441,15 +4444,18 @@ harness's own status (about 300 ms for Claude Code's). Read, it is as the harnes
 command says by its exit alone (`SignIn.status`: `claude auth status`, `codex login status`), its
 output never read (`WorkspaceSignIns`, one `incus exec` of a login shell as the dev user for every
 installed harness, each status side by side within three seconds, the whole bounded by five, none
-when none is installed), and has three answers: 0 is signed in, 1 is signed out, and anything else
-(a status that times out, 124; one not installed, 127; a parser's refusal, 2) is no answer, so a
-harness whose own "signed out" is another exit maps it to 1 in its adapter's command (Claude Code
-2.1.332 and Codex 0.163.0 both exit 1, measured; Claude Code's parser exits 1 for a command it does
-not know as well). `signed_in` is said only when it was read and answered: a stopped workspace is
+when none is installed), and has three answers: 0 is signed in, the exit the adapter declares for
+signed out (`SignIn.signedOut`, 1 to 123) is signed out, and anything else (a status that times
+out, 124; one not installed, 127; a parser's refusal, 2) is no answer (Claude Code 2.1.332 and
+Codex 0.163.0 both declare 1, measured; Claude Code's parser exits 1 for a command it does not know
+as well). `signed_in` is said only when it was read and answered: a stopped workspace is
 not started to read it, and a read that fails, or a status that does not answer, says nothing for
 that harness. A client treats no answer as not known signed out: a chat sends, and its turn says
-whether it was signed in. The panel fills `signed_in` in once the ask for it lands
-(`NewSession.reading`), the choices made meanwhile kept; Start never waits on it.
+whether it was signed in. A press of + asks both side by side and opens on the quick answer; the full one, once it
+lands, replaces the panel's whole model (`NewSessionPanel.read`, `NewSession.reading`), a refusal
+it says included, the choices made meanwhile kept where they are still rows, and only while the
+panel still shows that press's quick answer (a key stored since is newer); one that fails leaves
+the quick answer. Start never waits on it.
 
 Where a harness chats inside its own sign-in, `chat.sign_in` says how a chat signs a person in
 (`ChatSignIn`): the `word` typed in a chat that opens the sign-in instead of being sent (`/login`),

@@ -399,6 +399,24 @@ import Testing
         #expect(quick.isOpen && !quick.view.words.contains("Already signed in.") && quick.view.words.contains("Sign in with Claude when it starts."), "\(quick.view.words)")
     }
 
+    /// The answer with the sign-ins replaces the whole panel, a refusal it says standing in the
+    /// rows' place; and it changes nothing once the panel shows another answer than the quick one
+    /// it was asked beside, which is newer.
+    @Test func theSignInsReadReplacesThePanelOnlyOverItsOwnQuickAnswer() async throws {
+        let (view, window, _) = try await Self.listed(["workspace-agents-dock-quick"])
+        defer { window.orderOut(nil) }
+        let panel = try await Self.open("dock", in: view)
+        let agents = { (name: String) throws -> WorkspaceAgents in
+            try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: try Exchange(name).body))
+        }
+        let quick = try agents("workspace-agents-dock-quick")
+        panel.read(try agents("workspace-agents-dock-signed-in"), over: try agents("workspace-agents-dock-signed-out"))
+        #expect(!panel.view.words.contains("Already signed in."), "an answer asked beside another replaced the panel: \(panel.view.words)")
+        let refusal = try #require(try agents("workspace-agents-not-yours").refusal)
+        panel.read(try agents("workspace-agents-not-yours"), over: quick)
+        #expect(panel.isOpen && panel.view.words.contains(refusal.message), "the refusal the sign-ins' answer said is not shown: \(panel.view.words)")
+    }
+
     /// The usual case (dock, holding both sign-ins): the title names the workspace; every kind an
     /// equal row in the route's order, then the Shell, each a tile (its monogram, the Shell's
     /// terminal), its name and how it signs in as its Sign in is set (its account, a key stored

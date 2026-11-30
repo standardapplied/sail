@@ -1137,6 +1137,7 @@ class HarnessGoldenTest {
             Remedy.NONE,
             "claude auth login",
             "claude auth status",
+            1,
             Remedy.of("Sign in in your browser, then paste the code here."),
             List.of("claude.com", "platform.claude.com")),
         CLAUDE_CODE.signIn());
@@ -1147,6 +1148,7 @@ class HarnessGoldenTest {
             Remedy.of("First turn it on in ChatGPT's security settings."),
             "codex login --device-auth",
             "codex login status",
+            1,
             Remedy.of("Sign in in your browser with the code shown here."),
             List.of("auth.openai.com")),
         CODEX.signIn());

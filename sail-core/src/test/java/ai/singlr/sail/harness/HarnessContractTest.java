@@ -264,8 +264,42 @@ class HarnessContractTest {
                 Remedy.NONE,
                 "x in",
                 "x status",
+                1,
                 Remedy.of("Here."),
                 List.of(host)));
+  }
+
+  /**
+   * A status's signed-out exit is one the harness gives of its own: never 0, which is signed in,
+   * nor what a shell or a timeout ends it with (124 and up), which is no answer.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {0, -1, 124, 126, 127, 137})
+  void aSignedOutExitIsTheStatussOwn(int exit) {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new SignIn(
+                "Yours",
+                Remedy.of("Sign in."),
+                Remedy.NONE,
+                "x in",
+                "x status",
+                exit,
+                Remedy.of("Here."),
+                List.of("x.example")));
+    assertEquals(
+        SignIn.LAST_OWN_EXIT,
+        new SignIn(
+                "Yours",
+                Remedy.of("Sign in."),
+                Remedy.NONE,
+                "x in",
+                "x status",
+                SignIn.LAST_OWN_EXIT,
+                Remedy.of("Here."),
+                List.of("x.example"))
+            .signedOut());
   }
 
   /**

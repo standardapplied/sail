@@ -136,6 +136,19 @@ import Testing
         #expect(NewSessionWords.signInHelp(try #require(read.offer("codex")), way: .signIn) == "Already signed in.")
     }
 
+    /// The answer with the sign-ins, should it no longer offer the harness chosen on the quick one,
+    /// leaves the first row chosen, never a row that is gone.
+    @Test func aHarnessGoneByTheSignInsReadIsNoLongerChosen() throws {
+        var quick = NewSession(try Self.agents("workspace-agents-dock-quick"), memory: ModeMemory())
+        quick.choose(.harness("codex"))
+        #expect(quick.chosen == .harness("codex"))
+        var body = try #require(JSONSerialization.jsonObject(with: try Exchange("workspace-agents-dock").body) as? [String: Any])
+        body["offered"] = (body["offered"] as? [[String: Any]])?.filter { $0["harness"] as? String != "codex" }
+        let full = try Endpoint.agents(workspace: "any", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: body)))
+        let read = quick.reading(full)
+        #expect(read.choices == [.harness("claude-code"), .shell] && read.chosen == .harness("claude-code"))
+    }
+
     /// The sign-in chosen, its help says the workspace holds it already where it does; the
     /// sign-in's own sentence, that the agent will ask, where it does not or is not known to (a
     /// stopped workspace, not read). Start names the harness either way.

@@ -127,6 +127,7 @@ public record StubHarness(String yamlName, HookFile hooks, OptionalInt loginTunn
         Remedy.NONE,
         "stub login",
         "stub status",
+        1,
         Remedy.of("Sign in here."),
         List.of("stub.example"));
   }

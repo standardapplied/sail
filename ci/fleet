@@ -800,40 +800,43 @@ print("SAME" if claude and claude == route and risky == ["bypassPermissions"] el
 PY'
 
 # What the agents route says of Claude Code's own sign-in in a workspace with no real one (the
-# fleet holds only an API key): asked with its sign-ins (?sign_ins=true), never signed in, with no
-# credentials file, an empty one or one of {}, each "Not logged in" to claude auth status (exit 1);
-# no answer at all, never "signed out", where the status cannot answer: Claude Code swapped for a
-# shim that exits 2 (as a parser exits for a command it does not know), then for one that hangs
-# past the read's 3 s; and the quick answer New session waits for says nothing of it in any of
-# these. Claude Code is put back and the credentials file and the token removed, whatever failed.
-# A real "signed in" needs a person's own subscription sign-in: owed on the owner's box.
+# fleet holds only an API key), in a throwaway copy of WORKSPACE, so nothing of it changes: asked
+# with its sign-ins (?sign_ins=true), never signed in, with no credentials file, an empty one or one
+# of {}, each "Not logged in" to claude auth status (exit 1); no answer at all, never "signed out",
+# where the status cannot answer: Claude Code swapped for a shim that exits 2 (as a parser exits for
+# a command it does not know), then for one that hangs past the read's 3 s; and the quick answer New
+# session waits for says nothing of it in any of these. The copy and the token are removed whatever
+# failed. A real "signed in" needs a person's own subscription sign-in: owed on the owner's box.
 readonly SIGNED_IN_SAYS='set -u
 handle=$1 project=$2 workspace=$3
-container=$project-$workspace
+copy=$workspace-signins
+container=$project-$copy
 token=$(sudo sail server token create "signed-$handle" member --fde "$handle" 2>/dev/null | sed -n 2p | tr -d " ")
 [ -n "$token" ] || { echo "no token"; exit 1; }
-as_dev() { sudo incus exec "$container" --user 1000 --group 1000 --env HOME=/home/dev -- sh -c "$1"; }
-claude=$(sudo incus exec "$container" --user 1000 --group 1000 --env HOME=/home/dev -- bash -lc "command -v claude")
-[ -n "$claude" ] || { echo "no claude in the workspace"; exit 1; }
-restore() {
-  sudo incus exec "$container" -- sh -c "[ -e \"$claude.away\" ] && mv -f \"$claude.away\" \"$claude\"; true"
-  as_dev "rm -f ~/.claude/.credentials.json"
+removed() {
+  sudo incus delete --force "$container" > /dev/null 2>&1
   sudo sail server token revoke "signed-$handle" > /dev/null 2>&1
 }
-trap restore EXIT
+trap removed EXIT
+sudo incus delete --force "$container" > /dev/null 2>&1
+sudo incus copy --instance-only "$project-$workspace" "$container" &&
+  sudo incus config set "$container" user.sail.workspace "$copy" &&
+  sudo incus start "$container" || { echo "no copy of $workspace"; exit 1; }
+as_dev() { sudo incus exec "$container" --user 1000 --group 1000 --env HOME=/home/dev -- sh -c "$1"; }
+claude=$(sudo incus exec "$container" --user 1000 --group 1000 --env HOME=/home/dev -- bash -lc "command -v claude")
+[ -n "$claude" ] || { echo "no claude in the copy"; exit 1; }
 said() {
-  curl -s -m 15 -H "Authorization: Bearer $token" "http://127.0.0.1:7070/v1/projects/$project/workspaces/$workspace/agents$1" |
+  curl -s -m 15 -H "Authorization: Bearer $token" "http://127.0.0.1:7070/v1/projects/$project/workspaces/$copy/agents$1" |
     python3 -I -c "import json, sys; o = [o for o in json.load(sys.stdin)[\"offered\"] if o[\"harness\"] == \"claude-code\"][0]; print(str(o[\"sign_in\"].get(\"signed_in\")).lower())"
 }
-shim() { sudo incus exec "$container" -- sh -c "[ -e \"$claude.away\" ] || mv \"$claude\" \"$claude.away\"; printf \"#!/bin/sh\\n%s\\n\" \"$1\" > \"$claude\" && chmod 755 \"$claude\""; }
+shim() { sudo incus exec "$container" -- sh -c "printf \"#!/bin/sh\\n%s\\n\" \"$1\" > \"$claude\" && chmod 755 \"$claude\""; }
 as_dev "rm -f ~/.claude/.credentials.json"; none=$(said "?sign_ins=true"); quick=$(said "")
 as_dev "mkdir -p ~/.claude && : > ~/.claude/.credentials.json"; empty=$(said "?sign_ins=true")
 as_dev "printf {} > ~/.claude/.credentials.json"; braces=$(said "?sign_ins=true")
 shim "exit 2"; two=$(said "?sign_ins=true")
 shim "sleep 30"; hangs=$(said "?sign_ins=true"); quick_hangs=$(said "")
-sudo incus exec "$container" -- mv -f "$claude.away" "$claude"; back=$(said "?sign_ins=true")
-echo "no file: $none; empty: $empty; {}: $braces; a status that exits 2: $two; one that hangs: $hangs; the quick answer: $quick, $quick_hangs while it hangs; Claude Code back: $back"
-[ "$none $empty $braces $two $hangs $quick $quick_hangs $back" = "false false false none none none none false" ] && echo SAME'
+echo "no file: $none; empty: $empty; {}: $braces; a status that exits 2: $two; one that hangs: $hangs; the quick answer: $quick, $quick_hangs while it hangs"
+[ "$none $empty $braces $two $hangs $quick $quick_hangs" = "false false false none none none none" ] && echo SAME'
 
 # A chat as the app holds one, on the API as a client calls it: the opener stores the fleet's key
 # (read from root's file, on the request's input, never a command line) and makes it her default,
@@ -2983,7 +2986,7 @@ storage() {
   check "$run" "eng's workspace is labelled hers by her id" owned_by "$run" main acme-eng-own eng
   check "$run" "the Claude Code modes the route offers in eng's workspace are claude --help's, on the version a workspace installs now" \
     modes_match_claude "$run" main eng acme eng-own
-  check "$run" "the agents route asked for eng's sign-ins never says she is signed in to Claude Code without a real sign-in (no credentials file, an empty one, {}), says nothing where its status exits 2 or hangs past its 3 s, and its quick answer says nothing of a sign-in at all" \
+  check "$run" "in a throwaway copy of eng's workspace, the agents route asked for its sign-ins never says she is signed in to Claude Code without a real sign-in (no credentials file, an empty one, {}), says nothing where its status exits 2 or hangs past its 3 s, and its quick answer says nothing of a sign-in at all" \
     signed_in_says_the_status "$run" main eng acme eng-own
   check "$run" "main holds the fleet's Claude Code key where only root reads it, for eng's chat" \
     place_secret "$run" main fleet-anthropic-key anthropic

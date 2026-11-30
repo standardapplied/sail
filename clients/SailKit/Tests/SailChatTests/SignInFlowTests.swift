@@ -254,7 +254,7 @@ import Testing
         desk.agents(as: "workspace-agents-dock-unanswered")
         await Self.ended(flow, succeeded: false)
         #expect(flow.sheet?.stage == .failed(link: nil), "a sign-in that failed, its workspace unanswered, closed the sheet")
-        let gate = HoldingDesk(desk, holding: "/agents")
+        let gate = HoldingDesk(desk, holding: "/agents?sign_ins=true")
         let gated = Gated()
         let held = SignInFlow { client(gated.on ? gate : desk) }
         desk.agents(as: "workspace-agents-dock-signed-out")
@@ -342,7 +342,7 @@ import Testing
     /// The chats of one workspace read its sign-in once between them: a read asked while one is
     /// under way waits for it, so N chats start one status run, not N.
     @Test func theChatsOfAWorkspaceShareOneReadOfItsSignIn() async throws {
-        let desk = try Self.signedOut(), gate = HoldingDesk(desk, holding: "/agents")
+        let desk = try Self.signedOut(), gate = HoldingDesk(desk, holding: "/agents?sign_ins=true")
         let calls = client(gate), flow = SignInFlow { calls }
         let conversations = (0 ..< 3).map { _ in ChatConversation(chat: nil, place: dock, agent: claude) { calls } }
         conversations.forEach { $0.signIn = flow }

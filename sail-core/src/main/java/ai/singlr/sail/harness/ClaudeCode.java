@@ -291,6 +291,7 @@ final class ClaudeCode implements Harness {
         Remedy.NONE,
         BINARY + " auth login",
         BINARY + " auth status",
+        1,
         Remedy.of("Sign in in your browser, then paste the code here."),
         List.of("claude.com", "platform.claude.com"));
   }

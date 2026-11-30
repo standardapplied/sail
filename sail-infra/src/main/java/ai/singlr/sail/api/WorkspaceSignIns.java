@@ -20,11 +20,12 @@ import java.util.concurrent.TimeoutException;
 
 /**
  * Which harnesses' own sign-ins a running workspace holds, as each harness's own status command
- * says by its exit ({@link ai.singlr.sail.harness.SignIn#status}: 0 yes, 1 no, anything else no
- * answer), run as its dev user in one login shell for them all, as every lookup of a harness is,
- * since its installer puts it where only the profile's {@code PATH} finds it: nothing a status
- * prints is read, so no account's name or address leaves the workspace, and Sail opens no harness's
- * store. Read afresh on each ask, so a sign-in made in a person's own terminal shows at the next.
+ * says by its exit ({@link ai.singlr.sail.harness.SignIn#status}: 0 yes, the exit its adapter
+ * declares for no ({@link ai.singlr.sail.harness.SignIn#signedOut}), anything else no answer), run
+ * as its dev user in one login shell for them all, as every lookup of a harness is, since its
+ * installer puts it where only the profile's {@code PATH} finds it: nothing a status prints is
+ * read, so no account's name or address leaves the workspace, and Sail opens no harness's store.
+ * Read afresh on each ask, so a sign-in made in a person's own terminal shows at the next.
  */
 final class WorkspaceSignIns {
 
@@ -69,29 +70,42 @@ final class WorkspaceSignIns {
     }
     try {
       var read = shell.exec(ContainerExec.asDevUser(instance, command(harnesses)), null, TIMEOUT);
-      return read.ok() ? Optional.of(answers(read.stdout(), harnesses)) : Optional.empty();
+      return read.ok()
+          ? Optional.of(answers(read.stdout(), signedOutExits(harnesses)))
+          : Optional.empty();
     } catch (IOException | TimeoutException unanswered) {
       return Optional.empty();
     }
   }
 
+  /** Each of {@code harnesses} by name, and the exit its status declares for "signed out". */
+  static Map<String, String> signedOutExits(List<Harness> harnesses) {
+    var exits = new HashMap<String, String>();
+    harnesses.forEach(
+        harness -> exits.put(harness.yamlName(), String.valueOf(harness.signIn().signedOut())));
+    return Map.copyOf(exits);
+  }
+
   /**
-   * What {@code printed} by {@link #HELD} says of {@code harnesses}: each one's last line, so a
-   * profile's line before the read's is overruled, taken for an exit of 0 or 1 alone.
+   * What {@code printed} by {@link #HELD} says of the harnesses named in {@code signedOut}, each
+   * beside the exit its status declares for "signed out": each one's last line, so a profile's line
+   * before the read's is overruled, taken for signed in at 0, signed out at its declared exit, and
+   * for no answer at any other.
    */
-  static Map<String, Boolean> answers(String printed, List<Harness> harnesses) {
-    var names = harnesses.stream().map(Harness::yamlName).toList();
+  static Map<String, Boolean> answers(String printed, Map<String, String> signedOut) {
     var answers = new HashMap<String, Boolean>();
     printed
         .lines()
         .map(line -> line.split(" ", -1))
-        .filter(said -> said.length == 2 && names.contains(said[0]))
+        .filter(said -> said.length == 2 && signedOut.containsKey(said[0]))
         .forEach(
             said -> {
-              switch (said[1]) {
-                case "0" -> answers.put(said[0], true);
-                case "1" -> answers.put(said[0], false);
-                default -> answers.remove(said[0]);
+              if (said[1].equals("0")) {
+                answers.put(said[0], true);
+              } else if (said[1].equals(signedOut.get(said[0]))) {
+                answers.put(said[0], false);
+              } else {
+                answers.remove(said[0]);
               }
             });
     return Map.copyOf(answers);

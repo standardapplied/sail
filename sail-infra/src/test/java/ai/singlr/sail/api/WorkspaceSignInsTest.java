@@ -64,7 +64,7 @@ class WorkspaceSignInsTest {
       }
       var said = new String(printed.readAllBytes(), StandardCharsets.UTF_8);
       assertEquals(0, started.exitValue(), said);
-      return WorkspaceSignIns.answers(said, HARNESSES);
+      return WorkspaceSignIns.answers(said, WorkspaceSignIns.signedOutExits(HARNESSES));
     }
   }
 
@@ -194,7 +194,22 @@ class WorkspaceSignInsTest {
         Map.of("claude-code", false),
         WorkspaceSignIns.answers(
             "claude-code 0\ncodex 0\nvim 0\ncodex\nclaude-code 1\ncodex 124\ncodex 0 1\n",
-            HARNESSES));
+            WorkspaceSignIns.signedOutExits(HARNESSES)));
+  }
+
+  /**
+   * "Signed out" is the exit each harness's adapter declares for it, and no other: a harness that
+   * says so with 3 is signed out at 3, and its 1 is no answer; each real harness declares 1.
+   */
+  @Test
+  void signedOutIsTheExitTheAdapterDeclares() {
+    assertEquals(
+        Map.of("claude-code", "1", "codex", "1"), WorkspaceSignIns.signedOutExits(HARNESSES));
+    assertEquals(
+        Map.of("claude-code", false, "codex", true),
+        WorkspaceSignIns.answers(
+            "claude-code 3\ncodex 0\nother 1\n",
+            Map.of("claude-code", "3", "codex", "3", "other", "3")));
   }
 
   /**

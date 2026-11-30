@@ -184,13 +184,14 @@ package final class NewSessionPanel: NSObject {
         window.beginSheet(sheet)
     }
 
-    /// The workspace's sign-ins, read after the panel opened on the quick answer: its harnesses as
-    /// `agents` says them, the person's choices kept. Nothing for another workspace's answer, or
-    /// one that offers nothing: the quick answer stands, as Start is decided by the server again.
-    func read(_ agents: WorkspaceAgents) {
-        guard isOpen, case let .offered(panel)? = content, panel.agents.project == agents.project,
-              panel.agents.workspace == agents.workspace, agents.refusal == nil else { return }
-        content = .offered(panel.reading(agents))
+    /// `full`, the answer that read the workspace's sign-ins, after the panel opened on `quick`,
+    /// which read none: it replaces the panel's whole model, since the workspace, its person, the
+    /// refusals and the keys may all have changed between the two, the person's choices kept where
+    /// they still stand, a refusal said in its place. Nothing where the panel no longer shows
+    /// `quick`, a key stored since or another press's answer, which is newer.
+    func read(_ full: WorkspaceAgents, over quick: WorkspaceAgents) {
+        guard isOpen, case let .offered(panel)? = content, panel.agents == quick else { return }
+        content = full.refusal == nil ? .offered(panel.reading(full)) : Self.content(.agents(full), memory: panel.memory, preference: preference)
         redraw()
     }
 

@@ -24,6 +24,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -335,6 +336,10 @@ public final class PtySession implements AutoCloseable {
 
   private final Map<Long, Subscriber> subscribers = new ConcurrentHashMap<>();
   private final Set<Thread> senders = ConcurrentHashMap.newKeySet();
+
+  /** Replays of its end under way to attaches that came after it ended ({@link #replayEnded}). */
+  private final AtomicInteger replaying = new AtomicInteger();
+
   private final BlockingQueue<Keystroke> inputQueue = new ArrayBlockingQueue<>(MAX_INPUT_BACKLOG);
   private final Semaphore inputBudget = new Semaphore(MAX_INPUT_BACKLOG_BYTES);
   private final Object fanout = new Object();
@@ -901,6 +906,38 @@ public final class PtySession implements AutoCloseable {
       }
     }
     emitQuietly(() -> events.sessionAttached(origin, fde));
+    startSender(subscriber, () -> {});
+    return subscriber.id();
+  }
+
+  /**
+   * An attach to a session that ended and still holds its ring: its geometry, what it printed and
+   * how it ended, sent by a sender of its own as a live attach's are, so a client that does not
+   * read holds up nothing but itself, and to no subscriber, so it takes no keyboard. It counts as
+   * attached ({@link #attachedCount}) until its end is sent, so the subscriber cap bounds how many
+   * are under way, as it bounds live attaches.
+   */
+  private long replayEnded(Client client) throws IOException {
+    var replay =
+        new Subscriber(
+            subscriberIds.incrementAndGet(),
+            client,
+            new SubscriberQueue(queueCapacity),
+            "",
+            "",
+            false);
+    replay.queue().force(new PtyMessage.Resized(cols, rows));
+    replayMessages(replayMax).forEach(replay.queue()::force);
+    replay.queue().force(new PtyMessage.SessionEnded(endedReason));
+    replaying.incrementAndGet();
+    startSender(replay, replaying::decrementAndGet);
+    return replay.id();
+  }
+
+  /**
+   * Starts the thread that sends {@code subscriber}'s queue to its client, then runs {@code after}.
+   */
+  private void startSender(Subscriber subscriber, Runnable after) {
     var sender =
         Thread.ofVirtual()
             .name("pty-send-" + name() + "-" + subscriber.id())
@@ -910,23 +947,11 @@ public final class PtySession implements AutoCloseable {
                     send(subscriber);
                   } finally {
                     senders.remove(Thread.currentThread());
+                    after.run();
                   }
                 });
     senders.add(sender);
     sender.start();
-    return subscriber.id();
-  }
-
-  /**
-   * An attach to a session that ended and still holds its ring: its geometry, what it printed and
-   * how it ended, delivered at once and to no subscriber, so it takes no keyboard and holds the
-   * corpse no longer.
-   */
-  private long replayEnded(Client client) throws IOException {
-    client.deliver(new PtyMessage.Resized(cols, rows));
-    replayMessages(replayMax).forEach(client::deliver);
-    client.deliver(new PtyMessage.SessionEnded(endedReason));
-    return subscriberIds.incrementAndGet();
   }
 
   private void send(Subscriber subscriber) {
@@ -1134,8 +1159,12 @@ public final class PtySession implements AutoCloseable {
     return text.endsWith(".") ? text : text + ".";
   }
 
+  /**
+   * Its subscribers, and the replays of its end still being sent ({@link #replayEnded}): what the
+   * subscriber cap counts and what keeps an ended session from being reaped.
+   */
   public int attachedCount() {
-    return subscribers.size();
+    return subscribers.size() + replaying.get();
   }
 
   public String ownerFde() {

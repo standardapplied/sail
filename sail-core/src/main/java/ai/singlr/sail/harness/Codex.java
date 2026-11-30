@@ -210,6 +210,7 @@ final class Codex implements Harness {
         Remedy.of("First turn it on in ChatGPT's security settings."),
         BINARY + " login --device-auth",
         BINARY + " login status",
+        1,
         Remedy.of("Sign in in your browser with the code shown here."),
         List.of("auth.openai.com"));
   }
