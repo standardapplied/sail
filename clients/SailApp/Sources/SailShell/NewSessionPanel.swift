@@ -725,7 +725,7 @@ package final class NewSessionView: NSView {
     }
 
     private var pointerNow: NSPoint? {
-        pointer.map { $0() } ?? Hover.pointer(in: window)
+        Hover.pointer(in: window, placed: pointer)
     }
 
     /// The row under the pointer hovered and no other, where the pointer is known.

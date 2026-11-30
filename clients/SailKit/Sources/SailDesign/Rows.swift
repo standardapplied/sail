@@ -51,7 +51,8 @@ public struct RowPaint: Equatable, Sendable {
     /// Its name at full weight (semibold).
     public let strong: Bool
     public let actions: Bool
-    /// A 2 pt `info` line runs along its foot: something under way, about as long as it takes.
+    /// A 2 pt line in the working ink runs along its foot: something under way, about as long as it
+    /// takes.
     public let progress: Bool
     /// Under the pointer.
     public let hovered: Bool

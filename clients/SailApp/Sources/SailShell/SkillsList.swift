@@ -4,9 +4,9 @@ import SailControls
 import SailLook
 
 /// The / list (4h): the session's skills, then its other commands, under their eyebrows, the row
-/// chosen in the soft accent fill, the one under the pointer on a row's hover fill; ↑↓ move, ⏎ or
-/// a click picks, and past eight rows it scrolls. It
-/// floats over the conversation on the pop surface and shadow; the field keeps the keys.
+/// chosen in the soft accent fill, the one under the pointer on a row's hover fill, also as the
+/// list scrolls under a still pointer; ↑↓ move, ⏎ or a click picks, and past eight rows it scrolls.
+/// It floats over the conversation on the pop surface and shadow; the field keeps the keys.
 @MainActor
 final class SkillsList: NSView {
     static let row = 28.0, head = 26.0, pad = 5.0, width = 360.0, most = 8.0
@@ -49,6 +49,12 @@ final class SkillsList: NSView {
         addSubview(box)
         isHidden = true
         hover = Hover(over: self, moves: true) { [weak self] in self?.paintFills() }
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+    }
+
+    @objc private func scrolled() {
+        paintFills()
     }
 
     @available(*, unavailable)
