@@ -549,6 +549,7 @@ import Testing
         #expect(await RunnerTabTests.until { desk.requests.contains { $0.path.hasSuffix("/messages") } })
         #expect(view.composer.text == "half typed")
         #expect(await RunnerTabTests.until { card.foot.buttons.isEmpty }, "Try Again stayed while a turn was open")
+        try #require(await RunnerTabTests.until { view.conversation.model.sending.isEmpty }, "the message sent again never came into the log")
         try desk.append("text", to: Self.six)
         try desk.append("turn_ended", to: Self.six)
         #expect(await RunnerTabTests.until { view.conversation.model.state == .yourTurn && view.drawPending == false })
