@@ -580,6 +580,9 @@ import Testing
 
     /// The composer says New session's mode in its words while the chat is in that mode, and nothing
     /// once another mode is in force, whose words it was not given.
+    /// Shown, the mode is as wide as its words: its cell's own width, not a later `fittingSize`, which
+    /// AppKit rounds to the pixels of whatever screen it measures for (macOS 27 laid this windowless
+    /// pane out at the Retina screen's half points, 58.5 pt, then answered 59 at 1x).
     @Test func theModeIsSaidWhileTheChatIsInIt() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         view.follow()
@@ -591,7 +594,7 @@ import Testing
         for width in [160.0, 240.0, 480.0] {
             let composer = try Self.pane(desk, chat: nil, size: NSSize(width: width, height: 500)).composer, mode = composer.mode
             let controls = ([composer.send, composer.stop, composer.newLine] as [NSView]).filter { !$0.isHidden }.map { Double($0.frame.minX) }.min() ?? .infinity
-            #expect(mode.isHidden || (mode.frame.width == mode.fittingSize.width && Double(mode.frame.maxX) <= controls), "the mode is cut or under a control at \(width) pt: \(mode.frame)")
+            #expect(mode.isHidden || (Double(mode.frame.width) >= Double(mode.cell?.cellSize.width ?? .infinity) && Double(mode.frame.maxX) <= controls), "the mode is cut or under a control at \(width) pt: \(mode.frame)")
             let hint = composer.placeholder, whole = Double(hint.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: hint.frame.width, height: 1000)).height ?? 0)
             #expect(whole <= Double(hint.frame.height) + 0.5, "the placeholder is cut at \(width) pt: \(whole) pt of words in \(hint.frame.height)")
         }
