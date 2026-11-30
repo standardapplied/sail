@@ -492,7 +492,8 @@ final class SheetBody: NSView {
 
 /// An agent's check (`.chk`): a 34 pt tile on the surface in a 1 pt edge, the box (the accent with
 /// its check while chosen, an empty ring while not), then the harness's name. A click turns it,
-/// while it is enabled; then the pointer over it turns its edge to ink, as a bordered control's.
+/// while it is enabled; then the pointer over it turns its edge to ink and a press held on it takes
+/// the pressed fill, as a secondary button's.
 @MainActor
 package final class AgentCheck: NSView {
     static let height = 34.0, box = 14.0, padding = 10.0, boxRadius = 3.0
@@ -516,9 +517,14 @@ package final class AgentCheck: NSView {
         hover?.inside == true
     }
 
-    /// Its tile's edge now: a secondary button's.
-    package var edge: Tint? {
-        ButtonPaint(.secondary, ButtonState(enabled: isEnabled, hovered: hovered), look: look).edge
+    /// A press is held on it, the pointer still over it.
+    package private(set) var pressed = false {
+        didSet { if pressed != oldValue { needsDisplay = true } }
+    }
+
+    /// Its tile's paint now: a secondary button's.
+    package var paint: ButtonPaint {
+        ButtonPaint(.secondary, ButtonState(enabled: isEnabled, hovered: hovered, pressed: pressed), look: look)
     }
 
     init(_ label: String, look: Look) {
@@ -539,7 +545,7 @@ package final class AgentCheck: NSView {
 
     package override func draw(_: NSRect) {
         let leftToRight = userInterfaceLayoutDirection != .rightToLeft
-        Draw.box(bounds, radius: Look.contentRadius, fill: Tint(look.surface), edge: edge)
+        Draw.box(bounds, radius: Look.contentRadius, fill: paint.fill, edge: paint.edge)
         let x = leftToRight ? Self.padding : Double(bounds.width) - Self.padding - Self.box
         let box = NSRect(x: x, y: (Double(bounds.height) - Self.box) / 2, width: Self.box, height: Self.box)
         if checked {
@@ -554,9 +560,16 @@ package final class AgentCheck: NSView {
         words.draw(with: NSRect(x: textX, y: (Double(bounds.height) - Double(size.height)) / 2, width: room, height: Double(size.height)), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
-    package override func mouseDown(with _: NSEvent) {}
+    package override func mouseDown(with event: NSEvent) {
+        pressed = isEnabled && bounds.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    package override func mouseDragged(with event: NSEvent) {
+        pressed = isEnabled && bounds.contains(convert(event.locationInWindow, from: nil))
+    }
 
     package override func mouseUp(with event: NSEvent) {
+        pressed = false
         guard isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         checked.toggle()
         onToggle(checked)

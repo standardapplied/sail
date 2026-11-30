@@ -388,6 +388,101 @@ import Testing
         #expect(!plain.hovered, "a control taken out of its window kept its hover")
     }
 
+    /// A control shown again under the pointer lights where a click there reaches it: in the
+    /// content view and in the title bar's accessory, where the tab strip's × is; not under a view
+    /// laid over it.
+    @Test func aControlShownUnderThePointerLightsWhereItIsInSight() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.layoutAttribute = .left
+        accessory.view = NSView(frame: NSRect(x: 0, y: 0, width: 160, height: 28))
+        window.addTitlebarAccessoryViewController(accessory)
+        let content = try #require(window.contentView)
+        let open = NSView(frame: NSRect(x: 10, y: 10, width: 40, height: 20)), covered = NSView(frame: NSRect(x: 60, y: 10, width: 40, height: 20))
+        let titled = NSView(frame: NSRect(x: 100, y: 4, width: 20, height: 20))
+        content.addSubview(open)
+        content.addSubview(covered)
+        content.addSubview(NSView(frame: covered.frame))
+        accessory.view.addSubview(titled)
+        window.orderFront(nil)
+        content.superview?.layoutSubtreeIfNeeded()
+        for (name, control, lights) in [("uncovered", open, true), ("under a view laid over it", covered, false), ("in the title bar", titled, true)] {
+            let at = control.convert(NSPoint(x: control.bounds.midX, y: control.bounds.midY), to: nil)
+            let hover = Hover(over: control, pointer: { at }) {}
+            control.isHidden = true
+            control.isHidden = false
+            #expect(hover.inside == lights, "a control \(name) shown again under the pointer is lit \(hover.inside)")
+        }
+    }
+
+    /// The pointer is in a window only where that window is on top: under one laid over it, a
+    /// popover, a menu or a sheet, nothing in it is under the pointer.
+    @Test func thePointerCountsOnlyInTheWindowOnTop() {
+        let below = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let above = NSWindow(contentRect: NSRect(x: 250, y: 220, width: 60, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+        defer {
+            above.orderOut(nil)
+            below.orderOut(nil)
+        }
+        for window in [below, above] { window.level = .floating }
+        below.orderFront(nil)
+        let middle = NSPoint(x: 280, y: 240), clear = NSPoint(x: 220, y: 280)
+        #expect(Hover.pointer(in: below, at: middle) == NSPoint(x: 80, y: 40), "the pointer over the window on top is not in it")
+        above.orderFront(nil)
+        #expect(Hover.pointer(in: below, at: middle) == nil, "the pointer over a window laid over another is in the one under it")
+        #expect(Hover.pointer(in: below, at: clear) == NSPoint(x: 20, y: 80), "the pointer beside the window laid over it is not in the one under")
+    }
+
+    /// The app becoming active again reads the pointer anew: a control it rests on lights though
+    /// the pointer never moved.
+    @Test func aControlUnderThePointerLightsWhenTheAppComesBack() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let control = NSView(frame: NSRect(x: 10, y: 10, width: 40, height: 20))
+        window.contentView?.addSubview(control)
+        var at: NSPoint?
+        let hover = Hover(over: control, pointer: { at }) {}
+        #expect(!hover.inside)
+        at = NSPoint(x: 30, y: 20)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        #expect(hover.inside, "coming back to the app, the control under the pointer stayed unlit")
+    }
+
+    /// A tooltip answers the pointer while the app is active, as every control's ``Hover`` does,
+    /// so in New Session's panel, which never takes the keys, Start's ⏎ hint shows; and it goes
+    /// when the app stops being active, which AppKit tells no tracking area. A unit test posts no
+    /// pointer event, so the area's own rule is read.
+    @Test func aTooltipFollowsTheActiveAppAsHoverDoes() throws {
+        let anchor = NSView(frame: NSRect(x: 40, y: 40, width: 40, height: 20))
+        let panel = NSPanel(contentRect: NSRect(x: 300, y: 300, width: 200, height: 100), styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        defer { panel.orderOut(nil) }
+        panel.contentView?.addSubview(anchor)
+        panel.orderFront(nil)
+        let tooltip = Tooltip("Start", look: .light, mono: nil)
+        tooltip.attach(to: anchor, saying: "Start")
+        let rules = anchor.trackingAreas.filter { $0.owner === tooltip }.map(\.options)
+        #expect(rules.count == 1 && rules.allSatisfy { $0.contains(.activeInActiveApp) && !$0.contains(.activeInKeyWindow) }, "the tooltip tracks by \(rules)")
+        tooltip.show()
+        try #require(tooltip.isShown)
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        #expect(!tooltip.isShown, "the app gave up being active and the tooltip stayed")
+    }
+
+    /// A head fails fast where it would draw wrongly: a sidebar's given a count (it would land on
+    /// its action), a list's given an action (never placed).
+    @Test func aHeadGivenWhatItCannotDrawStopsTheProcess() async {
+        await #expect(processExitsWith: .failure) {
+            try await MainActor.run {
+                _ = HeadCell("Yours", count: 2, icon: nil, at: (HeadCell.sidebarLeading, 12), look: .light, mono: try ControlsTests.mono(), hairline: false)
+            }
+        }
+        await #expect(processExitsWith: .failure) {
+            try await MainActor.run {
+                _ = HeadCell("Yours", count: nil, icon: nil, at: (RowStyle.list.leading, nil), look: .light, mono: try ControlsTests.mono(), hairline: false, action: NSView())
+            }
+        }
+    }
+
     /// A row under the pointer stands on the hover fill inside its margins, at its corners, in each
     /// list's style; a row that cannot be chosen, and a row at rest, stand on nothing.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])

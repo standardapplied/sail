@@ -26,7 +26,7 @@ import Testing
                 SailList.Action("Copy Name", key: "c", modifiers: .command, onRow: false) { counts.copied += 1 },
             ])
         }
-        list.entries = [.head("Yours", count: 2), .item(item("pier")), .item(item("dock"))]
+        list.entries = [.head("Yours", count: style == .sidebar ? nil : 2), .item(item("pier")), .item(item("dock"))]
         list.frame = NSRect(x: 0, y: 0, width: 440, height: 160)
         return list
     }
@@ -474,7 +474,7 @@ import Testing
     }
 
     /// Every kind of row a list holds, by what its item carries.
-    static func kinds() -> [(String, SailList.Entry)] {
+    static func kinds(_ style: RowStyle) -> [(String, SailList.Entry)] {
         let accessory = { NSView(frame: NSRect(x: 0, y: 0, width: 12, height: 12)) }
         let actions = [SailList.Action("Open") {}, SailList.Action("Copy Name", key: "c", modifiers: .command, onRow: false) {}]
         return [
@@ -485,7 +485,7 @@ import Testing
             ("create row", .item(SailList.Item(id: "k", name: "", voice: "A new workspace's name", content: NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 40)), height: 88, paint: .naming, full: true))),
             ("tree", .item(SailList.Item(id: "k", name: "src", voice: "src, folder, expanded", content: NSTextField(labelWithString: "src"), outline: SailList.Outline(level: 2, expanded: true)))),
             ("inert", .item(SailList.Item(id: "k", name: "note", voice: "note", content: NSTextField(labelWithString: "note"), inert: true))),
-            ("head", .head("Yours", count: 3)),
+            ("head", .head("Yours", count: style == .sidebar ? nil : 3)),
         ]
     }
 
@@ -528,7 +528,7 @@ import Testing
     }
 
     private func madeOverAsFresh(_ style: RowStyle, _ look: Look, _ direction: NSUserInterfaceLayoutDirection) throws {
-        let mono = try ControlsTests.mono(), kinds = Self.kinds(), said = "\(style == .list ? "list" : style == .sidebar ? "sidebar" : "tree"), \(look == .dark ? "dark" : "light"), \(direction == .rightToLeft ? "right to left" : "left to right")"
+        let mono = try ControlsTests.mono(), kinds = Self.kinds(style), said = "\(style == .list ? "list" : style == .sidebar ? "sidebar" : "tree"), \(look == .dark ? "dark" : "light"), \(direction == .rightToLeft ? "right to left" : "left to right")"
         func shown(_ entry: SailList.Entry) -> (SailList, TestWindow) {
             let list = SailList(rowStyle: style, look: look, mono: mono)
             list.userInterfaceLayoutDirection = direction
@@ -695,6 +695,8 @@ import Testing
         let list = try Self.list(.list, look: .light, counts: Counts())
         let (window, _) = Self.shown(list)
         defer { window.orderOut(nil) }
+        let over = list.convert(NSPoint(x: 20, y: try Self.row(list, 1).frame.midY), to: nil)
+        list.pointer = { over }
         try Self.row(list, 1).hovered = true
         for redraw in [{ list.entries = list.entries }, { list.look = .dark }] {
             redraw()

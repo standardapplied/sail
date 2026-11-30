@@ -138,23 +138,19 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     package private(set) var rowsMade = 0
 
     /// Reloads the rows with the one under the pointer drawn hovered, its actions shown: a new row
-    /// does not know the pointer is over it until the pointer moves. While the app is active the
-    /// row is found where the pointer is; otherwise the row hovered before is hovered again.
+    /// does not know the pointer is over it until the pointer moves.
     private func reloadKeepingHover() {
         if editing != nil { editGone() }
-        let hovered = (0 ..< numberOfRows).first { (rowView(atRow: $0, makeIfNecessary: false) as? SailRowView)?.hovered == true }.flatMap { item(at: $0)?.id }
         Tooltip.putAway()
         reloadData()
-        let row = pointerNow == nil ? hovered.flatMap(rowIndex(of:)) : rowUnderPointer()
-        guard let row, item(at: row) != nil else { return }
+        guard let row = rowUnderPointer(), item(at: row) != nil else { return }
         (rowView(atRow: row, makeIfNecessary: true) as? SailRowView)?.hovered = true
     }
 
     /// The row shown under the pointer, nil when it is over none or not known.
     private func rowUnderPointer() -> Int? {
         guard let point = pointerNow else { return nil }
-        let inList = convert(point, from: nil), content = window?.contentView
-        let hit = content.flatMap { $0.hitTest($0.superview?.convert(point, from: nil) ?? point) }
+        let inList = convert(point, from: nil), hit = window.flatMap { Hover.hit(in: $0, at: point) }
         let under = visibleRect.contains(inList) && hit?.isDescendant(of: self) == true ? row(at: inList) : -1
         return under >= 0 ? under : nil
     }
@@ -881,8 +877,8 @@ final class SailRowView: NSTableRowView {
 }
 
 /// A group head's words: mono capitals 20 pt in (14 pt in a sidebar, as the design's panel draws
-/// its heads), after its icon when it has one, its count 8 pt after them, on the line the browser
-/// puts a 10 pt line in the row's middle. A sidebar's heads count nothing; its action, the
+/// its heads), after its icon when it has one, a list's count 8 pt after them, on the line the
+/// browser puts a 10 pt line in the row's middle. A sidebar's head counts nothing; its action, the
 /// one subview it may hold, ends where its rows' actions end, and the words yield to it: where they
 /// would come within 8 pt of it, or of that end, they are cut in their middle, and its tooltip says
 /// them whole.
@@ -904,6 +900,7 @@ package final class HeadCell: NSView {
     package let tooltip: Tooltip
 
     package init(_ title: String, count: Int?, icon: LineIcon?, at inset: (leading: Double, trailing: Double?), look: Look, mono: LabelFont, hairline: Bool, action: NSView? = nil) {
+        precondition(inset.trailing == nil ? action == nil : count == nil, "a list's head holds no action and a sidebar's no count")
         leading = inset.leading
         trailing = inset.trailing
         self.icon = icon

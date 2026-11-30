@@ -31,9 +31,10 @@ public struct SpinnerInk: Equatable, Sendable {
         self.arc = arc
     }
 
-    /// A wait in progress wherever it turns or pulses, a spinner, a chat's working glyph and dots:
-    /// the accent on the strong hairline (the owner, 29 Nov). A filled button's own spinner is in
-    /// its label's ink instead, so it reads on the fill.
+    /// Every wait in progress, turning, pulsing or still (a spinner, a chat's working glyph and
+    /// dots, a pill's dot, a reconnecting square): the accent on the strong hairline (the owner,
+    /// 29 Nov). `info` is for information, never a wait. A filled button's own spinner is in its
+    /// label's ink instead, so it reads on the fill.
     public static func working(_ look: Look) -> SpinnerInk {
         SpinnerInk(track: look.separatorStrong, arc: Tint(look.accent))
     }

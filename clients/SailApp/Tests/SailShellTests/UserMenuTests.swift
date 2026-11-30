@@ -221,6 +221,7 @@ import Testing
         Hover.put(over: account, true)
         #expect(account.highlighted && account.drawn.fill == shell.look.menuHighlight.fill, "pointing at Account did not highlight it")
         let dark = view.segments.rects[1]
+        view.segments.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: dark.midX, y: dark.midY), in: view.segments))
         view.segments.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: dark.midX, y: dark.midY), in: view.segments))
         #expect(shell.userMenu.isOpen && Appearance.stored(in: shell.defaults) == .dark && Self.appearance(of: shell) == .darkAqua)
         account.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: account.bounds.midX, y: account.bounds.midY), in: account))

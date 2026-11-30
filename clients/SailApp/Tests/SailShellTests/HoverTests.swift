@@ -88,14 +88,37 @@ import Testing
         #expect(plus.paint.fill == nil && plus.paint.label == Look.light.textSecondary, "the + in flight took \(plus.paint)")
     }
 
+    /// An agent's check and a New Session row take the pressed fill while a press is held on them,
+    /// as a button does, give it up dragged off and take it again dragged back; let go, they are
+    /// at rest.
+    @Test func anAgentsCheckAndANewSessionRowShowTheirPress() throws {
+        let look = Look.light, window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let check = AgentCheck("Claude Code", look: look)
+        let row = NewSessionRow(.shell, name: "Shell", line: "", tile: .icon(.terminal), chosen: false, off: false, look: look, mono: try LabelFont(directory: LookTests.fonts), direction: .leftToRight)
+        for (view, fill) in [(check as NSView, { check.paint.fill }), (row, { row.fill })] {
+            view.frame = NSRect(x: 0, y: 0, width: 240, height: NewSessionView.row)
+            window.contentView?.addSubview(view)
+            defer { view.removeFromSuperview() }
+            let middle = NSPoint(x: view.bounds.midX, y: view.bounds.midY), off = NSPoint(x: -20, y: view.bounds.midY)
+            view.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: middle, in: view))
+            #expect(fill() == look.fillPressed, "\(type(of: view)) held drew \(String(describing: fill()))")
+            view.mouseDragged(with: try UserMenuTests.mouse(.leftMouseDragged, at: off, in: view))
+            #expect(fill() != look.fillPressed, "\(type(of: view)) dragged off kept its press")
+            view.mouseDragged(with: try UserMenuTests.mouse(.leftMouseDragged, at: middle, in: view))
+            #expect(fill() == look.fillPressed, "\(type(of: view)) dragged back took no press")
+            view.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: middle, in: view))
+            #expect(fill() != look.fillPressed, "\(type(of: view)) let go kept its press")
+        }
+    }
+
     /// An agent's check under the pointer turns its edge to ink, as a bordered control's; disabled,
     /// it does not.
     @Test func anAgentsCheckUnderThePointerTurnsItsEdgeToInk() throws {
         let look = Look.light, check = AgentCheck("Claude Code", look: look)
-        #expect(check.edge == look.separatorStrong)
+        #expect(check.paint.edge == look.separatorStrong)
         Hover.put(over: check, true)
-        #expect(check.edge == look.text)
+        #expect(check.paint.edge == look.text)
         check.isEnabled = false
-        #expect(check.edge == look.separatorStrong, "a disabled check answers the pointer")
+        #expect(check.paint.edge == look.separatorStrong, "a disabled check answers the pointer")
     }
 }

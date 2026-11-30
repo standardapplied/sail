@@ -4,8 +4,8 @@ import AppKit
 /// enter, move and exit over the control while the app is active (a panel that never takes the
 /// keys, New Session's and the user menu, answers too), given up when the control is hidden,
 /// leaves its window or the app stops being active, and read again from where the pointer is when
-/// the control shows, comes into a window or changes look, as AppKit tells a view nothing of a
-/// pointer that did not move. It is an empty view inside the control, so it hears all of that
+/// the control shows, comes into a window, changes look or the app becomes active again, as AppKit
+/// tells a view nothing of a pointer that did not move. It is an empty view inside the control, so it hears all of that
 /// without the control passing it on, and it tells the control of each change.
 @MainActor
 package final class Hover: NSView {
@@ -38,6 +38,7 @@ package final class Hover: NSView {
         let options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect]
         control.addTrackingArea(NSTrackingArea(rect: .zero, options: moves || area != nil ? options.union(.mouseMoved) : options, owner: self))
         NotificationCenter.default.addObserver(self, selector: #selector(appLeft), name: NSApplication.didResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(appCame), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
 
     @available(*, unavailable)
@@ -53,7 +54,21 @@ package final class Hover: NSView {
     /// Where the pointer is in `window`, while the app is active: the one rule for every control.
     package static func pointer(in window: NSWindow?) -> NSPoint? {
         guard let window, NSApplication.shared.isActive else { return nil }
-        return window.mouseLocationOutsideOfEventStream
+        return pointer(in: window, at: NSEvent.mouseLocation)
+    }
+
+    /// `screen`, a point on the screen, in `window`'s own coordinates while `window` is the one on
+    /// top there; nil under another window: a popover, a menu, a sheet.
+    package static func pointer(in window: NSWindow, at screen: NSPoint) -> NSPoint? {
+        guard NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == window.windowNumber else { return nil }
+        return window.convertPoint(fromScreen: screen)
+    }
+
+    /// The view a click at `point` in `window` reaches, hit-tested from the window's frame view: the
+    /// title bar's accessories (the tab strip) stand beside the content view, not in it.
+    package static func hit(in window: NSWindow, at point: NSPoint) -> NSView? {
+        guard let top = window.contentView?.superview ?? window.contentView else { return nil }
+        return top.hitTest(top.superview?.convert(point, from: nil) ?? point)
     }
 
     /// The pointer put over the middle of `control`'s area, or taken off it, by one that cannot move
@@ -88,7 +103,7 @@ package final class Hover: NSView {
     private func seed() {
         guard !placed else { return }
         guard let control, let window, !control.isHiddenOrHasHiddenAncestor, let at = pointer.map({ $0() }) ?? Self.pointer(in: window),
-              let content = window.contentView, let hit = content.hitTest(content.superview?.convert(at, from: nil) ?? at), hit === control || hit.isDescendant(of: control)
+              let hit = Self.hit(in: window, at: at), hit === control || hit.isDescendant(of: control)
         else { return set(nil) }
         set(control.convert(at, from: nil))
     }
@@ -149,5 +164,9 @@ package final class Hover: NSView {
 
     @objc private func appLeft() {
         leave()
+    }
+
+    @objc private func appCame() {
+        seed()
     }
 }

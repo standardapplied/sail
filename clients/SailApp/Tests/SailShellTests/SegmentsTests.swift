@@ -15,13 +15,10 @@ import Testing
     }
 
     static func click(_ segments: Segments<String>, _ index: Int) throws {
-        let rect = segments.rects[index], window = NSWindow(contentRect: segments.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: segments.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView?.addSubview(segments)
-        let event = try #require(NSEvent.mouseEvent(
-            with: .leftMouseUp, location: segments.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0
-        ))
-        segments.mouseUp(with: event)
+        segments.mouseDown(with: try event(.leftMouseDown, index, segments))
+        segments.mouseUp(with: try event(.leftMouseUp, index, segments))
     }
 
     @Test func eachSegmentIsAsWideAsTheLongestWordAndMirrors() {
@@ -46,6 +43,19 @@ import Testing
         segments.isEnabled = true
         try Self.click(segments, 1)
         #expect(told == ["Chat"] && segments.chosen == "Chat")
+    }
+
+    /// A press begun on one segment and let go over another chooses nothing, as a button pressed
+    /// and let go off it is not clicked.
+    @Test func aPressLetGoOverAnotherSegmentChoosesNothing() throws {
+        let segments = Self.segments()
+        var told: [String] = []
+        segments.onChoose = { told.append($0) }
+        try Self.click(segments, 0)
+        segments.mouseDown(with: try Self.event(.leftMouseDown, 0, segments))
+        segments.mouseDragged(with: try Self.event(.leftMouseDragged, 1, segments))
+        segments.mouseUp(with: try Self.event(.leftMouseUp, 1, segments))
+        #expect(told.isEmpty && segments.chosen == "Terminal", "a press begun on Terminal and let go over Chat chose \(told)")
     }
 
     /// A pointer event of `type` over segment `index`, in `segments`' window.

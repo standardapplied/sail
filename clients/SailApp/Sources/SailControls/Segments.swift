@@ -189,10 +189,13 @@ package final class Segments<Choice: Equatable>: NSView {
         true
     }
 
+    /// A press chooses only the segment it began on, released there, as a button's click: one let
+    /// go over another segment chooses nothing.
     package override func mouseUp(with event: NSEvent) {
+        let from = began
         began = nil
         pressing = nil
-        guard isEnabled, let index = segment(at: event) else { return }
+        guard isEnabled, let index = segment(at: event), index == from else { return }
         let choice = choices[index]
         guard choice != chosen else { return }
         chosen = choice

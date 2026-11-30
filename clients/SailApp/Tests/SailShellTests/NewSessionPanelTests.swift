@@ -820,8 +820,7 @@ import Testing
     /// the quiet ink. Each row tracks the pointer over what shows of it. The pointer over a row,
     /// where the window says it is, sets its name at full weight and outlines its tile in ink, as
     /// the chosen one's, with no fill, bar or check; drawn again under the pointer (↓) the row under
-    /// it stays hovered, and so does one the pointer entered while where it is is not known; away
-    /// from the rows, none is.
+    /// it stays hovered; away from the rows, none is.
     @Test func sixKindsAreEqualRowsAndThePointerOutlinesOne() async throws {
         let (view, window, _) = try await Self.listed([], also: [try Self.sixKinds()])
         defer { window.orderOut(nil) }
@@ -846,14 +845,9 @@ import Testing
         #expect(panel.view.rows.filter(\.hovered).count == 1 && !pi.chosen)
         try Self.press(try Self.down(), in: window)
         #expect(named("Pi")?.hovered == true && named("Pi") !== pi, "the row under the pointer lost its hover when drawn again")
-        panel.view.pointer = { nil }
-        Hover.put(over: try #require(named("Pi")), false)
-        Hover.put(over: try #require(named("Gemini CLI")), true)
-        try Self.press(try Self.down(), in: window)
-        #expect(panel.view.rows.filter(\.hovered).map(\.name.stringValue) == ["Gemini CLI"], "the row hovered was not hovered again when drawn again")
         panel.view.pointer = { NSPoint(x: -100, y: -100) }
         panel.view.pointed()
-        #expect(!panel.view.rows.contains(where: \.hovered) && named("Gemini CLI")?.well == look.well)
+        #expect(!panel.view.rows.contains(where: \.hovered) && named("Pi")?.well == look.well)
     }
 
     /// Someone else's workspace, by ⌥⌘T on its row: no list, the server's sentence and remedy, and

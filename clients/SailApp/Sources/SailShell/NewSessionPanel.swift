@@ -589,15 +589,15 @@ package final class NewSessionView: NSView {
     /// primary on screen, and the sheet's veil over it. The foot names the keys of `holder`, the
     /// primary wears Return's ring once a key is stored only while `holder` is the rows (nothing
     /// under a sheet), and names its ⏎ while `keys`, whose Return presses it, holds the keys. The
-    /// rows keep their scroll, the chosen one scrolled into view, and the one under the pointer,
-    /// else the one hovered before, is hovered.
+    /// rows keep their scroll, the chosen one scrolled into view, and the one under the pointer is
+    /// hovered.
     func show(_ content: Content, workspace: String, line: Line?, veiled: Bool, holder: NewSessionWords.Holder, keys: NSView, width: Double, cap: Double) {
-        let hovered = rows.first(where: \.hovered)?.choice, scrolled = Double(list.contentView.bounds.minY)
+        let scrolled = Double(list.contentView.bounds.minY)
         build(content, workspace: workspace, line: line, veiled: veiled, holder: holder, keys: keys, width: width, rows: .infinity)
         if height > cap, list.superview === self {
             build(content, workspace: workspace, line: line, veiled: veiled, holder: holder, keys: keys, width: width, rows: max(Double(list.frame.height) - (height - cap), Self.row + 2 * Self.listInset))
         }
-        reveal(scrolled: scrolled, hovered: hovered)
+        reveal(scrolled: scrolled)
     }
 
     private func build(_ content: Content, workspace: String, line: Line?, veiled: Bool, holder: NewSessionWords.Holder, keys: NSView, width: Double, rows room: Double) {
@@ -715,16 +715,13 @@ package final class NewSessionView: NSView {
     }
 
     /// The rows scrolled back to `scrolled` as far as they still reach, the chosen one into view;
-    /// the row under the pointer hovered, else the one `hovered` before.
-    private func reveal(scrolled: Double, hovered: NewSession.Choice?) {
+    /// the row under the pointer hovered.
+    private func reveal(scrolled: Double) {
         guard list.superview === self, let document = list.documentView else { return }
         list.contentView.scroll(to: NSPoint(x: 0, y: min(scrolled, max(Double(document.frame.height) - Double(list.contentSize.height), 0))))
         list.reflectScrolledClipView(list.contentView)
         if let chosen = rows.first(where: \.chosen) { chosen.scrollToVisible(chosen.bounds.insetBy(dx: 0, dy: -Self.listInset)) }
-        guard pointerNow == nil else { return pointed() }
-        for row in rows {
-            row.hovered = row.choice == hovered
-        }
+        pointed()
     }
 
     private var pointerNow: NSPoint? {
@@ -733,8 +730,8 @@ package final class NewSessionView: NSView {
 
     /// The row under the pointer hovered and no other, where the pointer is known.
     package func pointed() {
-        guard let point = pointerNow, let content = window?.contentView else { return }
-        let hit = content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+        guard let point = pointerNow, let window else { return }
+        let hit = Hover.hit(in: window, at: point)
         for row in rows {
             row.hovered = hit.map { $0 === row || $0.isDescendant(of: row) } ?? false
         }
@@ -1114,7 +1111,8 @@ extension NewSessionList: Marked {
 /// and one line under it; the chosen one's name at full weight, its tile outlined in ink and the
 /// accent check at its end; a kind that does not start dimmed. The pointer over it, through its
 /// tracking area, sets its name at full weight, as a list row's is, and outlines its tile in ink
-/// as the chosen one's is: no fill, no bar, no check. A click chooses it.
+/// as the chosen one's is: no fill, no bar, no check. A press held on it takes the pressed fill, as
+/// a quiet button's; a click chooses it.
 @MainActor
 package final class NewSessionRow: NSView {
     /// What its tile shows.
@@ -1209,9 +1207,14 @@ package final class NewSessionRow: NSView {
         return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
-    /// Its fill: a row's under the pointer.
+    /// A press is held on it, the pointer still over it.
+    package private(set) var pressed = false {
+        didSet { if pressed != oldValue { needsDisplay = true } }
+    }
+
+    /// Its fill: the pressed fill while a press is held on it, a row's under the pointer.
     package var fill: Tint? {
-        RowPaint(RowState(chosen: chosen, hovered: hovered)).fill(look)
+        pressed ? look.fillPressed : RowPaint(RowState(chosen: chosen, hovered: hovered)).fill(look)
     }
 
     package override func draw(_: NSRect) {
@@ -1230,9 +1233,16 @@ package final class NewSessionRow: NSView {
         Draw.icon(.check, in: mirrored(NSRect(x: Double(bounds.width) - Self.gap - Self.check, y: (Double(bounds.height) - Self.check) / 2, width: Self.check, height: Self.check)), ink: Tint(look.accent))
     }
 
-    package override func mouseDown(with _: NSEvent) {}
+    package override func mouseDown(with event: NSEvent) {
+        pressed = bounds.contains(convert(event.locationInWindow, from: nil))
+    }
+
+    package override func mouseDragged(with event: NSEvent) {
+        pressed = bounds.contains(convert(event.locationInWindow, from: nil))
+    }
 
     package override func mouseUp(with event: NSEvent) {
+        pressed = false
         guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
         onChoose()
     }
