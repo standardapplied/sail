@@ -20,6 +20,9 @@ final class ChatPane: NSView, CardHost {
     private(set) var skills: SkillsList
     /// The / list was opened with Skills, not by "/" typed.
     private var skillsAsked = false
+    /// Where the / list stood at the last layout, and whether it was hidden: as it shows, moves or
+    /// goes, the conversation under it answers a still pointer where the list now leaves it.
+    private var listPlaced = (NSRect.zero, true)
     let banner: Card
     private let scrim = Scrim()
     private var ink: ChatInk
@@ -301,6 +304,10 @@ final class ChatPane: NSView, CardHost {
         drawNow()
     }
 
+    func keysLeft() {
+        focusField()
+    }
+
     /// Try Again: `text` sent again as a new message, the field left as it is.
     func sendAgain(_ text: String) {
         Task { [weak self] in
@@ -375,6 +382,10 @@ final class ChatPane: NSView, CardHost {
         let box = composer.box.frame.offsetBy(dx: composer.frame.minX, dy: composer.frame.minY), listHeight = skills.height
         skills.frame = NSRect(x: Double(box.minX), y: max(0, Double(box.minY) - 6 - listHeight), width: min(SkillsList.width, Double(box.width)), height: listHeight)
         scrim.frame = bounds
+        let placed = (skills.frame, skills.isHidden)
+        guard placed != listPlaced else { return }
+        listPlaced = placed
+        Hover.read(under: rows, at: Hover.pointer(in: window, placed: rows.pointer))
     }
 }
 
