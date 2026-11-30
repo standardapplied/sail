@@ -1002,3 +1002,28 @@ func clickPoint(_ point: NSPoint, in view: NSView) -> NSPoint {
     view.window?.layoutIfNeeded()
     return view.convert(point, to: nil)
 }
+
+/// Timers on the main run loop in its common modes, which AppKit's own tracking loops (a menu's, a
+/// drag's) run too, whose work runs on the main actor. The work is a main-actor closure, so what it
+/// captures (a menu, a scroller, an event) stays the main actor's: captured by the timer's own block,
+/// which the compiler takes as running anywhere, it would be sent there, and Swift 6.4 refuses that.
+extension Timer {
+    /// `body` once, after `seconds`.
+    @MainActor @discardableResult
+    static func onMain(after seconds: Double, _ body: @escaping @MainActor () -> Void) -> Timer {
+        added(Timer(timeInterval: seconds, repeats: false) { _ in MainActor.assumeIsolated(body) })
+    }
+
+    /// `body` every `seconds` until it returns true.
+    @MainActor @discardableResult
+    static func onMain(every seconds: Double, until body: @escaping @MainActor () -> Bool) -> Timer {
+        added(Timer(timeInterval: seconds, repeats: true) { timer in
+            if MainActor.assumeIsolated(body) { timer.invalidate() }
+        })
+    }
+
+    private static func added(_ timer: Timer) -> Timer {
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+}
