@@ -58,6 +58,16 @@ public final class WorkbenchView: NSView {
     private(set) var tabViews: [TabID: TabView] = [:]
     /// The bar over the tabs (``showBar()``).
     private(set) lazy var bar = makeBar()
+
+    /// The bar lays out as the workbench does, whose direction places the files panel, so the
+    /// panel's header in the bar stands over the panel on either side.
+    override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet {
+            bar.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            bar.needsLayout = true
+            bar.needsDisplay = true
+        }
+    }
     /// This Mac's name, said in the bar of its tabs.
     var nameOfThisMac: @MainActor () -> String = LocalProjectView.current
     private var shownSelected: TabID?
