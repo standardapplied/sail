@@ -1012,9 +1012,13 @@ public final class WorkspacesView: NSView {
         arrange()
     }
 
-    /// Escape puts away the panel shown over the content.
+    /// Escape puts away the panel shown over the content; with none over it, it goes on up the
+    /// chain: AppKit's views do not answer the command themselves, so calling `super` throws.
     override public func cancelOperation(_ sender: Any?) {
-        guard overlaid else { return super.cancelOperation(sender) }
+        guard overlaid else {
+            nextResponder?.doCommand(by: #selector(cancelOperation(_:)))
+            return
+        }
         overlaid = false
         arrange()
     }

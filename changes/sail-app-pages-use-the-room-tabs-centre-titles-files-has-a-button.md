@@ -1,0 +1,3 @@
+- **Pages use the room.** A project's page and This Mac take the window's width, the page's padding each side; only Account stays a centred column.
+- **Tab titles are centred.** A tab's title sits in the middle of its tab at every width, the chat icon and state mark where they were.
+- **Every tab has one bar, and Files opens on the right.** A thin bar over every tab says what is in front and where. It ends with a Files button and ⋯ for the tab's menu. Files opens the workspace's files on the right, and while they show, the bar over them is their header.

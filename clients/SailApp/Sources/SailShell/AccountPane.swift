@@ -16,11 +16,10 @@ import SailWorkbench
 /// the call that drew it fails, each refusal said where it happened. How you work (4l), after the
 /// keys as in 4l: one row with Chat, Terminal and Both as segments, the server's choice chosen,
 /// what failed said under it as under the other groups. No button here is primary. Signed out it shows nothing: the welcome is on Workspaces. Laid out whole by
-/// arithmetic in the page skeleton's column (``PageColumn/frame(width:)``), scrolling, mirrored
-/// right to left.
+/// arithmetic in a centred column (``column(width:)``), scrolling, mirrored right to left.
 @MainActor
 public final class AccountPane: NSView, NSMenuItemValidation {
-    static let groupGap = 28.0, headGap = 8.0, disc = 52.0, row = 56.0
+    static let groupGap = 28.0, headGap = 8.0, disc = 52.0, row = 56.0, widest = 720.0
     static let refusalPadding = 9.0, bannerFoot = 12.0, dimmed = 0.45
 
     /// The harnesses the server lists and the person's logins: what the Keys group is drawn from.
@@ -683,13 +682,20 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     }
 
     private var columnWidth: Double {
-        PageColumn.frame(width: Double(scroll.contentSize.width)).width
+        Self.column(width: Double(scroll.contentSize.width)).width
+    }
+
+    /// The column of a page `width` wide: at most ``widest``, centred, the page's padding beside it
+    /// at least. Account alone is a centred column; the Workspaces pages take their width.
+    package static func column(width: Double) -> (x: Double, width: Double) {
+        let column = min(widest, max(width - 2 * PageColumn.padding.sides, 1))
+        return ((width - column) / 2, column)
     }
 
     /// Every frame of the column, top to bottom, left to right then turned about the page's middle
     /// right to left; the column's height.
     private func lay() -> Double {
-        let (x, width) = PageColumn.frame(width: Double(scroll.contentSize.width))
+        let (x, width) = Self.column(width: Double(scroll.contentSize.width))
         var y = PageColumn.padding.top
         let pageWidth = Double(page.bounds.width)
         func put(_ view: NSView, _ rect: NSRect) {

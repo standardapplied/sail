@@ -400,7 +400,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     }
 
     let zoomMark = NSImageView()
-    private var titleStart: NSLayoutConstraint?
+    private lazy var titleStart = label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Self.titleInset)
     /// A chat's icon, in the close button's place until the pointer is over the tab.
     let icon = NSImageView()
     /// Its chats' state, at its trailing end where the zoom mark goes.
@@ -435,7 +435,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         layer?.cornerRadius = Look.contentRadius
         label.font = .systemFont(ofSize: Look.Step.callout.points)
         label.lineBreakMode = .byTruncatingMiddle
-        label.alignment = .natural
+        label.alignment = .center
         close.target = self
         close.action = #selector(closeTab)
         bar.wantsLayer = true
@@ -457,11 +457,8 @@ public final class TabButton: NSView, NSTextFieldDelegate {
             zoomMark.widthAnchor.constraint(equalToConstant: 16),
             unendedMark.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4), unendedMark.centerYAnchor.constraint(equalTo: centerYAnchor),
             unendedMark.widthAnchor.constraint(equalToConstant: 16),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Self.titleInset),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor), label.centerXAnchor.constraint(equalTo: centerXAnchor), titleStart,
         ])
-        titleStart = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.titleInset)
-        titleStart?.isActive = true
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
@@ -477,13 +474,19 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         nil
     }
 
-    /// The title's inset on both sides, room for the close button on the leading edge and the zoom
-    /// mark on the trailing one (each 4 pt in and 16 pt wide). The title starts at it, as frame 1e
-    /// sets its titles, so a tab half past the strip's leading edge shows its empty end there, never
-    /// the end of its title. A tab at its narrowest shows "This Mac 12" whole.
+    /// The title is centred in its tab at every width, and kept this far from both edges: room for
+    /// the close button on the leading edge and the zoom mark or state mark on the trailing one
+    /// (each 4 pt in and 16 pt wide), so a long title is cut between them. A tab at its narrowest
+    /// shows "This Mac 12" whole.
     public static let titleInset = 20.0
-    /// A chat's title, after its icon in the close button's slot and 7 pt (1b's `gap:7px`).
+    /// A chat's title's inset on both sides: its icon in the close button's slot and 7 pt (1b's
+    /// `gap:7px`), so a centred title is never nearer its icon or its mark than 1b sets it.
     public static let chatTitleInset = 27.0
+
+    private var inset: Double {
+        chat ? Self.chatTitleInset : Self.titleInset
+    }
+
     /// The selected tab's bar, as thick as the rail's.
     static let barHeight = 2.0
 
@@ -498,9 +501,9 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     func show(_ item: TabStrip.Item, selected: Bool, look: Look) {
         label.stringValue = item.title
         label.lineBreakMode = item.chat ? .byTruncatingTail : .byTruncatingMiddle
-        titleStart?.constant = item.chat ? Self.chatTitleInset : Self.titleInset
         toolTip = item.title
         chat = item.chat
+        titleStart.constant = inset
         mark = item.mark
         glyph.mark = item.unended ? .none : item.mark
         glyph.isHidden = item.unended || item.mark == .none
@@ -558,9 +561,10 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         return onMenu()
     }
 
-    /// The title becomes a field where it is: the same font, baseline and start, in the tab's own
-    /// pill ringed in the accent. Return, a click elsewhere or another tab selected names the tab
-    /// what it holds (nothing clears the name); Escape leaves the name as it was.
+    /// The title becomes a field where it is: the same font and baseline, centred between the
+    /// title's insets as the title is, in the tab's own pill ringed in the accent. Return, a click
+    /// elsewhere or another tab selected names the tab what it holds (nothing clears the name);
+    /// Escape leaves the name as it was.
     public func rename() {
         guard field == nil else { return }
         layoutSubtreeIfNeeded()
@@ -574,7 +578,6 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.delegate = self
-        let inset = min(label.frame.minX, bounds.width - label.frame.maxX)
         field.frame = NSRect(x: inset, y: label.frame.minY, width: max(0, bounds.width - 2 * inset), height: label.frame.height)
         self.field = field
         cancelled = false
