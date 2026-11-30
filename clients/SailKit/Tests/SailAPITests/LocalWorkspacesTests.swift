@@ -133,7 +133,6 @@ func suite() throws -> UserDefaults {
         #expect(LocalWorkspaces.Refusal.notAPath("workspace").description == "workspace is not a folder’s path.")
         #expect(LocalWorkspaces.Refusal.notPermitted("Documents").description == "Sail may not read Documents.")
         #expect(LocalWorkspaces.Refusal.wholeDisk("Macintosh HD").description == "Macintosh HD is a whole disk. Add a folder on it.")
-        #expect(LocalWorkspaces.Refusal.noAnswer("/Volumes/share").description == "/Volumes/share did not answer.")
     }
 
     @Test func aFolderThatMayNotBeSearchedIsSaidSo() async throws {
@@ -161,14 +160,19 @@ func suite() throws -> UserDefaults {
         let home = disk.folder("home"), notes = disk.folder("home/notes")
         let list = LocalWorkspaces(home: home, defaults: try suite())
         _ = try await list.add(notes)
-        #expect(await !list.refresh(), "nothing changed, and the list said it did")
+        let heard = Heard()
+        list.onChange = heard.hear
+        await list.refresh()
+        #expect(heard.count == 0, "nothing changed, and the list said it did")
         try FileManager.default.moveItem(atPath: notes, toPath: home + "/moved")
-        #expect(await list.refresh())
+        await list.refresh()
+        #expect(heard.count == 1)
         let gone = try #require(list.workspace(notes))
         #expect(gone.presence == .notFound && gone.name == "notes" && gone.rowNote == "Not found" && gone.pageNote == "Folder not found")
         #expect(gone.offers == [.chooseFolder, .remove] && gone.offers.map(\.words) == ["Choose Folder", "Remove"])
         try FileManager.default.moveItem(atPath: home + "/moved", toPath: notes)
-        #expect(await list.refresh())
+        await list.refresh()
+        #expect(heard.count == 2)
         let back = try #require(list.workspace(notes))
         #expect(back.presence == .found && back.rowNote == nil && back.pageNote == nil && back.offers.map(\.words) == ["New Shell"])
     }
@@ -282,15 +286,13 @@ func suite() throws -> UserDefaults {
         #expect(list.workspace(notes)?.presence == .notFound)
     }
 
-    /// Looks at the disk as a test runs them: each folder asked noted, `hung`'s held and run only
-    /// when the test answers for it, every other's run at once; patience ends at once for `hung`
-    /// alone, and never for any other.
+    /// Looks at the disk as a test runs them: each folder asked noted; the first look at each of
+    /// `holding` kept until the test answers for it, every other run at once. No clock runs.
     final class Looks: Sendable {
-        let hung: String
-        private let state = Mutex<(asked: [String], held: [@Sendable () -> Void])>(([], []))
+        private let state: Mutex<(asked: [String], holding: Set<String>, held: [@Sendable () -> Void], waiting: [(String, CheckedContinuation<Void, Never>)])>
 
-        init(hung: String) {
-            self.hung = hung
+        init(holding: Set<String>) {
+            state = Mutex(([], holding, [], []))
         }
 
         var asked: [String] {
@@ -298,18 +300,26 @@ func suite() throws -> UserDefaults {
         }
 
         func run(_ path: String, _ look: @escaping @Sendable () -> Void) {
-            let held = state.withLock { state in
+            let (held, woken) = state.withLock { state in
                 state.asked.append(path)
-                if path == hung { state.held.append(look) }
-                return path == hung
+                let held = state.holding.remove(path) != nil
+                if held { state.held.append(look) }
+                defer { state.waiting.removeAll { $0.0 == path } }
+                return (held, state.waiting.filter { $0.0 == path }.map(\.1))
             }
-            if !held { DispatchQueue.global().async(execute: look) }
+            woken.forEach { $0.resume() }
+            if !held { look() }
         }
 
-        func patience(_ path: String) async {
-            guard path != hung else { return }
-            let gate = Gate()
-            await withTaskCancellationHandler { await gate.wait() } onCancel: { gate.open() }
+        /// Returns once `path` has been asked.
+        func asked(_ path: String) async {
+            await withCheckedContinuation { waiting in
+                let now = state.withLock { state in
+                    if !state.asked.contains(path) { state.waiting.append((path, waiting)) }
+                    return state.asked.contains(path)
+                }
+                if now { waiting.resume() }
+            }
         }
 
         /// The held looks run: the disk answers at last.
@@ -320,65 +330,92 @@ func suite() throws -> UserDefaults {
         }
     }
 
-    /// Opened once, and waited on until then.
-    final class Gate: Sendable {
-        private let state = Mutex<(opened: Bool, waiting: CheckedContinuation<Void, Never>?)>((false, nil))
+    /// The list's changes as the app hears them: counted, and waited through.
+    final class Heard: Sendable {
+        let changes: AsyncStream<Void>
+        private let changed: AsyncStream<Void>.Continuation
+        private let heard = Mutex(0)
 
-        func wait() async {
-            await withCheckedContinuation { waiting in
-                let now = state.withLock { state in
-                    if !state.opened { state.waiting = waiting }
-                    return state.opened
-                }
-                if now { waiting.resume() }
-            }
+        init() {
+            (changes, changed) = AsyncStream.makeStream(of: Void.self)
         }
 
-        func open() {
-            state.withLock { state in
-                state.opened = true
-                defer { state.waiting = nil }
-                return state.waiting
-            }?.resume()
+        var count: Int {
+            heard.withLock { $0 }
+        }
+
+        func hear() {
+            heard.withLock { $0 += 1 }
+            changed.yield()
         }
     }
 
-    /// A folder whose disk does not answer holds no other: it stays as last looked while the rest
-    /// are looked at, is not asked again until its look returns, and adding another folder looks
-    /// at that folder alone; adding it says it did not answer.
-    @Test(.timeLimit(.minutes(1))) func aFolderThatDoesNotAnswerHoldsNoOtherLook() async throws {
+    /// Opening a workspace inside a guarded folder waits for its look, as long as macOS's question
+    /// is in front of the person, and says what that look found: never the folder as it was.
+    @Test func openingAWorkspaceWaitsForItsLookAndSaysWhatItFound() async throws {
+        let disk = Scratch(), defaults = try suite()
+        let home = disk.folder("home"), papers = disk.folder("home/Documents/papers")
+        defaults.set([papers], forKey: LocalWorkspaces.key)
+        let looks = Looks(holding: [papers]), heard = Heard()
+        let list = LocalWorkspaces(home: home, defaults: defaults, run: looks.run)
+        list.onChange = heard.hear
+        let opening = Task { await list.open(papers) }
+        await looks.asked(papers)
+        try FileManager.default.removeItem(atPath: papers)
+        looks.answer()
+        #expect(await opening.value?.presence == .notFound, "an open answered before its look did")
+        #expect(heard.count == 1 && list.workspace(papers)?.presence == .notFound)
+    }
+
+    /// A folder whose disk does not answer holds no other: the rest are taken as they answer and
+    /// said, adding another folder looks at that folder alone, a call about the hung one waits for
+    /// its one look, and its answer, however late, is taken and said.
+    @Test func aFolderThatDoesNotAnswerHoldsNoOtherLook() async throws {
         let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home"), share = disk.folder("home/share"), notes = disk.folder("home/notes")
         defaults.set([share, notes], forKey: LocalWorkspaces.key)
-        let looks = Looks(hung: share)
-        let list = LocalWorkspaces(home: home, defaults: defaults, run: looks.run, patience: looks.patience)
+        let looks = Looks(holding: [share]), heard = Heard()
+        let list = LocalWorkspaces(home: home, defaults: defaults, run: looks.run)
+        list.onChange = heard.hear
+        var changes = heard.changes.makeAsyncIterator()
         try FileManager.default.removeItem(atPath: notes)
         try FileManager.default.removeItem(atPath: share)
-        #expect(await list.refresh())
-        #expect(list.workspace(share)?.presence == .found && list.workspace(notes)?.presence == .notFound, "\(list.all)")
-        await list.refresh()
-        #expect(looks.asked.filter { $0 == share }.count == 1, "a folder whose look is under way was asked again")
+        let refreshing = Task { await list.refresh() }
+        while list.workspace(notes)?.presence != .notFound {
+            _ = await changes.next()
+        }
+        #expect(list.workspace(share)?.presence == .found, "\(list.all)")
         let other = disk.folder("home/other"), before = looks.asked.count
         #expect(try await list.add(other) == .added(try #require(list.workspace(other))))
         #expect(Array(looks.asked.dropFirst(before)) == [other], "adding looked at other folders: \(looks.asked)")
-        await #expect(throws: LocalWorkspaces.Refusal.noAnswer("~/share")) { try await list.add(share) }
-        looks.answer()
+        let adding = Task { try await list.add(share) }
+        await Task { looks.answer() }.value
+        await refreshing.value
+        #expect(list.workspace(share)?.presence == .notFound, "a late answer was not taken")
+        await #expect(throws: LocalWorkspaces.Refusal.notFound("~/share")) { try await adding.value }
+        #expect(looks.asked.filter { $0 == share }.count == 1, "a folder whose look is under way was asked again")
         await list.refresh()
         #expect(looks.asked.filter { $0 == share }.count == 2, "a folder whose look returned was not asked again")
     }
 
-    /// Two looks under way at once: the one asked last has the word, whichever ends first.
-    @Test func aLaterLooksWordStandsOverAnEarlierOnes() throws {
-        let disk = Scratch()
+    /// Opening or adding a folder while a refresh looks at it takes that look's answer: the
+    /// folder is looked at once.
+    @Test func aCallAboutAFolderBeingLookedAtWaitsForThatLook() async throws {
+        let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home"), notes = disk.folder("home/notes")
-        let defaults = try suite()
         defaults.set([notes], forKey: LocalWorkspaces.key)
-        let list = LocalWorkspaces(home: home, defaults: defaults)
-        list.take([notes: LocalWorkspaces.Look(presence: .notFound, node: nil, parts: ["notes"])], asked: 2)
-        list.take([notes: LocalWorkspaces.Look(presence: .found, node: nil, parts: ["notes"])], asked: 1)
-        #expect(list.workspace(notes)?.presence == .notFound, "an earlier look's word stood over a later one's")
-        list.take([notes: LocalWorkspaces.Look(presence: .found, node: nil, parts: ["notes"])], asked: 3)
-        #expect(list.workspace(notes)?.presence == .found)
+        let looks = Looks(holding: [notes])
+        let list = LocalWorkspaces(home: home, defaults: defaults, run: looks.run)
+        let refreshing = Task { await list.refresh() }
+        await looks.asked(notes)
+        let opening = Task { await list.open(notes) }
+        let adding = Task { try await list.add(notes) }
+        await Task { looks.answer() }.value
+        await refreshing.value
+        let found = try #require(list.workspace(notes))
+        #expect(await opening.value == found && found.presence == .found)
+        #expect(try await adding.value == .chosen(found))
+        #expect(looks.asked.filter { $0 == notes }.count == 1, "\(looks.asked)")
     }
 
     @Test func aShellIsInTheDeepestWorkspaceHoldingItsFolderElseHome() async throws {
