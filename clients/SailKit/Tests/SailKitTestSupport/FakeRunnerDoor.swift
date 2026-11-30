@@ -107,6 +107,8 @@ public final class FakeRunnerDoor: Sendable {
         var refuseDrop: (kind: FileRefusal, message: String)?
         /// A drop's connection is cut, once, when the door holds this many of its bytes.
         var cutDrop: Int64?
+        /// The next drop staged is answered so in place of its ready.
+        var answerDrop: Frame?
     }
 
     /// A drop the door holds: what it declared, its whole entries, the file under way and its bytes,
@@ -435,6 +437,12 @@ public final class FakeRunnerDoor: Sendable {
         files.withLock { $0.refuseDrop = (kind, message) }
     }
 
+    /// The next drop staged is answered with `frame` in place of its ready, as a runner speaking out
+    /// of turn would.
+    public func answerNextDrop(with frame: Frame) {
+        files.withLock { $0.answerDrop = frame }
+    }
+
     /// The next drop's connection is cut, once, when the door holds `bytes` of its files' bytes.
     public func cutDrop(after bytes: Int64) {
         files.withLock { $0.cutDrop = bytes }
@@ -469,12 +477,14 @@ public final class FakeRunnerDoor: Sendable {
                 return files.refuseDrop
             }
             if let refusal { return answer(.filesRefused(id: 0, kind: .known(refusal.kind), message: refusal.message), on: connection) }
-            transfer = files.withLock { files in
+            let (staged, ready) = files.withLock { files in
                 let transfer = "drop-\(files.dropped.count)"
                 files.drops[transfer] = Dropping(begin: begin)
-                return transfer
+                defer { files.answerDrop = nil }
+                return (transfer, files.answerDrop ?? .dropReady(transfer: transfer, free: 1 << 40))
             }
-            answer(.dropReady(transfer: transfer, free: 1 << 40), on: connection)
+            transfer = staged
+            answer(ready, on: connection)
         case let .dropResume(resumed):
             transfer = resumed
             let held = files.withLock { files -> Frame? in

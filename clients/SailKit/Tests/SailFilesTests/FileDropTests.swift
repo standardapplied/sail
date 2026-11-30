@@ -47,6 +47,31 @@ import Testing
         ) { _ in waiting() }
     }
 
+    /// Tickets from `door`, each of the asks numbered in `failing` (from 1) failing as an unreachable
+    /// control plane does.
+    final class Wobbly: TicketSource {
+        let door: FakeRunnerDoor
+        let failing: Set<Int>
+        private let asked = Mutex(0)
+
+        init(_ door: FakeRunnerDoor, failing: Set<Int>) {
+            self.door = door
+            self.failing = failing
+        }
+
+        func ticket(for request: TicketRequest) async throws(SailError) -> TerminalTicket {
+            let ask = asked.withLock { asked in
+                asked += 1
+                return asked
+            }
+            if failing.contains(ask) { throw .unreachable("the control plane did not answer") }
+            return door.issue(for: request)
+        }
+    }
+
+    /// A file of this Linux machine whose size says more than a read of it gives: a kernel attribute.
+    static let shorterThanItsSize = "/sys/kernel/uevent_seqnum"
+
     static func bytes(_ count: Int, seed: UInt8) -> [UInt8] {
         (0 ..< count).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ Int(seed)) }
     }
@@ -181,6 +206,53 @@ import Testing
         await Self.heard(door, "cancel")
         #expect(door.file("/home/dev/workspace/drop/a.bin") == nil)
         #expect(door.dropsHeld == 0)
+    }
+
+    /// A connection lost while the runner served the drop is made again after a second, each failure
+    /// to reach the runner then waits twice as long, and a connection the runner served again starts
+    /// the waits again.
+    @Test func eachTryToResumeWaitsTwiceAsLongUntilTheRunnerServesTheDropAgain() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        let bytes = Self.bytes(3 * DropEntry.chunk, seed: 6)
+        try disk.file("big.bin", bytes)
+        door.cutDrop(after: 1)
+        let waits = Mutex<[Duration]>([])
+        let drop = FileDrop(
+            project: "harbor", workspace: "dock", door: .runner(Wobbly(door, failing: [2, 3])), target: .folder("/home/dev/workspace"),
+            sources: [.init(path: disk.path("big.bin"), clash: .keepBoth)], timeout: Patience.answer, retry: .seconds(1)
+        ) { wait in
+            let count = waits.withLock { waits in
+                waits.append(wait)
+                return waits.count
+            }
+            if count == 3 { door.cutDrop(after: 1) }
+        }
+        #expect(await drop.run() == .landed(names: ["big.bin"], skipped: 0))
+        #expect(waits.withLock { $0 } == [.seconds(1), .seconds(2), .seconds(4), .seconds(1)])
+        #expect(door.file("/home/dev/workspace/big.bin") == bytes)
+    }
+
+    /// A runner that answers a new drop with progress, as it answers only a resume, is out of turn:
+    /// nothing is sent.
+    @Test func aBeginAnsweredAsAResumeIsOutOfTurnAndNothingIsSent() async throws {
+        let door = try FakeRunnerDoor()
+        door.answerNextDrop(with: .dropProgress(entry: 0, received: 0))
+        let disk = try Disk()
+        let outcome = await Self.drop(door, [.init(path: try disk.file("a", [1]), clash: .keepBoth)]).run()
+        #expect(outcome == .failed("The runner answered the drop out of turn, so nothing was added."))
+        #expect(door.dropped == ["begin"])
+    }
+
+    /// A file that reads shorter than its size, as one cut short while it is read does, changed: the
+    /// drop is cancelled and nothing lands.
+    @Test(.enabled(if: FileManager.default.isReadableFile(atPath: shorterThanItsSize)))
+    func aFileThatReadsShorterThanItsSizeEndsTheDrop() async throws {
+        let door = try FakeRunnerDoor()
+        let outcome = await Self.drop(door, [.init(path: Self.shorterThanItsSize, clash: .keepBoth)]).run()
+        #expect(outcome == .failed("The files changed while they were dropped, so nothing was added; drop them again."))
+        await Self.heard(door, "cancel")
+        #expect(door.file("/home/dev/workspace/uevent_seqnum") == nil)
     }
 
     @Test func aDropTheRunnerNoLongerHoldsIsSaidSo() async throws {
