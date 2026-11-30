@@ -163,8 +163,8 @@ public final class TabStrip: NSView {
     private var travelled = 0.0
 
     /// The strip's own empty space before the first tab, the title bar's to drag and double-click:
-    /// what the room after the window buttons leaves of it; none right to left, where the strip
-    /// ends that room before the buttons.
+    /// what the room after the window buttons leaves of it, in a title bar never less than the
+    /// first tab's foot, which the strip's frame would cut.
     var leading = Look.Space.s {
         didSet { needsLayout = true }
     }
@@ -784,18 +784,19 @@ public final class TabButton: NSView, NSTextFieldDelegate {
 
     /// The tab's edge, in its own space (y up from its foot): its sides and its 6 pt top corners,
     /// and past each side a foot curving out to the foot's line `base` up; `inset` points inside
-    /// the shape (half a hairline puts a 1 pt line on whole pixels). Closed, along the foot's line
-    /// and down under the tab to its bottom.
+    /// the shape (half a hairline puts a 1 pt line on whole pixels), each curve about its own
+    /// centre: a top corner's radius less the inset, a foot's, which curves the other way, more,
+    /// so no part of the line falls over the chrome. Closed, along the foot's line and down under
+    /// the tab to its bottom.
     static func outline(width: Double, height: Double, base: Double, inset: Double, closed: Bool) -> CGPath {
-        let foot = Self.foot, top = Look.contentRadius, line = base + inset, path = CGMutablePath()
-        path.move(to: CGPoint(x: -foot, y: line))
-        path.addArc(center: CGPoint(x: inset - foot, y: line + foot), radius: foot, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
+        let foot = Self.foot, top = Look.contentRadius, feet = base + foot, path = CGMutablePath()
+        path.move(to: CGPoint(x: -foot, y: base - inset))
+        path.addArc(center: CGPoint(x: -foot, y: feet), radius: foot + inset, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
         path.addArc(center: CGPoint(x: top, y: height - top), radius: top - inset, startAngle: .pi, endAngle: .pi / 2, clockwise: true)
         path.addArc(center: CGPoint(x: width - top, y: height - top), radius: top - inset, startAngle: .pi / 2, endAngle: 0, clockwise: true)
-        path.addArc(center: CGPoint(x: width - inset + foot, y: line + foot), radius: foot, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: false)
-        path.addLine(to: CGPoint(x: width + foot, y: line))
+        path.addArc(center: CGPoint(x: width + foot, y: feet), radius: foot + inset, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: false)
         guard closed else { return path }
-        for point in [CGPoint(x: width, y: line), CGPoint(x: width, y: 0), CGPoint(x: 0, y: 0), CGPoint(x: 0, y: line)] {
+        for point in [CGPoint(x: width, y: base), CGPoint(x: width, y: 0), CGPoint(x: 0, y: 0), CGPoint(x: 0, y: base)] {
             path.addLine(to: point)
         }
         path.closeSubpath()

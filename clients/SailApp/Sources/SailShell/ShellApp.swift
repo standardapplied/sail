@@ -459,13 +459,14 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The first tab starts `tabsIn` past the card's leading edge, so the selected tab stands on the
     /// card, never over the rail, and its foot never reaches a window button; where AppKit starts
-    /// the accessory further on (9 pt after the buttons on one Mac), the first tab starts there.
-    /// The accessory reaches the window's far edge, so all the row beside the buttons is the title
-    /// bar's (AppKit sets a `.left` accessory's height, its view's frame its width). Right to left
-    /// (the strip's direction, the title bar's) AppKit puts the buttons at the window's right and
-    /// the accessory at its left: the strip, whose tabs then run from its right edge, ends there.
-    /// In full screen the strip spans the window. A window showing no buttons leaves the strip as
-    /// it is.
+    /// the accessory further on (9 pt after the buttons on one Mac), the first tab starts a foot
+    /// past it (``stripFit(card:buttons:start:width:rightToLeft:)``). The accessory reaches the
+    /// window's far edge, so all the row beside the buttons is the title bar's (AppKit sets a
+    /// `.left` accessory's height, its view's frame its width). Right to left (the strip's
+    /// direction, the title bar's) AppKit puts the buttons at the window's right and the accessory
+    /// at its left: the strip, whose tabs then run from its right edge, ends a foot past the first
+    /// tab. In full screen the strip spans the window. A window showing no buttons leaves the strip
+    /// as it is.
     func fitTheStrip(fullScreen: Bool) {
         let strip = thisMac.strip
         guard strip.window != nil else { return }
@@ -477,15 +478,20 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         guard let buttons = Self.buttons(of: window) else { return }
         let start = Double(strip.convert(NSPoint.zero, to: nil).x)
-        let end: Double
-        if rightToLeft {
-            strip.leading = 0
-            end = min(Double(card.maxX) - Self.tabsIn, Double(buttons.minX) - TabButton.foot)
-        } else {
-            strip.leading = max(0, max(Double(card.minX) + Self.tabsIn, Double(buttons.maxX) + TabButton.foot) - start)
-            end = Double(window.frame.width)
-        }
-        strip.setFrameSize(NSSize(width: max(0, end - start), height: strip.frame.height))
+        let fit = Self.stripFit(card: card, buttons: buttons, start: start, width: Double(window.frame.width), rightToLeft: rightToLeft)
+        strip.leading = fit.leading
+        strip.setFrameSize(NSSize(width: max(0, fit.end - start), height: strip.frame.height))
+    }
+
+    /// The strip's frame beside the window buttons, in window x, AppKit having started it at
+    /// `start`: the room it leaves before its first tab and where it ends. The title bar cuts what
+    /// lies past the strip's frame, so that room is never less than the tab's foot, either way:
+    /// left to right, where AppKit starts the strip later than the tab would stand, the tab moves
+    /// on; right to left, the strip ends a foot past the tab.
+    package static func stripFit(card: NSRect, buttons: NSRect, start: Double, width: Double, rightToLeft: Bool) -> (leading: Double, end: Double) {
+        let foot = TabButton.foot
+        guard rightToLeft else { return (max(foot, max(Double(card.minX) + tabsIn, Double(buttons.maxX) + foot) - start), width) }
+        return (foot, min(Double(card.maxX) - tabsIn, Double(buttons.minX) - foot) + foot)
     }
 
     /// The band, the rail and the card's margin are one chrome surface: the grey ground the paper

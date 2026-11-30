@@ -61,8 +61,8 @@ import Testing
 
     /// Right to left is AppKit's one answer, the window's title bar's direction: whatever the
     /// strip's own direction was, the strip is placed and runs its tabs that way, its first tab
-    /// `tabsIn` past the card's leading edge, its foot clear of the window buttons, and never before
-    /// where AppKit starts the title bar's accessory.
+    /// `tabsIn` past the card's leading edge, its foot clear of the window buttons, and never nearer
+    /// than a foot to where the strip begins, so the title bar's accessory does not cut that foot.
     @Test func theStripRunsTheWayTheTitleBarIsLaidOut() throws {
         let shell = try WorkbenchLookTests.shell(.light)
         let window = shell.window
@@ -77,10 +77,12 @@ import Testing
         let buttons = try #require(ShellApp.buttons(of: window)), first = try #require(strip.tabs.first), card = try #require(shell.thisMac.superview)
         let tab = first.convert(first.bounds, to: nil), edge = card.convert(card.bounds, to: nil)
         let stripStart = Double(strip.convert(NSPoint.zero, to: nil).x)
-        let wanted = titleBar == .rightToLeft ? min(Double(edge.maxX) - ShellApp.tabsIn, Double(buttons.minX) - TabButton.foot) : max(Double(edge.minX) + ShellApp.tabsIn, Double(buttons.maxX) + TabButton.foot, stripStart)
-        let found = titleBar == .rightToLeft ? Double(tab.maxX) : Double(tab.minX)
+        let wanted = titleBar == .rightToLeft ? min(Double(edge.maxX) - ShellApp.tabsIn, Double(buttons.minX) - TabButton.foot) : max(Double(edge.minX) + ShellApp.tabsIn, Double(buttons.maxX) + TabButton.foot, stripStart + TabButton.foot)
+        let found = titleBar == .rightToLeft ? Double(tab.maxX) : Double(tab.minX), frame = strip.convert(strip.bounds, to: nil)
+        let room = titleBar == .rightToLeft ? Double(frame.maxX - tab.maxX) : Double(tab.minX - frame.minX)
         #expect(strip.userInterfaceLayoutDirection == titleBar, "the strip runs \(strip.userInterfaceLayoutDirection.rawValue), the title bar \(titleBar.rawValue)")
         #expect(abs(found - wanted) < 0.5, "the first tab \(tab) starts at \(found), not \(wanted): the card \(edge), the window buttons \(buttons)")
+        #expect(room >= TabButton.foot - 0.5, "the strip \(frame) holds \(room) pt before the first tab \(tab), not its foot")
     }
 
     /// Right to left the strip runs from its right edge, beside the window buttons AppKit puts
