@@ -27,8 +27,9 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * What drops left that nothing ended, swept from the records on disk by the sweep a workspace's
  * lock makes ({@link FileScripts#DROP_SWEEP}) and by each drop's own stage run ({@link
- * FileScripts#DROP_STAGE}), their scripts run for real against a directory as the workspace's would
- * be.
+ * FileScripts#DROP_STAGE}), what a landing cut there moved aside put back first, as a landing that
+ * fails puts it back itself; their scripts run for real against a directory as the workspace's
+ * would be.
  */
 @EnabledOnOs(OS.LINUX)
 @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -139,6 +140,50 @@ class DropSweepTest {
     }
     assertTrue(Files.exists(stage), "a drop's own sweep removed nothing through the link");
     assertTrue(Files.isSymbolicLink(record), "its record is kept");
+  }
+
+  /**
+   * A dead stage a landing was cut in (a host's restart, a stopped workspace) gives back what it
+   * moved aside to replace, a hidden name among them, where that name is still free; where the new
+   * item took the name, the new one stays and the old goes with the stage.
+   */
+  @Test
+  void theSweepPutsBackWhatALandingMovedAsideWhereItsNameIsFree() throws Exception {
+    var stage = workspace.resolve(FileScripts.SAVING + "Land000001.part");
+    var gone = Files.createDirectories(stage.resolve("gone"));
+    Files.writeString(gone.resolve("b.txt"), "old");
+    Files.writeString(gone.resolve(".env"), "old env");
+    Files.writeString(gone.resolve("c.txt"), "old c");
+    Files.writeString(workspace.resolve("c.txt"), "new c");
+    var stages = Files.createDirectories(home.resolve(DropStage.DROPS).resolve(".stages"));
+    Files.createSymbolicLink(stages.resolve("Land000001.part"), stage);
+    sweep(List.of());
+    assertFalse(Files.exists(stage));
+    assertEquals("old", Files.readString(workspace.resolve("b.txt")));
+    assertEquals("old env", Files.readString(workspace.resolve(".env")));
+    assertEquals("new c", Files.readString(workspace.resolve("c.txt")));
+  }
+
+  /**
+   * A landing that fails on its own (an item that finds no name) puts back what it moved aside
+   * before it ends, the stage left for the host to remove.
+   */
+  @Test
+  void aLandingThatFailsPutsBackWhatItMovedAside() throws Exception {
+    var stage = workspace.resolve(FileScripts.SAVING + "Land000001.part");
+    Files.writeString(Files.createDirectories(stage.resolve("d")).resolve("b.txt"), "new");
+    Files.writeString(workspace.resolve("b.txt"), "old");
+    var unplaceable = FileScripts.DROP_LAND.replace("mv -nT -- \"$src\" \"$dir/$final\"", "false");
+    try (var landing =
+        files.start(
+            FileScriptsTest.CONTAINER,
+            unplaceable,
+            List.of(workspace.toString(), stage.toString(), "b.txt", "replace"),
+            false)) {
+      assertEquals(FileScripts.EXISTS, landing.status());
+    }
+    assertEquals("old", Files.readString(workspace.resolve("b.txt")));
+    assertTrue(Files.isDirectory(stage), "the host removes the stage");
   }
 
   /** Runs the sweep a lock's making runs, {@code live} the sessions still live. */

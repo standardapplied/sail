@@ -8,6 +8,7 @@ package ai.singlr.sail.pty;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.time.Duration;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -31,16 +32,29 @@ final class DropIntake {
   /** The most bytes of small pieces gathered into one write. */
   static final int GATHERED = 64 << 10;
 
+  /**
+   * How long a put waits on a full hand-off before it looks again whether the writer failed, and
+   * waits again: a writer that failed takes nothing more, so the put throws rather than wait on it.
+   */
+  static final Duration HANDING = Duration.ofMillis(100);
+
   private static final byte[] END = new byte[0];
 
   private final BlockingQueue<byte[]> pieces = new ArrayBlockingQueue<>(HELD);
   private final OutputStream input;
+  private final Duration handing;
   private final Thread writer;
   private volatile IOException failed;
   private volatile Runnable written = () -> {};
 
   DropIntake(OutputStream input) {
+    this(input, HANDING);
+  }
+
+  /** An intake whose put looks again every {@code handing} while the hand-off is full. */
+  DropIntake(OutputStream input, Duration handing) {
     this.input = input;
+    this.handing = handing;
     this.writer = Thread.ofVirtual().name("pty-drop-intake").start(this::write);
   }
 
@@ -91,7 +105,7 @@ final class DropIntake {
    * writer that failed takes nothing more.
    */
   private void hand(byte[] piece) throws IOException, InterruptedException {
-    while (!pieces.offer(piece, 100, TimeUnit.MILLISECONDS)) {
+    while (!pieces.offer(piece, handing.toNanos(), TimeUnit.NANOSECONDS)) {
       requireWriting();
     }
   }

@@ -20,6 +20,7 @@ import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -124,7 +125,7 @@ final class FilesConnection {
   static final class WorkspaceLock extends ReentrantLock {
     private final Object asking = new Object();
     private final Runnable freed;
-    private volatile String held;
+    private final AtomicReference<String> held = new AtomicReference<>();
     private boolean asked;
 
     WorkspaceLock() {
@@ -1128,15 +1129,7 @@ final class FilesConnection {
       var status = script.status();
       bound.cancel(false);
       if (!answered.compareAndSet(false, true)) {
-        try {
-          script.kill();
-          if (!released(temporary, writes.holdBound())) {
-            writes.lock().held = temporary;
-          }
-        } catch (InterruptedException interrupted) {
-          Thread.currentThread().interrupt();
-          writes.lock().held = temporary;
-        }
+        var unused = outlived(script, temporary);
         unless(running, overdue(request));
         return;
       }
@@ -1338,7 +1331,7 @@ final class FilesConnection {
         return null;
       }
       try {
-        lock.held = stuckIn();
+        lock.held.set(stuckIn());
         lock.asked = true;
         return null;
       } catch (IOException unasked) {
@@ -1373,7 +1366,7 @@ final class FilesConnection {
     var lock = writes.lock();
     synchronized (lock.asking) {
       if (!lock.asked) {
-        lock.held = held;
+        lock.held.set(held);
         lock.asked = true;
       }
     }
@@ -1382,20 +1375,22 @@ final class FilesConnection {
   /**
    * The sentence a write in the workspace is refused in while a save there is stuck, its process
    * asked again first: null when none is. Asked by a holder of the write lock, a request's as a
-   * drop's landing.
+   * drop's landing, and by a drop before its first frame, under no lock: so only the save it asked
+   * about is forgotten once that save's process is gone, never one another write recorded
+   * meanwhile.
    */
   String stuckSave() {
-    var held = writes.lock().held;
+    var held = writes.lock().held.get();
     if (held != null) {
       try {
         if (released(held, Duration.ZERO)) {
-          writes.lock().held = null;
+          writes.lock().held.compareAndSet(held, null);
         }
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();
       }
     }
-    held = writes.lock().held;
+    held = writes.lock().held.get();
     return held == null
         ? null
         : "A save in "
@@ -1403,6 +1398,26 @@ final class FilesConnection {
             + " has not ended since Sail ended it: a process there still holds "
             + FileNames.shown(held)
             + "; when it ends, or once that file is removed, writes resume. Nothing was changed.";
+  }
+
+  /**
+   * Ends {@code script}, a write's run ended past its bound, and waits up to {@link
+   * Writes#holdBound} for no process in the workspace to hold its {@code temporary} open (a save's
+   * temporary, a drop's stage while it lands): true when one still does, and every write in the
+   * workspace is then held back until it lets go ({@link WorkspaceLock}). Asked by the holder of
+   * the write lock, so no write runs beside that process meanwhile.
+   */
+  boolean outlived(FileScripts.Script script, String temporary) {
+    try {
+      script.kill();
+      if (released(temporary, writes.holdBound())) {
+        return false;
+      }
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
+    writes.lock().held.set(temporary);
+    return true;
   }
 
   /** A save's {@code temporary} as {@link Writes#saving} holds it: its container's, then it. */

@@ -25,8 +25,9 @@ import java.util.function.Predicate;
  * #RESUMABLE} for the same person to resume it in the same workspace by its transfer, then is cut;
  * a drop that moves no bytes, from its client or into its workspace, for {@link #IDLE} is cut and
  * refused in words saying so, its stream's end and the workspace's unpacking of it among them; a
- * landing's run that says nothing for {@link #LANDING}, as a save's after its go, is ended, so the
- * workspace's write lock it holds is always let go.
+ * landing's run that says nothing for {@link #LANDING} while it says its names, as a save's after
+ * its go, is ended, so the workspace's write lock it holds is always let go; its flush, under no
+ * lock, is ended once {@link #flush} of its bytes passed.
  *
  * <p>A resume for a drop still served on another connection (a roam, a sleep, a path that died
  * without a word) takes it over: that connection is closed, and the drop goes on here once it let
@@ -43,6 +44,16 @@ final class Drops {
   static final Duration RESUMABLE = Duration.ofMinutes(2);
   static final Duration IDLE = Duration.ofMinutes(2);
   static final Duration LANDING = FilesConnection.AFTER_GO;
+
+  /**
+   * A landing's flush bound, {@link #flush}: this, then {@link #FLUSH_PER_GIB} for each GiB it
+   * landed, at most {@link #FLUSH_MOST}. The fleet measured 6.1 s for {@code sync -f} after a 1 GiB
+   * {@code tar -x}, so a healthy flush is never cut and only a frozen disk meets it.
+   */
+  static final Duration FLUSH_BASE = Duration.ofSeconds(10);
+
+  static final Duration FLUSH_PER_GIB = Duration.ofSeconds(10);
+  static final Duration FLUSH_MOST = Duration.ofMinutes(5);
   static final long PROGRESS_BYTES = 4L << 20;
   static final Duration PROGRESS_EVERY = Duration.ofMillis(250);
 
@@ -90,6 +101,15 @@ final class Drops {
     this.idle = idle;
     this.clock = clock;
     this.log = log;
+  }
+
+  /**
+   * How long a landing of {@code bytes} may take to flush: {@link #FLUSH_BASE} plus {@link
+   * #FLUSH_PER_GIB} per GiB, at most {@link #FLUSH_MOST}.
+   */
+  static Duration flush(long bytes) {
+    var bound = FLUSH_BASE.plus(FLUSH_PER_GIB.multipliedBy(bytes >> 20).dividedBy(1024));
+    return bound.compareTo(FLUSH_MOST) > 0 ? FLUSH_MOST : bound;
   }
 
   /** Starts {@code reading}, a drop's, on a platform thread of its own. */
@@ -253,14 +273,23 @@ final class Drops {
   }
 
   /**
-   * Lands the drop and answers it: landed once its landing said every name, the items in place,
-   * even when its run was ended before it synced, which is logged, its stage then removed.
+   * Lands the drop and answers it: landed once its landing said every name and the folder's disk
+   * was synced; when its flush was ended first, which is logged, answered in words saying the items
+   * are in place and the disk did not finish saving them, its stage then removed.
    */
   private void landed(DropTransfer transfer, Drop drop, Place place, long started)
       throws InterruptedException {
     try {
-      var landing = drop.land(place.connection(), this.landing);
-      var landed = new PtyMessage.DropLanded(landing.names());
+      var flush = flush(drop.declared().bytes());
+      var landing =
+          drop.land(
+              place.connection(),
+              this.landing,
+              new DropLanding.Bound(this.landing.later(), clock, flush));
+      PtyMessage landed =
+          landing.synced()
+              ? new PtyMessage.DropLanded(landing.names())
+              : DropLanding.unflushed(landing.names(), flush).frame();
       var counts =
           "items=%d bytes=%d ms=%d hash_ms=%d wait_ms=%d%s"
               .formatted(

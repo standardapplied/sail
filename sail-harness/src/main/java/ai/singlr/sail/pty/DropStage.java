@@ -35,6 +35,7 @@ final class DropStage {
   private final FileScripts.Script run;
   private final String path;
   private final long free;
+  private volatile boolean held;
 
   private DropStage(
       FileScripts files,
@@ -209,11 +210,16 @@ final class DropStage {
   }
 
   /**
-   * Renames each of {@code tops} from the stage into the folder as its clash answer says, then
-   * syncs and removes the stage, its run held to {@code bound} ({@link DropLanding}): landed once
-   * it said every name, the items in place; refused, nothing more added, when it did not.
+   * Renames each of {@code tops} from the stage into the folder as its clash answer says, its run
+   * held to {@code bound} ({@link DropLanding}): the landing, once it said every name, the items in
+   * place, its flush still to come ({@link #flushed}). Refused, naming the items in place, when it
+   * did not: its run ended, and when its process outlived that in the workspace past {@code
+   * connection}'s hold bound (it may still rename there), every write in the workspace held back
+   * until it ends, as for a save's ({@link FilesConnection#outlived}), and the stage kept for the
+   * sweep that finds no process working in it.
    */
-  DropLanding.Landed land(List<PtyMessage.DropItem> tops, DropLanding.Bound bound)
+  DropLanding land(
+      List<PtyMessage.DropItem> tops, DropLanding.Bound bound, FilesConnection connection)
       throws Drop.Refused {
     var fields = new ArrayList<String>();
     fields.add(folder);
@@ -222,19 +228,39 @@ final class DropStage {
       fields.add(top.name());
       fields.add(top.clash().wire());
     }
+    List<String> names = List.of();
     try {
-      var landed = DropLanding.run(files, container, fields, tops.size(), bound);
-      if (landed != null) {
-        return landed;
+      var landing = DropLanding.start(files, container, fields, tops.size(), bound);
+      if (landing.whole()) {
+        return landing;
       }
+      names = landing.names();
+      held = connection.outlived(landing.script(), path);
+      landing.close();
     } catch (IOException unreachable) {
       var unused = unreachable;
-    } finally {
-      run.end();
-      run.close();
     }
-    throw new Drop.Refused(
-        FilesRefusal.FAILED, "The drop could not be put in place; nothing more was added.");
+    letGo();
+    throw DropLanding.partly(names, tops.size());
+  }
+
+  /**
+   * Waits for {@code landing}'s flush, held to {@code flush}, then ends the stage's run: the items
+   * landed, and whether the disk was synced.
+   */
+  DropLanding.Landed flushed(DropLanding landing, DropLanding.Bound flush) {
+    try {
+      return new DropLanding.Landed(landing.names(), landing.flushed(flush));
+    } finally {
+      landing.close();
+      letGo();
+    }
+  }
+
+  /** Ends the stage's run, which held the stage while it landed. */
+  private void letGo() {
+    run.end();
+    run.close();
   }
 
   /**
@@ -249,14 +275,18 @@ final class DropStage {
     }
   }
 
-  /** Ends the stage's run, killed first, and removes the stage, whatever it holds. */
+  /**
+   * Ends the stage's run, killed first, and removes the stage, whatever it holds, once what its
+   * landing moved aside is put back ({@link FileScripts#DROP_REMOVE}); never a stage whose landing
+   * outlived its end, which the sweep removes once nothing works in it.
+   */
   void remove() {
     kill();
     run.close();
-    if (path == null) {
+    if (path == null || held) {
       return;
     }
-    try (var removing = files.start(container, FileScripts.REMOVE, path)) {
+    try (var removing = files.start(container, FileScripts.DROP_REMOVE, path)) {
       var unused = removing.status();
     } catch (IOException unreachable) {
       var unused = unreachable;

@@ -659,6 +659,46 @@ final class FileScripts {
           """;
 
   /**
+   * The function every removal of a drop's stage runs first, {@code unland STAGE}: each item a
+   * landing moved aside into the stage's {@code gone} to replace it, named as it was, is put back
+   * into the stage's folder where its name is still free, so a landing cut before its new item took
+   * that name never loses the file that was there; where the new item took it, the old one goes
+   * with the stage.
+   */
+  private static final String UNLAND =
+      """
+      unland() {
+        local aside put
+        for aside in "$1"/gone/* "$1"/gone/.[!.]* "$1"/gone/..?*; do
+          [ -e "$aside" ] || [ -L "$aside" ] || continue
+          put=${1%/*}/${aside##*/}
+          [ -e "$put" ] || [ -L "$put" ] || mv -nT -- "$aside" "$put" 2>/dev/null
+        done
+      }
+      """;
+
+  /**
+   * Removes a drop's stage, the path read on standard input, a stage's shape in a folder of the
+   * home, as {@link #REMOVE} removes a path, once what a landing moved aside in it is put back
+   * ({@link #UNLAND}).
+   */
+  static final String DROP_REMOVE =
+      RESOLVE
+          + UNLAND
+          + """
+          IFS= read -r -d '' path || exit 1
+          resolve_parent "$path"
+          case $name in %1$s) ;; *) exit 1 ;; esac
+          [ -d "$target" ] && [ ! -L "$target" ] || exit 20
+          unland "$target"
+          rm -rf --one-file-system -- "$target" 2>/dev/null
+          there "$target" && exit 45
+          sync -- "$dir" 2>/dev/null
+          exit 0
+          """
+              .formatted(TEMPORARY_SHAPE);
+
+  /**
    * The folder every drop's stage is recorded in, by a link to it named as it is, and {@code
    * sweep_stages}, which removes each recorded stage no process works in (a drop's run works in its
    * stage from before it is recorded until it landed) and each record whose stage is gone: a record
@@ -666,9 +706,11 @@ final class FileScripts {
    * unread. So what a host's restart or a stopped workspace left is found in one place, never by
    * walking the home, and swept however young. Nothing is swept while {@code ~/.sail}, its drops
    * folder or the records' folder is a link ({@code unlinked}), so a sweep never follows one out.
+   * What a landing moved aside in a stage it swept is put back first ({@link #UNLAND}).
    */
   static final String STAGES =
-      """
+      UNLAND
+          + """
       stages=$home/%1$s/.stages
       unlinked() { [ ! -L "$home/.sail" ] && [ ! -L "$home/%1$s" ] && [ ! -L "$stages" ]; }
       sweep_stages() {
@@ -684,13 +726,14 @@ final class FileScripts {
             pattern=$(printf '%%s' "$old" | sed 's/[][*?\\\\]/\\\\&/g')
             [ -z "$(find /proc/[0-9]*/cwd -maxdepth 0 \\( -lname "$pattern" -o -lname "$pattern/*" \\) -print -quit 2>/dev/null)" ] \\
               || continue
+            unland "$old"
             rm -rf --one-file-system -- "$old"
           fi
           rm -f -- "$record"
         done
       }
       """
-          .formatted(DropStage.DROPS, TEMPORARY_SHAPE);
+              .formatted(DropStage.DROPS, TEMPORARY_SHAPE);
 
   /**
    * Stages a drop of {@code $2} bytes in the folder read on standard input, made first when {@code
@@ -764,17 +807,21 @@ final class FileScripts {
 
   /**
    * Lands a staged drop: the folder, its stage and then each top-level item's name and answer
-   * ({@code keep_both} or {@code replace}) read on standard input. Each item is renamed from the
+   * ({@code keep_both} or {@code replace}) read on standard input. It works in the stage and holds
+   * it open while it renames, as a save holds its temporary, so a run that outlives its end is seen
+   * ({@link #HELD}) and its stage never swept ({@link #STAGES}). Each item is renamed from the
    * stage's {@code d} into the folder whole, on the folder's own filesystem, never over a name
    * ({@code mv -n}, checked by inode); where its name is taken, {@code replace} first moves what is
-   * there into the stage, once the item is found staged, and {@code keep_both} tries "name 2",
-   * "name 3" and on, before a file's extension, as Finder does, up to a name's 255 bytes. Should an
-   * item find no name, what it would have replaced is put back and the run fails, the items before
-   * it landed. It prints each item's name as it landed, syncs the folder's filesystem once, and
-   * removes the stage with what it replaced.
+   * there into the stage's {@code gone} under the item's own name, once the item is found staged,
+   * and {@code keep_both} tries "name 2", "name 3" and on, before a file's extension, as Finder
+   * does, up to a name's 255 bytes. Should it fail, an item finding no name among the ways, what it
+   * moved aside whose name is still free is put back ({@link #UNLAND}), the items before it landed.
+   * It prints each item's name as it landed; once the last is said it lets go of the stage, drops
+   * what was replaced, syncs the folder's filesystem once, and removes the stage.
    */
   static final String DROP_LAND =
       RESOLVE
+          + UNLAND
           + """
           IFS= read -r -d '' path || exit 1
           IFS= read -r -d '' stage || exit 1
@@ -783,17 +830,15 @@ final class FileScripts {
           dir=$at
           case $stage in "$dir"/%1$s) ;; *) exit 1 ;; esac
           [ -d "$stage" ] && [ ! -L "$stage" ] && [ -d "$stage/d" ] && [ ! -L "$stage/d" ] || exit 1
+          cd -- "$stage" && exec 5< "$stage" || exit 1
           gone=$stage/gone
           mkdir -- "$gone" || exit 1
-          replaced=0
+          trap 'unland "$stage"' EXIT
           while IFS= read -r -d '' name && IFS= read -r -d '' clash; do
             src=$stage/d/$name
             inode=$(stat -c %%d:%%i -- "$src") || exit 1
-            aside=
             if [ "$clash" = replace ] && there "$dir/$name"; then
-              replaced=$((replaced + 1))
-              aside=$gone/$replaced
-              mv -nT -- "$dir/$name" "$aside" 2>/dev/null || exit 1
+              mv -nT -- "$dir/$name" "$gone/$name" 2>/dev/null || exit 1
             fi
             final=$name n=1
             until ! there "$dir/$final" && mv -nT -- "$src" "$dir/$final" 2>/dev/null \\
@@ -804,15 +849,15 @@ final class FileScripts {
               else
                 final="${name%%.*} $n.${name##*.}"
               fi
-              if [ "$n" -gt 10000 ] || [ "${#final}" -gt 255 ]; then
-                [ -z "$aside" ] || mv -nT -- "$aside" "$dir/$name" 2>/dev/null
-                exit 40
-              fi
+              [ "$n" -le 10000 ] && [ "${#final}" -le 255 ] || exit 40
             done
             printf '%%s\\0' "$final"
           done
+          trap - EXIT
+          exec 5<&-
+          rm -rf --one-file-system -- "$gone"
           sync -f -- "$dir" 2>/dev/null
-          rm -rf --one-file-system -- "$stage"
+          cd / && rm -rf --one-file-system -- "$stage"
           exit 0
           """
               .formatted(TEMPORARY_SHAPE);

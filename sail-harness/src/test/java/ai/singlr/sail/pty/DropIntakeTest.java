@@ -16,10 +16,12 @@ import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -159,6 +161,44 @@ class DropIntakeTest {
       assertEquals(i, taken[(i + 1) * PtyMessage.DROP_CHUNK - 1]);
     }
     assertEquals(true, input.closed);
+  }
+
+  /**
+   * A put whose hand-off stays full past one look waits on and hands its piece once the input takes
+   * again: nothing is dropped, the input takes every piece in order.
+   */
+  @Test
+  void aHandOffFullPastOneLookStillTakesEveryPiece() throws Exception {
+    var input = new Held();
+    var intake = new DropIntake(input, Duration.ZERO);
+    intake.put(new byte[] {0});
+    input.writing.await();
+    for (var i = 1; i <= DropIntake.HELD; i++) {
+      intake.put(new byte[] {(byte) i});
+    }
+    var putter =
+        Thread.ofPlatform()
+            .start(
+                () -> {
+                  try {
+                    intake.put(new byte[] {(byte) (DropIntake.HELD + 1)});
+                  } catch (IOException | InterruptedException failed) {
+                    throw new IllegalStateException(failed);
+                  }
+                });
+    DropsTest.awaitSeen(
+        () ->
+            !putter.isAlive()
+                || Stream.of(putter.getStackTrace())
+                    .anyMatch(
+                        frame ->
+                            frame.getClassName().equals(DropIntake.class.getName())
+                                && frame.getMethodName().equals("hand")),
+        "the put to wait on the full hand-off");
+    input.go.countDown();
+    putter.join();
+    intake.finish();
+    assertArrayEquals(new byte[] {0, 1, 2, 3, 4, 5}, input.taken.toByteArray());
   }
 
   /**

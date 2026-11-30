@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.Deflater;
 
 /**
@@ -41,7 +42,9 @@ final class DropFrames {
       throws ReflectiveOperationException {
     var held = FilesConnection.WorkspaceLock.class.getDeclaredField("held");
     held.setAccessible(true);
-    held.set(writes.lock(), temporary.toString());
+    @SuppressWarnings("unchecked")
+    var holding = (AtomicReference<String>) held.get(writes.lock());
+    holding.set(temporary.toString());
   }
 
   static PtyMessage.DropBegin into(Path folder, long items, long bytes, DropItem... tops) {

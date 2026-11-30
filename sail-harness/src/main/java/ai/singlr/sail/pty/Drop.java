@@ -213,14 +213,18 @@ final class Drop {
 
   /**
    * As a write of {@code connection}'s under the workspace's write lock, renames each top-level
-   * item of the stream {@link #finish} saw whole into place and syncs the folder once: the names
-   * each landed under, its run ended once it said nothing for {@code bound}, so the lock is always
-   * let go. Refused, nothing landed, when the lock is no longer the host's, a save is stuck in the
-   * workspace, or the person may no longer change it.
+   * item of the stream {@link #finish} saw whole into place, its run ended once it said nothing for
+   * {@code bound}, so the lock is always let go; the lock let go once it said every name, it waits
+   * for the folder's disk to be synced once, under no lock, ended once {@code flush} passed: the
+   * names each landed under, and whether the disk was synced. Refused, nothing landed, when the
+   * lock is no longer the host's, a save is stuck in the workspace, or the person may no longer
+   * change it; refused naming what is in place when its run said fewer names.
    */
-  DropLanding.Landed land(FilesConnection connection, DropLanding.Bound bound)
+  DropLanding.Landed land(
+      FilesConnection connection, DropLanding.Bound bound, DropLanding.Bound flush)
       throws Refused, InterruptedException {
     var writes = connection.writes();
+    DropLanding landing;
     writes.lock().lockInterruptibly();
     try {
       if (writes.current().get() != writes.lock()) {
@@ -232,11 +236,12 @@ final class Drop {
         throw new Refused(FilesRefusal.FAILED, stuck);
       }
       DropStart.permitted(connection);
-      return stage.land(begin.tops(), bound);
+      landing = stage.land(begin.tops(), bound, connection);
     } finally {
       writes.lock().unlock();
       endInflater();
     }
+    return stage.flushed(landing, flush);
   }
 
   /**

@@ -4372,21 +4372,43 @@ ticket for the person's own running workspace. The control plane carries no byte
   it, so the drop is refused at once with the bytes free, never after the rest streamed. Each
   file's SHA-256 is checked as it ends. Under the workspace's write lock, the lock still the
   host's, no save stuck and the decision asked again, each top is renamed into place (`mv -nT`,
-  checked by inode), the disk synced once; a top that finds no name within 255 bytes puts back
-  what it would have replaced. The landing's run is ended once it said nothing for 10 s
-  (`Drops.LANDING`, a save's bound after its go; `DropLanding`), each name it says starting that anew, so a
-  landing hung on a frozen disk always lets go of the write lock: once it said every name the
-  items are in place, so the drop is answered landed (logged `sync=cut`) and its stage removed;
-  before, it is refused as one put partly in place. The write lock's other holders are bounded
-  too: a save's run 10 s after its go, a create, move or remove and a stuck save's probe by their
-  scripts' patience (2 minutes; each says nothing until it ends), and the decision by its lookup's
-  3 s. Refused, nothing of it is left: its stage, its exec and its
-  slot are gone however its reading ended, a runtime error among them. `DropsTest`
-  (`aLandingHungAfterItsLastNameIsEndedAtItsBoundAndAnsweredLanded`,
-  `aLandingHungBeforeItsLastNameIsEndedAtItsBoundAndRefused`,
+  checked by inode); a replace first moves what is there into the stage's `gone/` under the
+  item's own name. Wherever a stage is removed (the landing's own failure, the host's removal
+  after a cut, `FileScripts.DROP_REMOVE`, and the sweep, D6) each aside whose name is still free
+  is put back first (`FileScripts.UNLAND`), so a cut landing never loses a file that was there
+  before the drop. The landing's run is ended once it said nothing for 10 s while it says its
+  names (`Drops.LANDING`, a save's bound after its go; `DropLanding`), each name starting that
+  anew, so a landing hung on a frozen disk always lets go of the write lock. It works in its
+  stage and holds it open while it renames, as a save holds its temporary, so a run that outlives
+  that end (a process the disk holds, which may still rename) is found as a save's is
+  (`FilesConnection.outlived`, under the lock, within the hold bound): every write in the
+  workspace is then held back until it ends, and its stage is kept for the sweep. A landing cut
+  before its last name is refused naming what is in place, at most 5 names in 400 chars, the
+  rest counted ("Only part of the drop was put in place, 3 of 7: a, b, c; the rest was not
+  added."). Once it said every name it lets go of the write lock, so the folder's filesystem is
+  synced once (`sync -f`) under no lock, bounded by the bytes it landed: `Drops.flush`, 10 s plus
+  10 s per GiB, at most 5 minutes (the fleet measured 6.1 s after 1 GiB). **`DropLanded` promises
+  the items are in place under the names it gives and that `sync -f` of their filesystem
+  returned: they are on disk.** A flush cut at its bound is answered in words saying the items
+  are in place and the disk did not finish saving them (logged `sync=cut`), never landed and
+  never "nothing was added". The write lock's other holders are bounded too: a save's run 10 s
+  after its go, then its process waited for up to 5 s in probes of 250 ms, each probe an exec
+  bounded only by the scripts' patience, so at worst 10 s, 5 s and one probe's 2 minutes; a
+  create, move or remove and a stuck save's probe by that patience (2 minutes; each says nothing
+  until it ends); and the decision by its lookup's 3 s. Refused, nothing of it is left but what
+  it named in place: its stage, its exec and its slot are gone however its reading ended, a
+  runtime error among them. `DropsTest`
+  (`aLandingLetsGoOfTheWriteLockOnceItSaidEveryNameAndIsAnsweredOnlyOnceTheDiskSynced`,
+  `aLandingWhoseSyncOutlastsItsFlushBoundIsAnsweredInPlaceButNotSaved`,
+  `aLandingsFlushBoundGrowsWithItsBytesUpToFiveMinutes`,
+  `aLandingHungBeforeItsLastNameIsEndedAtItsBoundAndRefusedNamingWhatIsInPlace`,
+  `aLandingCutAfterItMovedAsideWhatAnItemReplacesPutsItBack`,
+  `aLandingThatOutlivesItsBoundHoldsBackWritesUntilItsProcessEnds`,
+  `aDropsCheckBeforeItsFirstFrameForgetsOnlyTheStuckSaveItAskedAbout`,
   `aSaveStuckInTheWorkspaceRefusesADropBeforeAnyByte`,
   `aDropsReadyLineTimesItsStageAndItsDecisionOnItsClock`,
-  `aRuntimeErrorInADropsReadingEndsItAndLeavesNothing`).
+  `aRuntimeErrorInADropsReadingEndsItAndLeavesNothing`), `DropSweepTest`
+  (`aLandingThatFailsPutsBackWhatItMovedAside`).
 - **D4. Bounds.** At most 8 drops under way on a host (`DropSlots.UNDER_WAY`) and 2 for one
   person (`DropSlots.PER_PERSON`), parked ones among them; a parked drop is cut after 2 minutes
   (`Drops.RESUMABLE`); a drop that moves no bytes, from its client or into its workspace, for 2
@@ -4417,7 +4439,7 @@ ticket for the person's own running workspace. The control plane carries no byte
   from there. A resume for a drop another connection still serves (a roam, a sleep, a path that
   died without a word) closes that connection and goes on once it let go, which waits as long as
   that connection's reading: bounded by the idle watch while it streams or takes the stream's end,
-  and by the landing's bound once it lands (D3). Once a drop ends only its answer and a small timer
+  and by the landing's two bounds once it lands (D3). Once a drop ends only its answer and a small timer
   entry are kept: its answer, landed or refused, for 2 minutes, a person's last 2, the answer to a
   resume, so a drop that landed while its client was away is never dropped again; the slots let go
   of its transfer and the transfer of the drop, its buffers and declared names, at its end, the
@@ -4439,11 +4461,14 @@ ticket for the person's own running workspace. The control plane carries no byte
   workspace stopped mid-drop; `PtySessionHost.SWEEP_AFTER`, at the host's tick, so its exec never
   runs beside the stage of a drop that came with the lock, and it runs with no drop begun all the
   same), which also removes drops folders of sessions not live. A record naming no stage of the
-  home's shape, or one reached through a link, is dropped and what it names kept; nothing is swept
+  home's shape, or one reached through a link, is dropped and what it names kept; what a landing
+  cut in a stage moved aside is put back where its name is free before the stage goes (D3), and a
+  stage a landing still works in is never swept; nothing is swept
   while `~/.sail`, its drops folder or the records' folder is a link. A run killed between making
   its stage and recording it (a SIGKILL in that instant) leaves an empty stage nothing records or
   sweeps; the record and the stage are not fsynced, as nothing else of a stage is.
   `DropSweepTest` (`theSweepRemovesWhatDropsLeftThatNothingEnded`,
+  `theSweepPutsBackWhatALandingMovedAsideWhereItsNameIsFree`,
   `aSweepRemovesNothingThroughALinkedDropsOrRecordsFolder`), `FilesHostTest`
   (`aWorkspacesDropsAreSweptOnceSoonAfterItsLockIsMade`), `WorkspaceDropIT` (a real workspace
   stopped mid-drop); the fleet's storage group lands a parked drop whole after another drop's
