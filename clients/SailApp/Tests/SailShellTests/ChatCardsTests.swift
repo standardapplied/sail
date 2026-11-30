@@ -533,6 +533,123 @@ import Testing
         view.stopFollowing()
     }
 
+    /// `view` in a window of its size, on screen, where what a click reaches is asked.
+    static func window(holding view: ChatPane) -> NSWindow {
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        view.layoutSubtreeIfNeeded()
+        return window
+    }
+
+    /// The pointer come onto `view` at `point`, as AppKit tells its ``Hover``.
+    static func enter(_ view: NSView, at point: NSPoint) throws {
+        let event = try #require(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0, context: nil,
+            eventNumber: 0, trackingNumber: 0, userData: nil
+        ))
+        try #require(Hover.of(view)).mouseEntered(with: event)
+    }
+
+    /// A click on `view` at `point`: pressed and let go there.
+    static func click(_ view: NSView, at point: NSPoint) throws {
+        view.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: point, in: view))
+        view.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: point, in: view))
+    }
+
+    /// A card that cannot be answered is still: while its answer is sending, and once the server
+    /// refused it, a choice under the pointer takes no fill and a click on it changes nothing, so
+    /// the card never shows a choice that was not sent.
+    @Test func aCardThatCannotBeAnsweredIsStill() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 12), gate = HoldingDesk(desk, holding: "/requests/00000000-0000-7000-8000-000000000012")
+        desk.refuse(.answer, as: "refusal-chat-request-withdrawn")
+        let view = try await Self.pane(gate, to: 12)
+        let window = Self.window(holding: view)
+        defer { window.orderOut(nil) }
+        let card = try #require(Self.cards(view).first)
+        try #require(card.choices.count == 7)
+        let at = NSPoint(x: 20, y: card.choices[1].bounds.midY)
+        try Self.click(card.choices[0], at: at)
+        try Self.click(card.choices[4], at: at)
+        try #require(card.choices[0].chosen && card.choices[4].chosen)
+        let answer = try #require(card.foot.buttons.first { $0.title == "Answer" })
+        card.pressed(answer)
+        await gate.holding()
+        try #require(await RunnerTabTests.until { answer.held && !view.drawPending }, "the card never drew its answer sending")
+        for state in ["sending", "refused"] {
+            let shown = try #require(Self.cards(view).first), blue = shown.choices[1]
+            try Self.enter(blue, at: at)
+            try #require(Hover.of(blue)?.inside == true, "the pointer did not reach the choice")
+            #expect(blue.fill == nil, "a choice on a card \(state) lit under the pointer")
+            try Self.click(blue, at: at)
+            #expect(!blue.chosen && shown.choices[0].chosen, "a click on a card \(state) changed its choices")
+            #expect(shown.choices[3].field?.isEnabled == false, "Other's words take keys on a card \(state)")
+            guard state == "sending" else { continue }
+            gate.release()
+            #expect(await RunnerTabTests.until { Self.cards(view).first?.refusal?.isHidden == false }, "the answer was not refused")
+        }
+        view.stopFollowing()
+    }
+
+    /// One question of two choices: a card that fits a 684 pt pane.
+    static let small: [String: any Sendable] = ["id": "q-s", "call": "toolu_q-s", "questions": [[
+        "question": "Which size?", "header": "Size", "multi_select": false, "clipped": false,
+        "choices": [["label": "Small", "about": "Fits on a phone", "clipped": false] as [String: any Sendable], ["label": "Large", "about": "Fills the welcome page", "clipped": false]],
+    ] as [String: any Sendable]]]
+
+    /// A choice the pointer rests on goes dark as the conversation moves it away, following the
+    /// text that comes after its card, and lights as it is scrolled back under the pointer: the
+    /// pointer never moved.
+    @Test func aChoiceUnderAStillPointerFollowsTheConversationsScrolls() async throws {
+        let desk = try Self.long()
+        try desk.append("question", to: Self.six, Self.small)
+        let view = try await Self.pane(desk, to: 42, height: 684)
+        let window = Self.window(holding: view)
+        defer { window.orderOut(nil) }
+        let choice = try #require(Self.cards(view).first?.choices.first), resting = NSPoint(x: 20, y: choice.bounds.midY)
+        try #require(view.rows.pinned && Self.inSight(choice, of: view))
+        let at = choice.convert(resting, to: nil)
+        view.rows.pointer = { at }
+        try Self.enter(choice, at: resting)
+        try #require(choice.fill == view.look.fillHover)
+        let clip = view.rows.scroll.contentView, shown = clip.bounds.origin
+        for index in 1 ... 3 {
+            try desk.append("message", to: Self.six, ["text": "Streamed \(index), long enough to take a line or two in the column."])
+        }
+        #expect(await RunnerTabTests.until { view.conversation.model.last >= 45 && !view.drawPending })
+        view.layoutSubtreeIfNeeded()
+        try #require(Double(clip.bounds.minY) > Double(shown.y) + 1, "the conversation did not follow the text")
+        #expect(choice.fill == nil, "the choice moved from under the pointer kept its hover")
+        clip.scroll(to: shown)
+        view.rows.scroll.reflectScrolledClipView(clip)
+        #expect(choice.fill == view.look.fillHover, "the choice scrolled back under the pointer stayed dark")
+        view.stopFollowing()
+    }
+
+    /// The / list lights the row under a still pointer as ↓ scrolls it past its last row in sight,
+    /// and not the row that was there: down to the last row, whose move is the last to scroll.
+    @Test func theSlashListLightsTheRowUnderAStillPointerAsItScrolls() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 2)
+        try desk.append("session", to: Self.six, ["skills": ["code-review", "simplify"], "commands": ["code-review", "simplify", "compact", "context", "cost", "doctor", "effort", "init", "memory", "model", "review"]])
+        let view = try await Self.pane(desk, to: 3, height: 684)
+        let window = Self.window(holding: view)
+        defer { window.orderOut(nil) }
+        view.composer.text = "/"
+        view.layoutSubtreeIfNeeded()
+        let list = view.skills, rows = list.rows
+        try #require(rows.count == 11 && !list.isHidden)
+        let at = list.convert(NSPoint(x: rows[2].bounds.midX, y: rows[2].bounds.midY), from: rows[2])
+        try Self.enter(list, at: at)
+        try #require(list.pointed == 2)
+        for _ in 1 ..< rows.count {
+            _ = view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.moveDown(_:)))
+        }
+        let under = try #require(rows.firstIndex { $0.convert($0.bounds, to: list).contains(at) }, "no row under the pointer")
+        try #require(under != 2 && under != list.chosen, "the list did not scroll a row under the pointer: \(under)")
+        #expect(rows[under].layer?.backgroundColor == NSColor(view.look.fillHover).cgColor && rows[2].layer?.backgroundColor == nil, "the hover stayed on the row that scrolled away")
+        view.stopFollowing()
+    }
+
     /// A failed turn is a card with its words and its login's outcome; Try Again sends the message
     /// before it again, and goes once a turn is open.
     @Test func aFailedTurnIsACardWhoseTryAgainSendsAgain() async throws {

@@ -129,6 +129,32 @@ import Testing
         #expect(line.wordsInk == look.textSecondary && line.words.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(look.textSecondary))
     }
 
+    /// A card's choice and its What Always Allow keeps line show their press while it is held and
+    /// give it up dragged off; they act only let go over themselves, as a button does.
+    @Test func aChoiceAndTheAlwaysLineShowTheirPressAndActOnRelease() throws {
+        let ink = try ChatPaneTests.ink, look = ink.look, window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let choice = ChoiceRow(label: "Blue", about: nil, multiple: false, ink: ink), line = Disclosure(ChatWords.alwaysKeeps, ink: ink)
+        var acted = 0
+        choice.onChoose = { acted += 1 }
+        line.onToggle = { acted += 1 }
+        for (view, pressed) in [(choice as NSView, { choice.fill == look.fillPressed }), (line, { line.wordsInk == look.text })] {
+            view.frame = NSRect(x: 0, y: 0, width: 240, height: 40)
+            window.contentView?.addSubview(view)
+            defer { view.removeFromSuperview() }
+            acted = 0
+            let middle = NSPoint(x: view.bounds.midX, y: view.bounds.midY), off = NSPoint(x: -20, y: view.bounds.midY)
+            view.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: middle, in: view))
+            #expect(pressed() && acted == 0, "\(type(of: view)) held drew no press, or acted on the press")
+            view.mouseDragged(with: try UserMenuTests.mouse(.leftMouseDragged, at: off, in: view))
+            #expect(!pressed(), "\(type(of: view)) dragged off kept its press")
+            view.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: off, in: view))
+            #expect(acted == 0, "\(type(of: view)) let go off it acted")
+            view.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: middle, in: view))
+            view.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: middle, in: view))
+            #expect(!pressed() && acted == 1, "\(type(of: view)) let go over it acted \(acted) times")
+        }
+    }
+
     /// An agent's check under the pointer turns its edge to ink, as a bordered control's; disabled,
     /// it does not.
     @Test func anAgentsCheckUnderThePointerTurnsItsEdgeToInk() throws {

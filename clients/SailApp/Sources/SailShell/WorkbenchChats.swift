@@ -167,4 +167,22 @@ extension WorkbenchView {
         chat.rows.scroll.reflectScrolledClipView(chat.rows.scroll.contentView)
         return true
     }
+
+    /// The pointer resting on the third row of the chat in front's / list while ↓ moves the list
+    /// past its last row in sight; not `resting`, the pointer off and the list back at its first
+    /// row: false with no list showing.
+    package func pointSkills(resting: Bool) -> Bool {
+        guard let skills = frontChat?.skills, !skills.isHidden, skills.rows.count > 2 else { return false }
+        guard resting else {
+            Hover.put(over: skills, false)
+            skills.move(-skills.listed.count)
+            return true
+        }
+        let row = skills.rows[2]
+        Hover.put(over: skills, at: skills.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), from: row))
+        for _ in skills.listed {
+            skills.move(1)
+        }
+        return true
+    }
 }

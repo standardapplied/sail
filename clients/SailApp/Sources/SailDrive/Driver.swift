@@ -268,8 +268,9 @@ final class Driver {
         self.pointed = (pointed.target, control, pointed.at)
     }
 
+    /// A control in sight that says `target`, or what the chat in front's cards offer by that name.
     private func control(saying target: String) -> NSView? {
-        Self.control(saying: target, in: shell.window.contentView?.superview ?? shell.window.contentView)
+        Self.control(saying: target, in: shell.window.contentView?.superview ?? shell.window.contentView) ?? shell.thisMac.cardControl(target)
     }
 
     /// The first control in sight under `view` that says `target`: a button by its title or its

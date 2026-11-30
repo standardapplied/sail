@@ -4,9 +4,13 @@ import AppKit
 /// enter, move and exit over the control while the app is active (a panel that never takes the
 /// keys, New Session's and the user menu, answers too), given up when the control is hidden,
 /// leaves its window or the app stops being active, and read again from where the pointer is when
-/// the control shows, comes into a window, changes look or the app becomes active again, as AppKit
-/// tells a view nothing of a pointer that did not move. It is an empty view inside the control, so it hears all of that
-/// without the control passing it on, and it tells the control of each change.
+/// the control shows, comes into a window, changes look, the app becomes active again or what
+/// holds it moves it under a still pointer (``read(under:at:)``), as AppKit tells a view nothing of
+/// a pointer that did not move. Over the control means where a click there would reach it, by
+/// AppKit's events and by every reading alike: a tracking area is only geometry, so a control
+/// under a view laid over it (Jump to Latest, the / list) is not under the pointer there. It is an
+/// empty view inside the control, so it hears all of that without the control passing it on, and
+/// it tells the control of each change.
 @MainActor
 package final class Hover: NSView {
     /// The pointer is over the control's area.
@@ -35,8 +39,7 @@ package final class Hover: NSView {
         self.told = told
         super.init(frame: .zero)
         control.addSubview(self)
-        let options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect]
-        control.addTrackingArea(NSTrackingArea(rect: .zero, options: moves || area != nil ? options.union(.mouseMoved) : options, owner: self))
+        control.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInActiveApp, .inVisibleRect], owner: self))
         NotificationCenter.default.addObserver(self, selector: #selector(appLeft), name: NSApplication.didResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appCame), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
@@ -52,9 +55,14 @@ package final class Hover: NSView {
     }
 
     /// Where the pointer is in `window`, while the app is active: the one rule for every control.
-    package static func pointer(in window: NSWindow?) -> NSPoint? {
+    /// Given `control`, nil where the pointer is off it, without asking the window server, which
+    /// costs about 28 µs a control (200 controls coming back to the app or changing look: 5.5 ms,
+    /// and their hit tests 2.6 ms more, measured), so a window asks about once.
+    package static func pointer(in window: NSWindow?, over control: NSView? = nil) -> NSPoint? {
         guard let window, NSApplication.shared.isActive else { return nil }
-        return pointer(in: window, at: NSEvent.mouseLocation)
+        let screen = NSEvent.mouseLocation
+        if let control, !control.bounds.contains(control.convert(window.convertPoint(fromScreen: screen), from: nil)) { return nil }
+        return pointer(in: window, at: screen)
     }
 
     /// `screen`, a point on the screen, in `window`'s own coordinates while `window` is the one on
@@ -98,15 +106,40 @@ package final class Hover: NSView {
         if changed { told() }
     }
 
-    /// Read again from where the pointer is now, unless it was put there: over the control only
-    /// where the control is what a click there would reach, as AppKit's own tracking sees only what
-    /// is in sight (a row scrolled under the foot, or under a view laid over it, is not).
+    /// Every control under `view` read again against one reading of the pointer, `at` in the
+    /// window (nil, not in it), and one hit test: what holds them moved them under a still pointer.
+    package static func read(under view: NSView, at: NSPoint?) {
+        guard let window = view.window else { return }
+        let hit = at.flatMap { Self.hit(in: window, at: $0) }
+        func walk(_ view: NSView) {
+            for each in view.subviews {
+                if let hover = each as? Hover, !hover.placed { hover.set(at.flatMap { hover.reached($0, hit: hit) }) }
+                walk(each)
+            }
+        }
+        walk(view)
+    }
+
+    /// `at`, a point in the window, in the control's own coordinates where the control is what a
+    /// click there reaches, `hit`; nil elsewhere: a row scrolled under the foot, under a view laid
+    /// over it.
+    private func reached(_ at: NSPoint, hit: NSView?) -> NSPoint? {
+        guard let control, !control.isHiddenOrHasHiddenAncestor, let hit, hit === control || hit.isDescendant(of: control) else { return nil }
+        return control.convert(at, from: nil)
+    }
+
+    /// Where the pointer is now over the control, as ``reached(_:hit:)`` says; nil off it.
+    private func reading() -> NSPoint? {
+        guard let control, let window, let at = pointer.map({ $0() }) ?? Self.pointer(in: window, over: control),
+              control.bounds.contains(control.convert(at, from: nil))
+        else { return nil }
+        return reached(at, hit: Self.hit(in: window, at: at))
+    }
+
+    /// Read again from where the pointer is now, unless it was put there.
     private func seed() {
         guard !placed else { return }
-        guard let control, let window, !control.isHiddenOrHasHiddenAncestor, let at = pointer.map({ $0() }) ?? Self.pointer(in: window),
-              let hit = Self.hit(in: window, at: at), hit === control || hit.isDescendant(of: control)
-        else { return set(nil) }
-        set(control.convert(at, from: nil))
+        set(reading())
     }
 
     override package func hitTest(_: NSPoint) -> NSView? {
@@ -115,12 +148,12 @@ package final class Hover: NSView {
 
     override package func mouseEntered(with event: NSEvent) {
         placed = false
-        set(at(event))
+        set(inSight(event))
     }
 
     override package func mouseMoved(with event: NSEvent) {
         placed = false
-        set(at(event))
+        set(inSight(event))
     }
 
     override package func mouseExited(with _: NSEvent) {
@@ -134,8 +167,8 @@ package final class Hover: NSView {
         set(nil)
     }
 
-    private func at(_ event: NSEvent) -> NSPoint? {
-        control?.convert(event.locationInWindow, from: nil)
+    private func inSight(_ event: NSEvent) -> NSPoint? {
+        window.flatMap { reached(event.locationInWindow, hit: Self.hit(in: $0, at: event.locationInWindow)) }
     }
 
     override package func viewDidHide() {
@@ -167,7 +200,10 @@ package final class Hover: NSView {
         leave()
     }
 
+    /// Coming back only lights: leaving put every control out, and AppKit's own enter may come
+    /// first while the window server still names the other app's window on top.
     @objc private func appCame() {
-        seed()
+        guard !placed, let point = reading() else { return }
+        set(point)
     }
 }

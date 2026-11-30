@@ -780,6 +780,10 @@ struct Step: Decodable {
     /// The chat in front's mode menu shot open over it, the whole screen, in both looks; its button
     /// taken anew in each, since a change of look makes the composer again.
     var chatModeMenuShot: String?
+    /// The chat in front's / list shot in both looks with the pointer resting on a row while ↓
+    /// moves the list past its last row in sight; the list taken anew in each look, as a change of
+    /// look makes it again.
+    var chatSkillsScrolledShot: String?
     /// The chat in front's composer holds these words, as if typed over what it held.
     var chatDraft: String?
 }

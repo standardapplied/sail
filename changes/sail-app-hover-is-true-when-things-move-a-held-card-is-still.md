@@ -1,0 +1,4 @@
+- **A card that cannot be answered stays still.** While a card's answer is sending, or after Sail refused it, its choices no longer light under the pointer and a click on them changes nothing, so a card never shows a choice that was not sent.
+- **Only what is on top lights.** A choice under Jump to Latest or under the / list no longer lights with the button or the row the pointer is really on; moving off onto the part of the choice in sight lights it.
+- **Hover follows what moves under a still pointer.** The / list lights the row now under the pointer after a scroll or ↑↓ past the rows in sight, and a chat lights what is under the pointer after it scrolls itself: following new text, a card growing as What Always Allow keeps opens, a card landing.
+- **Choices and What Always Allow keeps press like buttons.** They show their press while held and act when let go over them; let go elsewhere, nothing happens.

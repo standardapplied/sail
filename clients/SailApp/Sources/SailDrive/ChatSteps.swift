@@ -206,6 +206,14 @@ extension Driver {
                 await shot.taken()
             }
         }
+        if let name = step.chatSkillsScrolledShot {
+            return await inBothLooks(name) { file in
+                guard bench.pointSkills(resting: true) else { return }
+                await self.drawnAndCommitted()
+                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                _ = bench.pointSkills(resting: false)
+            }
+        }
         if let words = step.chatDraft {
             let held = bench.setChatDraft(words)
             return (held, held ? "the composer holds “\(words)”" : "no chat in front")
