@@ -302,15 +302,24 @@ watch_drive() {
   done
 }
 
+# The most a run of SCRIPT may take in all, a backstop behind `watch_drive`, which ends a hung step
+# within its budget: the larger of 600 s and 120 s plus 0.6 s a step, about twice the slowest
+# runner's rate a step and its start, so a long script is not held to a short one's time (a run
+# choosing some of its steps is held to the whole script's). SAIL_DRIVE_ALARM_SECONDS, when set, is it.
+run_limit() {
+  [[ -z ${SAIL_DRIVE_ALARM_SECONDS:-} ]] || { echo "$SAIL_DRIVE_ALARM_SECONDS"; return 0; }
+  python3 -c 'import json, sys; print(max(600, 120 + len(json.load(open(sys.argv[1]))["steps"]) * 3 // 5))' "$1"
+}
+
 # Opens the drive build as LaunchServices opens a person's app, waits for it to quit and prints what
 # it printed. `open` tells nothing of the app's exit status, so a run passes only when all of these
 # hold, and returns: 0 passed; 1 a step failed; 125 a step hung past its budget (`watch_drive`
 # named it and sampled the drive); 124 the alarm ended `open` (a hang, the drive then ended); 134 a crash or a hang at quit (no mark of a clean exit, or a new SailDrive crash report),
 # or no report, said with the step the app went in and the signal that ended it, if one did.
 # Its folder and output are removed first, so an earlier run's report never passes.
-# SAIL_DRIVE_ALARM_SECONDS (600) bounds it; ci/drive's own check of these sets it short.
+# `run_limit` bounds it.
 open_drive() {
-  local run=$1 goldens=$2 opened=0 crashes
+  local run=$1 goldens=$2 opened=0 crashes limit
   shift 2
   rm -rf "${out_dir:?}/$run"
   : > "$out_dir/$run-output.txt"
@@ -323,10 +332,12 @@ open_drive() {
     previous=$argument
   done
   [[ -n $script ]] || { echo "ci/drive: the $run run names no --drive script" >&2; return 134; }
+  limit=$(run_limit "$script" || true)
+  [[ $limit =~ ^[1-9][0-9]*$ ]] || { echo "ci/drive: the $run run has no limit in seconds ($script's steps unread, or SAIL_DRIVE_ALARM_SECONDS not a count): '$limit'" >&2; return 134; }
   watch_drive "$run" "$script" &
   watcher=$!
   disown
-  perl -e 'alarm shift; exec @ARGV' "${SAIL_DRIVE_ALARM_SECONDS:-600}" open -W -n -a "$app" --stdout "$out_dir/$run-output.txt" \
+  perl -e 'alarm shift; exec @ARGV' "$limit" open -W -n -a "$app" --stdout "$out_dir/$run-output.txt" \
     --stderr "$out_dir/$run-errors.txt" --env "SAIL_DRIVE_GOLDENS=$goldens" --args "$@" || opened=$?
   kill "$watcher" 2> /dev/null || true
   cat "$out_dir/$run-output.txt"
@@ -336,7 +347,7 @@ open_drive() {
     return 125
   fi
   if ((opened != 0)); then
-    echo "ci/drive: the $run run did not end within ${SAIL_DRIVE_ALARM_SECONDS:-600} s (open ended with status $opened)" >&2
+    echo "ci/drive: the $run run did not end within $limit s (open ended with status $opened)" >&2
     stop_drive
     return 124
   fi
