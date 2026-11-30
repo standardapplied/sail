@@ -277,7 +277,8 @@ public final class LocalWorkspaces {
     }
 
     /// What `work` finds of folder `path`, run by ``run`` and waited for until ``patience`` for it
-    /// ends: nil when it has not returned by then, or while an earlier look at `path` has not.
+    /// ends: nil when it has not returned by then, or while an earlier look at `path` has not. A
+    /// look's answer is given before its patience is cancelled, since a patience cancelled ends.
     private func answer<T: Sendable>(_ path: String, _ work: @escaping @Sendable () -> T) async -> T? {
         guard busy.withLock({ $0.insert(path).inserted }) else { return nil }
         let run = run, patience = patience
@@ -290,8 +291,8 @@ public final class LocalWorkspaces {
             run(path) { [self] in
                 let found = work()
                 busy.withLock { _ = $0.remove(path) }
-                waited.cancel()
                 once.give(found)
+                waited.cancel()
             }
         }
     }
