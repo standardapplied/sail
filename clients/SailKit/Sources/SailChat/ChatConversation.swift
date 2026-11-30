@@ -3,8 +3,9 @@ import SailAPI
 import SailWorkbench
 
 /// One chat pane's conversation as the person has it: its model, followed by one reader; a new
-/// chat's first message opening the chat; sending, stopping and ending, each once. Every call goes
-/// through the client of whoever is signed in now, so a call never outlives the sign-in.
+/// chat's first message opening the chat; sending, stopping and ending, each once; its harness's
+/// own sign-in asked of ``signIn`` where a message would find none. Every call goes through the
+/// client of whoever is signed in now, so a call never outlives the sign-in.
 @MainActor
 public final class ChatConversation {
     /// A quiet line above the composer: a refused open or send whose words are back in the draft,
@@ -42,6 +43,20 @@ public final class ChatConversation {
     /// The mode a new chat opens in, chosen before its first message.
     private var opensIn: String?
     private let client: @MainActor () -> SailClient?
+    /// The window's sign-ins, nil where none is asked; taken only by a chat whose agent signs in
+    /// inside its workspace: a chat on the person's key never reads one or waits for one.
+    public var signIn: SignInFlow? {
+        get { signIns }
+        set { signIns = agent.inside ? newValue : nil }
+    }
+
+    private var signIns: SignInFlow?
+    /// What it was last followed or sent with, which a message held for the sign-in is sent with.
+    private var readers: ChatReaders?
+    /// The message this pane sent last, whose turn coming back signed out opens the sign-in.
+    private var awaiting: String?
+    /// The draft's words a sign-in sent, which leave the draft at its next look.
+    private var clearing: String?
 
     /// What the person chose on each question card held, by request.
     public var drafts: [String: QuestionDraft] = [:]
@@ -113,6 +128,10 @@ public final class ChatConversation {
     /// the draft still holds them; the message dismissed once its words leave the draft.
     public func draft(_ draft: String) -> String {
         var draft = draft
+        if let sent = clearing {
+            clearing = nil
+            if draft == sent { draft = "" }
+        }
         if let id = restored {
             if let entry = model.unsent.first(where: { $0.id == id }), entry.text == draft {
                 if entry.maybeSent {
@@ -144,6 +163,7 @@ public final class ChatConversation {
     /// Reads the chat from its last seq taken, by its one reader among `readers`; a reader before
     /// it is cancelled. A new chat follows once it is opened.
     public func follow(_ readers: ChatReaders) {
+        self.readers = readers
         guard let chat else { return }
         following?.cancel()
         let reads = readers.follow(chat, after: model.last)
@@ -160,6 +180,7 @@ public final class ChatConversation {
         following?.cancel()
         following = nil
         letQueueGo(Self.signInEnded)
+        signIn?.leave(self)
     }
 
     private static let signInEnded = SailError.unsendable(ChatWords.signInEnded)
@@ -172,9 +193,73 @@ public final class ChatConversation {
         outbox = []
     }
 
+    /// Takes `read`; a turn of the message this pane sent last coming back signed out asks for
+    /// the sign-in, holding that message and those signed out before it.
     private func take(_ read: ChatRead) {
+        let asked = model.signInAsked
         model.take(read)
+        if let row = model.signInAsked, row != asked, case let .signedOut(out) = model.rows[row].kind {
+            signIn?.foundSignedOut(signInWorkspace)
+            if let sent = awaiting, out.message == sent {
+                awaiting = nil
+                signIn?.ask(self, holding: held(at: row))
+            }
+        }
         onChange()
+    }
+
+    /// What a sign-in sends again for the signed-out line at `row`.
+    private func held(at row: Int) -> [SignInFlow.Held] {
+        model.heldBySignIn(at: row).map { SignInFlow.Held(text: $0, inDraft: false) }
+    }
+
+    /// The workspace and harness whose sign-in it asks for.
+    var signInWorkspace: SignInFlow.Workspace {
+        SignInFlow.Workspace(place: place, harness: agent.harness)
+    }
+
+    /// What its workspace says of its harness's sign-in, read now.
+    public func readSignIn() async {
+        await signIn?.read(signInWorkspace)
+    }
+
+    /// The signed-out line's Sign In: its workspace read again; signed in by now, elsewhere
+    /// perhaps, the messages its turn and those signed out before it were sent for are sent again
+    /// at once, and otherwise the sign-in is asked for them.
+    public func signInAgain() async {
+        guard let signIn, signIn.word(of: signInWorkspace) != nil else { return }
+        await signIn.read(signInWorkspace)
+        guard let row = model.signInAsked else { return }
+        if signIn.signedIn(signInWorkspace) { return signedIn(held(at: row)) }
+        signIn.ask(self, holding: held(at: row))
+    }
+
+    /// The workspace is signed in: each of `held` is sent, in order, words from the draft leaving
+    /// it; the signed-out lines before are a sign-in's no more.
+    func signedIn(_ held: [SignInFlow.Held]) {
+        guard !held.isEmpty else { return }
+        model.sentAgain()
+        if let draft = held.first(where: \.inDraft) { clearing = draft.text }
+        guard let readers else { return }
+        Task {
+            for one in held {
+                _ = await send(one.text, following: readers)
+            }
+        }
+    }
+
+    /// Whether `text` is the harness's sign-in word, which a chat never sends: its first word that
+    /// word in any case, alone or with more after it, as the harness reads it.
+    private func isSignInWord(_ text: String) -> Bool {
+        guard let word = signIn?.word(of: signInWorkspace), let first = text.split(whereSeparator: \.isWhitespace).first else { return false }
+        return first.lowercased() == word.lowercased()
+    }
+
+    /// Whether `text` waits in the draft for the sign-in its workspace does not hold, read again
+    /// first where it was last read signed out.
+    private func waitsForSignIn(_ text: String) -> Bool {
+        guard let signIn, signIn.signedOut(signInWorkspace) else { return false }
+        return signIn.ask(self, holding: [SignInFlow.Held(text: text, inDraft: true)])
     }
 
     /// The model's drawn rows are the view's.
@@ -189,6 +274,8 @@ public final class ChatConversation {
     /// each posted as whoever is signed in by then. The text the draft gets back for blank words
     /// and while the chat opens; a refused open or send, a lost one, or one with no one signed in
     /// is in ``ChatModel/unsent``, for ``draft(_:)``, so a pane a sign-out removed loses nothing.
+    /// The harness's sign-in word is never sent and nothing comes back for it; a message waiting
+    /// for the sign-in comes back to wait in the draft.
     public func send(_ text: String, following readers: ChatReaders) async -> String? {
         guard !text.allSatisfy(\.isWhitespace), chat != nil || !opening else { return text }
         modeRefusal = nil
@@ -197,6 +284,14 @@ public final class ChatConversation {
         case let .own(id, question)?: return await answer(id, with: .answer([question: ChatAnswer.Given(own: text)])) ? nil : text
         case nil: break
         }
+        self.readers = readers
+        await signIn?.reread(signInWorkspace)
+        guard chat != nil || !opening else { return text }
+        if isSignInWord(text) {
+            signIn?.ask(self, holding: [])
+            return nil
+        }
+        if waitsForSignIn(text) { return text }
         for entry in model.unsent where offered.contains(entry.id) && entry.id != restored {
             model.dismiss(entry.id)
         }
@@ -210,6 +305,7 @@ public final class ChatConversation {
             return nil
         }
         outbox.append((model.send(text), text))
+        awaiting = text
         onChange()
         guard !posting else { return nil }
         posting = true

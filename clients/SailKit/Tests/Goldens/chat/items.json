@@ -354,6 +354,11 @@
       "tokens_in": 100,
       "tokens_out": 20,
       "type": "turn_ended"
+    },
+    {
+      "at": "2026-11-11T09:00:00.656Z",
+      "seq": 32,
+      "type": "signed_out"
     }
   ]
 }

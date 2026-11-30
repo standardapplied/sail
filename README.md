@@ -493,7 +493,8 @@ replaces it. An admin lists or removes another person's logins
 with `--fde <handle>`; nobody, an admin included, can read a value back. A subscription (Claude Pro
 or Max, a ChatGPT plan) is never stored: the harness asks you to sign in when it starts in a
 workspace that does not hold its sign-in yet (in Codex choose "Sign in with Device Code", after
-turning it on in your ChatGPT security settings), and the sign-in stays in that workspace. A run
+turning it on in your ChatGPT security settings), and the sign-in stays in that workspace. A chat's
+sign-in sheet needs Claude Code 2.1.126 or later (`claude auth` came in 2.1.41, the pasted code in 2.1.126). A run
 that names no spec (`sail agent run`) uses whatever login its container has.
 
 ### Your git token

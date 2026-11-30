@@ -135,9 +135,11 @@ final class ChatPane: NSView, CardHost {
         rows.type(in: typing)
     }
 
-    /// Follows the chat from the last seq it took; a new chat follows once it opens.
+    /// Follows the chat from the last seq it took, a new chat once it opens, and reads what its
+    /// workspace says of its harness's sign-in.
     func follow() {
         conversation.follow(readers)
+        Task { [conversation] in await conversation.readSignIn() }
     }
 
     /// Reads no more and draws no more: the pane is gone, and what its conversation hears after is

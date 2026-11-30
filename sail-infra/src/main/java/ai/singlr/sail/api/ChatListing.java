@@ -67,9 +67,10 @@ final class ChatListing {
 
   private static final String MESSAGE = ChatWire.kind(ChatWire.Message.class);
   private static final String FAILED = ChatWire.kind(ChatItem.Failed.class);
+  private static final String SIGNED_OUT = ChatWire.kind(ChatItem.SignedOut.class);
   private static final String TURN_ENDED = ChatWire.kind(ChatItem.TurnEnded.class);
   private static final List<String> ENDINGS =
-      List.of(FAILED, ChatWire.kind(ChatItem.Interrupted.class), TURN_ENDED);
+      List.of(FAILED, SIGNED_OUT, ChatWire.kind(ChatItem.Interrupted.class), TURN_ENDED);
 
   /** Where a chat stands, as a person is shown it. */
   enum State {
@@ -108,7 +109,9 @@ final class ChatListing {
       m.put("live", !chat.ended());
       m.put("state", state.wire());
       m.put("opener", opener);
-      m.put("agent", WorkspaceSessionsResponse.agent(chat.harness(), chat.mode(), chat.inside()));
+      m.put(
+          "agent",
+          WorkspaceSessionsResponse.agent(chat.harness(), chat.mode(), chat.inside(), false));
       m.put("created_at", DateTimeUtils.format(chat.createdAt()));
       return m;
     }
@@ -185,7 +188,8 @@ final class ChatListing {
   /**
    * Where {@code chat} stands, by the first that holds: ended; a turn open with a request {@link
    * ChatLog#open} holds, or with none; its last turn failed ({@code failed} just before its {@code
-   * turn_ended}); a turn ended otherwise, stopped or cut; no turn yet.
+   * turn_ended}); its last turn found the harness's own sign-in missing ({@code signed_out}), which
+   * needs the person; a turn ended otherwise, stopped or cut; no turn yet.
    */
   private State state(ChatStore.Chat chat) {
     if (chat.ended()) {
@@ -198,6 +202,9 @@ final class ChatListing {
     if (last.isEmpty()) {
       return State.IDLE;
     }
-    return last.equals(List.of(TURN_ENDED, FAILED)) ? State.ERROR : State.YOUR_TURN;
+    if (last.equals(List.of(TURN_ENDED, FAILED))) {
+      return State.ERROR;
+    }
+    return last.equals(List.of(TURN_ENDED, SIGNED_OUT)) ? State.NEEDS_YOU : State.YOUR_TURN;
   }
 }

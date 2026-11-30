@@ -249,14 +249,18 @@ public final class LiveStream {
 
   /**
    * What came of a login, from a failed turn's text ({@code said}) and the API's status: a 401 is a
-   * refusal of the login; "Not logged in" is no login delivered at all (only a harness given no
-   * credential, or an empty one, prints it: 2.1.322, recorded); "You've hit your … limit" is a
-   * limit, with the time it resets. Empty for anything else.
+   * refusal of the login, and so is "Failed to authenticate" with no status, which a sign-in the
+   * API refused and that could not be refreshed says (2.1.327, recorded); with another status (a
+   * 403, a key's credit) it is no refusal a new sign-in mends; "Not logged in" is no login
+   * delivered at all (only a harness given no credential, or an empty one, prints it: 2.1.322,
+   * recorded); "You've hit your … limit" is a limit, with the time it resets. Empty for anything
+   * else.
    */
   public static Optional<LoginOutcome> loginOutcome(String said, Long apiErrorStatus) {
     var words = said.strip();
     var limit = LIMIT.matcher(words);
-    if (Long.valueOf(401).equals(apiErrorStatus)) {
+    if (Long.valueOf(401).equals(apiErrorStatus)
+        || apiErrorStatus == null && words.startsWith("Failed to authenticate")) {
       return Optional.of(new LoginOutcome.Refused());
     }
     if (words.startsWith("Not logged in")) {

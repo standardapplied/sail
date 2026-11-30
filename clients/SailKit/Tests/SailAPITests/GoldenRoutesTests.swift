@@ -61,19 +61,21 @@ let routeCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "workspace-sessions-no-terminal-door": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
     "refusal-not-found-workspace": { _ = try await $0.send(.sessions(workspace: "gone", project: "harbor")) },
     "refusal-project-not-in-catalog-sessions": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
-    "workspace-agents": { _ = try await $0.send(.agents(workspace: "berth", project: "harbor")) },
+    "workspace-agents": { _ = try await $0.send(.agents(workspace: "berth", project: "harbor", signIns: true)) },
     "workspace-agents-stopped-no-login": { _ = try await $0.send(.agents(workspace: "quay", project: "harbor")) },
     "workspace-agents-not-yours": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
     "workspace-agents-owner-gone": { _ = try await $0.send(.agents(workspace: "wreck", project: "harbor")) },
-    "workspace-agents-dock": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
-    "workspace-agents-dock-signed-in": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
-    "workspace-agents-dock-signed-out": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
+    "workspace-agents-dock": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
+    "workspace-agents-dock-quick": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
+    "workspace-agents-dock-signed-in": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
+    "workspace-agents-dock-signed-out": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
+    "workspace-agents-dock-unanswered": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
     "workspace-agents-pier": { _ = try await $0.send(.agents(workspace: "pier", project: "harbor")) },
     "workspace-agents-quay": { _ = try await $0.send(.agents(workspace: "quay", project: "harbor")) },
-    "workspace-agents-dock-no-login": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
-    "workspace-agents-dock-not-installed": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
+    "workspace-agents-dock-no-login": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
+    "workspace-agents-dock-not-installed": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
     "workspace-agents-pier-owner-gone": { _ = try await $0.send(.agents(workspace: "pier", project: "harbor")) },
-    "workspace-agents-dock-no-terminal-door": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
+    "workspace-agents-dock-no-terminal-door": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
     "refusal-forbidden-not-assignee-agents": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
     "logins": { _ = try await $0.send(.logins) },
     "logins-no-default": { _ = try await $0.send(.logins) },
@@ -449,9 +451,28 @@ func answer<Response>(
         #expect(gone.refusal?.code == .known(.ownerGone) && gone.offered.isEmpty && gone.owner == nil)
     }
 
+    /// A chat's sign-in says the sheet's line and the hosts its harness's sign-in link is on, and
+    /// opens a link only where it is `https` on one of them exactly: a host that only looks like
+    /// it, another case, a trailing dot, a port or a name before the host is refused.
+    @Test func aChatsSignInOpensALinkOnlyOnItsHarnesssOwnHost() throws {
+        let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(response(try Exchange("workspace-agents-dock-signed-out")))
+        let signIn = try #require(agents.offered.first?.chat?.signIn)
+        #expect(signIn.lineSaid == "Sign in in your browser, then paste the code here." && signIn.hosts == ["claude.com", "platform.claude.com"])
+        let link = "https://claude.com/cai/oauth/authorize?code=true&state=s"
+        #expect(signIn.opens(link) == URL(string: link))
+        for refused in [
+            "https://claude.com.evil.example/cai", "https://evilclaude.com/", "https://claude.com@evil.example/", "https://me@claude.com/",
+            "https://me:pw@claude.com/", "https://CLAUDE.COM/cai", "https://Claude.com/cai", "https://claude.com./cai",
+            "https://claude.com:443/cai", "https://claude.com:8443/cai", "http://claude.com/cai", "HTTPS://claude.com/cai",
+            "https://evil.example/?https://claude.com/", "javascript:alert(1)", "https://claude.com\\@evil.example/", "",
+        ] {
+            #expect(signIn.opens(refused) == nil, "\(refused) was opened")
+        }
+    }
+
     /// On a box with no terminal door the server offers Claude Code alone, for a chat, and the app
-    /// reads that offer as it reads it beside a door but for its forms, which are the server's: it
-    /// holds no rule of doors.
+    /// reads that offer as it reads it beside a door but for its forms and its chat's sign-in, which
+    /// are the server's: it holds no rule of doors.
     @Test func whatCanStartOnABoxWithNoTerminalDoorIsReadAsAnswered() throws {
         let agents = Endpoint.agents(workspace: "dock", project: "harbor")
         let doorless = try agents.decode(response(try Exchange("workspace-agents-dock-no-terminal-door")))
@@ -460,7 +481,9 @@ func answer<Response>(
         #expect(withDoor.offered.map(\.harness) == ["claude-code", "codex"])
         let (alone, beside) = (try #require(doorless.offered.first), try #require(withDoor.offered.first))
         #expect(alone.forms == [.known(.chat)] && beside.forms == [.known(.terminal), .known(.chat)])
-        #expect(alone.chat == beside.chat && alone.modes == beside.modes && alone.declaration == beside.declaration && alone.login == beside.login)
+        #expect(alone.chat?.modes == beside.chat?.modes && alone.chat?.inside == beside.chat?.inside)
+        #expect(alone.chat?.signIn == nil && beside.chat?.signIn?.word == "/login", "no door runs the harness's own sign-in")
+        #expect(alone.modes == beside.modes && alone.declaration == beside.declaration && alone.login == beside.login)
         #expect(!doorless.terminal && withDoor.terminal)
         let refused = try agents.decode(response(try Exchange("workspace-agents-not-yours")))
         #expect(refused.terminal, "a refused answer says it too")

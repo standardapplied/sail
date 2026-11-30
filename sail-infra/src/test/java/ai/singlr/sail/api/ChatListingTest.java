@@ -56,6 +56,7 @@ class ChatListingTest {
           line("04a-cancel-request-by-interrupt", 24));
   private static final String KEY_REFUSED_SAYS = line("06a-invalid-key", 5);
   private static final String KEY_REFUSED = line("06a-invalid-key", 6);
+  private static final String NOT_LOGGED_IN = line("06c-signed-in-after-start", 4);
 
   /**
    * What a generated chat's process says, one line at a time: a turn's start, text, a call and its
@@ -129,6 +130,25 @@ class ChatListingTest {
     bench.send(session, "and again");
     bench.says(INIT, ENDS);
     assertEquals("your_turn", stateOf(session), "a failed turn is behind a turn that ended");
+  }
+
+  /**
+   * A turn on the person's own sign-in that found none needs them: only their sign-in mends it, and
+   * nothing goes on until they act.
+   */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void aTurnThatFoundTheSignInMissingNeedsThePerson() {
+    var session =
+        as("sam", () -> bench.host.open("acme", "try", "claude-code", "default", true, true))
+            .session();
+    bench.send(session, "hi");
+    bench.says(INIT, NOT_LOGGED_IN);
+    assertEquals("needs_you", stateOf(session));
+
+    bench.send(session, "hi");
+    bench.says(INIT, ENDS);
+    assertEquals("your_turn", stateOf(session), "signed in, the next turn ended as any does");
   }
 
   /** L3: a request the harness withdrew leaves the turn working; a stopped turn is your turn. */
@@ -463,7 +483,9 @@ class ChatListingTest {
                 "mode",
                 "default",
                 "login",
-                "stored"),
+                "stored",
+                "sign_in",
+                false),
             "created_at",
             "2026-11-27T09:00:00.000Z"),
         only(listed("sam", "try")));

@@ -169,8 +169,8 @@ class WorkspaceAgentsTest {
                 "incus query /1.0/instances/bare-try",
                 workspace("bare", "try", "Running", "sam", samId))
             .onFail("incus query /1.0/instances/", "Error: Instance not found")
-            .onOk("incus exec acme-try ", ".claude/.credentials.json\n")
-            .onOk("incus exec beta-tom ", ".codex/auth.json\n.claude.json\n")
+            .onOk("incus exec acme-try ", "claude-code 0\n")
+            .onOk("incus exec beta-tom ", "claude-code 124\ncodex 0\nclaude.json 1\n")
             .onFail("incus exec beta-mute ", "Error: websocket: close 1006");
     operations =
         TestControlPlane.on(
@@ -219,6 +219,17 @@ class WorkspaceAgentsTest {
   }
 
   private Answer ask(HttpServer on, String token, String workspace) throws Exception {
+    return ask(on, token, workspace, "");
+  }
+
+  /**
+   * What can start in {@code workspace}, its sign-ins read as asked with {@code ?sign_ins=true}.
+   */
+  private Answer askSignIns(String token, String workspace) throws Exception {
+    return ask(server, token, workspace, "?sign_ins=true");
+  }
+
+  private Answer ask(HttpServer on, String token, String workspace, String query) throws Exception {
     var request =
         HttpRequest.newBuilder(
                 URI.create(
@@ -226,7 +237,8 @@ class WorkspaceAgentsTest {
                         + on.getAddress().getPort()
                         + "/v1/projects/"
                         + workspace.replace("-", "/workspaces/")
-                        + "/agents"))
+                        + "/agents"
+                        + query))
             .header("Authorization", "Bearer " + token)
             .GET();
     var response = CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
@@ -249,7 +261,7 @@ class WorkspaceAgentsTest {
    */
   @Test
   void theOwnerIsOfferedEachHarnessWithTheLoginItStartsWithOrWhyItDoesNotStart() throws Exception {
-    var answer = ask(sam, "acme-try");
+    var answer = askSignIns(sam, "acme-try");
 
     assertEquals(200, answer.status(), answer.toString());
     assertEquals(
@@ -431,8 +443,8 @@ class WorkspaceAgentsTest {
    */
   @Test
   void noDefaultKeyIsNoRefusalAndAStoppedWorkspaceIsNotReadForItsSignIns() throws Exception {
-    var sams = ask(sam, "beta-dock");
-    var toms = ask(tom, "beta-tom");
+    var sams = askSignIns(sam, "beta-dock");
+    var toms = askSignIns(tom, "beta-tom");
 
     assertEquals(200, sams.status(), sams.toString());
     assertEquals(false, sams.body().get("running"));
@@ -447,9 +459,10 @@ class WorkspaceAgentsTest {
     assertEquals(
         List.of(false, true),
         List.of(
-            ((Map<?, ?>) toms.offer("claude-code").get("sign_in")).get("signed_in"),
+            ((Map<?, ?>) toms.offer("claude-code").get("sign_in")).containsKey("signed_in"),
             ((Map<?, ?>) toms.offer("codex").get("sign_in")).get("signed_in")),
-        "tom's workspace holds Codex's sign-in and Claude Code's own state, not its sign-in");
+        "tom's workspace holds Codex's sign-in, Claude Code's status gave no answer, and a line"
+            + " no harness's name is says nothing");
     assertEquals(
         List.of("name", "how"),
         List.copyOf(((Map<?, ?>) sams.offer("claude-code").get("sign_in")).keySet()),
@@ -461,13 +474,38 @@ class WorkspaceAgentsTest {
   }
 
   /**
+   * The answer New Session waits for runs nothing in the workspace: each sign-in comes without
+   * whether it is held, as for a stopped workspace, and only an ask with {@code ?sign_ins=true}
+   * reads it, so the quick answer never waits on a harness's status.
+   */
+  @Test
+  void theQuickAnswerReadsNoSignInAndOnlyAnAskForThemDoes() throws Exception {
+    var quick = ask(tom, "beta-tom");
+
+    assertEquals(200, quick.status(), quick.toString());
+    for (var harness : List.of("claude-code", "codex")) {
+      var signIn = (Map<?, ?>) quick.offer(harness).get("sign_in");
+      assertEquals(
+          List.of(Harnesses.of(harness).signIn().name(), false),
+          List.of(signIn.get("name"), signIn.containsKey("signed_in")),
+          harness);
+    }
+    assertTrue(
+        incus.invocations().stream().noneMatch(command -> command.startsWith("incus exec")),
+        "the quick answer ran something in the workspace: " + incus.invocations());
+    assertEquals(
+        true,
+        ((Map<?, ?>) askSignIns(tom, "beta-tom").offer("codex").get("sign_in")).get("signed_in"));
+  }
+
+  /**
    * A running workspace whose read of the sign-ins fails is still offered each harness, with its
    * sign-in's name and words and nothing said of whether it holds it.
    */
   @Test
   void aWorkspaceThatCannotBeReadIsOfferedEachSignInWithNothingSaidOfWhetherItIsHeld()
       throws Exception {
-    var answer = ask(sam, "beta-mute");
+    var answer = askSignIns(sam, "beta-mute");
 
     assertEquals(200, answer.status(), answer.toString());
     for (var harness : List.of("claude-code", "codex")) {
@@ -609,7 +647,13 @@ class WorkspaceAgentsTest {
           "Codex, installed in beta, is not offered either");
       var claude = new LinkedHashMap<Object, Object>(withDoor.offer("claude-code"));
       claude.put("forms", List.of("chat"));
-      assertEquals(claude, both.offer("claude-code"), "all else as with a door");
+      var chat = new LinkedHashMap<Object, Object>((Map<?, ?>) claude.get("chat"));
+      chat.remove("sign_in");
+      claude.put("chat", chat);
+      assertEquals(
+          claude,
+          both.offer("claude-code"),
+          "all else as with a door, but a chat signs no one in without one");
       assertEquals(List.of("terminal"), withDoor.offer("codex").get("forms"));
       assertEquals(List.of("terminal", "chat"), withDoor.offer("claude-code").get("forms"));
       var ticket =

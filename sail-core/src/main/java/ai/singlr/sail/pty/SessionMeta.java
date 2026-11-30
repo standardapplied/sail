@@ -50,6 +50,7 @@ public record SessionMeta(
     map.put("agent_harness", origin.agent().harness());
     map.put("agent_mode", origin.agent().mode());
     map.put("agent_inside", origin.agent().inside());
+    map.put("agent_sign_in", origin.agent().signIn());
     map.put("cwd", cwd);
     map.put("cols", cols);
     map.put("rows", rows);
@@ -116,7 +117,8 @@ public record SessionMeta(
     return new PtyMessage.Agent(
         map.get("agent_harness") instanceof String harness ? harness : "",
         map.get("agent_mode") instanceof String mode ? mode : "",
-        Boolean.TRUE.equals(map.get("agent_inside")));
+        Boolean.TRUE.equals(map.get("agent_inside")),
+        Boolean.TRUE.equals(map.get("agent_sign_in")));
   }
 
   private static String string(Map<String, Object> map, String key) throws IOException {

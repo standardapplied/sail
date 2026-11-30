@@ -469,6 +469,27 @@ class LiveChatTest {
         "a turn Claude Code began itself is said so at its start, by its host, never at its end");
   }
 
+  /**
+   * On a person's own sign-in, which Sail never gave the harness, a login the harness refused or
+   * never saw is that sign-in ended or never made: Claude Code's "Not logged in", then, in the same
+   * process once a sign-in appeared and the API refused it, "Failed to authenticate" (2.1.327,
+   * recorded); a limit, or a failure that is no login's, is itself.
+   */
+  @Test
+  void aLoginRefusedOrNeverSeenOnAPersonsOwnSignInIsThatSignInSignedOut() {
+    var notLoggedIn = (ChatItem.Failed) shown("06c-signed-in-after-start", 4).getFirst();
+    var expired = (ChatItem.Failed) shown("06c-signed-in-after-start", 9).getFirst();
+    var limited = new ChatItem.Failed("limit", new LoginOutcome.Limited("15:00"), false);
+    var other = (ChatItem.Failed) shown("05e-api-retry", 8).getFirst();
+
+    assertEquals(new LoginOutcome.Undelivered(), notLoggedIn.login());
+    assertEquals(new ChatItem.SignedOut(), notLoggedIn.onOwnSignIn());
+    assertEquals(new LoginOutcome.Refused(), expired.login());
+    assertEquals(new ChatItem.SignedOut(), expired.onOwnSignIn());
+    assertEquals(limited, limited.onOwnSignIn());
+    assertEquals(other, other.onOwnSignIn());
+  }
+
   @Test
   void aFailedTurnIsShownInTheHarnessesWordsWithWhatCameOfItsLogin() {
     assertEquals(

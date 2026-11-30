@@ -472,21 +472,29 @@ class PtyWireTest {
   }
 
   /**
-   * A create names the harness the host starts, its mode and whether it signs in inside; a listed
-   * session the harness it runs, alone and in a page; a shell's is none.
+   * A create names the harness the host starts, its mode, whether it signs in inside and whether it
+   * is the harness's own sign-in; a listed session the harness it runs, alone and in a page; a
+   * shell's is none.
    */
   @Test
   void theHarnessASessionRunsSurvivesTheWire() throws Exception {
-    var agent = new PtyMessage.Agent("claude-code", "bypassPermissions", true);
+    var agent = new PtyMessage.Agent("claude-code", "bypassPermissions", true, false);
     var create = new PtyMessage.Create("s", List.of(), "/", "acme", "", 80, 24, "dock", agent);
     assertEquals(create, roundTrip(create));
+    var signIn =
+        new PtyMessage.Create(
+            "s", List.of(), "/", "acme", "", 80, 24, "dock", PtyMessage.Agent.signIn("codex"));
+    assertEquals(signIn, roundTrip(signIn));
+    assertEquals(
+        new PtyMessage.Agent("codex", "", true, true),
+        ((PtyMessage.Create) roundTrip(signIn)).agent());
     var shell = new PtyMessage.Create("s", List.of("bash"), "/", "acme", "", 80, 24, "dock");
     assertEquals(PtyMessage.Agent.NONE, ((PtyMessage.Create) roundTrip(shell)).agent());
     var info =
         new PtyMessage.SessionInfo("s", "i", true, 1, "uday", "", List.of("claude"))
             .placed("acme", "dock", "uday")
             .lived(7, "")
-            .running(new PtyMessage.Agent("codex", "full-access", false));
+            .running(new PtyMessage.Agent("codex", "full-access", false, false));
     var plain = new PtyMessage.SessionInfo("t", "j", false, 0, "", "", List.of("bash", "-l"));
     assertEquals(info, roundTrip(info));
     assertEquals(
@@ -720,13 +728,12 @@ class PtyWireTest {
 
     var v2 = pipe();
     var v2Reply = pipe();
-    v2.sink().write(ByteBuffer.wrap("SAILPTY6".getBytes(StandardCharsets.US_ASCII)));
+    v2.sink().write(ByteBuffer.wrap("SAILPTY7".getBytes(StandardCharsets.US_ASCII)));
     var skew =
         assertThrows(IOException.class, () -> PtyWire.handshake(v2.source(), v2Reply.sink()));
     assertTrue(
-        skew.getMessage().contains("v7"),
-        "a v6 peer, which knows no files frames and no files ticket, is refused by name: "
-            + skew.getMessage());
+        skew.getMessage().contains("v8"),
+        "a v7 peer, whose agent carries no sign-in, is refused by name: " + skew.getMessage());
   }
 
   @Test

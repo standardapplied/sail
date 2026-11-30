@@ -218,7 +218,7 @@ class HarnessContractTest {
 
   @ParameterizedTest
   @MethodSource("harnesses")
-  void everyHarnessNamesItsOwnSignInInWordsAndTheFileItKeepsItIn(Harness harness) {
+  void everyHarnessNamesItsOwnSignInInWordsAndRunsAndReadsItWithItsOwnBinary(Harness harness) {
     var signIn = harness.signIn();
 
     assertFalse(signIn.name().isBlank(), harness.yamlName());
@@ -227,12 +227,98 @@ class HarnessContractTest {
         List.of(),
         signIn.how().commands(),
         "the sign-in's sentence is words a person reads in the panel: " + signIn.how());
-    assertTrue(
-        harness.storedLogins().contains(signIn.file()),
-        "the file that holds the sign-in is one a workspace loses when it leaves its person: "
-            + signIn.file()
-            + " in "
-            + harness.storedLogins());
+    for (var command : List.of(signIn.command(), signIn.status())) {
+      assertTrue(
+          command.startsWith(harness.binaryName() + " "),
+          "the sign-in is made and read by the harness itself, never by Sail: " + command);
+    }
+    assertFalse(signIn.line().isEmpty(), harness.yamlName());
+    assertEquals(
+        List.of(), signIn.line().commands(), "the sheet's line is words: " + signIn.line());
+  }
+
+  /**
+   * A sign-in's hosts are plain hosts a client compares a link's host with exactly: a scheme, a
+   * port, a path, a trailing dot, upper case, a name with no dot or no host at all is refused.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://claude.com",
+        "claude.com:443",
+        "claude.com/",
+        "claude.com.",
+        "Claude.com",
+        "localhost",
+        "user@claude.com",
+        ".claude.com",
+        ""
+      })
+  void aSignInsHostIsAPlainHost(String host) {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new SignIn(
+                "Yours",
+                Remedy.of("Sign in."),
+                Remedy.NONE,
+                "x in",
+                "x status",
+                1,
+                Remedy.of("Here."),
+                List.of(host)));
+  }
+
+  /** A sign-in names at least one host its page's link is on, or no link of it would ever open. */
+  @Test
+  void aSignInNamesTheHostsItsLinkIsOn() {
+    var refused =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                new SignIn(
+                    "Yours",
+                    Remedy.of("Sign in."),
+                    Remedy.NONE,
+                    "x in",
+                    "x status",
+                    1,
+                    Remedy.of("Here."),
+                    List.of()));
+    assertEquals("a sign-in names the hosts its page's link is on", refused.getMessage());
+  }
+
+  /**
+   * A status's signed-out exit is one the harness gives of its own: never 0, which is signed in,
+   * nor what a shell or a timeout ends it with (124 and up), which is no answer.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {0, -1, 124, 126, 127, 137})
+  void aSignedOutExitIsTheStatussOwn(int exit) {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new SignIn(
+                "Yours",
+                Remedy.of("Sign in."),
+                Remedy.NONE,
+                "x in",
+                "x status",
+                exit,
+                Remedy.of("Here."),
+                List.of("x.example")));
+    assertEquals(
+        SignIn.LAST_OWN_EXIT,
+        new SignIn(
+                "Yours",
+                Remedy.of("Sign in."),
+                Remedy.NONE,
+                "x in",
+                "x status",
+                SignIn.LAST_OWN_EXIT,
+                Remedy.of("Here."),
+                List.of("x.example"))
+            .signedOut());
   }
 
   /**

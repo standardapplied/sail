@@ -47,6 +47,8 @@ public struct ChatModel: Sendable {
     private var sends = 0
     private var spoke = false
     private var unmatched = 0
+    /// The first row a sign-in may send a message again for: those before it it sent again.
+    var signInFrom = 0
 
     public struct Queued: Identifiable, Equatable, Sendable {
         public let id: Int64
@@ -89,12 +91,14 @@ public struct ChatModel: Sendable {
     }
 
     /// Where the chat stands, as the server lists it: ended; needs you while a turn is open and a
-    /// request held; working; error when its last turn failed; your turn; idle before any turn.
+    /// request held, or when its last turn found the harness signed out, which only the person's
+    /// sign-in mends; working; error when its last turn failed; your turn; idle before any turn.
     public var state: ChatState {
         if ended { return .ended }
         if turnOpen { return held.isEmpty ? .working : .needsYou }
         guard let ending = endings.last else { return .idle }
-        return ending == .turnEnded && endings.first == .failed && endings.count == 2 ? .error : .yourTurn
+        guard ending == .turnEnded, endings.count == 2 else { return .yourTurn }
+        return endings.first == .failed ? .error : endings.first == .signedOut ? .needsYou : .yourTurn
     }
 
     public var composer: Composer {
@@ -197,6 +201,7 @@ public struct ChatModel: Sendable {
     }
 
     mutating func append(_ row: Row) {
+        if case .said = row.kind { settleSignIn() }
         rows.append(row)
     }
 
@@ -250,6 +255,9 @@ public struct ChatModel: Sendable {
         case .failed:
             draw(item)
             endings = (endings + [.failed]).suffix(2)
+        case .signedOut:
+            draw(item)
+            endings = (endings + [.signedOut]).suffix(2)
         case .turnEnded: end(.turnEnded)
         default: draw(item)
         }

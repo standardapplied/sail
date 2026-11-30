@@ -190,17 +190,54 @@ public final class Screen: Sendable {
         }
     }
 
+    /// The web addresses in what the program finished printing on the screen, in the order it
+    /// printed them: of each line above the cursor's, its OSC 8 links' addresses, each whole however
+    /// the line wrapped, scrolled or arrived, then the addresses its text holds where the line
+    /// starts on the screen. The line the cursor is on is still being printed, so it is never read:
+    /// a line is read only once it ends on a row above the cursor's.
+    /// Reading it leaves the next frame's changes as they were.
+    public func finishedAddresses() throws(ScreenError) -> [String] {
+        try read { (parts: Parts, _: Wait) throws(ScreenError) in
+            try Self.refresh(parts)
+            let rows = parts.cache.rows
+            let end = min(parts.cache.cursor.position?.y ?? rows.count, rows.count)
+            var addresses: [String] = [], line: [Int] = []
+            for y in 0 ..< end {
+                line.append(y)
+                guard !rows[y].wrapped else { continue }
+                addresses += Self.addresses(in: line, of: rows, core: parts.core)
+                line = []
+            }
+            return addresses
+        }
+    }
+
+    /// The addresses of line `line`, its rows of `rows`: its links', then its text's unless it
+    /// started above the screen, where its start is not there to read.
+    private static func addresses(in line: [Int], of rows: [ScreenFrame.Row], core: TerminalCore) -> [String] {
+        var linked: [String] = []
+        for y in line {
+            for x in rows[y].cells.indices {
+                if let address = core.hyperlink(at: CellPoint(x: x, y: y)), linked.last != address { linked.append(address) }
+            }
+        }
+        guard let first = line.first, !rows[first].continues else { return linked }
+        return linked + TerminalURL.addresses(in: line.map { characters(of: rows[$0]) }.joined())
+    }
+
     /// `rows` as plain text.
     public static func text(of rows: [ScreenFrame.Row]) -> String {
-        let lines = rows.map { row in
-            String(row.cells.compactMap { cell -> String? in
-                switch cell.width {
-                case .spacerTail, .spacerHead: nil
-                case .narrow, .wide: cell.grapheme.isEmpty ? " " : cell.grapheme
-                }
-            }.joined().reversed().drop { $0 == " " }.reversed())
-        }
+        let lines = rows.map { String(characters(of: $0).reversed().drop { $0 == " " }.reversed()) }
         return lines.reversed().drop(while: \.isEmpty).reversed().joined(separator: "\n")
+    }
+
+    private static func characters(of row: ScreenFrame.Row) -> String {
+        row.cells.compactMap { cell -> String? in
+            switch cell.width {
+            case .spacerTail, .spacerHead: nil
+            case .narrow, .wide: cell.grapheme.isEmpty ? " " : cell.grapheme
+            }
+        }.joined()
     }
 
     /// The bytes `key` sends, encoded by libghostty-vt from the terminal's modes as they are now

@@ -706,7 +706,8 @@ class ClientGoldensTest {
         new ChatItem.Failed(
             "Sail could not hand over your login.", new LoginOutcome.Undelivered(), false),
         new ChatItem.Failed("The model stopped.", null, false),
-        new ChatItem.TurnEnded(null, 100, 20, 900));
+        new ChatItem.TurnEnded(null, 100, 20, 900),
+        new ChatItem.SignedOut());
   }
 
   /** {@code value} as a golden holds it: its keys sorted, one to a line. */
@@ -878,7 +879,7 @@ class ClientGoldensTest {
                 List.of("claude", "--permission-mode", "bypassPermissions"))
             .placed(PROJECT, "dock", "uday")
             .lived(1_763_460_000_000L, "")
-            .running(new PtyMessage.Agent("claude-code", "bypassPermissions", false));
+            .running(new PtyMessage.Agent("claude-code", "bypassPermissions", false, false));
     var shell = new PtyMessage.SessionInfo("shell", "inst-2", false, 0, "", "", List.of("bash"));
     return List.of(
         new PtyMessage.Hello("tok-uday"),
@@ -892,7 +893,7 @@ class ClientGoldensTest {
             132,
             43,
             "dock",
-            new PtyMessage.Agent("codex", "full-access", true)),
+            new PtyMessage.Agent("codex", "full-access", true, false)),
         new PtyMessage.Attach("lounge", true, "pane-7f", false),
         new PtyMessage.Input(42, "ls -la\r".getBytes(StandardCharsets.UTF_8)),
         new PtyMessage.Resize(100, 30),
@@ -1225,7 +1226,7 @@ class ClientGoldensTest {
                                           .lived(1_763_460_000_000L, "")
                                           .running(
                                               new PtyMessage.Agent(
-                                                  "claude-code", "default", false)),
+                                                  "claude-code", "default", false, false)),
                                       new PtyMessage.SessionInfo(
                                               "app-9e0f1a2b", "i-3", true, 0, "", "", List.of())
                                           .placed(PROJECT, "pier", "uday")
@@ -1870,9 +1871,15 @@ class ClientGoldensTest {
       holds("berth", workspace("berth", "Running", "dana", idOf("dana")));
       holds("quay", workspace("quay", "Stopped", "ana", idOf("ana")));
       holds("wreck", workspace("wreck", "Stopped", "zed", "fde_zed"));
-      incus.onOk("incus exec harbor-berth ", "");
+      incus.onOk("incus exec harbor-berth ", "claude-code 1\n");
       var agents = "/v1/projects/" + PROJECT + "/workspaces/%s/agents";
-      record(goldens, "workspace-agents", "GET", agents.formatted("berth"), dana, null);
+      record(
+          goldens,
+          "workspace-agents",
+          "GET",
+          agents.formatted("berth") + "?sign_ins=true",
+          dana,
+          null);
       record(
           goldens, "workspace-agents-stopped-no-login", "GET", agents.formatted("quay"), ana, null);
       record(goldens, "workspace-agents-not-yours", "GET", agents.formatted("dock"), dana, null);
@@ -2321,39 +2328,42 @@ class ClientGoldensTest {
       holds("dock", workspace("dock", "Running", "uday", udayId));
       holds("pier", workspace("pier", "Stopped", "uday", udayId));
       holds("quay", workspace("quay", "Running", "ana", idOf("ana")));
-      incus.onOk("incus exec harbor-dock ", ".claude/.credentials.json\n.codex/auth.json\n");
+      incus.onOk("incus exec harbor-dock ", "claude-code 0\ncodex 0\n");
       var agents = "/v1/projects/" + PROJECT + "/workspaces/%s/agents";
+      var full = agents + "?sign_ins=true";
+      record(goldens, "workspace-agents-dock-signed-in", "GET", full.formatted("dock"), uday, null);
+      incus.onOk("incus exec harbor-dock ", "claude-code 1\ncodex 1\n");
       record(
-          goldens, "workspace-agents-dock-signed-in", "GET", agents.formatted("dock"), uday, null);
-      incus.onOk("incus exec harbor-dock ", "");
+          goldens, "workspace-agents-dock-signed-out", "GET", full.formatted("dock"), uday, null);
+      incus.onOk("incus exec harbor-dock ", "claude-code 124\ncodex 0\n");
       record(
-          goldens, "workspace-agents-dock-signed-out", "GET", agents.formatted("dock"), uday, null);
-      incus.onOk("incus exec harbor-dock ", ".codex/auth.json\n");
-      record(goldens, "workspace-agents-dock", "GET", agents.formatted("dock"), uday, null);
+          goldens, "workspace-agents-dock-unanswered", "GET", full.formatted("dock"), uday, null);
+      incus.onOk("incus exec harbor-dock ", "claude-code 1\ncodex 0\n");
+      record(goldens, "workspace-agents-dock", "GET", full.formatted("dock"), uday, null);
+      record(goldens, "workspace-agents-dock-quick", "GET", agents.formatted("dock"), uday, null);
       golden(
           goldens,
           "workspace-agents-dock-no-terminal-door",
           "GET",
-          agents.formatted("dock"),
+          full.formatted("dock"),
           null,
           exchange(
               "http://127.0.0.1:" + unconfigured.getAddress().getPort(),
               "GET",
-              agents.formatted("dock"),
+              full.formatted("dock"),
               uday,
               null));
       record(goldens, "workspace-agents-pier", "GET", agents.formatted("pier"), uday, null);
       record(goldens, "workspace-agents-quay", "GET", agents.formatted("quay"), uday, null);
       logins.remove(udayId, claude, "default");
-      record(
-          goldens, "workspace-agents-dock-no-login", "GET", agents.formatted("dock"), uday, null);
+      record(goldens, "workspace-agents-dock-no-login", "GET", full.formatted("dock"), uday, null);
       logins.store(udayId, claude, "default", "api-key", "sk-ant-api03-golden-uday-default");
       installs("claude-code");
       record(
           goldens,
           "workspace-agents-dock-not-installed",
           "GET",
-          agents.formatted("dock"),
+          full.formatted("dock"),
           uday,
           null);
       holds("pier", workspace("pier", "Stopped", "ben", "fde_ben"));
