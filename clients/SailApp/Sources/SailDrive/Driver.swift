@@ -1067,3 +1067,61 @@ extension Timer {
         return timer
     }
 }
+
+/// A menu chosen from while AppKit tracks it, once the menu itself says its tracking began
+/// (`NSMenu.didBeginTrackingNotification`): a turn of that tracking loop later the menu is put
+/// away and `choose` done, and `done` comes true. A menu a queued click opens opens as the app
+/// takes the click, a turn or more after it was queued, so neither the click's return nor a time
+/// can say it opened; only the menu can. Abandoned (its step gave up waiting), a menu that opens
+/// later is put away and nothing chosen, so no later step runs under it.
+@MainActor
+final class MenuTracked: NSObject {
+    private(set) var done = false
+    private var abandoned = false
+    private let matches: @MainActor (NSMenu) -> Bool
+    private let choose: @MainActor (NSMenu) -> Void
+    /// Every one still waiting for its menu, held here (the notification center holds none) until
+    /// its menu is tracked, so one its step abandoned still puts a late menu away.
+    private static var waiting: [MenuTracked] = []
+
+    /// `menu` itself, the one a step holds.
+    convenience init(_ menu: NSMenu, choose: @escaping @MainActor (NSMenu) -> Void) {
+        self.init(matching: { $0 === menu }, choose: choose)
+    }
+
+    /// The first menu tracked that holds an item titled `title`: a row's ⋯ menu, whose row a list
+    /// answer may make again, with a menu of its own, before the click lands.
+    convenience init(titled title: String, choose: @escaping @MainActor (NSMenu) -> Void) {
+        self.init(matching: { $0.items.contains { $0.title == title } }, choose: choose)
+    }
+
+    private init(matching: @escaping @MainActor (NSMenu) -> Bool, choose: @escaping @MainActor (NSMenu) -> Void) {
+        matches = matching
+        self.choose = choose
+        super.init()
+        Self.waiting.append(self)
+        NotificationCenter.default.addObserver(self, selector: #selector(began(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
+    }
+
+    /// Waits up to `seconds` for the menu to have been chosen from; abandons it when it was not.
+    func chosen(within seconds: Double, by driver: Driver) async -> Bool {
+        let chosen = await driver.waitUntil(seconds) { self.done }
+        if !chosen { abandon() }
+        return chosen
+    }
+
+    func abandon() {
+        abandoned = true
+    }
+
+    @objc private func began(_ note: Notification) {
+        guard let menu = note.object as? NSMenu, matches(menu) else { return }
+        NotificationCenter.default.removeObserver(self)
+        Self.waiting.removeAll { $0 === self }
+        Timer.onMain(after: 0) { [self] in
+            menu.cancelTracking()
+            if !abandoned { choose(menu) }
+            done = true
+        }
+    }
+}

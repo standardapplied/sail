@@ -278,7 +278,8 @@ watch_drive() {
 # it printed. `open` tells nothing of the app's exit status, so a run passes only when all of these
 # hold, and returns: 0 passed; 1 a step failed; 125 a step hung past its budget (`watch_drive`
 # named it and sampled the drive); 124 the alarm ended `open` (a hang, the drive then ended); 134 a crash or a hang at quit (no mark of a clean exit, or a new SailDrive crash report),
-# or no report. Its folder and output are removed first, so an earlier run's report never passes.
+# or no report, said with the last step the run printed and the signal that ended it, if one did.
+# Its folder and output are removed first, so an earlier run's report never passes.
 # SAIL_DRIVE_ALARM_SECONDS (600) bounds it; ci/drive's own check of these sets it short.
 open_drive() {
   local run=$1 goldens=$2 opened=0 crashes
@@ -311,20 +312,25 @@ open_drive() {
     stop_drive
     return 124
   fi
+  local last ended
+  last=$(grep -E '^drive [0-9]+ ' "$out_dir/$run-output.txt" | tail -1 | cut -d: -f1 | cut -d' ' -f2,3 || true)
+  last="its last step said was ${last:-none (no step ran)}"
   crashes=$(find "$HOME/Library/Logs/DiagnosticReports" -name 'SailDrive*.ips' -newer "$private_dir/$run-started" 2> /dev/null || true)
   if [[ -n $crashes ]]; then
-    echo "ci/drive: the $run run left a crash report: $crashes" >&2
+    echo "ci/drive: the $run run FAILED: it left a crash report ($last): $crashes" >&2
     return 134
   fi
   if [[ ! -e $out_dir/$run/exited ]]; then
-    echo "ci/drive: the $run run did not exit cleanly: it crashed or hung as it quit, or never started" >&2
+    ended="no signal it could mark ended it: it was killed (SIGKILL), hung as it quit, or never started"
+    if [[ -s $out_dir/$run/signal ]]; then ended="signal $(< "$out_dir/$run/signal") (SIG$(kill -l "$(< "$out_dir/$run/signal")")) ended it"; fi
+    echo "ci/drive: the $run run FAILED: the app went without a clean exit and no crash report ($last); $ended" >&2
     return 134
   fi
   case $(plutil -extract passed raw "$out_dir/$run/report.json" 2> /dev/null || echo none) in
     true) return 0 ;;
     false) return 1 ;;
     *)
-      echo "ci/drive: the $run run left no report" >&2
+      echo "ci/drive: the $run run FAILED: it exited with no report ($last)" >&2
       return 134
       ;;
   esac

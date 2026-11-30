@@ -1095,28 +1095,27 @@ extension Driver {
         items.map { ($0.state == .on ? "✓ " : "") + $0.title + ($0.keyEquivalent.isEmpty ? "" : " ⌘" + $0.keyEquivalent) }
     }
 
-    /// The count clicked with real mouse events; once the menu it opens shows (or `seconds` passed
-    /// without it), its items are read against the tabs' own, it is closed and the tab `choosing`
-    /// (from 1) chosen, as a click on it does.
+    /// The count clicked with real mouse events; once the menu it opens says it is tracked
+    /// (``MenuTracked``, within `seconds`), its items are read against the tabs' own, it is closed
+    /// and the tab `choosing` (from 1) chosen, as a click on it does.
     private func tabsMenu(_ listed: Int, choosing: Int?, within seconds: Double) async -> (Bool, String) {
         let strip = workbench.strip, count = strip.count
         guard !count.isHiddenOrHasHiddenAncestor else { return (false, "no count shows with \(strip.tabs.count) tabs") }
         let make = strip.onCount, wanted = Self.said(workbench.tabItems())
-        var said: [String] = [], up = false
+        var said: [String] = [], tracked: MenuTracked?
         strip.onCount = {
-            let menu = make(), deadline = ContinuousClock.now + .seconds(seconds)
-            Timer.onMain(every: 0.01) {
-                up = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
-                guard up || ContinuousClock.now >= deadline else { return false }
+            let menu = make()
+            said = Self.said(menu.items)
+            tracked = MenuTracked(menu) { menu in
                 said = Self.said(menu.items)
-                menu.cancelTracking()
-                if up, let choosing, menu.items.indices.contains(choosing - 1) { menu.performActionForItem(at: choosing - 1) }
-                return true
+                if let choosing, menu.items.indices.contains(choosing - 1) { menu.performActionForItem(at: choosing - 1) }
             }
             return menu
         }
         defer { strip.onCount = make }
         _ = await click(count, at: NSPoint(x: count.bounds.midX, y: count.bounds.midY))
+        let up = await waitUntil(seconds) { tracked?.done == true }
+        if !up { tracked?.abandon() }
         let lists = up && said.count == listed && said == wanted
         var detail = (up ? "the menu opened, listing " : "no menu opened; it would list ") + said.joined(separator: " | ") + (said == wanted ? "" : "; the tabs': " + wanted.joined(separator: " | "))
         guard let choosing else { return (lists, detail) }

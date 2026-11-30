@@ -415,23 +415,21 @@ extension Driver {
         }
         if let pick = step.menuItem, pick.count == 2 {
             let list = pane.project.list
-            guard await clickRow(pick[0], in: list), let row = Self.row(pick[0], in: list), let view = list.rowView(atRow: row, makeIfNecessary: false) else {
-                return (false, "no row \(pick[0]) to open")
+            guard await clickRow(pick[0], in: list) else { return (false, "no row \(pick[0]) to open") }
+            let more = { () -> SailButton? in
+                guard let row = Self.row(pick[0], in: list), let view = list.rowView(atRow: row, makeIfNecessary: false) else { return nil }
+                view.layoutSubtreeIfNeeded()
+                return Self.views(in: view).compactMap { $0 as? SailButton }.first { $0.menu?.items.contains { $0.title == pick[1] } == true && !$0.isHiddenOrHasHiddenAncestor }
             }
-            view.layoutSubtreeIfNeeded()
-            guard let more = Self.views(in: view).compactMap({ $0 as? SailButton }).first(where: { $0.menu != nil && !$0.isHiddenOrHasHiddenAncestor }), let menu = more.menu,
-                  let index = menu.items.firstIndex(where: { $0.title == pick[1] })
-            else { return (false, "\(pick[0])'s ⋯ menu has no \(pick[1])") }
-            var opened = false
-            let deadline = ContinuousClock.now + .seconds(2)
-            Timer.onMain(every: 0.01) {
-                opened = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
-                guard opened || ContinuousClock.now >= deadline else { return false }
-                menu.cancelTracking()
-                menu.performActionForItem(at: index)
-                return true
+            guard more() != nil else { return (false, "\(pick[0])'s ⋯ menu has no \(pick[1])") }
+            let tracked = MenuTracked(titled: pick[1]) { menu in
+                menu.items.firstIndex { $0.title == pick[1] }.map(menu.performActionForItem)
             }
-            guard await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY)) else { return (false, "⋯ could not be clicked") }
+            guard await click(on: { more().map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }) else {
+                tracked.abandon()
+                return (false, "⋯ could not be clicked")
+            }
+            let opened = await tracked.chosen(within: step.seconds ?? 5, by: self)
             return (opened, opened ? "chose \(pick[1]) from \(pick[0])'s menu" : "the click on ⋯ opened no menu")
         }
         if let title = step.sheetClick {
@@ -907,12 +905,9 @@ extension Driver {
         }
         if step.newSessionModesDismissed == true {
             guard panel.isOpen, let menu = panel.view.modes?.menu, let before = panel.view.modes?.title, let key = Keys.named("m", modifiers: ["command"]) else { return (false, "no mode menu; " + said()) }
-            var opened = false
-            Timer.onMain(after: 0.3) {
-                opened = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
-                menu.cancelTracking()
-            }
+            let tracked = MenuTracked(menu) { _ in }
             send(key)
+            let opened = await tracked.chosen(within: step.seconds ?? 2, by: self)
             let kept = await waitUntil(step.seconds ?? 2) { panel.isOpen && panel.view.modes?.title == before }
             return (opened && kept, (opened ? "the mode menu opened and was put away" : "⌘M opened no menu") + "; " + said())
         }
@@ -969,13 +964,9 @@ extension Driver {
     /// `key` pressed to open `menu`, and its item at `index` chosen while AppKit tracks it: whether
     /// a menu opened, and whether `chosen` came true within `seconds`.
     private func pressing(_ key: Keys.Key, choose index: Int, in menu: NSMenu, seconds: Double, until chosen: @MainActor () -> Bool) async -> (opened: Bool, chosen: Bool) {
-        var opened = false
-        Timer.onMain(after: 0.3) {
-            opened = NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }
-            menu.cancelTracking()
-            menu.performActionForItem(at: index)
-        }
+        let tracked = MenuTracked(menu) { $0.performActionForItem(at: index) }
         send(key)
+        let opened = await tracked.chosen(within: seconds, by: self)
         let done = await waitUntil(seconds, chosen)
         return (opened, done)
     }
@@ -1342,17 +1333,15 @@ extension Driver {
         }
     }
 
-    /// Clicks the view and the point in it that `target` names, as laid out now, once a click there
-    /// reaches that view: a row just made again may not be laid out or hit yet.
-    func clickWhenReached(_ target: @MainActor () -> (view: NSView, point: NSPoint)?) async -> Bool {
-        var reached: (view: NSView, point: NSPoint)?
+    /// Clicks the view and the point in it that `target` names, once a click there reaches that
+    /// view (a row just made again may not be laid out or hit yet), and where `target` names as the
+    /// app takes the click (``click(modifiers:count:on:)``).
+    func clickWhenReached(_ target: @escaping @MainActor () -> (view: NSView, point: NSPoint)?) async -> Bool {
         let reachable = await waitUntil(5) {
-            reached = target()
-            guard let reached else { return false }
+            guard let reached = target() else { return false }
             return reached.view.window?.contentView?.superview?.hitTest(clickPoint(reached.point, in: reached.view))?.isDescendant(of: reached.view) == true
         }
-        guard reachable, let reached else { return false }
-        return await click(reached.view, at: reached.point)
+        return await reachable ? click(on: target) : false
     }
 
     private static func row(_ id: String, in list: SailList) -> Int? {
@@ -1362,40 +1351,57 @@ extension Driver {
         }
     }
 
-    /// A click at `point` in `view` as a person makes it: its mouse-down and mouse-up queued, as a
-    /// person's arrive, and taken by the app's own event loop, its monitors and the view's tracking.
-    func click(_ view: NSView, at point: NSPoint, modifiers: NSEvent.ModifierFlags = []) async -> Bool {
-        guard let window = view.window else { return false }
-        let location = clickPoint(point, in: view)
-        let number = Self.nextClick()
-        func event(_ type: NSEvent.EventType) -> NSEvent? {
-            NSEvent.mouseEvent(
-                with: type, location: location, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
-            )
-        }
-        guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return false }
-        return await handled(down, up)
+    /// `count` clicks at `point` in `view` as a person makes them (``click(modifiers:count:on:)``).
+    func click(_ view: NSView, at point: NSPoint, modifiers: NSEvent.ModifierFlags = [], count: Int = 1) async -> Bool {
+        await click(modifiers: modifiers, count: count) { (view, point) }
     }
 
-    /// Queues a click's mouse-down and mouse-up behind what the app already has, and returns once
-    /// its event loop took the mouse-down and is back in its default mode (the view's tracking of
-    /// the click over), at most 5 s later. Queued, not sent straight to the app: on macOS 27 the
-    /// window holds a mouse-down sent straight to it for its gesture recognizers, the click chooses
-    /// nothing, and the held mouse-down later reaches a table's drag tracking, which waits for ever
-    /// for its mouse-up.
-    func handled(_ down: NSEvent, _ up: NSEvent) async -> Bool {
-        var reached = false
-        let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-            guard event.eventNumber == down.eventNumber else { return event }
-            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) { reached = true }
+    /// `count` clicks on the view and the point in it that `target` names, numbered as a person's
+    /// double-click numbers them, each queued behind what the app already has, as a person's
+    /// arrives, and taken by the app's own event loop, its monitors and the view's tracking. Where a
+    /// click lands is `target` asked again as the app takes its mouse-down off the queue: what was
+    /// queued before it (a list's fresh answer) may have moved a row since, and a person's click
+    /// lands on what is under the pointer as it arrives, asked with the window laid out, so a list
+    /// that answer reloaded has its rows again. When `target` names nothing by then (its view left
+    /// the window), the click lands where it was queued, as a pointer left there. Each
+    /// returns once the app took its mouse-down and is back in its default mode, at most 5 s later.
+    /// Queued, not sent straight to the app: on macOS 27 the window holds a mouse-down sent straight
+    /// to it for its gesture recognizers, the click chooses nothing, and the held mouse-down later
+    /// reaches a table's drag tracking, which waits for ever for its mouse-up.
+    func click(modifiers: NSEvent.ModifierFlags = [], count: Int = 1, on target: @escaping @MainActor () -> (view: NSView, point: NSPoint)?) async -> Bool {
+        for number in 1 ... max(1, count) {
+            guard await clicked(number, modifiers: modifiers, on: target) else { return false }
+        }
+        return true
+    }
+
+    private func clicked(_ number: Int, modifiers: NSEvent.ModifierFlags, on target: @escaping @MainActor () -> (view: NSView, point: NSPoint)?) async -> Bool {
+        let id = Self.nextClick()
+        func place() -> (window: Int, location: NSPoint)? {
+            guard let (view, point) = target(), let window = view.window else { return nil }
+            return (window.windowNumber, clickPoint(point, in: view))
+        }
+        func event(_ type: NSEvent.EventType, at place: (window: Int, location: NSPoint)) -> NSEvent? {
+            NSEvent.mouseEvent(
+                with: type, location: place.location, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: place.window, context: nil, eventNumber: id, clickCount: number, pressure: type == .leftMouseDown ? 1 : 0
+            )
+        }
+        guard let queuedAt = place(), let queued = event(.leftMouseDown, at: queuedAt) else { return false }
+        var taken = false
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { seen in
+            guard seen.eventNumber == id else { return seen }
+            seen.window?.layoutIfNeeded()
+            let at = place() ?? queuedAt
+            guard let down = event(.leftMouseDown, at: at), let up = event(.leftMouseUp, at: at) else { return nil }
+            NSApp.postEvent(up, atStart: true)
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) { taken = true }
             CFRunLoopWakeUp(CFRunLoopGetMain())
-            return event
+            return down
         }
         defer { monitor.map(NSEvent.removeMonitor) }
-        NSApp.postEvent(down, atStart: false)
-        NSApp.postEvent(up, atStart: false)
-        return await waitUntil(5) { reached }
+        NSApp.postEvent(queued, atStart: false)
+        return await waitUntil(5) { taken }
     }
 
     /// A click's own event number, shared by its mouse-down and mouse-up as a person's are.

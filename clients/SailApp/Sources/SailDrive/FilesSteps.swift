@@ -209,34 +209,17 @@ extension Driver {
     }
 
     /// Clicks the tree row of `path` on its name, as a person chooses a row, clear of the folder's
-    /// disclosure, which a press in its slot opens instead.
+    /// disclosure, which a press in its slot opens instead; the row found again as the app takes
+    /// each click (``Driver/click(modifiers:count:on:)``).
     private func clickName(_ path: String, in shown: FilesShown, twice: Bool = false) async -> Bool {
         let list = shown.list
-        list.layoutSubtreeIfNeeded()
-        guard let index = shown.rows.firstIndex(where: { $0.path.key == path }) else { return false }
-        let rect = list.rect(ofRow: index), depth = Double(shown.rows[index].depth)
-        let name = RowStyle.tree.margin + RowStyle.tree.leading + depth * RowStyle.indent + 12 + 4 + 8
-        let point = NSPoint(x: Double(rect.minX) + name, y: Double(rect.midY))
-        guard twice else { return await click(list, at: point) }
-        return await clicks(2, on: list, at: point)
-    }
-
-    /// `count` clicks at `point` in `view`, each queued and handled as ``Driver/click(_:at:modifiers:)``
-    /// makes one, numbered as a person's double-click numbers them.
-    private func clicks(_ count: Int, on view: NSView, at point: NSPoint) async -> Bool {
-        guard let window = view.window else { return false }
-        let location = clickPoint(point, in: view)
-        for number in 1 ... count {
-            let click = Self.nextClick()
-            func event(_ type: NSEvent.EventType) -> NSEvent? {
-                NSEvent.mouseEvent(
-                    with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: click, clickCount: number, pressure: type == .leftMouseDown ? 1 : 0
-                )
-            }
-            guard let down = event(.leftMouseDown), let up = event(.leftMouseUp), await handled(down, up) else { return false }
+        return await click(count: twice ? 2 : 1) {
+            list.layoutSubtreeIfNeeded()
+            guard let rows = self.filesShown.flatMap({ $0.list === list ? $0.rows : nil }), let index = rows.firstIndex(where: { $0.path.key == path }) else { return nil }
+            let rect = list.rect(ofRow: index), depth = Double(rows[index].depth)
+            let name = RowStyle.tree.margin + RowStyle.tree.leading + depth * RowStyle.indent + 12 + 4 + 8
+            return (list, NSPoint(x: Double(rect.minX) + name, y: Double(rect.midY)))
         }
-        return true
     }
 
     /// How long the drive leaves the menu bar between two ⌃⌘S: AppKit sleeps before a menu item's key
