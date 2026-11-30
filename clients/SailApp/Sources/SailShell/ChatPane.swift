@@ -5,15 +5,15 @@ import SailControls
 import SailLook
 import SailWorkbench
 
-/// A chat in its tab's room: the header, the conversation in its column, and the composer at its
-/// foot; a new chat says where it will work until its first message. Every read is told at once,
-/// so its tab's mark keeps up wherever the pane is; what changed is drawn at most once a display
-/// frame, and only while it is in sight: a pane out of sight draws when it shows again.
+/// A chat in its tab's room under the tab's bar: the conversation in its column and the composer
+/// at its foot; a new chat says where it will work until its first message. What the bar says of
+/// it is ``barWords``. Every read is told at once, so its tab's mark keeps up wherever the pane
+/// is; what changed is drawn at most once a display frame, and only while it is in sight: a pane
+/// out of sight draws when it shows again.
 @MainActor
 final class ChatPane: NSView, CardHost {
     let id: PaneID
     let conversation: ChatConversation
-    private(set) var header: ChatHeader
     let rows: ConversationView
     private(set) var composer: ComposerView
     private(set) var empty: EmptyChat
@@ -27,6 +27,9 @@ final class ChatPane: NSView, CardHost {
     private let readers: ChatReaders
     private var frameLink: CADisplayLink?
     private var ticker: Timer?
+    /// What the tab's bar says of it: where it runs and since when, its state's word and mark.
+    private(set) var barWords = BarWords()
+
     /// How many times it drew: once a display frame at most, however many reads came.
     private(set) var draws = 0
     /// A change is waiting to be drawn: at the next display frame, or once it is in sight.
@@ -36,7 +39,8 @@ final class ChatPane: NSView, CardHost {
     var onRead: @MainActor (ChatPane) -> Void = { _ in }
     var onDraft: @MainActor (String) -> Void = { _ in }
     var onFocus: @MainActor () -> Void = {}
-    var onMore: @MainActor () -> NSMenu? = { nil }
+    /// Told when ``barWords`` changed.
+    var onBarWords: @MainActor () -> Void = {}
     var now: @MainActor () -> Date = { Date() }
 
     var isDimmed = false {
@@ -54,7 +58,7 @@ final class ChatPane: NSView, CardHost {
         self.readers = readers
         self.titles = titles
         ink = ChatInk(look: look, mono: mono)
-        (header, empty, composer, skills) = Self.parts(conversation, ink: ink, titles: titles)
+        (empty, composer, skills) = Self.parts(conversation, ink: ink, titles: titles)
         rows = ConversationView(ink: ink)
         banner = Card(look: look)
         super.init(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
@@ -66,7 +70,7 @@ final class ChatPane: NSView, CardHost {
         addSubview(banner)
         NSLayoutConstraint.activate([
             banner.centerXAnchor.constraint(equalTo: centerXAnchor),
-            banner.topAnchor.constraint(equalTo: topAnchor, constant: ChatHeader.height + Look.Space.m),
+            banner.topAnchor.constraint(equalTo: topAnchor, constant: Look.Space.m),
             banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
         ])
         scrim.wantsLayer = true
@@ -86,16 +90,16 @@ final class ChatPane: NSView, CardHost {
         true
     }
 
-    /// The header, the empty state, the composer and its / list, in `ink`.
-    private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (ChatHeader, EmptyChat, ComposerView, SkillsList) {
+    /// The empty state, the composer and its / list, in `ink`.
+    private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (EmptyChat, ComposerView, SkillsList) {
         let workspace = conversation.place.names, harness = conversation.agent.display
-        return (ChatHeader(ink: ink), EmptyChat(harness, workspace: workspace, ink: ink, titles: titles), ComposerView(ink: ink), SkillsList(ink: ink))
+        return (EmptyChat(harness, workspace: workspace, ink: ink, titles: titles), ComposerView(ink: ink), SkillsList(ink: ink))
     }
 
     /// The parts placed under the banner and told what to do, the composer holding `draft`; the
     /// ground painted.
     private func place(draft: String) {
-        for view in [empty, composer, header, skills] as [NSView] {
+        for view in [empty, composer, skills] as [NSView] {
             addSubview(view, positioned: .below, relativeTo: banner)
         }
         composer.text = draft
@@ -106,8 +110,6 @@ final class ChatPane: NSView, CardHost {
         composer.onKey = { [weak self] key in self?.skillsKey(key) ?? false }
         composer.mode.onChoose = { [weak self] mode in self?.setMode(mode) }
         skills.onPick = { [weak self] command in self?.pick(command) }
-        header.more.target = self
-        header.more.action = #selector(openMore)
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
         scrim.layer?.backgroundColor = NSColor(ink.look.canvas).withAlphaComponent(TerminalPane.dimming).cgColor
         needsLayout = true
@@ -120,8 +122,8 @@ final class ChatPane: NSView, CardHost {
         let held = KeyHolder.isFirst(composer.field), typing = rows.typing
         let draft = composer.text
         ink = ChatInk(look: look, mono: ink.mono)
-        [header, empty, composer, skills].forEach { $0.removeFromSuperview() }
-        (header, empty, composer, skills) = Self.parts(conversation, ink: ink, titles: titles)
+        [empty, composer, skills].forEach { $0.removeFromSuperview() }
+        (empty, composer, skills) = Self.parts(conversation, ink: ink, titles: titles)
         place(draft: draft)
         rows.paint(ink)
         banner.look = look
@@ -194,7 +196,7 @@ final class ChatPane: NSView, CardHost {
         let model = conversation.model, working = conversation.working
         rows.draw(model, working: working, now: now())
         conversation.drawn()
-        showHeader()
+        showBarWords()
         showComposer()
         empty.isHidden = !model.rows.isEmpty || !model.sending.isEmpty || model.gone != nil
         rows.isHidden = !empty.isHidden
@@ -219,12 +221,17 @@ final class ChatPane: NSView, CardHost {
         ticker = timer
     }
 
-    private func showHeader() {
-        let workspace = conversation.place.names, harness = conversation.agent.display
-        header.show(
-            place: ChatWords.place(harness: harness, workspace: workspace.name, project: workspace.project, started: conversation.model.rows.first?.at),
-            state: conversation.stateWord, mark: ChatStateMark.mark(conversation.model.state)
-        )
+    /// The bar's line, a new chat's in the words and order it keeps once open; its state's once
+    /// open.
+    private func showBarWords() {
+        let workspace = conversation.place.names
+        let place = ChatWords.place(harness: conversation.agent.display, workspace: workspace.name, project: workspace.project, started: conversation.model.rows.first?.at)
+        let words = conversation.chat == nil
+            ? BarWords(place: place)
+            : BarWords(place: place, state: conversation.stateWord, mark: ChatStateMark.mark(conversation.model.state))
+        guard words != barWords else { return }
+        barWords = words
+        onBarWords()
     }
 
     /// The person's draft, kept by the tab; an unsent message whose words left it let go; the /
@@ -340,11 +347,6 @@ final class ChatPane: NSView, CardHost {
         Task { [weak self] in await self?.conversation.stop() }
     }
 
-    @objc private func openMore() {
-        guard let menu = onMore() else { return }
-        menu.popUp(positioning: nil, at: NSPoint(x: header.more.frame.minX, y: header.more.frame.maxY), in: header)
-    }
-
     /// The end did not come: the tab stays, saying so, offering to end it again or to close it
     /// anyway, which leaves the chat running.
     func showUnended(_ why: SailError, endAgain: @escaping @MainActor () -> Void, closeAnyway: @escaping @MainActor () -> Void) {
@@ -366,15 +368,14 @@ final class ChatPane: NSView, CardHost {
     override func layout() {
         super.layout()
         let width = Double(bounds.width), height = Double(bounds.height)
-        header.frame = NSRect(x: 0, y: 0, width: width, height: ChatHeader.height)
         let side = (width <= ConversationView.narrow ? 12.0 : 24) - ComposerView.room
         let composerHeight = composer.fit(width - 2 * side)
         composer.frame = NSRect(x: side, y: height - composerHeight, width: width - 2 * side, height: composerHeight)
-        let body = NSRect(x: 0, y: ChatHeader.height + 1, width: width, height: max(0, height - composerHeight - ChatHeader.height - 1))
+        let body = NSRect(x: 0, y: 0, width: width, height: max(0, height - composerHeight))
         if rows.frame != body { rows.frame = body }
         empty.frame = body
         let box = composer.box.frame.offsetBy(dx: composer.frame.minX, dy: composer.frame.minY), listHeight = skills.height
-        skills.frame = NSRect(x: Double(box.minX), y: max(ChatHeader.height, Double(box.minY) - 6 - listHeight), width: min(SkillsList.width, Double(box.width)), height: listHeight)
+        skills.frame = NSRect(x: Double(box.minX), y: max(0, Double(box.minY) - 6 - listHeight), width: min(SkillsList.width, Double(box.width)), height: listHeight)
         scrim.frame = bounds
     }
 }
@@ -387,7 +388,7 @@ final class EmptyChat: NSView {
     let title = Words.wrapping()
 
     init(_ harness: String, workspace: (project: String, name: String), ink: ChatInk, titles: TitleFont) {
-        chip = HarnessChip(NewSessionWords.monogram(harness), ink: ink, large: true)
+        chip = HarnessChip(NewSessionWords.monogram(harness), ink: ink)
         super.init(frame: .zero)
         title.attributedStringValue = ink.centred("Start a conversation in \(workspace.name)", titles.font(.title2) as NSFont, ink.look.text, line: 1.2)
         addSubview(chip)
@@ -407,9 +408,53 @@ final class EmptyChat: NSView {
         super.layout()
         let width = min(520, Double(bounds.width)) - 52, start = (Double(bounds.width) - width) / 2
         let titleHeight = Double(title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 30)
-        var y = (Double(bounds.height) - HarnessChip.large - 14 - titleHeight) / 2
-        chip.frame = NSRect(x: (Double(bounds.width) - chip.width) / 2, y: y, width: chip.width, height: HarnessChip.large)
-        y += HarnessChip.large + 14
+        var y = (Double(bounds.height) - HarnessChip.height - 14 - titleHeight) / 2
+        chip.frame = NSRect(x: (Double(bounds.width) - chip.width) / 2, y: y, width: chip.width, height: HarnessChip.height)
+        y += HarnessChip.height + 14
         title.frame = NSRect(x: start, y: y, width: width, height: titleHeight)
+    }
+}
+
+/// A harness's chip over an empty chat: its monogram in mono on its accent's wash, ringed in it
+/// (`hchip`), 22 pt.
+@MainActor
+final class HarnessChip: NSView {
+    static let height = 22.0
+
+    private let letters: String
+    private let ink: ChatInk
+
+    init(_ letters: String, ink: ChatInk) {
+        self.letters = letters
+        self.ink = ink
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var isFlipped: Bool {
+        true
+    }
+
+    private var label: NSAttributedString {
+        Draw.text(letters, ink.mono.font(11, .semibold) as NSFont, Tint(ink.look.accentText), tracking: 0.04)
+    }
+
+    var width: Double {
+        max(28, Double(label.size().width).rounded(.up) + 6)
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: width, height: Self.height)
+    }
+
+    override func draw(_: NSRect) {
+        let hue = ink.look.accentText
+        Draw.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius: 5, fill: Tint(hue, alpha: 0.13), edge: Tint(hue, alpha: 0.26))
+        let size = label.size()
+        label.draw(at: NSPoint(x: (Double(bounds.width) - Double(size.width)) / 2, y: (Double(bounds.height) - Double(size.height)) / 2))
     }
 }

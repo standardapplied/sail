@@ -93,7 +93,7 @@ public enum ChatWords {
         return first.count > 40 ? first.prefix(39).trimmingCharacters(in: .whitespaces) + "…" : first
     }
 
-    /// The header's line once the chat is open: with what, where, and since when when known.
+    /// The bar's line over a chat, new or open: with what, where, and since when when known.
     public static func place(harness: String, workspace: String, project: String, started: Date?) -> String {
         let since = started.map { " · started " + $0.formatted(Date.FormatStyle(date: .omitted, time: .shortened)) } ?? ""
         return "\(harness) · \(workspace) · \(project)\(since)"

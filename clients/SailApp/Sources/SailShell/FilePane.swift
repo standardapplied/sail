@@ -49,7 +49,9 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// Whether the keys were last in its text: so they stay counted while nothing in the window holds
     /// them, until a terminal or the tree takes them.
     private(set) var heldKeysLast = false
-    let scroll = NSScrollView()
+    /// The app's quiet overlay scroller over the text, whatever "Show scroll bars" says: a lane
+    /// would stand as a second rule beside the files panel's separator.
+    let scroll: QuietScrollView
     private let mono: LabelFont
     private let titleBar = NSView()
     private let folderLabel = NSTextField(labelWithString: "")
@@ -102,6 +104,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         compare = SailButton("Compare", kind: .quiet, size: .small, look: look, target: nil, action: nil)
         discard = SailButton("Discard Mine", kind: .quiet, size: .small, look: look, target: nil, action: nil)
         copyPath = SailButton("Copy Path", kind: .secondary, size: .small, look: look, target: nil, action: nil)
+        scroll = QuietScrollView(look: look)
         numbers = LineNumbers(scrollView: scroll, orientation: .verticalRuler)
         super.init(frame: .zero)
         build()
@@ -162,8 +165,6 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         editor.textStorage?.delegate = self
         editor.onKeys = { [weak self] in self?.heldKeysLast = true }
         scroll.documentView = editor
-        scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
         scroll.verticalRulerView = numbers
         scroll.hasVerticalRuler = true
         scroll.rulersVisible = true
@@ -802,6 +803,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         editor.textColor = NSColor(look.text)
         editor.insertionPointColor = NSColor(look.text)
         editor.backgroundColor = NSColor(Tint(look.surface))
+        scroll.look = look
         numbers.look = look
         for view in [folderLabel, nameLabel, status, note] { view.font = .systemFont(ofSize: Look.Step.callout.points) }
     }
