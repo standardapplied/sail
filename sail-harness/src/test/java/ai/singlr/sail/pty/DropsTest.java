@@ -1029,10 +1029,11 @@ class DropsTest {
     return new Saving(saver, said);
   }
 
-  /** Whether a process works in {@code folder} or a folder it holds. */
-  private static boolean worksIn(Path folder) {
+  /** Whether a process but {@code except} works in {@code folder} or a folder it holds. */
+  private static boolean worksIn(Path folder, long except) {
     try (var all = Files.list(Path.of("/proc"))) {
       return all.filter(proc -> proc.getFileName().toString().chars().allMatch(Character::isDigit))
+          .filter(proc -> !proc.getFileName().toString().equals(Long.toString(except)))
           .anyMatch(
               proc -> {
                 try {
@@ -2194,6 +2195,8 @@ class DropsTest {
           new PtyMessage.FilesRefused(7, FilesRefusal.FAILED, stuck(stage)),
           queued.answer(),
           "the save queued behind the landing is held back");
+      awaitSeen(
+          () -> !worksIn(stage, landing), "only the landing's own process to work in its stage");
       var meanwhile = new Client("uday", "", writes);
       meanwhile.begin(into(workspace, 1, 1, keep("m.txt")));
       assertInstanceOf(PtyMessage.DropReady.class, meanwhile.next());
@@ -2203,7 +2206,7 @@ class DropsTest {
       Files.writeString(client.gate, "go\n");
       ProcessHandle.of(landing).orElseThrow().onExit().get(30, TimeUnit.SECONDS);
       assertInstanceOf(PtyMessage.FilesWritten.class, saving(writes, "d.txt").answer());
-      awaitSeen(() -> !worksIn(stage), "no process to work in the kept stage");
+      awaitSeen(() -> !worksIn(stage, -1), "no process to work in the kept stage");
       var next = new Client("uday", "", writes);
       next.begin(into(workspace, 1, 1, keep("e.txt")));
       assertInstanceOf(PtyMessage.DropReady.class, next.next());
