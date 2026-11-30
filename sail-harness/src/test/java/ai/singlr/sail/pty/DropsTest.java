@@ -370,8 +370,13 @@ class DropsTest {
       assertFalse(
           place.connection().writes().lock().tryLock(),
           "the landing holds the workspace's write lock");
-      now.addAndGet(Drops.LANDING.toNanos());
+      now.addAndGet(Drops.LANDING.minusMillis(1).toNanos());
       later.runNext(Drops.LANDING);
+      assertTrue(
+          later.due.stream().anyMatch(task -> task.after().equals(Duration.ofMillis(1))),
+          "a landing quiet for less than its bound is looked at again, not ended");
+      now.addAndGet(Duration.ofMillis(1).toNanos());
+      later.runNext(Duration.ofMillis(1));
       return resume;
     }
 
@@ -653,6 +658,8 @@ class DropsTest {
     assertEquals(1, runs.size(), "the runs before the drop was ready");
     client.send(folder("a"), new PtyMessage.DropEnd());
     assertEquals(new PtyMessage.DropLanded(List.of("a")), client.answer());
+    assertEquals(
+        2, runs.size(), "the stage's run and the landing's: no save found stuck, no probe");
     assertTrue(
         readies.stream()
             .anyMatch(

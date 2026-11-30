@@ -34,7 +34,6 @@ final class DropLanding {
   private final FileScripts.Script landing;
   private final Bound bound;
   private long said;
-  private boolean done;
 
   private DropLanding(FileScripts.Script landing, Bound bound) {
     this.landing = landing;
@@ -52,28 +51,19 @@ final class DropLanding {
     try (var script = files.start(container, FileScripts.DROP_LAND, fields, false)) {
       var watch = new DropLanding(script, bound);
       watch.look(bound.within());
-      try {
-        var names = new ArrayList<String>();
-        for (var name = script.field(); name != null; name = script.field()) {
-          names.add(name);
-          watch.said();
-        }
-        var status = script.status();
-        return names.size() == count ? new Landed(List.copyOf(names), status == 0) : null;
-      } finally {
-        watch.done();
+      var names = new ArrayList<String>();
+      for (var name = script.field(); name != null; name = script.field()) {
+        names.add(name);
+        watch.said();
       }
+      var status = script.status();
+      return names.size() == count ? new Landed(List.copyOf(names), status == 0) : null;
     }
   }
 
   /** The run said a name now. */
   private synchronized void said() {
     said = bound.clock().getAsLong();
-  }
-
-  /** The run ended: it is watched no more. */
-  private synchronized void done() {
-    done = true;
   }
 
   private void look(Duration after) {
@@ -85,16 +75,17 @@ final class DropLanding {
               var left = left();
               if (left > 0) {
                 look(Duration.ofNanos(left));
-              } else if (left == 0) {
+              } else {
                 landing.end();
               }
             });
   }
 
   /**
-   * How long it may still say nothing: zero once it said nothing for its bound; below once done.
+   * How long it may still say nothing: zero once it said nothing for its bound, when it is ended; a
+   * run that ended meanwhile is ended again, which does nothing.
    */
   private synchronized long left() {
-    return done ? -1 : Math.max(0, bound.within().toNanos() - (bound.clock().getAsLong() - said));
+    return Math.max(0, bound.within().toNanos() - (bound.clock().getAsLong() - said));
   }
 }
