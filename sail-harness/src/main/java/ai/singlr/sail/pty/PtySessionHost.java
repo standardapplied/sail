@@ -2172,6 +2172,11 @@ public final class PtySessionHost implements AutoCloseable {
     }
   }
 
+  /** Whether workspace {@code instance}'s drops are due a sweep that has not run yet. */
+  boolean sweepDue(String instance) {
+    return sweepsDue.containsKey(instance);
+  }
+
   /** How many files connections to workspace {@code workspace} of {@code project} are served. */
   int filesServed(String project, String workspace) {
     synchronized (served) {

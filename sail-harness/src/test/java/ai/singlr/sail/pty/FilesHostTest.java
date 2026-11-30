@@ -300,8 +300,9 @@ class FilesHostTest {
     open("tok-mady");
     var made = now.get();
     host.tick(made + PtySessionHost.SWEEP_AFTER.toNanos() - 1);
-    assertEquals(List.of(), sweeps, "no sweep while a drop that came with the lock begins");
+    assertTrue(host.sweepDue("acme-dock"), "no sweep while a drop that came with the lock begins");
     host.tick(made + PtySessionHost.SWEEP_AFTER.toNanos());
+    assertFalse(host.sweepDue("acme-dock"), "swept once it was due");
     DropsTest.awaitSeen(() -> !sweeps.isEmpty(), "the workspace's drops to be swept");
     assertEquals(0, sweeps.getFirst().waitFor());
     host.tick(made + 2 * PtySessionHost.SWEEP_AFTER.toNanos());

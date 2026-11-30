@@ -2032,7 +2032,8 @@ class DropsTest {
 
   /**
    * A sweep never follows a link out: while the drops folder or the records' folder is a link,
-   * nothing is removed, neither a dead session's folder nor a recorded stage nothing works in.
+   * nothing is removed, neither a dead session's folder nor a recorded stage nothing works in, by
+   * the sweep as a lock is made or by a drop's own stage run.
    */
   @Test
   void aSweepRemovesNothingThroughALinkedDropsOrRecordsFolder() throws Exception {
@@ -2049,6 +2050,13 @@ class DropsTest {
     Files.createSymbolicLink(
         Files.createDirectories(home.resolve(DropStage.DROPS)).resolve(".stages"), records);
     assertSweptNothing(stage, record);
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 0, keep("a")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(folder("a"), new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("a")), client.answer());
+    assertTrue(Files.exists(stage), "a drop's own sweep removed nothing through the link");
+    assertTrue(Files.exists(record, LinkOption.NOFOLLOW_LINKS), "its record is kept");
   }
 
   private void assertSweptNothing(Path... kept) throws Exception {
