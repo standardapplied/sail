@@ -85,6 +85,9 @@ extension ChatModel {
         public internal(set) var closed: Closed?
         public internal(set) var sending: ChatAnswer?
         public internal(set) var refusal: SailError?
+        /// Answered while its card was drawn, with an answer this Mac was not sending: on another
+        /// Mac, or by another person. A log read whole (a chat opened again) says none was.
+        public internal(set) var elsewhere = false
 
         public var id: String? {
             switch asked {
@@ -95,10 +98,10 @@ extension ChatModel {
             }
         }
 
-        /// Whether Always is offered: only where the harness suggests a rule.
+        /// Whether Always is offered: only where the harness suggests a rule the card can word.
         public var offersAlways: Bool {
             guard case let .permission(permission) = asked else { return false }
-            return !permission.always.isEmpty
+            return ChatWords.always(permission) != nil
         }
     }
 

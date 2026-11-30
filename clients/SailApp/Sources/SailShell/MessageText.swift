@@ -57,8 +57,8 @@ struct ChatInk {
 
     /// `markdown`'s inline Markdown in `font`: strong, emphasis, strikethrough, code, and a link only
     /// to `http`, `https` or `mailto`, its address in its tooltip; an image is its link, never
-    /// fetched; nothing is read as HTML.
-    func inline(_ markdown: String, _ font: NSFont, ink: Tint, line: Double = ChatInk.bodyLine) -> NSAttributedString {
+    /// fetched; nothing is read as HTML. Code is on its wash, or plain mono in `code` where given.
+    func inline(_ markdown: String, _ font: NSFont, ink: Tint, line: Double = ChatInk.bodyLine, code plain: Tint? = nil) -> NSAttributedString {
         let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(ink), .paragraphStyle: style(font, line: line)]
         let options = AttributedString.MarkdownParsingOptions(allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
         guard let parsed = try? AttributedString(markdown: markdown, options: options) else { return NSAttributedString(string: markdown, attributes: base) }
@@ -66,7 +66,10 @@ struct ChatInk {
         for run in parsed.runs {
             var attributes = base
             let intent = run.inlinePresentationIntent ?? []
-            if intent.contains(.code) {
+            if intent.contains(.code), let plain {
+                attributes[.font] = codeFont(Double(font.pointSize) - 0.5)
+                attributes[.foregroundColor] = NSColor(plain)
+            } else if intent.contains(.code) {
                 attributes[.font] = codeFont(Double(font.pointSize) - 1.5)
                 attributes[Self.code] = NSColor(look.fillPressed)
                 padAfterTheLast(out)
@@ -82,7 +85,7 @@ struct ChatInk {
                 attributes[.underlineColor] = NSColor(Tint(look.accentText, alpha: 0.35))
             }
             out.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attributes))
-            if intent.contains(.code) { padAfterTheLast(out) }
+            if intent.contains(.code), plain == nil { padAfterTheLast(out) }
         }
         if out.length > 0, out.attribute(Self.code, at: 0, effectiveRange: nil) != nil {
             let indented = style(font, line: line).mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
