@@ -9,24 +9,44 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.sun.management.HotSpotDiagnosticMXBean;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The hand-off between a drop's reader and the workspace's input: while the input takes nothing,
  * the reader is held after {@link DropIntake#HELD} pieces and the one being written, never holding
  * more; what it held is written in order once the input takes it; a failed write fails the reader's
- * next put and the finish.
+ * next put and the finish, a failure as the input closes too; a stop ends the writer whether it
+ * waits for a piece or is stuck in a write the workspace never takes.
  */
 @Timeout(value = 30, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class DropIntakeTest {
+
+  @TempDir Path dir;
+
+  /** Whether an intake's writer still runs on this JVM: its thread is in a dump of every thread. */
+  static boolean writing(Path dir) throws IOException {
+    var dump = dir.resolve("threads-" + System.nanoTime() + ".json");
+    ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class)
+        .dumpThreads(dump.toString(), HotSpotDiagnosticMXBean.ThreadDumpFormat.JSON);
+    try {
+      return Files.readString(dump).contains("\"pty-drop-intake\"");
+    } finally {
+      Files.delete(dump);
+    }
+  }
 
   /** An input that takes nothing until it is let go, then everything. */
   private static final class Held extends OutputStream {
@@ -56,6 +76,36 @@ class DropIntakeTest {
     @Override
     public void close() {
       closed = true;
+    }
+  }
+
+  /** An input whose write, as a full pipe's, ignores an interrupt and returns only once closed. */
+  private static final class Stuck extends OutputStream {
+    final CountDownLatch writing = new CountDownLatch(1);
+    private boolean closed;
+
+    @Override
+    public void write(int b) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public synchronized void write(byte[] bytes, int offset, int length) throws IOException {
+      writing.countDown();
+      while (!closed) {
+        try {
+          wait();
+        } catch (InterruptedException interrupted) {
+          var unused = interrupted;
+        }
+      }
+      throw new IOException("the input was closed");
+    }
+
+    @Override
+    public synchronized void close() {
+      closed = true;
+      notifyAll();
     }
   }
 
@@ -144,6 +194,41 @@ class DropIntakeTest {
     assertEquals("the workspace's tar ended", failed.getMessage());
     assertEquals(
         "the workspace's tar ended", assertThrows(IOException.class, intake::finish).getMessage());
+    assertThrows(IOException.class, () -> intake.put(new byte[] {3}));
     intake.put(new byte[0]);
+  }
+
+  @Test
+  void anInputThatFailsAsItClosesFailsTheFinish() throws Exception {
+    var intake =
+        new DropIntake(
+            new ByteArrayOutputStream() {
+              @Override
+              public void close() throws IOException {
+                throw new IOException("the workspace's tar failed at its end");
+              }
+            });
+    intake.put(new byte[] {1});
+    assertEquals(
+        "the workspace's tar failed at its end",
+        assertThrows(IOException.class, intake::finish).getMessage());
+  }
+
+  @Test
+  void aStopEndsTheWriterWhetherItWaitsForAPieceOrIsStuckInAWrite() throws Exception {
+    new DropIntake(new ByteArrayOutputStream()).stop();
+    while (writing(dir)) {
+      Thread.onSpinWait();
+    }
+    var input = new Stuck();
+    var stuck = new DropIntake(input);
+    stuck.put(new byte[] {1});
+    input.writing.await();
+    stuck.stop();
+    while (writing(dir)) {
+      Thread.onSpinWait();
+    }
+    assertEquals(
+        "the input was closed", assertThrows(IOException.class, stuck::finish).getMessage());
   }
 }

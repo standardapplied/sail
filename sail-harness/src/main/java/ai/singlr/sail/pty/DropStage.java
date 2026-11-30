@@ -70,7 +70,8 @@ final class DropStage {
 
   /**
    * Stages a drop of {@code bytes} into {@code folder} of {@code container}, made first when it is
-   * a session's drops folder: refused when the folder cannot take it or the disk has no room.
+   * a session's drops folder: refused when the folder cannot take it or the disk has no room. A
+   * stage said but not said whole is removed, as its run, ended, cannot remove it.
    */
   static DropStage open(
       FileScripts files, String container, String folder, long bytes, boolean session)
@@ -88,6 +89,7 @@ final class DropStage {
     } catch (IOException unstarted) {
       throw new Drop.Refused(FilesRefusal.FAILED, "The workspace could not be reached; try again.");
     }
+    String path = null;
     try {
       var word = run.field();
       if (!"ready".equals(word)) {
@@ -95,15 +97,19 @@ final class DropStage {
         run.close();
         throw refused;
       }
-      var path = run.field();
+      path = run.field();
       var free = run.field();
-      if (path == null || free == null) {
+      if (free == null) {
         throw new IOException("the stage was not said whole");
       }
       return new DropStage(files, container, folder, run, path, Long.parseLong(free));
     } catch (IOException | NumberFormatException broken) {
-      run.end();
-      run.close();
+      if (path == null) {
+        run.end();
+        run.close();
+      } else {
+        new DropStage(files, container, folder, run, path, 0).remove();
+      }
       throw new Drop.Refused(
           FilesRefusal.FAILED, "The workspace did not stage the drop; try again.");
     }

@@ -1974,7 +1974,7 @@ conn.close()'
 # of 200 files of 5 MB, one cut after a whole file and resumed on a new ticket, and one cut and left
 # past the runner's 2 minutes. Each is judged against the slower of the link's one stream and tar -x
 # and sync of the same payload in that workspace, given as its arguments (MB/s, MB/s, ms).
-readonly DROP_ROWS='import hashlib, json, os, socket, struct, sys, threading, time, urllib.request
+readonly DROP_ROWS='import hashlib, json, os, socket, struct, sys, threading, time, urllib.error, urllib.request
 ip, workspace = sys.argv[1], sys.argv[2]
 link, one, many = float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
 token = sys.stdin.readline().strip()
@@ -1998,22 +1998,36 @@ def read(conn):
 def field(payload, at):
     size = struct.unpack(">i", payload[at:at + 4])[0]
     return payload[at + 4:at + 4 + size], at + 4 + size
+def fail(why):
+    raise SystemExit("failed: " + why)
+def said(kind, payload):
+    if kind == 55:
+        what, at = field(payload, 4)
+        return "refused %s: %s" % (what.decode(errors="replace"), field(payload, at)[0].decode(errors="replace"))
+    if kind == 31:
+        return "refused: %s" % field(payload, 0)[0].decode(errors="replace")
+    if kind == 37:
+        return "refused %s" % field(payload, 4)[0].decode(errors="replace")
+    return "frame %d %r" % (kind, payload[:300])
 def ticket(action):
     asked = urllib.request.Request(
         "http://%s:7071/v1/terminal/tickets" % ip,
         data=json.dumps({"action": action, "project": "acme", "workspace": workspace}).encode(),
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
-    return json.load(urllib.request.urlopen(asked, timeout=30))["ticket"]
+    try:
+        return json.load(urllib.request.urlopen(asked, timeout=30))["ticket"]
+    except urllib.error.HTTPError as refused:
+        fail("a %s ticket was refused: HTTP %d %s" % (action, refused.code, refused.read()[:300].decode(errors="replace")))
 def opened(action):
     conn = socket.create_connection((ip, 7072), timeout=300)
     conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     conn.sendall(b"SAILPTY8")
     if exactly(conn, 8) != b"SAILPTY8":
-        raise SystemExit("not a sail pty host")
+        fail("not a sail pty host")
     conn.sendall(frame(9, text(ticket(action))))
     kind, payload = read(conn)
     if kind != 32:
-        raise SystemExit("a %s ticket was not welcomed: frame %d %r" % (action, kind, payload[:200]))
+        fail("a %s ticket was not welcomed: %s" % (action, said(kind, payload)))
     return conn
 def p95(samples):
     ordered = sorted(samples)
@@ -2070,11 +2084,11 @@ def answer(conn, progress=None):
 def landed(conn, what):
     kind, payload = answer(conn)
     if kind != 69:
-        raise SystemExit("%s was answered frame %d %r" % (what, kind, payload[:300]))
+        fail("%s was answered %s" % (what, said(kind, payload)))
 def ready(conn, what):
     kind, payload = read(conn)
     if kind != 63:
-        raise SystemExit("%s was answered frame %d %r" % (what, kind, payload[:300]))
+        fail("%s was answered %s" % (what, said(kind, payload)))
     return field(payload, 0)[0].decode()
 def dropped(drop, what):
     started = time.monotonic()
@@ -2101,7 +2115,7 @@ def typed(line, done):
     while (done + "-42").encode() not in seen:
         kind, payload = read(terminal)
         if kind == 31:
-            raise SystemExit("the terminal was refused: %r" % payload[:300])
+            fail("the terminal was %s" % said(kind, payload))
         if kind == 20:
             seen += payload[12:]
     return seen
@@ -2134,14 +2148,14 @@ while acked < len(body):
     if kind == 35:
         acked = struct.unpack(">q", payload[4:12])[0]
     elif kind != 54:
-        raise SystemExit("the 20 MiB save was answered frame %d %r" % (kind, payload[:300]))
+        fail("the 20 MiB save was answered %s" % said(kind, payload))
 files.sendall(frame(14, struct.pack(">i", 1) + text(hashlib.sha256(body).digest())))
 while True:
     kind, payload = read(files)
     if kind == 56:
         break
     if kind not in (35, 54):
-        raise SystemExit("the 20 MiB save ended frame %d %r" % (kind, payload[:300]))
+        fail("the 20 MiB save ended %s" % said(kind, payload))
 saved = mbs(len(body), ms(started))
 files.close()
 print("before, the save today of 20 MiB (FilesWrite, 64 KiB chunks, two awaiting their acknowledgement): %.1f MB/s" % saved)
@@ -2159,14 +2173,14 @@ while True:
     if kind == 35:
         acked = struct.unpack(">q", payload[4:12])[0]
     elif kind in (31, 37):
-        raise SystemExit("the 64 MiB upload was refused: frame %d %r" % (kind, payload[:300]))
+        fail("the 64 MiB upload was %s" % said(kind, payload))
 terminal.sendall(frame(14, struct.pack(">i", 7) + text(hashlib.sha256(upload).digest())))
 while True:
     kind, payload = read(terminal)
     if kind == 36:
         break
-    if kind == 37:
-        raise SystemExit("the 64 MiB upload was refused at its end: %r" % payload[:300])
+    if kind in (31, 37):
+        fail("the 64 MiB upload was at its end %s" % said(kind, payload))
 uploaded = mbs(len(upload), ms(started))
 print("before, the terminal upload today of 64 MiB (PutBegin, 32 KiB chunks, two awaiting their acknowledgement): %.1f MB/s" % uploaded)
 idle = echoes(50)
@@ -2223,7 +2237,7 @@ held = (0, 0)
 while held[0] < 2 or held[1] == 0:
     kind, payload = read(conn)
     if kind != 67:
-        raise SystemExit("the drop to cut was answered frame %d %r" % (kind, payload[:300]))
+        fail("the drop to cut was answered %s" % said(kind, payload))
     held = struct.unpack(">qq", payload[:16])
 conn.shutdown(socket.SHUT_RDWR)
 conn.close()
@@ -2232,7 +2246,7 @@ again = opened("files")
 again.sendall(frame(71, text(transfer)))
 kind, payload = read(again)
 if kind != 67:
-    raise SystemExit("the resume was answered frame %d %r" % (kind, payload[:300]))
+    fail("the resume was answered %s" % said(kind, payload))
 entry, received = struct.unpack(">qq", payload[:16])
 cut.send(again, start=(entry, received))
 landed(again, "the resumed drop")
@@ -2263,7 +2277,7 @@ typed("rm -rf /home/dev/fleet-drop*", "removed")
 seq[0] += 1
 terminal.sendall(frame(3, struct.pack(">qi", seq[0], 5) + b"exit\r"))
 if failed:
-    raise SystemExit("; ".join(failed))'
+    fail("; ".join(failed))'
 
 readonly CLOSE_PRIVATELY='handle=$1 api=$2 terminal=$3 status=0
 sudo sail host config set api-listen "$api" > /dev/null || status=1
@@ -2326,8 +2340,8 @@ drop_rows() {
   one=$(sed -n "s|^drop stages on $host: one 1 GiB file: .*; tar -x and sync \([0-9]*\) MB/s.*|\1|p" "$report" | tail -n 1)
   many=$(sed -n "s|^drop stages on $host: 10,000 files of 4 KiB: .*; tar -x and sync \([0-9]*\) ms|\1|p" "$report" | tail -n 1)
   [[ -n $link && -n $one && -n $many ]] || { echo "the link and the stages were not measured first: '$link' '$one' '$many'"; return 1; }
-  said=$(privately "$run" "$host" "$from" "$handle" sail-drop-rows.py "$DROP_ROWS" "$workspace $link $one $many") || status=1
-  printf '%s\n' "$said" | grep -E '^(before|P[0-9]+|gain)' | sed "s/^/drop on $host: /" | tee -a "$report"
+  said=$(privately "$run" "$host" "$from" "$handle" sail-drop-rows.py "$DROP_ROWS" "$workspace $link $one $many" 2>&1) || status=1
+  printf '%s\n' "$said" | grep -E '^(before|P[0-9]+|gain|failed)' | sed "s/^/drop on $host: /" | tee -a "$report"
   [[ $status == 0 ]] || { printf '%s\n' "$said" | tail -n 5; return 1; }
   landed=$(on "$run" "$host" "sudo journalctl --since '-30min' --no-pager -o cat" | grep -F "pty-host: drop-landed " | grep -F "session=$container " | grep -F "bytes=1073741824 " | tail -n 1)
   [[ $landed =~ ms=([0-9]+)\ hash_ms=([0-9]+)\ wait_ms=([0-9]+) ]] || { echo "the host logged no landing of the 1 GiB drop: '$landed'"; return 1; }
