@@ -263,18 +263,28 @@ extension SidebarRowCell.Lead {
 
 extension SidebarRowCell: RenewedRow {
     /// A workspace's row made over as `new`, the same workspace with the same +, draws it: its state
-    /// square, its + in flight as `new`'s and pressed into `new`'s action; whether it is ``held`` its
-    /// owner tells the row shown. Any other row, which holds no control a press stays on, gives way
-    /// to `new`.
+    /// square, or this Mac's workspace's glyph while it is the same, its + in flight as `new`'s and
+    /// pressed into `new`'s action; whether it is ``held`` its owner tells the row shown. Any other
+    /// row, which holds no control a press stays on, gives way to `new`.
     package func renew(as new: NSView) -> Bool {
         guard let plus, let new = new as? SidebarRowCell, new.plus?.title == plus.title, new.name == name, new.indent == indent,
-              case .state = lead, case .state = new.lead
+              Self.drawnInPlace(from: lead, to: new.lead)
         else { return false }
         lead = new.lead
         onPlus = new.onPlus
         if asking != new.asking { asking = new.asking }
         repaint()
         return true
+    }
+
+    /// Whether a row led by `old` draws `new`'s lead in place: a state square is repainted; a glyph's
+    /// tile, made with the row, only while it shows the same.
+    private static func drawnInPlace(from old: Lead, to new: Lead) -> Bool {
+        switch (old, new) {
+        case (.state, .state): true
+        case let (.glyph(was, wasQuiet), .glyph(now, nowQuiet)): was == now && wasQuiet == nowQuiet
+        default: false
+        }
     }
 }
 

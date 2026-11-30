@@ -227,6 +227,17 @@ import Testing
         #expect(try cell() === made && plus.busyWord == NewSessionWords.asking, "kept dock's + says \(plus.busyWord ?? "nothing")")
         panel.list.apply([.item(dock("bare", .stopped, nil, nil))], changed: ["dock"])
         #expect(try cell().map { $0 !== made && $0.plus == nil } == true, "a row whose + went kept it")
+        let local = { (act: String, quiet: Bool) in
+            SailList.Item(id: "dock", name: "dock", voice: "dock", content: SidebarRowCell("dock", lead: .glyph(.folder, quiet: quiet), plus: LocalWords.newShell, look: .light, mono: mono, onPlus: { acts.append(act) }), height: 28)
+        }
+        panel.list.apply([.item(local("found", false))], changed: ["dock"])
+        let folder = try #require(try cell())
+        panel.list.apply([.item(local("closed to Sail", false))], changed: ["dock"])
+        #expect(try cell() === folder && folder.plus?.window === window, "this Mac's folder row was made again around its +")
+        _ = folder.plus.map { $0.sendAction($0.action, to: $0.target) }
+        #expect(acts.last == "closed to Sail", "the kept + of this Mac's row did \(acts)")
+        panel.list.apply([.item(local("quiet", true))], changed: ["dock"])
+        #expect(try cell() !== folder, "a folder row drawn quiet kept its loud glyph")
     }
 
     /// A changed row whose height changed is drawn at its new height, not made over where it stood
