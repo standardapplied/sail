@@ -605,14 +605,16 @@ extension Driver {
     /// between them nothing brighter than that hairline, so the hairline runs on round the tab, one
     /// line, never two over each other. And on the pixel row just above the card: the tab's own
     /// colour, the card's, across its opening, so in light too a tab missing or flat shows; half a
-    /// point past each side its foot, not the chrome, so a foot the strip's frame cuts shows; and
-    /// 6.5 pt out the chrome. The shot's stored bytes are compared with the tokens, its embedded
+    /// point past each side its foot, not the chrome, and in light 3.5 pt past it too, so a foot the
+    /// strip's frame cuts shows; and 6.5 pt out the chrome. In dark, where the foot above the card
+    /// is only a pixel or two wide, the card's top row 2.5 pt past each side is the tab's colour
+    /// ramping over the hairline, not the plain hairline a cut foot leaves. The shot's stored bytes are compared with the tokens, its embedded
     /// profile never applied: they are in the display's colour space (sRGB on CI's Mac, Display P3
     /// on the Air), and every colour compared here, the canvas, the chrome and the hairline, is a
     /// grey, the same in sRGB and P3 within a level, so a coloured sample would first need
     /// converting; applied, the profile reads the dark hairline 14 levels lighter (measured on
     /// CI). Each channel may be 4 levels off, the same in both looks.
-    private func joinSeen(in file: URL) -> (Bool, String) {
+    func joinSeen(in file: URL) -> (Bool, String) {
         let window = shell.window, look = shell.look, strip = shell.thisMac.strip
         guard let tab = strip.tabs.first(where: { $0.isSelected && !$0.isHiddenOrHasHiddenAncestor }), let card = shell.thisMac.superview else { return (true, "no selected tab shown") }
         guard let data = try? Data(contentsOf: file), let image = NSBitmapImageRep(data: data) else { return (false, "the shot \(file.lastPathComponent) could not be read") }
@@ -654,10 +656,18 @@ extension Driver {
             read += 1
             if off(found, canvas) { faults.append(String(format: "above the card x %.1f is ", (Double(column) + 0.5) / scale) + "\(found), not the tab's colour \(canvas)") }
         }
-        for (x, wanted) in [(Double(frame.minX) - 0.5, false), (Double(frame.maxX) + 0.5, false), (Double(frame.minX) - foot - 0.5, true), (Double(frame.maxX) + foot + 0.5, true)] {
+        let inFoot = line == nil ? [Double(frame.minX) - 3.5, Double(frame.maxX) + 3.5].map { ($0, false) } : []
+        for (x, wanted) in [(Double(frame.minX) - 0.5, false), (Double(frame.maxX) + 0.5, false), (Double(frame.minX) - foot - 0.5, true), (Double(frame.maxX) + foot + 0.5, true)] + inFoot {
             guard let found = pixel(Int((x * scale).rounded(.down)), above) else { return (false, String(format: "above the card x %.1f is not in the shot", x)) }
             read += 1
             if off(found, chrome) == wanted { faults.append(String(format: "above the card x %.1f is ", x) + "\(found), " + (wanted ? "not the chrome \(chrome)" : "the chrome, not the tab's foot")) }
+        }
+        for x in line == nil ? [] : [Double(frame.minX) - 2.5, Double(frame.maxX) + 2.5] {
+            for row in rows {
+                guard let found = pixel(Int((x * scale).rounded(.down)), row), let line else { return (false, String(format: "the card's top row at x %.1f is not in the shot", x)) }
+                read += 1
+                if !off(found, line) { faults.append(String(format: "on the card's top row x %.1f is ", x) + "\(found), the card's hairline, not the tab's foot over it") }
+            }
         }
         let shown = faults.prefix(4).joined(separator: "; ") + (faults.count > 4 ? "; and \(faults.count - 4) more" : "")
         let span = String(format: "the card's top rows %d–%d and the row above at %.0fx under the selected tab x %.1f–%.1f, %d pixels", rows.lowerBound, rows.upperBound - 1, scale, frame.minX, frame.maxX, read)
@@ -669,7 +679,8 @@ extension Driver {
     /// and its centre against the band's, within 1 pt; the shown tabs 33 pt tall standing on the
     /// row's foot, within half a point; the first tab `tabsIn` past the card's leading edge, or its
     /// foot just clear of the buttons, or a foot past where AppKit starts the accessory, whichever is further,
-    /// and no tab's foot over a button; the
+    /// and no tab's foot over a button; beside the buttons the strip fitted, to the window's far edge
+    /// (right to left a foot past the first tab), and a tab shown while it shows tabs; the
     /// card's top `bandHeight` down, its edge the row's last line; and no view of the shell over a button.
     func bandGeometry() -> (Bool, String) {
         let window = shell.window
@@ -711,6 +722,13 @@ extension Driver {
                 for view in [shell.rail, card, strip] as [NSView] where view.convert(view.bounds, to: nil).intersects(frame) {
                     misses.append("\(type(of: view)) lies over \(named)")
                 }
+            }
+            let placed = strip.convert(strip.bounds, to: nil)
+            let end = rightToLeft ? min(Double(edge.maxX) - ShellApp.tabsIn, Double(buttons.minX) - TabButton.foot) + TabButton.foot : Double(root.bounds.width)
+            said.append(String(format: "the strip x %.1f–%.1f", placed.minX, placed.maxX))
+            if abs(Double(placed.maxX) - end) >= 0.5 { misses.append(String(format: "the strip ends at %.1f, not %.1f", placed.maxX, end)) }
+            if !strip.add.isHidden, !strip.tabs.isEmpty, !strip.tabs.contains(where: { !$0.isHiddenOrHasHiddenAncestor }) {
+                misses.append("none of the \(strip.tabs.count) tabs shows")
             }
             let onTheRight = buttons.midX > root.bounds.midX
             let gaps = controls.map { onTheRight ? Double(buttons.minX - $0.maxX) : Double($0.minX - buttons.maxX) }

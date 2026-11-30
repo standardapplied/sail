@@ -51,6 +51,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let titleBarRow = NSTitlebarAccessoryViewController()
     private let band = NSToolbar(identifier: "sh.standardapplied.sail.band")
     private var stripInTheWindow: [NSLayoutConstraint] = []
+    private var stripWatch: (any NSObjectProtocol)?
+    private var fitting = false
 
     /// The app from its bundle: the fonts in `Contents/Resources/Fonts`, the host in
     /// `Contents/Helpers/sail`, the look the appearance names. `passkeys` makes the authenticator,
@@ -395,8 +397,16 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         placeTheStrip()
     }
 
+    /// AppKit may give the window its buttons back only after this, the window's frame already
+    /// back, so no resize follows: the strip is fitted once more on the next turn.
     public func windowDidExitFullScreen(_: Notification) {
         placeTheStrip()
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.fitTheStrip(fullScreen: self.window.styleMask.contains(.fullScreen))
+            }
+        }
     }
 
     /// What follows the screen does so only while the window is on it: not from the Dock, nor once
@@ -490,9 +500,23 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// tab. In full screen the strip spans the window. A window showing no buttons leaves the strip
     /// as it is.
     func fitTheStrip(fullScreen: Bool) {
-        let strip = thisMac.strip
-        guard strip.window != nil else { return }
+        guard thisMac.strip.window != nil, !fitting else { return }
         window.contentView?.superview?.layoutSubtreeIfNeeded()
+        fit(fullScreen: fullScreen)
+    }
+
+    /// The strip moved: AppKit places the title bar's accessory as it lays the title bar out, which
+    /// can come after the strip was placed (on the way out of full screen), so it is fitted where
+    /// it now stands. Inside that layout, so it lays nothing out again.
+    private func stripMoved() {
+        guard thisMac.strip.window != nil, !fitting else { return }
+        fit(fullScreen: window.styleMask.contains(.fullScreen))
+    }
+
+    private func fit(fullScreen: Bool) {
+        fitting = true
+        defer { fitting = false }
+        let strip = thisMac.strip
         let card = content.convert(content.bounds, to: nil), rightToLeft = strip.userInterfaceLayoutDirection == .rightToLeft
         guard !fullScreen else {
             strip.leading = (rightToLeft ? Double(root.bounds.width - card.maxX) : Double(card.minX)) + Self.tabsIn
@@ -500,9 +524,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         guard let buttons = Self.buttons(of: window) else { return }
         let start = Double(strip.convert(NSPoint.zero, to: nil).x)
-        let fit = Self.stripFit(card: card, buttons: buttons, start: start, width: Double(window.frame.width), rightToLeft: rightToLeft)
-        strip.leading = fit.leading
-        strip.setFrameSize(NSSize(width: max(0, fit.end - start), height: strip.frame.height))
+        let wanted = Self.stripFit(card: card, buttons: buttons, start: start, width: Double(window.frame.width), rightToLeft: rightToLeft)
+        strip.leading = wanted.leading
+        strip.setFrameSize(NSSize(width: max(0, wanted.end - start), height: strip.frame.height))
     }
 
     /// The strip's frame beside the window buttons, in window x, AppKit having started it at
@@ -591,6 +615,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             content.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Self.cardMargin),
         ])
         cardEdge.place(around: content, in: root)
+        thisMac.strip.postsFrameChangedNotifications = true
+        stripWatch = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: thisMac.strip, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stripMoved() }
+        }
         placeTheStrip()
         rail.onSelect = { [weak self] item in
             guard let self else { return }

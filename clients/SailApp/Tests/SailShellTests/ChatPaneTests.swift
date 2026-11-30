@@ -464,8 +464,8 @@ import Testing
         }
     }
 
-    /// While the files panel shows, the bar's trailing 236 pt over it are its header: the panel's
-    /// surface, its separator up the bar's full height, the folder's name's ink 15 pt past it and
+    /// While the files panel shows, the bar's trailing 236 pt over it are its header: the bar's own
+    /// colour, never the panel's surface, its separator up the bar's full height, the folder's name's ink 15 pt past it and
     /// at least 12 pt before Files, cut with a tooltip when it is long, Files and ⋯ at its end; the
     /// line is cut 12 pt before it. Closed, the line runs to Files. Each tooltip says its words
     /// whole only while they are cut.
@@ -490,11 +490,13 @@ import Testing
         bar.cacheDisplay(in: bar.bounds, to: bitmap)
         let scale = Double(bitmap.pixelsWide) / 900
         func colour(_ x: Double, _ y: Double) -> NSColor? { bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) }
-        func near(_ drawn: NSColor?, _ wanted: NSColor) -> Bool {
+        func near(_ drawn: NSColor?, _ wanted: NSColor, within: Double = 0.06) -> Bool {
             guard let drawn, let wanted = wanted.usingColorSpace(.sRGB) else { return false }
-            return abs(drawn.redComponent - wanted.redComponent) + abs(drawn.greenComponent - wanted.greenComponent) + abs(drawn.blueComponent - wanted.blueComponent) < 0.06
+            return abs(drawn.redComponent - wanted.redComponent) + abs(drawn.greenComponent - wanted.greenComponent) + abs(drawn.blueComponent - wanted.blueComponent) < within
         }
-        #expect(near(colour(segment + 4, 6), NSColor(Tint(look.surface))) && near(colour(segment - 4, 6), NSColor(look.canvas)), "\(name): the panel's header is not on the panel's surface")
+        let header = colour(segment + 4, 6), line = colour(segment - 4, 6)
+        #expect(near(header, NSColor(look.canvas), within: 0.02) && near(line, NSColor(look.canvas), within: 0.02),
+                "\(name): the bar is \(String(describing: line)) and the panel's header \(String(describing: header)), not both the bar's \(look.canvas)")
         for y in [2.0, WorkbenchBar.height / 2, WorkbenchBar.height - 4] {
             #expect(!near(colour(segment, y), NSColor(Tint(look.surface))) && !near(colour(segment, y), NSColor(look.canvas)), "\(name): no separator at \(segment), \(y)")
         }

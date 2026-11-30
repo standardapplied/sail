@@ -85,6 +85,60 @@ import Testing
         #expect(room >= TabButton.foot - 0.5, "the strip \(frame) holds \(room) pt before the first tab \(tab), not its foot")
     }
 
+    /// Out of full screen with the window's frame as it was, so no resize follows, and the window
+    /// buttons shown again only after `windowDidExitFullScreen`, as AppKit may: on the next turn the
+    /// strip is fitted beside them, its first tab at its place and + after it.
+    @Test func leavingFullScreenFitsTheStripOnceTheButtonsAreBack() async throws {
+        let shell = try WorkbenchLookTests.shell(.light)
+        let window = shell.window
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        shell.select(.sessions)
+        shell.thisMac.strip.show(WorkbenchLookTests.items(), selected: TabID(1))
+        shell.placeTheStrip(fullScreen: true)
+        let frame = window.frame
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
+        buttons.forEach { $0.isHidden = true }
+        shell.windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: window))
+        try #require(shell.thisMac.strip.frame.width == 0, "with the buttons hidden the strip is already \(shell.thisMac.strip.frame)")
+        buttons.forEach { $0.isHidden = false }
+        await WorkbenchLookTests.mainQueueTurns()
+        #expect(window.frame == frame, "the window's frame changed: \(window.frame), was \(frame)")
+        try Self.expectFitted(shell, "back from full screen")
+    }
+
+    /// The strip's frame changed by another hand than the fit's, as AppKit's placing the title
+    /// bar's accessory late on the way out of full screen changes it (AppKit allows no one else to
+    /// move it): the strip is fitted again where it stands at once, no resize of the window asked.
+    @Test func theStripIsFittedAgainWheneverItsFrameChanges() throws {
+        let shell = try WorkbenchLookTests.shell(.light)
+        let window = shell.window
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        shell.select(.sessions)
+        let strip = shell.thisMac.strip
+        strip.show(WorkbenchLookTests.items(), selected: TabID(1))
+        shell.placeTheStrip()
+        strip.setFrameSize(NSSize(width: 0, height: strip.frame.height))
+        try Self.expectFitted(shell, "its frame changed")
+    }
+
+    /// The strip beside the window buttons fitted: to the window's far edge (right to left, a foot
+    /// past its first tab), the first tab shown at its place and + shown in the window.
+    static func expectFitted(_ shell: ShellApp, _ label: String) throws {
+        let window = shell.window, strip = shell.thisMac.strip
+        strip.layoutSubtreeIfNeeded()
+        let buttons = try #require(ShellApp.buttons(of: window), "\(label): no window buttons"), card = try #require(shell.thisMac.superview)
+        let placed = strip.convert(strip.bounds, to: nil), edge = card.convert(card.bounds, to: nil), foot = TabButton.foot
+        let rightToLeft = window.windowTitlebarLayoutDirection == .rightToLeft
+        let wanted = rightToLeft ? min(Double(edge.maxX) - ShellApp.tabsIn, Double(buttons.minX) - foot) : max(Double(edge.minX) + ShellApp.tabsIn, Double(buttons.maxX) + foot, Double(placed.minX) + foot)
+        let end = rightToLeft ? wanted + foot : Double(window.frame.width)
+        #expect(abs(Double(placed.maxX) - end) < 0.5, "\(label): the strip \(placed) ends at \(placed.maxX), not \(end)")
+        let first = try #require(strip.tabs.first), tab = first.convert(first.bounds, to: nil), add = strip.add.convert(strip.add.bounds, to: nil)
+        #expect(!first.isHidden && abs((rightToLeft ? Double(tab.maxX) : Double(tab.minX)) - wanted) < 0.5, "\(label): the first tab \(tab), hidden \(first.isHidden), not at \(wanted)")
+        #expect(!strip.add.isHidden && add.minX >= 0 && add.maxX <= window.frame.width, "\(label): + stands at \(add)")
+    }
+
     /// Right to left the strip runs from its right edge, beside the window buttons AppKit puts
     /// there: the first tab ends `leading` from it, the next tab and `+` follow leftward, and a
     /// dragged tab is placed by its middle read from that edge; scrolling, the count stands at the

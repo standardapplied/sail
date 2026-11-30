@@ -213,6 +213,8 @@ struct Step: Decodable {
     var accent: Bool?
     /// The window's title bar: transparent, the platform's buttons, the rail and the pane under it.
     var titleBar: Bool?
+    /// With `shot`: the selected tab's join to the card is read in each look's shot (``Driver/joinSeen(in:)``).
+    var joined: Bool?
     /// Searches everywhere a token could be left for the session token and for `sess_`.
     var sweep: Bool?
     /// The step runs only on a signed build, or only on an unsigned one; skipped otherwise.

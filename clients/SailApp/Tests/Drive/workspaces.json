@@ -1273,7 +1273,7 @@
   {"name": "lw-f4-open-the-files", "barFilesPress": true},
   {"name": "lw-f4-the-files-header", "barFiles": "Hide Files"},
   {"name": "lw-f4-sail-is-empty", "filesSays": "sail is empty.", "filesSaysEnding": "sail is empty."},
-  {"name": "lw-f4-the-tab", "shot": "lw-f4-tab"},
+  {"name": "lw-f4-the-tab", "shot": "lw-f4-tab", "joined": true},
   {"name": "lw-f4-put-the-files-away", "barFilesPress": true},
   {"name": "lw-sails-page", "select": "workspaces"},
   {"name": "lw-choose-sail", "chooseProject": "~/sail-drive/sail"},

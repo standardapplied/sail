@@ -218,7 +218,10 @@ import Testing
     /// window), and left to right where AppKit starts the accessory 9 pt after the buttons (the
     /// owner's Pro). The tab is drawn as the window draws it, cut to the strip and its lane, on the
     /// chrome over the card's top row; on the row just above the card, half a point past the tab's
-    /// side, its foot, not the chrome; 6.5 pt out, the chrome. Both looks, 1x and 2x.
+    /// side, its foot, not the chrome, and in light 3.5 pt past it too; in dark, whose foot above the
+    /// card is a pixel or two wide, the card's top row 2.5 pt past the side the tab's colour ramping
+    /// over it, not the plain hairline; 6.5 pt out, the chrome. So a strip ending a point or five
+    /// past the tab cannot pass. Both looks, 1x and 2x.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
     func theFirstTabsFootBesideTheButtonsIsWhole(_ named: (String, Look), _ scale: Double) throws {
         let (name, look) = named, width = 1024.0, foot = TabButton.foot
@@ -242,6 +245,13 @@ import Testing
             let reached = drawn.at(side + out * 0.5, above), past = drawn.at(side + out * (foot + 0.5), above)
             #expect(!Self.near(reached, look.chrome, within: 4), "\(label): half a point past the first tab's side at \(side) the title bar draws the chrome \(reached), not its foot: the strip, \(start)–\(fit.end), cuts it")
             #expect(Self.near(past, look.chrome, within: 4), "\(label): 6.5 pt past the first tab's side the pixel is \(past), not the chrome")
+            if look.cardEdge == nil {
+                let inFoot = drawn.at(side + out * 3.5, above)
+                #expect(!Self.near(inFoot, look.chrome, within: 4), "\(label): 3.5 pt past the first tab's side the title bar draws the chrome \(inFoot), not its foot: the strip, \(start)–\(fit.end), cuts it")
+            } else {
+                let onTheRow = drawn.at(side + out * 2.5, Double(tab.bounds.height) - 0.5 / scale)
+                #expect(!Self.near(onTheRow, Self.cardsTopRow(look), within: 4), "\(label): 2.5 pt past the first tab's side the card's top row is its plain hairline \(onTheRow), not the foot over it: the strip, \(start)–\(fit.end), cuts it")
+            }
         }
     }
 

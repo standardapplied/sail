@@ -29,8 +29,9 @@ package struct BarShown {
 /// The bar over every tab, 46 pt: one quiet line saying what the focused pane is and where (its
 /// state's glyph and word after a chat's), then Files and ⋯ (the tab's menu) at the trailing end.
 /// While the files panel shows, the bar's trailing `panel` points, over the panel, are the panel's
-/// header: its separator runs up through the bar, its folder's name at its leading edge, Files and
-/// ⋯ at its end; the line is cut before it. Files and ⋯ moved under a still pointer (Files 4 pt
+/// header, in the bar's own colour, so the bar is one surface across and a selected tab standing
+/// over either part opens into the same colour: the panel's separator runs up through the bar, its
+/// folder's name at its leading edge, Files and ⋯ at its end; the line is cut before it. Files and ⋯ moved under a still pointer (Files 4 pt
 /// as the panel shows or hides) answer the pointer where they now are.
 @MainActor
 final class WorkbenchBar: NSView {
@@ -239,13 +240,10 @@ final class WorkbenchBar: NSView {
         return (ChatInk.labelPadding + span.0, ChatInk.labelPadding + span.1)
     }
 
-    /// Its hairline along the foot; the panel's header on the panel's surface, its separator up
-    /// the bar's full height.
+    /// Its hairline along the foot; over the panel, the panel's separator up the bar's full height.
     override func draw(_: NSRect) {
         if let panel {
             let segment = mirrored(NSRect(x: Double(bounds.width) - panel, y: 0, width: panel, height: Self.height))
-            NSColor(Tint(ink.look.surface)).setFill()
-            segment.fill()
             NSColor(ink.look.separator).setFill()
             let edge = userInterfaceLayoutDirection == .rightToLeft ? Double(segment.maxX) - Look.hairline : Double(segment.minX)
             NSRect(x: edge, y: 0, width: Look.hairline, height: Self.height).fill()

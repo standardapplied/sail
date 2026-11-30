@@ -97,7 +97,12 @@ extension Driver {
             return (reached, "the field is \(field() == nil ? "closed" : "open"); the keys are with \(holder)")
         }
         if let name = step.shot {
-            return await inBothLooks(name) { file in await self.capture(.window(self.shell.window.windowNumber), to: file) }
+            var joins: [(Bool, String)] = []
+            let (taken, said) = await inBothLooks(name) { file in
+                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                if step.joined == true { joins.append(self.joinSeen(in: file)) }
+            }
+            return (taken && joins.allSatisfy(\.0), ([said] + joins.map(\.1)).joined(separator: " | "))
         }
         if let listed = step.tabsMenu {
             return await tabsMenu(listed, choosing: step.chooseTab, within: step.seconds ?? 5)
