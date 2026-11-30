@@ -276,6 +276,11 @@ struct Step: Decodable {
     /// title chosen while the menu is open (AppKit's own `performActionForItem`: a posted event does
     /// not reach a menu while AppKit tracks it).
     var menuItem: [String]?
+    /// `[project, row, item]`: that Workspaces row's ⋯ pressed while its session count is answered:
+    /// its sessions held and asked again as the Workspaces page shows, the row chosen, the mouse-down
+    /// on its ⋯, the count answered and drawn, and only then the mouse-up; the press must open its
+    /// menu, the one holding `item`, which is put away.
+    var menuAsCounted: [String]?
     /// The focused pane says ending it may end a program (true: the cursor has left the shell's
     /// marked prompt, as a command it runs moves it), within `seconds` (10 by default): a close sent
     /// before the shell has answered a command's Return finds the cursor still at the prompt.
