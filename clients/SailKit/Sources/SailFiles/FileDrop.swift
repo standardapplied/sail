@@ -361,7 +361,7 @@ public final class FileDrop: Sendable {
             guard !item.entry.folder else { return nil }
             let reader: DropReader
             do throws(DropReader.Refusal) {
-                reader = try DropReader(item.local, as: item.entry)
+                reader = try DropReader.open(item)
             } catch {
                 return .unsendable(Self.unreadable(item.entry.path, error))
             }

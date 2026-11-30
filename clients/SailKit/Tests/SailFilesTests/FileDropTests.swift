@@ -414,8 +414,7 @@ import Testing
     }
 
     /// The open file's own stat decides whether it reads as the walk found it: not a regular file is
-    /// unreadable; on macOS a placeholder iCloud has yet to download is said so before its size is
-    /// asked; another size or time is changed.
+    /// unreadable; another size or time is changed.
     @Test func anOpenFilesStatDecidesWhetherItIsReadAsTheWalkFoundIt() {
         let entry = DropEntry(path: "a.txt", folder: false, executable: false, mtimeSeconds: 1_700_000_000, size: 3)
         var status = stat()
@@ -433,10 +432,26 @@ import Testing
         var fifo = status
         fifo.st_mode = S_IFIFO | 0o644
         #expect(DropReader.refusal(fifo, for: entry) == .unreadable)
+    }
+
+    /// A placeholder iCloud has yet to download is found by the walk's own `lstat`, which never
+    /// downloads it, and refused by name without being opened, as opening one downloads it: its
+    /// path is never asked, so one that is not there is still said not on this Mac.
+    @Test func aPlaceholderIsRefusedByNameAndNeverOpened() {
+        let entry = DropEntry(path: "a.txt", folder: false, executable: false, mtimeSeconds: 1_700_000_000, size: 3)
+        let nowhere = "/nonexistent/a.txt"
+        #expect(throws: DropReader.Refusal.notOnThisMac) {
+            _ = try DropReader.open(DropWalk.Item(local: nowhere, entry: entry, clash: nil, placeholder: true))
+        }
+        #expect(throws: DropReader.Refusal.unreadable) {
+            _ = try DropReader.open(DropWalk.Item(local: nowhere, entry: entry, clash: nil, placeholder: false))
+        }
+        var status = stat()
+        status.st_mode = S_IFREG | 0o644
+        #expect(!DropReader.isPlaceholder(status))
         #if canImport(Darwin)
-        var placeholder = other
-        placeholder.st_flags = 0x4000_0000
-        #expect(DropReader.refusal(placeholder, for: entry) == .notOnThisMac)
+        status.st_flags = 0x4000_0000
+        #expect(DropReader.isPlaceholder(status))
         #endif
     }
 

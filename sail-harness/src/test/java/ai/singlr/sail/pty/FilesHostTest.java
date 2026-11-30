@@ -290,17 +290,21 @@ class FilesHostTest {
   }
 
   /**
-   * The host sweeps a workspace's home of what drops left as it makes the workspace's lock, once
-   * for every connection sharing that lock.
+   * The host sweeps a workspace's home of what drops left once its lock was made, once for every
+   * connection sharing that lock: a few seconds later, at its tick, so the sweep never runs beside
+   * the stage of a drop that came with the lock; with no drop begun all the same.
    */
   @Test
-  void aWorkspacesDropsAreSweptOnceAsItsLockIsMade() throws Exception {
+  void aWorkspacesDropsAreSweptOnceSoonAfterItsLockIsMade() throws Exception {
     open("tok-mady");
     open("tok-mady");
-    while (sweeps.isEmpty()) {
-      Thread.onSpinWait();
-    }
+    var made = now.get();
+    host.tick(made + PtySessionHost.SWEEP_AFTER.toNanos() - 1);
+    assertEquals(List.of(), sweeps, "no sweep while a drop that came with the lock begins");
+    host.tick(made + PtySessionHost.SWEEP_AFTER.toNanos());
+    DropsTest.awaitSeen(() -> !sweeps.isEmpty(), "the workspace's drops to be swept");
     assertEquals(0, sweeps.getFirst().waitFor());
+    host.tick(made + 2 * PtySessionHost.SWEEP_AFTER.toNanos());
     assertEquals(1, sweeps.size(), "one lock, one sweep");
   }
 
@@ -449,9 +453,7 @@ class FilesHostTest {
       PtyWire.write(mady, new PtyMessage.Kill("in-dock"));
       assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
     }
-    while (Files.exists(drops)) {
-      Thread.onSpinWait();
-    }
+    DropsTest.awaitSeen(() -> !Files.exists(drops), "the session's drops folder to be removed");
     assertTrue(Files.exists(home.resolve("a.txt")), "a drop into the tree stays");
   }
 

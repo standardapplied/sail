@@ -5,14 +5,19 @@
 
 package ai.singlr.sail.engine;
 
+import com.sun.management.HotSpotDiagnosticMXBean;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -71,8 +76,60 @@ public final class ClosesWhatItOpens implements BeforeAllCallback, AfterAllCallb
 
   private record Before(Map<String, Object> open) {}
 
+  /**
+   * Who started a process whose pipes with the fork are open on each target, by {@link #started}.
+   */
+  private static final Map<String, String> STARTED = new ConcurrentHashMap<>();
+
+  /** The class whose tests run in the fork now. */
+  private static volatile String running = "no class";
+
+  /**
+   * Starts {@code builder}'s process, saying {@code what} it runs, each pipe it opened with the
+   * fork recorded by what it is open on, so a pipe left open names its process: its pid, {@code
+   * what}, the thread that started it and the class running then. Starts are recorded one at a
+   * time; a pipe another thread opens meanwhile may be named for it, so a name is a lead.
+   */
+  public static synchronized Process started(ProcessBuilder builder, String what)
+      throws IOException {
+    var before = pipes();
+    var process = builder.start();
+    var by =
+        process.pid()
+            + " "
+            + what
+            + " (thread "
+            + Thread.currentThread().getName()
+            + " in "
+            + running
+            + ")";
+    pipes().stream().filter(pipe -> !before.contains(pipe)).forEach(pipe -> STARTED.put(pipe, by));
+    return process;
+  }
+
+  private static Set<String> pipes() throws IOException {
+    var pipes = new HashSet<String>();
+    if (!Files.isDirectory(PROC_FD)) {
+      return pipes;
+    }
+    try (var fds = Files.list(PROC_FD)) {
+      for (var fd : fds.toList()) {
+        try {
+          var target = Files.readSymbolicLink(fd).toString();
+          if (target.startsWith("pipe:")) {
+            pipes.add(target);
+          }
+        } catch (FileSystemException closedMeanwhile) {
+          var unused = closedMeanwhile;
+        }
+      }
+    }
+    return pipes;
+  }
+
   @Override
   public void beforeAll(ExtensionContext context) throws IOException, ClassNotFoundException {
+    running = context.getRequiredTestClass().getName();
     if (Files.isDirectory(PROC_FD)) {
       context.getStore(NAMESPACE).put(Before.class, new Before(baseline()));
     }
@@ -114,7 +171,13 @@ public final class ClosesWhatItOpens implements BeforeAllCallback, AfterAllCallb
       try {
         var target = Files.readSymbolicLink(PROC_FD.resolve(number)).toString();
         if (THE_FORKS.stream().noneMatch(kind -> kind.test(target))) {
-          left.add(number + " " + target);
+          left.add(
+              number
+                  + " "
+                  + target
+                  + Optional.ofNullable(STARTED.get(target))
+                      .map(by -> " started by " + by)
+                      .orElse(""));
           targets.add(target);
         }
       } catch (FileSystemException closedMeanwhile) {
@@ -129,8 +192,9 @@ public final class ClosesWhatItOpens implements BeforeAllCallback, AfterAllCallb
 
   /**
    * Who may hold {@code targets} open with the fork: each process it started that still runs, by
-   * its pid and command line and which of them it holds too (a pipe's other end), and the fork's
-   * own threads by name, so a leftover names the class that started it.
+   * its pid and command line and which of them it holds too (a pipe's other end), and every thread
+   * of the fork with its stack, virtual ones among them, so a leftover names the class that started
+   * it and the thread that holds it.
    */
   private static String holders(List<String> targets) {
     var processes =
@@ -144,12 +208,30 @@ public final class ClosesWhatItOpens implements BeforeAllCallback, AfterAllCallb
                         + " holding "
                         + targets.stream().filter(target -> holds(child.pid(), target)).toList())
             .toList();
-    var threads =
-        Thread.getAllStackTraces().keySet().stream().map(Thread::getName).sorted().toList();
     return "processes still running: "
         + (processes.isEmpty() ? "none" : String.join("; ", processes))
         + "; threads: "
-        + String.join(", ", threads);
+        + threads();
+  }
+
+  /**
+   * Every thread of the fork with its stack, as the JDK dumps them in JSON: virtual threads too,
+   * which {@link Thread#getAllStackTraces} leaves out, though every worker of the host's is one.
+   */
+  private static String threads() {
+    try {
+      var dump = Files.createTempDirectory("closes-what-it-opens").resolve("threads.json");
+      try {
+        ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class)
+            .dumpThreads(dump.toString(), HotSpotDiagnosticMXBean.ThreadDumpFormat.JSON);
+        return Files.readString(dump);
+      } finally {
+        Files.deleteIfExists(dump);
+        Files.deleteIfExists(dump.getParent());
+      }
+    } catch (IOException unwritten) {
+      return "(no thread dump: " + unwritten.getMessage() + ")";
+    }
   }
 
   private static boolean holds(long pid, String target) {

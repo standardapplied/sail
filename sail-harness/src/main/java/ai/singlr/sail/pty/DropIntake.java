@@ -19,7 +19,9 @@ import java.util.concurrent.TimeUnit;
  * socket being read, so a slow disk slows the sender through TCP and the host holds at most {@link
  * #HELD} pieces and the one being written. Small pieces (a tar header, a small file) are gathered
  * into writes of up to {@link #GATHERED} bytes, flushed whenever nothing more is held, so a tree of
- * many small files costs the pipe a write per {@link #GATHERED}, not three per file.
+ * many small files costs the pipe a write per {@link #GATHERED}, not three per file. Each write
+ * into the workspace is said ({@link #onWritten}), so a drop whose workspace still takes its bytes
+ * is moving, its stream's end among them.
  */
 final class DropIntake {
 
@@ -35,6 +37,7 @@ final class DropIntake {
   private final OutputStream input;
   private final Thread writer;
   private volatile IOException failed;
+  private volatile Runnable written = () -> {};
 
   DropIntake(OutputStream input) {
     this.input = input;
@@ -48,6 +51,11 @@ final class DropIntake {
     }
     hand(piece);
     requireWriting();
+  }
+
+  /** Runs {@code then} after each write into the workspace, from the thread that wrote. */
+  void onWritten(Runnable then) {
+    written = then;
   }
 
   /** Writes what is held, closes the input, and waits for both; throws when a write failed. */
@@ -72,6 +80,7 @@ final class DropIntake {
     var piece = pieces.poll();
     if (piece == null) {
       out.flush();
+      written.run();
       piece = pieces.take();
     }
     return piece;
@@ -97,6 +106,7 @@ final class DropIntake {
     try (var out = new BufferedOutputStream(input, GATHERED)) {
       for (var piece = next(out); piece != END; piece = next(out)) {
         out.write(piece);
+        written.run();
       }
     } catch (IOException broken) {
       failed = broken;

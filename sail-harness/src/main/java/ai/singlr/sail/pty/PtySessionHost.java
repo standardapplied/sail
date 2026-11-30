@@ -220,6 +220,12 @@ public final class PtySessionHost implements AutoCloseable {
   private final Set<Served> served = ConcurrentHashMap.newKeySet();
 
   /**
+   * When each workspace's drops are next swept, by its instance, on the network's clock: due {@link
+   * #SWEEP_AFTER} once its lock was made, and run by the first {@link #tick} at or past it.
+   */
+  private final Map<String, Long> sweepsDue = new ConcurrentHashMap<>();
+
+  /**
    * Each served workspace's write lock, by its instance, which every files connection to it shares
    * (F2): made with the workspace's first connection and dropped by {@link #forget} once its last
    * is gone and no save holds it, both under {@code served}'s monitor.
@@ -279,6 +285,13 @@ public final class PtySessionHost implements AutoCloseable {
 
   /** How long a files connection being ended may take to hear why before it is closed anyway. */
   static final Duration TOLD = Duration.ofSeconds(5);
+
+  /**
+   * How long after a workspace's lock is made its drops are swept ({@link #sweepDrops}): past the
+   * begin of a drop that came with the lock, so the sweep's exec never runs beside its stage's,
+   * which sweeps the stages itself.
+   */
+  static final Duration SWEEP_AFTER = Duration.ofSeconds(5);
 
   /**
    * What a connection's principal is resolved again from at every sweep: the token its unix {@code
@@ -493,12 +506,19 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   /**
-   * One pass of the TCP door at {@code nowNanos}: it binds its address once it can, and closes the
-   * connections that presented no ticket in time ({@link PtyTcpDoor#tick}). The production timer
-   * drives it each second; tests drive it with synthetic time. Nothing on a host with no door.
+   * One pass at {@code nowNanos}: the TCP door binds its address once it can, and closes the
+   * connections that presented no ticket in time ({@link PtyTcpDoor#tick}), on a host with one;
+   * each workspace's drops due a sweep are swept. The production timer drives it each second; tests
+   * drive it with synthetic time.
    */
   public void tick(long nowNanos) {
     door.ifPresent(tcp -> tcp.tick(nowNanos));
+    sweepsDue.forEach(
+        (instance, due) -> {
+          if (nowNanos - due >= 0 && sweepsDue.remove(instance, due)) {
+            sweepDrops(instance);
+          }
+        });
   }
 
   /** The address the host listens on over TCP, once its door is bound. */
@@ -1476,8 +1496,9 @@ public final class PtySessionHost implements AutoCloseable {
 
   /**
    * Sweeps workspace {@code instance}'s home of what drops left that nothing ended ({@link
-   * FileScripts#DROP_SWEEP}), its live sessions' drops folders kept, on a thread of its own, as its
-   * lock is made anew: after a restart, or once it was stopped, what is on disk says what is left.
+   * FileScripts#DROP_SWEEP}), its live sessions' drops folders kept, on a thread of its own, once
+   * its lock was made anew ({@link #SWEEP_AFTER}): after a restart, or once it was stopped, what is
+   * on disk says what is left.
    */
   private void sweepDrops(String instance) {
     var live =
@@ -2012,7 +2033,8 @@ public final class PtySessionHost implements AutoCloseable {
           writeLocks.computeIfAbsent(
               instance,
               unused -> {
-                sweepDrops(instance);
+                sweepsDue.putIfAbsent(
+                    instance, network.clock().getAsLong() + SWEEP_AFTER.toNanos());
                 return new FilesConnection.WorkspaceLock(() -> forget(instance));
               });
       var changes =

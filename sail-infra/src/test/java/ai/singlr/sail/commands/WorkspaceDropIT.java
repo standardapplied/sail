@@ -307,7 +307,7 @@ class WorkspaceDropIT extends AbstractIncusIT {
    * A workspace stopped outside Sail mid-drop: the drop is refused in the runner's own words on its
    * own connection, nothing is added, and the stage the stop left on disk (its run killed, its
    * removal unreachable) is swept, however young, once the workspace is started and its files
-   * opened: a recorded stage no process works in.
+   * opened, at the host's tick a few seconds later: a recorded stage no process works in.
    */
   private void aStoppedWorkspaceLeavesNothing(PtySessionHost host) throws Exception {
     var bytes = randomBytes(64 << 20);
@@ -346,6 +346,7 @@ class WorkspaceDropIT extends AbstractIncusIT {
         PtyWire.write(next, new PtyMessage.FilesStat(1, FOLDER));
         assertInstanceOf(PtyMessage.FilesEntry.class, answer(next));
       }
+      host.tick(System.nanoTime());
     }
     assertTrue(!landedHere("stopped.bin"), "nothing of it landed");
     awaitNoScripts();

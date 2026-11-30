@@ -2349,11 +2349,13 @@ left = stages.split(b"stages-")[-1].split(b"-left")[0] if b"-left" in stages els
 print("P9 a connection cut and left past 2 minutes: the resume answered frame %d %r, %s stages left, %s" % (kind, field(payload, 4)[0].decode(errors="replace") if kind == 55 else "", left.decode(errors="replace"), "nothing added" if b"fleet-drop-lost" not in typed("ls /home/dev", "listed") else "the file was added"))
 if kind != 55 or field(payload, 4)[0] != b"not_resumable" or left != b"0":
     failed.append("P9 a drop past 2 minutes left something or resumed")
-def begun(name):
+def sixteen(name):
     drop = Drop("/home/dev", [name])
     drop.file(name, 16 * MIB)
+    return drop
+def begun(name):
     conn = opened("files")
-    conn.sendall(drop.begin()[0])
+    conn.sendall(sixteen(name).begin()[0])
     return conn
 def staged(name, what):
     conn = begun(name)
@@ -2375,13 +2377,18 @@ cancelled(third)
 cancelled(kept)
 again = opened("files")
 again.sendall(frame(71, text(transfer)))
-resumed = read(again)[0]
-cancelled(again)
+resumed, position = read(again)
+whole = "not resumed"
+if resumed == 67:
+    sixteen("fleet-drop-a.bin").send(again, start=struct.unpack(">qq", position[:16]))
+    landing, answered = answer(again)
+    whole = said(landing, answered) if landing != 69 else typed("echo size-$(stat -c %s /home/dev/fleet-drop-a.bin)-bytes", "sized").split(b"size-")[-1].split(b"-bytes")[0].decode(errors="replace") + " bytes"
+again.close()
 stages = typed("echo stages-$(ls -a /home/dev | grep -c \"^[.]sail-save-\")-left", "counted")
 left = stages.split(b"stages-")[-1].split(b"-left")[0] if b"-left" in stages else b"?"
-print("P11 a third drop while two of the person are under way, one parked by its connection closed without a word: %s; the second cancelled, the parked one resumed (frame %d) and cancelled, %s stages left" % (said(kind, payload), resumed, left.decode(errors="replace")))
-if said(kind, payload) != "refused busy: You have 2 drops under way, the most one person may; drop again once one has ended." or resumed != 67 or left != b"0":
-    failed.append("P11 a third drop was not refused busy while two were under way, or a cancelled one left a stage")
+print("P11 a third drop while two of the person are under way, one parked by its connection closed without a word: %s; the second cancelled once its begin swept the stages, the parked one live among them; the parked one resumed (frame %d) and landed whole: %s; %s stages left" % (said(kind, payload), resumed, whole, left.decode(errors="replace")))
+if said(kind, payload) != "refused busy: You have 2 drops under way, the most one person may; drop again once one has ended." or resumed != 67 or whole != "%d bytes" % (16 * MIB) or left != b"0":
+    failed.append("P11 a third drop was not refused busy while two were under way, the parked one did not land whole after another begin swept, or a drop left a stage")
 typed("rm -rf /home/dev/fleet-drop*", "removed")
 seq[0] += 1
 terminal.sendall(frame(3, struct.pack(">qi", seq[0], 5) + b"exit\r"))

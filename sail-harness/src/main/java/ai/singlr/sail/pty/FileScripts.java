@@ -552,7 +552,7 @@ final class FileScripts {
       """
       stuck_save() {
         local now held changed
-        now=$(date +%%s)
+        printf -v now '%%(%%s)T' -1
         while IFS= read -r -d '' held; do
           case $held in "$home"/*) ;; *) continue ;; esac
           [ -z "${mine["$held"]+x}" ] || continue
@@ -664,13 +664,16 @@ final class FileScripts {
    * stage from before it is recorded until it landed) and each record whose stage is gone: a record
    * not naming a stage of the shape, in a folder of the home reached through no link, is dropped
    * unread. So what a host's restart or a stopped workspace left is found in one place, never by
-   * walking the home, and swept however young.
+   * walking the home, and swept however young. Nothing is swept while {@code ~/.sail}, its drops
+   * folder or the records' folder is a link ({@code unlinked}), so a sweep never follows one out.
    */
   static final String STAGES =
       """
       stages=$home/%1$s/.stages
+      unlinked() { [ ! -L "$home/.sail" ] && [ ! -L "$home/%1$s" ] && [ ! -L "$stages" ]; }
       sweep_stages() {
         local record old pattern
+        unlinked || return 0
         for record in "$stages"/*; do
           [ -L "$record" ] || continue
           old=$(readlink -- "$record")
@@ -695,23 +698,24 @@ final class FileScripts {
    * drops left that nothing ended is swept ({@link #STAGES}), and the disk asked for the room (the
    * bytes free printed for a full one, measured once a stage it made is gone). When {@code $4}
    * names the save bound in seconds, it first reads the temporaries of the saves this host runs,
-   * each NUL-terminated, then an empty one, and asks for a stuck save ({@link #STUCK_SAVE}), so a
-   * drop's begin is one exec. It makes the stage, a hidden folder of a save's temporary's shape,
-   * which no listing or watch shows and no name Sail makes can take, holding a {@code .gitignore}
-   * of {@code *} before anything else, so git never shows or adds what it holds, and the folder
-   * {@code d} the drop unpacks in, and records it in {@link #STAGES}'s folder once it works in it.
-   * It says {@code ready}, the stage, the bytes free and the stuck save found (blank for none, or
-   * when not asked), and unpacks the rest of its input with {@code tar} in {@code d}, its working
-   * folder, as the dev user, owning nothing it was told and keeping no mode beyond the umask's.
-   * Tar's first complaint (a full disk, a name unpacked twice) kills it, as GNU tar goes on reading
-   * past a file it could not write, so the run ends at once and the host's next write into it
-   * fails, rather than the rest of the drop streaming into a full disk; its warnings are off, so
-   * only an error complains. Once tar has ended well it says {@code staged} and stays there, saying
-   * a NUL each second until its output is closed, so the stage is held, and never swept ({@link
-   * #DROP_SWEEP}), from before its first byte until {@link #DROP_LAND} has landed it, and the run
-   * ends on its own once the host lets it go, however its exec is ended; otherwise it removes the
-   * stage, printing the bytes free when the disk filled. No process ever holds the stage itself
-   * open, so it is never taken for a stuck save ({@link #STUCK}).
+   * each NUL-terminated, then an empty one. It makes the stage, a hidden folder of a save's
+   * temporary's shape, which no listing or watch shows and no name Sail makes can take, holding a
+   * {@code .gitignore} of {@code *} before anything else, so git never shows or adds what it holds,
+   * and the folder {@code d} the drop unpacks in, and records it in {@link #STAGES}'s folder once
+   * it works in it. It says {@code ready}, the stage and the bytes free; then, so a drop's begin is
+   * one exec whose first answer never waits on the ask, the stuck save it found when {@code $4}
+   * named the bound ({@link #STUCK_SAVE}; blank for none, or when not asked), before it takes a
+   * byte; and unpacks the rest of its input with {@code tar} in {@code d}, its working folder, as
+   * the dev user, owning nothing it was told and keeping no mode beyond the umask's. Tar's first
+   * complaint (a full disk, a name unpacked twice) kills it, as GNU tar goes on reading past a file
+   * it could not write, so the run ends at once and the host's next write into it fails, rather
+   * than the rest of the drop streaming into a full disk; its warnings are off, so only an error
+   * complains. Once tar has ended well it says {@code staged} and stays there, saying a NUL each
+   * second until its output is closed, so the stage is held, and never swept ({@link #DROP_SWEEP}),
+   * from before its first byte until {@link #DROP_LAND} has landed it, and the run ends on its own
+   * once the host lets it go, however its exec is ended; otherwise it removes the stage, printing
+   * the bytes free when the disk filled. No process ever holds the stage itself open, so it is
+   * never taken for a stuck save ({@link #STUCK}).
    */
   static final String DROP_STAGE =
       RESOLVE
@@ -729,10 +733,8 @@ final class FileScripts {
           [ -d "$at" ] || exit 24
           dir=$at
           sweep_stages
-          stuck=
-          [ -z "$bound" ] || stuck_save "$bound" || stuck=
-          free() { df -B1 --output=avail -- "$dir" 2>/dev/null | tail -n 1 | tr -d ' '; }
-          room=$(free)
+          measure() { room=$(df -B1 --output=avail -- "$dir" 2>/dev/null); room=${room##*[!0-9]}; }
+          measure
           [ "${room:-0}" -ge "$size" ] || { printf '%%s\\0' "${room:-0}"; exit 42; }
           stage=$(mktemp -d --suffix=.part -- "$dir/%1$sXXXXXXXXXX" 2>/dev/null) || exit 21
           record=
@@ -740,14 +742,17 @@ final class FileScripts {
           printf '*\\n' > "$stage/.gitignore" && mkdir -- "$stage/d" && cd -- "$stage/d" || exit 21
           mkdir -p -- "$stages" 2>/dev/null && ln -s -- "$stage" "$stages/${stage##*/%1$s}" 2>/dev/null || exit 21
           record=$stages/${stage##*/%1$s}
-          printf 'ready\\0%%s\\0%%s\\0%%s\\0' "$stage" "$room" "$stuck"
+          printf 'ready\\0%%s\\0%%s\\0' "$stage" "$room"
+          stuck=
+          [ -z "$bound" ] || stuck_save "$bound" || stuck=
+          printf '%%s\\0' "$stuck"
           umask 022
           { printf '%%s\\n' "$BASHPID"
             exec tar -x -f - --no-same-owner --no-same-permissions --keep-old-files --warning=none 2>&1 > /dev/null
           } | { IFS= read -r tar; ! IFS= read -r _ || kill -KILL "$tar" 2>/dev/null; }
           if [ "${PIPESTATUS[0]}" != 0 ]; then
             cd / && rm -rf --one-file-system -- "$stage"
-            room=$(free)
+            measure
             [ "${room:-0}" -lt 1048576 ] && { printf '%%s\\0' "${room:-0}"; exit 42; }
             exit 43
           fi
@@ -828,6 +833,7 @@ final class FileScripts {
           + """
           declare -A live=()
           while IFS= read -r -d '' session; do live["$session"]=1; done
+          unlinked || exit 0
           for old in "$home"/%1$s/*; do
             [ -d "$old" ] && [ ! -L "$old" ] || continue
             [ -n "${live["${old##*/}"]+x}" ] || rm -rf --one-file-system -- "$old"

@@ -13,12 +13,15 @@ import SailTerminalWire
 /// stream, a resume) rather than held, so a drop holds one folder's names at a time however many
 /// items it has.
 struct DropWalk: Sendable {
-    /// One entry: where it is read on this Mac, how the runner is told of it, and, for a top-level
-    /// item, its answer where its name is taken.
+    /// One entry: where it is read on this Mac, how the runner is told of it, for a top-level item
+    /// its answer where its name is taken, and whether the walk's own `lstat` found it a placeholder
+    /// iCloud has yet to download, which is refused by name and never opened, as opening one
+    /// downloads it.
     struct Item {
         let local: String
         let entry: DropEntry
         let clash: DropClash?
+        let placeholder: Bool
     }
 
     /// What a whole walk found: its entries and bytes, what it skipped, and its top-level items, each
@@ -56,15 +59,15 @@ struct DropWalk: Sendable {
     }
 
     /// The whole walk's totals: refused when two top-level items have one name, or a file cannot be
-    /// read as it was found, each file opened once and closed, so the drop fails before its first
-    /// byte rather than after the ones before it.
+    /// read as it was found, each file opened once and closed (a placeholder never), so the drop
+    /// fails before its first byte rather than after the ones before it.
     func totals() throws -> Totals {
         var totals = Totals()
         var named = Set<String>()
         totals.skipped = try walk { item in
             if !item.entry.folder {
                 do throws(DropReader.Refusal) {
-                    _ = try DropReader(item.local, as: item.entry)
+                    _ = try DropReader.open(item)
                 } catch {
                     throw Unreadable(path: item.entry.path, refusal: error)
                 }
@@ -92,7 +95,7 @@ struct DropWalk: Sendable {
             path: FileName(path), folder: folder, executable: !folder && status.st_mode & S_IXUSR != 0,
             mtimeSeconds: Int64(Self.mtime(status)), size: folder ? 0 : Int64(status.st_size)
         )
-        guard try visit(Item(local: local, entry: entry, clash: clash)) else { return false }
+        guard try visit(Item(local: local, entry: entry, clash: clash, placeholder: DropReader.isPlaceholder(status))) else { return false }
         guard folder else { return true }
         guard let listed = try? FileManager.default.contentsOfDirectory(atPath: local) else { throw Unreadable(path: entry.path) }
         for name in listed.filter({ $0 != ".DS_Store" }).sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
@@ -118,8 +121,8 @@ struct DropWalk: Sendable {
 /// A file read in chunks into one buffer kept for the whole drop, so a drop of any size holds one
 /// chunk of its bytes. It is opened without following a link or waiting on what is not a file (a
 /// link or a FIFO put where the walk found a file), and only as the walk found it: a regular file
-/// of the walked size and time, on this Mac's disk rather than a placeholder iCloud has yet to
-/// download, as reading one would wait for the download while the runner holds the drop.
+/// of the walked size and time, and never one the walk found a placeholder iCloud has yet to
+/// download, as opening one downloads it while the runner holds the drop.
 struct DropReader: ~Copyable {
     /// Why a file could not be read as the walk found it.
     enum Refusal: Error {
@@ -141,6 +144,13 @@ struct DropReader: ~Copyable {
         let nanoseconds: Int
     }
 
+    /// `item` opened as the walk found it: refused as not on this Mac, unopened, when the walk found
+    /// it a placeholder.
+    static func open(_ item: DropWalk.Item) throws(Refusal) -> DropReader {
+        guard !item.placeholder else { throw .notOnThisMac }
+        return try DropReader(item.local, as: item.entry)
+    }
+
     init(_ path: String, as entry: DropEntry) throws(Refusal) {
         let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard descriptor >= 0 else { throw .unreadable }
@@ -158,11 +168,9 @@ struct DropReader: ~Copyable {
     }
 
     /// Why a file of `status`, open, cannot be read as `entry` the walk found: not a regular file,
-    /// a placeholder iCloud has yet to download (said before its size, which a placeholder may
-    /// still say right), or another size or time; nil when it can.
+    /// or another size or time; nil when it can.
     static func refusal(_ status: stat, for entry: DropEntry) -> Refusal? {
         guard status.st_mode & S_IFMT == S_IFREG else { return .unreadable }
-        guard !isDataless(status) else { return .notOnThisMac }
         let stamp = stamp(status)
         guard stamp.size == entry.size, Int64(stamp.seconds) == entry.mtimeSeconds else { return .changed }
         return nil
@@ -186,7 +194,8 @@ struct DropReader: ~Copyable {
         #endif
     }
 
-    private static func isDataless(_ status: stat) -> Bool {
+    /// Whether `status`, a walk's `lstat`, says a placeholder iCloud has yet to download.
+    static func isPlaceholder(_ status: stat) -> Bool {
         #if canImport(Darwin)
         status.st_flags & dataless != 0
         #else

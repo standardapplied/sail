@@ -24,7 +24,9 @@ import java.util.function.Predicate;
  * the host and for one person, are {@link DropSlots}'; a drop whose connection is lost waits {@link
  * #RESUMABLE} for the same person to resume it in the same workspace by its transfer, then is cut;
  * a drop that moves no bytes, from its client or into its workspace, for {@link #IDLE} is cut and
- * refused in words saying so, its stream's end and the workspace's unpacking of it among them.
+ * refused in words saying so, its stream's end and the workspace's unpacking of it among them; a
+ * landing's run that says nothing for {@link #LANDING}, as a save's after its go, is ended, so the
+ * workspace's write lock it holds is always let go.
  *
  * <p>A resume for a drop still served on another connection (a roam, a sleep, a path that died
  * without a word) takes it over: that connection is closed, and the drop goes on here once it let
@@ -40,11 +42,12 @@ final class Drops {
 
   static final Duration RESUMABLE = Duration.ofMinutes(2);
   static final Duration IDLE = Duration.ofMinutes(2);
+  static final Duration LANDING = FilesConnection.AFTER_GO;
   static final long PROGRESS_BYTES = 4L << 20;
   static final Duration PROGRESS_EVERY = Duration.ofMillis(250);
 
   /** Why a second begin or a resume on a drop's own connection is refused. */
-  static final String UNDER_WAY = "A drop's connection carries one drop at a time.";
+  static final String ONE_AT_A_TIME = "A drop's connection carries one drop at a time.";
 
   static final String UNRESUMABLE =
       "That drop cannot be resumed: it ended, or waited more than 2 minutes; drop again whatever"
@@ -72,6 +75,7 @@ final class Drops {
   }
 
   private final DropSlots slots;
+  private final DropSlots.Later later;
   private final Duration idle;
   private final LongSupplier clock;
   private final Log log;
@@ -82,6 +86,7 @@ final class Drops {
 
   Drops(Duration resumable, Duration idle, LongSupplier clock, Log log, DropSlots.Later later) {
     this.slots = new DropSlots(resumable, later);
+    this.later = later;
     this.idle = idle;
     this.clock = clock;
     this.log = log;
@@ -98,7 +103,7 @@ final class Drops {
     DropTransfer transfer = null;
     try {
       transfer = slots.admit(place.person(), place.container(), in);
-      transfer.staged(Drop.begin(begin, place.connection(), place.session()));
+      transfer.staged(Drop.begin(begin, place.connection(), place.session(), clock));
     } catch (Drop.Refused refused) {
       if (transfer != null) {
         slots.forget(transfer);
@@ -199,12 +204,14 @@ final class Drops {
   }
 
   /**
-   * Takes the drop's frames until it landed or was cancelled; its stream's end and the workspace's
-   * unpacking of it are taken while its idle watch still bounds them, then it lands.
+   * Takes the drop's frames, once no save is found stuck in the workspace, until it landed or was
+   * cancelled; its stream's end and the workspace's unpacking of it are taken while its idle watch
+   * still bounds them, then it lands.
    */
   private void stream(
       DropTransfer transfer, Drop drop, ReadableByteChannel in, Place place, long started)
       throws Drop.Refused, IOException, InterruptedException {
+    drop.checked(place.connection());
     var said = drop.bytes();
     var at = clock.getAsLong();
     while (true) {
@@ -227,8 +234,10 @@ final class Drops {
           log.line("drop-cancelled", place.person(), place.container(), "bytes=" + bytes);
           return;
         }
-        case PtyMessage.DropBegin again -> throw new Drop.Refused(FilesRefusal.FAILED, UNDER_WAY);
-        case PtyMessage.DropResume again -> throw new Drop.Refused(FilesRefusal.FAILED, UNDER_WAY);
+        case PtyMessage.DropBegin again ->
+            throw new Drop.Refused(FilesRefusal.FAILED, ONE_AT_A_TIME);
+        case PtyMessage.DropResume again ->
+            throw new Drop.Refused(FilesRefusal.FAILED, ONE_AT_A_TIME);
         default ->
             throw new Drop.Refused(
                 FilesRefusal.FAILED, "A drop's connection carries drop frames alone.");
@@ -243,21 +252,30 @@ final class Drops {
     }
   }
 
+  /**
+   * Lands the drop and answers it: landed once its landing said every name, the items in place,
+   * even when its run was ended before it synced, which is logged, its stage then removed.
+   */
   private void landed(DropTransfer transfer, Drop drop, Place place, long started)
       throws InterruptedException {
     try {
-      var landed = new PtyMessage.DropLanded(drop.land(place.connection()));
+      var landing = drop.land(place.connection(), later, clock, LANDING);
+      var landed = new PtyMessage.DropLanded(landing.names());
       var counts =
-          "items=%d bytes=%d ms=%d hash_ms=%d wait_ms=%d"
+          "items=%d bytes=%d ms=%d hash_ms=%d wait_ms=%d%s"
               .formatted(
                   drop.declared().items(),
                   drop.bytes(),
                   TimeUnit.NANOSECONDS.toMillis(clock.getAsLong() - started),
                   TimeUnit.NANOSECONDS.toMillis(drop.hashing()),
-                  TimeUnit.NANOSECONDS.toMillis(drop.waiting()));
+                  TimeUnit.NANOSECONDS.toMillis(drop.waiting()),
+                  landing.synced() ? "" : " sync=cut");
       slots.settle(transfer, landed);
       log.line("drop-landed", place.person(), place.container(), counts);
       place.reply().accept(landed);
+      if (!landing.synced()) {
+        drop.cut();
+      }
     } catch (Drop.Refused refused) {
       ended(transfer, drop, place, refused);
     }

@@ -184,18 +184,20 @@ final class DropTransfer {
    * {@code in}'s reading is stopped and its workspace's run ended, so its reading wakes wherever it
    * waits; once its workspace's run ended before it lands (a full disk, a stopped workspace), it is
    * cut as unstaged and {@code in}'s reading is stopped, so its reading, waiting on its client,
-   * wakes. Either answer still reaches the client on {@code in}.
+   * wakes. Either answer still reaches the client on {@code in}. Each write of its bytes into its
+   * workspace moves it, so a workspace taking its last bytes slowly is never cut as idle.
    */
   void watch(ReadableByteChannel in, long started, LongSupplier clock, Duration idle) {
     moved(started);
     idleAfter(idle, in, clock, idle);
-    drop()
-        .onEnd(
-            () -> {
-              if (cut(in, State.UNSTAGED)) {
-                unread(in);
-              }
-            });
+    var held = drop();
+    held.onWritten(() -> moved(clock.getAsLong()));
+    held.onEnd(
+        () -> {
+          if (cut(in, State.UNSTAGED)) {
+            unread(in);
+          }
+        });
   }
 
   private void idleAfter(
