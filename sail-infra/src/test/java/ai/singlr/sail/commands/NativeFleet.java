@@ -670,9 +670,10 @@ public final class NativeFleet implements AutoCloseable {
      * What this box's API does with a connection no request is using, as a client meets it over
      * TCP: the idle time its {@code Keep-Alive} answer to an HTTP/1.0 keep-alive request says, then
      * whether a connection it answered over HTTP/1.1 is still open 45 s on, past the JDK's own 30 s
-     * and the 10 s its sweep waits between looks: {@code timeout=600 open}, or {@code closed}. The
-     * wait is a read of that connection, which ends at once when the server closes it. Only inside
-     * {@link #serving}.
+     * and the 10 s its sweep waits between looks: the idle time it said, then {@code open}, {@code
+     * closed}, or {@code answered unasked} when the server sent more on it; {@code none} for the
+     * idle time when it said none. The wait is a read of that connection, which ends at once when
+     * the server closes it. Only inside {@link #serving}.
      */
     public String keepsIdle() throws Exception {
       return shOk(KEEPS_IDLE.formatted(port, port)).strip();

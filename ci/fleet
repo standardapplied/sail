@@ -1931,11 +1931,12 @@ direct_terminal() {
 # handshake inside) and on one kept connection (warm), at p50 and p95; beside them a TCP handshake
 # alone; and the server keeps an idle connection ten minutes: its Keep-Alive to an HTTP/1.0 request
 # says so, and the kept connection is still open after 90 s idle, where the JDK closes one at 30.
-# Each call waits at most 5 s and the whole script 600 s, so it ends well inside the check's limit
+# Each call waits at most 10 s, above the route's own bounds (3 s for the lookup, 5 s for the
+# sign-in read), and the whole script 600 s, so it ends well inside the check's limit
 # and privately always puts main's listeners back; a connection the server reset reads as closed.
 readonly AGENTS_TIMED='import http.client, select, signal, socket, sys, time
 ip, path, token = sys.argv[1], sys.argv[2], sys.stdin.readline().strip()
-calls, idle, wait, bound = 30, 90, 5, 600
+calls, idle, wait, bound = 30, 90, 10, 600
 def over(signum, frame):
     raise SystemExit("the row did not end within %d s, each call bounded to %d s" % (bound, wait))
 signal.signal(signal.SIGALRM, over)
@@ -1995,13 +1996,15 @@ if said != "timeout=600" or not kept:
 
 # Where the agents route's time goes, measured on HOST itself so no network is in it, 20 times each
 # at p50 and p95: the route over loopback on a new connection each time, as HANDLE asks it of
-# PROJECT's WORKSPACE; then each command it runs, as it runs them: Incus asked for the one instance
-# (and, for the record, the list by name the route ran before #603), and the sign-in read in the
-# workspace as its dev user; beside them an incus exec of true, the floor of any command run in a
-# workspace, and Claude Code's own status in a login shell as the dev user, the read #599 puts in
-# the route's place. The rest of the route is its p50 less the lookup's and the sign-in read's. The
-# token is made for the row and revoked whatever happens; nothing is run longer than 10 s, and the
-# whole within 600 s.
+# PROJECT's WORKSPACE; then the commands it runs, with its arguments: Incus asked for the one
+# instance (and, for the record, the list by name the route ran before #603), and the sign-in read
+# in the workspace as its dev user, given both harnesses' files where the route gives only those
+# the project installs (one stat more); beside them an incus exec of true, the floor of any command
+# run in a workspace, and Claude Code's own status in a login shell as the dev user, about as #599
+# runs it (without its timeout wrapper). Each is timed in a block of its own, the route's first,
+# right after sail-api restarted, and the rest of the route is its p50 less the lookup's and the
+# sign-in read's: a difference of medians, not a measure of its own. The token is made for the row
+# and revoked whatever happens; no command runs longer than 10 s, and the whole within 600 s.
 readonly STAGES_TIMED='import signal, subprocess, sys, time, urllib.request
 project, workspace, handle = sys.argv[1:4]
 instance, calls = project + "-" + workspace, 20
@@ -2034,7 +2037,6 @@ for _ in range(30):
     except OSError:
         time.sleep(1)
 name = "stages-" + handle
-token = ran(["sail", "server", "token", "create", name, "member", "--fde", handle]).splitlines()[1].strip()
 dev = ["incus", "exec", instance, "--user", "1000", "--group", "1000", "--env", "HOME=/home/dev",
        "--env", "XDG_RUNTIME_DIR=/run/user/1000", "--env", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "--"]
 held = "for file; do [ -f \"$HOME/$file\" ] && [ -s \"$HOME/$file\" ] && echo \"$file\"; done; exit 0"
@@ -2042,6 +2044,7 @@ def route():
     asked = urllib.request.Request(api + "/v1/projects/%s/workspaces/%s/agents" % (project, workspace), headers={"Authorization": "Bearer " + token})
     urllib.request.urlopen(asked, timeout=10).read()
 try:
+    token = ran(["sail", "server", "token", "create", name, "member", "--fde", handle]).splitlines()[1].strip()
     route()
     routes = timed(route)
     queries = timed(lambda: ran(["incus", "query", "/1.0/instances/" + instance]))
@@ -2050,7 +2053,8 @@ try:
     trues = timed(lambda: ran(["incus", "exec", instance, "--", "true"]))
     statuses = timed(lambda: ran(dev + ["bash", "-lc", "command -v claude > /dev/null && { claude auth status > /dev/null 2>&1; exit 0; }"]))
 finally:
-    subprocess.run(["sail", "server", "token", "revoke", name], capture_output=True, timeout=30)
+    if subprocess.run(["sail", "server", "token", "revoke", name], capture_output=True, timeout=30).returncode != 0:
+        print("the row could not revoke its token " + name)
 print("where the agents route of %s goes on main, p50/p95 of %d each: the route over loopback %s; incus query of the one instance %s; incus list by name (before #603) %s; the sign-in read in the workspace %s; incus exec true %s; claude auth status in a login shell as the dev user (#599) %s; the rest of the route %.0f ms" % (workspace, calls, said(routes), said(queries), said(lists), said(reads), said(trues), said(statuses), at(routes, 50) - at(queries, 50) - at(reads, 50)))'
 
 agents_route_stages() {

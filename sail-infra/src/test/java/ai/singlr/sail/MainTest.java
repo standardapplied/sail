@@ -16,7 +16,9 @@ import ai.singlr.sail.authority.WriteRefused;
 import ai.singlr.sail.engine.Child;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
@@ -26,19 +28,23 @@ class MainTest {
   /**
    * A process {@link Main} sets up serves HTTP keeping a connection no request uses for the API's
    * idle time, not the JDK's 30 s: its server says {@code timeout=600} to an HTTP/1.0 keep-alive
-   * request. Asked of a JVM of its own, so this one is left as it was; that the native image keeps
-   * the connection that long is {@code NativeFleetIT}'s to prove.
+   * request. Asked of a JVM of its own, with this one's coverage agent, so this one is left as it
+   * was; that the native image keeps the connection that long is {@code NativeFleetIT}'s to prove.
    */
   @Test
   void aServerInAProcessMainSetsUpKeepsAnIdleConnectionTenMinutes() throws Exception {
-    var probe =
-        new ProcessBuilder(
-            Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-            "-cp",
-            System.getProperty("java.class.path"),
-            IdleProbe.class.getName());
+    var command = new ArrayList<String>();
+    command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+    ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
+        .filter(argument -> argument.startsWith("-javaagent:"))
+        .forEach(command::add);
+    command.addAll(
+        List.of("-cp", System.getProperty("java.class.path"), IdleProbe.class.getName()));
 
-    assertEquals(new Child.Ended(0, "timeout=600\n", ""), Child.run(probe));
+    var probed = Child.run(new ProcessBuilder(command));
+
+    assertEquals(
+        List.of(0, "timeout=600\n"), List.of(probed.exit(), probed.stdout()), probed.stderr());
   }
 
   private static CommandLine withCapturedErr(StringWriter err) {
