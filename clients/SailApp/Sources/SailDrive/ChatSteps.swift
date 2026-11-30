@@ -134,6 +134,10 @@ extension Driver {
             let clicked = await click(jump, at: NSPoint(x: jump.bounds.midX, y: jump.bounds.midY))
             return (clicked, clicked ? "clicked Jump to Latest" : "could not click Jump to Latest")
         }
+        if step.chatJumpOverChoice == true {
+            guard let read = shell.thisMac.pointJump() else { return (false, "the chat in front shows no Jump to Latest over a choice") }
+            return (!read.lit && read.jumpLit, "the pointer on Jump to Latest over \(read.choice): the choice \(read.lit ? "lit" : "dark"), the pill \(read.jumpLit ? "lit" : "dark")")
+        }
         if step.chatDeliver == true {
             let seqs = desk.queued(in: newest)
             for seq in seqs {
@@ -204,6 +208,14 @@ extension Driver {
                 menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
                 MenuOpener.shared.open(button)
                 await shot.taken()
+            }
+        }
+        if let name = step.chatSkillsScrolledShot {
+            return await inBothLooks(name) { file in
+                guard bench.pointSkills(resting: true) else { return }
+                await self.drawnAndCommitted()
+                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                _ = bench.pointSkills(resting: false)
             }
         }
         if let words = step.chatDraft {

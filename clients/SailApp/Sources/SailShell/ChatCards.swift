@@ -12,6 +12,8 @@ protocol CardHost: AnyObject {
     func deny(_ id: String)
     func sendAgain(_ text: String)
     func resized(_ card: CardRow)
+    /// A row that held the keys left: the composer takes them.
+    func keysLeft()
 }
 
 /// A card on the conversation's column (2a, 4c, 4i): the surface in content corners under a
@@ -216,6 +218,15 @@ final class RequestCard: CardRow {
         foot.isHidden = !open
         for (kind, button) in chosen {
             button.held = request.sending?.decision == kind
+            button.isEnabled = request.sending == nil || button.held
+        }
+        let answerable = open && request.sending == nil
+        if !answerable, choices.contains(where: { $0.field.map(KeyHolder.isFirst) == true }) {
+            window?.makeFirstResponder(nil)
+            host?.keysLeft()
+        }
+        for choice in choices {
+            choice.isEnabled = answerable
         }
         refreshChoices()
         _ = refresh()
@@ -353,9 +364,12 @@ final class RequestCard: CardRow {
 }
 
 /// One choice of a question (4d): its mark at the leading edge, a ring for one choice and a box for
-/// several, its label and what it means under it, the whole row choosing; chosen, in the soft
-/// accent fill under an accent hairline, unboxed otherwise, on a row's hover fill under the
-/// pointer. Other's second line is the person's own words, typed in place, which choose it.
+/// several, its label and what it means under it, the whole row choosing, as a button does, on a
+/// release over it; chosen, in the soft accent fill under an accent hairline, unboxed otherwise, on
+/// a row's hover fill under the pointer and the pressed fill while a press is held on it. Other's
+/// second line is the person's own words, typed in place, which choose it. While its card cannot
+/// be answered (its answer sending, or refused) it answers neither the pointer nor a click, so it
+/// never shows a choice that was not sent.
 @MainActor
 final class ChoiceRow: Fitted {
     static let pad = (x: 10.0, y: 7.0), mark = 14.0
@@ -365,14 +379,30 @@ final class ChoiceRow: Fitted {
     let about: MessageText?
     let field: NSTextField?
     private(set) var chosen = false
+    /// Its card can be answered.
+    var isEnabled = true {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            field?.isEnabled = isEnabled
+            if !isEnabled { pressed = false }
+            paint()
+        }
+    }
+
+    /// A press is held on it, the pointer still over it.
+    private(set) var pressed = false {
+        didSet { if pressed != oldValue { paint() } }
+    }
+
     private let ink: ChatInk
     private var hover: Hover?
     var onChoose: @MainActor () -> Void = {}
     var onWords: @MainActor (String) -> Void = { _ in }
 
-    /// Its fill: the soft accent chosen, a row's hover fill under the pointer.
+    /// Its fill: the pressed fill while a press is held on it, the soft accent chosen, a row's
+    /// hover fill under the pointer while its card can be answered.
     var fill: Tint? {
-        chosen ? ink.look.fillSelected : RowPaint(RowState(hovered: hover?.inside == true)).fill(ink.look)
+        pressed ? ink.look.fillPressed : chosen ? ink.look.fillSelected : RowPaint(RowState(hovered: isEnabled && hover?.inside == true)).fill(ink.look)
     }
 
     init(label: String?, about: String?, multiple: Bool, ink: ChatInk) {
@@ -430,9 +460,23 @@ final class ChoiceRow: Fitted {
         needsDisplay = true
     }
 
-    override func mouseDown(with _: NSEvent) {
+    override func mouseDown(with event: NSEvent) {
+        pressed = isEnabled && holds(event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        pressed = isEnabled && holds(event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        pressed = false
+        guard isEnabled, holds(event) else { return }
         onChoose()
         if let field { window?.makeFirstResponder(field) }
+    }
+
+    private func holds(_ event: NSEvent) -> Bool {
+        bounds.contains(convert(event.locationInWindow, from: nil))
     }
 
     /// A click anywhere but in Other's field chooses.
@@ -483,7 +527,8 @@ extension ChoiceRow: NSTextFieldDelegate {
 
 /// A line that opens what it names in place (`›` What Always Allow keeps): quiet, its chevron
 /// turning down while open, it and its words one step brighter under the pointer, as a menu's
-/// segment; a click anywhere on it opens or closes.
+/// segment, and one more while a press is held on it; a click anywhere on it opens or closes, on
+/// a release over it, as a button's.
 @MainActor
 final class Disclosure: Fitted {
     let words: MessageText
@@ -495,9 +540,15 @@ final class Disclosure: Fitted {
         didSet { if open != oldValue { needsDisplay = true } }
     }
 
-    /// Its words' and chevron's ink: the tertiary, the secondary under the pointer.
+    /// A press is held on it, the pointer still over it.
+    private(set) var pressed = false {
+        didSet { if pressed != oldValue { paint() } }
+    }
+
+    /// Its words' and chevron's ink: the tertiary, the secondary under the pointer, the text's
+    /// while pressed.
     var wordsInk: Tint {
-        hover?.inside == true ? ink.look.textSecondary : ink.look.textTertiary
+        pressed ? ink.look.text : hover?.inside == true ? ink.look.textSecondary : ink.look.textTertiary
     }
 
     init(_ title: String, ink: ChatInk) {
@@ -522,8 +573,22 @@ final class Disclosure: Fitted {
         nil
     }
 
-    override func mouseDown(with _: NSEvent) {
+    override func mouseDown(with event: NSEvent) {
+        pressed = holds(event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        pressed = holds(event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        pressed = false
+        guard holds(event) else { return }
         onToggle()
+    }
+
+    private func holds(_ event: NSEvent) -> Bool {
+        bounds.contains(convert(event.locationInWindow, from: nil))
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {

@@ -130,7 +130,7 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     /// Where the pointer is in the window (``Hover/pointer(in:)``); nil, not known. Tests and the
     /// drive place it (`pointer`).
     var pointerNow: NSPoint? {
-        pointer.map { $0() } ?? Hover.pointer(in: window)
+        Hover.pointer(in: window, placed: pointer)
     }
 
     package var pointer: (@MainActor () -> NSPoint?)?
