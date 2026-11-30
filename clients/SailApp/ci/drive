@@ -180,10 +180,11 @@ stop_drive() {
 # leaves nothing in the next run's way.
 remove_drive_folders() {
   [[ -e $HOME/sail-drive ]] || return 0
+  [[ -z ${1:-} ]] || echo "ci/drive: $1" >&2
   chmod -R u+rwx "$HOME/sail-drive" 2> /dev/null || true
   rm -rf "$HOME/sail-drive"
 }
-remove_drive_folders
+remove_drive_folders "removing ~/sail-drive, left by a run that ended before its clean-up"
 trap 'stop_drive; remove_drive_folders || true; restore_settings; end_hosts || true; [[ ! -s $feeder ]] || kill "$(< "$feeder")" 2> /dev/null || true; declare -F stop_shots > /dev/null && stop_shots; kill "${servers[@]}" 2>/dev/null || true; rm -rf "$passkeys" "$plain" "$private_dir"; restore_keyboard' EXIT
 for port in 7979 7980; do
   for _ in $(seq 1 60); do
