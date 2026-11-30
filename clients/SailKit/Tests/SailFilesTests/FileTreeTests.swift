@@ -12,7 +12,7 @@ func + (folder: FileName, rest: String) -> FileName {
 /// watch set is what is shown, at the versions held; a reconnect sends it again and lists every shown
 /// folder again; a tree with no tick for 2 s is not live.
 @Suite struct FileTreeTests {
-    static let root = FileTree.root
+    static let root = FileTree().root
 
     static func file(_ name: String) -> FileEntry {
         FileEntry(name: FileName(name), kind: .known(.file), target: .known(.none), size: 1, mtimeNanos: 0, mode: 0o644)
@@ -192,13 +192,14 @@ func + (folder: FileName, rest: String) -> FileName {
         #expect(tree.isNew(Self.root + "/new.txt", at: 1) && !tree.isNew(Self.root + "/old.txt", at: 1) && !tree.isNew(Self.root + "/b.txt", at: 1))
     }
 
-    /// M8 and M8b: opening a broken link says why under it, asking nothing; a pipe, socket or device
-    /// opens nothing.
+    /// M8 and M8b: opening a broken link says why under it, asking nothing; a pipe, socket or device,
+    /// or on the runner a link to one, opens nothing.
     @Test func openingABrokenLinkSaysWhyAndAnOtherOpensNothing() throws {
         let other = FileEntry(name: "fifo", kind: .known(.other), target: .known(.none), size: 0, mtimeNanos: 0, mode: 0o644)
-        var tree = try Self.listed([Self.link("loop", to: .loop), Self.link("gone", to: .missing), other])
-        #expect(tree.open(Self.root + "/loop").isEmpty && tree.open(Self.root + "/gone").isEmpty && tree.open(Self.root + "/fifo").isEmpty)
-        #expect(tree.rows.map(\.name) == ["fifo", "gone", "This link leads nowhere.", "loop", "This link leads back to itself."], "\(tree.rows.map(\.name))")
+        var tree = try Self.listed([Self.link("loop", to: .loop), Self.link("gone", to: .missing), other, Self.link("tty", to: .other)])
+        #expect(tree.open(Self.root + "/loop").isEmpty && tree.open(Self.root + "/gone").isEmpty && tree.open(Self.root + "/fifo").isEmpty && tree.open(Self.root + "/tty").isEmpty)
+        #expect(tree.rows.map(\.name) == ["fifo", "gone", "This link leads nowhere.", "loop", "This link leads back to itself.", "tty"], "\(tree.rows.map(\.name))")
+        #expect(tree.rows.last?.kind == .other)
         #expect(tree.rows.filter { $0.kind == .note }.allSatisfy { $0.depth == 1 })
         let src = try Self.listed([Self.folder("src")])
         var opened = src
@@ -458,8 +459,8 @@ func + (folder: FileName, rest: String) -> FileName {
         let low = FileEntry(name: FileName([0x61, 0xFE]), kind: .known(.file), target: .known(.none), size: 1, mtimeNanos: 0, mode: 0o644)
         let high = FileEntry(name: FileName([0x61, 0xFF]), kind: .known(.file), target: .known(.none), size: 1, mtimeNanos: 0, mode: 0o644)
         #expect(low.name.shown == high.name.shown, "the two names do not read alike")
-        #expect(FileTree.sorted([high, low]).map(\.name) == [low.name, high.name])
-        #expect(FileTree.sorted([low, high]).map(\.name) == [low.name, high.name])
+        #expect(FileTree.sorted([high, low], onThisMac: false).map(\.name) == [low.name, high.name])
+        #expect(FileTree.sorted([low, high], onThisMac: false).map(\.name) == [low.name, high.name])
     }
 
     /// The watch set goes once for a batch of listings, after the last of them, not with each.
