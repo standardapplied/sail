@@ -46,6 +46,8 @@ final class WorkbenchBar: NSView {
     let state = NSTextField(labelWithString: "")
     /// The files panel's folder, named in its header.
     let root = NSTextField(labelWithString: "")
+    /// The folder's name whole, on hover, only while the header cuts it.
+    let rootTip: Tooltip
     let files: SailButton
     let more: SailButton
     private var ink: ChatInk
@@ -86,6 +88,7 @@ final class WorkbenchBar: NSView {
         self.ink = ink
         glyph = StateGlyph(side: 10, look: ink.look)
         placeTip = Tooltip("", look: ink.look, mono: nil)
+        rootTip = Tooltip("", look: ink.look, mono: nil)
         files = SailButton(icon: .panel, label: "Show Files", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         more = SailButton(icon: .more, label: "More", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         super.init(frame: .zero)
@@ -98,6 +101,8 @@ final class WorkbenchBar: NSView {
         root.font = ink.mono.font(Look.Step.micro.points, .medium)
         root.lineBreakMode = .byTruncatingTail
         root.isHidden = true
+        rootTip.onlyWhenCut = true
+        rootTip.attach(to: root, saying: "")
         files.says(menuKey: Self.filesKey, mono: ink.mono)
         for view in [place, glyph, state, root, files, more] as [NSView] {
             addSubview(view)
@@ -120,6 +125,7 @@ final class WorkbenchBar: NSView {
         state.textColor = NSColor(ink.look.textSecondary)
         root.textColor = NSColor(ink.look.textSecondary)
         placeTip.look = ink.look
+        rootTip.look = ink.look
         glyph.look = ink.look
         files.look = ink.look
         more.look = ink.look
@@ -242,7 +248,10 @@ extension WorkbenchView {
         bar.show(barWords(of: tab))
         bar.showFiles(filesCommand, shown: filesPanelShown)
         let files = filesPanelShown ? tabViews[tab.id]?.files : nil
-        if let files, bar.root.stringValue != files.tree.rootName { bar.root.stringValue = files.tree.rootName }
+        if let files, bar.root.stringValue != files.tree.rootName {
+            bar.root.stringValue = files.tree.rootName
+            bar.rootTip.text = files.tree.rootName
+        }
         bar.panel = files == nil ? nil : FilesPanel.width
     }
 

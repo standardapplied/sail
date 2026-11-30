@@ -358,7 +358,8 @@ import Testing
     }
 
     /// Files for a local tab reads its workspace's folder from the disk, the bar naming the
-    /// workspace; it only reads: a row offers Reveal in Terminal alone, and nothing is dragged.
+    /// workspace, its whole name a tooltip only while cut; it only reads: a row offers Reveal in
+    /// Terminal alone, and nothing is dragged.
     @Test func filesForALocalTabReadItsFolderAndOnlyRead() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
@@ -375,6 +376,17 @@ import Testing
         try #require(await RunnerTabTests.until(10) { panel.tree.folders[panel.tree.root]?.entries.contains { $0.name == "notes.md" } == true }, "the folder was not listed")
         #expect(!bench.bar.root.isHidden && bench.bar.root.stringValue == "sail" && panel.tree.onThisMac, "the bar names \(bench.bar.root.stringValue)")
         #expect(panel.rowActions(FileName(sail + "/notes.md")).map(\.title) == ["Reveal in Terminal"] && panel.list.moves == nil)
+        #expect(bench.bar.rootTip.text == "sail" && !bench.bar.rootTip.shows, "a whole name's tooltip shows")
+        let long = "a-folder-whose-name-runs-far-past-the-files-panels-header"
+        try FileManager.default.createDirectory(atPath: bench.locals.home + "/" + long, withIntermediateDirectories: false)
+        try await Self.add([long], to: bench.locals)
+        bench.openShell(in: bench.locals.home + "/" + long)
+        try #require(await RunnerTabTests.until(10) { Self.titles(bench).last == long }, "\(Self.titles(bench))")
+        bench.toggleFiles(nil)
+        try #require(await RunnerTabTests.until(10) { !bench.bar.root.isHidden && bench.bar.root.stringValue == long }, "the bar names \(bench.bar.root.stringValue)")
+        bench.bar.layoutSubtreeIfNeeded()
+        #expect(bench.bar.root.frame.width < bench.bar.root.intrinsicContentSize.width && bench.bar.rootTip.text == long && bench.bar.rootTip.shows, "a cut name has no tooltip")
+        #expect(bench.bar.placeTip.text == "\(long) · ~/\(long)" && bench.bar.placeTip.shows == (bench.bar.place.frame.width < bench.bar.place.intrinsicContentSize.width))
     }
 
     /// New Shell waits for its folder's look, however long macOS's question takes, its button and
