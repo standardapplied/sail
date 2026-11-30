@@ -23,11 +23,16 @@ final class Driver {
     let shell: ShellApp
     let passkey: SoftwarePasskey
     let signed: Bool
+    /// The drive runs on a build Mac, not CI's runner (`SAIL_DRIVE_LOCAL=on`): a step that cannot
+    /// run there says why and is skipped, and the window starts the size CI's screen gives it.
+    let local: Bool
     var tokens: Set<String> = []
     /// Every login value a step pasted, which the sweep searches for.
     var pastedLogins: Set<String> = []
     var askedAtStart = 0
     private let steps: [Step]
+    /// The offsets of the steps this launch runs: every one, or the opening and the chosen.
+    private let plan: [Int]
     private let goesOn: Bool
     /// A script that goes on past a failed step waits at most this long at each later wait, so a
     /// run that failed early prints its summary before the drive's alarm.
@@ -121,14 +126,28 @@ final class Driver {
         let panes4: [String: Double]
     }
 
-    init(shell: ShellApp, passkey: SoftwarePasskey, signed: Bool, script: Script, out: URL) {
+    init(shell: ShellApp, passkey: SoftwarePasskey, signed: Bool, local: Bool, script: Script, plan: [Int], out: URL) {
         self.shell = shell
         self.passkey = passkey
         self.signed = signed
+        self.local = local
         steps = script.steps
+        self.plan = plan
         goesOn = script.goesOn == true
         self.out = out
         askedAtStart = passkey.asked
+    }
+
+    /// CI's runner gives the window the whole of its visible frame: a 1024 × 768 screen less its
+    /// 25-point menu bar, the Dock hidden.
+    static let windowOnCI = NSSize(width: 1024, height: 743)
+
+    /// The window made the size CI's runner gives it, at the top left of this screen's visible
+    /// frame, so a build Mac's frames lay out as CI's do.
+    private func sizeAsCI() {
+        guard let visible = shell.window.screen?.visibleFrame else { return }
+        let size = Self.windowOnCI
+        shell.window.setFrame(NSRect(x: visible.minX, y: visible.maxY - size.height, width: size.width, height: size.height), display: true)
     }
 
     /// The focused pane of Terminals, which the terminal steps act on.
@@ -157,7 +176,9 @@ final class Driver {
 
     private func run() async {
         _ = await waitUntil(10) { self.shell.window.isVisible && self.shell.rail.selected != nil }
-        for (offset, step) in steps.enumerated() {
+        if local { sizeAsCI() }
+        for offset in plan {
+            let step = steps[offset]
             let index = offset + 1
             let name = step.name ?? "step"
             let began = ContinuousClock.now
@@ -165,6 +186,11 @@ final class Driver {
                 let build = signed ? "signed" : "unsigned"
                 results.append(Result(index: index, name: name, ok: true, skipped: true, seconds: 0, detail: "skipped: this build is \(build)"))
                 Self.say("drive \(index) \(name): skipped on \(signed ? "a signed" : "an unsigned") build")
+                continue
+            }
+            if local, let reason = step.notLocally {
+                results.append(Result(index: index, name: name, ok: true, skipped: true, seconds: 0, detail: "skipped on a build Mac: \(reason)"))
+                Self.say("drive \(index) \(name): skipped on a build Mac: \(reason)")
                 continue
             }
             notCleanInStep = false
@@ -209,7 +235,7 @@ final class Driver {
             let table = (["figure\tvalue\tbudget\tmark\tceiling\tidle %\tours %\tstarved"] + figureRows).joined(separator: "\n") + "\n"
             try? table.write(to: out.appending(path: "figures.tsv"), atomically: true, encoding: .utf8)
         }
-        let passed = results.count == steps.count && results.allSatisfy(\.ok) && withinClaim && lookCheap && stayedRealTime
+        let passed = results.count == plan.count && results.allSatisfy(\.ok) && withinClaim && lookCheap && stayedRealTime
         let report = Report(
             passed: passed, hertz: shell.window.screen?.maximumFramesPerSecond ?? 0, scale: terminal.metrics.scale, steps: results,
             measures: measures, bench: bench, panes4: panes4
@@ -254,7 +280,7 @@ final class Driver {
         "press", "modifiers", "menuItem", "contextMenu", "choose", "arrangement", "at", "fontPoints", "items", "seconds", "name",
         "pasteLogin", "loginSheetSays", "loginSheetIs", "loginSheetClick", "pasteboardHolds", "setPasteboard", "holdAnswers", "unreachable",
         "projectSheetType", "projectSheetClick", "projectSheetIs", "projectSheetReturnTwice", "goldenRenamed", "createAsked", "projects", "noRows", "templateRead", "window", "leastWindow",
-        "accountShot", "accountSays",
+        "accountShot", "accountSays", "notLocally",
     ]
 
     /// The step's keys that are set.
@@ -290,6 +316,7 @@ final class Driver {
             return chat
         }
         if let typed = step.type {
+            if let nowhere = typedIntoNothing { return (false, nowhere) }
             let text = typed.replacingOccurrences(of: "{private}", with: Self.privateFolder)
             for character in text {
                 key(character)
@@ -904,6 +931,18 @@ final class Driver {
             try? await Task.sleep(for: .milliseconds(10))
         }
         return true
+    }
+
+    /// Why text typed now would reach no field, nil when a field takes it. A step's text that no
+    /// field took once reached the system on a build Mac (macOS 27): Emoji & Symbols opened and
+    /// Dictation asked to be turned on, on that Mac's screen, outside the app.
+    var typedIntoNothing: String? {
+        guard let window = NSApp.keyWindow else { return "no window has the keys, so nothing is typed" }
+        guard let responder = window.firstResponder, responder is NSTextInputClient else {
+            return "no field has the keys, so nothing is typed: the key window's first responder is "
+                + (window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
+        }
+        return nil
     }
 
     func key(_ character: Character) {

@@ -1,4 +1,4 @@
-{"goesOn": true, "steps": [
+{"goesOn": true, "opening": "w16-recovers", "steps": [
   {"name": "w-launched-on-workspaces-signed-out", "rail": "workspaces"},
   {"name": "w-works-in-terminals", "goldenRenamed": ["GET /v1/me/preferences", "preferences", "chat", "terminal"]},
   {"name": "w-the-welcome", "exactly": ["Welcome to Sail"]},

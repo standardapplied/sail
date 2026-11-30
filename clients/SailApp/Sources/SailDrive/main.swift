@@ -1,16 +1,20 @@
 import AppKit
 import Foundation
+import SailAccount
 import SailAPI
 import SailControls
 import SailKitTestSupport
 import SailShell
 import SailTestPasskey
 
-/// The app, driven: `--drive <script.json> --out <directory>`, the software passkey in the
+/// The app, driven: `--drive <script.json> --out <directory> [--steps <prefix,…>]`, the software
+/// passkey in the
 /// platform's place, its credentials kept in `SAIL_DRIVE_PASSKEY` (beside the output when unset)
 /// so a later launch signs in with them; `SAIL_DRIVE_PRIVATE` names the run's private folder, where
 /// the drive makes the files its steps use; `SAIL_SIGNING=on` says the build is signed;
-/// `SAIL_DRIVE_GOLDENS=on` answers every control-plane call from the server's goldens. Never shipped:
+/// `SAIL_DRIVE_GOLDENS=on` answers every control-plane call from the server's goldens;
+/// `SAIL_DRIVE_LOCAL=on` says it runs on a build Mac, not CI's runner; `--steps` runs the script's
+/// opening and then only the steps whose names start with one of the prefixes. Never shipped:
 /// it is its own executable, bundled only for CI's drive runs.
 LineBuffered.standardOutput()
 ExitWatch.watchExceptions()
@@ -38,18 +42,34 @@ do {
     FileHandle.standardError.write(Data("the drive script \(scriptPath) cannot be read: \(error)\n".utf8))
     exit(2)
 }
+let plan: [Int]
+switch script.plan(choosing: value(after: "--steps").map { $0.split(separator: ",").map(String.init) }) {
+case let .success(chosen):
+    plan = chosen
+case let .failure(refused):
+    FileHandle.standardError.write(Data("the drive script \(scriptPath) cannot run the steps asked: \(refused.reason)\n".utf8))
+    exit(2)
+}
 ExitMark.arm(at: out.appending(path: "exited"))
 let passkey = SoftwarePasskey(
     file: environment["SAIL_DRIVE_PASSKEY"].map { URL(filePath: $0) } ?? out.deletingLastPathComponent().appending(path: "software-passkey.json")
 )
 
-let goldens = ProcessInfo.processInfo.environment["SAIL_DRIVE_GOLDENS"] == "on"
+let goldens = environment["SAIL_DRIVE_GOLDENS"] == "on"
+let local = environment["SAIL_DRIVE_LOCAL"] == "on"
+let signed = environment["SAIL_SIGNING"] == "on"
+/// An unsigned build cannot keep a sign-in in the data-protection keychain
+/// (errSecMissingEntitlement), and a build Mac holds no signing identity; there the goldens run,
+/// whose control plane is the goldens, keeps its sign-in in memory for the launch, so the parts of
+/// the script after its sign-in run. The first and second runs keep the Keychain, whose refusal of
+/// an unsigned build they check.
+let vault: any TokenVault = local && goldens && !signed ? MemoryVault() : KeychainVault()
 ShellApp.run(passkeys: { _ in passkey }, connect: { plane in
     goldens ? GoldenDesk.shared as any Transport : URLSessionTransport(base: plane.url)
 }, longPoll: { plane in
     goldens ? GoldenDesk.chats as any Transport : URLSessionTransport.longPoll(base: plane.url)
-}) { shell in
+}, vault: vault) { shell in
     SailList.stopsOnMisuse = true
-    let driver = Driver(shell: shell, passkey: passkey, signed: environment["SAIL_SIGNING"] == "on", script: script, out: out)
+    let driver = Driver(shell: shell, passkey: passkey, signed: signed, local: local, script: script, plan: plan, out: out)
     Task { @MainActor in driver.start() }
 }

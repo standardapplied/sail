@@ -7,6 +7,37 @@ struct Script: Decodable {
     /// A failed step is recorded and the next one runs: a script whose frames each set their own
     /// state shows every frame whatever fails, and fails at its end naming every failed step.
     var goesOn: Bool?
+    /// The name of the last step of the script's opening, which a run of chosen steps (`--steps`)
+    /// runs first: what every later part of the script stands on, such as the sign-in.
+    var opening: String?
+
+    /// The offsets of the steps a launch runs: every step when `chosen` is nil; otherwise the
+    /// opening's, then every later step whose name starts with one of `chosen`, and for a `PREFIX..`
+    /// every step from the first whose name starts with PREFIX to the script's end. A prefix no
+    /// step's name starts with, or an opening no step is named, is said rather than run as nothing.
+    func plan(choosing chosen: [String]?) -> Result<[Int], PlanRefused> {
+        guard let chosen else { return .success(Array(steps.indices)) }
+        let names = steps.map { $0.name ?? "" }
+        var opened = -1
+        if let opening {
+            guard let last = names.firstIndex(of: opening) else { return .failure(PlanRefused(reason: "no step is named \(opening), the script's opening")) }
+            opened = last
+        }
+        var picked = Set<Int>()
+        for item in chosen {
+            let onwards = item.hasSuffix("..")
+            let prefix = onwards ? String(item.dropLast(2)) : item
+            let matching = names.indices.filter { !prefix.isEmpty && names[$0].hasPrefix(prefix) }
+            guard let first = matching.first else { return .failure(PlanRefused(reason: "no step's name starts with \"\(prefix)\"")) }
+            picked.formUnion(onwards ? Array(first ..< names.count) : matching)
+        }
+        return .success(Array(0 ..< opened + 1) + picked.filter { $0 > opened }.sorted())
+    }
+}
+
+/// Why a script's steps cannot be chosen as asked.
+struct PlanRefused: Error {
+    let reason: String
 }
 
 struct Step: Decodable {
@@ -172,6 +203,9 @@ struct Step: Decodable {
     var sweep: Bool?
     /// The step runs only on a signed build, or only on an unsigned one; skipped otherwise.
     var signed: Bool?
+    /// Why the step cannot run on a build Mac's local drive (`SAIL_DRIVE_LOCAL=on`), where it is
+    /// skipped, saying this; it runs everywhere else.
+    var notLocally: String?
     /// The workbench must come to this within `seconds` (5 by default).
     var arrangement: Expected?
     /// A click at the middle of the selected tab's pane at this place in reading order.

@@ -50,40 +50,6 @@ final class ToldPasskey: PasskeyAuthenticator {
     }
 }
 
-/// A vault holding sessions by control plane, only those it was given.
-final class MemoryVault: TokenVault {
-    private let held = Mutex<[ControlPlane: PasskeySession]>([:])
-    private let failure: VaultFailure?
-
-    init(failing failure: VaultFailure? = nil) {
-        self.failure = failure
-    }
-
-    func holding(_ session: PasskeySession, at plane: ControlPlane) -> Self {
-        held.withLock { $0[plane] = session }
-        return self
-    }
-
-    var sessions: [ControlPlane: PasskeySession] {
-        held.withLock { $0 }
-    }
-
-    func session(for controlPlane: ControlPlane) throws(VaultFailure) -> PasskeySession? {
-        if let failure { throw failure }
-        return held.withLock { $0[controlPlane] }
-    }
-
-    func keep(_ session: PasskeySession, for controlPlane: ControlPlane) throws(VaultFailure) {
-        if let failure { throw failure }
-        held.withLock { $0[controlPlane] = session }
-    }
-
-    func forget(_ controlPlane: ControlPlane) throws(VaultFailure) {
-        if let failure { throw failure }
-        held.withLock { $0[controlPlane] = nil }
-    }
-}
-
 /// A vault holding one session that it cannot forget, as a locked Keychain refuses a delete.
 final class StuckVault: TokenVault {
     private let held: PasskeySession
