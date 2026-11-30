@@ -31,7 +31,9 @@
 # while that ci/drive still runs, it is named, and no command to undo its save is given.
 # SAIL_DRIVE_RUNS (a build Mac's drive) names some of the runs, which run in their order: RUN, or
 # RUN:PREFIX,… for its script's opening and then only its steps whose names start with a PREFIX.
-# The second stands on what the first left, so it is not named without it.
+# The second stands on what the first left, so it is not named without it. With SAIL_DRIVE_LOCAL=on
+# a failed run does not end the drive: the next runs run too, and the drive fails at the end, so a
+# build Mac shows every run's frames at once.
 set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: ci/drive DRIVE_APP OUT" >&2; exit 2; }
@@ -355,6 +357,7 @@ report_figures() {
   } >> "$GITHUB_STEP_SUMMARY"
 }
 
+failed_run=0
 for run in $every_run; do
   steps=$(chosen "$run")
   [[ -n $steps ]] || continue
@@ -413,11 +416,17 @@ for run in $every_run; do
     elif (( status > 128 )); then
       echo "ci/drive: the drive left no crash report in $reports within 90 s" >&2
     fi
+    if [[ ${SAIL_DRIVE_LOCAL:-} == on ]]; then
+      echo "ci/drive: the $run run failed (exit $status); the next runs run too, as the drive is local" >&2
+      (( failed_run )) || failed_run=$status
+      continue
+    fi
     report_figures
     exit "$status"
   }
 done
 report_figures
+(( failed_run == 0 )) || exit "$failed_run"
 # The third script measures nothing: its sampler never runs, and its last line says so rather
 # than judging the CPU share of a watcher that had no period to run in.
 [[ -z $(chosen third) ]] || grep -qF "the main thread's sampler never ran: no step measured a wait" "$out/third-output.txt" \
