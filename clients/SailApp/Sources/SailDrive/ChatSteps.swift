@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import SailAPI
+import SailControls
 import SailKitTestSupport
 
 /// The drive's chat server: a ``ChatDesk`` holding every chat the run opens, answering the chat
@@ -8,7 +10,7 @@ final class DriveChats: Transport, Sendable {
     let desk: ChatDesk
 
     init() {
-        desk = (try? ChatDesk(now: { Date() })) ?? DriveChats.unreadable()
+        desk = (try? ChatDesk(person: "uday", now: { Date() })) ?? DriveChats.unreadable()
     }
 
     private static func unreadable() -> ChatDesk {
@@ -30,17 +32,50 @@ final class DriveChats: Transport, Sendable {
     }
 }
 
-/// A chat item a step logs: its type and its fields, in place of the server's own; a call's
-/// detail, whole and unclipped, in place of the server's command.
+/// A chat item a step logs: its type and its fields, any JSON, in place of the server's own; a
+/// call's detail, whole and unclipped, in place of the server's command.
 struct ChatAppend: Decodable {
     var type: String
-    var fields: [String: String]?
+    var fields: [String: Given]?
     var detail: [String: String]?
 
     var logged: [String: any Sendable] {
-        var logged = (fields ?? [:]).mapValues { $0 as any Sendable }
+        var logged = (fields ?? [:]).mapValues(\.value)
         if let detail { logged["detail"] = detail.reduce(into: ["clipped": false] as [String: any Sendable]) { $0[$1.key] = $1.value } }
         return logged
+    }
+
+    /// A field's value as the step's JSON gives it.
+    enum Given: Decodable {
+        case text(String), number(Double), flag(Bool), list([Given]), object([String: Given]), null
+
+        init(from decoder: any Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if value.decodeNil() {
+                self = .null
+            } else if let text = try? value.decode(String.self) {
+                self = .text(text)
+            } else if let flag = try? value.decode(Bool.self) {
+                self = .flag(flag)
+            } else if let number = try? value.decode(Double.self) {
+                self = .number(number)
+            } else if let list = try? value.decode([Given].self) {
+                self = .list(list)
+            } else {
+                self = .object(try value.decode([String: Given].self))
+            }
+        }
+
+        var value: any Sendable {
+            switch self {
+            case let .text(text): text
+            case let .number(number): number
+            case let .flag(flag): flag
+            case let .list(list): list.map(\.value)
+            case let .object(object): object.mapValues(\.value)
+            case .null: NSNull()
+            }
+        }
     }
 }
 
@@ -90,6 +125,11 @@ extension Driver {
         if step.chatScrollTop == true {
             return shell.thisMac.scrollChatToTop() ? (true, "scrolled to the top") : (false, "no chat in front")
         }
+        if step.chatJump == true {
+            guard let jump = shell.thisMac.chatJump else { return (false, "the chat in front shows no Jump to Latest") }
+            let clicked = await click(jump, at: NSPoint(x: jump.bounds.midX, y: jump.bounds.midY))
+            return (clicked, clicked ? "clicked Jump to Latest" : "could not click Jump to Latest")
+        }
         if step.chatDeliver == true {
             let seqs = desk.queued(in: newest)
             for seq in seqs {
@@ -119,6 +159,7 @@ extension Driver {
         if let signIn = await performSignIn(step) {
             return signIn
         }
+        if let done = await performAnswers(step, desk) { return done }
         if let count = step.chatEnds {
             let ended = await waitUntil(step.seconds ?? 10) { desk.requests.filter { $0.path.hasSuffix(":end") }.count == count }
             return (ended, "\(desk.requests.filter { $0.path.hasSuffix(":end") }.count) ended, \(count) wanted")
@@ -163,5 +204,50 @@ extension Driver {
         let typed = await waitUntil(step.seconds ?? 10) { door.typed(into: session).suffix(wanted.count).elementsEqual(wanted) }
         if typed { door.print(session, step.signInTyped ?? "") }
         return (typed, "the sign-in was typed \(String(decoding: door.typed(into: session).suffix(80), as: UTF8.self).debugDescription)")
+    }
+}
+
+extension Driver {
+    /// The steps that answer what the agent asks, change the mode and list the skills, on the chat
+    /// in front.
+    private func performAnswers(_ step: Step, _ desk: ChatDesk) async -> (Bool, String)? {
+        let bench = shell.thisMac
+        if let title = step.chatPress {
+            let found = { bench.cardControl(title) }
+            guard await waitUntil(step.seconds ?? 10, { found() != nil }), let button = found() else { return (false, "no card offers \(title): \(shell.thisMac.chatWords)") }
+            let clicked = await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
+            return (clicked, "\(clicked ? "clicked" : "could not click") \(title)")
+        }
+        if let body = step.chatPosted {
+            func object(_ data: Data?) -> NSDictionary? {
+                data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? NSDictionary }
+            }
+            let last = { desk.requests.last { $0.method != .get } }
+            let posted = await waitUntil(step.seconds ?? 10) { object(last()?.body) == object(Data(body.utf8)) }
+            return (posted, "\(last()?.route ?? "nothing") posted \(last()?.body.map { String(decoding: $0, as: UTF8.self) } ?? "nothing")")
+        }
+        if let label = step.chatMode {
+            guard let menu = bench.modeButton?.menu, let index = menu.items.firstIndex(where: { $0.title.hasPrefix(label + "  ") }) else { return (false, "the mode menu offers no \(label)") }
+            menu.performActionForItem(at: index)
+            return (true, "chose \(label)")
+        }
+        if let dimmed = step.chatModeDimmed {
+            let reached = await waitUntil(step.seconds ?? 10) { bench.modeButton?.isEnabled == !dimmed }
+            return (reached, "the mode menu is \(bench.modeButton?.isEnabled == true ? "offered" : "dimmed")")
+        }
+        if let name = step.chatModeMenuShot {
+            guard bench.modeButton?.menu != nil else { return (false, "no mode menu in front") }
+            return await inBothLooks(name) { file in
+                guard let button = bench.modeButton, button.window != nil, let menu = button.menu, let shot = Shot.begin(.menu, to: file) else { return }
+                menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
+                MenuOpener.shared.open(button)
+                await shot.taken()
+            }
+        }
+        if let words = step.chatDraft {
+            let held = bench.setChatDraft(words)
+            return (held, held ? "the composer holds “\(words)”" : "no chat in front")
+        }
+        return nil
     }
 }

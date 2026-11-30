@@ -746,6 +746,8 @@ struct Step: Decodable {
     var chatSays: [String]?
     /// The chat in front's conversation scrolled to its top.
     var chatScrollTop: Bool?
+    /// The chat in front's Jump to Latest clicked, as the person does to read on after a card.
+    var chatJump: Bool?
     /// So many chats were ended on the server (`:end`), within `seconds` (10 by default).
     var chatEnds: Int?
     /// The strip's tabs between them show each of these marks, within `seconds` (10 by default).
@@ -775,4 +777,18 @@ struct Step: Decodable {
     var signInOpened: Int?
     /// The sign-in's terminal was typed exactly this; then it shows it, as the harness echoes it.
     var signInTyped: String?
+    /// The button of this title, or the line opening what it names, on the newest card of the chat
+    /// in front that offers one, clicked with real mouse events, within `seconds` (10 by default).
+    var chatPress: String?
+    /// The last call the chat server took that is not a read had this JSON body, within `seconds`.
+    var chatPosted: String?
+    /// The chat in front's mode of this label chosen from its composer's mode menu.
+    var chatMode: String?
+    /// The chat in front's mode menu is dimmed (true) or offered (false), within `seconds`.
+    var chatModeDimmed: Bool?
+    /// The chat in front's mode menu shot open over it, the whole screen, in both looks; its button
+    /// taken anew in each, since a change of look makes the composer again.
+    var chatModeMenuShot: String?
+    /// The chat in front's composer holds these words, as if typed over what it held.
+    var chatDraft: String?
 }

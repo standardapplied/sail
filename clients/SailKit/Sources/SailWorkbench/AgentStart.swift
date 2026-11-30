@@ -13,22 +13,22 @@ public struct AgentStart: Hashable, Codable, Sendable {
     public let mode: String
     public let inside: Bool
     public let form: SessionForm
-    /// A chat's mode in the words New session offered it in, for its composer.
-    public let modeLabel: String?
+    /// A chat's modes as New session offered them, for its composer's mode menu.
+    public let chatModes: [AgentMode]?
     /// Whether this runs the harness's own sign-in instead of the harness.
     public private(set) var signIn = false
 
     private enum CodingKeys: String, CodingKey {
-        case harness, display, mode, inside, form, modeLabel
+        case harness, display, mode, inside, form, chatModes
     }
 
-    public init(harness: String, display: String, mode: String, inside: Bool = false, form: SessionForm = .terminal, modeLabel: String? = nil) {
+    public init(harness: String, display: String, mode: String, inside: Bool = false, form: SessionForm = .terminal, chatModes: [AgentMode]? = nil) {
         self.harness = harness
         self.display = display
         self.mode = mode
         self.inside = inside
         self.form = form
-        self.modeLabel = modeLabel
+        self.chatModes = chatModes
     }
 
     /// A terminal of `harness`'s own sign-in, titled by its `display` name, in no mode and handed
@@ -41,7 +41,7 @@ public struct AgentStart: Hashable, Codable, Sendable {
 
     /// The same start, opening as `form`.
     public func opened(as form: SessionForm) -> AgentStart {
-        AgentStart(harness: harness, display: display, mode: mode, inside: inside, form: form, modeLabel: modeLabel)
+        AgentStart(harness: harness, display: display, mode: mode, inside: inside, form: form, chatModes: chatModes)
     }
 
     /// What a `Create` carries for it.
@@ -349,8 +349,7 @@ public struct NewSession: Equatable, Sendable {
         }
         if let refusal = offer.refusal { return .refused(refusal) }
         guard let way = way(of: harness), Self.offered(way, by: offer, as: form) else { return .refused(Self.keyless(offer)) }
-        let label = form == .chat ? modes(of: harness).first { $0.mode == mode }?.label : nil
-        return .start(AgentStart(harness: harness, display: offer.display, mode: mode, inside: way != .key, form: form, modeLabel: label))
+        return .start(AgentStart(harness: harness, display: offer.display, mode: mode, inside: way != .key, form: form, chatModes: form == .chat ? modes(of: harness) : nil))
     }
 
     private static func keyless(_ offer: AgentOffer) -> Refusal {

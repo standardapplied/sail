@@ -171,7 +171,7 @@ import Testing
         read.cancel()
         await #expect(throws: SailError.unreachable("the read was cancelled")) { try await read.awaited }
         #expect(desk.held == 0)
-        await #expect(throws: SailError.self) { try await client.send(try .setMode("plan", chat: fifthChat)) }
-        #expect(desk.requests.map(\.route).last == "PUT /v1/sessions/\(fifthChat)/chat/mode")
+        await #expect(throws: SailError.self) { try await client.send(.agents(workspace: "dock", project: "harbor")) }
+        #expect(desk.requests.map(\.route).last == "GET /v1/projects/harbor/workspaces/dock/agents")
     }
 }

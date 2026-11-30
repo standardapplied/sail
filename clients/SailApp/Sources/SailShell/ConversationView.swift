@@ -19,6 +19,8 @@ final class ConversationView: NSView {
     static let narrow = 480.0
 
     static let fade = 28.0
+    /// How far Jump to Latest floats above the pane's bottom edge.
+    static let jumpInset = 8.0
 
     let scroll: QuietScrollView
     let document = FlippedView()
@@ -39,15 +41,18 @@ final class ConversationView: NSView {
     private var laying = false
     /// Whether it follows the newest line: the person is at the bottom, or jumped there.
     private(set) var pinned = true
+    /// The newest card come in a draw while it followed the bottom, until it lands.
+    private var arriving: Int?
+    /// The card whose height changes under the pointer, its foot in sight.
+    private var keeping: Int?
     /// The open call's row the working line speaks for, held back while it runs.
     private(set) var held: Int?
     /// The rows' height, the held one taking none.
     private var rowsHeight = 0.0
     /// How many row views were made: what holds it to a screen's worth.
     private(set) var made = 0
-    /// The harness's name, which a signed-out line names, and what its Sign In does.
-    var harness = ""
-    var onSignIn: @MainActor () -> Void = {}
+    /// What its cards answer through.
+    weak var host: CardHost?
 
     init(ink: ChatInk) {
         self.ink = ink
@@ -106,6 +111,22 @@ final class ConversationView: NSView {
         fade.look = ink.look
     }
 
+    /// The card row and the choice whose own words hold the window's keys, key or not.
+    var typing: (row: Int, choice: Int)? {
+        for (row, view) in live {
+            if let choice = (view as? RequestCard)?.choices.firstIndex(where: { $0.field.map(KeyHolder.isFirst) == true }) { return (row, choice) }
+        }
+        return nil
+    }
+
+    /// The keys back in that choice's words, on its card made again, after the words: a field
+    /// taking the keys selects its words whole, for the next key to replace.
+    func type(in typing: (row: Int, choice: Int)?) {
+        guard let typing, let choices = (live[typing.row] as? RequestCard)?.choices, choices.indices.contains(typing.choice), let field = choices[typing.choice].field,
+              window?.makeFirstResponder(field) == true else { return }
+        field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+    }
+
     /// Draws `model`'s rows past those it holds and those changed since it last drew (a view made
     /// for a model drawn before draws every row), the messages sending from this Mac after them,
     /// and the working line, as `working` says it, at `now`, holding back the row it speaks for.
@@ -123,6 +144,9 @@ final class ConversationView: NSView {
                 live[index] = nil
             }
         }
+        for (index, view) in live where view.refresh() {
+            measured[index] = false
+        }
         if said?.row != held {
             for index in [held, said?.row].compactMap(\.self) where index < measured.count {
                 measured[index] = false
@@ -133,7 +157,47 @@ final class ConversationView: NSView {
         if let said { working.show(said, now: now) }
         working.isHidden = said == nil
         showPending(model.sending.filter { !$0.queued }.map(\.text))
+        if pinned, let asking = (known ..< rows.count).last(where: { Self.asks(rows[$0]) }) { arriving = asking }
         relayout()
+    }
+
+    private static func asks(_ row: ChatModel.Row) -> Bool {
+        if case let .request(request) = row.kind { request.closed == nil && request.asksOnACard } else { false }
+    }
+
+    /// The card just come, at the first layout with a width after: one whose top is out of sight
+    /// at the bottom lands once with its top in sight, and the pane follows the bottom no more, so
+    /// the person reads what is asked before its answer, then scrolls down to it.
+    private func land() {
+        guard let index = arriving, tops.indices.contains(index) else { return }
+        arriving = nil
+        let top = lift + tops[index]
+        guard pinned, top + Self.top < Double(scroll.contentView.bounds.minY) else { return }
+        pinned = false
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: top))
+    }
+
+    /// Card `view` changes its height under the pointer: through the draw that follows, what is in
+    /// sight stays where it is, unless that puts the card's foot, in sight before, out of sight;
+    /// then the foot stays in sight, clear of Jump to Latest, the pane following the bottom again
+    /// once it is there.
+    func keep(_ view: RowView) {
+        guard let index = live.first(where: { $0.value === view })?.key else { return }
+        keeping = foot(of: index) <= Double(scroll.contentView.bounds.maxY) ? index : nil
+        pinned = false
+    }
+
+    private func foot(of index: Int) -> Double {
+        lift + Self.top + tops[index] + heights[index]
+    }
+
+    private func keepFoot() {
+        guard let index = keeping, tops.indices.contains(index) else { return }
+        keeping = nil
+        let shown = scroll.contentView.bounds, foot = foot(of: index), under = Self.gap + Self.jumpInset + ButtonSize.small.height
+        guard foot > Double(shown.maxY) - under else { return }
+        let bottom = max(0, Double(document.frame.height) - Double(shown.height))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(bottom, foot + under - Double(shown.height))))
     }
 
     /// Only the working line's time changed.
@@ -212,11 +276,14 @@ final class ConversationView: NSView {
             let y = lift + Self.top + tops[anchor.row] + anchor.offset
             scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, Double(document.frame.height) - viewport))))
         }
+        land()
+        keepFoot()
+        pinned = pinned || atBottom
         scroll.reflectScrolledClipView(scroll.contentView)
         jump.isHidden = pinned || rows.isEmpty
         raised.isHidden = jump.isHidden
         let jumpSize = jump.fittingSize
-        jump.frame = NSRect(x: (Double(bounds.width) - Double(jumpSize.width)) / 2, y: Double(bounds.height) - 8 - Double(jumpSize.height), width: Double(jumpSize.width), height: Double(jumpSize.height))
+        jump.frame = NSRect(x: (Double(bounds.width) - Double(jumpSize.width)) / 2, y: Double(bounds.height) - Self.jumpInset - Double(jumpSize.height), width: Double(jumpSize.width), height: Double(jumpSize.height))
         raised.frame = jump.alignmentRect(forFrame: jump.frame)
         fade.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: Self.fade)
     }
@@ -258,9 +325,17 @@ final class ConversationView: NSView {
         rowsHeight = y
     }
 
+    /// Tool rows and folded requests one after another read as one list, at the tool rows' pitch.
     private func spacing(after index: Int) -> Double {
-        guard case .tool = rows[index].kind, index + 1 < rows.count, case .tool = rows[index + 1].kind else { return Self.gap }
-        return Self.toolGap
+        index + 1 < rows.count && Self.listed(rows[index].kind) && Self.listed(rows[index + 1].kind) ? Self.toolGap : Self.gap
+    }
+
+    static func listed(_ kind: ChatModel.Kind) -> Bool {
+        switch kind {
+        case .tool: true
+        case let .request(request): request.closed != nil && !request.asksOnACard
+        default: false
+        }
     }
 
     /// The rows a screen above and below what is in sight; made, shown and laid out, each view
@@ -283,7 +358,7 @@ final class ConversationView: NSView {
     }
 
     private func make(_ index: Int) -> RowView {
-        let view = RowView.make(rows[index], ink: ink, harness: harness, signIn: { [weak self] in self?.onSignIn() })
+        let view = RowView.make(rows[index], ink: ink, host: host)
         made += 1
         live[index] = view
         document.addSubview(view)
@@ -326,7 +401,9 @@ final class ConversationView: NSView {
         case let .said(words): return (Double(words.count) / (perLine * SaidRow.share)).rounded(.up) * 22 + 18
         case let .text(text): return text.blocks.blocks.reduce(0.0) { $0 + Self.estimate($1, perLine: perLine) + ChatInk.gap }
         case .tool: return ToolRow.height
-        case .request, .note, .failed: return 18
+        case let .request(request) where request.asksOnACard: return 160
+        case .failed: return 80
+        case .request, .note: return 18
         case .signedOut: return SignedOutRow.height
         }
     }

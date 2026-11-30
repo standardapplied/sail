@@ -20,6 +20,8 @@ public struct ChatModel: Sendable {
     /// Stop was asked, until the turn closes.
     public private(set) var stopping = false
     public private(set) var mode: String?
+    /// The last turn was begun by the agent itself, not by a message of the person's.
+    public private(set) var selfStarted = false
     public private(set) var session: ChatItem.Session?
     /// The first line with words of the person's first message, as the server titles a chat.
     public private(set) var title: String?
@@ -38,6 +40,9 @@ public struct ChatModel: Sendable {
     private var drawnRows = 0
     private var endings: [ChatItemType] = []
     private var requests: [String: Int] = [:]
+    /// The changes of mode asked of the chat's process, in order, each with the mode before it,
+    /// until each answers.
+    private var modesAsked: [(request: String, before: String?)] = []
     var tools: [String: Slot] = [:]
     private var sends = 0
     private var spoke = false
@@ -103,6 +108,10 @@ public struct ChatModel: Sendable {
             verb: unanswerable ? nil : turnOpen ? .queue : .send,
             stop: turnOpen ? stopping ? .stopping : .stop : nil,
             changesMode: !turnOpen)
+    }
+
+    public func request(_ id: String) -> Request? {
+        requests[id].flatMap(request(at:))
     }
 
     public func request(at row: Int) -> Request? {
@@ -200,6 +209,14 @@ public struct ChatModel: Sendable {
         if row < drawnRows { changed.insert(row) }
     }
 
+    /// A change of mode refused: the mode before it is in force again or, while a later change
+    /// waits, the mode that later change goes back to if it is refused too.
+    private mutating func refuseMode(_ id: String?) {
+        guard let at = modesAsked.firstIndex(where: { $0.request == id }) else { return }
+        let before = modesAsked.remove(at: at).before
+        if at < modesAsked.count { modesAsked[at].before = before } else { mode = before }
+    }
+
     private mutating func apply(_ item: ChatItem) {
         switch item.body {
         case let .message(message): said(message, item)
@@ -209,10 +226,18 @@ public struct ChatModel: Sendable {
                 append(Row(id: message.id, at: message.at, kind: .said(message.text)))
             }
             turnOpen = true
+            selfStarted = false
         case let .answered(answered): close(answered.request, .answered(answered))
         case let .withdrawn(withdrawn): close(withdrawn.id, .withdrawn)
-        case let .modeSet(set): mode = set.mode
-        case let .modeChanged(changed): mode = changed.mode
+        case let .modeSet(set):
+            if let request = set.request { modesAsked.append((request, mode)) } else { modesAsked = [] }
+            mode = set.mode
+        case let .modeChanged(changed):
+            modesAsked = []
+            mode = changed.mode
+        case let .refused(refused):
+            refuseMode(refused.id)
+            draw(item)
         case let .session(session):
             self.session = session
             mode = session.mode ?? mode
@@ -223,7 +248,7 @@ public struct ChatModel: Sendable {
         case let .question(question): hold(.question(question), item)
         case let .plan(plan): hold(.plan(plan), item)
         case let .undecodable(type, _) where Self.asks(type): hold(.unreadable, item)
-        case .selfStarted: turnOpen = true
+        case .selfStarted: (turnOpen, selfStarted) = (true, true)
         case .interrupted:
             draw(item)
             end(.interrupted)
@@ -252,7 +277,7 @@ public struct ChatModel: Sendable {
             queued.append(Queued(id: item.seq, at: item.at, text: message.text))
         } else {
             append(Row(id: item.seq, at: item.at, kind: .said(message.text)))
-            turnOpen = true
+            (turnOpen, selfStarted) = (true, false)
         }
     }
 
@@ -265,7 +290,9 @@ public struct ChatModel: Sendable {
 
     private mutating func close(_ id: String, _ closed: Request.Closed) {
         guard let row = requests[id] else { return closeUnread(closed) }
+        let drawn = row < drawnRows
         changeRequest(at: row) {
+            if case let .answered(answered) = closed { $0.elsewhere = drawn && $0.sending.map { .known($0.decision) != answered.decision } ?? true }
             $0.closed = closed
             $0.sending = nil
         }

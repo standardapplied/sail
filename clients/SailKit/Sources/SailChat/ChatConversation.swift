@@ -38,6 +38,10 @@ public final class ChatConversation {
     private var posting = false
     /// The end asked of the server, which a second close waits for rather than asking again.
     private var ending: Task<SailError?, Never>?
+    /// Why the last change of mode was not taken, until the next is asked or a message sent.
+    private var modeRefusal: String?
+    /// The mode a new chat opens in, chosen before its first message.
+    private var opensIn: String?
     private let client: @MainActor () -> SailClient?
     /// The window's sign-ins, nil where none is asked.
     public var signIn: SignInFlow?
@@ -47,6 +51,13 @@ public final class ChatConversation {
     private var awaiting: String?
     /// The draft's words a sign-in sent, which leave the draft at its next look.
     private var clearing: String?
+
+    /// What the person chose on each question card held, by request.
+    public var drafts: [String: QuestionDraft] = [:]
+    /// The permissions whose words Always Allow keeps the person opened.
+    public var disclosed: Set<String> = []
+    /// Who is signed in, whose answers given on another Mac are said so.
+    public var person: @MainActor () -> String? = { nil }
 
     /// Something it draws changed.
     public var onChange: @MainActor () -> Void = {}
@@ -63,10 +74,37 @@ public final class ChatConversation {
         self.client = client
     }
 
-    /// What the composer offers: a new chat's first message sends, nothing while it opens.
+    /// What the composer offers: a new chat's first message sends, nothing while it opens; Send
+    /// while its words answer a request held.
     public var composer: Composer {
-        guard chat != nil else { return Composer(verb: opening ? nil : .send, stop: nil, changesMode: false) }
-        return model.composer
+        guard chat != nil else { return Composer(verb: opening ? nil : .send, stop: nil, changesMode: !opening) }
+        let composer = model.composer
+        guard composer.verb != nil, redirect != nil else { return composer }
+        return Composer(verb: .send, stop: composer.stop, changesMode: composer.changesMode)
+    }
+
+    /// What the composer's words answer instead of being sent: the oldest request held and not
+    /// being answered that takes words, a permission's or a plan's denial, or a lone question's own
+    /// words.
+    public enum Redirect: Equatable, Sendable {
+        case deny(String)
+        case own(String, question: String)
+    }
+
+    public var redirect: Redirect? {
+        for request in model.held.compactMap(model.request(at:)) where request.sending == nil {
+            switch request.asked {
+            case let .permission(permission): return .deny(permission.id)
+            case let .plan(plan): return .deny(plan.id)
+            case let .question(question) where question.questions.count == 1: return .own(question.id, question: QuestionDraft.key(question.questions[0]))
+            default: continue
+            }
+        }
+        return nil
+    }
+
+    public var placeholder: String {
+        ChatWords.placeholder(redirect, harness: agent.display, project: place.names.project)
     }
 
     public var notices: [Notice] {
@@ -74,7 +112,8 @@ public final class ChatConversation {
             if entry.maybeSent { return .maybeSent(entry.reason.description) }
             return entry.id == restored ? .refused(entry.reason.description) : .notSent(text: entry.text, reason: entry.reason.description)
         }
-        return unsent + (model.trouble.map { [.reconnecting($0.description)] } ?? [])
+        let mode = modeRefusal.map { [Notice.refused($0)] } ?? []
+        return unsent + mode + (model.trouble.map { [.reconnecting($0.description)] } ?? [])
     }
 
     /// The draft once the unsent messages are taken into account: the words of a refused send put
@@ -233,6 +272,12 @@ public final class ChatConversation {
     /// for the sign-in comes back to wait in the draft.
     public func send(_ text: String, following readers: ChatReaders) async -> String? {
         guard !text.allSatisfy(\.isWhitespace), chat != nil || !opening else { return text }
+        modeRefusal = nil
+        switch redirect {
+        case let .deny(id)?: return await answer(id, with: .deny(text)) ? nil : text
+        case let .own(id, question)?: return await answer(id, with: .answer([question: ChatAnswer.Given(own: text)])) ? nil : text
+        case nil: break
+        }
         self.readers = readers
         await signIn?.reread(signInWorkspace)
         guard chat != nil || !opening else { return text }
@@ -280,7 +325,7 @@ public final class ChatConversation {
         opening = true
         onChange()
         defer { opening = false }
-        let opened = try await client.send(.openChat(agent.chat, workspace: name, project: project))
+        let opened = try await client.send(.openChat(ChatAgent(harness: agent.harness, mode: mode, inside: agent.inside), workspace: name, project: project))
         guard onOpened(opened.session) else {
             _ = try? await client.send(.endChat(opened.session))
             throw Self.signInEnded
@@ -327,12 +372,75 @@ public final class ChatConversation {
         }
     }
 
+    /// Answers request `id` with `answer`, as the person pressed it: sending until the log says it
+    /// was answered; false, the server's words on its card, when it was not taken; false at once
+    /// for one closed or being answered, which a second press reaches before its card is drawn.
+    @discardableResult
+    public func answer(_ id: String, with answer: ChatAnswer) async -> Bool {
+        guard let chat, let request = model.request(id), request.closed == nil, request.sending == nil, let client = client() else { return false }
+        model.answer(id, with: answer)
+        onChange()
+        do throws(SailError) {
+            _ = try await client.send(.answer(id, chat: chat, with: answer))
+            return true
+        } catch {
+            model.notAnswered(id, error)
+            onChange()
+            return false
+        }
+    }
+
+    /// The chat's modes, as New session offered them.
+    public var modes: [AgentMode] {
+        agent.chatModes ?? []
+    }
+
+    /// The mode in force: the log's, else the one it opens or opened in.
+    public var mode: String {
+        model.mode ?? opensIn ?? agent.mode
+    }
+
+    /// Puts the chat in `mode` between turns; the log says once it is so. Why not, when the server
+    /// refuses, above the composer. A new chat opens in it.
+    public func setMode(_ mode: String) async {
+        guard chat != nil || opening else {
+            opensIn = mode
+            return onChange()
+        }
+        guard let chat, model.composer.changesMode, let client = client() else { return }
+        modeRefusal = nil
+        do throws(SailError) {
+            _ = try await client.send(.setMode(mode, chat: chat))
+        } catch {
+            modeRefusal = ChatWords.refusal(error)
+        }
+        onChange()
+    }
+
+    /// What Try Again on failed turn `row` sends: the last message before it, while the chat's last
+    /// turn failed, on that failure, a message of the person's began it, and none is being sent: a
+    /// second press while the first is sent would run the turn twice.
+    public func retry(_ row: ChatModel.Row) -> String? {
+        let rows = model.rows
+        guard model.state == .error, !model.selfStarted, model.sending.isEmpty, let last = rows.lastIndex(where: { if case .failed = $0.kind { true } else { false } }), rows[last].id == row.id else { return nil }
+        return rows[..<last].lazy.reversed().compactMap { if case let .said(text) = $0.kind { text } else { nil } }.first
+    }
+
+    /// What "/" lists for `typed`: the session's skills, then its other commands, those whose name
+    /// holds `typed`; nothing before the session item came.
+    public func named(_ typed: String) -> [ChatCommand] {
+        guard let session = model.session else { return [] }
+        let skills = session.skills.map { ChatCommand(name: $0, skill: true) }
+        let commands = session.commands.filter { !session.skills.contains($0) }.map { ChatCommand(name: $0, skill: false) }
+        return (skills + commands).filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }
+    }
+
     /// The state's word, for the header: nil for a new chat and an idle one.
     public var stateWord: String? {
         guard chat != nil else { return nil }
         return switch model.state {
         case .working: "Working"
-        case .needsYou: "Needs you"
+        case .needsYou: ChatWords.needsYou
         case .yourTurn: "Your turn"
         case .error: "Error"
         case .ended: "Ended"
@@ -361,12 +469,5 @@ public final class ChatConversation {
             if case .said = row.kind { return Working(words: ChatWords.working, target: "", since: row.at, row: nil) }
         }
         return Working(words: ChatWords.working, target: "", since: model.rows.last?.at ?? Date(), row: nil)
-    }
-
-    /// The mode in New session's words while the chat is still in the mode it started in; none
-    /// once another is in force, whose words New session did not give.
-    public var modeWords: String? {
-        if let mode = model.mode, mode != agent.mode { return nil }
-        return agent.modeLabel
     }
 }

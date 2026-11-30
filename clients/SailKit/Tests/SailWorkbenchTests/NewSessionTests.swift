@@ -489,11 +489,11 @@ import Testing
         panel.choose(mode: "bypassPermissions")
         #expect(panel.mode(of: claude.harness) == "default", "a mode the harness does not chat in was chosen")
         panel.choose(mode: "plan")
-        #expect(panel.readiness == .start(AgentStart(harness: claude.harness, display: claude.display, mode: "plan", inside: true, form: .chat, modeLabel: "Plans first")))
+        #expect(panel.readiness == .start(AgentStart(harness: claude.harness, display: claude.display, mode: "plan", inside: true, form: .chat, chatModes: claude.chat?.modes)))
         panel.choose(way: .key)
         let made = panel.start()
         let started = try #require(made)
-        #expect(started == AgentStart(harness: claude.harness, display: claude.display, mode: "plan", inside: false, form: .chat, modeLabel: "Plans first"))
+        #expect(started == AgentStart(harness: claude.harness, display: claude.display, mode: "plan", inside: false, form: .chat, chatModes: claude.chat?.modes))
         #expect(started.chat == ChatAgent(harness: claude.harness, mode: "plan", inside: false) && panel.memory.forms.isEmpty)
     }
 
@@ -577,7 +577,7 @@ import Testing
         var panel = NewSession(agents, memory: ModeMemory(), preference: .chat)
         #expect(panel.choices == [.harness("claude-code"), .harness("tide")])
         panel.choose(.harness("tide"))
-        #expect(panel.readiness == .start(AgentStart(harness: "tide", display: "Tide", mode: "calm", inside: false, form: .chat, modeLabel: "Calm")))
+        #expect(panel.readiness == .start(AgentStart(harness: "tide", display: "Tide", mode: "calm", inside: false, form: .chat, chatModes: agents.offered.last?.chat?.modes)))
         #expect(NewSession(agents, memory: ModeMemory(), preference: .terminal).choices == [.harness("claude-code"), .harness("codex"), .shell])
     }
 
