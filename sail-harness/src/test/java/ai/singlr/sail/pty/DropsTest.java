@@ -461,6 +461,25 @@ class DropsTest {
     assertEquals(List.of(), stages());
   }
 
+  /**
+   * The workspace is asked for a stuck save while the drop's stage is made, not before it: an ask
+   * that waits for the stage to exist still lets the drop start.
+   */
+  @Test
+  void theAskForAStuckSaveRunsWhileTheStageIsMade() throws Exception {
+    edit.set(
+        script ->
+            script.replace(
+                "home=$1 bound=$2",
+                "until ls -a '"
+                    + workspace
+                    + "' | grep -q '^"
+                    + FileScripts.SAVING
+                    + "'; do :; done; home=$1 bound=$2"));
+    assertStaged(into(workspace, 1, 0, keep("a")));
+    assertEquals(List.of(), stages());
+  }
+
   @Test
   void aWorkspaceThatCannotStageOrLandADropRefusesItAndLeavesNothing() throws Exception {
     unstartable.set(FileScripts.DROP_STAGE);
@@ -476,6 +495,7 @@ class DropsTest {
         FilesRefusal.FAILED,
         "Sail could not ask whether a save in dock is still ending, so nothing was changed; try"
             + " again.");
+    assertEquals(List.of(), stages());
     unstartable.set(null);
     var file = Files.writeString(workspace.resolve("notes.md"), "n");
     assertRefused(

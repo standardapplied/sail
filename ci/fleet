@@ -2093,6 +2093,7 @@ def ready(conn, what):
 def dropped(drop, what):
     started = time.monotonic()
     conn = opened("files")
+    admitted = ms(started)
     begin, size = drop.begin()
     conn.sendall(begin)
     ready(conn, what)
@@ -2101,7 +2102,7 @@ def dropped(drop, what):
     landed(conn, what)
     took = ms(started)
     conn.close()
-    return size, took, first
+    return size, took, first, admitted
 terminal = opened("open")
 create = text("fleet-drop") + struct.pack(">i", 0) + text("/home/dev") + text("acme") + text("")
 terminal.sendall(frame(1, create + struct.pack(">ii", 80, 24) + text(workspace) + text("") + text("") + b"\x00"))
@@ -2135,11 +2136,11 @@ def echoes(count, stop=None):
     terminal.sendall(frame(3, struct.pack(">qi", seq[0], 1) + b"\x15"))
     return samples
 typed("rm -rf /home/dev/fleet-drop*", "cleared")
-def save():
+def save(size=20 * MIB, path="/home/dev/fleet-drop-save.bin"):
     files = opened("files")
-    body = os.urandom(20 * MIB)
+    body = os.urandom(size)
     started = time.monotonic()
-    files.sendall(frame(45, struct.pack(">i", 1) + text("/home/dev/fleet-drop-save.bin") + text("absent") + text("") + struct.pack(">q", len(body))))
+    files.sendall(frame(45, struct.pack(">i", 1) + text(path) + text("absent") + text("") + struct.pack(">q", len(body))))
     sent, acked = 0, 0
     while acked < len(body):
         while sent < len(body) and sent - acked < 2 * 65536:
@@ -2149,14 +2150,14 @@ def save():
         if kind == 35:
             acked = struct.unpack(">q", payload[4:12])[0]
         elif kind != 54:
-            fail("the 20 MiB save was answered %s" % said(kind, payload))
+            fail("the save of %d bytes was answered %s" % (size, said(kind, payload)))
     files.sendall(frame(14, struct.pack(">i", 1) + text(hashlib.sha256(body).digest())))
     while True:
         kind, payload = read(files)
         if kind == 56:
             break
         if kind not in (35, 54):
-            fail("the 20 MiB save ended %s" % said(kind, payload))
+            fail("the save of %d bytes ended %s" % (size, said(kind, payload)))
     files.close()
     return mbs(len(body), ms(started))
 def acknowledged(what):
@@ -2195,6 +2196,19 @@ def before(what, measure):
     print("before, %s: %.1f MB/s" % (what, rate))
     return rate
 saved = before("the save today of 20 MiB (FilesWrite, 64 KiB chunks, two awaiting their acknowledgement)", save)
+SAMPLE = 100
+def small():
+    started = time.monotonic()
+    for item in range(SAMPLE):
+        save(4096, "/home/dev/fleet-drop-small-%d.bin" % item)
+    return ms(started)
+try:
+    smalls = small()
+    print("before, the save today of %d files of 4 KiB one after another: %.0f ms" % (SAMPLE, smalls))
+except (SystemExit, OSError) as stopped:
+    smalls = None
+    print("before, the save today of %d files of 4 KiB: %s" % (SAMPLE, stopped))
+    failed.append("before, the small saves %s" % stopped)
 uploaded = before("the terminal upload today of 64 MiB (PutBegin, its copy opened first, 32 KiB chunks, two awaiting their acknowledgement)", upload)
 idle = echoes(50)
 big = Drop("/home/dev", ["fleet-drop-big.bin"])
@@ -2203,18 +2217,18 @@ stop = threading.Event()
 busy = []
 typing = threading.Thread(target=lambda: busy.extend(echoes(1000, stop)))
 typing.start()
-size, took, first = dropped(big, "the 1 GiB drop")
+size, took, first, admitted = dropped(big, "the 1 GiB drop")
 stop.set()
 typing.join()
 floor = min(link, one)
 print("P1 one 1 GiB file: %.0f MB/s in %.0f ms; the one stream of the link %.0f MB/s, the tar -x in the workspace and sync %.0f MB/s, so the floor is 80%% of %.0f MB/s" % (mbs(size, took), took, link, one, floor))
-print("P4 first byte: the ticket asked, presented and the drop staged, DropReady after %.0f ms (budget 250, ceiling 500)" % first)
+print("P4 first byte: the ticket asked, presented and the drop staged, DropReady after %.0f ms (ceiling 250): the ticket asked and the connection welcomed %.0f ms, DropBegin to DropReady %.0f ms" % (first, admitted, first - admitted))
 print("P10 the echo of a key in a terminal of the same workspace: p95 %.0f ms idle, %.0f ms during the 1 GiB drop over %d keys (budget +20, ceiling +50)" % (p95(idle), p95(busy), len(busy)))
-print("gain: the drop moves %s the save today and %s the terminal upload today" % tuple("%.0fx" % (mbs(size, took) / rate) if rate else "an unmeasured multiple of" for rate in (saved, uploaded)))
+print("gain: the 1 GiB drop moves %s the save today and %s the terminal upload today" % tuple("%.1fx" % (mbs(size, took) / rate) if rate else "an unmeasured multiple of" for rate in (saved, uploaded)))
 if mbs(size, took) < 0.8 * floor:
     failed.append("P1 under 80% of its floor")
-if first > 500:
-    failed.append("P4 over 500 ms")
+if first > 250:
+    failed.append("P4 over 250 ms")
 if not busy or p95(busy) > p95(idle) + 50:
     failed.append("P10 over its ceiling")
 tree = Drop("/home/dev", ["fleet-drop-many"])
@@ -2223,16 +2237,20 @@ for folder in range(400):
     tree.folder_("fleet-drop-many/d%d" % folder)
     for item in range(25):
         tree.file("fleet-drop-many/d%d/f%d" % (folder, item), 4096)
-size, took, _ = dropped(tree, "the 10,000-file drop")
+size, took, _, _ = dropped(tree, "the 10,000-file drop")
 bound = max(size / (link * 1e6) * 1000, many)
 print("P2 10,000 files of 4 KiB in 400 folders: %.0f ms; the bytes alone over the link %.0f ms, the tar -x in the workspace and sync %.0f ms (budget +2 s, ceiling +5 s over the slower)" % (took, size / (link * 1e6) * 1000, many))
 if took > bound + 5000:
     failed.append("P2 over its ceiling")
+if smalls:
+    print("gain, many small files: the drop lands 10,000 files of 4 KiB in %.0f ms; the save today would take about %.0f ms for them, %d timed one after another and multiplied, so about %.1fx" % (took, smalls * 10000 / SAMPLE, SAMPLE, smalls * 10000 / SAMPLE / took))
+else:
+    print("gain, many small files: not measured, the small saves today failed")
 mixed = Drop("/home/dev", ["fleet-drop-mixed"])
 mixed.folder_("fleet-drop-mixed")
 for item in range(200):
     mixed.file("fleet-drop-mixed/f%d.bin" % item, 5000000)
-size, took, _ = dropped(mixed, "the 200-file drop")
+size, took, _, _ = dropped(mixed, "the 200-file drop")
 print("P3 200 files of 5 MB: %.0f MB/s in %.0f ms against the floor 80%% of %.0f MB/s" % (mbs(size, took), took, floor))
 if mbs(size, took) < 0.8 * floor:
     failed.append("P3 under 80% of its floor")
@@ -3287,7 +3305,7 @@ storage() {
     link_rate "$run" main client
   check "$run" "the stages of a drop into eng's workspace on main are measured: incus exec's input, tar -x of one 1 GiB file and of 10,000 small files, one sync, sha256sum where they landed" \
     drop_stages "$run" main acme-eng-own
-  check "$run" "from client, eng drops into her workspace on main: one 1 GiB file and 200 of 5 MB at 80% or more of the slower of the link and tar -x with one sync there, 10,000 small files within 5 s of the slower, the first byte under 500 ms, a key's echo meanwhile under 50 ms more at p95, a cut connection resumed past its whole file, and one left past 2 minutes leaving nothing; today's save and terminal upload timed first" \
+  check "$run" "from client, eng drops into her workspace on main: one 1 GiB file and 200 of 5 MB at 80% or more of the slower of the link and tar -x with one sync there, 10,000 small files within 5 s of the slower, the first byte under 250 ms, a key's echo meanwhile under 50 ms more at p95, a cut connection resumed past its whole file, and one left past 2 minutes leaving nothing; today's save and terminal upload timed first" \
     drop_rows "$run" main client eng eng-own acme-eng-own
   check "$run" "a command is left running in eng's workspace, as an open terminal would be" \
     on "$run" main "sudo sh -c 'nohup incus exec acme-eng-own -- sleep 600 > /dev/null 2>&1 &'"

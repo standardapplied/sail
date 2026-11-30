@@ -8,6 +8,7 @@ package ai.singlr.sail.pty;
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 import java.util.zip.Inflater;
 
@@ -71,6 +72,8 @@ final class Drop {
    * Checks {@code begin} whole and stages it, a write of {@code connection}'s: refused when a name,
    * a count or a size is one a drop does not make, when the folder is not one in the home, when the
    * workspace cannot say whether a save is stuck there, or when the disk has no room for its bytes.
+   * The workspace is asked for a stuck save while the stage is made, each an exec of its own, so a
+   * drop's first byte waits for the slower of the two, not both; it is answered once both ended.
    * {@code session} says whether a session's drops folder is the person's own, asked only for a
    * drop into one.
    */
@@ -80,13 +83,22 @@ final class Drop {
     var files = connection.files();
     var folder = DropStage.folder(begin, files, session);
     var declared = DropDeclared.of(begin);
-    var unasked = connection.askedOnce();
+    var asking =
+        CompletableFuture.supplyAsync(
+            connection::askedOnce, ask -> Thread.ofVirtual().name("pty-drop-ask").start(ask));
+    DropStage stage;
+    String unasked;
+    try {
+      stage =
+          DropStage.open(
+              files, connection.container(), folder, begin.bytes(), !begin.session().isBlank());
+    } finally {
+      unasked = asking.join();
+    }
     if (unasked != null) {
+      stage.remove();
       throw new Refused(FilesRefusal.FAILED, unasked);
     }
-    var stage =
-        DropStage.open(
-            files, connection.container(), folder, begin.bytes(), !begin.session().isBlank());
     return new Drop(begin, declared, stage);
   }
 
