@@ -153,6 +153,14 @@ import Testing
                     let first = try #require(strip.tabs.first)
                     let tab = first.convert(first.bounds, to: nil)
                     #expect(pane != .sessions || abs(Double(tab.minX) - cardStart - ShellApp.tabsIn) < 0.5, "\(name) full: the first tab starts at \(tab.minX), the card at \(cardStart)")
+                    if pane == .sessions, let joined = Self.drawn(root), let data = joined.data {
+                        let bytes = data.bindMemory(to: UInt8.self, capacity: joined.width * joined.height * 4)
+                        for y in [ShellApp.bandHeight - 1, ShellApp.bandHeight] {
+                            let at = (Int(y * 2) * joined.width + Int(Double(tab.midX) * 2)) * 4, canvas = look.canvas
+                            let found = [bytes[at], bytes[at + 1], bytes[at + 2]], wanted = [canvas.red, canvas.green, canvas.blue]
+                            #expect(zip(found, wanted).allSatisfy { abs(Int($0) - Int($1)) <= 2 }, "\(name) full: under the selected tab's opening, \(y) pt down, the window draws \(found), not the card's colour: a line between tab and card")
+                        }
+                    }
                     continue
                 }
                 let views: [NSView] = [shell.rail, shell.thisMac, shell.welcome, shell.account, shell.thisMac.strip]
@@ -221,6 +229,8 @@ import Testing
         #expect(tab.pill.borderWidth == 2 && !tab.pill.isHidden, "\(name): the tab is not ringed")
         #expect(tab.pill.borderColor == NSColor(look.accent).cgColor, "\(name): the ring is not the accent")
         #expect(tab.pill.backgroundColor == NSColor(look.surface).cgColor, "\(name): the pill is not the surface")
+        #expect(abs(Double(tab.pill.frame.height) - 26) < 0.5 && abs(Double(tab.pill.frame.midY) - Double(tab.bounds.midY)) < 0.5 && !tab.shape.isHidden,
+                "\(name): the pill \(tab.pill.frame) is not 26 pt in the joined tab's middle, over its shape")
         #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == NSColor(look.textSelection))
         #expect(editor.insertionPointColor == NSColor(look.accent))
     }

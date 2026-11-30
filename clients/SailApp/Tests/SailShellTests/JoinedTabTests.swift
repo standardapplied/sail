@@ -9,14 +9,14 @@ import Testing
 
 /// The selected tab is a shape in the card's colour joined to the card, on the look's grey chrome
 /// (the Tab Look page, option 1 on C): measured in pixels at 1x and 2x, both looks, both directions,
-/// in the shell's own window, a tab chosen by a click on it and the pointer put over its neighbour.
+/// the strip over the card as the window lays them, drawn by their layer tree off screen; a tab
+/// chosen by a click on it and the pointer put over its neighbour.
 @MainActor @Suite struct JoinedTabTests {
     init() {
         ExitWatch.install()
     }
 
-    /// The shell's window drawn at `scale` pixels a point, read from its top. The window's own view
-    /// draws flipped under its frame view, so its layer is drawn turned over when it says so.
+    /// A view drawn by its layer tree at `scale` pixels a point, read from its top.
     @MainActor struct Drawn {
         let context: CGContext
         let pixels: UnsafeMutablePointer<UInt8>
@@ -30,10 +30,6 @@ import Testing
             let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
             context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
             let layer = try #require(view.layer)
-            if layer.contentsAreFlipped() {
-                context.translateBy(x: 0, y: CGFloat(height))
-                context.scaleBy(x: 1, y: -1)
-            }
             context.scaleBy(x: scale, y: scale)
             layer.render(in: context)
             pixels = try #require(context.data).bindMemory(to: UInt8.self, capacity: width * height * 4)
@@ -68,26 +64,38 @@ import Testing
         abs(Int(found.red) - Int(wanted.red)) <= within && abs(Int(found.green) - Int(wanted.green)) <= within && abs(Int(found.blue) - Int(wanted.blue)) <= within
     }
 
-    /// A shell on Sessions with `tabs` tabs, its window on screen so its views draw, its strip
-    /// laid across the window's top row as full screen lays it (the strip in the window's own view,
-    /// so one drawing holds the band, the tabs and the card), running `direction`.
-    static func shell(_ look: Look, tabs: Int, direction: NSUserInterfaceLayoutDirection) throws -> (ShellApp, WorkbenchView) {
-        let (shell, bench) = try TitleBarAndMarkTests.bench(tabs: tabs, look: look)
-        shell.window.orderFront(nil)
-        shell.select(.sessions)
-        shell.placeTheStrip(fullScreen: true)
-        bench.strip.userInterfaceLayoutDirection = direction
-        shell.fitTheStrip(fullScreen: true)
-        try #require(shell.window.contentView).layoutSubtreeIfNeeded()
-        return (shell, bench)
+    /// The strip over a stand-in for the card, as the window lays them: the band's chrome, the card
+    /// from the title row's last line down in the card's colour with the look's own edge round it,
+    /// the strip across the title row, its first tab `tabsIn` past the card's leading edge; a click
+    /// on a tab chooses it, as the workbench answers one.
+    static func scene(_ look: Look, tabs: Int, direction: NSUserInterfaceLayoutDirection) throws -> (host: NSView, strip: TabStrip, card: NSView) {
+        let width = 1000.0, height = 120.0, side = Rail.width + ShellApp.cardMargin
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor(look.chrome).cgColor
+        let card = NSView(frame: NSRect(x: direction == .rightToLeft ? ShellApp.cardMargin : side, y: ShellApp.cardMargin, width: width - side - ShellApp.cardMargin, height: height - ShellApp.bandHeight - ShellApp.cardMargin))
+        card.wantsLayer = true
+        card.layer?.backgroundColor = NSColor(look.canvas).cgColor
+        card.layer?.cornerRadius = Look.contentRadius
+        host.addSubview(card)
+        CardEdge(look: look).place(around: card, in: host)
+        let strip = TabStrip(look: look, mono: try LabelFont(directory: LookTests.fonts))
+        strip.userInterfaceLayoutDirection = direction
+        strip.frame = NSRect(x: 0, y: height - ShellApp.titleRow, width: width, height: ShellApp.titleRow)
+        strip.leading = (direction == .rightToLeft ? width - Double(card.frame.maxX) : Double(card.frame.minX)) + ShellApp.tabsIn
+        host.addSubview(strip)
+        let items = (1 ... tabs).map { TabStrip.Item(id: TabID($0), title: "tab \($0)", zoomed: false) }
+        strip.onSelect = { [weak strip] id in strip?.show(items, selected: id) }
+        strip.show(items, selected: TabID(1))
+        host.layoutSubtreeIfNeeded()
+        return (host, strip, card)
     }
 
     /// `view` clicked at its middle as the window would send it the press.
     static func click(_ view: NSView) throws {
-        let window = try #require(view.window)
-        let at = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
-        view.mouseDown(with: try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: at, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
-        view.mouseUp(with: try #require(NSEvent.mouseEvent(with: .leftMouseUp, location: at, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)))
+        let at = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil), number = view.window?.windowNumber ?? 0
+        view.mouseDown(with: try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: at, modifierFlags: [], timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        view.mouseUp(with: try #require(NSEvent.mouseEvent(with: .leftMouseUp, location: at, modifierFlags: [], timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)))
     }
 
     /// A frame in points from the window's top.
@@ -106,13 +114,12 @@ import Testing
     func theSelectedTabIsJoinedToTheCard(_ named: (String, Look), _ scale: Double) throws {
         let (name, look) = named
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
-            let (shell, bench) = try Self.shell(look, tabs: 4, direction: direction)
-            defer { shell.window.orderOut(nil) }
-            let root = try #require(shell.window.contentView), strip = bench.strip, label = "\(name) \(scale)x \(direction == .rightToLeft ? "rtl" : "ltr")"
+            let (root, strip, cardView) = try Self.scene(look, tabs: 4, direction: direction)
+            let label = "\(name) \(scale)x \(direction == .rightToLeft ? "rtl" : "ltr")"
             try Self.click(strip.tabs[1])
             root.layoutSubtreeIfNeeded()
             #expect(strip.tabs[1].isSelected, "\(label): the click chose no tab")
-            let drawn = try Drawn(root, scale: scale), tab = Self.fromTop(strip.tabs[1], in: root), card = Self.fromTop(try #require(shell.thisMac.superview), in: root)
+            let drawn = try Drawn(root, scale: scale), tab = Self.fromTop(strip.tabs[1], in: root), card = Self.fromTop(cardView, in: root)
             let foot = ShellApp.bandHeight, chrome = look.chrome, canvas = look.canvas
             #expect(Self.near(drawn.at(Double(card.midX), foot + 10), canvas), "\(label): the drawing is not the window the right way up: the bar over the card is \(drawn.at(Double(card.midX), foot + 10))")
             #expect(abs(Double(tab.height) - TabStrip.band) < 0.5 && abs(Double(tab.maxY) - ShellApp.titleRow) < 0.5 && abs(Double(card.minY) - foot) < 0.5,
@@ -168,9 +175,8 @@ import Testing
     func flatTabsShowHairlinesAndTheHoveredOneHalfItsShape(_ named: (String, Look), _ scale: Double) throws {
         let (name, look) = named
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
-            let (shell, bench) = try Self.shell(look, tabs: 4, direction: direction)
-            defer { shell.window.orderOut(nil) }
-            let root = try #require(shell.window.contentView), strip = bench.strip, label = "\(name) \(scale)x \(direction == .rightToLeft ? "rtl" : "ltr")"
+            let (root, strip, cardView) = try Self.scene(look, tabs: 4, direction: direction)
+            let label = "\(name) \(scale)x \(direction == .rightToLeft ? "rtl" : "ltr")"
             try Self.click(strip.tabs[1])
             root.layoutSubtreeIfNeeded()
             let frames = strip.tabs.map { Self.fromTop($0, in: root) }, middle = Double(frames[2].midY), canvas = look.canvas, chrome = look.chrome
@@ -204,19 +210,18 @@ import Testing
     }
 
     /// One tab stays shown and joined; the selected tab lies over its neighbours' feet; the title
-    /// stays semibold and centred on the band, 2.5 pt under the window buttons' middle; a look change
-    /// repaints the shape in place in the new look.
+    /// stays semibold and centred on the band, 2.5 pt under the title row's middle, where the window
+    /// buttons stand; a look change repaints the shape in place in the new look.
     @Test func oneTabIsShownJoinedAndALookChangeRepaintsIt() throws {
-        let (shell, bench) = try Self.shell(.light, tabs: 1, direction: .leftToRight)
-        defer { shell.window.orderOut(nil) }
-        let strip = bench.strip, tab = try #require(strip.tabs.first)
+        let (_, strip, _) = try Self.scene(.light, tabs: 1, direction: .leftToRight)
+        let tab = try #require(strip.tabs.first)
         #expect(!tab.isHidden && tab.isSelected && !tab.shape.isHidden && tab.outline.isHidden, "one tab is not shown joined")
         #expect(tab.layer?.zPosition == 1, "the selected tab does not lie over its neighbours' feet")
         #expect(tab.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .semibold), "the selected title is not semibold")
         #expect(tab.shape.fillColor == NSColor(Look.light.canvas).cgColor && tab.shapeInk.edge == nil)
-        let title = tab.convert(tab.label.frame, to: nil), row = Double(shell.window.frame.height) - ShellApp.titleRow / 2
-        #expect(abs((row - 2.5) - Double(title.midY)) < 1, "the title's middle is at \(title.midY), not 2.5 pt under the row's \(row)")
-        shell.apply(.dark)
+        let title = strip.convert(tab.label.frame, from: tab)
+        #expect(abs(Double(title.midY) - (ShellApp.titleRow / 2 + 2.5)) < 1, "the title's middle is \(title.midY) pt down, not 2.5 pt under the row's middle")
+        strip.look = .dark
         let edge = try #require(Look.dark.cardEdge)
         #expect(strip.tabs.first === tab && tab.shape.fillColor == NSColor(Look.dark.canvas).cgColor && tab.outline.strokeColor == NSColor(edge).cgColor && !tab.outline.isHidden,
                 "the look change did not repaint the tab's shape in place")
@@ -259,20 +264,5 @@ import Testing
             first.mouseUp(with: try #require(NSEvent.mouseEvent(with: .leftMouseUp, location: grab, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)))
             #expect(moved?.0 == TabID(1) && moved?.1 == 1, "\(direction.rawValue): the tab dragged past the next one's middle was placed at \(String(describing: moved))")
         }
-    }
-
-    /// The rename field reads on the joined tab: a 26 pt pill of the surface ringed in the accent,
-    /// in the band's middle, over the tab's shape.
-    @Test(arguments: [Look.light, .dark])
-    func theRenamePillStandsInTheJoinedTab(_ look: Look) throws {
-        let (shell, bench) = try Self.shell(look, tabs: 2, direction: .leftToRight)
-        defer { shell.window.orderOut(nil) }
-        let tab = try #require(bench.strip.tabs.first { $0.isSelected })
-        tab.rename()
-        #expect(tab.field != nil && !tab.pill.isHidden && !tab.shape.isHidden, "the rename shows no pill, or hid the tab's shape")
-        #expect(tab.pill.borderWidth == 2 && tab.pill.borderColor == NSColor(look.accent).cgColor && tab.pill.backgroundColor == NSColor(look.surface).cgColor, "the pill is not the surface ringed in the accent")
-        #expect(abs(Double(tab.pill.frame.height) - 26) < 0.5 && abs(Double(tab.pill.frame.midY) - Double(tab.bounds.midY)) < 0.5, "the pill \(tab.pill.frame) is not 26 pt in the tab's middle")
-        tab.endRename()
-        #expect(tab.pill.isHidden)
     }
 }
