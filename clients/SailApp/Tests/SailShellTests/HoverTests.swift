@@ -2,6 +2,7 @@ import AppKit
 import SailAPI
 import SailChat
 @testable import SailControls
+import SailKitTestSupport
 import SailLook
 @testable import SailShell
 import SailWorkbench
@@ -42,6 +43,43 @@ import Testing
             Hover.put(over: button, false)
             #expect(button.layer?.backgroundColor == NSColor.clear.cgColor)
         }
+    }
+
+    /// The bar's Files and ⋯, in the panel's header too, light under the pointer's own enter
+    /// events over their box, take the pressed fill from a click's press, keep the hover through a
+    /// change of look (the bar repaints in place), and go dark when the pointer leaves.
+    @Test func theBarsFilesAndMoreAnswerThePointer() throws {
+        let door = try FakeRunnerDoor(person: "uday")
+        let (shell, bench) = try FilesPanelTests.shell(door)
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = bench
+        defer { window.orderOut(nil) }
+        func pointer(_ type: NSEvent.EventType, over button: SailButton) throws -> NSEvent {
+            let at = button.convert(NSPoint(x: button.box.midX, y: button.box.midY), to: nil)
+            return try #require(NSEvent.enterExitEvent(with: type, location: at, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        }
+        for shown in [false, true] {
+            if shown { bench.toggleFiles(nil) }
+            bench.layoutSubtreeIfNeeded()
+            for button in [bench.bar.files, bench.bar.more] {
+                bench.look = .light
+                let hover = try #require(Hover.of(button)), name = "\(button.toolTip ?? button.title), files shown \(shown)"
+                func lit(_ look: Look) -> Tint? {
+                    button.held ? look.fillPressed : look.fillHover
+                }
+                hover.mouseEntered(with: try pointer(.mouseEntered, over: button))
+                #expect(button.hovered && button.paint.fill == lit(.light), "\(name): under the pointer it stands on \(String(describing: button.paint.fill))")
+                let cell = try #require(button.cell)
+                cell.highlight(true, withFrame: button.bounds, in: button)
+                #expect(button.paint.fill == Look.light.fillPressed, "\(name): a click's press drew \(String(describing: button.paint.fill))")
+                cell.highlight(false, withFrame: button.bounds, in: button)
+                bench.look = .dark
+                #expect(button.hovered && button.paint.fill == lit(.dark), "\(name): a change of look took its hover: \(button.paint)")
+                hover.mouseExited(with: try pointer(.mouseExited, over: button))
+                #expect(!button.hovered && button.paint.fill == (button.held ? Look.dark.fillPressed : nil), "\(name): left, it stands on \(String(describing: button.paint.fill))")
+            }
+        }
+        _ = shell
     }
 
     /// A rail item under the pointer takes the hover fill on its wash and its icon in ink; the

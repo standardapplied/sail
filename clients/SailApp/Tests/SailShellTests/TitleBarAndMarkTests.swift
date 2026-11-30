@@ -164,8 +164,8 @@ import Testing
     }
 
     /// Invariant 6: a tab at its narrowest shows the drive's longest title of a terminal, "This Mac
-    /// 12", whole, chosen (semibold) or not, from its leading inset as frame 1e sets titles; the
-    /// frames of the first run showed "This…ac 10" at a 24 pt inset.
+    /// 12", whole, chosen (semibold) or not, centred in the tab; the frames of the first run showed
+    /// "This…ac 10" at a 24 pt inset.
     @Test func aTabAtItsNarrowestShowsThisMac12Whole() throws {
         let tab = TabButton(id: TabID(12), look: .light)
         tab.frame = NSRect(x: 0, y: 0, width: TabRow.narrowest, height: TabStrip.tabHeight)
@@ -175,7 +175,36 @@ import Testing
             let wanted = Double(tab.label.intrinsicContentSize.width), given = Double(tab.label.frame.width)
             #expect(given >= wanted - 0.5, "selected \(selected): \"This Mac 12\" wants \(wanted) pt and is given \(given) pt")
             let title = tab.label.alignmentRect(forFrame: tab.label.frame)
-            #expect(abs(Double(title.minX) - TabButton.titleInset) <= 0.5, "selected \(selected): the title starts at \(title.minX), not its inset")
+            #expect(abs(title.midX - tab.bounds.midX) <= 0.5, "selected \(selected): the title's middle at \(title.midX), the tab's at \(tab.bounds.midX)")
+        }
+    }
+
+    /// A tab's title is centred in its tab at every strip width (owner, 29 Nov): at the owner's
+    /// 1267 pt window, a 1600 pt one, CI's 1024 pt screen and the least window (480 pt), for a
+    /// terminal, a chat with its icon and a chat with a state mark. Centred means the title's
+    /// middle is the tab's middle, the icon in the close button's slot and the mark in the zoom
+    /// mark's slot staying where frame 1b puts them, the title never nearer either than 1b's 7 pt.
+    @Test(arguments: [1267.0, 1600, 1024, 480])
+    func aTabsTitleIsCentredInItsTab(_ window: Double) throws {
+        let strip = try Self.strip()
+        strip.frame = NSRect(x: 0, y: 0, width: window - 86, height: ShellApp.titleRow)
+        strip.leading = Look.Space.s
+        var chat = TabStrip.Item(id: TabID(2), title: "howdy?", zoomed: false)
+        chat.chat = true
+        var working = TabStrip.Item(id: TabID(3), title: "Why does PierTest time out on CI", zoomed: false)
+        working.chat = true
+        working.mark = .working
+        strip.show([TabStrip.Item(id: TabID(1), title: "This Mac", zoomed: false), chat, working], selected: TabID(3))
+        strip.layoutSubtreeIfNeeded()
+        let shown = strip.tabs.filter { !$0.isHidden }
+        #expect(shown.contains { $0.id == TabID(3) }, "at \(window) pt the selected chat is not shown")
+        for tab in shown {
+            tab.layoutSubtreeIfNeeded()
+            let title = tab.label.alignmentRect(forFrame: tab.label.frame), name = "\(tab.label.stringValue) at \(window) pt"
+            #expect(abs(title.midX - tab.bounds.midX) <= 0.5 && title.width > 0, "\(name): the title \(title), its middle at \(title.midX), the tab's at \(tab.bounds.midX)")
+            #expect(tab.icon.isHidden == (tab.id == TabID(1)) && tab.glyph.isHidden == (tab.id != TabID(3)), "\(name): icon shown \(!tab.icon.isHidden), mark shown \(!tab.glyph.isHidden)")
+            if !tab.icon.isHidden { #expect(title.minX - tab.icon.frame.maxX >= 6.5, "\(name): the title starts \(title.minX - tab.icon.frame.maxX) pt after its icon") }
+            if !tab.glyph.isHidden { #expect(tab.glyph.frame.minX - title.maxX >= 6.5, "\(name): the title ends \(tab.glyph.frame.minX - title.maxX) pt before its mark") }
         }
     }
 
@@ -320,23 +349,26 @@ import Testing
         if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
     }
 
-    /// The rename field opens over the title in either direction, as wide as the room both sides of
-    /// it leave and starting where the title starts: a short title in one wide tab, a terminal's in
-    /// a tab at its narrowest. Right to left the title is on the tab's right.
-    @Test(arguments: [(228.0, "api"), (TabRow.narrowest, "This Mac 2")])
-    func theRenameFieldOpensOverTheTitleEitherWay(_ width: Double, _ title: String) throws {
+    /// The rename field opens over the title in either direction, centred where the title is, as
+    /// wide as the room between the title's insets and setting its words centred, so the name
+    /// stays where it was: a short title in one wide tab, a terminal's in a tab at its narrowest, a
+    /// chat's clear of its icon.
+    @Test(arguments: [(228.0, "api", false), (TabRow.narrowest, "This Mac 2", false), (228.0, "howdy?", true)])
+    func theRenameFieldOpensOverTheTitleEitherWay(_ width: Double, _ title: String, _ chat: Bool) throws {
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let tab = TabButton(id: TabID(1), look: .light)
             tab.userInterfaceLayoutDirection = direction
             tab.frame = NSRect(x: 0, y: 0, width: width, height: TabStrip.tabHeight)
-            tab.show(TabStrip.Item(id: TabID(1), title: title, zoomed: false), selected: true, look: .light)
+            var item = TabStrip.Item(id: TabID(1), title: title, zoomed: false)
+            item.chat = chat
+            tab.show(item, selected: true, look: .light)
             tab.layoutSubtreeIfNeeded()
-            let before = tab.label.frame, rightToLeft = direction == .rightToLeft
-            #expect((before.midX > tab.bounds.midX) == rightToLeft, "\(title), right to left \(rightToLeft): the title at \(before) is not on the tab's leading side")
+            let before = tab.label.frame, inset = chat ? TabButton.chatTitleInset : TabButton.titleInset, name = "\(title), \(direction == .rightToLeft ? "right to left" : "left to right")"
+            #expect(abs(before.midX - tab.bounds.midX) <= 0.5, "\(name): the title at \(before) is not centred")
             tab.rename()
-            let field = try #require(tab.field).frame
-            let starts = rightToLeft ? abs(field.maxX - before.maxX) : abs(field.minX - before.minX)
-            #expect(field.width >= before.width - 0.5 && starts <= 0.5, "\(title), right to left \(rightToLeft): the field \(field) over the title \(before)")
+            let field = try #require(tab.field)
+            #expect(abs(field.frame.midX - before.midX) <= 0.5 && abs(Double(field.frame.width) - (width - 2 * inset)) <= 0.5, "\(name): the field \(field.frame) over the title \(before)")
+            #expect(field.alignment == .center, "\(name): the field sets its words \(field.alignment.rawValue), not centred")
             tab.endRename()
         }
     }
@@ -373,9 +405,9 @@ import Testing
         #expect(fade.layer?.animationKeys()?.isEmpty ?? true, "the fade slides to its new place: \(fade.layer?.animationKeys() ?? [])")
     }
 
-    /// The leading fade is solid over the title of the tab past it: a long title, set from the
-    /// tab's leading inset as frame 1e sets titles, ends under the fade's solid part, so no tail of
-    /// it shows beside the window buttons.
+    /// The leading fade is solid over the title of the tab past it: a long title, filling its tab
+    /// from the leading inset, ends under the fade's solid part, so no tail of it shows beside the
+    /// window buttons.
     @Test func theLeadingFadeHidesTheTitleOfTheTabPastIt() throws {
         let long = "linuxuser@lightgrid: ~/workspace/a/rather/long/path"
         let strip = try Self.strip()

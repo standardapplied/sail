@@ -186,6 +186,22 @@ import Testing
         window.attachedSheet.map { window.endSheet($0) }
     }
 
+    /// The file's text scrolls under the design system's quiet overlay scroller whatever "Show
+    /// scroll bars" says: no lane beside the files panel's separator, the text the scroll view's
+    /// full width, the scroller in the pane's look.
+    @Test func theFileScrollsUnderAnOverlayScrollerWithNoLane() throws {
+        let entry = FileEntry(name: "tide.ts", kind: .known(.file), target: .known(.none), size: 4, mtimeNanos: 0, mode: 0o100644)
+        let pane = FilePane(path: FileName(Self.path), entry: entry, workspace: "dock", look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        pane.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        pane.scroll.scrollerStyle = .legacy
+        pane.scroll.tile()
+        let scroller = try #require(pane.scroll.verticalScroller as? QuietScroller, "the file scrolls under \(String(describing: pane.scroll.verticalScroller))")
+        #expect(pane.scroll.scrollerStyle == .overlay, "Always show scroll bars gave the file a lane")
+        #expect(abs(Double(pane.scroll.contentView.frame.maxX) - Double(pane.scroll.bounds.maxX)) <= 0.5, "the text stops at \(pane.scroll.contentView.frame.maxX), short of \(pane.scroll.bounds.maxX)")
+        pane.look = .dark
+        #expect(scroller.look == .dark, "the scroller stayed in the light look")
+    }
+
     /// Right to left the pane's title and line mirror and read from the right; back left to right,
     /// they read from the left again.
     @Test func thePanesTitleMirrorsRightToLeftAndBack() async throws {
