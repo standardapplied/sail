@@ -173,6 +173,9 @@ import Testing
         }
         agrees("at rest")
         #expect(bar.place.stringValue == "dock · harbor" && files.title == "Show Files" && bar.panel == nil, "the line says \(bar.place.stringValue)")
+        let parts = bench.barShown.parts
+        #expect(parts.count == 3 && parts.dropFirst().allSatisfy { $0.width == 26 && $0.height == 26 } && parts.allSatisfy { bar.bounds.contains($0) }
+            && zip(parts, parts.dropFirst()).allSatisfy { !$0.intersects($1) }, "the drive reads the line, Files and ⋯ at \(parts), not apart 26 pt boxes in \(bar.bounds)")
         let workspace = try #require(bench.focused).frame
         try press()
         #expect(bench.filesPanelShown && Self.panel(bench)?.isHidden == false && bar.panel == FilesPanel.width, "pressed, the files do not show under their header")

@@ -53,8 +53,9 @@ extension WorkbenchView {
         }
     }
 
-    /// What the drive reads of the bar: Files and what it says, the line's, Files' and ⋯'s frames in
-    /// the bar, the panel's header's width and the shown panel's under it, and whether the selected
+    /// What the drive reads of the bar: Files and what it says, the line's, Files' and ⋯'s boxes in
+    /// the bar (their alignment rects: a button's frame holds its halo's room past its box, so two
+    /// buttons 4 pt apart overlap by their frames), the panel's header's width and the shown panel's under it, and whether the selected
     /// tab's room starts under the bar.
     package var barShown: BarShown {
         layoutSubtreeIfNeeded()
@@ -62,7 +63,7 @@ extension WorkbenchView {
         let panel = view?.files.flatMap { $0.isHidden ? nil : Double($0.frame.width) }
         return BarShown(
             files: files, words: files.why ?? files.title, held: files.held, hidden: bar.isHidden, bounds: bar.bounds,
-            parts: [bar.place, files, bar.more].filter { !$0.isHidden }.map(\.frame), panel: bar.panel, panelBelow: panel,
+            parts: [bar.place, files, bar.more].filter { !$0.isHidden }.map { $0.alignmentRect(forFrame: $0.frame) }, panel: bar.panel, panelBelow: panel,
             under: view.map { $0.frame.minY >= bar.frame.maxY - 0.5 } ?? false
         )
     }
