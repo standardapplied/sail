@@ -213,6 +213,8 @@ struct Step: Decodable {
     var accent: Bool?
     /// The window's title bar: transparent, the platform's buttons, the rail and the pane under it.
     var titleBar: Bool?
+    /// With `shot`: the selected tab's join to the card is read in each look's shot (``Driver/joinSeen(in:)``).
+    var joined: Bool?
     /// Searches everywhere a token could be left for the session token and for `sess_`.
     var sweep: Bool?
     /// The step runs only on a signed build, or only on an unsigned one; skipped otherwise.
@@ -725,9 +727,10 @@ struct Step: Decodable {
     /// The bar's Files clicked as a person clicks it, its mouse-up queued before its mouse-down is
     /// sent, since the button's own tracking loop waits for the mouse-up.
     var barFilesPress: Bool?
-    /// The bar's ⋯ clicked as a person clicks it, left to right and right to left, in both looks:
-    /// the tab's menu opens laid out so, 2 pt under ⋯'s box from its leading corner.
-    var barMore: Bool?
+    /// The bar's ⋯ clicked as a person clicks it, left to right and right to left, in both looks,
+    /// each menu shot under this name (and it with `-rtl`): the tab's menu opens laid out so, 2 pt
+    /// under ⋯'s box from its trailing corner.
+    var barMore: String?
     /// The four-pane measure (scenario 32), the look switched with their scrollback full among it.
     /// Its own waits reach 180 + 60 s, so its script gives `seconds` (300) as the step's whole budget,
     /// which ci/drive's hang watcher reads.

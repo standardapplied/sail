@@ -4,6 +4,7 @@ import SailChat
 @testable import SailControls
 import SailKitTestSupport
 import SailLook
+import SailVT
 @testable import SailShell
 import SailWorkbench
 import Testing
@@ -13,7 +14,7 @@ import Testing
 /// held where it has a press of its own, an ink edge on a bordered one; nothing while disabled.
 /// The pointer is put over each through its ``Hover``, as the window server's events reach it.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct HoverTests {
-    /// A tab under the pointer shows its × and nothing else: no fill, its title as it was.
+    /// A tab under the pointer shows its × and its shape at half strength, its title as it was.
     @Test(arguments: [Look.light, .dark])
     func aTabUnderThePointerShowsOnlyItsClose(_ look: Look) throws {
         let tab = TabButton(id: TabID(1), look: look)
@@ -21,7 +22,8 @@ import Testing
         #expect(tab.close.isHidden && tab.drawnInk.fill == nil && tab.label.textColor == NSColor(look.textSecondary))
         Hover.put(over: tab, true)
         #expect(!tab.close.isHidden, "the pointer over the tab did not show its ×")
-        #expect(tab.drawnInk.fill == nil && tab.layer?.backgroundColor == NSColor.clear.cgColor && tab.label.textColor == NSColor(look.textSecondary), "a hovered tab took a fill or ink")
+        #expect(tab.drawnInk.fill == nil && tab.shapeInk.fill == Tint(look.chrome.blended(toward: look.canvas, by: 0.5)) && tab.shapeInk.edge == nil && tab.label.textColor == NSColor(look.textSecondary),
+                "a hovered tab is not its shape at half strength, or took an ink")
         Hover.put(over: tab, false)
         #expect(tab.close.isHidden)
     }

@@ -36,29 +36,27 @@ import Testing
         strip.showsTabs = true
         strip.show(Self.items(), selected: TabID(1))
         let selected = try #require(strip.tabs.first), other = try #require(strip.tabs.last)
-        #expect(strip.layer?.backgroundColor == NSColor(look.chrome).cgColor, "\(name): the strip is not chrome")
-        #expect(selected.layer?.backgroundColor == NSColor.clear.cgColor, "\(name): the selected tab is filled")
+        #expect(strip.layer?.backgroundColor == nil, "\(name): the strip draws a ground over the window's chrome and the card's edge")
+        #expect(selected.shapeInk.fill == Tint(look.canvas) && selected.shapeInk.edge == look.cardEdge && !selected.shape.isHidden, "\(name): the selected tab is not the card's colour")
         #expect(selected.label.textColor == NSColor(look.text))
         #expect(selected.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .semibold), "\(name): the selected title is not semibold")
         #expect(other.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .regular))
         strip.frame = NSRect(x: 0, y: 0, width: 600, height: ShellApp.titleRow)
         strip.layoutSubtreeIfNeeded()
         selected.layoutSubtreeIfNeeded()
-        #expect(strip.isFlipped && !selected.isFlipped, "\(name): the tab's own y no longer runs up from its bottom edge")
-        let bar = selected.bar.frame, width = Double(selected.bounds.width)
+        #expect(strip.isFlipped && !selected.isFlipped, "\(name): the tab's own y no longer runs up from its foot")
+        let width = Double(selected.bounds.width), drawn = try #require(selected.shape.path?.boundingBoxOfPath)
         #expect(width > 2 * Look.contentRadius, "\(name): the tab was not laid out (\(width) pt wide)")
-        #expect(abs(Double(bar.minY)) <= 0.5 && abs(Double(bar.height) - TabButton.barHeight) <= 0.5,
-                "\(name): the bar is at y \(bar.minY), \(bar.height) pt high, not along the tab's bottom edge")
-        #expect(abs(Double(bar.minX) - Look.contentRadius) <= 0.5 && abs(Double(bar.maxX) - (width - Look.contentRadius)) <= 0.5,
-                "\(name): the bar runs \(bar.minX)–\(bar.maxX) in a tab \(width) pt wide")
-        #expect(selected.bar.layer?.backgroundColor == NSColor(look.accent).cgColor, "\(name): the bar is not the accent")
-        #expect(selected.drawnMarks == [.accentLine] && other.drawnMarks.isEmpty, "\(name): the tabs draw \(selected.drawnMarks) and \(other.drawnMarks)")
-        #expect(!selected.bar.isHidden && other.bar.isHidden, "\(name): the bar marks the wrong tab")
-        #expect(other.layer?.backgroundColor == NSColor.clear.cgColor)
+        #expect(abs(Double(drawn.minX) + TabButton.foot) <= 0.5 && abs(Double(drawn.maxX) - width - TabButton.foot) <= 0.5 && abs(Double(drawn.minY)) <= 0.5 && abs(Double(drawn.maxY) - Double(selected.bounds.height)) <= 0.5,
+                "\(name): the selected shape \(drawn) is not the tab's frame and a 6 pt foot each side, down to its foot")
+        #expect(selected.drawnMarks.allSatisfy { if case .neutralFill = $0 { return true } else { return false } } && other.drawnMarks.isEmpty,
+                "\(name): the tabs draw \(selected.drawnMarks) and \(other.drawnMarks), an accent in the strip")
+        #expect(other.shape.isHidden && other.outline.isHidden, "\(name): an unselected tab is not flat")
         #expect(other.label.textColor == NSColor(look.textSecondary))
         #expect(selected.close.isHidden && other.close.isHidden, "\(name): a close button shows without the pointer on its tab")
         Hover.put(over: other, true)
-        #expect(other.layer?.backgroundColor == NSColor.clear.cgColor && other.label.textColor == NSColor(look.textSecondary), "\(name): a hovered tab took a fill or ink")
+        #expect(other.shapeInk.fill == Tint(look.chrome.blended(toward: look.canvas, by: 0.5)) && !other.shape.isHidden && other.label.textColor == NSColor(look.textSecondary),
+                "\(name): a hovered tab is not its shape at half strength")
         #expect(!other.close.isHidden)
         for button in [selected.close, other.close, strip.add] {
             #expect(!button.isBordered, "\(name): \(button.toolTip ?? "") draws the system's bezel")
@@ -74,7 +72,6 @@ import Testing
             #expect(button.resignFirstResponder())
             #expect(button.layer?.borderWidth == 0)
         }
-        #expect(selected.layer.map { Double($0.cornerRadius) } == Look.contentRadius)
         #expect(selected.label.font == NSFont.systemFont(ofSize: 13, weight: .semibold))
         #expect(selected.toolTip == "api")
         #expect(!selected.mouseDownCanMoveWindow && strip.mouseDownCanMoveWindow, "\(name): a tab moves the window, or the strip's empty part does not")
@@ -111,10 +108,10 @@ import Testing
 
     /// Mast's shell: one band across the window's top in the chrome (sampled under the buttons'
     /// inset, in the middle and at the end), AppKit's compact band as high as the one full screen
-    /// draws, the rail's top edge at the band's bottom, the pane's card beside it, and no view over a
-    /// window button; the window buttons and the tabs centred in the band, the first tab 16 pt past
-    /// the buttons' own frames; in full screen the band is the window's own top row, the tabs 8 pt
-    /// in, the rail under it. Both panes, both looks.
+    /// draws, the rail's top edge at the band's bottom, the pane's card beside it, its top edge the
+    /// title row's last line, and no view over a window button; the window buttons centred in the
+    /// row, the tabs 33 pt tall standing on the card, the first one 16 pt past the card's leading edge
+    /// and its foot clear of the buttons, in a window and in full screen. Both panes, both looks.
     @Test(arguments: [("dark", Look.dark), ("light", Look.light)])
     func theBandRunsAcrossTheTopAndTheRailStartsUnderIt(_ name: String, _ look: Look) throws {
         let shell = try Self.shell(look)
@@ -147,8 +144,15 @@ import Testing
                         "\(name) full \(full): the title row is \(band) pt, the one full screen draws \(ShellApp.titleRow)")
                 let cardTop = Double(root.bounds.height) - Double(try #require(shell.thisMac.superview).frame.maxY)
                 #expect(abs(cardTop - ShellApp.bandHeight) < 0.5, "\(name) \(pane) full \(full): the card starts \(cardTop) pt down, not under the \(ShellApp.bandHeight) pt band")
+                let card = try #require(shell.thisMac.superview)
+                let cardStart = Double(card.convert(card.bounds, to: nil).minX)
                 guard !full else {
-                    #expect(shell.thisMac.strip.leading == ShellApp.fullScreenInset)
+                    let strip = shell.thisMac.strip
+                    strip.show(Self.items(), selected: TabID(1))
+                    strip.layoutSubtreeIfNeeded()
+                    let first = try #require(strip.tabs.first)
+                    let tab = first.convert(first.bounds, to: nil)
+                    #expect(pane != .sessions || abs(Double(tab.minX) - cardStart - ShellApp.tabsIn) < 0.5, "\(name) full: the first tab starts at \(tab.minX), the card at \(cardStart)")
                     continue
                 }
                 let views: [NSView] = [shell.rail, shell.thisMac, shell.welcome, shell.account, shell.thisMac.strip]
@@ -167,12 +171,12 @@ import Testing
                 strip.layoutSubtreeIfNeeded()
                 if pane == .sessions {
                     let firstTab = try #require(strip.tabs.first)
-                    let tab = firstTab.convert(firstTab.bounds, to: nil), gap = Double(tab.minX) - buttonsEnd
-                    #expect(abs(gap - 16) < 0.5, "\(name): the first tab starts \(gap) pt after the window buttons, which end at \(buttonsEnd)")
-                    #expect(abs(Double(tab.midY) - (Double(root.bounds.height) - band / 2)) < 0.5 && abs(Double(tab.height) - 26) < 0.5,
-                            "\(name): the first tab \(tab) is not 26 pt and centred in the \(band) pt band")
+                    let tab = firstTab.convert(firstTab.bounds, to: nil), past = Double(tab.minX) - cardStart
+                    let wanted = max(cardStart + ShellApp.tabsIn, buttonsEnd + TabButton.foot, Double(strip.convert(NSPoint.zero, to: nil).x))
+                    #expect(abs(Double(tab.minX) - wanted) < 0.5, "\(name): the first tab starts \(past) pt past the card's edge, its foot \(Double(tab.minX) - TabButton.foot - buttonsEnd) pt after the buttons")
+                    #expect(abs(Double(tab.minY) - (Double(root.bounds.height) - band)) < 0.5 && abs(Double(tab.height) - TabStrip.band) < 0.5,
+                            "\(name): the first tab \(tab) is not 33 pt standing on the \(band) pt row's foot")
                 }
-                let card = try #require(shell.thisMac.superview)
                 #expect(card.layer.map { Double($0.cornerRadius) } == Look.contentRadius && card.layer?.masksToBounds == true, "\(name): the pane is not a card with 6 pt corners")
                 #expect(abs(Double(card.frame.minX - shell.rail.frame.maxX) - ShellApp.cardMargin) < 0.5 && abs(Double(root.bounds.maxX - card.frame.maxX) - ShellApp.cardMargin) < 0.5
                     && abs(Double(card.frame.minY) - ShellApp.cardMargin) < 0.5, "\(name): the card's chrome margin is not 2 pt: \(card.frame)")
@@ -214,9 +218,11 @@ import Testing
         #expect(field.focusRingType == .none)
         #expect(!field.isBezeled && !field.isBordered && !field.drawsBackground, "\(name): the field draws a box of its own")
         #expect(field.font == tab.label.font && field.alignment == tab.label.alignment, "\(name): the field's text is not set as the title's")
-        #expect(tab.layer?.borderWidth == 2, "\(name): the tab is not ringed")
-        #expect(tab.layer?.borderColor == NSColor(look.accent).cgColor, "\(name): the ring is not the accent")
-        #expect(tab.layer?.backgroundColor == NSColor(look.surface).cgColor, "\(name): the pill is not the surface")
+        #expect(tab.pill.borderWidth == 2 && !tab.pill.isHidden, "\(name): the tab is not ringed")
+        #expect(tab.pill.borderColor == NSColor(look.accent).cgColor, "\(name): the ring is not the accent")
+        #expect(tab.pill.backgroundColor == NSColor(look.surface).cgColor, "\(name): the pill is not the surface")
+        #expect(abs(Double(tab.pill.frame.height) - 26) < 0.5 && abs(Double(tab.pill.frame.midY) - Double(tab.bounds.midY)) < 0.5 && !tab.shape.isHidden,
+                "\(name): the pill \(tab.pill.frame) is not 26 pt in the joined tab's middle, over its shape")
         #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == NSColor(look.textSelection))
         #expect(editor.insertionPointColor == NSColor(look.accent))
     }
@@ -232,7 +238,7 @@ import Testing
         strip.show(Self.items(), selected: TabID(1))
         strip.layoutSubtreeIfNeeded()
         let tab = try #require(strip.tabs.first)
-        #expect(!tab.bar.isHidden, "the selected tab shows no bar")
+        #expect(!tab.shape.isHidden, "the selected tab shows no shape")
         let title = try #require(Self.ink(tab, except: Look.light.accent), "the title drew no ink")
         tab.rename()
         let editor = try #require(tab.field?.currentEditor() as? NSTextView)

@@ -376,7 +376,7 @@ import Testing
         }
     }
 
-    /// A chat's working glyph, the tab's and the header's and a menu's, turns in the accent, as every
+    /// A chat's working glyph, the tab's and the bar's and a menu's, turns in the accent, as every
     /// wait does; needs you keeps the error ink, a filled dot, apart from the working ring.
     @Test(arguments: [Look.light, .dark])
     func theWorkingGlyphTurnsInTheAccent(_ look: Look) throws {
@@ -412,10 +412,12 @@ import Testing
         view.stopFollowing()
     }
 
-    /// The bar says a chat's place and state as one phrase (1a): the state's glyph 10 pt after the
-    /// ink of where it runs, its word's ink 6 pt after the glyph; short of room, where it runs gives
-    /// way and the state stays whole, clear of Files and ⋯, and only then does its tooltip say the
-    /// line whole.
+    /// The bar says a chat's place and state as one phrase (1a): the line's ink 16 pt in, the
+    /// state's glyph 10 pt after the ink of where it runs, its word's ink 6 pt after the glyph, in
+    /// both directions and for a word whose first letter is round ("Working") or straight
+    /// ("Error"), the word within half a point and the bitmap's one pixel (a W's thin tip is
+    /// found a pixel before its outline starts: measured 0.28 pt); short of room, where it runs gives way and the state stays whole, clear of Files
+    /// and ⋯, and only then does its tooltip say the line whole.
     @Test(arguments: [1276.0, 420.0, 300.0])
     func theBarSaysAChatsStateAfterWhereItRuns(_ width: Double) async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 600))
@@ -426,61 +428,94 @@ import Testing
         }
         #expect(await RunnerTabTests.until { view.conversation.model.state == .error })
         Self.settle(view)
-        let header = try Self.bar(view.barWords, width: width)
-        #expect(!header.state.isHidden && !header.glyph.isHidden, "no state at \(width)")
-        #expect(header.state.frame.width == header.state.fittingSize.width && header.state.frame.maxX <= header.files.frame.minX, "the state is cut or under Files at \(width): \(header.state.frame)")
-        try #require(!header.place.isHidden, "no words before the state at \(width)")
-        let before = try #require(try Self.ink(in: header, header.place.frame), "no ink before the state at \(width)")
-        let word = try #require(try Self.ink(in: header, header.state.frame), "no state's word at \(width)")
-        #expect(abs(Double(header.glyph.frame.minX) - before.upperBound - 10) <= 0.5, "the glyph is \(Double(header.glyph.frame.minX) - before.upperBound) pt after the words before it at \(width)")
-        #expect(abs(word.lowerBound - Double(header.glyph.frame.maxX) - 6) <= 1.25, "the state's word is \(word.lowerBound - Double(header.glyph.frame.maxX)) pt after its glyph at \(width)")
-        if width > 1000 { #expect(!header.place.isHidden && header.place.frame.width == header.place.fittingSize.width && Double(header.glyph.frame.minX) < width / 2) }
-        let cut = Double(header.place.fittingSize.width) > Double(header.place.frame.width) + 0.5
-        #expect(header.place.toolTip == nil && header.placeTip.text == header.place.stringValue && header.placeTip.shows == cut, "at \(width), cut \(cut), the line's tooltip shows \(header.placeTip.shows)")
-        #expect(width > 1000 ? !cut : width < 400 ? cut : true, "at \(width) the line is cut \(cut)")
+        let error = view.barWords, working = BarWords(place: error.place, state: "Working", mark: .working)
+        #expect(error.state == "Error" && error.mark == .error, "the failed turn says \(error)")
+        for (words, direction) in [(error, NSUserInterfaceLayoutDirection.leftToRight), (error, .rightToLeft), (working, .leftToRight), (working, .rightToLeft)] {
+            let rtl = direction == .rightToLeft, said = "\(words.state ?? "") at \(width) \(rtl ? "right to left" : "left to right")"
+            let bar = try Self.bar(words, width: width, direction: direction)
+            #expect(!bar.state.isHidden && !bar.glyph.isHidden, "no state: \(said)")
+            let files = bar.files.alignmentRect(forFrame: bar.files.frame)
+            #expect(bar.state.frame.width == bar.state.fittingSize.width && (rtl ? bar.state.frame.minX >= files.maxX : bar.state.frame.maxX <= files.minX), "the state is cut or under Files: \(said): \(bar.state.frame)")
+            try #require(!bar.place.isHidden, "no words before the state: \(said)")
+            let before = try #require(try Self.ink(in: bar, bar.place.frame), "no ink before the state: \(said)")
+            let word = try #require(try Self.ink(in: bar, bar.state.frame), "no state's word: \(said)")
+            let glyph = bar.glyph.frame
+            let lineIn = rtl ? width - before.upperBound : before.lowerBound
+            let glyphGap = rtl ? before.lowerBound - Double(glyph.maxX) : Double(glyph.minX) - before.upperBound
+            let wordGap = rtl ? Double(glyph.minX) - word.upperBound : word.lowerBound - Double(glyph.maxX)
+            #expect(abs(lineIn - WorkbenchBar.leading) <= 0.5, "the line's ink starts \(lineIn) pt in: \(said)")
+            #expect(abs(glyphGap - 10) <= 0.5, "the glyph is \(glyphGap) pt after the words before it: \(said)")
+            #expect(abs(wordGap - 6) <= 0.75, "the state's word is \(wordGap) pt after its glyph: \(said)")
+            if width > 1000 { #expect(bar.place.frame.width == bar.place.fittingSize.width && (rtl ? Double(glyph.maxX) > width / 2 : Double(glyph.minX) < width / 2)) }
+            let cut = Double(bar.place.fittingSize.width) > Double(bar.place.frame.width) + 0.5
+            #expect(bar.place.toolTip == nil && bar.placeTip.text == bar.place.stringValue && bar.placeTip.shows == cut, "cut \(cut), the line's tooltip shows \(bar.placeTip.shows): \(said)")
+            #expect(width > 1000 ? !cut : width < 400 ? cut : true, "the line is cut \(cut): \(said)")
+        }
         view.stopFollowing()
     }
 
-    /// While the files panel shows, the bar's trailing 236 pt over it are its header: the panel's
-    /// surface, its separator up the bar's full height, the folder's name 14 pt past it, Files and
-    /// ⋯ at its end; the line is cut 12 pt before it. Closed, the line runs to Files. The line's
-    /// tooltip says it whole only while it is cut.
+    /// With no room for the line, the state's glyph stands where the line would have started.
+    @Test func withTheLineGoneTheStateStartsWhereItWould() throws {
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            let bar = try Self.bar(BarWords(place: "dock · harbor", state: "Working", mark: .working), width: 150, direction: direction)
+            let glyph = bar.glyph.frame, rtl = direction == .rightToLeft
+            #expect(bar.place.isHidden && !bar.glyph.isHidden, "\(direction): the line did not give way at 150 pt: \(bar.place.frame)")
+            #expect(abs((rtl ? 150 - Double(glyph.maxX) : Double(glyph.minX)) - WorkbenchBar.leading) <= 0.5, "\(direction): the glyph stands at \(glyph), not \(WorkbenchBar.leading) pt in")
+        }
+    }
+
+    /// While the files panel shows, the bar's trailing 236 pt over it are its header: the bar's own
+    /// colour, never the panel's surface, its separator up the bar's full height, the folder's name's ink 15 pt past it and
+    /// at least 12 pt before Files, cut with a tooltip when it is long, Files and ⋯ at its end; the
+    /// line is cut 12 pt before it. Closed, the line runs to Files. Each tooltip says its words
+    /// whole only while they are cut.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theBarHeadsTheFilesPanelUnderIt(_ name: String, _ look: Look) throws {
         let short = try Self.bar(BarWords(place: "dock · harbor"), width: 900, look: look)
         #expect(short.place.toolTip == nil && short.placeTip.text == "dock · harbor" && !short.placeTip.shows, "\(name): the whole line's tooltip shows")
         let long = String(repeating: "Claude Code · dock · harbor · started 10:14 AM · ", count: 6)
-        let header = try Self.bar(BarWords(place: long), width: 900, look: look)
-        #expect(header.root.isHidden && header.place.frame.maxX <= header.files.alignmentRect(forFrame: header.files.frame).minX - 10 + 0.5, "\(name) closed: the line \(header.place.frame), Files \(header.files.frame)")
-        #expect(header.place.toolTip == nil && header.placeTip.text == long && header.placeTip.shows, "\(name): the cut line's tooltip does not show")
-        header.root.stringValue = "~/workspace"
-        header.panel = FilesPanel.width
-        header.layoutSubtreeIfNeeded()
-        let segment = 900 - FilesPanel.width, files = header.files.alignmentRect(forFrame: header.files.frame), more = header.more.alignmentRect(forFrame: header.more.frame)
-        #expect(!header.root.isHidden && abs(Double(header.root.frame.minX) - segment - 14) < 0.5, "\(name): the folder's name at \(header.root.frame)")
-        #expect(Double(files.minX) > Double(header.root.frame.maxX) && Double(more.maxX) <= 900 - 12 + 0.5 && Double(files.minX) > segment, "\(name): Files \(files) and ⋯ \(more) are not in the panel's header")
-        #expect(Double(header.place.frame.maxX) <= segment - 12 + 0.5 && header.place.frame.width < header.place.fittingSize.width, "\(name): the line \(header.place.frame) is not cut before the panel's header")
-        let bitmap = try #require(header.bitmapImageRepForCachingDisplay(in: header.bounds))
-        header.cacheDisplay(in: header.bounds, to: bitmap)
+        let bar = try Self.bar(BarWords(place: long), width: 900, look: look)
+        #expect(bar.root.isHidden && bar.place.frame.maxX <= bar.files.alignmentRect(forFrame: bar.files.frame).minX - 10 + 0.5, "\(name) closed: the line \(bar.place.frame), Files \(bar.files.frame)")
+        #expect(bar.place.toolTip == nil && bar.placeTip.text == long && bar.placeTip.shows, "\(name): the cut line's tooltip does not show")
+        bar.folder = "~/workspace"
+        bar.panel = FilesPanel.width
+        bar.layoutSubtreeIfNeeded()
+        let segment = 900 - FilesPanel.width, files = bar.files.alignmentRect(forFrame: bar.files.frame), more = bar.more.alignmentRect(forFrame: bar.more.frame)
+        let folder = try #require(try Self.ink(in: bar, bar.root.frame), "\(name): the folder's name draws no ink")
+        #expect(!bar.root.isHidden && abs(folder.lowerBound - segment - 15) <= 0.5, "\(name): the folder's name's ink starts \(folder.lowerBound - segment) pt past the separator")
+        #expect(!bar.rootTip.shows && bar.rootTip.text == "~/workspace", "\(name): the whole folder's name has a tooltip")
+        #expect(Double(files.minX) > Double(bar.root.frame.maxX) && Double(more.maxX) <= 900 - 12 + 0.5 && Double(files.minX) > segment, "\(name): Files \(files) and ⋯ \(more) are not in the panel's header")
+        #expect(Double(bar.place.frame.maxX) <= segment - 12 + 0.5 && bar.place.frame.width < bar.place.fittingSize.width, "\(name): the line \(bar.place.frame) is not cut before the panel's header")
+        let bitmap = try #require(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
+        bar.cacheDisplay(in: bar.bounds, to: bitmap)
         let scale = Double(bitmap.pixelsWide) / 900
         func colour(_ x: Double, _ y: Double) -> NSColor? { bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) }
-        func near(_ drawn: NSColor?, _ wanted: NSColor) -> Bool {
+        func near(_ drawn: NSColor?, _ wanted: NSColor, within: Double = 0.06) -> Bool {
             guard let drawn, let wanted = wanted.usingColorSpace(.sRGB) else { return false }
-            return abs(drawn.redComponent - wanted.redComponent) + abs(drawn.greenComponent - wanted.greenComponent) + abs(drawn.blueComponent - wanted.blueComponent) < 0.06
+            return abs(drawn.redComponent - wanted.redComponent) + abs(drawn.greenComponent - wanted.greenComponent) + abs(drawn.blueComponent - wanted.blueComponent) < within
         }
-        #expect(near(colour(segment + 4, 6), NSColor(Tint(look.surface))) && near(colour(segment - 4, 6), NSColor(look.canvas)), "\(name): the panel's header is not on the panel's surface")
+        let header = colour(segment + 4, 6), line = colour(segment - 4, 6)
+        #expect(near(header, NSColor(look.canvas), within: 0.02) && near(line, NSColor(look.canvas), within: 0.02),
+                "\(name): the bar is \(String(describing: line)) and the panel's header \(String(describing: header)), not both the bar's \(look.canvas)")
         for y in [2.0, WorkbenchBar.height / 2, WorkbenchBar.height - 4] {
             #expect(!near(colour(segment, y), NSColor(Tint(look.surface))) && !near(colour(segment, y), NSColor(look.canvas)), "\(name): no separator at \(segment), \(y)")
         }
+        bar.folder = "~/workspace/" + String(repeating: "a-long-folder-name/", count: 4)
+        bar.layoutSubtreeIfNeeded()
+        let cutFolder = try #require(try Self.ink(in: bar, bar.root.frame), "\(name): the cut folder's name draws no ink")
+        #expect(bar.root.frame.width < bar.root.fittingSize.width && bar.rootTip.shows && bar.rootTip.text == bar.folder, "\(name): the cut folder's name has no tooltip")
+        let room = Double(files.minX) - (Double(bar.root.frame.maxX) - ChatInk.labelPadding)
+        #expect(abs(room - 12) <= 1.5 && Double(files.minX) - cutFolder.upperBound >= 12 - 0.5, "\(name): the cut folder's name has room to \(room) pt before Files, and ends \(Double(files.minX) - cutFolder.upperBound) pt before it")
     }
 
-    /// A bar `width` wide saying `words`, laid out.
-    static func bar(_ words: BarWords, width: Double, look: Look = .light) throws -> WorkbenchBar {
-        let header = WorkbenchBar(ink: ChatInk(look: look, mono: try LabelFont(directory: LookTests.fonts)))
-        header.frame = NSRect(x: 0, y: 0, width: width, height: WorkbenchBar.height)
-        header.show(words)
-        header.layoutSubtreeIfNeeded()
-        return header
+    /// A bar `width` wide saying `words`, laid out in `direction`.
+    static func bar(_ words: BarWords, width: Double, look: Look = .light, direction: NSUserInterfaceLayoutDirection = .leftToRight) throws -> WorkbenchBar {
+        let bar = WorkbenchBar(ink: ChatInk(look: look, mono: try LabelFont(directory: LookTests.fonts)))
+        bar.frame = NSRect(x: 0, y: 0, width: width, height: WorkbenchBar.height)
+        bar.userInterfaceLayoutDirection = direction
+        bar.show(words)
+        bar.layoutSubtreeIfNeeded()
+        return bar
     }
 
     /// The composer at rest is 4b's 93 pt with its 40 pt field; its placeholder's words start where
@@ -850,7 +885,8 @@ import Testing
         let bar = try Self.bar(view.barWords, width: 900), labels = bar.subviews.compactMap { $0 as? NSTextField }
         #expect(labels.count == 3 && labels.contains { $0 === bar.place } && labels.contains { $0 === bar.state } && labels.contains { $0 === bar.root }, "the bar's words: \(labels.map(\.stringValue))")
         #expect(bar.place.stringValue.hasPrefix("Claude Code · dock · harbor · started ") && !bar.subviews.contains { $0 is HarnessChip })
-        #expect(abs(Double(bar.place.frame.minX) - 16) <= 0.5, "the line starts at \(bar.place.frame.minX)")
+        let ink = try #require(try Self.ink(in: bar, bar.place.frame), "the line draws no ink")
+        #expect(abs(ink.lowerBound - 16) <= 0.5, "the line's ink starts at \(ink.lowerBound)")
         view.stopFollowing()
     }
 

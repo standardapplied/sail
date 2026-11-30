@@ -158,8 +158,8 @@ import Testing
         let rail = Rail(look: look)
         rail.show(.sessions)
         let page = Count(marks(in: window)) + Count(marks(in: bench.strip)) + Count(rail.drawnMarks)
-        #expect(page == Count([.accentLine, .accentLine, .accentLine]), "the terminal page draws \(page)")
-        let chosen = try #require(bench.strip.tabs.first { !$0.bar.isHidden })
+        #expect(page == Count([.accentLine, .accentLine]), "the terminal page draws \(page)")
+        let chosen = try #require(bench.strip.tabs.first { $0.isSelected && !$0.shape.isHidden })
         #expect(chosen.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .semibold), "the chosen tab has no weight")
         focused.terminal.inert = true
         let card = Card(look: look)

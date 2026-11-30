@@ -29,25 +29,28 @@ package struct BarShown {
 /// The bar over every tab, 46 pt: one quiet line saying what the focused pane is and where (its
 /// state's glyph and word after a chat's), then Files and ⋯ (the tab's menu) at the trailing end.
 /// While the files panel shows, the bar's trailing `panel` points, over the panel, are the panel's
-/// header: its separator runs up through the bar, its folder's name at its leading edge, Files and
-/// ⋯ at its end; the line is cut before it. Files and ⋯ moved under a still pointer (Files 4 pt
+/// header, in the bar's own colour, so the bar is one surface across and a selected tab standing
+/// over either part opens into the same colour: the panel's separator runs up through the bar, its
+/// folder's name at its leading edge, Files and ⋯ at its end; the line is cut before it. Files and ⋯ moved under a still pointer (Files 4 pt
 /// as the panel shows or hides) answer the pointer where they now are.
 @MainActor
 final class WorkbenchBar: NSView {
     static let height = 46.0, leading = 16.0, trailing = 12.0
     /// Files' gap before ⋯: the bar's 10 pt (`.phd`), 6 pt in the panel's header (`.seg`).
     static let filesGap = (closed: 10.0, open: 6.0)
-    /// View ▸ Show Files' key, which Files' tooltip names.
-    static let filesKey = Shortcut.said("s", control: true, command: true) ?? ""
+    /// View ▸ Show Files' key (Show Sidebar's on the other panes), declared once: the menu binds
+    /// it and Files' tooltip names it, so the two cannot part.
+    static let filesShortcut = (key: "s", modifiers: NSEvent.ModifierFlags([.control, .command]))
+    static let filesKey = Shortcut.said(filesShortcut.key, control: filesShortcut.modifiers.contains(.control), command: filesShortcut.modifiers.contains(.command)) ?? ""
 
     let place = NSTextField(labelWithString: "")
     /// The line's words whole, on hover, only while the line is cut.
     let placeTip: Tooltip
     let glyph: StateGlyph
     let state = NSTextField(labelWithString: "")
-    /// The files panel's folder, named in its header.
+    /// The files panel's folder, named in its header (``folder``).
     let root = NSTextField(labelWithString: "")
-    /// The folder's name whole, on hover, only while the header cuts it.
+    /// The folder's name whole, on hover, only while it is cut.
     let rootTip: Tooltip
     let files: SailButton
     let more: SailButton
@@ -66,6 +69,16 @@ final class WorkbenchBar: NSView {
         }
     }
 
+    /// The folder the files panel shows, named in its header.
+    var folder = "" {
+        didSet {
+            guard folder != oldValue else { return }
+            root.stringValue = folder
+            rootTip.text = folder
+            needsLayout = true
+        }
+    }
+
     /// The files panel's width while it shows under the bar's trailing end; nil while it does not.
     var panel: Double? {
         didSet {
@@ -77,11 +90,15 @@ final class WorkbenchBar: NSView {
     }
 
     /// Its parts lay out as it does: ⋯'s menu is laid out in its direction and Files' icon shows
-    /// the panel on its side.
+    /// the panel on its side. The labels are set against its leading edge, whatever slack their
+    /// frames have, where ``inkSpan(of:width:)`` measures their ink from.
     override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             for view in subviews {
                 view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            }
+            for label in [place, root, state] {
+                label.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
             }
             needsLayout = true
             needsDisplay = true
@@ -105,6 +122,9 @@ final class WorkbenchBar: NSView {
         root.font = ink.mono.font(Look.Step.micro.points, .medium)
         root.lineBreakMode = .byTruncatingTail
         root.isHidden = true
+        place.alignment = .left
+        root.alignment = .left
+        state.alignment = .left
         rootTip.onlyWhenCut = true
         rootTip.attach(to: root, saying: "")
         files.says(menuKey: Self.filesKey, mono: ink.mono)
@@ -156,10 +176,12 @@ final class WorkbenchBar: NSView {
     }
 
     /// The trailing edge's controls first, ⋯ 12 pt in and Files ``filesGap`` before it; then the
-    /// panel's header, its folder's name 14 pt past its separator; then the line from the leading
-    /// edge as one phrase (1a): where it runs, then the state's glyph 10 pt after its words and the
-    /// state's word 6 pt after the glyph, counted from the ink, not the labels' padding. The line
-    /// gives way first, cut at its end, and the state stays whole. Right to left, mirrored.
+    /// panel's header, its folder's name 15 pt past its separator and at least 12 pt before Files;
+    /// then the line from the leading edge, 16 pt in, as one phrase (1a): where it runs, then the
+    /// state's glyph 10 pt after its words and the state's word 6 pt after the glyph. Every gap
+    /// is counted from the words' ink, not the labels' padding nor a letter's side bearing, so
+    /// it holds for any word and either direction. The line gives way first, cut at its end, and
+    /// the state stays whole. Right to left, mirrored.
     override func layout() {
         super.layout()
         let before = [files.frame, more.frame]
@@ -169,9 +191,10 @@ final class WorkbenchBar: NSView {
             let frame = mirrored(rect)
             if view.frame != frame { view.frame = frame }
         }
-        func label(_ view: NSView, x: Double, width: Double) {
-            let size = view.fittingSize
-            put(view, NSRect(x: x, y: middle - Double(size.height) / 2, width: max(0, width), height: Double(size.height)))
+        func label(_ view: NSTextField, inkAt x: Double, width: Double) -> Double {
+            let size = view.fittingSize, ink = inkSpan(of: view, width: width)
+            put(view, NSRect(x: x - ink.start, y: middle - Double(size.height) / 2, width: max(0, width), height: Double(size.height)))
+            return x - ink.start + ink.end
         }
         func button(_ button: SailButton, endingAt end: Double) -> Double {
             let size = button.intrinsicContentSize
@@ -181,19 +204,19 @@ final class WorkbenchBar: NSView {
         let gap = panel == nil ? Self.filesGap.closed : Self.filesGap.open
         let filesStart = button(files, endingAt: button(more, endingAt: width - Self.trailing) - gap)
         let segment = panel.map { width - $0 }
-        if let segment { label(root, x: segment + 14, width: min(Double(root.fittingSize.width), filesStart - 8 - segment - 14)) }
+        if let segment { _ = label(root, inkAt: segment + 15, width: min(Double(root.fittingSize.width), filesStart - 12 - segment - 15 + 2 * ChatInk.labelPadding)) }
         let glyphWidth = glyph.isHidden ? 0 : glyph.side, stateWidth = state.isHidden ? 0 : Double(state.fittingSize.width)
         let stateRoom = glyphWidth + stateWidth + (glyphWidth > 0 && stateWidth > 0 ? 6 : 0)
         let end = (segment.map { $0 - 12 } ?? filesStart - 10) - (stateRoom > 0 ? stateRoom + 10 : 0)
         let placeWidth = min(Double(place.fittingSize.width), end - Self.leading)
         place.isHidden = placeWidth < 40
-        label(place, x: Self.leading, width: placeWidth)
-        var x = (place.isHidden ? Self.leading : Self.wordsEnd(place, width: placeWidth)) + 10
+        let wordsEnd = label(place, inkAt: Self.leading, width: placeWidth)
+        var x = place.isHidden ? Self.leading : wordsEnd + 10
         if !glyph.isHidden {
             put(glyph, NSRect(x: x, y: middle - glyph.side / 2, width: glyph.side, height: glyph.side))
             x += glyph.side + 6
         }
-        if !state.isHidden { label(state, x: x - ChatInk.labelPadding, width: stateWidth) }
+        if !state.isHidden { _ = label(state, inkAt: x, width: stateWidth) }
     }
 
     private func mirrored(_ rect: NSRect) -> NSRect {
@@ -201,25 +224,26 @@ final class WorkbenchBar: NSView {
         return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
-    /// Where `label`'s ink ends, laid out `width` wide from the leading edge: past its padding, at
-    /// the ink of its words, or of as many as fit and the ellipsis it cuts them with. The ink, not
-    /// the advance: an ellipsis's side bearing would put the glyph a point further off.
-    private static func wordsEnd(_ label: NSTextField, width: Double) -> Double {
+    /// Where `label`'s ink starts and ends, from its frame's leading edge, laid out `width` wide:
+    /// past its padding, at the ink of its words, or of as many as fit and the ellipsis it cuts
+    /// them with. The ink, not the advance: a letter's side bearing would put what is beside it
+    /// a point off. Right to left the words are set against the frame's right edge, so the ink
+    /// nearest the leading edge is their last letter's and the trailing one their first's.
+    private func inkSpan(of label: NSTextField, width: Double) -> (start: Double, end: Double) {
         let room = width - 2 * ChatInk.labelPadding, words = label.attributedStringValue
         let ellipsis = NSAttributedString(string: "…", attributes: words.length > 0 ? words.attributes(at: 0, effectiveRange: nil) : [:])
         let line = CTLineCreateWithAttributedString(words)
         let shown = CTLineCreateTruncatedLine(line, room, .end, CTLineCreateWithAttributedString(ellipsis)) ?? line
-        let ink = CTLineGetBoundsWithOptions(shown, .useGlyphPathBounds)
-        return leading + ChatInk.labelPadding + min(room, ink.isNull ? 0 : Double(ink.maxX))
+        let bounds = CTLineGetBoundsWithOptions(shown, .useGlyphPathBounds), advance = min(room, Double(CTLineGetTypographicBounds(shown, nil, nil, nil)))
+        let ink = bounds.isNull ? (0.0, 0.0) : (Double(bounds.minX), Double(bounds.maxX))
+        let span = userInterfaceLayoutDirection == .rightToLeft ? (advance - ink.1, advance - ink.0) : ink
+        return (ChatInk.labelPadding + span.0, ChatInk.labelPadding + span.1)
     }
 
-    /// Its hairline along the foot; the panel's header on the panel's surface, its separator up
-    /// the bar's full height.
+    /// Its hairline along the foot; over the panel, the panel's separator up the bar's full height.
     override func draw(_: NSRect) {
         if let panel {
             let segment = mirrored(NSRect(x: Double(bounds.width) - panel, y: 0, width: panel, height: Self.height))
-            NSColor(Tint(ink.look.surface)).setFill()
-            segment.fill()
             NSColor(ink.look.separator).setFill()
             let edge = userInterfaceLayoutDirection == .rightToLeft ? Double(segment.maxX) - Look.hairline : Double(segment.minX)
             NSRect(x: edge, y: 0, width: Look.hairline, height: Self.height).fill()
@@ -254,10 +278,7 @@ extension WorkbenchView {
         bar.show(barWords(of: tab))
         bar.showFiles(filesCommand, shown: filesPanelShown)
         let files = filesPanelShown ? tabViews[tab.id]?.files : nil
-        if let files, bar.root.stringValue != files.tree.rootName {
-            bar.root.stringValue = files.tree.rootName
-            bar.rootTip.text = files.tree.rootName
-        }
+        if let files { bar.folder = files.tree.rootName }
         bar.panel = files == nil ? nil : FilesPanel.width
     }
 
@@ -290,16 +311,10 @@ extension WorkbenchView {
         )
     }
 
-    /// ⋯ opens the selected tab's menu laid out as the bar is, its edge 2 pt under ⋯'s box as the
-    /// kit's ⋯ hangs one, but from the box's trailing corner, as the strip's count does: ⋯ stands at
-    /// the window's trailing edge, where a menu hung from its leading corner runs past a screen the
-    /// window fills and macOS moves it.
+    /// ⋯ opens the selected tab's menu from its trailing corner, as the strip's count does: ⋯
+    /// stands at the window's trailing edge.
     @objc func openTabMenu() {
         guard let tab = model.selectedTab else { return }
-        let menu = tabMenu(for: tab.id), more = bar.more, corner = MenuOpener.corner(under: more)
-        menu.userInterfaceLayoutDirection = more.userInterfaceLayoutDirection
-        let insets = more.alignmentRectInsets, box = Double(more.bounds.width) - Double(insets.left) - Double(insets.right)
-        let past = box - Double(menu.size.width), x = Double(corner.x) + (more.userInterfaceLayoutDirection == .rightToLeft ? -past : past)
-        menu.popUp(positioning: nil, at: NSPoint(x: x, y: Double(corner.y)), in: more)
+        MenuOpener.open(tabMenu(for: tab.id), fromTrailingCornerOf: bar.more)
     }
 }

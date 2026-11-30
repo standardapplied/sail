@@ -59,13 +59,16 @@ public final class WorkbenchView: NSView {
     /// The bar over the tabs (``showBar()``).
     private(set) lazy var bar = makeBar()
 
-    /// The one direction the bar and every files panel lay out in, as the workbench places the
-    /// panels by it: the panel's header in the bar stands over the panel on either side, and the
+    /// The one direction the bar, every files panel and every file pane lay out in, as the
+    /// workbench places them by it: the panel's header in the bar stands over the panel on either side, and the
     /// panel's separator on its inner edge.
     override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             bar.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            tabViews.values.forEach { $0.files?.userInterfaceLayoutDirection = userInterfaceLayoutDirection }
+            for view in tabViews.values {
+                view.files?.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+                view.filePane?.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            }
         }
     }
     private var shownSelected: TabID?
