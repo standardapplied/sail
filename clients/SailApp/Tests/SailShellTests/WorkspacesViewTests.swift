@@ -1349,6 +1349,14 @@ final class KeyWindow: NSWindow {
     private var sheetsOver: Set<ObjectIdentifier> = []
     /// A sheet began over it, once AppKit has it and the window has been told.
     var onSheet: () -> Void = {}
+    /// A responder asked to take the keys, once asked: a test does there what AppKit may do then.
+    var onFirstResponder: (NSResponder?) -> Void = { _ in }
+
+    @discardableResult override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let made = super.makeFirstResponder(responder)
+        onFirstResponder(responder)
+        return made
+    }
 
     var key = true {
         didSet { told(wasKey: oldValue && sheetsOver.isEmpty) }

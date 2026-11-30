@@ -65,10 +65,15 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         filled = nil
     }
 
-    /// The create row brought into view with the Yours head over it, as it opens or comes back
-    /// refused; not on every redraw while it is open.
+    /// The create row brought into view with the Yours head over it and its field given the keys, as
+    /// it opens or comes back refused; not on every redraw while it is open. The list goes to its top
+    /// before, so the row is in the window for the field to take the keys, and again after: macOS 15
+    /// moves the list by a row's average height as the field, in a row just inserted near its top, is
+    /// laid out and takes the keys, undoing a placement made before.
     func showCreateRow() {
-        list.scrollRowToVisible(0)
+        frameView.scroll?.scrollToTop()
+        focusField()
+        frameView.scroll?.scrollToTop()
     }
     /// The list's scroll view, for the drive.
     package var listScroll: NSScrollView? {

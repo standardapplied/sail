@@ -872,7 +872,6 @@ public final class WorkspacesView: NSView {
         switch claim {
         case .field? where shown && naming:
             project.showCreateRow()
-            project.focusField()
         case .list? where shown: window?.makeFirstResponder(project.list)
         default: if typing, naming { project.focusField() }
         }

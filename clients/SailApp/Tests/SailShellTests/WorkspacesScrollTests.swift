@@ -138,6 +138,32 @@ import Testing
         #expect(abs(Double(scroll.contentView.bounds.minY) - 300) < 0.5, "a refresh pulled the list to \(scroll.contentView.bounds.minY) pt, back to the create row")
     }
 
+    /// The create row opened from part way down the list is shown with the Yours head at the list's
+    /// top and its field holding the keys, placed after the field took them: macOS 15 moved the list
+    /// a row's average height (36.6 pt, CI on a43352f16) while the field, in the row just inserted,
+    /// was laid out and given the keys, after a placement made before; that move is made here by
+    /// hand, so every OS sees it.
+    @Test func theCreateRowIsPlacedAfterItsFieldTakesTheKeys() async throws {
+        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
+        defer { window.orderOut(nil) }
+        view.shown()
+        #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
+        view.layoutSubtreeIfNeeded()
+        let scroll = try #require(view.project.listScroll), list = view.project.list
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        window.onFirstResponder = { responder in
+            guard responder === view.project.field.field else { return }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 36.6))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        view.project.on(.newWorkspace)
+        window.onFirstResponder = { _ in }
+        view.layoutSubtreeIfNeeded()
+        #expect(view.project.fieldHasKeys, "the field never took the keys: \(String(describing: window.firstResponder))")
+        #expect(abs(Double(list.visibleRect.minY) - Double(list.rect(ofRow: 0).minY)) < 0.5, "the create row opened with the list's top at \(list.visibleRect.minY) pt, the Yours head at \(list.rect(ofRow: 0).minY) pt")
+    }
+
     /// R2-1: a half-typed name survives the create row being scrolled out of the window and back
     /// (the list makes only the rows on screen): the field holds the whole name and the keys.
     @Test func aHalfTypedNameSurvivesScrollingAwayAndBack() async throws {
