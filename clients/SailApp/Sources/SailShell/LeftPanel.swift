@@ -378,7 +378,7 @@ package final class LeftPanel: NSView {
     private static func isUnder(_ kind: Kind) -> Bool {
         switch kind {
         case .workspace, .others: true
-        case .project, .note: false
+        case .project, .note, .local: false
         }
     }
 

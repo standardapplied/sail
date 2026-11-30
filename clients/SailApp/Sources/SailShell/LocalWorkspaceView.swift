@@ -73,7 +73,11 @@ package final class LocalWorkspaceView: NSView {
     private let mono: LabelFont
     private let titleFont: TitleFont
     /// What it was told last: drawn again in a new look or width.
-    package private(set) var shown: Shown?
+    private(set) var shown: Shown?
+    /// The name of the workspace it shows, as the drive reads it.
+    package var workspaceName: String? {
+        shown?.workspace.name
+    }
     /// The foot names its keys: a row is chosen in the list holding the keys.
     private var footShows = false
     private(set) var narrow = false {
