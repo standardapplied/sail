@@ -68,11 +68,12 @@ import Testing
         abs(Int(found.red) - Int(wanted.red)) <= within && abs(Int(found.green) - Int(wanted.green)) <= within && abs(Int(found.blue) - Int(wanted.blue)) <= within
     }
 
-    /// A shell on Sessions with `tabs` tabs, its strip laid across the window's top row as full
-    /// screen lays it (the strip in the window's own view, so one drawing holds the band, the tabs and
-    /// the card), running `direction`.
+    /// A shell on Sessions with `tabs` tabs, its window on screen so its views draw, its strip
+    /// laid across the window's top row as full screen lays it (the strip in the window's own view,
+    /// so one drawing holds the band, the tabs and the card), running `direction`.
     static func shell(_ look: Look, tabs: Int, direction: NSUserInterfaceLayoutDirection) throws -> (ShellApp, WorkbenchView) {
         let (shell, bench) = try TitleBarAndMarkTests.bench(tabs: tabs, look: look)
+        shell.window.orderFront(nil)
         shell.select(.sessions)
         shell.placeTheStrip(fullScreen: true)
         bench.strip.userInterfaceLayoutDirection = direction
@@ -106,6 +107,7 @@ import Testing
         let (name, look) = named
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let (shell, bench) = try Self.shell(look, tabs: 4, direction: direction)
+            defer { shell.window.orderOut(nil) }
             let root = try #require(shell.window.contentView), strip = bench.strip, label = "\(name) \(scale)x \(direction == .rightToLeft ? "rtl" : "ltr")"
             try Self.click(strip.tabs[1])
             root.layoutSubtreeIfNeeded()
@@ -167,6 +169,7 @@ import Testing
         let (name, look) = named
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let (shell, bench) = try Self.shell(look, tabs: 4, direction: direction)
+            defer { shell.window.orderOut(nil) }
             let root = try #require(shell.window.contentView), strip = bench.strip, label = "\(name) \(scale)x \(direction == .rightToLeft ? "rtl" : "ltr")"
             try Self.click(strip.tabs[1])
             root.layoutSubtreeIfNeeded()
@@ -205,6 +208,7 @@ import Testing
     /// repaints the shape in place in the new look.
     @Test func oneTabIsShownJoinedAndALookChangeRepaintsIt() throws {
         let (shell, bench) = try Self.shell(.light, tabs: 1, direction: .leftToRight)
+        defer { shell.window.orderOut(nil) }
         let strip = bench.strip, tab = try #require(strip.tabs.first)
         #expect(!tab.isHidden && tab.isSelected && !tab.shape.isHidden && tab.outline.isHidden, "one tab is not shown joined")
         #expect(tab.layer?.zPosition == 1, "the selected tab does not lie over its neighbours' feet")
@@ -262,7 +266,6 @@ import Testing
     @Test(arguments: [Look.light, .dark])
     func theRenamePillStandsInTheJoinedTab(_ look: Look) throws {
         let (shell, bench) = try Self.shell(look, tabs: 2, direction: .leftToRight)
-        shell.window.orderFront(nil)
         defer { shell.window.orderOut(nil) }
         let tab = try #require(bench.strip.tabs.first { $0.isSelected })
         tab.rename()
