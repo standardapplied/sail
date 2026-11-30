@@ -9,7 +9,9 @@ import SailWorkbench
 /// bar's own view gets it: dragging, and the double-click System Settings names. With the tabs not
 /// shown (another pane selected) the strip stays, empty and clear, so the row stays the title bar's.
 /// Past what fits, a sideways scroll moves the tabs a tab a step, an edge with tabs past it fades
-/// over the next tab, and the count at the strip's end lists every tab.
+/// over the next tab, and the count at the strip's end lists every tab. The strip draws no ground of
+/// its own: the window's chrome shows through it, and along its foot the card's top edge, which the
+/// selected tab stands on and opens into.
 @MainActor
 public final class TabStrip: NSView {
     public struct Item: Equatable, Sendable {
@@ -43,8 +45,14 @@ public final class TabStrip: NSView {
     public let add: RingedButton
     /// The number of tabs and a chevron, shown while not every tab is.
     public let count: RingedButton
-    /// The room the tabs are drawn in, which cuts the tab past a fading edge.
+    /// The room the tabs are drawn in, which cuts the tab past a fading edge; at an edge that does
+    /// not fade it reaches a tab's foot further, so the selected tab's foot shows whole.
     let lane = NSView()
+    /// The hairlines between neighbouring tabs, under them in the lane.
+    let dividers = TabDividers()
+    /// How far the lane reaches before the room's leading edge: what a tab's place in the lane is
+    /// counted from.
+    private var laneReach = 0.0
     let fades = (before: StripFade(), after: StripFade())
     /// A needs-you tab past an edge puts its dot on that edge's fade (1e).
     let fadeDots: (before: StateGlyph, after: StateGlyph)
@@ -72,10 +80,11 @@ public final class TabStrip: NSView {
         add = RingedButton(symbol: "plus", tip: "New Tab", look: look)
         count = RingedButton(symbol: "chevron.down", tip: "All Tabs", look: look)
         fadeDots = (StateGlyph(side: 8, look: look), StateGlyph(side: 8, look: look))
-        super.init(frame: NSRect(x: 0, y: 0, width: 600, height: Self.tabHeight))
+        super.init(frame: NSRect(x: 0, y: 0, width: 600, height: ShellApp.titleRow))
         wantsLayer = true
         lane.wantsLayer = true
         lane.layer?.masksToBounds = true
+        lane.addSubview(dividers)
         add.target = self
         add.action = #selector(addTab)
         count.target = self
@@ -151,8 +160,9 @@ public final class TabStrip: NSView {
         didSet { needsLayout = true }
     }
 
-    /// A tab's height, centred in the band.
-    static let tabHeight = 26.0
+    /// The band the tabs stand in, from 5 pt under the title row's top down to its foot, the card's
+    /// top edge, where the selected tab joins the card.
+    package static let band = 33.0
 
     package var row: TabRow {
         TabRow(tabs: tabs.count, width: Double(bounds.width) - leading, first: scrolled)
@@ -169,23 +179,25 @@ public final class TabStrip: NSView {
             scrolled = row.revealing(selectedIndex).position
             revealing = false
         }
-        let row = self.row, height = Double(bounds.height)
-        lane.frame = CGRect(x: placed(leading, width: row.room), y: 0, width: row.room, height: height)
+        let row = self.row, height = Double(bounds.height), tall = min(Self.band, height), middle = height - tall / 2
+        let reach = (before: row.fadesBefore ? 0 : TabButton.foot, after: row.fadesAfter ? 0 : TabButton.foot), laneWidth = row.room + reach.before + reach.after
+        laneReach = reach.before
+        lane.frame = CGRect(x: placed(leading - reach.before, width: laneWidth), y: 0, width: laneWidth, height: height)
         for (index, tab) in tabs.enumerated() {
             let start = row.start(of: index)
             tab.isHidden = !showsTabs || start == nil
             guard let start, !tab.isHidden, !tab.dragging else { continue }
-            let tall = min(Self.tabHeight, max(0, height - 8))
-            tab.frame = CGRect(x: placed(start, width: row.width, in: row.room), y: (height - tall) / 2, width: row.width, height: tall)
+            tab.frame = CGRect(x: placed(reach.before + start, width: row.width, in: laneWidth), y: 0, width: row.width, height: tall)
         }
-        add.frame = CGRect(x: placed(leading + row.add, width: TabRow.addSide), y: (height - TabRow.addSide) / 2, width: TabRow.addSide, height: TabRow.addSide)
+        placeDividers()
+        add.frame = CGRect(x: placed(leading + row.add, width: TabRow.addSide), y: middle - TabRow.addSide / 2, width: TabRow.addSide, height: TabRow.addSide)
         add.isHidden = !showsTabs
         let countWidth = TabRow.countSide - Look.Space.s
-        count.frame = CGRect(x: placed(Double(bounds.width) - TabRow.countSide, width: countWidth), y: (height - TabRow.addSide) / 2, width: countWidth, height: TabRow.addSide)
+        count.frame = CGRect(x: placed(Double(bounds.width) - TabRow.countSide, width: countWidth), y: middle - TabRow.addSide / 2, width: countWidth, height: TabRow.addSide)
         count.isHidden = !showsTabs || !row.scrolls
-        let margins = row.margins
-        fades.before.frame = CGRect(x: placed(leading, width: margins.before), y: 0, width: margins.before, height: height)
-        fades.after.frame = CGRect(x: placed(leading + row.room - margins.after, width: margins.after), y: 0, width: margins.after, height: height)
+        let margins = row.margins, faded = max(0, height - Look.hairline)
+        fades.before.frame = CGRect(x: placed(leading, width: margins.before), y: 0, width: margins.before, height: faded)
+        fades.after.frame = CGRect(x: placed(leading + row.room - margins.after, width: margins.after), y: 0, width: margins.after, height: faded)
         fades.before.solidPart = margins.before > 0 ? max(0, (margins.before - TabRow.gap) / margins.before) : 0
         fades.before.isHidden = !showsTabs || !row.fadesBefore
         fades.after.isHidden = !showsTabs || !row.fadesAfter
@@ -195,10 +207,24 @@ public final class TabStrip: NSView {
             dot.mark = .needsYou
             dot.isHidden = fade.isHidden || !shown
             let x = Double(fade.frame.minX) + (near != rightToLeft ? 6 : Double(fade.frame.width) - 6 - side)
-            dot.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
+            dot.frame = NSRect(x: x, y: middle - side / 2, width: side, height: side)
         }
         fades.before.solidOnTheLeft = !rightToLeft
         fades.after.solidOnTheLeft = rightToLeft
+    }
+
+    /// A hairline in the middle of the gap between each two neighbours shown, none beside the
+    /// selected tab or the one under the pointer, whose shapes reach into the gap.
+    private func placeDividers() {
+        dividers.frame = lane.bounds
+        let shown = tabs.filter { !$0.isHidden && !$0.dragging }
+        let lines = zip(shown, shown.dropFirst()).compactMap { pair -> NSRect? in
+            let (one, next) = pair
+            guard !one.isSelected, !next.isSelected, !one.hovering, !next.hovering else { return nil }
+            let gapStart = rightToLeft ? Double(next.frame.maxX) : Double(one.frame.maxX)
+            return NSRect(x: gapStart + (TabRow.gap - Look.hairline) / 2, y: Double(one.frame.midY) - TabDividers.height / 2, width: Look.hairline, height: TabDividers.height)
+        }
+        dividers.lines = lines.map { dividers.backingAlignedRect($0, options: .alignAllEdgesNearest) }
     }
 
     /// A sideways scroll, a trackpad's or a mouse's with Shift, moves the tabs a tab a step and
@@ -237,6 +263,7 @@ public final class TabStrip: NSView {
         tab.onRename = { [weak self] name in self?.onRename(id, name) }
         tab.onDrop = { [weak self] tab in self?.drop(tab) }
         tab.onMenu = { [weak self] in self?.onMenu(id) }
+        tab.onHover = { [weak self] in self?.placeDividers() }
         lane.addSubview(tab)
         return tab
     }
@@ -244,7 +271,7 @@ public final class TabStrip: NSView {
     /// A dragged tab let go: its place is where its middle is among the tabs shown whole.
     private func drop(_ tab: TabButton) {
         let row = self.row
-        let middle = placed(Double(tab.frame.midX), width: 0, in: row.room)
+        let middle = placed(Double(tab.frame.midX), width: 0, in: Double(lane.bounds.width)) - laneReach
         let place = Int(((middle - row.inset) / (row.width + TabRow.gap)).rounded(.down))
         tab.dragging = false
         onMove(tab.id, row.first + min(max(0, place), row.shown - 1))
@@ -273,7 +300,6 @@ public final class TabStrip: NSView {
     }
 
     private func paint() {
-        layer?.backgroundColor = showsTabs ? NSColor(look.chrome).cgColor : NSColor.clear.cgColor
         add.paint(look)
         count.paint(look)
         count.attributedTitle = countTitle
@@ -281,7 +307,46 @@ public final class TabStrip: NSView {
         fades.after.chrome = look.chrome
         fadeDots.before.look = look
         fadeDots.after.look = look
+        dividers.colour = look.separatorStrong
         tabs.forEach { $0.look = look }
+    }
+}
+
+/// The strip's hairlines between tabs: one shape layer of 1 pt lines, 16 pt tall in the band's
+/// middle, laid on whole pixels; it takes no click.
+@MainActor
+final class TabDividers: NSView {
+    static let height = 16.0
+    private let shape = CAShapeLayer()
+
+    var lines: [NSRect] = [] {
+        didSet {
+            guard lines != oldValue else { return }
+            let path = CGMutablePath()
+            path.addRects(lines)
+            shape.path = path
+        }
+    }
+
+    var colour = Look.light.separatorStrong {
+        didSet { shape.fillColor = NSColor(colour).cgColor }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        shape.actions = Dictionary(uniqueKeysWithValues: ["path", "fillColor", "bounds", "position", "hidden"].map { ($0, NSNull()) })
+        shape.fillColor = NSColor(colour).cgColor
+        layer = shape
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func hitTest(_: NSPoint) -> NSView? {
+        nil
     }
 }
 
@@ -394,6 +459,8 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     var onRename: @MainActor (String?) -> Void = { _ in }
     var onDrop: @MainActor (TabButton) -> Void = { _ in }
     var onMenu: @MainActor () -> NSMenu? = { nil }
+    /// The pointer came onto it or left it.
+    var onHover: @MainActor () -> Void = {}
     var dragging = false
     var look: Look {
         didSet { paint() }
@@ -414,9 +481,13 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     package var showsUnended: Bool {
         !unendedMark.isHidden
     }
-    /// The selected tab's mark: a 2 pt bar along its bottom edge in `accent`, as the rail's
-    /// bar marks its chosen item and Mast underlines its active tab.
-    let bar = NSView()
+    /// The tab's shape: selected, in the card's colour, joined to the card; under the pointer, at
+    /// half strength, short of the card's edge.
+    let shape = CAShapeLayer()
+    /// The card's hairline traced round the selected tab, in the looks whose card has one.
+    let outline = CAShapeLayer()
+    /// The rename's pill: the surface ringed in the accent, as tall as a strip button's box.
+    let pill = CALayer()
     private var hover: Hover?
     /// The pointer is over it: its × shows.
     var hovering: Bool {
@@ -432,22 +503,31 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         glyph = StateGlyph(side: 9, look: look)
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Look.contentRadius
+        for part in [shape, outline] {
+            part.actions = Dictionary(uniqueKeysWithValues: ["path", "fillColor", "strokeColor", "hidden", "bounds", "position"].map { ($0, NSNull()) })
+        }
+        pill.actions = Dictionary(uniqueKeysWithValues: ["backgroundColor", "borderColor", "hidden", "bounds", "position"].map { ($0, NSNull()) })
+        outline.fillColor = nil
+        outline.lineWidth = Look.hairline
+        pill.cornerRadius = Look.contentRadius
+        pill.borderWidth = 2
+        for (index, part) in [shape, outline, pill].enumerated() {
+            layer?.insertSublayer(part, at: UInt32(index))
+        }
         label.font = .systemFont(ofSize: Look.Step.callout.points)
         label.lineBreakMode = .byTruncatingMiddle
         label.alignment = .center
         close.target = self
         close.action = #selector(closeTab)
-        bar.wantsLayer = true
-        hover = Hover(over: self) { [weak self] in self?.paint() }
-        for view in [label, close, zoomMark, unendedMark, icon, glyph, bar] as [NSView] {
+        hover = Hover(over: self) { [weak self] in
+            self?.paint()
+            self?.onHover()
+        }
+        for view in [label, close, zoomMark, unendedMark, icon, glyph] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
         NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Look.contentRadius),
-            bar.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Look.contentRadius),
-            bar.bottomAnchor.constraint(equalTo: bottomAnchor), bar.heightAnchor.constraint(equalToConstant: Self.barHeight),
             close.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4), close.centerYAnchor.constraint(equalTo: centerYAnchor),
             close.widthAnchor.constraint(equalToConstant: 16),
             icon.centerXAnchor.constraint(equalTo: close.centerXAnchor), icon.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -487,8 +567,9 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         chat ? Self.chatTitleInset : Self.titleInset
     }
 
-    /// The selected tab's bar, as thick as the rail's.
-    static let barHeight = 2.0
+    /// How far the tab's shape reaches past each side of its frame: its foot, a quarter circle of
+    /// the content radius curving out into the card's top edge.
+    package static let foot = Look.contentRadius
 
     /// AppKit's subrole for a tab (`NSAccessibilityTabButtonSubrole`, `AXTabButton`).
     public static let tabButton = NSAccessibility.Subrole(rawValue: "AXTabButton")
@@ -513,6 +594,11 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         setAccessibilityLabel(item.unended ? "\(item.title), a terminal in it may still be running" : item.title)
         setAccessibilityValue(selected)
         self.look = look
+    }
+
+    override public func layout() {
+        super.layout()
+        drawShape()
     }
 
     override public var mouseDownCanMoveWindow: Bool {
@@ -639,11 +725,11 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     private func paint() {
         let renaming = field != nil
         let ink = drawnInk
-        layer?.backgroundColor = ink.fill.map { NSColor($0).cgColor } ?? NSColor.clear.cgColor
-        layer?.borderWidth = renaming ? 2 : 0
-        layer?.borderColor = NSColor(ink.edge).cgColor
-        bar.layer?.backgroundColor = NSColor(ink.bar).cgColor
-        bar.isHidden = !isSelected || renaming
+        pill.backgroundColor = ink.fill.map { NSColor($0).cgColor }
+        pill.borderColor = NSColor(ink.edge).cgColor
+        pill.isHidden = !renaming
+        layer?.zPosition = isSelected ? 1 : 0
+        drawShape()
         let loud = isSelected || mark == .needsYou || mark == .unseenTurn
         label.textColor = NSColor(mark == .ended ? look.textTertiary : loud ? look.text : look.textSecondary)
         let font = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: loud ? .semibold : .regular)
@@ -656,6 +742,36 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         icon.isHidden = !chat || !close.isHidden || renaming
         glyph.look = look
         field?.textColor = NSColor(look.text)
+    }
+
+    /// The shape for what the tab is now: selected, the card's colour down to its foot and the
+    /// card's hairline round it where the card has one; under the pointer (not renamed), the same
+    /// shape at half strength over the chrome, ending a point short of the card's edge; else none.
+    private func drawShape() {
+        let width = Double(bounds.width), height = Double(bounds.height), ink = shapeInk
+        shape.isHidden = ink.fill == nil
+        outline.isHidden = ink.edge == nil
+        shape.fillColor = ink.fill.map { NSColor($0).cgColor }
+        outline.strokeColor = ink.edge.map { NSColor($0).cgColor }
+        let whole = Self.outline(width: width, height: height, inset: 0, closed: true)
+        shape.path = isSelected ? whole : whole.intersection(CGPath(rect: CGRect(x: -Self.foot, y: Look.hairline, width: width + 2 * Self.foot, height: max(0, height - Look.hairline)), transform: nil))
+        outline.path = Self.outline(width: width, height: height, inset: Look.hairline / 2, closed: false)
+        pill.frame = CGRect(x: 0, y: (height - TabRow.addSide - 2) / 2, width: width, height: TabRow.addSide + 2)
+    }
+
+    /// The tab's edge, in its own space (y up from its foot): its sides and its 6 pt top corners,
+    /// and past each side a foot curving out to the foot's line; `inset` points inside the shape
+    /// (half a hairline puts a 1 pt line on whole pixels). Closed, along the foot.
+    static func outline(width: Double, height: Double, inset: Double, closed: Bool) -> CGPath {
+        let foot = Self.foot, top = Look.contentRadius, path = CGMutablePath()
+        path.move(to: CGPoint(x: -foot, y: inset))
+        path.addArc(center: CGPoint(x: inset - foot, y: inset + foot), radius: foot, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
+        path.addArc(center: CGPoint(x: top, y: height - top), radius: top - inset, startAngle: .pi, endAngle: .pi / 2, clockwise: true)
+        path.addArc(center: CGPoint(x: width - top, y: height - top), radius: top - inset, startAngle: .pi / 2, endAngle: 0, clockwise: true)
+        path.addArc(center: CGPoint(x: width - inset + foot, y: inset + foot), radius: foot, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: false)
+        path.addLine(to: CGPoint(x: width + foot, y: inset))
+        if closed { path.closeSubpath() }
+        return path
     }
 }
 
@@ -710,18 +826,22 @@ public final class RingedButton: PointerButton {
 }
 
 extension TabButton: Marked {
-    /// What the tab draws now: the surface while renamed; the rename's ring and the chosen bar in
-    /// the accent. Under the pointer only its × shows.
-    var drawnInk: (fill: Tint?, edge: Tint, bar: Tint) {
-        let renaming = field != nil
-        return (renaming ? Tint(look.surface) : nil, Tint(look.accent), Tint(look.accent))
+    /// What the tab's rename draws: the surface ringed in the accent.
+    var drawnInk: (fill: Tint?, edge: Tint) {
+        (field != nil ? Tint(look.surface) : nil, Tint(look.accent))
+    }
+
+    /// What its shape draws: selected, the card's colour and, where the card has one, its hairline;
+    /// under the pointer and not renamed, the card's colour at half over the chrome; no accent.
+    var shapeInk: (fill: Tint?, edge: Tint?) {
+        if isSelected { return (Tint(look.canvas), look.cardEdge) }
+        return (hovering && field == nil ? Tint(look.chrome.blended(toward: look.canvas, by: 0.5)) : nil, nil)
     }
 
     package var drawnMarks: [Mark] {
-        let ink = drawnInk, renaming = field != nil
+        let ink = drawnInk, renaming = field != nil, area = Double(bounds.width * bounds.height)
         let caret = renaming ? look.marks(line: Tint(look.accent)) : []
-        return look.marks(fill: ink.fill, area: Double(bounds.width * bounds.height)) + (renaming ? look.marks(line: ink.edge) : []) + caret
-            + (isSelected && !renaming ? look.marks(line: ink.bar) : [])
+        return look.marks(fill: shapeInk.fill, area: area) + look.marks(line: shapeInk.edge) + look.marks(fill: ink.fill, area: area) + (renaming ? look.marks(line: ink.edge) : []) + caret
     }
 }
 

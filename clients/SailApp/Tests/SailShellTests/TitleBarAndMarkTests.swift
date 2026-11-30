@@ -61,7 +61,7 @@ import Testing
 
     /// Right to left is AppKit's one answer, the window's title bar's direction: whatever the
     /// strip's own direction was, the strip is placed and runs its tabs that way, its first tab
-    /// `buttonsGap` from the window buttons.
+    /// `tabsIn` past the card's leading edge, its foot clear of the window buttons.
     @Test func theStripRunsTheWayTheTitleBarIsLaidOut() throws {
         let shell = try WorkbenchLookTests.shell(.light)
         let window = shell.window
@@ -73,11 +73,12 @@ import Testing
         shell.placeTheStrip()
         strip.show(WorkbenchLookTests.items(), selected: TabID(1))
         strip.layoutSubtreeIfNeeded()
-        let buttons = try #require(ShellApp.buttons(of: window)), first = try #require(strip.tabs.first)
-        let tab = first.convert(first.bounds, to: nil)
-        let gap = titleBar == .rightToLeft ? Double(buttons.minX - tab.maxX) : Double(tab.minX - buttons.maxX)
+        let buttons = try #require(ShellApp.buttons(of: window)), first = try #require(strip.tabs.first), card = try #require(shell.thisMac.superview)
+        let tab = first.convert(first.bounds, to: nil), edge = card.convert(card.bounds, to: nil)
+        let wanted = titleBar == .rightToLeft ? min(Double(edge.maxX) - ShellApp.tabsIn, Double(buttons.minX) - TabButton.foot) : max(Double(edge.minX) + ShellApp.tabsIn, Double(buttons.maxX) + TabButton.foot)
+        let found = titleBar == .rightToLeft ? Double(tab.maxX) : Double(tab.minX)
         #expect(strip.userInterfaceLayoutDirection == titleBar, "the strip runs \(strip.userInterfaceLayoutDirection.rawValue), the title bar \(titleBar.rawValue)")
-        #expect(abs(gap - ShellApp.buttonsGap) < 0.5, "the first tab \(tab) is \(gap) pt from the window buttons \(buttons)")
+        #expect(abs(found - wanted) < 0.5, "the first tab \(tab) starts at \(found), not \(wanted): the card \(edge), the window buttons \(buttons)")
     }
 
     /// Right to left the strip runs from its right edge, beside the window buttons AppKit puts
@@ -168,7 +169,7 @@ import Testing
     /// "This…ac 10" at a 24 pt inset.
     @Test func aTabAtItsNarrowestShowsThisMac12Whole() throws {
         let tab = TabButton(id: TabID(12), look: .light)
-        tab.frame = NSRect(x: 0, y: 0, width: TabRow.narrowest, height: TabStrip.tabHeight)
+        tab.frame = NSRect(x: 0, y: 0, width: TabRow.narrowest, height: TabStrip.band)
         for selected in [false, true] {
             tab.show(TabStrip.Item(id: TabID(12), title: "This Mac 12", zoomed: false), selected: selected, look: .light)
             tab.layoutSubtreeIfNeeded()
@@ -246,8 +247,8 @@ import Testing
         #expect(strip.row.first == 0, "a step back from the start moved the strip to \(strip.row.first)")
     }
 
-    static func bench(tabs: Int) throws -> (ShellApp, WorkbenchView) {
-        let shell = try WorkbenchLookTests.shell(.light)
+    static func bench(tabs: Int, look: Look = .light) throws -> (ShellApp, WorkbenchView) {
+        let shell = try WorkbenchLookTests.shell(look)
         let bench = shell.thisMac
         for index in 1 ... tabs { _ = bench.model.newTab(session: "mac-\(index)", place: .thisMac(folder: "/")) }
         bench.apply()
@@ -358,7 +359,7 @@ import Testing
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let tab = TabButton(id: TabID(1), look: .light)
             tab.userInterfaceLayoutDirection = direction
-            tab.frame = NSRect(x: 0, y: 0, width: width, height: TabStrip.tabHeight)
+            tab.frame = NSRect(x: 0, y: 0, width: width, height: TabStrip.band)
             var item = TabStrip.Item(id: TabID(1), title: title, zoomed: false)
             item.chat = chat
             tab.show(item, selected: true, look: .light)

@@ -12,13 +12,13 @@ import SailWorkbench
 /// or the welcome while no one is signed in; Sessions, the tabs and splits; or the account) as a
 /// card with 6 pt corners and a 2 pt margin of chrome. The band's title row is the title bar–toolbar
 /// area of a full-size-content window with an empty toolbar in the compact unified style, so AppKit
-/// gives it its height and centres the window buttons in it, 4 pt of chrome under it before the
-/// card; its row after the buttons is a title bar
-/// accessory (`.left`) holding the tab strip, whose empty part is inside the title bar's own view:
-/// a drag there moves the window and a double-click does what System Settings says, as AppKit does
-/// it. The tabs start `buttonsGap` past where AppKit put the buttons. In full screen, where macOS
-/// hides the title bar and the buttons, the toolbar is hidden and the band is drawn in the window's
-/// top row, its inset 8 pt. The look follows the appearance while the app runs. It opens on
+/// gives it its height and centres the window buttons in it; the card's top edge is the row's last
+/// line, so the selected tab, standing on it, opens into the card. Its row after the buttons is a
+/// title bar accessory (`.left`) holding the tab strip, whose empty part is inside the title bar's
+/// own view: a drag there moves the window and a double-click does what System Settings says, as
+/// AppKit does it. The first tab starts `tabsIn` past the card's leading edge. In full screen, where
+/// macOS hides the title bar and the buttons, the toolbar is hidden and the band is drawn in the
+/// window's top row. The look follows the appearance while the app runs. It opens on
 /// Workspaces at every launch and after every sign-in, and asks the control plane who it is signed
 /// in as at launch and each time the app is activated.
 @MainActor
@@ -378,14 +378,15 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     public func windowDidResize(_: Notification) {
-        fitTheStrip()
+        fitTheStrip(fullScreen: window.styleMask.contains(.fullScreen))
     }
 
     /// The row the window buttons and the tabs are centred in: the compact unified title bar–toolbar
     /// area's height in a window (AppKit sets that one), and the strip's in full screen.
     package static let titleRow = 38.0
-    /// The chrome over the card: the title row and 4 pt under it, so the tabs do not sit on the card.
-    package static let bandHeight = titleRow + 4
+    /// The chrome over the card: the title row less its last line, which is the card's top edge, so
+    /// the tabs stand on the card and the selected one, drawn over that line, opens into it.
+    package static let bandHeight = titleRow - Look.hairline
     /// The least frame the window takes. AppKit keeps the compact toolbar's row out of `minSize` and
     /// adds it above: with `minSize` 600 a frame asked for at 100 pt is held at 610, the 38 pt band
     /// less a 28 pt title bar. So `minSize` is this less that row, and the drive and the tests read
@@ -395,10 +396,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     static var toolbarRow: Double {
         titleRow - Double(NSWindow.frameRect(forContentRect: .zero, styleMask: [.titled]).height)
     }
-    /// The band's room between the window buttons and the first tab, wherever AppKit put the buttons.
-    package static let buttonsGap = Look.Space.l
-    /// The strip's inset in full screen, where macOS hides the buttons.
-    static let fullScreenInset = 8.0
+    /// The first tab's leading edge past the card's: the card's 6 pt corner, a 4 pt straight, then
+    /// the tab's 6 pt foot.
+    package static let tabsIn = Look.Space.l
 
     /// Where AppKit put the window's buttons in the band, in window coordinates: the union of their
     /// frames, nil when it shows none.
@@ -419,7 +419,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// The strip in the title bar's accessory after the window's buttons; in full screen, where the
-    /// title bar and its toolbar hide, across the band the window draws at its top, 8 pt in. Its
+    /// title bar and its toolbar hide, across the band the window draws at its top. Its
     /// direction is AppKit's for the title bar (`windowTitlebarLayoutDirection`), the one answer
     /// both where the strip is fitted and which way its tabs run read.
     func placeTheStrip(fullScreen: Bool? = nil) {
@@ -432,7 +432,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         band.isVisible = !full
         if full {
             strip.translatesAutoresizingMaskIntoConstraints = false
-            strip.leading = Self.fullScreenInset
             root.addSubview(strip)
             stripInTheWindow = [
                 strip.leadingAnchor.constraint(equalTo: root.leadingAnchor), strip.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -444,36 +443,41 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             strip.setFrameSize(NSSize(width: 0, height: strip.frame.height))
             titleBarRow.view = strip
             window.addTitlebarAccessoryViewController(titleBarRow)
-            fitTheStrip()
         }
+        fitTheStrip(fullScreen: full)
     }
 
-    /// The accessory reaches the window's far edge, so all the row beside the buttons is the title
-    /// bar's (AppKit sets a `.left` accessory's height, its view's frame its width), its first tab
-    /// `buttonsGap` past the buttons, wherever AppKit starts the accessory (9 pt after them on one
-    /// Mac, 8 or less on CI's runner). Right to left (the strip's direction, the title bar's) AppKit
-    /// puts the buttons at the window's right and the accessory at its left: the strip, whose tabs
-    /// then run from its right edge, ends `buttonsGap` before the buttons. A window showing no buttons
-    /// leaves the strip as it is.
-    private func fitTheStrip() {
+    /// The first tab starts `tabsIn` past the card's leading edge, so the selected tab stands on the
+    /// card, never over the rail, and its foot never reaches a window button. The accessory reaches
+    /// the window's far edge, so all the row beside the buttons is the title bar's (AppKit sets a
+    /// `.left` accessory's height, its view's frame its width), wherever AppKit starts it. Right to
+    /// left (the strip's direction, the title bar's) AppKit puts the buttons at the window's right
+    /// and the accessory at its left: the strip, whose tabs then run from its right edge, ends there.
+    /// In full screen the strip spans the window. A window showing no buttons leaves the strip as it is.
+    func fitTheStrip(fullScreen: Bool) {
         let strip = thisMac.strip
-        guard !window.styleMask.contains(.fullScreen), strip.window != nil else { return }
+        guard strip.window != nil else { return }
         window.contentView?.superview?.layoutSubtreeIfNeeded()
+        let card = content.convert(content.bounds, to: nil), rightToLeft = strip.userInterfaceLayoutDirection == .rightToLeft
+        guard !fullScreen else {
+            strip.leading = (rightToLeft ? Double(root.bounds.width - card.maxX) : Double(card.minX)) + Self.tabsIn
+            return
+        }
         guard let buttons = Self.buttons(of: window) else { return }
         let start = Double(strip.convert(NSPoint.zero, to: nil).x)
         let end: Double
-        if strip.userInterfaceLayoutDirection == .rightToLeft {
+        if rightToLeft {
             strip.leading = 0
-            end = Double(buttons.minX) - Self.buttonsGap
+            end = min(Double(card.maxX) - Self.tabsIn, Double(buttons.minX) - TabButton.foot)
         } else {
-            strip.leading = max(0, Double(buttons.maxX) + Self.buttonsGap - start)
+            strip.leading = max(0, max(Double(card.minX) + Self.tabsIn, Double(buttons.maxX) + TabButton.foot) - start)
             end = Double(window.frame.width)
         }
         strip.setFrameSize(NSSize(width: max(0, end - start), height: strip.frame.height))
     }
 
-    /// The band, the rail and the card's margin are one chrome surface: the warm ground the paper card
-    /// stands on, outlined in dark.
+    /// The band, the rail and the card's margin are one chrome surface: the grey ground the paper
+    /// card stands on, outlined in dark.
     private func paintChrome() {
         root.layer?.backgroundColor = NSColor(look.chrome).cgColor
     }

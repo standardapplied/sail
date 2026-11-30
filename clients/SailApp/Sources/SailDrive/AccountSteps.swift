@@ -594,9 +594,10 @@ extension Driver {
 
     /// The band as AppKit and the shell laid it out, said in window points: its title row (AppKit's,
     /// or in full screen the one the window draws) against `titleRow`; each window button's frame
-    /// and its centre against the band's, within 1 pt; the shown tabs' centres, within half a point;
-    /// the room from the buttons to the nearest of the strip's tabs and `+`, `buttonsGap` within half a point;
-    /// the card's top `bandHeight` down, under the band; and no view of the shell over a button.
+    /// and its centre against the band's, within 1 pt; the shown tabs 33 pt tall standing on the
+    /// row's foot, within half a point; the first tab `tabsIn` past the card's leading edge, or its
+    /// foot just clear of the buttons where they reach further, and no tab's foot over a button; the
+    /// card's top `bandHeight` down, its edge the row's last line; and no view of the shell over a button.
     func bandGeometry() -> (Bool, String) {
         let window = shell.window
         guard let root = window.contentView, let card = shell.thisMac.superview else { return (false, "the window has no content") }
@@ -610,13 +611,20 @@ extension Driver {
         var said = [String(format: "the band %.1f pt", band), String(format: "the card's top at %.1f", cardTop)]
         if abs(band - ShellApp.titleRow) >= 0.5 { misses.append(String(format: "the title row is %.1f pt, not %.0f", band, ShellApp.titleRow)) }
         if abs(cardTop - ShellApp.bandHeight) >= 0.5 { misses.append(String(format: "the card is not %.0f pt down, under the band", ShellApp.bandHeight)) }
+        let foot = height - ShellApp.titleRow, edge = card.convert(card.bounds, to: nil), rightToLeft = strip.userInterfaceLayoutDirection == .rightToLeft
         for tab in strip.tabs where !tab.isHiddenOrHasHiddenAncestor {
             let frame = tab.convert(tab.bounds, to: nil)
-            if abs(Double(frame.midY) - middle) >= 0.5 { misses.append(String(format: "a tab's centre is %.1f pt off the band's", Double(frame.midY) - middle)) }
+            if abs(Double(frame.minY) - foot) >= 0.5 || abs(Double(frame.height) - TabStrip.band) >= 0.5 {
+                misses.append(String(format: "a tab is %.1f pt high, %.1f pt off the row's foot", frame.height, Double(frame.minY) - foot))
+            }
         }
         if let tab = strip.tabs.first(where: { !$0.isHiddenOrHasHiddenAncestor }) {
-            let frame = tab.convert(tab.bounds, to: nil)
-            said.append(String(format: "the first tab x %.1f–%.1f, %.1f pt high, centred %+.1f", frame.minX, frame.maxX, frame.height, Double(frame.midY) - middle))
+            let frame = tab.convert(tab.bounds, to: nil), buttons = full ? nil : ShellApp.buttons(of: window)
+            let found = rightToLeft ? Double(frame.maxX) : Double(frame.minX)
+            var wanted = rightToLeft ? Double(edge.maxX) - ShellApp.tabsIn : Double(edge.minX) + ShellApp.tabsIn
+            if let buttons { wanted = rightToLeft ? min(wanted, Double(buttons.minX) - TabButton.foot) : max(wanted, Double(buttons.maxX) + TabButton.foot) }
+            said.append(String(format: "the first tab x %.1f–%.1f, %.1f pt high, %.1f pt past the card's edge", frame.minX, frame.maxX, frame.height, rightToLeft ? Double(edge.maxX - frame.maxX) : Double(frame.minX - edge.minX)))
+            if abs(found - wanted) >= 0.5 { misses.append(String(format: "the first tab starts at %.1f, not %.1f", found, wanted)) }
         }
         if !full, let buttons = ShellApp.buttons(of: window) {
             for (kind, named) in [(NSWindow.ButtonType.closeButton, "close"), (.miniaturizeButton, "minimise"), (.zoomButton, "zoom")] {
@@ -632,9 +640,7 @@ extension Driver {
             let gaps = controls.map { onTheRight ? Double(buttons.minX - $0.maxX) : Double($0.minX - buttons.maxX) }
             if let gap = gaps.min() {
                 said.append(String(format: "%.1f pt from the buttons to the nearest tab", gap) + (onTheRight ? ", the buttons on the right" : ""))
-                if abs(gap - ShellApp.buttonsGap) >= 0.5 {
-                    misses.append(String(format: "the nearest tab is %.1f pt from the buttons, not %.0f", gap, ShellApp.buttonsGap))
-                }
+                if gap < TabButton.foot - 0.5 { misses.append(String(format: "the nearest tab's foot lies over the buttons: %.1f pt from them", gap)) }
             }
         }
         return (misses.isEmpty, (misses.isEmpty ? "" : "MISSED " + misses.joined(separator: ", ") + "; ") + said.joined(separator: ", "))

@@ -1243,7 +1243,7 @@ extension Driver {
 
     /// The window in full screen once AppKit says the transition ended, filling its screen, its band
     /// measured there (``bandGeometry()``), the whole screen taken in both looks, then out of it again once AppKit says so, to the frame it had
-    /// before, inside its screen, its band measured again there, the buttons back and the tabs `buttonsGap` from them; each frame seen on
+    /// before, inside its screen, its band measured again there, the buttons back and the first tab `tabsIn` past the card; each frame seen on
     /// the way back is said. A window that does not enter full screen fails the step; one that cannot (on no screen,
     /// or not allowing full screen) is skipped, saying why.
     private func fullScreen(_ name: String) async -> (Bool, String) {

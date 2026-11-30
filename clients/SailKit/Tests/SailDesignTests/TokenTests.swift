@@ -29,7 +29,7 @@ import Testing
     }
 
     static let light: [String: String] = [
-        "canvas": "F8FAFC", "surface": "FDFFFF", "surfacePop": "FFFFFF", "chrome": "F2EBE7", "chromeWash": "E6E0DB", "text": "0E1217", "textSecondary": "383E43",
+        "canvas": "F8FAFC", "surface": "FDFFFF", "surfacePop": "FFFFFF", "chrome": "EAECEE", "chromeWash": "DCDEE1", "text": "0E1217", "textSecondary": "383E43",
         "textTertiary": "6D7277", "separator": "0E1217@0.12", "separatorStrong": "0E1217@0.22", "gridLine": "0E1217@0.06", "accent": "FC4926",
         "accentHover": "D73626", "accentPressed": "B92C1E", "onAccent": "FFFFFF", "textSelection": "FC4926@0.20",
         "fillPressed": "0E1217@0.09", "fillHover": "0E1217@0.05", "focusHalo": "FC4926@0.42", "error": "B91C3C",
@@ -38,7 +38,7 @@ import Testing
     ]
 
     static let dark: [String: String] = [
-        "canvas": "0A0E11", "surface": "12171B", "surfacePop": "161C21", "chrome": "201919", "chromeWash": "2B2423", "text": "F6F1E9", "textSecondary": "F6F1E9@0.78",
+        "canvas": "0A0E11", "surface": "12171B", "surfacePop": "161C21", "chrome": "1B1E20", "chromeWash": "2B2E2F", "text": "F6F1E9", "textSecondary": "F6F1E9@0.78",
         "textTertiary": "F6F1E9@0.55", "separator": "F6F1E9@0.14", "separatorStrong": "F6F1E9@0.24", "gridLine": "F6F1E9@0.07", "accent": "FC4926",
         "accentHover": "FF7350", "accentPressed": "E23E1D", "onAccent": "0A0E11", "textSelection": "FC4926@0.30",
         "fillPressed": "F6F1E9@0.10", "fillHover": "F6F1E9@0.06", "focusHalo": "FC4926@0.55", "error": "F2788D",
@@ -59,7 +59,26 @@ import Testing
         #expect(mast == (name == "dark" ? Palette.dark : Palette.light), "\(name): the terminal's colours are Mast's")
     }
 
-    /// Paper and ink in the tokens, on a warm chrome: the chrome's text reads at 15:1 and more; the
+    /// The chrome is the look's own ink over its canvas, never a colour of its own: 6 % of the ink in
+    /// light (the design's #EAECEE exactly), 7 % in dark (about its #1B1F23), and the rail's chosen
+    /// wash twice that; mixed here by hand, so a token set by value fails, and so does a change of
+    /// the ink or the canvas the chrome does not follow.
+    @Test(arguments: [("light", Look.light, 0.06), ("dark", Look.dark, 0.07), ("light contrasted", Look.light.contrasted(), 0.06), ("dark contrasted", Look.dark.contrasted(), 0.07)])
+    func theChromeIsTheLooksInkOverItsCanvas(_ name: String, _ look: Look, _ ink: Double) {
+        func mix(_ strength: Double) -> String {
+            let over = [(look.canvas.red, look.text.rgb.red), (look.canvas.green, look.text.rgb.green), (look.canvas.blue, look.text.rgb.blue)]
+            return over.map { String(format: "%02X", Int((Double($0.0) + (Double($0.1) - Double($0.0)) * strength + 0.5).rounded(.down))) }.joined()
+        }
+        #expect(Self.hex(look.chrome) == mix(ink), "\(name): the chrome is \(Self.hex(look.chrome)), not the ink at \(ink) over the canvas, \(mix(ink))")
+        #expect(Self.hex(look.chromeWash) == mix(2 * ink), "\(name): the wash is \(Self.hex(look.chromeWash)), not the ink at \(2 * ink) over the canvas, \(mix(2 * ink))")
+        let design = look.palette.isDark ? RGB(0x1B1F23) : RGB(0xEAECEE)
+        let off = [abs(Int(look.chrome.red) - Int(design.red)), abs(Int(look.chrome.green) - Int(design.green)), abs(Int(look.chrome.blue) - Int(design.blue))].max() ?? 0
+        #expect(off <= (look.palette.isDark ? 3 : 0), "\(name): the chrome \(Self.hex(look.chrome)) is \(off) off the design's \(Self.hex(design))")
+        let channels = [look.chrome.red, look.chrome.green, look.chrome.blue].map(Int.init)
+        #expect((channels.max() ?? 0) - (channels.min() ?? 0) <= 5, "\(name): the chrome \(Self.hex(look.chrome)) is tinted, not grey")
+    }
+
+    /// Paper and ink in the tokens, on the ink's grey chrome: the chrome's text reads at 14:1 and more; the
     /// only neutral fills are the pressed one, the loading placeholders and the Account view's header
     /// disc; the wells and a person's initial beside a handle are outlines and ink, never filled, and
     /// the rail's chosen item stands on the chrome's wash alone; the card has an outline only in
@@ -67,7 +86,7 @@ import Testing
     /// least 20 degrees of hue from the accent.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark), ("light contrasted", Look.light.contrasted()), ("dark contrasted", Look.dark.contrasted())])
     func paperAndInkFillNothingAtRest(_ name: String, _ look: Look) {
-        #expect(Self.contrast(look.text.rgb, look.chrome) >= 15, "\(name): text on the chrome is \(Self.contrast(look.text.rgb, look.chrome)):1")
+        #expect(Self.contrast(look.text.rgb, look.chrome) >= 14, "\(name): text on the chrome is \(Self.contrast(look.text.rgb, look.chrome)):1")
         #expect(look.railChosen.fill == Tint(look.chromeWash) && look.chrome != look.canvas, "\(name): the rail's chosen item is not on the chrome's wash")
         #expect(look.cardEdge == (look.palette.isDark ? look.separator : nil), "\(name): the card's outline is \(String(describing: look.cardEdge))")
         for (token, tint) in [("fillPressed", look.fillPressed), ("fillHover", look.fillHover)] {
