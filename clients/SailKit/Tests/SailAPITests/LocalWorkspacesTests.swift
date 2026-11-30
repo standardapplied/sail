@@ -50,11 +50,14 @@ func suite() throws -> UserDefaults {
         #expect(!list.remove(home + "/notes"), "a workspace not listed was removed")
     }
 
+    /// What was kept by hand is read in its plain spelling, so one path written two ways, or `/` or
+    /// the home written another way, is no second workspace; the home is taken by its real path.
     @Test func whatIsKeptThatIsNoWorkspaceIsPassedOver() throws {
         let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home"), notes = disk.folder("notes")
-        defaults.set(["notes", "", home, notes, notes, "/a\u{0}b", "/", 3], forKey: LocalWorkspaces.key)
+        defaults.set(["notes", "", home, notes, notes, "/a\u{0}b", "/", 3, "//", "/./", "/x/..", notes + "/", home + "/", disk.path + "/./notes/../notes"], forKey: LocalWorkspaces.key)
         #expect(LocalWorkspaces(home: home, defaults: defaults).all.map(\.path) == [home, notes])
+        #expect(LocalWorkspaces(home: disk.link("home-link", to: home), defaults: defaults).home == home, "the home was kept by its link")
         defaults.set(7, forKey: LocalWorkspaces.key)
         #expect(LocalWorkspaces(home: home, defaults: defaults).all.map(\.path) == [home], "a value that is no list was read as one")
         defaults.set(notes, forKey: LocalWorkspaces.key)
@@ -251,7 +254,7 @@ func suite() throws -> UserDefaults {
         try FileManager.default.moveItem(atPath: notes, toPath: home + "/away")
         await list.refresh()
         try FileManager.default.moveItem(atPath: home + "/away", toPath: notes)
-        #expect(try await list.add(notes) == .chosen(LocalWorkspace(path: notes, name: "notes", shownPath: "~/notes", isHome: false, presence: .found)))
+        #expect(try await list.add(notes + "/") == .chosen(LocalWorkspace(path: notes, name: "notes", shownPath: "~/notes", isHome: false, presence: .found)))
         try FileManager.default.moveItem(atPath: sail, toPath: home + "/away")
         await list.refresh()
         try FileManager.default.moveItem(atPath: home + "/away", toPath: sail)
