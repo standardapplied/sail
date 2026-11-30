@@ -311,23 +311,51 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         "listed " + (at.map { Ago.said(Date().timeIntervalSince($0)) } ?? "earlier")
     }
 
-    /// The list's entries: Yours (the create row first), then Other people's.
+    /// The table the list last drew, in the look and at the width it drew it.
+    private var drawnTable: (table: WorkspacesModel.Table, look: Look, narrow: Bool)?
+
+    /// The list's entries: Yours (the create row first), then Other people's. Filled afresh in
+    /// another look or at another width; else only the rows that differ from the table drawn are made
+    /// again (``SailList/apply(_:changed:)``), so an answer (a session count) never takes a row's ⋯
+    /// or + from under a press.
     private func fill(_ table: WorkspacesModel.Table) {
         list.actionsColumn = narrow ? narrowActionsColumn : Self.actionsColumn
         list.returnKeyShown = !narrow
-        let creating = table.creating == nil ? 0 : 1
-        var entries: [SailList.Entry] = [.head("Yours", count: table.yours.count + creating)]
+        let heads = Self.heads(table)
+        var entries: [SailList.Entry] = [.head(heads.yours.title, count: heads.yours.count)]
         if let creating = table.creating {
             entries.append(.item(creatingItem(creating)))
         } else if let create = table.create {
             entries.append(.item(createItem(create)))
         }
         entries += table.yours.map { .item(item($0)) }
-        if !table.others.isEmpty { entries += [.head("Other people's", count: table.others.count)] + table.others.map { .item(item($0)) } }
-        list.entries = entries
+        if !table.others.isEmpty { entries += [.head(heads.others.title, count: heads.others.count)] + table.others.map { .item(item($0)) } }
+        if let before = drawnTable, before.look == look, before.narrow == narrow {
+            list.apply(entries, changed: Self.changed(from: before.table, to: table))
+        } else {
+            list.entries = entries
+        }
+        drawnTable = (table, look, narrow)
         list.choose((table.yours + table.others).first(where: \.chosen)?.name)
         let height = entries.indices.reduce(0.0) { $0 + Double(list.tableView(list, heightOfRow: $1)) }
         frameView.height = height
+    }
+
+    /// The group heads `table` draws, each its title and count: Yours, the create under way among
+    /// them; Other people's, drawn only when some are listed.
+    private static func heads(_ table: WorkspacesModel.Table) -> (yours: (title: String, count: Int), others: (title: String, count: Int)) {
+        (("Yours", table.yours.count + (table.creating == nil ? 0 : 1)), ("Other people's", table.others.count))
+    }
+
+    /// The ids of the rows `new` draws otherwise than `old`: a workspace whose line changed, a head
+    /// whose count did, and the create and creating rows, which every fill makes anew (the create
+    /// row takes the one name field into the row made for it).
+    private static func changed(from old: WorkspacesModel.Table, to new: WorkspacesModel.Table) -> Set<String> {
+        let before = Dictionary((old.yours + old.others).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let lines = (new.yours + new.others).filter { line in before[line.name].map { $0 != line } ?? false }.map(\.name)
+        let (was, now) = (heads(old), heads(new))
+        let counted = [(was.yours, now.yours), (was.others, now.others)].filter { $0.count != $1.count }.compactMap { SailList.id(.head($1.title, count: $1.count)) }
+        return Set(lines + counted + [createID, creatingID])
     }
 
     /// ⌥⌘T on the chosen row, anyone's: the panel says what starts in it, or why nothing does.

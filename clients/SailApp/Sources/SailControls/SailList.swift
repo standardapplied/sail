@@ -312,9 +312,13 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
 
     /// The rows as `new`, changing only what differs, by id: rows gone removed and new ones inserted
     /// in one update, and only the rows named in `changed` made again, so a listing of thousands that
-    /// adds one entry rebuilds one row. The choice follows its row as the table moves it, and the
-    /// hovered row stays hovered when it is made again. The row being edited (``editing``) is never
-    /// made again, and the rows are never filled afresh around it.
+    /// adds one entry rebuilds one row. A changed item the update leaves in its place at its height
+    /// is made over where it stands, its row view, cell and buttons kept (``RowCell``), so a press
+    /// under way on its ⋯ or + ends as that row's click; a changed head, or an item whose height
+    /// changed, goes out and comes back whole. The choice follows its row as the table moves it, and
+    /// the hovered row stays hovered when it is made again while the pointer is still over it. The
+    /// row being edited (``editing``) is never made again, and the rows are never filled afresh
+    /// around it.
     public func apply(_ new: [Entry], changed: Set<String>) {
         let held = editing.flatMap { id in new.contains { Self.id($0) == id } ? id : nil }
         if editing != nil, held == nil { editGone() }
@@ -343,11 +347,15 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         let hovered = rows(in: visibleRect).toRange().flatMap { visible in
             visible.first { (rowView(atRow: $0, makeIfNecessary: false) as? SailRowView)?.hovered == true }
         }.flatMap { item(at: $0)?.id }
-        // A changed row goes out and comes back whole, its row view with it: a row view holds its
-        // item (what VoiceOver hears of it, how it is painted), which only remaking it renews.
         let old = entries
-        removed.formUnion(IndexSet(old.indices.filter { Self.id(old[$0]).map(remade.contains) ?? false }))
-        inserted.formUnion(IndexSet(new.indices.filter { Self.id(new[$0]).map(remade.contains) ?? false }))
+        let before = Dictionary(old.compactMap { entry -> (String, Item)? in if case let .item(item) = entry { (item.id, item) } else { nil } }, uniquingKeysWith: { first, _ in first })
+        let renewed = new.indices.compactMap { row -> (row: Int, item: Item)? in
+            guard !inserted.contains(row), case let .item(item) = new[row], remade.contains(item.id), let was = before[item.id], was.height == item.height else { return nil }
+            return (row, item)
+        }
+        let rebuilt = remade.subtracting(renewed.map(\.item.id))
+        removed.formUnion(IndexSet(old.indices.filter { Self.id(old[$0]).map(rebuilt.contains) ?? false }))
+        inserted.formUnion(IndexSet(new.indices.filter { Self.id(new[$0]).map(rebuilt.contains) ?? false }))
         applying = true
         entries = new
         applying = false
@@ -356,16 +364,29 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         if !removed.isEmpty { removeRows(at: removed, withAnimation: []) }
         if !inserted.isEmpty { insertRows(at: inserted, withAnimation: []) }
         endUpdates()
-        appliedRows += inserted.count
+        for (row, item) in renewed {
+            renew(item, at: row)
+        }
+        appliedRows += inserted.count + renewed.count
         reloading = false
         if let hovered, remade.contains(hovered), let row = entries.firstIndex(where: { Self.id($0) == hovered }),
-           let point = pointerNow, rect(ofRow: row).contains(convert(point, from: nil)) {
-            (rowView(atRow: row, makeIfNecessary: true) as? SailRowView)?.hovered = true
+           let view = rowView(atRow: row, makeIfNecessary: true) as? SailRowView {
+            let over = pointerNow.map { rect(ofRow: row).contains(convert($0, from: nil)) } == true
+            if view.hovered != over { view.hovered = over }
         }
     }
 
-    /// A row's id in an update: its item's, or its head's title.
-    private static func id(_ entry: Entry) -> String? {
+    /// Row `row` made over for `item` where it stands, when the table holds a view for it; the table
+    /// makes one it does not hold from `item` when the row comes into view.
+    private func renew(_ item: Item, at row: Int) {
+        guard let view = rowView(atRow: row, makeIfNecessary: false) as? SailRowView, view.numberOfColumns > 0 else { return }
+        (view.view(atColumn: 0) as? RowCell)?.configure(item, actionsColumn: actionsColumn, returnKey: returnKeyShown, look: look, inPlace: true)
+        view.renew(item)
+    }
+
+    /// A row's id in an update, what ``apply(_:changed:)``'s `changed` names it by: its item's, or
+    /// its head's title.
+    package static func id(_ entry: Entry) -> String? {
         switch entry {
         case let .item(item): item.id
         case let .head(title, _, _, _): "\u{0}head\u{0}" + title
@@ -722,10 +743,16 @@ final class SailRowView: NSTableRowView {
     /// paint asks, what VoiceOver reads and offers.
     func configure(look: Look, item: SailList.Item?, first: Bool) {
         self.look = look
-        self.item = item
         self.first = first
         hovered = false
         alphaValue = 1
+        renew(item)
+    }
+
+    /// Made over for `item` where it stands, its item changed (``SailList/apply(_:changed:)``): its
+    /// hover kept, so it does not blink.
+    func renew(_ item: SailList.Item?) {
+        self.item = item
         line?.removeFromSuperview()
         line = nil
         if item?.paint?.progress == true {
@@ -995,7 +1022,8 @@ package final class HeadCell: NSView {
 /// (+); ⋯ for the menu when some action lives only there. Hidden actions are hidden, not only clear, so they take no click and Tab
 /// passes them. Everything is placed by arithmetic, no constraint: a row scrolled into or out of a
 /// long list costs the window's layout engine nothing. A cell is reused for the next row that enters
-/// view, made over whole by ``configure(_:actionsColumn:returnKey:look:)``.
+/// view, made over whole by ``configure(_:actionsColumn:returnKey:look:inPlace:)``, or in place when
+/// its item changes where it stands.
 @MainActor
 final class RowCell: NSView {
     private(set) var content = NSView()
@@ -1010,6 +1038,11 @@ final class RowCell: NSView {
     /// Its first action shows ⏎ while chosen with the list's keys.
     private var returnKey = true
     private var first: SailButton?
+    /// Its on-row actions' buttons, in order, and its ⋯ once made.
+    private var buttons: [SailButton] = []
+    private var more: SailButton?
+    /// What its buttons show: a row made over in place showing the same keeps them.
+    private var face: Face?
     private var runs: [Run] = []
     private var shown = false
     /// A tree row's menu-only actions, its ⋯ made the first time its actions show: a row scrolled
@@ -1043,8 +1076,25 @@ final class RowCell: NSView {
         nil
     }
 
+    /// What a row's buttons show: each on-row action's words and busy word, and whether it has a ⋯.
+    /// The look and ⏎ are the whole list's: a list drawn in another (a look changed, a narrow width)
+    /// is filled afresh.
+    private struct Face: Equatable {
+        struct Button: Equatable {
+            let title: String
+            let busy: String?
+        }
+
+        let buttons: [Button]
+        let more: Bool
+    }
+
     /// Made over whole for `item`: its content, its actions, note and tooltip, the actions put away.
-    func configure(_ item: SailList.Item, actionsColumn: Double?, returnKey: Bool, look: Look) {
+    /// `inPlace`, its item changed where it stands (``SailList/apply(_:changed:)``): its actions stay
+    /// as shown, and its buttons stay while they show the same, each told its new action and ⋯ its
+    /// new menu, so a press under way on one is not taken from under the pointer and ends as its
+    /// click.
+    func configure(_ item: SailList.Item, actionsColumn: Double?, returnKey: Bool, look: Look, inPlace: Bool = false) {
         self.returnKey = returnKey
         let given = item.content
         let sharer = (given.superview as? RowCell).flatMap { $0 !== self && $0.itemID != item.id ? $0 : nil }
@@ -1057,25 +1107,20 @@ final class RowCell: NSView {
         addSubview(content, positioned: .below, relativeTo: actions)
         sharer?.contentTaken()
         runs = item.full ? [] : item.actions.map { Run($0) }
-        var buttons: [SailButton] = []
         let onRow = runs.filter { $0.action.onRow }
-        first = nil
-        if let primary = onRow.first {
-            let first = SailButton(primary.action.title, kind: .secondary, size: .small, look: look, target: primary, action: #selector(Run.go(_:)))
-            if returnKey { first.shortcut("\r", mono: mono) }
-            first.keyEquivalent = ""
-            self.first = first
-            buttons.append(first)
-        }
-        for other in onRow.dropFirst() {
-            let button = other.action.icon.map { SailButton(icon: $0, label: other.action.title, size: .small, look: look, target: other, action: #selector(Run.go(_:))) }
-                ?? SailButton(other.action.title, kind: .secondary, size: .small, look: look, target: other, action: #selector(Run.go(_:)))
-            if let busy = other.action.busy { button.fly(busy) }
-            buttons.append(button)
-        }
-        moreOwed = nil
-        if rowStyle != .sidebar, runs.contains(where: { !$0.action.onRow }) {
-            if rowStyle == .tree { moreOwed = (item.actions, look) } else { buttons.append(Self.more(item.actions, rowStyle: rowStyle, look: look)) }
+        let face = Face(buttons: onRow.map { Face.Button(title: $0.action.title, busy: $0.action.busy) }, more: rowStyle != .sidebar && runs.contains { !$0.action.onRow })
+        if inPlace, face == self.face {
+            zip(buttons, onRow).forEach { button, run in button.target = run }
+            more?.menu = RowMenu(item.actions, look: look)
+            if more == nil, face.more { moreOwed = (item.actions, look) }
+        } else {
+            self.face = face
+            makeButtons(onRow, look: look)
+            more = nil
+            moreOwed = nil
+            if face.more {
+                if rowStyle == .tree { moreOwed = (item.actions, look) } else { more = Self.more(item.actions, rowStyle: rowStyle, look: look) }
+            }
         }
         let note = item.note.map { words -> NSTextField in
             let label = NSTextField(labelWithAttributedString: Draw.text(words, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary).cut(.byTruncatingTail))
@@ -1091,16 +1136,37 @@ final class RowCell: NSView {
             tip.attach(to: note, saying: words)
             noteTip = tip
         }
-        actions.set(([note, item.accessory].compactMap { $0 } as [NSView]) + buttons, note: note)
-        gap = buttons.isEmpty && note == nil ? 0 : 8
+        actions.set(([note, item.accessory].compactMap { $0 } as [NSView]) + buttons + [more].compactMap { $0 }, note: note)
+        gap = buttons.isEmpty && more == nil && note == nil ? 0 : 8
         column = item.full ? 0 : actionsColumn
+        needsLayout = true
+        guard !inPlace else { return }
         // Put away at once: a row made over for another enters view with its actions away, never
         // fading out the new row's actions as it scrolls in.
         shown = false
         actions.alphaValue = 0
         actions.isHidden = true
         show(false, chosen: false, keys: false)
-        needsLayout = true
+    }
+
+    /// A button for each of `onRow`: the first secondary with ⏎ room while the row shows Return,
+    /// the rest secondary or their icon alone (+), in flight while busy.
+    private func makeButtons(_ onRow: [Run], look: Look) {
+        buttons = []
+        first = nil
+        if let primary = onRow.first {
+            let first = SailButton(primary.action.title, kind: .secondary, size: .small, look: look, target: primary, action: #selector(Run.go(_:)))
+            if returnKey { first.shortcut("\r", mono: mono) }
+            first.keyEquivalent = ""
+            self.first = first
+            buttons.append(first)
+        }
+        for other in onRow.dropFirst() {
+            let button = other.action.icon.map { SailButton(icon: $0, label: other.action.title, size: .small, look: look, target: other, action: #selector(Run.go(_:))) }
+                ?? SailButton(other.action.title, kind: .secondary, size: .small, look: look, target: other, action: #selector(Run.go(_:)))
+            if let busy = other.action.busy { button.fly(busy) }
+            buttons.append(button)
+        }
     }
 
     /// Its content was taken by a row handed the same view: made again from its own item's closure,
@@ -1164,7 +1230,9 @@ final class RowCell: NSView {
         }
         if shown, let owed = moreOwed {
             moreOwed = nil
-            actions.append(Self.more(owed.actions, rowStyle: rowStyle, look: owed.look))
+            let more = Self.more(owed.actions, rowStyle: rowStyle, look: owed.look)
+            self.more = more
+            actions.append(more)
             gap = 8
             needsLayout = true
         }
@@ -1212,13 +1280,14 @@ final class RowActions: NSView {
         true
     }
 
-    /// Its views as `views`: a view of its last that another row now shows (an item's accessory
-    /// shown again through another cell) is left there.
+    /// Its views as `views`: one it already holds stays where it is, never out of the window, so a
+    /// press on it goes on; a view of its last that another row now shows (an item's accessory shown
+    /// again through another cell) is left there.
     func set(_ views: [NSView], note: NSView?) {
-        self.views.filter { $0.superview === self }.forEach { $0.removeFromSuperview() }
+        self.views.filter { old in old.superview === self && !views.contains { $0 === old } }.forEach { $0.removeFromSuperview() }
         self.views = views
         self.note = note
-        views.forEach { addSubview($0) }
+        views.filter { $0.superview !== self }.forEach { addSubview($0) }
         needsLayout = true
     }
 
