@@ -11,7 +11,8 @@ import SailLook
 /// pinned to the newest line; scrolled up it stays where the person is, the first row in sight
 /// held in place while rows above it are measured, and Jump to Latest floats over its foot, raised
 /// on the pop shadow (4b). The open tool call the working line speaks for waits there until it
-/// closes (1a); rows pass under a fade at its top.
+/// closes (1a); rows pass under a fade at its top. What it moves under a still pointer, its own
+/// scrolls and rows that grow, come or go, answers the pointer where it now is.
 @MainActor
 final class ConversationView: NSView {
     static let column = 600.0, side = 26.0, narrowSide = 14.0, top = 20.0, bottom = 6.0, gap = 12.0, toolGap = 1.0
@@ -53,6 +54,9 @@ final class ConversationView: NSView {
     private(set) var made = 0
     /// What its cards answer through.
     weak var host: CardHost?
+    /// Where the pointer is in the window, when the one holding the view knows better than the
+    /// window server (a test); nil, the window server says.
+    var pointer: (@MainActor () -> NSPoint?)?
 
     init(ink: ChatInk) {
         self.ink = ink
@@ -248,6 +252,7 @@ final class ConversationView: NSView {
         guard !laying, bounds.width > 0 else { return }
         laying = true
         defer { laying = false }
+        let before = placement
         let (start, width) = Self.column(in: Double(bounds.width))
         if width != fitted {
             fitted = width
@@ -286,6 +291,13 @@ final class ConversationView: NSView {
         jump.frame = NSRect(x: (Double(bounds.width) - Double(jumpSize.width)) / 2, y: Double(bounds.height) - Self.jumpInset - Double(jumpSize.height), width: Double(jumpSize.width), height: Double(jumpSize.height))
         raised.frame = jump.alignmentRect(forFrame: jump.frame)
         fade.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: Self.fade)
+        if placement != before { Hover.read(under: document, at: Hover.pointer(in: window, placed: pointer)) }
+    }
+
+    /// Where what is in sight stands: the place scrolled to, each row's frame, and whether Jump to
+    /// Latest floats over them.
+    private var placement: (NSPoint, [Int: NSRect], Bool) {
+        (scroll.contentView.bounds.origin, live.mapValues(\.frame), jump.isHidden)
     }
 
     /// The working line and the messages sending, under the rows; the content's height above the
