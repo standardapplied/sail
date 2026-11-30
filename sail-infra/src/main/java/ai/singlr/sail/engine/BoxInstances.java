@@ -284,13 +284,17 @@ public final class BoxInstances {
   /**
    * The instance named {@code name}, asked of Incus as that one instance ({@code incus query
    * /1.0/instances/<name>}), never as a list of every instance's state: its status, config and
-   * devices, its addresses left out; none when Incus has no such instance, answered within {@code
-   * timeout} or refused with a {@link TimeoutException}.
+   * devices, its addresses left out; none when Incus has no such instance, one longer than Incus
+   * lets an instance's name be among them, answered within {@code timeout} or refused with a {@link
+   * TimeoutException}. A name of any other character is refused, so none reaches the query's path.
    */
   public Optional<Instance> one(String name, Duration timeout)
       throws IOException, InterruptedException, TimeoutException {
     if (!INSTANCE_NAME.matcher(name).matches()) {
       throw new IOException("'" + name + "' is no instance name Incus could hold.");
+    }
+    if (name.length() > INSTANCE_NAME_LENGTH) {
+      return Optional.empty();
     }
     var result = shell.exec(List.of("incus", "query", "/1.0/instances/" + name), null, timeout);
     if (!result.ok()) {
@@ -303,8 +307,11 @@ public final class BoxInstances {
         .filter(instance -> instance.name().equals(name));
   }
 
-  /** An instance name as Incus allows one: letters, digits and dashes, at most 63. */
-  private static final Pattern INSTANCE_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]{0,62}");
+  /** The characters of an instance name as Incus allows one: letters, digits and dashes. */
+  private static final Pattern INSTANCE_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]*");
+
+  /** The longest instance name Incus allows. */
+  private static final int INSTANCE_NAME_LENGTH = 63;
 
   /**
    * The instance named {@code name}, asked of Incus by that name alone, which it filters itself,

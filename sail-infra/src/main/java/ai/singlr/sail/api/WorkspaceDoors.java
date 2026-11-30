@@ -304,15 +304,18 @@ public final class WorkspaceDoors {
    * may enter it: nothing, said why, when it is not theirs or its person is gone; else each harness
    * Sail knows, with its person's default key from {@code fdes}, if any, and why one the project
    * does not install does not start. The same decisions a terminal Create of an agent makes ({@link
-   * AgentStarts}). Whether a running workspace holds each installed harness's own sign-in is read
-   * in it ({@link WorkspaceSignIns}); a stopped one is not started to read it. Each offer holds the
-   * forms this runner opens, a terminal only with its door ({@code terminal}), as {@link
-   * AgentOffersResponse#opening} keeps them, and the answer says whether it has that door.
+   * AgentStarts}), on the workspace's instance as Incus answers for it alone ({@link
+   * Workspaces#findOne}), never a list of every instance's state, since a person waits on this
+   * answer to see New session. Whether a running workspace holds each installed harness's own
+   * sign-in is read in it ({@link WorkspaceSignIns}); a stopped one is not started to read it. Each
+   * offer holds the forms this runner opens, a terminal only with its door ({@code terminal}), as
+   * {@link AgentOffersResponse#opening} keeps them, and the answer says whether it has that door.
    */
   public AgentOffersResponse agents(
       ProjectDefinition config, String name, FdeStore fdes, boolean terminal) throws Exception {
     var project = config.name();
-    var found = workspaces.find(project, name).orElseThrow(() -> Workspaces.absent(project, name));
+    var found =
+        workspaces.findOne(project, name).orElseThrow(() -> Workspaces.absent(project, name));
     decide(project, name, found, AGENT);
     var person = AgentStarts.person(found, owners, keeper);
     var running = found.state() instanceof ContainerState.Running;
