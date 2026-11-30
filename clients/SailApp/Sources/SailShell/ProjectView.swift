@@ -258,8 +258,9 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     private lazy var loadingRows = SkeletonRows(look: look)
     private lazy var loadingList = PageColumn.framed(loadingRows, height: SkeletonRows.height, look: look)
 
-    /// The name field given the keys with the caret after its name: every create row drawn holds the
-    /// one field, so a redraw while typing takes it out of the window and the keys with it.
+    /// The name field given the keys with the caret after its name: as the create row opens or comes
+    /// back refused, and when a redraw took the row, and the field in it, out of the window (a create
+    /// row made for another taken name, a scroll).
     func focusField() {
         layoutSubtreeIfNeeded()
         guard window?.makeFirstResponder(field.field) == true, let editor = field.field.currentEditor() else { return }
@@ -318,9 +319,10 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
 
     /// The table the list last drew, in the look and at the width it drew it.
     private var drawnTable: (table: WorkspacesModel.Table, look: Look, narrow: Bool)?
-    /// The create row drawn, with the line and look it was made for: kept while they stay, so a
-    /// press on its Create or Cancel outlives an answer that changes other rows.
-    private var createRow: (line: WorkspacesModel.CreateLine, look: Look, row: CreateRow)?
+    /// The create row drawn, with the taken name it offers to show and the look it was made for: kept
+    /// while they stay, the name typed or refused drawn by the field it shares, so a press on its
+    /// Create or Cancel, and the field's keys and selection, outlive an answer.
+    private var createRow: (existing: String?, look: Look, row: CreateRow)?
 
     /// The list's entries: Yours (the create row first), then Other people's. Filled afresh in
     /// another look or at another width; else only the rows that differ from the table drawn are made
@@ -356,8 +358,10 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     }
 
     /// The ids of the rows `new` draws otherwise than `old`: a workspace whose line changed, a head
-    /// whose count did, and the create and creating rows, which every fill draws again (the create
-    /// row at the height its field's lines take now, the same row while its line and look stay).
+    /// whose count did, the create row whose line did and the create under way whose line did. An
+    /// answer that changes neither leaves them alone: the creating row's spinner and progress line go
+    /// on turning, and the field keeps its keys and selection. The create row's height follows its
+    /// line alone: its field's lines are cut, never wrapped, at any width.
     private static func changed(from old: WorkspacesModel.Table, to new: WorkspacesModel.Table) -> Set<String> {
         let drawn = Dictionary((old.yours + old.others).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         let lines = (new.yours + new.others).filter { line in drawn[line.name].map { $0 != line } ?? false }.map(\.name)
@@ -365,7 +369,8 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         let counted = [(before.yours, after.yours), (before.others, after.others)].compactMap { was, now in
             was.count == now.count ? nil : SailList.id(.head(now.title, count: now.count))
         }
-        return Set(lines + counted + [createID, creatingID])
+        let create = old.create == new.create ? [] : [createID], creating = old.creating == new.creating ? [] : [creatingID]
+        return Set(lines + counted + create + creating)
     }
 
     /// ⌥⌘T on the chosen row, anyone's: the panel says what starts in it, or why nothing does.
@@ -435,9 +440,9 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         field.error = refused ? create.refusal.joined(separator: " ") : nil
         field.help = WorkspacesModel.nameRule
         if field.field.stringValue != create.name { field.field.stringValue = create.name }
-        let row = createRow.flatMap { $0.line == create && $0.look == look ? $0.row : nil }
+        let row = createRow.flatMap { $0.existing == create.existing && $0.look == look ? $0.row : nil }
             ?? CreateRow(field: field, existing: create.existing, look: look, mono: mono) { [weak self] act in self?.on(act) }
-        createRow = (create, look, row)
+        createRow = (create.existing, look, row)
         let room = PageColumn.frame(width: Double(bounds.width)).width - 2 - RowStyle.list.leading - RowStyle.list.trailing
         let height = row.height(room: bounds.width > 0 ? room : CreateRow.column + CreateRow.gap + Double(row.buttons.fittingSize.width))
         let paint: RowPaint = refused ? .refused : .naming

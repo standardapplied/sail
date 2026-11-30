@@ -1,6 +1,6 @@
 import AppKit
 import SailAPI
-import SailControls
+@testable import SailControls
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
@@ -19,16 +19,25 @@ import Testing
         ExitWatch.install()
     }
 
-    /// harbor's page for uday: dock, pier and quay, his and running unless `stopped`; each of
-    /// `counts` answered with that many of his live sessions; New Session asked of `asking`; the
-    /// create row open while `creating`.
-    static func page(counts: [String: Int] = [:], stopped: Set<String> = [], asking: String? = nil, creating: Bool = false) throws -> WorkspacesModel.Page {
+    /// harbor's page for uday: dock, pier and quay, and each of `more`, his and running unless
+    /// `stopped`; each of `counts` answered with that many of his live sessions; New Session asked of
+    /// `asking`; the create row open while `creating`, or `underWay` being created; `lastStarted` the
+    /// harness he last started.
+    static func page(
+        more: [String] = [], counts: [String: Int] = [:], stopped: Set<String> = [], asking: String? = nil, creating: Bool = false, underWay: String? = nil,
+        lastStarted: String? = nil
+    ) throws -> WorkspacesModel.Page {
         var model = WorkspacesModel(person: WorkspacesViewTests.uday)
+        model.lastStarted = lastStarted
         let harbor = ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(.ready))
         let request = model.projectsListed(.success(ProjectList(projects: [harbor], total: 1))) ?? 0
-        let rows = ["dock", "pier", "quay"].map { WorkspaceRow(name: $0, instance: "harbor-" + $0, state: .known(stopped.contains($0) ? .stopped : .running), owner: "uday") }
+        let rows = (["dock", "pier", "quay"] + more).map { WorkspaceRow(name: $0, instance: "harbor-" + $0, state: .known(stopped.contains($0) ? .stopped : .running), owner: "uday") }
         model.listed(.success(WorkspaceList(project: "harbor", workspaces: rows)), request: request, at: Date())
-        if creating { model.beginCreate() }
+        if creating || underWay != nil { model.beginCreate() }
+        if let underWay {
+            model.type(underWay)
+            _ = model.sendCreate()
+        }
         for (workspace, count) in counts {
             let sessions = (0 ..< count).map { RunnerSession(name: "app-\($0)", live: true, attached: 0, writer: "", opener: "uday", command: [], createdAt: Date(), endedReason: nil) }
             model.sessionsListed(RunnerSessions(sessions: sessions), project: "harbor", workspace: workspace, request: model.askingSessions(of: workspace))
@@ -101,7 +110,8 @@ import Testing
     }
 
     /// The mouse-down on Create in the open create row; a count on dock; the mouse-up: Create is
-    /// still the view under the pointer, in the window, and asks for the create.
+    /// still the view under the pointer, in the window, and asks for the create; the count drew
+    /// dock's row alone.
     @Test func aPressOnCreateOutlivesACount() throws {
         let (project, window) = try WorkspacesViewTests.project(width: 1000, key: true)
         defer { window.orderOut(nil) }
@@ -112,9 +122,11 @@ import Testing
         let create = try #require(WorkspacesViewTests.found(CreateRow.self, in: project.list).first?.create, "the create row is not drawn")
         let at = create.convert(NSPoint(x: create.bounds.midX, y: create.bounds.midY), to: nil)
         try #require(Hover.hit(in: window, at: at)?.isDescendant(of: create) == true, "a mouse-down on Create lands elsewhere")
+        let applied = project.list.appliedRows
         project.render(try Self.page(counts: ["dock": 2], creating: true))
         project.layoutSubtreeIfNeeded()
         #expect(Self.said("dock", in: project).contains("2 sessions"), "dock's count is not drawn: \(Self.said("dock", in: project))")
+        #expect(project.list.appliedRows == applied + 1, "a count on dock made \(project.list.appliedRows - applied) rows: the create row drawn again")
         #expect(create.window === window && Hover.hit(in: window, at: at)?.isDescendant(of: create) == true, "a count on dock took Create from under the press")
         _ = create.sendAction(create.action, to: create.target)
         #expect(acts == [.create], "the press did \(acts)")
@@ -227,17 +239,38 @@ import Testing
         #expect(try cell() === made && plus.busyWord == NewSessionWords.asking, "kept dock's + says \(plus.busyWord ?? "nothing")")
         panel.list.apply([.item(dock("bare", .stopped, nil, nil))], changed: ["dock"])
         #expect(try cell().map { $0 !== made && $0.plus == nil } == true, "a row whose + went kept it")
-        let local = { (act: String, quiet: Bool) in
-            SailList.Item(id: "dock", name: "dock", voice: "dock", content: SidebarRowCell("dock", lead: .glyph(.folder, quiet: quiet), plus: LocalWords.newShell, look: .light, mono: mono, onPlus: { acts.append(act) }), height: 28)
+        let local = { (act: String, quiet: Bool, note: String?) in
+            SailList.Item(
+                id: "dock", name: "dock", voice: "dock",
+                content: SidebarRowCell("dock", lead: .glyph(.folder, quiet: quiet), note: note, plus: LocalWords.newShell, look: .light, mono: mono, onPlus: { acts.append(act) }), height: 28
+            )
         }
-        panel.list.apply([.item(local("found", false))], changed: ["dock"])
+        panel.list.apply([.item(local("found", false, nil))], changed: ["dock"])
         let folder = try #require(try cell())
-        panel.list.apply([.item(local("closed to Sail", false))], changed: ["dock"])
+        panel.list.apply([.item(local("closed to Sail", false, nil))], changed: ["dock"])
         #expect(try cell() === folder && folder.plus?.window === window, "this Mac's folder row was made again around its +")
         _ = folder.plus.map { $0.sendAction($0.action, to: $0.target) }
         #expect(acts.last == "closed to Sail", "the kept + of this Mac's row did \(acts)")
-        panel.list.apply([.item(local("quiet", true))], changed: ["dock"])
-        #expect(try cell() !== folder, "a folder row drawn quiet kept its loud glyph")
+        panel.list.apply([.item(local("noted", false, "not shared"))], changed: ["dock"])
+        #expect(try cell().map { $0 !== folder && $0.note?.stringValue == "not shared" } == true, "a folder row given a note kept the row drawn without it")
+        let noted = try #require(try cell())
+        panel.list.apply([.item(local("quiet", true, "not shared"))], changed: ["dock"])
+        #expect(try cell() !== noted, "a folder row drawn quiet kept its loud glyph")
+        let drawn: [(what: String, cell: @MainActor () -> SidebarRowCell)] = [
+            ("a chevron", { SidebarRowCell("dock", lead: .glyph(.folder, quiet: false), disclosure: false, plus: LocalWords.newShell, look: .light, mono: mono) }),
+            ("a pill", { SidebarRowCell("dock", lead: .glyph(.folder, quiet: false), template: .building, plus: LocalWords.newShell, look: .light, mono: mono) }),
+            ("the stale ink", {
+                let cell = SidebarRowCell("dock", lead: .glyph(.folder, quiet: false), plus: LocalWords.newShell, look: .light, mono: mono)
+                cell.stale = true
+                return cell
+            }),
+        ]
+        for (what, made) in drawn {
+            panel.list.apply([.item(local("found", false, nil))], changed: ["dock"])
+            let plain = try #require(try cell())
+            panel.list.apply([.item(SailList.Item(id: "dock", name: "dock", voice: "dock", content: made(), height: 28))], changed: ["dock"])
+            #expect(try cell() !== plain, "a folder row given \(what) kept the row drawn without it")
+        }
     }
 
     /// A changed row whose height changed is drawn at its new height, not made over where it stood
@@ -277,5 +310,152 @@ import Testing
         project.layoutSubtreeIfNeeded()
         let lines = WorkspacesViewTests.lines(project.list)
         #expect(project.narrow && lines.count == 3 && lines.allSatisfy { $0.whose == nil }, "narrow rows keep the owner's column")
+    }
+
+    /// The buttons drawn in row `name`, shown or not.
+    static func held(_ name: String, in project: ProjectView) throws -> [SailButton] {
+        WorkspacesViewTests.found(SailButton.self, in: try #require(project.list.row(name)?.view, "no row \(name)"))
+    }
+
+    /// What each of `buttons` does when pressed, and Copy Name in the ⋯'s menu.
+    static func acts(of buttons: [SailButton], in project: ProjectView) -> [ProjectView.Act] {
+        var acts: [ProjectView.Act] = []
+        project.on = { acts.append($0) }
+        for button in buttons {
+            if let menu = button.menu {
+                menu.items.firstIndex { $0.title == "Copy Name" }.map(menu.performActionForItem)
+            } else {
+                _ = button.sendAction(button.action, to: button.target)
+            }
+        }
+        return acts
+    }
+
+    /// The mouse-down on pier's ⋯, the pointer still there; an answer lists bay above it (another
+    /// Mac's new workspace) and counts pier's sessions: pier's row moves down a row, made over where
+    /// it now stands. The press is cancelled, not sent elsewhere: the pressed point is now dock's row,
+    /// which never had the mouse-down, and pier's ⋯ is no longer under it, so nothing fires; pier's
+    /// kept buttons, at pier's new place, act for pier; dock's act for dock alone.
+    @Test func aPressOnARowThatMovesIsCancelledAndNoRowActsForAnother() throws {
+        let (project, window) = try Self.shown(pointing: "pier")
+        defer { window.orderOut(nil) }
+        let list = project.list
+        let more = try Self.more("pier", in: project), kept = try Self.held("pier", in: project)
+        let at = more.convert(NSPoint(x: more.bounds.midX, y: more.bounds.midY), to: nil)
+        try #require(Hover.hit(in: window, at: at)?.isDescendant(of: more) == true, "a mouse-down on pier's ⋯ lands elsewhere")
+        list.pointer = { at }
+        var acted: [ProjectView.Act] = []
+        project.on = { acted.append($0) }
+        project.render(try Self.page(more: ["bay"], counts: ["pier": 2]))
+        project.layoutSubtreeIfNeeded()
+        #expect(Self.said("pier", in: project).contains("2 sessions") && list.row("bay") != nil, "bay is not listed or pier's count not drawn: \(Self.said("pier", in: project))")
+        let pier = try #require(list.entries.firstIndex { SailList.id($0) == "pier" }), dock = try #require(list.row("dock")?.view)
+        let landed = Hover.hit(in: window, at: at)
+        #expect(landed?.isDescendant(of: more) != true && landed?.isDescendant(of: dock) == true, "the pressed point lands on \(landed.map { "\(type(of: $0))" } ?? "nothing"), not dock's row")
+        #expect(acted.filter { if case .chose = $0 { false } else { true } }.isEmpty, "the answer fired \(acted)")
+        let now = try Self.held("pier", in: project)
+        #expect(now.count == kept.count && zip(now, kept).allSatisfy { $0 === $1 } && list.row(at: list.convert(NSPoint(x: more.bounds.midX, y: more.bounds.midY), from: more)) == pier, "pier's buttons were made again or left its row")
+        #expect(Self.acts(of: now, in: project) == [.open("pier"), .newSession("pier"), .copyName("pier")], "pier's kept buttons act for another row")
+        #expect(Self.acts(of: try Self.held("dock", in: project), in: project) == [.open("dock"), .newSession("dock"), .copyName("dock")], "dock's buttons act for another row")
+    }
+
+    /// Rows that move under a still pointer are lit as it is over them now: bay listed above dock,
+    /// under the pointer, moves dock down; bay, under the pointer now, is lit and dock is not.
+    @Test func aRowShiftedFromUnderTheStillPointerGivesItsHoverToTheRowNowThere() throws {
+        let (project, window) = try Self.shown(pointing: "dock")
+        defer { window.orderOut(nil) }
+        let list = project.list, dock = try #require(list.row("dock")?.view)
+        let at = list.convert(NSPoint(x: 20, y: list.rect(ofRow: try #require(list.entries.firstIndex { SailList.id($0) == "dock" })).midY), to: nil)
+        list.pointer = { at }
+        project.render(try Self.page(more: ["bay"]))
+        project.layoutSubtreeIfNeeded()
+        let bay = try #require(list.row("bay")?.view)
+        #expect(list.row("dock")?.view === dock && Hover.of(bay)?.inside == true && Hover.of(dock)?.inside == false, "bay under the pointer lit \(Hover.of(bay)?.inside == true), dock moved away lit \(Hover.of(dock)?.inside == true)")
+    }
+
+    /// An answer that changes only what dock's ⋯ menu holds (its last harness's Start again) keeps
+    /// its ⋯ and gives it the new menu.
+    @Test func aMenuOnlyChangeShowsInTheKeptMore() throws {
+        let (project, window) = try Self.shown(pointing: "dock")
+        defer { window.orderOut(nil) }
+        let more = try Self.more("dock", in: project), again = NewSessionWords.quickStart("Claude Code")
+        try #require(more.menu?.items.contains { $0.title == again } == false, "dock's menu holds \(again) before")
+        project.render(try Self.page(lastStarted: "Claude Code"))
+        project.layoutSubtreeIfNeeded()
+        let titles = more.menu?.items.map(\.title) ?? []
+        #expect(try Self.more("dock", in: project) === more && titles.contains(again), "dock's kept ⋯ offers \(titles)")
+    }
+
+    /// A count while a create is under way leaves the creating row as it is: its spinner, its
+    /// progress line and their turns, not started again.
+    @Test func aCountLeavesTheCreateUnderWayTurning() throws {
+        let reduced = Motion.shared.reduced
+        defer { Motion.shared.reduced = reduced }
+        Motion.shared.reduced = false
+        let (project, window) = try WorkspacesViewTests.project(width: 1000, key: true)
+        defer { window.orderOut(nil) }
+        project.render(try Self.page(underWay: "bay"))
+        project.layoutSubtreeIfNeeded()
+        let row = try #require(project.list.row(ProjectView.creatingID)?.view as? SailRowView, "no row for the create under way")
+        let line = try #require(row.line), spinner = try #require(WorkspacesViewTests.found(Spinner.self, in: row).first)
+        let grow = try #require(line.bar.animation(forKey: "grow")), turn = try #require(spinner.ring.arc.animation(forKey: SpinnerRing.turnKey))
+        project.render(try Self.page(counts: ["dock": 2], underWay: "bay"))
+        project.layoutSubtreeIfNeeded()
+        #expect(Self.said("dock", in: project).contains("2 sessions"), "dock's count is not drawn: \(Self.said("dock", in: project))")
+        #expect(project.list.row(ProjectView.creatingID)?.view === row && row.line === line && WorkspacesViewTests.found(Spinner.self, in: row).first === spinner, "the creating row's line or spinner was made again")
+        #expect(line.bar.animation(forKey: "grow") === grow && spinner.ring.arc.animation(forKey: SpinnerRing.turnKey) === turn, "the creating row's line or spinner started again")
+    }
+
+    /// A name half typed, part of it selected and Create under the pointer; an answer arrives: the
+    /// field keeps the keys and the selection, never given them again, and Create keeps its hover.
+    @Test func anAnswerLeavesAHalfTypedNameItsKeysSelectionAndCreatesHover() async throws {
+        let (view, window, _) = try await WorkspacesViewTests.listed()
+        defer { window.orderOut(nil) }
+        view.project.on(.newWorkspace)
+        let editor = try #require(window.firstResponder as? NSTextView, "the field never took the keys")
+        editor.insertText("half-name", replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.selectedRange = NSRange(location: 2, length: 3)
+        view.layoutSubtreeIfNeeded()
+        let create = try #require(WorkspacesViewTests.found(CreateRow.self, in: view.project.list).first?.create, "the create row is not drawn")
+        Hover.put(over: create, true)
+        var given = 0
+        window.onFirstResponder = { _ in given += 1 }
+        await view.refresh()
+        view.layoutSubtreeIfNeeded()
+        window.onFirstResponder = { _ in }
+        #expect(window.firstResponder === editor && given == 0, "the answer gave the keys \(given) times, to \(String(describing: window.firstResponder))")
+        #expect(editor.selectedRange == NSRange(location: 2, length: 3) && view.project.field.field.stringValue == "half-name", "the field holds \(view.project.field.field.stringValue), \(editor.selectedRange) selected")
+        #expect(create.window === window && Hover.of(create)?.inside == true, "Create lost its hover to the answer")
+    }
+
+    /// A list's row whose on-row action shows another icon, or whose list now keeps ⏎'s room, has
+    /// its buttons made again: the new icon, the keycap's room.
+    @Test func aRowsButtonsAreMadeAgainForAnotherIconOrTheReturnKey() throws {
+        let list = SailList(rowStyle: .list, look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        list.frame = NSRect(x: 0, y: 0, width: 600, height: 200)
+        window.contentView?.addSubview(list)
+        let dock = { (icon: LineIcon) in
+            SailList.Item(id: "dock", name: "dock", voice: "dock", content: NSTextField(labelWithString: "dock"), actions: [
+                SailList.Action("Open") {}, SailList.Action("Again", icon: icon) {}, SailList.Action("Copy Name", onRow: false) {},
+            ])
+        }
+        let buttons = { try WorkspacesViewTests.found(SailButton.self, in: #require(list.rowView(atRow: 0, makeIfNecessary: false))) }
+        list.returnKeyShown = false
+        list.entries = [.item(dock(.plus))]
+        list.choose("dock")
+        #expect(window.makeFirstResponder(list))
+        list.layoutSubtreeIfNeeded()
+        let open = try #require(try buttons().first { $0.title == "Open" }), bare = open.intrinsicContentSize.width
+        list.returnKeyShown = true
+        list.apply([.item(dock(.plus))], changed: ["dock"])
+        list.layoutSubtreeIfNeeded()
+        let keyed = try #require(try buttons().first { $0.title == "Open" })
+        #expect(keyed.keyEquivalent == "\r" && keyed.intrinsicContentSize.width > bare, "Open keeps no room for ⏎: \(keyed.intrinsicContentSize.width) pt, \(bare) pt without")
+        list.apply([.item(dock(.refresh))], changed: ["dock"])
+        list.layoutSubtreeIfNeeded()
+        let icons = try buttons().compactMap(\.icon)
+        #expect(icons.contains(.refresh) && !icons.contains(.plus), "the row's buttons show \(icons)")
     }
 }

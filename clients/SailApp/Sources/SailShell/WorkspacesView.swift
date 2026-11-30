@@ -901,9 +901,10 @@ public final class WorkspacesView: NSView {
 
     // MARK: Drawing
 
-    /// Draws what the model says. A redraw takes the shared name field out of the window, so the
-    /// keys it held are given back to it. A `claim` is honoured then or never, and only while the
-    /// project's page is shown in the key window.
+    /// Draws what the model says. The keys the name field held are given back to it only when the
+    /// redraw took them (a create row made for another taken name), so a field that kept them keeps
+    /// its selection. A `claim` is honoured then or never, and only while the project's page is shown
+    /// in the key window.
     private func render(claim: Keys? = nil, typing: Bool? = nil) {
         if let chosen = model.chosenLocal, locals.workspace(chosen) == nil {
             choose(locals.home)
@@ -921,7 +922,7 @@ public final class WorkspacesView: NSView {
         case .field? where shown && naming:
             project.showCreateRow()
         case .list? where shown: window?.makeFirstResponder(project.list)
-        default: if typing, naming { project.focusField() }
+        default: if typing, naming, !project.fieldHasKeys { project.focusField() }
         }
     }
 

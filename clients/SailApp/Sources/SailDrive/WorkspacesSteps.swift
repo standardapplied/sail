@@ -438,10 +438,10 @@ extension Driver {
             let opened = await tracked.chosen(within: step.seconds ?? 5, by: self)
             return (opened, opened ? "chose \(pick[1]) from \(pick[0])'s menu" : "the click on ⋯ opened no menu")
         }
-        if let pick = step.menuAsCounted, pick.count == 3 {
+        if let pick = step.menuAsCounted, pick.count == 2 {
             let route = "GET /v1/projects/\(pick[0])/workspaces/\(pick[1])/sessions"
             await GoldenDesk.shared.hold(route)
-            let pressed = await menuAsCounted(pick[1], holding: pick[2], route: route, seconds: step.seconds ?? 5)
+            let pressed = await menuAsCounted(pick[1], route: route, seconds: step.seconds ?? 5)
             await GoldenDesk.shared.release(route)
             return pressed
         }
@@ -1469,9 +1469,11 @@ extension Driver {
     /// Row `id`'s ⋯ pressed while its count, held at `route`, is answered (``Step/menuAsCounted``):
     /// the Workspaces page shown, which asks it again; once it is asked, the row chosen and the
     /// mouse-down on ⋯; inside that press the count given and drawn; then the mouse-up, which must
-    /// open the menu holding `title`.
-    private func menuAsCounted(_ id: String, holding title: String, route: String, seconds: Double) async -> (Bool, String) {
-        let list = shell.workspaces.project.list, asked = { await GoldenDesk.shared.asked.count { $0.route == route } }
+    /// open a menu with Copy Name, chosen; the pasteboard, cleared before, must then hold `id`: the
+    /// menu opened was `id`'s own, not another row's.
+    private func menuAsCounted(_ id: String, route: String, seconds: Double) async -> (Bool, String) {
+        let title = "Copy Name", list = shell.workspaces.project.list, asked = { await GoldenDesk.shared.asked.count { $0.route == route } }
+        NSPasteboard.general.clearContents()
         let before = await asked()
         guard let page = shell.rail.button(.workspaces) else { return (false, "no rail item workspaces") }
         page.performClick(nil)
@@ -1480,7 +1482,9 @@ extension Driver {
         let said = { Self.row(id, in: list).flatMap { list.rowView(atRow: $0, makeIfNecessary: false)?.accessibilityLabel() } ?? "" }
         let was = said()
         var counted = false
-        let tracked = MenuTracked(titled: title) { _ in }
+        let tracked = MenuTracked(titled: title) { menu in
+            menu.items.firstIndex { $0.title == title }.map(menu.performActionForItem)
+        }
         let clicked = await click(on: { Self.more(id, holding: title, in: list).map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }) {
             await GoldenDesk.shared.release(route)
             counted = await self.waitUntil(seconds) {
@@ -1493,8 +1497,11 @@ extension Driver {
             return (false, "⋯ could not be clicked")
         }
         let opened = await tracked.chosen(within: seconds, by: self)
+        let held = { NSPasteboard.general.string(forType: .string) ?? "" }
+        var copied = false
+        if opened { copied = await waitUntil(seconds) { held() == id } }
         let told = "\(id) said '\(was)', then '\(said())' inside the press"
-        return (opened && counted, told + (opened ? "; its menu opened" : "; the press opened no menu"))
+        return (opened && counted && copied, told + (opened ? "; its menu's \(title) copied '\(held())'" : "; the press opened no menu"))
     }
 
     /// `count` clicks at `point` in `view` as a person makes them (``click(modifiers:count:on:)``).

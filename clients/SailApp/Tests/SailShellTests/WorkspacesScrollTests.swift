@@ -121,15 +121,27 @@ import Testing
     }
 
     /// Minor 1: the open create row is brought into view as it opens, not on every redraw: scrolled
-    /// away from it, a refresh leaves the scroll where the person put it.
+    /// away from it, a refresh leaves the scroll where the person put it. Each move of the list while
+    /// the row opens is said with the calls that made it: macOS 15 has moved it a row's average height
+    /// (36.6 pt) there, and only its run names which call does.
     @Test func anOpenCreateRowDoesNotPullTheListBack() async throws {
         let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
         defer { window.orderOut(nil) }
         view.shown()
         #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
-        view.project.on(.newWorkspace)
-        view.layoutSubtreeIfNeeded()
         let scroll = try #require(view.project.listScroll)
+        nonisolated(unsafe) var moves: [String] = []
+        nonisolated(unsafe) let clip = scroll.contentView
+        clip.postsBoundsChangedNotifications = true
+        let watch = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil) { _ in
+            let top = MainActor.assumeIsolated { Double(clip.bounds.minY) }
+            let calls = Thread.callStackSymbols.dropFirst(2).prefix(16).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ") }
+            moves.append("to \(top) pt by " + calls.joined(separator: " < "))
+        }
+        view.project.on(.newWorkspace)
+        NotificationCenter.default.removeObserver(watch)
+        print("workspaces: opening the create row moved the list \(moves.count) times\n" + moves.joined(separator: "\n"))
+        view.layoutSubtreeIfNeeded()
         #expect(abs(Double(scroll.contentView.bounds.minY)) < 0.5, "the create row opened out of view")
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
         scroll.reflectScrolledClipView(scroll.contentView)

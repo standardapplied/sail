@@ -313,12 +313,13 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
 
     /// The rows as `new`, changing only what differs, by id: rows gone removed and new ones inserted
     /// in one update, and only the rows named in `changed` made again, so a listing of thousands that
-    /// adds one entry rebuilds one row. A changed item the update leaves in its place at its height
-    /// is made over where it stands, its row view, cell and buttons kept (``RowCell``), so a press
-    /// under way on its ⋯ or + ends as that row's click; a changed head, or an item whose height
-    /// changed, goes out and comes back whole. The choice follows its row as the table moves it, and
-    /// the hovered row stays hovered when it is made again while the pointer is still over it. The
-    /// row being edited (``editing``) is never made again, and the rows are never filled afresh
+    /// adds one entry rebuilds one row. A changed item the update leaves in the list at its height is
+    /// made over where it now stands (its new index: one shifted by an insertion keeps its row view),
+    /// its row view, cell and buttons kept (``RowCell``), so a press under way on its ⋯ or + ends as
+    /// that row's click, or, the row moved from under the pointer, as none; a changed head, or an item
+    /// whose height changed, goes out and comes back whole. The choice follows its row as the table
+    /// moves it, and once rows went or came, each row on screen is lit as the pointer is over it now.
+    /// The row being edited (``editing``) is never made again, and the rows are never filled afresh
     /// around it.
     public func apply(_ new: [Entry], changed: Set<String>) {
         let held = editing.flatMap { id in new.contains { Self.id($0) == id } ? id : nil }
@@ -345,9 +346,6 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         }
         var remade = changed
         if let held = editing, remade.remove(held) != nil { editedChanged = true }
-        let hovered = rows(in: visibleRect).toRange().flatMap { visible in
-            visible.first { (rowView(atRow: $0, makeIfNecessary: false) as? SailRowView)?.hovered == true }
-        }.flatMap { item(at: $0)?.id }
         let old = entries
         let before = Dictionary(old.compactMap { entry -> (String, Item)? in if case let .item(item) = entry { (item.id, item) } else { nil } }, uniquingKeysWith: { first, _ in first })
         let renewed = new.indices.compactMap { row -> (row: Int, item: Item)? in
@@ -370,10 +368,16 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         }
         appliedRows += inserted.count + renewed.count
         reloading = false
-        if let hovered, remade.contains(hovered), let row = entries.firstIndex(where: { Self.id($0) == hovered }),
-           let view = rowView(atRow: row, makeIfNecessary: true) as? SailRowView {
-            let over = pointerNow.map { rect(ofRow: row).contains(convert($0, from: nil)) } == true
-            if view.hovered != over { view.hovered = over }
+        if !removed.isEmpty || !inserted.isEmpty, pointerNow != nil { relight() }
+    }
+
+    /// Each row on screen lit as the pointer is over it now: rows that moved under a still pointer,
+    /// of which AppKit tells nothing until it moves.
+    private func relight() {
+        let under = rowUnderPointer()
+        enumerateAvailableRowViews { view, row in
+            guard let view = view as? SailRowView, view.hovered != (row == under) else { return }
+            view.hovered = row == under
         }
     }
 
@@ -1080,16 +1084,18 @@ final class RowCell: NSView {
         nil
     }
 
-    /// What a row's buttons show: each on-row action's words and busy word, and whether it has a ⋯.
-    /// The look and ⏎ are the whole list's: a list drawn in another (a look changed, a narrow width)
-    /// is filled afresh.
+    /// What a row's buttons show: each on-row action's words, icon and busy word, whether the first
+    /// keeps room for ⏎, and whether it has a ⋯. The look is the whole list's: a list drawn in
+    /// another is filled afresh.
     private struct Face: Equatable {
         struct Button: Equatable {
             let title: String
+            let icon: LineIcon?
             let busy: String?
         }
 
         let buttons: [Button]
+        let returnKey: Bool
         let more: Bool
     }
 
@@ -1098,7 +1104,9 @@ final class RowCell: NSView {
     /// as shown, and its buttons stay while they show the same, each told its new action and ⋯ its
     /// new menu, and a content that holds its own controls (``RenewedRow``) is made over from the
     /// new one, so a press under way on one is not taken from under the pointer and ends as its
-    /// click.
+    /// click. A content it already holds (the open create row) is never added again: a view added
+    /// again is taken out of the window and put back, which takes the keys from a field in it and the
+    /// hover from its buttons.
     func configure(_ item: SailList.Item, actionsColumn: Double?, returnKey: Bool, look: Look, inPlace: Bool = false) {
         self.returnKey = returnKey
         let given = item.content
@@ -1111,12 +1119,15 @@ final class RowCell: NSView {
         if !kept {
             if content !== given, content.superview === self { content.removeFromSuperview() }
             content = given
-            addSubview(content, positioned: .below, relativeTo: actions)
+            if given.superview !== self { addSubview(content, positioned: .below, relativeTo: actions) }
             sharer?.contentTaken()
         }
         runs = item.full ? [] : item.actions.map { Run($0) }
         let onRow = runs.filter { $0.action.onRow }
-        let face = Face(buttons: onRow.map { Face.Button(title: $0.action.title, busy: $0.action.busy) }, more: rowStyle != .sidebar && runs.contains { !$0.action.onRow })
+        let face = Face(
+            buttons: onRow.map { Face.Button(title: $0.action.title, icon: $0.action.icon, busy: $0.action.busy) }, returnKey: returnKey,
+            more: rowStyle != .sidebar && runs.contains { !$0.action.onRow }
+        )
         if inPlace, face == self.face {
             zip(buttons, onRow).forEach { button, run in button.target = run }
             more?.menu = RowMenu(item.actions, look: look)
