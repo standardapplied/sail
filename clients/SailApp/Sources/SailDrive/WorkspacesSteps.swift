@@ -1375,7 +1375,7 @@ extension Driver {
     private func pick(_ title: String, from more: SailButton) async -> (Bool, String) {
         guard let menu = more.menu, let index = menu.items.firstIndex(where: { $0.title == title }) else { return (false, "⋯ offers no \(title): \(more.menu?.items.map(\.title) ?? [])") }
         let picked = PickedItem(index)
-        let watch = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: menu, queue: nil) { note in
+        let watch = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
             nonisolated(unsafe) let menu = note.object as? NSMenu
             MainActor.assumeIsolated { picked.tracked(menu) }
         }
@@ -1458,8 +1458,9 @@ extension Driver {
     }
 }
 
-/// The item a menu's tracking is waited on to choose: the menu closed and the item chosen once it
-/// tracks, on a timer's next turn, which fires in tracking's mode as well.
+/// The item a menu's tracking is waited on to choose: once it tracks, the menu closed and the item
+/// chosen on a timer's next turn, which fires inside tracking's loop (a cancel sent while tracking
+/// begins is not taken); closed after 5 s whatever happens, so a miss fails its step, not the run.
 @MainActor
 final class PickedItem {
     private let index: Int
@@ -1472,8 +1473,11 @@ final class PickedItem {
     func tracked(_ menu: NSMenu?) {
         guard !chosen, let menu else { return }
         chosen = true
-        menu.cancelTracking()
         let index = index
-        Timer.onMain(after: 0) { menu.performActionForItem(at: index) }
+        menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 5, inModes: [.common])
+        Timer.onMain(after: 0) {
+            menu.cancelTracking()
+            menu.performActionForItem(at: index)
+        }
     }
 }

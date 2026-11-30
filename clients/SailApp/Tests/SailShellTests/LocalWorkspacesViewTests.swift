@@ -144,6 +144,13 @@ import Testing
             let cell = try PanelTreeTests.cell(path, in: view.panel).cell
             #expect(cell.disclosure == nil && cell.tile?.bare == true, "\(path)")
         }
+        let alpha = locals.home + "/alpha", weight = { (path: String) in
+            try NSFontManager.shared.weight(of: #require(PanelTreeTests.cell(path, in: view.panel).cell.label.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont))
+        }
+        view.panel.onChoose(alpha)
+        view.localsChanged()
+        await locals.refresh()
+        #expect(try weight(alpha) > weight(locals.home + "/zeta"), "the chosen row is not drawn at full weight")
     }
 
     /// Add Workspace on the head asks the chooser, its button saying Add, and lists and chooses the

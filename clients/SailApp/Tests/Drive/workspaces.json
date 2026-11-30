@@ -1207,6 +1207,7 @@
   {"name": "m-home-at-the-least-window", "shot": "home-least"},
   {"name": "m-the-designs-size", "window": [1024, 684]},
   {"name": "m-a-third-shell", "press": "t", "modifiers": ["command"]},
+  {"name": "m-a-third-shell-home-3", "arrangement": {"titles": ["harbor · dock 2", "Home", "Home 2", "Home 3"], "selected": 3}},
   {"name": "m-the-third-attached", "attached": true, "seconds": 10},
   {"name": "m-exit-3-at-once", "type": "exit 3\r"},
   {"name": "m-the-third-kept", "banner": "exited(3)", "seconds": 10},
