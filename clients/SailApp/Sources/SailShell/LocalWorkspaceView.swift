@@ -44,7 +44,7 @@ package final class LocalWorkspaceView: NSView {
 
     /// This Mac as its person knows it, read from the system's configuration each time it is asked,
     /// never asked of the network, and sent nowhere.
-    static func macName() -> String {
+    package static func macName() -> String {
         LocalWords.macName(computer: SCDynamicStoreCopyComputerName(nil, nil) as String?, host: WorkbenchView.hostName)
     }
 

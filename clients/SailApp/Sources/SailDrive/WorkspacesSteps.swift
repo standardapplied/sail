@@ -1319,7 +1319,7 @@ extension Driver {
     private func chooseSession(_ title: String) async -> Bool {
         let list = shell.workspaces.local.list
         let id = list.entries.lazy.compactMap { entry -> String? in
-            guard case let .item(item) = entry, item.name == LocalWords.row(title, in: shell.workspaces.local.workspaceName ?? "") else { return nil }
+            guard case let .item(item) = entry, item.name == LocalWords.row(title, in: self.shell.workspaces.local.workspaceName ?? "") else { return nil }
             return item.id
         }.first
         guard let id, await clickRow(id, in: list) else { return false }
