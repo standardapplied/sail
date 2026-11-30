@@ -4,6 +4,7 @@ import SailControls
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
+import SailTerminalWire
 import SailTestPasskey
 import SailWorkbench
 import Synchronization

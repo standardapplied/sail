@@ -40,7 +40,7 @@ public final class WorkbenchView: NSView {
     var onTabsListed: @MainActor () -> Void = {}
     private var listed = TabMenu(Workbench())
     /// How each of this Mac's panes whose session ended, the pane kept, ended ("exited 3 · 11:02").
-    private var endings: [PaneID: String] = [:]
+    private(set) var endings: [PaneID: String] = [:]
     /// The window is closed or in the Dock: no workspace's files are followed.
     var filesAway = false
     /// Starts a workspace for its files panel's Start, answering nil once started or what refused it.
