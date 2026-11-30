@@ -669,7 +669,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item("Actual Size", #selector(TerminalView.resetFontSize(_:)), "0"), .separator(),
             Command.renameTab.item(target: terminals),
             item("Show Latency", #selector(WorkbenchView.toggleLatency(_:)), "l", [.command, .option], target: terminals), .separator(),
-            item("Show Sidebar", #selector(ShellApp.toggleSidebar(_:)), "s", [.command, .control], target: self),
+            item("Show Sidebar", #selector(ShellApp.toggleSidebar(_:)), WorkbenchBar.filesShortcut.key, WorkbenchBar.filesShortcut.modifiers, target: self),
         ]
         func directed(_ title: String, _ action: Selector, _ direction: Direction, _ modifiers: NSEvent.ModifierFlags) -> NSMenuItem {
             let keys: [Direction: Int] = [.left: NSLeftArrowFunctionKey, .right: NSRightArrowFunctionKey, .up: NSUpArrowFunctionKey, .down: NSDownArrowFunctionKey]

@@ -109,8 +109,14 @@ public final class TabStrip: NSView {
         true
     }
 
+    /// The strip's buttons take its direction, so the count's menu is laid out and hung as it is.
     override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
-        didSet { if userInterfaceLayoutDirection != oldValue { needsLayout = true } }
+        didSet {
+            guard userInterfaceLayoutDirection != oldValue else { return }
+            add.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            count.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            needsLayout = true
+        }
     }
 
     private var rightToLeft: Bool {
@@ -285,12 +291,8 @@ public final class TabStrip: NSView {
     /// The count's menu, hung from the count's trailing corner 2 pt under it, the count washed
     /// while it is open.
     @objc private func openCount() {
-        let menu = onCount()
-        menu.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-        let box = count.bounds, width = Double(menu.size.width)
-        let x = rightToLeft ? Double(box.minX) + width : Double(box.maxX) - width
         count.layer?.backgroundColor = NSColor(Tint(look.chromeWash)).cgColor
-        menu.popUp(positioning: nil, at: NSPoint(x: x, y: Double(MenuOpener.corner(under: count).y)), in: count)
+        MenuOpener.open(onCount(), fromTrailingCornerOf: count)
         count.pointerChanged()
     }
 

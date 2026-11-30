@@ -455,9 +455,9 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
 
     /// Escape goes on up the chain to what holds the list (a files panel floating over a chat puts
     /// itself away). macOS 27's table keeps the key in its own `keyDown`, so `keyDown` sends it
-    /// here; and only 27's table answers the command, so before it calling it unanswered throws.
+    /// here, and before 27 the table does not answer the command at all.
     override public func cancelOperation(_: Any?) {
-        nextResponder?.doCommand(by: #selector(cancelOperation(_:)))
+        passCancelUp()
     }
 
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -1334,8 +1334,18 @@ package final class Run: NSObject, NSMenuItemValidation {
     }
 }
 
-/// Opens the menu a button carries, 2 pt under its box from its leading corner, as a pop-up does;
-/// right to left the menu is laid out so and hangs from the box's right corner.
+extension NSResponder {
+    /// Escape, not taken here, goes on to the next responder that answers it, or the window beeps.
+    /// AppKit's own views declare `cancelOperation(_:)` but do not answer it, so calling `super`
+    /// for it throws.
+    package func passCancelUp() {
+        nextResponder?.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    }
+}
+
+/// Opens a menu 2 pt under a button's box: the menu the button carries from the box's leading
+/// corner, as a pop-up does, or a menu given from its trailing corner; either laid out in the
+/// button's direction, so right to left the corners are mirrored.
 @MainActor
 package final class MenuOpener: NSObject {
     package static let shared = MenuOpener()
@@ -1358,6 +1368,22 @@ package final class MenuOpener: NSObject {
         let bottom = button.isFlipped ? Double(box.maxY) - Double(insets.bottom) + below : Double(box.minY) + Double(insets.bottom) - below
         let leading = button.userInterfaceLayoutDirection == .rightToLeft ? Double(box.maxX) - Double(insets.right) : Double(box.minX) + Double(insets.left)
         return NSPoint(x: leading, y: bottom)
+    }
+
+    /// Hangs `menu` from `button`'s trailing corner, for a button at a window's trailing edge: a
+    /// menu hung from its leading corner there runs past a screen the window fills, and macOS
+    /// moves it.
+    package static func open(_ menu: NSMenu, fromTrailingCornerOf button: NSView) {
+        menu.userInterfaceLayoutDirection = button.userInterfaceLayoutDirection
+        menu.popUp(positioning: nil, at: trailingCorner(under: button, menuWidth: Double(menu.size.width)), in: button)
+    }
+
+    /// Where a menu `menuWidth` wide goes so that its trailing edge is the box's and its edge 2 pt
+    /// under it: AppKit places a menu by its leading corner, its right one right to left.
+    package static func trailingCorner(under button: NSView, menuWidth: Double) -> NSPoint {
+        let box = button.bounds, insets = button.alignmentRectInsets
+        let x = button.userInterfaceLayoutDirection == .rightToLeft ? Double(box.minX) + Double(insets.left) + menuWidth : Double(box.maxX) - Double(insets.right) - menuWidth
+        return NSPoint(x: x, y: corner(under: button).y)
     }
 }
 

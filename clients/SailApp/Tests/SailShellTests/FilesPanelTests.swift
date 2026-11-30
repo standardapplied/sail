@@ -88,6 +88,10 @@ import Testing
         #expect(sidebar.title == (shell.workspaces.panel.isHidden ? "Show Sidebar" : "Hide Sidebar") && sidebar.enabled == shell.workspaces.sidebarCommand.enabled)
         shell.select(.account)
         #expect(Self.command(shell) == ("Show Sidebar", false, "The account has no sidebar."))
+        let item = try #require(shell.menu().items.compactMap(\.submenu).flatMap(\.items).first { $0.action == #selector(ShellApp.toggleSidebar(_:)) })
+        let mask = item.keyEquivalentModifierMask
+        #expect(Shortcut.said(item.keyEquivalent, control: mask.contains(.control), option: mask.contains(.option), shift: mask.contains(.shift), command: mask.contains(.command)) == WorkbenchBar.filesKey,
+                "the View item's key \(item.keyEquivalent) \(mask) is not the one Files' tooltip names, \(WorkbenchBar.filesKey)")
     }
 
     /// The panel stands 236 pt at the tab's trailing edge under the bar, which heads it, and the
