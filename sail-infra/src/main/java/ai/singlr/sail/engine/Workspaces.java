@@ -765,10 +765,13 @@ public final class Workspaces {
 
   /**
    * As {@link #find}, asked of Incus as that one instance ({@link BoxInstances#one}): its state and
-   * labels as fresh, without the addresses of every instance on the box.
+   * labels as fresh, without the addresses of every instance on the box. A name no project or
+   * workspace could have is refused as every workspace door refuses it, before Incus is asked.
    */
   public Optional<BoxInstances.Instance> findOne(String project, String name)
       throws IOException, InterruptedException, TimeoutException {
+    NameValidator.requireValidProjectName(project);
+    requireWorkspaceName(name);
     return box.one(project + "-" + name, Duration.ofSeconds(BoxInstances.LOOKUP_SECONDS))
         .filter(instance -> isWorkspace(instance, project, name));
   }

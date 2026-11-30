@@ -86,6 +86,32 @@ public final class NativeFleet implements AutoCloseable {
           "rooms", "SELECT id FROM rooms ORDER BY id",
           "fdes", "SELECT handle, role FROM fdes ORDER BY handle");
   private static final Duration COMMAND_DEADLINE = Duration.ofMinutes(3);
+
+  private static final String KEEPS_IDLE =
+      """
+      bash <<'BASH'
+      field() {
+        while IFS= read -r -t 10 -u "$1" line && [ -n "${line%%$'\\r'}" ]; do
+          case "${line,,}" in "$2":*) printf %%s "${line#*:}" | tr -d ' \\r' ;; esac
+        done
+      }
+      exec 3<>/dev/tcp/127.0.0.1/%d
+      printf 'GET /v1/health HTTP/1.1\\r\\nHost: box\\r\\n\\r\\n' >&3
+      length=$(field 3 content-length)
+      read -r -t 10 -u 3 -N "${length:-0}" body
+      exec 4<>/dev/tcp/127.0.0.1/%d
+      printf 'GET /v1/health HTTP/1.0\\r\\nConnection: keep-alive\\r\\n\\r\\n' >&4
+      said=$(field 4 keep-alive)
+      exec 4<&-
+      read -r -t 45 -u 3 more
+      case $? in
+        0) echo "${said:-none} answered unasked" ;;
+        1) echo "${said:-none} closed" ;;
+        *) echo "${said:-none} open" ;;
+      esac
+      BASH
+      """;
+
   private static final int FIRST_PORT = 7171;
 
   private static boolean imageReady;
@@ -638,6 +664,19 @@ public final class NativeFleet implements AutoCloseable {
               + bearer
               + "' http://sail/v1/whoami")
           .strip();
+    }
+
+    /**
+     * What this box's API does with a connection no request is using, as a client meets it over
+     * TCP: the idle time its {@code Keep-Alive} answer to an HTTP/1.0 keep-alive request says, then
+     * whether a connection it answered over HTTP/1.1 is still open 45 s on, past the JDK's own 30 s
+     * and the 10 s its sweep waits between looks: the idle time it said, then {@code open}, {@code
+     * closed}, or {@code answered unasked} when the server sent more on it; {@code none} for the
+     * idle time when it said none. The wait is a read of that connection, which ends at once when
+     * the server closes it. Only inside {@link #serving}.
+     */
+    public String keepsIdle() throws Exception {
+      return shOk(KEEPS_IDLE.formatted(port, port)).strip();
     }
 
     private String apiSocket() {

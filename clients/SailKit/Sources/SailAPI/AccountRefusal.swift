@@ -106,7 +106,7 @@ public struct AccountRefusal: Error, Equatable, Sendable {
         case .notAnAddress:
             return ("That is not a control plane address.", "Type the address your admin gave you, such as sail.example.com.")
         case .notATicket:
-            return ("That is not an enrollment ticket.", "Paste the ticket or the link your admin sent.")
+            return ("That is not an enrollment ticket.", "Paste the ticket your admin sent.")
         case let .addressNotAllowed(host):
             return (
                 "Sail sends plain HTTP only to a private-network address. Use https:// for \(host).",
