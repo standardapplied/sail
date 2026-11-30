@@ -243,13 +243,12 @@ import Testing
         #expect(panel.scroll.contentView.documentVisibleRect.insetBy(dx: -0.5, dy: -0.5).contains(chosen), "the chosen project is not scrolled into view")
     }
 
-    /// A project listed since the panel was last laid out is not yet where a click finds it: the
-    /// panel sizes its scroll view to its rows in its own layout, so until the window's next layout
-    /// pass it is as tall as the one project listed before, and lighthouse's place, taken from the
-    /// list, lies outside it, where a click chooses nothing (main's drive on af09e04fd, step
-    /// `w-l-lighthouse-chosen`). The window's next pass, which runs before anything is drawn, puts
-    /// the row under that point; a person, who clicks what is drawn, always finds it there.
-    @Test func aProjectListedSinceTheLastLayoutIsNotYetWhereAClickFindsIt() throws {
+    /// A project listed since the panel was last laid out is where a click finds it by the time
+    /// anything is drawn: the panel sizes its scroll view to its rows, at the latest in the window's
+    /// next layout pass, which runs before anything is drawn (main's drive on af09e04fd, step
+    /// `w-l-lighthouse-chosen`, clicked before it once); a person, who clicks what is drawn, always
+    /// finds it there.
+    @Test func aProjectListedSinceTheLastLayoutIsWhereAClickFindsItOnceDrawn() throws {
         let panel = LeftPanel(look: .light, mono: try LabelFont(directory: LookTests.fonts))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: LeftPanel.width.standard, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
@@ -271,8 +270,6 @@ import Testing
             let point = panel.list.convert(NSPoint(x: rect.minX + 24, y: rect.minY + min(rect.height, 52) / 2), to: nil)
             return panel.superview?.hitTest(point)
         }
-        let before = hit()
-        #expect(!(before?.isDescendant(of: panel.list) ?? false), "before the window's layout pass, lighthouse's place hit \(before.map { "\(type(of: $0))" } ?? "nothing") in the list; the scroll view is \(panel.scroll.frame.height) pt tall")
         window.layoutIfNeeded()
         let after = hit()
         #expect(after?.isDescendant(of: panel.list) == true, "after the window's layout pass, lighthouse's place hit \(after.map { "\(type(of: $0))" } ?? "nothing"), not its row")
@@ -312,12 +309,12 @@ import Testing
     static let longHost = "sail.standardapplied.com", fortyHost = "eu-west.runners.sail.standardapplied.com"
 
     /// The control plane's head at the default, the least and the most panel width, left to right
-    /// and right to left: a host that fits is drawn whole; one that does not yields to the count,
-    /// which keeps its place, cut in its middle with one ellipsis to end the count's 8 pt before it
-    /// (keeping all of its ends that fit), no ink between them, its tooltip saying it whole; and it
-    /// yields so to a control the head holds beside its count.
+    /// and right to left, says no count of projects, so the host has the head's width: a host that
+    /// fits is drawn whole; one that does not yields to the head's end, cut in its middle with one
+    /// ellipsis to end 8 pt before it (keeping all of its ends that fit), its tooltip saying it
+    /// whole; and it yields so to a control the head holds at its end.
     @Test(arguments: [Look.light, .dark], [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func aLongHostYieldsToTheCount(_ look: Look, _ direction: NSUserInterfaceLayoutDirection) throws {
+    func aLongHostYieldsToTheHeadsEnd(_ look: Look, _ direction: NSUserInterfaceLayoutDirection) throws {
         let mono = try LabelFont(directory: LookTests.fonts), font = mono.font(Look.Step.caption.points) as NSFont
         try #require(Self.fortyHost.count == 40)
         let cases: [(host: String, width: Double, cut: Bool)] = [
@@ -341,10 +338,12 @@ import Testing
             let head = try #require(panel.list.view(atColumn: 0, row: 2, makeIfNecessary: true) as? HeadCell)
             head.userInterfaceLayoutDirection = direction
             let said = "\(host) at \(width) pt"
-            try #require(head.accessibilityLabel() == "\(host), 3" && head.bounds.width > 0, "\(said): the head says \(head.accessibilityLabel() ?? "nothing") in \(head.bounds)")
-            let whole = host.uppercased(), fitted = head.fitted.string, title = head.titleFrame, count = head.countFrame
-            let room = rightToLeft ? Double(title.minX) - Double(count.maxX) - HeadCell.countGap : Double(count.minX) - HeadCell.countGap - Double(title.maxX)
-            #expect(room > -0.5, "\(said): the host at \(title) runs within \(HeadCell.countGap) pt of the count at \(count)")
+            try #require(head.accessibilityLabel() == host && head.bounds.width > 0, "\(said): the head says \(head.accessibilityLabel() ?? "nothing") in \(head.bounds)")
+            #expect(panel.list.entries.contains { if case .head(host, nil, _, _) = $0 { true } else { false } }, "\(said): the head counts its projects")
+            let whole = host.uppercased(), fitted = head.fitted.string, title = head.titleFrame, trailing = try #require(head.trailing)
+            let end = rightToLeft ? trailing : Double(head.bounds.width) - trailing
+            let room = rightToLeft ? Double(title.minX) - end - HeadCell.countGap : end - HeadCell.countGap - Double(title.maxX)
+            #expect(room > -0.5, "\(said): the host at \(title) runs within \(HeadCell.countGap) pt of the head's end at \(end)")
             #expect((fitted != whole) == cut, "\(said): drawn as \(fitted) in \(title.width) pt")
             if cut {
                 let ends = fitted.components(separatedBy: "\u{2026}")
@@ -352,9 +351,9 @@ import Testing
                 #expect(room < glyph, "\(said): \(room) pt left unused beside \(fitted)")
             }
             #expect(head.tooltip.text == host && head.tooltip.shows == cut, "\(said): the tooltip says \(head.tooltip.text), \(head.tooltip.shows ? "shown" : "not shown")")
-            let gap = rightToLeft ? (Double(count.maxX), Double(title.minX)) : (Double(title.maxX), Double(count.minX))
-            #expect(!Self.inks(head, from: gap.0, to: gap.1, rightToLeft: rightToLeft), "\(said): ink between the host's \(title) and the count's \(count)")
-            let control = NSView(frame: NSRect(x: rightToLeft ? Double(count.maxX) + HeadCell.countGap : Double(count.minX) - HeadCell.countGap - 20, y: 0, width: 20, height: Double(head.bounds.height)))
+            let gap = rightToLeft ? (end, Double(title.minX)) : (Double(title.maxX), end)
+            #expect(!Self.inks(head, from: gap.0, to: gap.1, rightToLeft: rightToLeft), "\(said): ink between the host's \(title) and the head's end at \(end)")
+            let control = NSView(frame: NSRect(x: rightToLeft ? end + HeadCell.countGap : end - HeadCell.countGap - 20, y: 0, width: 20, height: Double(head.bounds.height)))
             head.addSubview(control)
             let beside = head.titleFrame
             let besideRoom = rightToLeft ? Double(beside.minX) - Double(control.frame.maxX) : Double(control.frame.minX) - Double(beside.maxX)

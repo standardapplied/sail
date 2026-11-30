@@ -18,7 +18,7 @@ public struct FilesLine: Equatable, Sendable {
     public enum Mark: Equatable, Sendable {
         /// A spinner: a listing under way.
         case working
-        /// A pulsing `info` square: waiting for the workspace to answer again.
+        /// A square in the working ink: waiting for the workspace to answer again.
         case waiting
         /// An `error` square, the words in `error` too.
         case bad

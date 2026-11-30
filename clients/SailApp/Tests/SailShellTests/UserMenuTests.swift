@@ -218,9 +218,10 @@ import Testing
         #expect(!shell.userMenu.isOpen, "the window giving up the keys left it open")
         try Self.open(shell)
         let account = try #require(view.items.first { $0.item == .account })
-        account.mouseEntered(with: try Self.mouse(.mouseMoved, at: .zero, in: account))
+        Hover.put(over: account, true)
         #expect(account.highlighted && account.drawn.fill == shell.look.menuHighlight.fill, "pointing at Account did not highlight it")
         let dark = view.segments.rects[1]
+        view.segments.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: dark.midX, y: dark.midY), in: view.segments))
         view.segments.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: dark.midX, y: dark.midY), in: view.segments))
         #expect(shell.userMenu.isOpen && Appearance.stored(in: shell.defaults) == .dark && Self.appearance(of: shell) == .darkAqua)
         account.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: account.bounds.midX, y: account.bounds.midY), in: account))
@@ -325,7 +326,7 @@ import Testing
         let account = try #require(view.items.first { $0.item == .account })
         #expect(account.isAccessibilitySelected() && keys.accessibilityFocusedUIElement as? MenuRow === account, "the highlight is not the selected, focused element")
         try Self.press(Self.down, in: shell)
-        #expect(!account.isAccessibilitySelected() && segments.isAccessibilitySelected() && keys.accessibilityFocusedUIElement as? MenuSegments === segments)
+        #expect(!account.isAccessibilitySelected() && segments.isAccessibilitySelected() && keys.accessibilityFocusedUIElement as? Segments<Appearance> === segments)
         #expect(account.accessibilityPerformPress() && !shell.userMenu.isOpen && shell.rail.selected == .account)
     }
 

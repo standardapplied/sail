@@ -32,7 +32,7 @@ public final class Skeleton: NSView {
     }
 
     override public func draw(_: NSRect) {
-        NSColor(look.skeleton).setFill()
+        NSColor(look.fillHover).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 3, yRadius: 3).fill()
     }
 
