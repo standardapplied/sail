@@ -36,6 +36,9 @@ public final class TabStrip: NSView {
     var onMenu: @MainActor (TabID) -> NSMenu? = { _ in nil }
     /// The menu the count opens: every tab.
     package var onCount: @MainActor () -> NSMenu = { NSMenu() }
+    /// Where the pointer is in the window, when the one holding the strip knows better than the
+    /// window server (a test); nil, the window server says.
+    var pointer: (@MainActor () -> NSPoint?)?
 
     var look: Look {
         didSet { paint() }
@@ -183,6 +186,8 @@ public final class TabStrip: NSView {
     /// whole pixels on both of its sides.
     override public func layout() {
         super.layout()
+        let before = tabs.map(\.frame)
+        defer { if tabs.map(\.frame) != before { Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer)) } }
         if revealing {
             scrolled = row.revealing(selectedIndex).position
             revealing = false

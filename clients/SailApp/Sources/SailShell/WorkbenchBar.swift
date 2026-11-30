@@ -29,7 +29,8 @@ package struct BarShown {
 /// state's glyph and word after a chat's), then Files and ⋯ (the tab's menu) at the trailing end.
 /// While the files panel shows, the bar's trailing `panel` points, over the panel, are the panel's
 /// header: its separator runs up through the bar, its folder's name at its leading edge, Files and
-/// ⋯ at its end; the line is cut before it.
+/// ⋯ at its end; the line is cut before it. Files and ⋯ moved under a still pointer (Files 4 pt
+/// as the panel shows or hides) answer the pointer where they now are.
 @MainActor
 final class WorkbenchBar: NSView {
     static let height = 46.0, leading = 16.0, trailing = 12.0
@@ -51,6 +52,9 @@ final class WorkbenchBar: NSView {
     let rootTip: Tooltip
     let files: SailButton
     let more: SailButton
+    /// Where the pointer is in the window, when the one holding the bar knows better than the
+    /// window server (a test); nil, the window server says.
+    var pointer: (@MainActor () -> NSPoint?)?
     private var ink: ChatInk
 
     /// Painted in place, so its buttons keep their hover and tooltips through a change of look.
@@ -178,6 +182,8 @@ final class WorkbenchBar: NSView {
     /// the state stays whole. Right to left, mirrored.
     override func layout() {
         super.layout()
+        let before = [files.frame, more.frame]
+        defer { if [files.frame, more.frame] != before { Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer)) } }
         let width = Double(bounds.width), middle = Self.height / 2
         func put(_ view: NSView, _ rect: NSRect) {
             let frame = mirrored(rect)

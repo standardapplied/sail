@@ -84,6 +84,59 @@ import Testing
         _ = shell
     }
 
+    /// Files, moved 4 pt under a still pointer as the files panel shows, goes dark where the
+    /// pointer is now off its box, and lights again as the panel hides and Files comes back.
+    @Test func theBarsFilesFollowsAStillPointerAsThePanelToggles() throws {
+        let door = try FakeRunnerDoor(person: "uday")
+        let (shell, bench) = try FilesPanelTests.shell(door)
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = bench
+        defer { window.orderOut(nil) }
+        bench.layoutSubtreeIfNeeded()
+        let files = bench.bar.files, resting = NSPoint(x: files.box.minX + 1, y: files.box.midY), at = files.convert(resting, to: nil)
+        bench.bar.pointer = { at }
+        let entered = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: at, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        try #require(Hover.of(files)).mouseEntered(with: entered)
+        try #require(files.hovered, "Files did not light under the pointer")
+        bench.toggleFiles(nil)
+        bench.layoutSubtreeIfNeeded()
+        try #require(files.convert(at, from: nil).x < files.box.minX, "Files did not move from under the pointer")
+        #expect(!files.hovered, "Files moved from under the pointer kept its hover")
+        bench.toggleFiles(nil)
+        bench.layoutSubtreeIfNeeded()
+        #expect(files.hovered, "Files come back under the pointer stayed dark")
+        _ = shell
+    }
+
+    /// Tabs moved under a still pointer answer it where they now are: the tab a close slides under
+    /// the pointer shows its ×, so a second click there closes it too, and two steps of a sideways
+    /// scroll (the first only insets the row past the leading fade) move the hover onto the tab
+    /// they bring under the pointer.
+    @Test func tabsMovedUnderAStillPointerAnswerIt() throws {
+        for (count, closing) in [(3, true), (12, false)] {
+            let strip = try TitleBarAndMarkTests.shown(count, selected: 1)
+            let window = NSWindow(contentRect: strip.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = strip
+            window.orderFront(nil)
+            defer { window.orderOut(nil) }
+            strip.layoutSubtreeIfNeeded()
+            let second = strip.tabs[1], resting = NSPoint(x: second.bounds.midX, y: second.bounds.midY), at = second.convert(resting, to: nil)
+            strip.pointer = { at }
+            try ChatCardsTests.enter(second, at: resting)
+            try #require(second.hovering && !second.close.isHidden, "the tab did not show its × under the pointer")
+            if closing {
+                strip.show(TitleBarAndMarkTests.items(count).filter { $0.id != second.id }, selected: TabID(1))
+                strip.layoutSubtreeIfNeeded()
+            } else {
+                try TitleBarAndMarkTests.scroll(strip, -1)
+                try TitleBarAndMarkTests.scroll(strip, -1)
+            }
+            let under = try #require(strip.tabs.first { !$0.isHidden && $0.convert($0.bounds, to: nil).contains(at) }, "no tab came under the pointer")
+            try #require(under !== second, "the tabs did not move")
+            #expect(under.hovering && !under.close.isHidden && !strip.tabs.contains { $0 !== under && $0.hovering }, "\(closing ? "after a close" : "after a sideways scroll") the hover is on \(strip.tabs.filter(\.hovering).map(\.id)), not on \(under.id) under the pointer")
+        }
+    }
+
     /// A rail item under the pointer takes the hover fill on its wash and its icon in ink; the
     /// chosen one keeps its own wash.
     @Test func aRailItemUnderThePointerTakesTheHoverFill() throws {
@@ -167,6 +220,32 @@ import Testing
         #expect(line.wordsInk == look.textTertiary)
         Hover.put(over: line, true)
         #expect(line.wordsInk == look.textSecondary && line.words.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(look.textSecondary))
+    }
+
+    /// A card's choice and its What Always Allow keeps line show their press while it is held and
+    /// give it up dragged off; they act only let go over themselves, as a button does.
+    @Test func aChoiceAndTheAlwaysLineShowTheirPressAndActOnRelease() throws {
+        let ink = try ChatPaneTests.ink, look = ink.look, window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let choice = ChoiceRow(label: "Blue", about: nil, multiple: false, ink: ink), line = Disclosure(ChatWords.alwaysKeeps, ink: ink)
+        var acted = 0
+        choice.onChoose = { acted += 1 }
+        line.onToggle = { acted += 1 }
+        for (view, pressed) in [(choice as NSView, { choice.fill == look.fillPressed }), (line, { line.wordsInk == look.text })] {
+            view.frame = NSRect(x: 0, y: 0, width: 240, height: 40)
+            window.contentView?.addSubview(view)
+            defer { view.removeFromSuperview() }
+            acted = 0
+            let middle = NSPoint(x: view.bounds.midX, y: view.bounds.midY), off = NSPoint(x: -20, y: view.bounds.midY)
+            view.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: middle, in: view))
+            #expect(pressed() && acted == 0, "\(type(of: view)) held drew no press, or acted on the press")
+            view.mouseDragged(with: try UserMenuTests.mouse(.leftMouseDragged, at: off, in: view))
+            #expect(!pressed(), "\(type(of: view)) dragged off kept its press")
+            view.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: off, in: view))
+            #expect(acted == 0, "\(type(of: view)) let go off it acted")
+            view.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: middle, in: view))
+            view.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: middle, in: view))
+            #expect(!pressed() && acted == 1, "\(type(of: view)) let go over it acted \(acted) times")
+        }
     }
 
     /// An agent's check under the pointer turns its edge to ink, as a bordered control's; disabled,
