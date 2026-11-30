@@ -134,6 +134,13 @@ public struct Pane: Hashable, Sendable {
         return place.onRunner && agent.form == form.session
     }
 
+    /// A pane in no tab, its session new, running `start`, a harness's own sign-in, in workspace
+    /// `place`: a chat's sign-in sheet's. Its id is none a workbench mints.
+    public static func signIn(_ start: AgentStart, in place: Place) -> Pane {
+        precondition(start.signIn && place.onRunner, "a pane outside the tabs runs a harness's sign-in in a workspace")
+        return Pane(id: PaneID(0), session: place.newSessionName, place: place, agent: start)
+    }
+
     /// Whether it is a chat or a new chat, the panes with a draft.
     public var converses: Bool {
         form != .terminal

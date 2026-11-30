@@ -89,6 +89,12 @@ extension TerminalView {
         showLink(at: linkPointer, command: NSEvent.modifierFlags.contains(.command))
     }
 
+    /// The web addresses in what the program finished printing on the screen, in order
+    /// (``Screen/finishedAddresses()``): where a sign-in's link is read.
+    package var finishedAddresses: [String] {
+        (try? link?.screen.finishedAddresses()) ?? []
+    }
+
     /// The cell where `text` first starts in the text drawn, nil when it is not there: where the
     /// drive clicks.
     package func cell(of text: String) -> CellPoint? {

@@ -198,7 +198,9 @@ final class Codex implements Harness {
    * only once it is turned on (developers.openai.com/codex/auth). Its other "Sign in with ChatGPT"
    * sends the browser back to a port on the Mac where nothing listens. Its store, {@code
    * auth.json}, holds it, or a key a person gave Codex there themselves: either way Codex does not
-   * ask again.
+   * ask again. {@code codex login status} exits 0 for either and 1 for neither, or for a store it
+   * cannot read (0.163.0, measured). Its device sign-in prints a code and the page to enter it on,
+   * on {@code auth.openai.com}.
    */
   @Override
   public SignIn signIn() {
@@ -206,7 +208,11 @@ final class Codex implements Harness {
         "Your ChatGPT account",
         Remedy.of("Choose “Sign in with Device Code” when it starts."),
         Remedy.of("First turn it on in ChatGPT's security settings."),
-        AUTH);
+        BINARY + " login --device-auth",
+        BINARY + " login status",
+        1,
+        Remedy.of("Sign in in your browser with the code shown here."),
+        List.of("auth.openai.com"));
   }
 
   /** Its own store, where {@code codex login} keeps a ChatGPT sign-in or a key. */

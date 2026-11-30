@@ -52,6 +52,7 @@
     "interrupted",
     "refused",
     "unreadable",
+    "signed_out",
     "self_started",
     "failed",
     "turn_ended"

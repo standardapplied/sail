@@ -278,7 +278,9 @@ class PtyAgentIT extends AbstractIncusIT {
             var root = connect("root")) {
           var refused =
               root.ask(
-                  create("a0", new PtyMessage.Agent("claude-code", "bypassPermissions", false)));
+                  create(
+                      "a0",
+                      new PtyMessage.Agent("claude-code", "bypassPermissions", false, false)));
           assertEquals(
               "w is ada's workspace, so an agent starts in it only as ada, with ada's login.",
               assertInstanceOf(PtyMessage.Err.class, refused).reason());
@@ -286,7 +288,9 @@ class PtyAgentIT extends AbstractIncusIT {
           assertInstanceOf(
               PtyMessage.Ok.class,
               ada.ask(
-                  create("a1", new PtyMessage.Agent("claude-code", "bypassPermissions", false))));
+                  create(
+                      "a1",
+                      new PtyMessage.Agent("claude-code", "bypassPermissions", false, false))));
           assertEquals(
               List.of(
                   "claude --permission-mode bypassPermissions"
@@ -302,7 +306,7 @@ class PtyAgentIT extends AbstractIncusIT {
 
           assertInstanceOf(
               PtyMessage.Ok.class,
-              ada.ask(create("a2", new PtyMessage.Agent("codex", "full-access", false))));
+              ada.ask(create("a2", new PtyMessage.Agent("codex", "full-access", false, false))));
           assertEquals(
               List.of(
                   "codex --dangerously-bypass-approvals-and-sandbox -c model_provider=sail_ID -c"
@@ -336,8 +340,8 @@ class PtyAgentIT extends AbstractIncusIT {
                           info.toString().contains(ANTHROPIC) || info.toString().contains(KEY)));
           assertEquals(
               List.of(
-                  new PtyMessage.Agent("claude-code", "bypassPermissions", false),
-                  new PtyMessage.Agent("codex", "full-access", false)),
+                  new PtyMessage.Agent("claude-code", "bypassPermissions", false, false),
+                  new PtyMessage.Agent("codex", "full-access", false, false)),
               listed.sessions().stream().map(PtyMessage.SessionInfo::agent).toList());
         }
       } finally {

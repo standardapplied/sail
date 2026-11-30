@@ -377,6 +377,68 @@ import Testing
 
     // MARK: The panel
 
+    /// The panel opens on the quick answer, which reads no sign-in, so Sign in says the sign-in's
+    /// own sentence; the answer with the workspace's sign-ins, asked beside it, then says that dock
+    /// holds it, the harness chosen meanwhile kept. Where that answer fails, the quick one stays.
+    @Test func thePanelFillsTheSignInInOnceItIsRead() async throws {
+        let (view, window, server) = try await Self.listed(["workspace-agents-dock-quick", "workspace-agents-dock-signed-in"])
+        defer { window.orderOut(nil) }
+        let panel = try await Self.open("dock", in: view)
+        try #require(await RunnerTabTests.until { panel.view.words.contains("Already signed in.") }, "the sign-in read never landed: \(panel.view.words)")
+        let routes = await server.requests.map(\.route)
+        #expect(routes.contains("GET /v1/projects/harbor/workspaces/dock/agents") && routes.contains("GET /v1/projects/harbor/workspaces/dock/agents?sign_ins=true"), "\(routes)")
+        let (alone, aloneWindow, aloneServer) = try await Self.listed(["workspace-agents-dock-quick"])
+        defer { aloneWindow.orderOut(nil) }
+        let quick = try await Self.open("dock", in: alone)
+        var asked = false
+        for _ in 0 ..< 10000 where !asked {
+            asked = await aloneServer.requests.contains { $0.route.hasSuffix("?sign_ins=true") }
+            await Task.yield()
+        }
+        try #require(asked, "the panel never asked for the sign-ins")
+        #expect(quick.isOpen && !quick.view.words.contains("Already signed in.") && quick.view.words.contains("Sign in with Claude when it starts."), "\(quick.view.words)")
+    }
+
+    /// The answer with the sign-ins swaps only Sign in's words, "Sign in with Claude when it
+    /// starts." for "Already signed in.", in place: the panel, its rows, Sign in, its line and the
+    /// primary stay where they were, so nothing moves.
+    @Test func theSignInsReadSwapsSignInsWordsInPlace() async throws {
+        let (view, window, _) = try await Self.listed(["workspace-agents-dock-quick"])
+        defer { window.orderOut(nil) }
+        let panel = try await Self.open("dock", in: view)
+        let agents = { (name: String) throws -> WorkspaceAgents in
+            try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: try Exchange(name).body))
+        }
+        func frames(saying line: String) throws -> [NSRect] {
+            let shown = panel.view
+            shown.layoutSubtreeIfNeeded()
+            let said = try #require(shown.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == line }, "Sign in does not say “\(line)”: \(shown.words)")
+            return [shown.frame, try #require(shown.signIn).frame, said.frame, try #require(shown.primary).frame] + shown.rows.map(\.frame)
+        }
+        let before = try frames(saying: "Sign in with Claude when it starts.")
+        panel.read(try agents("workspace-agents-dock-signed-in"), over: try agents("workspace-agents-dock-quick"))
+        let after = try frames(saying: NewSessionWords.signedIn)
+        #expect(before == after, "the sign-ins' answer moved the panel: \(before) became \(after)")
+    }
+
+    /// The answer with the sign-ins replaces the whole panel, a refusal it says standing in the
+    /// rows' place; and it changes nothing once the panel shows another answer than the quick one
+    /// it was asked beside, which is newer.
+    @Test func theSignInsReadReplacesThePanelOnlyOverItsOwnQuickAnswer() async throws {
+        let (view, window, _) = try await Self.listed(["workspace-agents-dock-quick"])
+        defer { window.orderOut(nil) }
+        let panel = try await Self.open("dock", in: view)
+        let agents = { (name: String) throws -> WorkspaceAgents in
+            try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: try Exchange(name).body))
+        }
+        let quick = try agents("workspace-agents-dock-quick")
+        panel.read(try agents("workspace-agents-dock-signed-in"), over: try agents("workspace-agents-dock-signed-out"))
+        #expect(!panel.view.words.contains("Already signed in."), "an answer asked beside another replaced the panel: \(panel.view.words)")
+        let refusal = try #require(try agents("workspace-agents-not-yours").refusal)
+        panel.read(try agents("workspace-agents-not-yours"), over: quick)
+        #expect(panel.isOpen && panel.view.words.contains(refusal.message), "the refusal the sign-ins' answer said is not shown: \(panel.view.words)")
+    }
+
     /// The usual case (dock, holding both sign-ins): the title names the workspace; every kind an
     /// equal row in the route's order, then the Shell, each a tile (its monogram, the Shell's
     /// terminal), its name and how it signs in as its Sign in is set (its account, a key stored

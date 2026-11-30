@@ -161,6 +161,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     public func windowShouldClose(_: NSWindow) -> Bool {
+        _ = thisMac.endSignIn()
         window.orderOut(nil)
         away(true)
         return false
@@ -196,10 +197,18 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var terminateAgain: @MainActor () -> Void = { NSApp.terminate(nil) }
 
     /// Quitting asks about each file pane's unsaved text first, Save, Discard or Cancel, one at a
-    /// time; a Cancel, a conflict, a refusal or no connection keeps the app open (M52). AppKit's
-    /// deferred terminate is answered on every path, or it keeps its run loop in the modal mode.
+    /// time; a Cancel, a conflict, a refusal or no connection keeps the app open (M52). Then a chat's
+    /// sign-in up is ended, and the quit waits for its end. AppKit's deferred terminate is answered
+    /// on every path, or it keeps its run loop in the modal mode.
     public func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
-        guard let (tab, pane) = thisMac.unsavedFilePanes.first else { return .terminateNow }
+        guard let (tab, pane) = thisMac.unsavedFilePanes.first else {
+            guard let ending = thisMac.endSignIn() else { return .terminateNow }
+            Task { [weak self] in
+                _ = await ending.value
+                self?.answerTerminate(true)
+            }
+            return .terminateLater
+        }
         thisMac.show(tab)
         pane.askToLeave(then: { [weak self] in
             pane.finishClosing()

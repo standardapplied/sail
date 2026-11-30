@@ -454,6 +454,36 @@ import Testing
         view.stopFollowing()
     }
 
+    /// A card holding the keys that folds, withdrawn or answered on another Mac, gives them to the
+    /// composer, so what is typed next is in the composer, never lost: Other's field typed into, a
+    /// permission's words selected.
+    @Test(arguments: [
+        (Int64(12), "withdrawn", ["id": "00000000-0000-7000-8000-000000000012"]),
+        (10, "answered", ["request": "00000000-0000-7000-8000-000000000011", "decision": "allow", "by": "dana"]),
+    ])
+    func aFoldedCardGivesItsKeysToTheComposer(seq: Int64, outcome: String, fields: [String: String]) async throws {
+        let desk = try ChatDesk("chat-items-answered", through: seq)
+        let view = try await Self.pane(desk, to: seq)
+        let window = KeyWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        view.layoutSubtreeIfNeeded()
+        let card = try #require(Self.cards(view).first)
+        if let other = card.choices.compactMap(\.field).first {
+            window.makeFirstResponder(other)
+            try Self.typed("teal", in: window)
+            #expect(other.stringValue == "teal", "the keys typed did not reach Other's field: \(other.stringValue)")
+        } else {
+            window.makeFirstResponder(try #require(card.parts.compactMap { $0 as? MessageText }.first))
+        }
+        try desk.append(outcome, to: Self.six, fields)
+        try #require(await RunnerTabTests.until { Self.cards(view).isEmpty }, "the card did not fold")
+        try Self.typed("next", in: window)
+        #expect(view.composer.text == "next" && view.holdsKeys, "the keys the folded card held went nowhere: the composer holds “\(view.composer.text)”")
+        view.stopFollowing()
+    }
+
     /// A question card made again, as a change of look makes it, shows what was chosen.
     @Test func aCardMadeAgainShowsWhatWasChosen() async throws {
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 12), to: 12)
@@ -709,6 +739,32 @@ import Testing
         view.stopFollowing()
     }
 
+    /// Don't Allow held while it sends answers once: pressed again, it sends nothing and leaves the
+    /// words typed in the composer meanwhile as they are, the caret after them.
+    @Test func aHeldDontAllowPressedAgainSendsNothing() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 6), gate = HoldingDesk(desk, holding: "/requests/00000000-0000-7000-8000-000000000009")
+        let view = try await Self.pane(gate, to: 6)
+        let window = KeyWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        view.layoutSubtreeIfNeeded()
+        let card = try #require(Self.cards(view).first), deny = try #require(card.foot.buttons.first { $0.title == "Don’t Allow" })
+        card.pressed(deny)
+        await gate.holding()
+        try #require(await RunnerTabTests.until { deny.held && !view.drawPending }, "the card never drew its answer sending")
+        window.makeFirstResponder(view.composer.field)
+        try Self.typed("wait", in: window)
+        try #require(view.composer.text == "wait", "the keys typed did not reach the composer: \(view.composer.text)")
+        card.pressed(deny)
+        #expect(view.composer.text == "wait" && view.composer.field.selectedRange() == NSRange(location: 4, length: 0), "Don't Allow pressed again while it sent took the composer's words: “\(view.composer.text)”")
+        #expect(gate.arrived == 1, "Don't Allow pressed again while it sent answered again")
+        gate.release()
+        #expect(await RunnerTabTests.until { Self.cards(view).isEmpty }, "Don't Allow did not answer")
+        #expect(view.composer.text == "wait", "the composer's words changed as the answer came: “\(view.composer.text)”")
+        view.stopFollowing()
+    }
+
     /// Keys typed into `window` as a person types them, each a key-down through the window.
     static func typed(_ text: String, in window: NSWindow) throws {
         for character in text {
@@ -771,7 +827,7 @@ import Testing
         #expect(await RunnerTabTests.until { desk.requests.contains { $0.path.hasSuffix("/messages") } })
         #expect(view.composer.text == "half typed")
         #expect(await RunnerTabTests.until { card.foot.buttons.isEmpty }, "Try Again stayed while a turn was open")
-        try #require(await RunnerTabTests.until { view.conversation.model.sending.isEmpty }, "the message sent again never came into the log")
+        try #require(await RunnerTabTests.until { desk.messages(in: Self.six) == ["Fix the berths", "Fix the berths"] }, "the message sent again never came into the log: \(desk.messages(in: Self.six))")
         try desk.append("text", to: Self.six)
         try desk.append("turn_ended", to: Self.six)
         #expect(await RunnerTabTests.until { view.conversation.model.state == .yourTurn && view.drawPending == false })

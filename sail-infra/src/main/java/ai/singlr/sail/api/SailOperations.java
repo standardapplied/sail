@@ -1620,13 +1620,18 @@ public final class SailOperations implements HostOperations {
 
   @Override
   public Result<AgentOffersResponse> workspaceAgents(
-      String project, String name, boolean terminal) {
+      String project, String name, boolean terminal, boolean signIns) {
     return safe(
         () ->
             WorkspaceDoors.answered(
                 () ->
                     workspaceDoors()
-                        .agents(projects.definition(readable(project)), name, fdeStore, terminal)));
+                        .agents(
+                            projects.definition(readable(project)),
+                            name,
+                            fdeStore,
+                            terminal,
+                            signIns)));
   }
 
   @Override

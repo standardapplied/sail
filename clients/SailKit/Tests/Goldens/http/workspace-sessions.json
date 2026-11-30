@@ -12,7 +12,8 @@
             "display": "Claude Code",
             "harness": "claude-code",
             "login": "stored",
-            "mode": "default"
+            "mode": "default",
+            "sign_in": false
           },
           "attached": 1,
           "command": [
