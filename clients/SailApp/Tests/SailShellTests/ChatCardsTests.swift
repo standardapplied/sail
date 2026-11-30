@@ -314,24 +314,112 @@ import Testing
         view.stopFollowing()
     }
 
-    /// Opening what Always Allow keeps leaves its line where it is on screen, the words under it,
-    /// though the pane followed the bottom; closing it leaves the line there too, and the pane
-    /// back at the bottom follows it again.
-    @Test func whatAlwaysAllowKeepsOpensUnderItsLine() async throws {
+    static let keeps: [String: any Sendable] = ["words": "Run the berth tests", "always": [["words": ["Allow any command that starts with `./gradlew test`, from now on, for every Claude Code chat and terminal in this workspace (kept in the workspace’s .claude/settings.local.json)."]]]]
+
+    /// Where `line` is on screen, in the conversation's own points.
+    static func onScreen(_ line: NSView, in view: ChatPane) -> Double {
+        Double(line.convert(line.bounds, to: view.rows).minY)
+    }
+
+    /// Opening what Always Allow keeps on the card at the bottom, the card's buttons stay in sight:
+    /// it grows upward and the pane goes on following the bottom, no Jump to Latest over the words;
+    /// closing it puts the line back.
+    @Test func whatAlwaysAllowKeepsOpensWithTheButtonsInSight() async throws {
         let desk = try Self.long()
-        try desk.append("permission", to: Self.six, ["words": "Run the berth tests", "always": [["words": ["Allow any command that starts with `./gradlew test`, from now on, for every Claude Code chat and terminal in this workspace (kept in the workspace’s .claude/settings.local.json)."]]]])
+        try desk.append("permission", to: Self.six, Self.keeps)
         let view = try await Self.pane(desk, to: 42, height: 684)
         let card = try #require(Self.cards(view).first), line = try #require(card.always)
-        #expect(view.rows.pinned && Self.inSight(line, of: view))
-        let at = line.convert(line.bounds, to: view.rows).minY
+        #expect(view.rows.pinned && Self.inSight(card.foot, of: view))
+        let at = Self.onScreen(line, in: view)
         let words = try Self.opened(card)
         view.layoutSubtreeIfNeeded()
-        #expect(abs(Double(line.convert(line.bounds, to: view.rows).minY - at)) < 1, "the line moved from \(at) to \(line.convert(line.bounds, to: view.rows).minY) as it opened")
-        #expect(words.frame.minY >= line.frame.maxY)
+        #expect(Self.inSight(card.foot, of: view) && view.rows.pinned && view.rows.jump.isHidden, "the buttons left sight, or Jump to Latest came, as the words opened")
+        #expect(Self.onScreen(line, in: view) < at - 1 && words.frame.minY >= line.frame.maxY)
         line.onToggle()
         view.layoutSubtreeIfNeeded()
-        #expect(abs(Double(line.convert(line.bounds, to: view.rows).minY - at)) < 1, "the line moved as it closed")
-        #expect(view.rows.pinned && view.rows.jump.isHidden, "back at the bottom, Jump to Latest still shows")
+        #expect(abs(Self.onScreen(line, in: view) - at) < 1 && view.rows.pinned && view.rows.jump.isHidden, "closing did not put the line back")
+        view.stopFollowing()
+    }
+
+    /// Where the opened card fits with its line in place, as on a card scrolled up to with rows
+    /// under it, the line stays where it is on screen and the words open under it; closing too.
+    /// Where it does not, the buttons stay in sight and the line moves up; with the buttons out of
+    /// sight before, the line stays.
+    @Test func whatAlwaysAllowKeepsOpensUnderItsLineWhereItFits() async throws {
+        let desk = try Self.long()
+        try desk.append("permission", to: Self.six, Self.keeps)
+        for index in 1 ... 8 {
+            try desk.append("message", to: Self.six, ["text": "After \(index), long enough to take a line or two in the column."])
+        }
+        let view = try await Self.pane(desk, to: 50, height: 684)
+        let clip = view.rows.scroll.contentView
+        let card = try #require(view.rows.live.values.compactMap { $0 as? RequestCard }.first)
+        clip.scroll(to: NSPoint(x: 0, y: Double(card.frame.minY) - 40))
+        view.rows.scroll.reflectScrolledClipView(clip)
+        view.layoutSubtreeIfNeeded()
+        let line = try #require(card.always), at = Self.onScreen(line, in: view)
+        let words = try Self.opened(card)
+        view.layoutSubtreeIfNeeded()
+        #expect(abs(Self.onScreen(line, in: view) - at) < 1 && words.frame.minY >= line.frame.maxY, "the line moved from \(at) to \(Self.onScreen(line, in: view)) as it opened")
+        #expect(Self.inSight(card.foot, of: view))
+        line.onToggle()
+        view.layoutSubtreeIfNeeded()
+        #expect(abs(Self.onScreen(line, in: view) - at) < 1, "the line moved as it closed")
+        func scroll(roomUnderTheFoot room: Double) {
+            clip.scroll(to: NSPoint(x: 0, y: Double(card.frame.maxY) - Double(clip.bounds.height) + room))
+            view.rows.scroll.reflectScrolledClipView(clip)
+            view.layoutSubtreeIfNeeded()
+        }
+        scroll(roomUnderTheFoot: 10)
+        let near = Self.onScreen(line, in: view)
+        line.onToggle()
+        view.layoutSubtreeIfNeeded()
+        #expect(Self.inSight(card.foot, of: view) && Self.onScreen(line, in: view) < near - 1, "where the words do not fit under the line, the buttons left sight")
+        line.onToggle()
+        scroll(roomUnderTheFoot: -40)
+        let low = Self.onScreen(line, in: view)
+        try #require(Self.inSight(line, of: view) && !Self.inSight(card.foot, of: view))
+        line.onToggle()
+        view.layoutSubtreeIfNeeded()
+        #expect(abs(Self.onScreen(line, in: view) - low) < 1, "a foot out of sight before was pulled into sight")
+        view.stopFollowing()
+    }
+
+    /// In a conversation shorter than the pane, its rows at its foot (1a), the opened card grows
+    /// upward with its buttons where they were, following the bottom; closing puts the line back.
+    @Test func whatAlwaysAllowKeepsOpensUpwardInAShortConversation() async throws {
+        let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 6), to: 6, height: 684)
+        let card = try #require(Self.cards(view).first), line = try #require(card.always)
+        let foot = Self.onScreen(card.foot, in: view), at = Self.onScreen(line, in: view)
+        try #require(Double(view.rows.document.frame.height) <= Double(view.rows.scroll.contentView.bounds.height) + 1, "the conversation fills the pane")
+        _ = try Self.opened(card)
+        view.layoutSubtreeIfNeeded()
+        #expect(abs(Self.onScreen(card.foot, in: view) - foot) < 1 && Self.onScreen(line, in: view) < at - 1 && view.rows.pinned && view.rows.jump.isHidden)
+        line.onToggle()
+        view.layoutSubtreeIfNeeded()
+        #expect(abs(Self.onScreen(line, in: view) - at) < 1 && view.rows.pinned)
+        view.stopFollowing()
+    }
+
+    /// A change of look keeps the keys where they were: in Other's field of the card made again, or
+    /// in the composer.
+    @Test func aChangeOfLookKeepsTheKeysWhereTheyWere() async throws {
+        let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 12), to: 12)
+        let window = KeyWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        view.layoutSubtreeIfNeeded()
+        let card = try #require(Self.cards(view).first), other = try #require(card.choices[3].field)
+        window.makeFirstResponder(other)
+        other.stringValue = "teal"
+        card.choices[3].controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: other))
+        view.paint(.dark)
+        let again = try #require(Self.cards(view).first), field = try #require(again.choices[3].field)
+        #expect(again !== card && field.stringValue == "teal" && KeyHolder.holds(field), "the card made again did not take the keys back")
+        window.makeFirstResponder(view.composer.field)
+        view.paint(.light)
+        #expect(view.holdsKeys, "the composer lost the keys to a change of look")
         view.stopFollowing()
     }
 

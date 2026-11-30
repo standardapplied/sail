@@ -122,7 +122,7 @@ final class ChatPane: NSView, CardHost {
     /// place scrolled to, a banner shown, and the keys.
     func paint(_ look: Look) {
         guard look != ink.look else { return }
-        let held = holdsKeys
+        let held = holdsKeys, typing = rows.typing
         let draft = composer.text
         ink = ChatInk(look: look, mono: ink.mono)
         [header, empty, composer, skills].forEach { $0.removeFromSuperview() }
@@ -132,6 +132,7 @@ final class ChatPane: NSView, CardHost {
         banner.look = look
         drawNow()
         if held { focusField() }
+        rows.type(in: typing)
     }
 
     /// Follows the chat from the last seq it took; a new chat follows once it opens.
@@ -294,10 +295,10 @@ final class ChatPane: NSView, CardHost {
         }
     }
 
-    /// A card's height changed under the pointer: it is measured again now, what is in sight
-    /// staying where it is.
-    func resized() {
-        rows.keepInSight()
+    /// Card `card`'s height changed under the pointer: it is measured again now, what is in sight
+    /// staying where it is while its foot stays in sight.
+    func resized(_ card: CardRow) {
+        rows.keep(card)
         drawNow()
     }
 

@@ -41,6 +41,8 @@ final class ConversationView: NSView {
     private(set) var pinned = true
     /// The newest card come in a draw while it followed the bottom, until it lands.
     private var arriving: Int?
+    /// The card whose height changes under the pointer, its foot in sight.
+    private var keeping: Int?
     /// The open call's row the working line speaks for, held back while it runs.
     private(set) var held: Int?
     /// The rows' height, the held one taking none.
@@ -107,6 +109,20 @@ final class ConversationView: NSView {
         fade.look = ink.look
     }
 
+    /// The card row and the choice whose own words hold the keys.
+    var typing: (row: Int, choice: Int)? {
+        for (row, view) in live {
+            if let choice = (view as? RequestCard)?.choices.firstIndex(where: { $0.field.map(KeyHolder.holds) == true }) { return (row, choice) }
+        }
+        return nil
+    }
+
+    /// The keys back in that choice's words, on its card made again.
+    func type(in typing: (row: Int, choice: Int)?) {
+        guard let typing, let choices = (live[typing.row] as? RequestCard)?.choices, choices.indices.contains(typing.choice), let field = choices[typing.choice].field else { return }
+        window?.makeFirstResponder(field)
+    }
+
     /// Draws `model`'s rows past those it holds and those changed since it last drew (a view made
     /// for a model drawn before draws every row), the messages sending from this Mac after them,
     /// and the working line, as `working` says it, at `now`, holding back the row it speaks for.
@@ -157,10 +173,26 @@ final class ConversationView: NSView {
         scroll.contentView.scroll(to: NSPoint(x: 0, y: top))
     }
 
-    /// What is in sight stays where it is through the draw that follows, as a card under the
-    /// pointer changes its height: the pane follows the bottom no more, unless it is still there.
-    func keepInSight() {
+    /// Card `view` changes its height under the pointer: through the draw that follows, what is in
+    /// sight stays where it is, unless that puts the card's foot, in sight before, out of sight;
+    /// then the foot stays in sight, the pane following the bottom again once it is there.
+    func keep(_ view: RowView) {
+        guard let index = live.first(where: { $0.value === view })?.key else { return }
+        keeping = foot(of: index) <= Double(scroll.contentView.bounds.maxY) ? index : nil
         pinned = false
+    }
+
+    private func foot(of index: Int) -> Double {
+        lift + Self.top + tops[index] + heights[index]
+    }
+
+    private func keepFoot() {
+        guard let index = keeping, tops.indices.contains(index) else { return }
+        keeping = nil
+        let shown = scroll.contentView.bounds, foot = foot(of: index)
+        guard foot > Double(shown.maxY) else { return }
+        let bottom = max(0, Double(document.frame.height) - Double(shown.height))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(bottom, foot + Self.gap - Double(shown.height))))
     }
 
     /// Only the working line's time changed.
@@ -240,6 +272,7 @@ final class ConversationView: NSView {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, Double(document.frame.height) - viewport))))
         }
         land()
+        keepFoot()
         pinned = pinned || atBottom
         scroll.reflectScrolledClipView(scroll.contentView)
         jump.isHidden = pinned || rows.isEmpty

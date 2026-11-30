@@ -11,7 +11,7 @@ protocol CardHost: AnyObject {
     var conversation: ChatConversation { get }
     func deny(_ id: String)
     func sendAgain(_ text: String)
-    func resized()
+    func resized(_ card: CardRow)
 }
 
 /// A card on the conversation's column (2a, 4c, 4i): the surface in content corners under a
@@ -292,7 +292,7 @@ final class RequestCard: CardRow {
     private func toggleKeeps() {
         guard let id = request?.id, let host else { return }
         host.conversation.disclosed.formSymmetricDifference([id])
-        host.resized()
+        host.resized(self)
     }
 
     private func button(_ title: String, _ kind: ButtonKind, _ answer: ChatDecision) -> SailButton {

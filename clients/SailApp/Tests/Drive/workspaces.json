@@ -1480,7 +1480,6 @@
   {"name": "a2-keeps-opened", "chatPress": "What Always Allow keeps"},
   {"name": "a2-keeps-said", "chatSays": ["Allow any command that starts with ./gradlew test, except one that writes to a file with >", "(kept in the workspace’s .claude/settings.local.json)."]},
   {"name": "a2-keeps-shown", "shot": "card-permission-kept"},
-  {"name": "a2-keeps-read", "chatJump": true},
   {"name": "a2-least", "leastWindow": true},
   {"name": "a2-long-host", "panelHost": "https://sail.standardapplied.com"},
   {"name": "a2-long-host-asked", "select": "workspaces"},
