@@ -84,7 +84,7 @@ class WorkspaceAgentsTest {
   private String samId;
   private String tomId;
 
-  /** Workspace {@code name} of {@code project} as Incus lists it, {@code state}, labelled. */
+  /** Workspace {@code name} of {@code project} as Incus answers for it, {@code state}, labelled. */
   private static String workspace(
       String project, String name, String state, String owner, String id) {
     return """
@@ -145,29 +145,30 @@ class WorkspaceAgentsTest {
     incus =
         new ScriptedShellExecutor(new ShellExec.Result(0, "[]", ""))
             .onOk(
-                "incus list ^acme-try$",
-                "[" + workspace("acme", "try", "Running", "sam", samId) + "]")
+                "incus query /1.0/instances/acme-try",
+                workspace("acme", "try", "Running", "sam", samId))
             .onOk(
-                "incus list ^beta-dock$",
-                "[" + workspace("beta", "dock", "Stopped", "sam", samId) + "]")
+                "incus query /1.0/instances/beta-dock",
+                workspace("beta", "dock", "Stopped", "sam", samId))
             .onOk(
-                "incus list ^beta-tom$",
-                "[" + workspace("beta", "tom", "Running", "tom", tomId) + "]")
+                "incus query /1.0/instances/beta-tom",
+                workspace("beta", "tom", "Running", "tom", tomId))
             .onOk(
-                "incus list ^acme-loose$",
-                "[" + workspace("acme", "loose", "Running", null, null) + "]")
+                "incus query /1.0/instances/acme-loose",
+                workspace("acme", "loose", "Running", null, null))
             .onOk(
-                "incus list ^acme-old$",
-                "[" + workspace("acme", "old", "Stopped", "zed", "fde_zed") + "]")
+                "incus query /1.0/instances/acme-old",
+                workspace("acme", "old", "Stopped", "zed", "fde_zed"))
             .onOk(
-                "incus list ^acme-reused$",
-                "[" + workspace("acme", "reused", "Running", "sam", "fde_another_sam") + "]")
+                "incus query /1.0/instances/acme-reused",
+                workspace("acme", "reused", "Running", "sam", "fde_another_sam"))
             .onOk(
-                "incus list ^beta-mute$",
-                "[" + workspace("beta", "mute", "Running", "sam", samId) + "]")
+                "incus query /1.0/instances/beta-mute",
+                workspace("beta", "mute", "Running", "sam", samId))
             .onOk(
-                "incus list ^bare-try$",
-                "[" + workspace("bare", "try", "Running", "sam", samId) + "]")
+                "incus query /1.0/instances/bare-try",
+                workspace("bare", "try", "Running", "sam", samId))
+            .onFail("incus query /1.0/instances/", "Error: Instance not found")
             .onOk("incus exec acme-try ", ".claude/.credentials.json\n")
             .onOk("incus exec beta-tom ", ".codex/auth.json\n.claude.json\n")
             .onFail("incus exec beta-mute ", "Error: websocket: close 1006");
@@ -335,6 +336,51 @@ class WorkspaceAgentsTest {
         "Codex's one mode skips its own checks");
     assertFalse(codex.containsKey("note"), "its one mode's words say it all");
     assertFalse(answer.toString().contains("sk-"), "no login's value is answered");
+  }
+
+  /**
+   * The route asks Incus for the workspace's own instance alone, never for a list of every
+   * instance's state, since a person waits on this answer to see New session.
+   */
+  @Test
+  void theRouteAsksIncusForTheWorkspacesInstanceAloneAndListsNone() throws Exception {
+    var answer = ask(sam, "acme-try");
+
+    assertEquals(200, answer.status(), answer.toString());
+    assertEquals(
+        List.of("incus query /1.0/instances/acme-try"),
+        incus.invocations().stream()
+            .filter(
+                command -> command.startsWith("incus query") || command.startsWith("incus list"))
+            .toList());
+  }
+
+  /**
+   * A name no workspace could have is refused as the other workspace doors refuse it, naming the
+   * rule, and one too long for Incus to hold is not found; Incus is asked of neither.
+   */
+  @Test
+  void aNameNoWorkspaceCouldHaveIsRefusedAndOneIncusCouldNotHoldIsNotFound() throws Exception {
+    var dotted = ask(sam, "acme-a.b");
+    var underscored = ask(sam, "acme-a_b");
+    var overlong = ask(sam, "acme-" + "w".repeat(60));
+
+    assertEquals(
+        List.of(422, "invalid_request", 422, "invalid_request", 404, "not_found"),
+        List.of(
+            dotted.status(),
+            dotted.code(),
+            underscored.status(),
+            underscored.code(),
+            overlong.status(),
+            overlong.code()),
+        List.of(dotted, underscored, overlong).toString());
+    assertEquals(
+        "Invalid workspace name: 'a.b'. Must match [a-z0-9][a-z0-9-]*, as a project name does.",
+        ((Map<?, ?>) dotted.body().get("error")).get("message"));
+    assertTrue(
+        incus.invocations().stream().noneMatch(command -> command.startsWith("incus")),
+        "Incus is asked nothing: " + incus.invocations());
   }
 
   /**

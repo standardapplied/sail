@@ -413,7 +413,8 @@ class BoxInstancesTest {
   /**
    * One instance is asked of Incus as that instance alone: its status, labels and root pool read as
    * a listing reads them; none when Incus has no such instance; any other failure an error, never
-   * an absence; a name Incus could not hold is never put in the query.
+   * an absence; a name of characters Incus could not hold is never put in the query, and one longer
+   * than it lets a name be is none, unasked.
    */
   @Test
   void oneInstanceIsAskedByItsNameAloneAndOnlyItsAbsenceIsNone() throws Exception {
@@ -442,6 +443,10 @@ class BoxInstancesTest {
     var down = assertThrows(IOException.class, () -> box.one("acme-down", Duration.ofSeconds(3)));
     assertTrue(down.getMessage().contains("EOF"), down.getMessage());
     assertThrows(IOException.class, () -> box.one("acme/../x", Duration.ofSeconds(3)));
+    assertEquals(
+        Optional.empty(),
+        box.one("acme-" + "d".repeat(59), Duration.ofSeconds(3)),
+        "no instance has a name longer than Incus allows");
     assertEquals(
         List.of(
             "incus query /1.0/instances/acme-dock",
