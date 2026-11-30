@@ -1354,12 +1354,12 @@ extension Driver {
         named == "~" ? shell.workspaces.locals.home : named.hasPrefix("~/") ? shell.workspaces.locals.home + named.dropFirst() : named
     }
 
-    /// Folder `path` made, removed, closed to its owner or opened again, as `act` says.
+    /// Folder `path` created, removed, closed to its owner or opened again, as `act` says.
     private func localFolder(_ act: String, _ path: String) -> (Bool, String) {
         let files = FileManager.default
         do {
             switch act {
-            case "make": try files.createDirectory(atPath: path, withIntermediateDirectories: true)
+            case "create": try files.createDirectory(atPath: path, withIntermediateDirectories: true)
             case "remove": if files.fileExists(atPath: path) { try files.removeItem(atPath: path) }
             case "close": try files.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
             case "open": try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)

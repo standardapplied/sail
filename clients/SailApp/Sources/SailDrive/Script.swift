@@ -404,7 +404,7 @@ struct Step: Decodable {
     /// one ("127.0.0.1:7979 9"), `{this Mac}` this Mac's name as it reads it, within `seconds` (10
     /// by default).
     var panelHeads: [String]?
-    /// `[make | remove | close | open, folder]`: the folder under the home made (with its parents),
+    /// `[create | remove | close | open, folder]`: the folder under the home created (with its parents),
     /// removed with what it holds, closed to its owner (no permissions), or opened again.
     var localFolder: [String]?
     /// Add Workspace on this Mac's head clicked as a person clicks it, the chooser answered with this

@@ -378,8 +378,8 @@ import Testing
     }
 
     /// New Shell waits for its folder's look, however long macOS's question takes, its button and
-    /// the row's + in flight meanwhile; the person gone to another workspace, or the folder gone
-    /// meanwhile, the answer starts nothing, and the next New Shell starts its own shell alone.
+    /// the row's + in flight meanwhile; the person gone to another workspace (and back), or the
+    /// folder gone meanwhile, the answer starts nothing, and the next New Shell starts its own alone.
     @Test func newShellWaitsForTheLookAndStartsNothingOnceThePersonMovedOn() async throws {
         let looks = HeldLooks()
         let locals = try Self.locals(["notes", "sail"]) { looks.run($0, $1) }
@@ -398,12 +398,15 @@ import Testing
         let plus = try PanelTreeTests.cell(notes, in: view.panel).cell.plus
         #expect(flying.busyWord == "Opening" && plus?.busyWord == "Opening" && started.isEmpty)
         view.panel.onChoose(sail)
+        view.panel.onChoose(notes)
         looks.release(notes)
+        view.panel.onChoose(sail)
         looks.hold(sail)
         try NewSessionPanelTests.press(try #require(WorkspacesViewTests.found(EmptyState.self, in: view.local).first?.actions.first))
         try FileManager.default.removeItem(atPath: sail)
         looks.release(sail)
         try #require(await RunnerTabTests.until { locals.workspace(sail)?.presence == .notFound && view.text.hasSuffix("\nFolder not found") }, "\(view.text)")
+        #expect(started.isEmpty, "an answer the person left (gone to sail and back), or a folder gone, started a shell: \(started)")
         view.panel.onChoose(notes)
         try NewSessionPanelTests.press(try #require(WorkspacesViewTests.found(EmptyState.self, in: view.local).first?.actions.first))
         try #require(await RunnerTabTests.until { !started.isEmpty }, "New Shell on notes started nothing")
