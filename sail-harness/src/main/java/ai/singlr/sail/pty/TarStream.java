@@ -25,11 +25,14 @@ final class TarStream {
 
   private TarStream() {}
 
-  /** The header blocks of {@code entry}, its bytes and their padding to follow for a file. */
+  /**
+   * The header blocks of {@code entry}, checked first by {@link DropDeclared}, so a folder's size
+   * is 0; its bytes and their padding follow for a file.
+   */
   static byte[] header(PtyMessage.DropEntry entry) {
     var name = entry.folder() ? entry.path() + "/" : entry.path();
     var bytes = name.getBytes(StandardCharsets.UTF_8);
-    var size = entry.folder() ? 0 : entry.size();
+    var size = entry.size();
     var records = new StringBuilder();
     if (bytes.length > NAME) {
       records.append(record("path", name));

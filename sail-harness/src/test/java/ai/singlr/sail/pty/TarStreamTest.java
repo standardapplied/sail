@@ -42,8 +42,8 @@ class TarStreamTest {
   /**
    * A path past ustar's name goes whole in a pax record whose length counts its own digits, even
    * where they carry over, and the ustar name keeps its first 100 bytes; one of exactly 100 bytes
-   * needs no record. A folder's header names it with a slash, types it a folder, and its mode,
-   * owner and group are whole octal fields.
+   * needs no record. A folder's header names it with a slash, types it a folder, says it is ustar,
+   * and its mode, owner and group are whole octal fields.
    */
   @Test
   void aLongPathGoesWholeInAPaxRecordAndEveryUstarFieldIsWhole() {
@@ -69,6 +69,7 @@ class TarStreamTest {
     assertEquals("0000000\0", folder.substring(108, 116));
     assertEquals("0000000\0", folder.substring(116, 124));
     assertEquals('5', folder.charAt(156));
+    assertEquals("ustar\0" + "00", folder.substring(257, 265));
   }
 
   @Test

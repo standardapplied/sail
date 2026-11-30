@@ -180,34 +180,53 @@ class DropIntakeTest {
     assertEquals(2, input.writes);
   }
 
+  /** An input whose first write waits until it is let go, then fails, as a tar that ended does. */
+  private static final class Failing extends OutputStream {
+    final CountDownLatch go = new CountDownLatch(1);
+
+    @Override
+    public void write(int b) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public void write(byte[] bytes, int offset, int length) throws IOException {
+      try {
+        go.await();
+      } catch (InterruptedException stopped) {
+        throw new IOException("stopped");
+      }
+      throw new IOException("the workspace's tar ended");
+    }
+  }
+
+  /** A write that fails fails the next put, while the hand-off has room, and the finish. */
   @Test
   void aWriteThatFailsFailsTheNextPutAndTheFinish() throws Exception {
-    var intake =
-        new DropIntake(
-            new OutputStream() {
-              @Override
-              public void write(int b) throws IOException {
-                throw new IOException("the workspace's tar ended");
-              }
-
-              @Override
-              public void write(byte[] bytes, int offset, int length) throws IOException {
-                throw new IOException("the workspace's tar ended");
-              }
-            });
-    var failed =
-        assertThrows(
-            IOException.class,
-            () -> {
-              while (true) {
-                intake.put(new byte[] {2});
-              }
-            });
-    assertEquals("the workspace's tar ended", failed.getMessage());
+    var input = new Failing();
+    var intake = new DropIntake(input);
+    intake.put(new byte[] {1});
+    input.go.countDown();
     assertEquals(
         "the workspace's tar ended", assertThrows(IOException.class, intake::finish).getMessage());
-    assertThrows(IOException.class, () -> intake.put(new byte[] {3}));
+    assertThrows(IOException.class, () -> intake.put(new byte[] {2}));
     intake.put(new byte[0]);
+  }
+
+  /** A write that fails while the hand-off is full fails the put waiting on it, and the finish. */
+  @Test
+  void aWriteThatFailsBehindAFullHandOffFailsThePutAndTheFinishNeverWaits() throws Exception {
+    var input = new Failing();
+    var intake = new DropIntake(input);
+    for (var i = 0; i <= DropIntake.HELD; i++) {
+      intake.put(new byte[PtyMessage.DROP_CHUNK]);
+    }
+    input.go.countDown();
+    assertEquals(
+        "the workspace's tar ended",
+        assertThrows(IOException.class, () -> intake.put(new byte[] {2})).getMessage());
+    assertEquals(
+        "the workspace's tar ended", assertThrows(IOException.class, intake::finish).getMessage());
   }
 
   @Test

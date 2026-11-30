@@ -621,22 +621,22 @@ class DropsTest {
   @Test
   void aResumeThatSendsAnythingButTheEntryUnderWayFirstIsRefused() throws Exception {
     assertResumeRefused(
-        file("a.txt", "aaaaa"), "the entry sent again on resuming is not the one under way");
-    assertResumeRefused(bytes("aa"), "bytes came with no file under way");
-    assertResumeRefused(end("aaaa"), "a file ended before all its bytes came");
+        "aa", file("a.txt", "aaaaa"), "the entry sent again on resuming is not the one under way");
+    assertResumeRefused("aa", bytes("aa"), "bytes came with no file under way");
+    assertResumeRefused("aaaa", end("aaaa"), "a file ended before all its bytes came");
   }
 
-  private void assertResumeRefused(PtyMessage first, String why) throws Exception {
+  private void assertResumeRefused(String held, PtyMessage first, String why) throws Exception {
     lines.clear();
     var client = new Client("uday", "");
     client.begin(into(workspace, 1, 4, keep("a.txt")));
     var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
-    client.send(file("a.txt", "aaaa"), bytes("aa"));
+    client.send(file("a.txt", "aaaa"), bytes(held));
     client.lose();
-    awaitLine("drop-lost uday acme-dock bytes=2");
+    awaitLine("drop-lost uday acme-dock bytes=" + held.length());
     var again = new Client("uday", "");
     again.resume(transfer);
-    assertEquals(new PtyMessage.DropProgress(0, 2), again.next());
+    assertEquals(new PtyMessage.DropProgress(0, held.length()), again.next());
     again.send(first);
     assertEquals(
         new PtyMessage.FilesRefused(
@@ -767,6 +767,9 @@ class DropsTest {
         List.of(folder(deep)),
         FilesRefusal.UNSAFE,
         "A dropped item has a name Sail does not make.");
+    var longest = ("x".repeat(DropDeclared.NAME_BYTES) + "/").repeat(15) + "y".repeat(128) + "/";
+    assertTrue(DropDeclared.made(longest + "z".repeat(127)), "a path of 4,096 bytes");
+    assertFalse(DropDeclared.made(longest + "z".repeat(128)), "a path of 4,097 bytes");
   }
 
   private void assertStaged(PtyMessage.DropBegin begin) throws Exception {

@@ -46,16 +46,13 @@ final class DropIntake {
     if (piece.length == 0) {
       return;
     }
-    while (!pieces.offer(piece, 100, TimeUnit.MILLISECONDS)) {
-      requireWriting();
-    }
+    hand(piece);
     requireWriting();
   }
 
   /** Writes what is held, closes the input, and waits for both; throws when a write failed. */
   void finish() throws IOException, InterruptedException {
-    requireWriting();
-    pieces.put(END);
+    hand(END);
     writer.join();
     requireWriting();
   }
@@ -78,6 +75,16 @@ final class DropIntake {
       piece = pieces.take();
     }
     return piece;
+  }
+
+  /**
+   * Hands {@code piece} to the writer once it has room, throwing instead once a write failed, as a
+   * writer that failed takes nothing more.
+   */
+  private void hand(byte[] piece) throws IOException, InterruptedException {
+    while (!pieces.offer(piece, 100, TimeUnit.MILLISECONDS)) {
+      requireWriting();
+    }
   }
 
   private void requireWriting() throws IOException {
