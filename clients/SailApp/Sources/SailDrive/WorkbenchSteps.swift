@@ -71,10 +71,8 @@ extension Driver {
         if step.barFilesPress == true {
             let shown = workbench.barShown, button = shown.files
             guard !shown.hidden, button.isEnabled else { return (false, "the bar's Files is hidden or off: \(shown.words)") }
-            let middle = clickPoint(NSPoint(x: button.bounds.midX, y: button.bounds.midY), in: button)
-            mouse(.leftMouseDown, at: middle, clicks: 1)
-            mouse(.leftMouseUp, at: middle, clicks: 1)
-            return (true, "clicked at \(middle)")
+            let clicked = await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
+            return (clicked, clicked ? "clicked Files" : "Files is in no window")
         }
         if let words = step.barFiles {
             return await barFiles(words, enabled: step.barFilesOff != true, within: step.seconds ?? 5)

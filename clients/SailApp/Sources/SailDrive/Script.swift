@@ -657,7 +657,8 @@ struct Step: Decodable {
     /// `barFilesOff`, as `barFiles` in WorkbenchSteps checks.
     var barFiles: String?
     var barFilesOff: Bool?
-    /// The bar's Files clicked with real mouse events through the window.
+    /// The bar's Files clicked as a person clicks it, its mouse-up queued before its mouse-down is
+    /// sent, since the button's own tracking loop waits for the mouse-up.
     var barFilesPress: Bool?
     /// The four-pane measure (scenario 32), the look switched with their scrollback full among it.
     /// Its own waits reach 180 + 60 s, so its script gives `seconds` (300) as the step's whole budget,
