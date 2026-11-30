@@ -32,7 +32,8 @@
             ],
             "sign_in": {
               "hosts": [
-                "claude.com"
+                "claude.com",
+                "platform.claude.com"
               ],
               "how": [
                 {

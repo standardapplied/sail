@@ -20,8 +20,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.Test;
@@ -31,8 +31,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Whether a workspace holds a harness's own sign-in: as the harness's own status command says by
- * its exit, nothing it prints read; run as the dev user in one login shell for every harness, side
- * by side, each bounded, and nothing said when the workspace does not answer.
+ * its exit, 0 yes, 1 no and anything else no answer, nothing it prints read; run as the dev user in
+ * one login shell for every harness, side by side, each bounded, and nothing said when the
+ * workspace does not answer.
  */
 class WorkspaceSignInsTest {
 
@@ -46,21 +47,25 @@ class WorkspaceSignInsTest {
   /**
    * {@link WorkspaceSignIns#command} run here for {@link #HARNESSES}, {@code home} its {@code
    * $HOME}, whose profile alone puts {@code bin}, the harnesses' binaries, on its {@code PATH}, as
-   * a harness's installer leaves a workspace: the lines it printed, sorted.
+   * a harness's installer leaves a workspace: what it says of each harness.
    */
-  private String heldHere() throws Exception {
+  private Map<String, Boolean> heldHere() throws Exception {
     Files.writeString(home.resolve(".profile"), "PATH=\"" + bin + ":$PATH\"\n");
     var process = new ProcessBuilder(WorkspaceSignIns.command(HARNESSES)).redirectErrorStream(true);
     process.environment().put("HOME", home.toString());
     process.environment().put("PATH", "/usr/bin:/bin");
     var started = process.start();
-    if (!started.waitFor(30, TimeUnit.SECONDS)) {
-      started.destroyForcibly();
-      throw new AssertionError("the read did not end");
+    try (var printed = started.getInputStream();
+        var input = started.getOutputStream();
+        var errors = started.getErrorStream()) {
+      if (!started.waitFor(30, TimeUnit.SECONDS)) {
+        started.destroyForcibly();
+        throw new AssertionError("the read did not end");
+      }
+      var said = new String(printed.readAllBytes(), StandardCharsets.UTF_8);
+      assertEquals(0, started.exitValue(), said);
+      return WorkspaceSignIns.answers(said, HARNESSES);
     }
-    var said = new String(started.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-    assertEquals(0, started.exitValue(), said);
-    return said.lines().sorted().map(line -> line + "\n").reduce("", String::concat);
   }
 
   /** A binary {@code name} in {@code bin} that runs {@code script}. */
@@ -71,9 +76,9 @@ class WorkspaceSignInsTest {
   }
 
   /**
-   * A harness is signed in when its own status exits 0 and not when it exits otherwise; what it
-   * prints, an account's address among it, never reaches the answer, and its input is empty, so a
-   * status that reads it does not hold the read up.
+   * A harness is signed in when its own status exits 0 and not when it exits 1; what it prints, an
+   * account's address among it, never reaches the answer, and its input is empty, so a status that
+   * reads it does not hold the read up.
    */
   @Test
   @EnabledOnOs(OS.LINUX)
@@ -89,7 +94,7 @@ class WorkspaceSignInsTest {
         """);
     binary("codex", "[ \"$1 $2\" = \"login status\" ] || exit 2\necho 'Not logged in'\nexit 1\n");
 
-    assertEquals("claude-code\n", heldHere());
+    assertEquals(Map.of("claude-code", true, "codex", false), heldHere());
   }
 
   /**
@@ -103,8 +108,9 @@ class WorkspaceSignInsTest {
     Files.createDirectories(home.resolve(".claude"));
     Files.writeString(home.resolve(".claude/.credentials.json"), "{}");
     binary("claude", "echo 'Not logged in. Run claude auth login to authenticate.'\nexit 1\n");
+    binary("codex", "exit 0\n");
 
-    assertEquals("", heldHere());
+    assertEquals(Map.of("claude-code", false, "codex", true), heldHere());
   }
 
   /** Both signed in, both are said. */
@@ -114,21 +120,34 @@ class WorkspaceSignInsTest {
     binary("claude", "exit 0\n");
     binary("codex", "exit 0\n");
 
-    assertEquals("claude-code\ncodex\n", heldHere());
+    assertEquals(Map.of("claude-code", true, "codex", true), heldHere());
   }
 
   /**
-   * A status that hangs costs only its own harness, within its bound: Claude Code's waits on a pipe
-   * no one writes, and Codex is still said.
+   * A status that hangs is no answer, never "signed out", and costs only its own harness, within
+   * its bound: Claude Code's waits on a pipe no one writes, and Codex is still said.
    */
   @Test
   @EnabledOnOs(OS.LINUX)
-  void aStatusThatHangsCostsOnlyItsOwnHarness() throws Exception {
+  void aStatusThatHangsIsNoAnswerAndCostsOnlyItsOwnHarness() throws Exception {
     pipes("never");
-    binary("claude", "read x < \"$HOME/never\"\nexit 0\n");
+    binary("claude", "read x < \"$HOME/never\"\nexit 1\n");
     binary("codex", "exit 0\n");
 
-    assertEquals("codex\n", heldHere());
+    assertEquals(Map.of("codex", true), heldHere());
+  }
+
+  /**
+   * A status that ends any other way than 0 or 1 is no answer: one its harness does not know, as
+   * Codex's own parser exits 2 for (0.163.0, measured), or one that crashed.
+   */
+  @Test
+  @EnabledOnOs(OS.LINUX)
+  void aStatusThatEndsAnyOtherWayIsNoAnswer() throws Exception {
+    binary("claude", "kill -9 $$\n");
+    binary("codex", "echo \"error: unrecognized subcommand 'status'\" >&2\nexit 2\n");
+
+    assertEquals(Map.of(), heldHere());
   }
 
   /**
@@ -142,7 +161,7 @@ class WorkspaceSignInsTest {
     binary("claude", "printf x > \"$HOME/a\"\nread x < \"$HOME/b\"\nexit 0\n");
     binary("codex", "read x < \"$HOME/a\"\nprintf x > \"$HOME/b\"\nexit 0\n");
 
-    assertEquals("claude-code\ncodex\n", heldHere());
+    assertEquals(Map.of("claude-code", true, "codex", true), heldHere());
   }
 
   /** Named pipes {@code names} in {@code home}, which open only once both ends are opened. */
@@ -153,13 +172,29 @@ class WorkspaceSignInsTest {
     }
   }
 
-  /** A harness the workspace does not hold is not signed in, and the read still answers. */
+  /**
+   * A harness the workspace does not hold, as one whose template was built before the project
+   * installed it, gives no answer (127), and the read still answers for the others.
+   */
   @Test
   @EnabledOnOs(OS.LINUX)
-  void aHarnessTheWorkspaceDoesNotHoldIsNotSignedIn() throws Exception {
+  void aHarnessTheWorkspaceDoesNotHoldGivesNoAnswer() throws Exception {
     binary("codex", "exit 0\n");
 
-    assertEquals("codex\n", heldHere());
+    assertEquals(Map.of("codex", true), heldHere());
+  }
+
+  /**
+   * Each harness is said by its own last line, so a line the workspace's profile printed before the
+   * read is overruled, and a line naming no harness asked, or saying no exit, says nothing.
+   */
+  @Test
+  void eachHarnessIsSaidByItsLastLine() {
+    assertEquals(
+        Map.of("claude-code", false),
+        WorkspaceSignIns.answers(
+            "claude-code 0\ncodex 0\nvim 0\ncodex\nclaude-code 1\ncodex 124\ncodex 0 1\n",
+            HARNESSES));
   }
 
   /**
@@ -198,7 +233,7 @@ class WorkspaceSignInsTest {
   void askedOfNoHarnessNothingRuns() throws Exception {
     var shell = new ScriptedShellExecutor();
 
-    assertEquals(Optional.of(Set.of()), new WorkspaceSignIns(shell).held("acme-try", List.of()));
+    assertEquals(Optional.of(Map.of()), new WorkspaceSignIns(shell).held("acme-try", List.of()));
     assertEquals(List.of(), shell.invocations());
   }
 
@@ -211,12 +246,14 @@ class WorkspaceSignInsTest {
   void theReadIsOneCommandAsTheDevUserAndAFailedOneSaysNothing() throws Exception {
     var shell =
         new ScriptedShellExecutor()
-            .onOk("incus exec acme-try ", "codex\nsomeone@example.com\n")
+            .onOk("incus exec acme-try ", "codex 0\nsomeone@example.com 0\nclaude-code 1\n")
             .onFail("incus exec acme-off ", "Error: Instance is not running")
             .onThrow("incus exec acme-gone ", new IOException("incus did not answer"));
     var signIns = new WorkspaceSignIns(shell);
 
-    assertEquals(Optional.of(Set.of("codex")), signIns.held("acme-try", HARNESSES));
+    assertEquals(
+        Optional.of(Map.of("codex", true, "claude-code", false)),
+        signIns.held("acme-try", HARNESSES));
     assertEquals(
         List.of(
             ContainerExec.asDevUser(

@@ -377,6 +377,28 @@ import Testing
 
     // MARK: The panel
 
+    /// The panel opens on the quick answer, which reads no sign-in, so Sign in says the sign-in's
+    /// own sentence; the answer with the workspace's sign-ins, asked beside it, then says that dock
+    /// holds it, the harness chosen meanwhile kept. Where that answer fails, the quick one stays.
+    @Test func thePanelFillsTheSignInInOnceItIsRead() async throws {
+        let (view, window, server) = try await Self.listed(["workspace-agents-dock-quick", "workspace-agents-dock-signed-in"])
+        defer { window.orderOut(nil) }
+        let panel = try await Self.open("dock", in: view)
+        try #require(await RunnerTabTests.until { panel.view.words.contains("Already signed in.") }, "the sign-in read never landed: \(panel.view.words)")
+        let routes = await server.requests.map(\.route)
+        #expect(routes.contains("GET /v1/projects/harbor/workspaces/dock/agents") && routes.contains("GET /v1/projects/harbor/workspaces/dock/agents?sign_ins=true"), "\(routes)")
+        let (alone, aloneWindow, aloneServer) = try await Self.listed(["workspace-agents-dock-quick"])
+        defer { aloneWindow.orderOut(nil) }
+        let quick = try await Self.open("dock", in: alone)
+        var asked = false
+        for _ in 0 ..< 10000 where !asked {
+            asked = await aloneServer.requests.contains { $0.route.hasSuffix("?sign_ins=true") }
+            await Task.yield()
+        }
+        try #require(asked, "the panel never asked for the sign-ins")
+        #expect(quick.isOpen && !quick.view.words.contains("Already signed in.") && quick.view.words.contains("Sign in with Claude when it starts."), "\(quick.view.words)")
+    }
+
     /// The usual case (dock, holding both sign-ins): the title names the workspace; every kind an
     /// equal row in the route's order, then the Shell, each a tile (its monogram, the Shell's
     /// terminal), its name and how it signs in as its Sign in is set (its account, a key stored

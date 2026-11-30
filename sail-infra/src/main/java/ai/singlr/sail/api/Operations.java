@@ -110,9 +110,11 @@ public interface Operations extends LocalLaneOperations {
    * What can start in workspace {@code name} of {@code project} for the caller, who may enter it as
    * {@link #startWorkspace} may: each harness, its modes and the login it starts signed in with, or
    * why it does not start, in the forms this runner opens, a terminal only with its door ({@code
-   * terminal}).
+   * terminal}); whether the workspace holds each harness's own sign-in only when asked ({@code
+   * signIns}), since reading it runs each harness's status in the workspace.
    */
-  Result<AgentOffersResponse> workspaceAgents(String project, String name, boolean terminal);
+  Result<AgentOffersResponse> workspaceAgents(
+      String project, String name, boolean terminal, boolean signIns);
 
   /** Stops workspace {@code name} of {@code project}, as {@link #startWorkspace} may. */
   Result<WorkspaceChangeResponse> stopWorkspace(String project, String name);

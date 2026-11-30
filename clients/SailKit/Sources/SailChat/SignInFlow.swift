@@ -61,8 +61,13 @@ public final class SignInFlow {
 
     private struct Known {
         let signIn: ChatSignIn?
+        /// Nil where the workspace's read gave no answer for its harness.
         let signedIn: Bool?
+        let at: ContinuousClock.Instant
     }
+
+    /// How long a read that gave no answer stands before a message about to rest on it reads again.
+    public static let unknownStands: Duration = .seconds(60)
 
     private struct Waiting {
         weak var conversation: ChatConversation?
@@ -76,11 +81,13 @@ public final class SignInFlow {
     private var waiting: [Waiting] = []
     private var runs = 0
     private let client: @MainActor () -> SailClient?
+    private let now: @MainActor () -> ContinuousClock.Instant
     /// The sheet opened, changed or closed.
     public var onChange: @MainActor () -> Void = {}
 
-    public init(client: @escaping @MainActor () -> SailClient?) {
+    public init(client: @escaping @MainActor () -> SailClient?, now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
         self.client = client
+        self.now = now
     }
 
     /// The word typed in a chat to sign in to `workspace`'s harness, which is never sent; nil where
@@ -103,32 +110,40 @@ public final class SignInFlow {
     /// asks while the read is under way; a read that fails changes nothing known.
     public func read(_ workspace: Workspace) async {
         if let underWay = reading[workspace] { return await underWay.value }
-        let read = Task { await fetch(workspace) }
+        let read = Task { _ = await fetch(workspace) }
         reading[workspace] = read
         await read.value
         if reading[workspace] == read { reading[workspace] = nil }
     }
 
-    /// `workspace` read again where a message is about to rest on it: never read, or last read
-    /// signed out, which a sign-in elsewhere may have mended since. Last read signed in, it is
-    /// taken at its word, since a turn that finds it signed out says so; and where its harness
-    /// signs no one in here, nothing rests on it.
+    /// `workspace` read again where a message is about to rest on it: never read, last read
+    /// signed out, which a sign-in elsewhere may have mended since, or last read with no answer
+    /// longer than ``unknownStands`` ago. Last read signed in, it is taken at its word, since a
+    /// turn that finds it signed out says so, as it does for a message sent while no answer
+    /// stands; and where its harness signs no one in here, nothing rests on it.
     func reread(_ workspace: Workspace) async {
-        guard known[workspace].map({ $0.signIn != nil && $0.signedIn != true }) ?? true else { return }
+        if let known = known[workspace] {
+            guard known.signIn != nil, known.signedIn != true else { return }
+            guard known.signedIn == false || now() - known.at >= Self.unknownStands else { return }
+        }
         await read(workspace)
     }
 
     /// A turn in `workspace` came back signed out: so it is now, until it is read again.
     func foundSignedOut(_ workspace: Workspace) {
         guard let signIn = known[workspace]?.signIn else { return }
-        known[workspace] = Known(signIn: signIn, signedIn: false)
+        known[workspace] = Known(signIn: signIn, signedIn: false, at: now())
     }
 
-    private func fetch(_ workspace: Workspace) async {
+    /// What `workspace` says of its harness's sign-in now, kept as known; nil, and nothing known
+    /// changed, where the read fails.
+    private func fetch(_ workspace: Workspace) async -> Known? {
         guard case let .workspace(project, name) = workspace.place, let client = client(),
-              let agents = try? await client.send(.agents(workspace: name, project: project)) else { return }
+              let agents = try? await client.send(.agents(workspace: name, project: project, signIns: true)) else { return nil }
         let offer = agents.offered.first { $0.harness == workspace.harness }
-        known[workspace] = Known(signIn: offer?.chat?.signIn, signedIn: offer?.signIn?.signedIn)
+        let read = Known(signIn: offer?.chat?.signIn, signedIn: offer?.signIn?.signedIn, at: now())
+        known[workspace] = read
+        return read
     }
 
     /// `conversation` asks for its workspace's sign-in, `held` waiting for it: the sheet opens for
@@ -170,15 +185,16 @@ public final class SignInFlow {
         return link
     }
 
-    /// Run `run`'s session ended, for whatever reason, and the workspace is read again: signed in,
-    /// the sheet closes and each message held is sent; otherwise, unknown included, it failed, the
-    /// harness's words staying in its terminal. Nothing for a run a Try Again or a cancel left,
-    /// whether it ended then or while the workspace was read.
-    public func ended(run: Int) async {
+    /// Run `run`'s session ended, for whatever reason, `succeeded` where its sign-in exited 0, and
+    /// the workspace is read again: signed in, or no answer after a sign-in that succeeded, the
+    /// sheet closes and each message held is sent, its turn then saying whether it was signed in;
+    /// otherwise it failed, the harness's words staying in its terminal. Nothing for a run a Try
+    /// Again or a cancel left, whether it ended then or while the workspace was read.
+    public func ended(run: Int, succeeded: Bool) async {
         guard let asked = sheet, asked.run == run else { return }
-        await fetch(asked.workspace)
+        let signedIn = await fetch(asked.workspace)?.signedIn
         guard let sheet, sheet.run == asked.run else { return }
-        guard known[sheet.workspace]?.signedIn == true else {
+        guard signedIn == true || succeeded && signedIn == nil else {
             self.sheet?.stage = .failed(link: sheet.link)
             return onChange()
         }

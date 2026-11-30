@@ -144,7 +144,7 @@ public struct NewSession: Equatable, Sendable {
     /// The most rows shown whole; past them typing narrows the rows.
     public static let unnarrowed = 7
 
-    public let agents: WorkspaceAgents
+    public private(set) var agents: WorkspaceAgents
     public let preference: FormPreference
     public private(set) var chosen: Choice
     public private(set) var memory: ModeMemory
@@ -207,6 +207,14 @@ public struct NewSession: Equatable, Sendable {
     private static func chatsOnItsSignIn(_ offer: AgentOffer) -> Bool {
         guard let chat = offer.chat, chat.inside else { return false }
         return offer.signIn?.signedIn == true || chat.signIn != nil
+    }
+
+    /// The same panel on `agents`, the answer that read its workspace's sign-ins after it opened on
+    /// the quick one: what it says of each harness from now on, every choice the person made kept.
+    public func reading(_ agents: WorkspaceAgents) -> NewSession {
+        var read = self
+        read.agents = agents
+        return read
     }
 
     /// Why nothing starts in the workspace at all, its person's or gone; nil when its harnesses list.

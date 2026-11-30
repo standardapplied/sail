@@ -348,6 +348,39 @@ class PtyAgentsTest {
   }
 
   /**
+   * An ended sign-in, whose ring holds the code its person pasted, is kept only {@link
+   * PtySessionHost#JUST_ENDED}: the first sweep after it removes it, ring and all, while an agent
+   * that ended as long ago is kept for {@link PtySessionHost#CORPSE_RETENTION}.
+   */
+  @Test
+  void anEndedSignInIsKeptOnlyJustAfterItEnds() throws Exception {
+    try (var host = startHost();
+        var channel = connect()) {
+      var inside = new PtyMessage.Agent("claude-code", "default", true, false);
+      for (var each : List.of(PtyMessage.Agent.signIn("claude-code"), inside)) {
+        var name = each.signIn() ? "s" : "a";
+        assertInstanceOf(PtyMessage.Ok.class, ask(channel, agent(name, List.of(), "dock", each)));
+        try (var typed = connect()) {
+          assertInstanceOf(PtyMessage.Ok.class, ask(typed, new PtyMessage.Attach(name, true)));
+          PtyWire.write(typed, new PtyMessage.Input(1, new byte[] {4}));
+          while (!(PtyWire.read(typed) instanceof PtyMessage.SessionEnded)) {
+            Thread.onSpinWait();
+          }
+        }
+      }
+      var sessions = dir.resolve("sessions");
+      assertTrue(Files.exists(sessions.resolve("s.ring")), "an ended sign-in is kept at first");
+
+      host.sweep(System.nanoTime() + PtySessionHost.JUST_ENDED.toNanos() + 1);
+
+      assertEquals(
+          List.of("a"), listed(channel).stream().map(PtyMessage.SessionInfo::name).toList());
+      assertFalse(Files.exists(sessions.resolve("s.ring")), "the sign-in's ring went with it");
+      assertTrue(Files.exists(sessions.resolve("a.ring")));
+    }
+  }
+
+  /**
    * A sign-in runs in no mode, and beside no command: anything else is refused before anything is
    * asked, entered or handed over. A sign-in is always inside: one that says otherwise cannot be
    * made.

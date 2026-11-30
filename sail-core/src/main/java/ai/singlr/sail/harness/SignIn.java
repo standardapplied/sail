@@ -18,8 +18,10 @@ import java.util.regex.Pattern;
  * that the line cannot hold ({@code more}, said behind Learn more; none for nothing), the {@code
  * command} that runs it in a terminal of its own, which the person completes there and the harness
  * keeps in their workspace, and the {@code status} command that says whether the workspace holds
- * it, by its exit alone (0 for yes): neither is ever read beyond that, and the harness's store is
- * never opened by Sail. Both are run as a shell reads them, as the harness's own commands are.
+ * it, by its exit alone: 0 for yes, 1 for no, and any other end, a status that does not finish in
+ * time included, no answer, so an adapter whose harness says "signed out" otherwise maps it to 1 in
+ * this command. Neither is ever read beyond that, and the harness's store is never opened by Sail.
+ * Both are run as a shell reads them, as the harness's own commands are.
  *
  * <p>What a client shows beside the command's terminal is declared here too: the one {@code line}
  * that says what the person does there, and the {@code hosts} the sign-in page's link is on, as the

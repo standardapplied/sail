@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/v1/projects/harbor/workspaces/dock/agents"
+    "path": "/v1/projects/harbor/workspaces/dock/agents?sign_ins=true"
   },
   "response": {
     "body": {
@@ -32,7 +32,8 @@
             ],
             "sign_in": {
               "hosts": [
-                "claude.com"
+                "claude.com",
+                "platform.claude.com"
               ],
               "how": [
                 {

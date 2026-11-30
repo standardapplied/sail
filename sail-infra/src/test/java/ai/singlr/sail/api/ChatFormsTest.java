@@ -64,7 +64,7 @@ class ChatFormsTest {
                 "line",
                 List.of(Map.of("text", "Sign in in your browser, then paste the code here.")),
                 "hosts",
-                List.of("claude.com")),
+                List.of("claude.com", "platform.claude.com")),
             "modes",
             CLAUDE.chat().orElseThrow().modes().stream()
                 .map(

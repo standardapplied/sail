@@ -246,7 +246,8 @@ class AccessDoorsBaselineTest {
       doors.add(new Door("delete " + which, ops -> ops.deleteWorkspace("acme", name, false)));
       doors.add(
           new Door(
-              "ask what can start in " + which, ops -> ops.workspaceAgents("acme", name, true)));
+              "ask what can start in " + which,
+              ops -> ops.workspaceAgents("acme", name, true, true)));
     }
   }
 
@@ -297,7 +298,7 @@ class AccessDoorsBaselineTest {
       doors.add(
           new Door(
               "ask what can start in " + which,
-              ops -> node.workspaceAgents("acme", name, true),
+              ops -> node.workspaceAgents("acme", name, true, true),
               theNodes));
       doors.add(
           new Door(

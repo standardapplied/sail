@@ -799,25 +799,41 @@ print("risky modes:   " + ", ".join(risky))
 print("SAME" if claude and claude == route and risky == ["bypassPermissions"] else "DIFFERENT")
 PY'
 
-# Whether the agents route says the workspace holds Claude Code's own sign-in, as its file changes:
-# Claude Code's own state alone, an empty sign-in file, a sign-in file with something in it, and
-# none again. The file holds no credential: the route only stats it.
-readonly SIGNED_IN_FOLLOWS='set -u
+# What the agents route says of Claude Code's own sign-in in a workspace with no real one (the
+# fleet holds only an API key): asked with its sign-ins (?sign_ins=true), never signed in, with no
+# credentials file, an empty one or one of {}, each "Not logged in" to claude auth status (exit 1);
+# no answer at all, never "signed out", where the status cannot answer: Claude Code swapped for a
+# shim that exits 2 (as a parser exits for a command it does not know), then for one that hangs
+# past the read's 3 s; and the quick answer New session waits for says nothing of it in any of
+# these. Claude Code is put back and the credentials file and the token removed, whatever failed.
+# A real "signed in" needs a person's own subscription sign-in: owed on the owner's box.
+readonly SIGNED_IN_SAYS='set -u
 handle=$1 project=$2 workspace=$3
+container=$project-$workspace
 token=$(sudo sail server token create "signed-$handle" member --fde "$handle" 2>/dev/null | sed -n 2p | tr -d " ")
 [ -n "$token" ] || { echo "no token"; exit 1; }
-as_dev() { sudo incus exec "$project-$workspace" --user 1000 --group 1000 --env HOME=/home/dev -- sh -c "$1"; }
+as_dev() { sudo incus exec "$container" --user 1000 --group 1000 --env HOME=/home/dev -- sh -c "$1"; }
+claude=$(sudo incus exec "$container" --user 1000 --group 1000 --env HOME=/home/dev -- bash -lc "command -v claude")
+[ -n "$claude" ] || { echo "no claude in the workspace"; exit 1; }
+restore() {
+  sudo incus exec "$container" -- sh -c "[ -e \"$claude.away\" ] && mv -f \"$claude.away\" \"$claude\"; true"
+  as_dev "rm -f ~/.claude/.credentials.json"
+  sudo sail server token revoke "signed-$handle" > /dev/null 2>&1
+}
+trap restore EXIT
 said() {
-  curl -s -H "Authorization: Bearer $token" "http://127.0.0.1:7070/v1/projects/$project/workspaces/$workspace/agents" |
+  curl -s -m 15 -H "Authorization: Bearer $token" "http://127.0.0.1:7070/v1/projects/$project/workspaces/$workspace/agents$1" |
     python3 -I -c "import json, sys; o = [o for o in json.load(sys.stdin)[\"offered\"] if o[\"harness\"] == \"claude-code\"][0]; print(str(o[\"sign_in\"].get(\"signed_in\")).lower())"
 }
-as_dev "rm -f ~/.claude/.credentials.json; printf {} > ~/.claude.json"; state=$(said)
-as_dev "mkdir -p ~/.claude && : > ~/.claude/.credentials.json"; empty=$(said)
-as_dev "printf {} > ~/.claude/.credentials.json"; held=$(said)
-as_dev "rm -f ~/.claude/.credentials.json"; gone=$(said)
-sudo sail server token revoke "signed-$handle" > /dev/null 2>&1
-echo "state only: $state; empty: $empty; held: $held; removed: $gone"
-[ "$state $empty $held $gone" = "false false true false" ] && echo SAME'
+shim() { sudo incus exec "$container" -- sh -c "[ -e \"$claude.away\" ] || mv \"$claude\" \"$claude.away\"; printf \"#!/bin/sh\\n%s\\n\" \"$1\" > \"$claude\" && chmod 755 \"$claude\""; }
+as_dev "rm -f ~/.claude/.credentials.json"; none=$(said "?sign_ins=true"); quick=$(said "")
+as_dev "mkdir -p ~/.claude && : > ~/.claude/.credentials.json"; empty=$(said "?sign_ins=true")
+as_dev "printf {} > ~/.claude/.credentials.json"; braces=$(said "?sign_ins=true")
+shim "exit 2"; two=$(said "?sign_ins=true")
+shim "sleep 30"; hangs=$(said "?sign_ins=true"); quick_hangs=$(said "")
+sudo incus exec "$container" -- mv -f "$claude.away" "$claude"; back=$(said "?sign_ins=true")
+echo "no file: $none; empty: $empty; {}: $braces; a status that exits 2: $two; one that hangs: $hangs; the quick answer: $quick, $quick_hangs while it hangs; Claude Code back: $back"
+[ "$none $empty $braces $two $hangs $quick $quick_hangs $back" = "false false false none none none none false" ] && echo SAME'
 
 # A chat as the app holds one, on the API as a client calls it: the opener stores the fleet's key
 # (read from root's file, on the request's input, never a command line) and makes it her default,
@@ -1041,9 +1057,9 @@ template_names_its_steps() {
   on "$1" "$2" "cat > /tmp/sail-template-steps && bash /tmp/sail-template-steps $3 $4" <<< "$TEMPLATE_STEPS"
 }
 
-signed_in_follows_the_file() {
+signed_in_says_the_status() {
   local run=$1 box=$2 handle=$3 project=$4 workspace=$5 out
-  out=$(on "$run" "$box" "cat > /tmp/sail-signed-in && bash /tmp/sail-signed-in $handle $project $workspace" <<< "$SIGNED_IN_FOLLOWS")
+  out=$(on "$run" "$box" "cat > /tmp/sail-signed-in && bash /tmp/sail-signed-in $handle $project $workspace" <<< "$SIGNED_IN_SAYS")
   echo "$out"
   grep -q '^SAME$' <<< "$out"
 }
@@ -1928,7 +1944,10 @@ direct_terminal() {
 
 # What a press of + waits for, from a client over the private address: the agents route of a
 # workspace, from the request to the whole answer, on a new connection each time (cold, its TCP
-# handshake inside) and on one kept connection (warm), at p50 and p95; beside them a TCP handshake
+# handshake inside) and on one kept connection (warm), at p50 and p95, each at most 150 ms at p95
+# (113 to 122 ms on main before #599), since that answer reads no sign-in; the same route with the
+# workspace's sign-ins read (?sign_ins=true), which the panel fills in after it opens and a chat
+# asks before a message, measured on the kept connection; beside them a TCP handshake
 # alone; and the server keeps an idle connection ten minutes: its Keep-Alive to an HTTP/1.0 request
 # says so, and the kept connection is still open after 90 s idle, where the JDK closes one at 30.
 # Each call waits at most 10 s, above the route's own bounds (3 s for the lookup, 5 s for the
@@ -1936,14 +1955,14 @@ direct_terminal() {
 # and privately always puts main's listeners back; a connection the server reset reads as closed.
 readonly AGENTS_TIMED='import http.client, select, signal, socket, sys, time
 ip, path, token = sys.argv[1], sys.argv[2], sys.stdin.readline().strip()
-calls, idle, wait, bound = 30, 90, 10, 600
+calls, idle, wait, bound, ceiling = 30, 90, 10, 600, 150
 def over(signum, frame):
     raise SystemExit("the row did not end within %d s, each call bounded to %d s" % (bound, wait))
 signal.signal(signal.SIGALRM, over)
 signal.alarm(bound)
-def took(conn):
+def took(conn, asked=path):
     started = time.monotonic()
-    conn.request("GET", path, headers={"Authorization": "Bearer " + token})
+    conn.request("GET", asked, headers={"Authorization": "Bearer " + token})
     answer = conn.getresponse()
     body = answer.read()
     if answer.status != 200:
@@ -1986,24 +2005,28 @@ handshakes = [handshake() for _ in range(calls)]
 warm = http.client.HTTPConnection(ip, 7071, timeout=wait)
 took(warm)
 warms = [took(warm) for _ in range(calls)]
+signed = [took(warm, path + "?sign_ins=true") for _ in range(calls)]
 time.sleep(idle)
 kept = still_open(warm)
 warm.close()
 said = keep_alive()
-print("the agents route of eng-own on main, from client over the private address, %d calls each: cold p50 %.0f ms p95 %.0f ms; warm p50 %.0f ms p95 %.0f ms; a TCP handshake alone p50 %.1f ms; the server says Keep-Alive %s; the warm connection after %d s idle is %s" % (calls, at(colds, 50), at(colds, 95), at(warms, 50), at(warms, 95), at(handshakes, 50), said, idle, "open" if kept else "closed"))
+print("the agents route of eng-own on main, from client over the private address, %d calls each: cold p50 %.0f ms p95 %.0f ms; warm p50 %.0f ms p95 %.0f ms; with its sign-ins read (?sign_ins=true, warm) p50 %.0f ms p95 %.0f ms; a TCP handshake alone p50 %.1f ms; the server says Keep-Alive %s; the warm connection after %d s idle is %s" % (calls, at(colds, 50), at(colds, 95), at(warms, 50), at(warms, 95), at(signed, 50), at(signed, 95), at(handshakes, 50), said, idle, "open" if kept else "closed"))
 if said != "timeout=600" or not kept:
-    raise SystemExit("the server does not keep an idle connection ten minutes")'
+    raise SystemExit("the server does not keep an idle connection ten minutes")
+if max(at(colds, 95), at(warms, 95)) > ceiling:
+    raise SystemExit("the agents route New session waits for is over its %d ms ceiling at p95" % ceiling)'
 
 # Where the agents route's time goes, measured on HOST itself so no network is in it, 20 times each
 # at p50 and p95: the route over loopback on a new connection each time, as HANDLE asks it of
-# PROJECT's WORKSPACE; then the commands it runs, with its arguments: Incus asked for the one
-# instance (and, for the record, the list by name the route ran before #603), and the sign-in read
-# in the workspace as its dev user (#599): each harness's own status side by side in one login
+# PROJECT's WORKSPACE, and the same route with the workspace's sign-ins read (?sign_ins=true); then
+# the commands they run, with their arguments: Incus asked for the one instance (and, for the
+# record, the list by name the route ran before #603), and the sign-in read, which only the second
+# runs, in the workspace as its dev user (#599): each harness's own status side by side in one login
 # shell, given both harnesses where the route gives only those the project installs; beside them
 # an incus exec of true, the floor of any command run in a workspace, and the same read of Claude
 # Code's status alone, as the route runs it for a project that installs only Claude Code. Each is
 # timed in a block of its own, the route's first, right after sail-api restarted, and the rest of
-# the route is its p50 less the lookup's and the sign-in read's: a difference of medians, not a
+# the route is its p50 less the lookup's: a difference of medians, not a
 # measure of its own. The token is made for the row and revoked whatever happens; no command runs
 # longer than 10 s, and the whole within 600 s.
 readonly STAGES_TIMED='import signal, subprocess, sys, time, urllib.request
@@ -2040,15 +2063,16 @@ for _ in range(30):
 name = "stages-" + handle
 dev = ["incus", "exec", instance, "--user", "1000", "--group", "1000", "--env", "HOME=/home/dev",
        "--env", "XDG_RUNTIME_DIR=/run/user/1000", "--env", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "--"]
-held = "while [ $# -gt 1 ]; do ( timeout 3 sh -c \"$2\" < /dev/null > /dev/null 2>&1 && echo \"$1\" ) & shift 2; done; wait; exit 0"
+held = "while [ $# -gt 1 ]; do ( timeout 3 sh -c \"$2\" < /dev/null > /dev/null 2>&1; echo \"$1 $?\" ) & shift 2; done; wait; exit 0"
 claude = ["claude-code", "claude auth status"]
-def route():
-    asked = urllib.request.Request(api + "/v1/projects/%s/workspaces/%s/agents" % (project, workspace), headers={"Authorization": "Bearer " + token})
+def route(query=""):
+    asked = urllib.request.Request(api + "/v1/projects/%s/workspaces/%s/agents%s" % (project, workspace, query), headers={"Authorization": "Bearer " + token})
     urllib.request.urlopen(asked, timeout=10).read()
 try:
     token = ran(["sail", "server", "token", "create", name, "member", "--fde", handle]).splitlines()[1].strip()
     route()
     routes = timed(route)
+    signed = timed(lambda: route("?sign_ins=true"))
     queries = timed(lambda: ran(["incus", "query", "/1.0/instances/" + instance]))
     lists = timed(lambda: ran(["incus", "list", "^" + instance + "$", "--format", "json"]))
     reads = timed(lambda: ran(dev + ["bash", "-lc", held, "sail-sign-ins"] + claude + ["codex", "codex login status"]))
@@ -2057,7 +2081,7 @@ try:
 finally:
     if subprocess.run(["sail", "server", "token", "revoke", name], capture_output=True, timeout=30).returncode != 0:
         print("the row could not revoke its token " + name)
-print("where the agents route of %s goes on main, p50/p95 of %d each: the route over loopback %s; incus query of the one instance %s; incus list by name (before #603) %s; the sign-in read in the workspace, both harnesses (#599) %s; incus exec true %s; the sign-in read of claude auth status alone (#599) %s; the rest of the route %.0f ms" % (workspace, calls, said(routes), said(queries), said(lists), said(reads), said(trues), said(statuses), at(routes, 50) - at(queries, 50) - at(reads, 50)))'
+print("where the agents route of %s goes on main, p50/p95 of %d each: the route over loopback %s; with its sign-ins read (?sign_ins=true) %s; incus query of the one instance %s; incus list by name (before #603) %s; the sign-in read in the workspace, both harnesses (#599) %s; incus exec true %s; the sign-in read of claude auth status alone (#599) %s; the rest of the route %.0f ms" % (workspace, calls, said(routes), said(signed), said(queries), said(lists), said(reads), said(trues), said(statuses), at(routes, 50) - at(queries, 50)))'
 
 agents_route_stages() {
   local run=$1 out status=0
@@ -2959,8 +2983,8 @@ storage() {
   check "$run" "eng's workspace is labelled hers by her id" owned_by "$run" main acme-eng-own eng
   check "$run" "the Claude Code modes the route offers in eng's workspace are claude --help's, on the version a workspace installs now" \
     modes_match_claude "$run" main eng acme eng-own
-  check "$run" "the agents route says eng's workspace holds Claude Code's own sign-in only while its file is there and not empty, never for Claude Code's own state" \
-    signed_in_follows_the_file "$run" main eng acme eng-own
+  check "$run" "the agents route asked for eng's sign-ins never says she is signed in to Claude Code without a real sign-in (no credentials file, an empty one, {}), says nothing where its status exits 2 or hangs past its 3 s, and its quick answer says nothing of a sign-in at all" \
+    signed_in_says_the_status "$run" main eng acme eng-own
   check "$run" "main holds the fleet's Claude Code key where only root reads it, for eng's chat" \
     place_secret "$run" main fleet-anthropic-key anthropic
   check "$run" "eng chats with Claude Code in eng-own on main through main's API with the fleet's key: one message, sent again under the id her client made for it and answered as the first time, its items read to the turn's end each once with the message among them once carrying its id, a reconnect from 0 and from the last seq losing and repeating nothing, client told there is no such chat of hers, then the chat ended and taking no message; the key, the login and the tokens removed after" \
@@ -2981,9 +3005,9 @@ storage() {
     http_token_door "$run" main obs viewer 403 POST /v1/projects/acme/workspaces '{"name":"obs-own"}' read_only_credential
   check "$run" "from client, eng's ticket for her workspace on main opens a session in it over TCP that echoes a line, and her files ticket lists its home and its watch ticks; 50 listings of 5,000 entries, 50 reads of 256 KiB and 20 changes from client hold the ceilings (250, 200, 600 ms at p95); a save makes a file, never over a taken name or a newer version, two saves on one base from two connections write one, a folder is made, moved into and removed, and 20 checked saves of 100 KB hold 300 ms at p95; what changed in 20,000 tracked files, and beside an ignored folder of 50,000, holds 800 ms, and a diff of 2,000 lines 300 ms, at p95, the ignored folder named once" \
     direct_terminal "$run" main client eng eng-own
-  check "$run" "from client, the agents route of eng's workspace on main answers 200 on 30 new connections and 30 calls on one kept connection, its p50 and p95 for each in the report, beside a TCP handshake alone; the server says Keep-Alive timeout=600 and the kept connection is still open after 90 s idle" \
+  check "$run" "from client, the agents route of eng's workspace on main answers 200 on 30 new connections and 30 calls on one kept connection, each at most 150 ms at p95, its p50 and p95 for each in the report beside the same route with its sign-ins read and a TCP handshake alone; the server says Keep-Alive timeout=600 and the kept connection is still open after 90 s idle" \
     agents_answer_timed "$run"
-  check "$run" "on main itself, the agents route of eng's workspace and each command it runs are timed 20 times each, their p50 and p95 in the report: the route over loopback, incus query of the instance, incus list by name, the sign-in read in the workspace, incus exec true, and that read of Claude Code's status alone" \
+  check "$run" "on main itself, the agents route of eng's workspace and each command it runs are timed 20 times each, their p50 and p95 in the report: the route over loopback, with and without its sign-ins read, incus query of the instance, incus list by name, the sign-in read in the workspace, incus exec true, and that read of Claude Code's status alone" \
     agents_route_stages "$run"
   check "$run" "a command is left running in eng's workspace, as an open terminal would be" \
     on "$run" main "sudo sh -c 'nohup incus exec acme-eng-own -- sleep 600 > /dev/null 2>&1 &'"

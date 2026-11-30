@@ -276,9 +276,12 @@ final class ClaudeCode implements Harness {
    * subscription or an Anthropic Console account, and which {@code claude auth login} makes on its
    * own: it prints the sign-in page's link and reads the code that page shows from its prompt, so
    * it works where no browser opens. {@code claude auth status} reads what Claude Code itself holds
-   * and exits 1 when it holds none, a store of {@code {}} included, with no request made (2.1.327,
-   * measured); its output, the account's address among it, is never read. The link it prints is on
-   * {@code claude.com} ({@code https://claude.com/cai/oauth/authorize?…}, 2.1.327, recorded).
+   * and exits 0 when it holds a sign-in or a key, and 1 when it holds none, a store of {@code {}}
+   * or one it cannot parse included, with no request made (2.1.327 and 2.1.332, measured); its
+   * output, the account's address among it, is never read. The link it prints is on {@code
+   * claude.com} ({@code https://claude.com/cai/oauth/authorize?…}), or on {@code
+   * platform.claude.com} where its settings force a Console account ({@code
+   * https://platform.claude.com/oauth/authorize?…}), both Anthropic's own (2.1.327, recorded).
    */
   @Override
   public SignIn signIn() {
@@ -289,7 +292,7 @@ final class ClaudeCode implements Harness {
         BINARY + " auth login",
         BINARY + " auth status",
         Remedy.of("Sign in in your browser, then paste the code here."),
-        List.of("claude.com"));
+        List.of("claude.com", "platform.claude.com"));
   }
 
   /**

@@ -61,19 +61,21 @@ let routeCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "workspace-sessions-no-terminal-door": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
     "refusal-not-found-workspace": { _ = try await $0.send(.sessions(workspace: "gone", project: "harbor")) },
     "refusal-project-not-in-catalog-sessions": { _ = try await $0.send(.sessions(workspace: "dock", project: "harbor")) },
-    "workspace-agents": { _ = try await $0.send(.agents(workspace: "berth", project: "harbor")) },
+    "workspace-agents": { _ = try await $0.send(.agents(workspace: "berth", project: "harbor", signIns: true)) },
     "workspace-agents-stopped-no-login": { _ = try await $0.send(.agents(workspace: "quay", project: "harbor")) },
     "workspace-agents-not-yours": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
     "workspace-agents-owner-gone": { _ = try await $0.send(.agents(workspace: "wreck", project: "harbor")) },
-    "workspace-agents-dock": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
-    "workspace-agents-dock-signed-in": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
-    "workspace-agents-dock-signed-out": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
+    "workspace-agents-dock": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
+    "workspace-agents-dock-quick": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
+    "workspace-agents-dock-signed-in": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
+    "workspace-agents-dock-signed-out": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
+    "workspace-agents-dock-unanswered": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
     "workspace-agents-pier": { _ = try await $0.send(.agents(workspace: "pier", project: "harbor")) },
     "workspace-agents-quay": { _ = try await $0.send(.agents(workspace: "quay", project: "harbor")) },
-    "workspace-agents-dock-no-login": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
-    "workspace-agents-dock-not-installed": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
+    "workspace-agents-dock-no-login": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
+    "workspace-agents-dock-not-installed": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
     "workspace-agents-pier-owner-gone": { _ = try await $0.send(.agents(workspace: "pier", project: "harbor")) },
-    "workspace-agents-dock-no-terminal-door": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
+    "workspace-agents-dock-no-terminal-door": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
     "refusal-forbidden-not-assignee-agents": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
     "logins": { _ = try await $0.send(.logins) },
     "logins-no-default": { _ = try await $0.send(.logins) },
@@ -455,7 +457,7 @@ func answer<Response>(
     @Test func aChatsSignInOpensALinkOnlyOnItsHarnesssOwnHost() throws {
         let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(response(try Exchange("workspace-agents-dock-signed-out")))
         let signIn = try #require(agents.offered.first?.chat?.signIn)
-        #expect(signIn.lineSaid == "Sign in in your browser, then paste the code here." && signIn.hosts == ["claude.com"])
+        #expect(signIn.lineSaid == "Sign in in your browser, then paste the code here." && signIn.hosts == ["claude.com", "platform.claude.com"])
         let link = "https://claude.com/cai/oauth/authorize?code=true&state=s"
         #expect(signIn.opens(link) == URL(string: link))
         for refused in [

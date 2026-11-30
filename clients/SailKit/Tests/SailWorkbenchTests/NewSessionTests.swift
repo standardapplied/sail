@@ -121,6 +121,21 @@ import Testing
         #expect(again.way(of: claude.harness) == .key && again.way(of: codex.harness) == .signIn)
     }
 
+    /// The panel opens on the quick answer, which says nothing of the workspace's sign-ins, so the
+    /// help says the sign-in's own sentence; the answer with them, landing after, says what the
+    /// workspace holds, every choice the person made meanwhile kept.
+    @Test func theSignInsReadAfterTheQuickAnswerKeepEveryChoice() throws {
+        var quick = NewSession(try Self.agents("workspace-agents-dock-quick"), memory: ModeMemory())
+        #expect(quick.agents.offered.allSatisfy { $0.signIn?.signedIn == nil }, "the quick answer said a sign-in")
+        quick.choose(.harness("codex"))
+        quick.openMore()
+        let codex = try #require(quick.offer("codex"))
+        #expect(NewSessionWords.signInHelp(codex, way: .signIn) == "Choose “Sign in with Device Code” when it starts.")
+        let read = quick.reading(try Self.agents("workspace-agents-dock"))
+        #expect(read.chosen == .harness("codex") && read.more && read.memory == quick.memory)
+        #expect(NewSessionWords.signInHelp(try #require(read.offer("codex")), way: .signIn) == "Already signed in.")
+    }
+
     /// The sign-in chosen, its help says the workspace holds it already where it does; the
     /// sign-in's own sentence, that the agent will ask, where it does not or is not known to (a
     /// stopped workspace, not read). Start names the harness either way.

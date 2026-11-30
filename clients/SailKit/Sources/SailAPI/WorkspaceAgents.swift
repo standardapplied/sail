@@ -231,8 +231,10 @@ extension Endpoint where Response == KnownAgents {
 extension Endpoint where Response == WorkspaceAgents {
     /// What can start in workspace `name` of `project` for the caller, its owner or an admin;
     /// refused another member, as every workspace door is, and not found where the runner holds no
-    /// such workspace.
-    public static func agents(workspace name: String, project: String) -> Self {
-        Self(.get, Route.workspace(name, project: project) + ["agents"])
+    /// such workspace. Whether the workspace holds each harness's own sign-in is said only where
+    /// `signIns` asks it, since reading it runs each harness's status there: the quick answer New
+    /// session opens on says nothing of it.
+    public static func agents(workspace name: String, project: String, signIns: Bool = false) -> Self {
+        Self(.get, Route.workspace(name, project: project) + ["agents"], query: signIns ? [("sign_ins", "true")] : [])
     }
 }

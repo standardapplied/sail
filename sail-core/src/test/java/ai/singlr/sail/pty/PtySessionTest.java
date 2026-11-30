@@ -646,6 +646,10 @@ class PtySessionTest {
     }
   }
 
+  /**
+   * A resumed session with no exit file ends as lost, never as a silent 0: an attach while its ring
+   * is held hears that end after the replay, and one after it is closed is refused with it.
+   */
   @Test
   void aResumedSessionWithoutAnExitFileEndsLoudlyNeverAsASilentZero() throws Exception {
     var files = SessionFiles.in(dir, "r");
@@ -655,14 +659,26 @@ class PtySessionTest {
     try {
       assertTrue(ending.await(), "the session ends on its own");
       assertEquals(PtySession.STATUS_LOST, session.endedReason());
-      var refused =
-          assertThrows(IOException.class, () -> session.attach(new Collector(), false, "uday"));
-      assertTrue(
-          refused.getMessage().contains("has ended: " + PtySession.STATUS_LOST),
-          refused.getMessage());
+      var late = new Collector();
+      session.attach(late, true, "uday");
+      assertEquals(
+          List.of("Resized", "ReplayBegin", "ReplayEnd", "SessionEnded"),
+          late.messages.stream()
+              .map(message -> message.getClass().getSimpleName())
+              .filter(kind -> !kind.equals("Output"))
+              .toList());
+      assertEquals(
+          new PtyMessage.SessionEnded(PtySession.STATUS_LOST),
+          List.copyOf(late.messages).getLast());
+      assertEquals(0, session.attachedCount(), "an ended session's replay holds no subscriber");
     } finally {
       session.close();
     }
+    var refused =
+        assertThrows(IOException.class, () -> session.attach(new Collector(), false, "uday"));
+    assertTrue(
+        refused.getMessage().contains("has ended: " + PtySession.STATUS_LOST),
+        refused.getMessage());
   }
 
   @Test
@@ -1390,8 +1406,12 @@ class PtySessionTest {
         .orElseThrow();
   }
 
+  /**
+   * Every subscriber hears the ending; an attach after it is replayed what the session printed and
+   * how it ended, at once and as no subscriber, and one after the session closed is refused.
+   */
   @Test
-  void everySubscriberHearsTheEndingAndLateAttachIsRefused() throws Exception {
+  void everySubscriberHearsTheEndingAndALateAttachItsReplayAndEnd() throws Exception {
     var session = session("read go; echo bye; exit 3");
     try {
       var client = new Collector();
@@ -1400,12 +1420,18 @@ class PtySessionTest {
       session.input(id, 1, "\n".getBytes(StandardCharsets.UTF_8));
       assertTrue(client.ended.await(10, TimeUnit.SECONDS), "the ending reaches subscribers");
       assertEquals("exited(3)", session.endedReason());
+      session.detach(id);
 
       var late = new Collector();
-      assertThrows(IOException.class, () -> session.attach(late, false, "uday"));
+      session.attach(late, true, "uday");
+      assertTrue(late.outputText().contains("bye"), late.outputText());
+      assertEquals(new PtyMessage.SessionEnded("exited(3)"), List.copyOf(late.messages).getLast());
+      assertEquals(0, session.attachedCount(), "a late attach holds no subscriber");
+      assertEquals(-1, session.writerId(), "nor the keyboard");
     } finally {
       session.close();
     }
+    assertThrows(IOException.class, () -> session.attach(new Collector(), false, "uday"));
   }
 
   @Test

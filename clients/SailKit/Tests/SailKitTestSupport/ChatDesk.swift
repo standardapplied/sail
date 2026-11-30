@@ -14,8 +14,8 @@ import Synchronization
 /// already, or Always where none is offered; it puts a chat in a mode between turns, logged as
 /// `mode_set`, and refuses one while a turn is open. Seeded from `chat-items*.json` goldens;
 /// every item it logs starts as the server's own of its type, in `chat/items.json`. It answers a
-/// workspace's agents as a golden says them (``agents(as:)``), what a chat reads of its harness's
-/// sign-in. Any other route is unreachable through it.
+/// workspace's agents asked with their sign-ins as a golden says them (``agents(as:)``), what a
+/// chat reads of its harness's sign-in. Any other route is unreachable through it.
 public final class ChatDesk: Transport, Sendable {
     private struct Chat {
         var items: [(seq: Int64, json: Data)] = []
@@ -197,7 +197,7 @@ public final class ChatDesk: Transport, Sendable {
     public func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
         state.withLock { $0.requests.append(request) }
         if state.withLock({ $0.signedOut }) { return Self.signedOut }
-        if request.method == .get, request.path.hasSuffix("/agents") { return Self.recorded(state.withLock { $0.agents }) }
+        if request.method == .get, request.path.hasSuffix("/agents?sign_ins=true") { return Self.recorded(state.withLock { $0.agents }) }
         let route = try Route(request)
         if let call = route.call, let refusal = state.withLock({ $0.refusing.removeValue(forKey: call) }) { return Self.recorded(refusal) }
         if case .open = route.what { return opened() }

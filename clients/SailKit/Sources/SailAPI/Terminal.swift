@@ -159,8 +159,8 @@ public struct RunnerAgent: Codable, Equatable, Sendable {
     public let mode: String
     public let login: String
     /// Whether it runs the harness's own sign-in, a chat's, which is never a terminal of the
-    /// person's; nil from a server that does not say.
-    public let signIn: Bool?
+    /// person's.
+    public let signIn: Bool
 
     public init(harness: String, display: String, mode: String, login: String, signIn: Bool = false) {
         self.harness = harness

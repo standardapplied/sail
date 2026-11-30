@@ -102,8 +102,8 @@ class WorkspaceChangesIT extends AbstractIncusIT {
   }
 
   /**
-   * A session in the workspace, opened as its terminal is, that runs {@code command} and ends: it
-   * may end before its attach arrives, which is then refused as no live session.
+   * A session in the workspace, opened as its terminal is, that runs {@code command} and ends with
+   * it: one that ends before its attach arrives is attached still, and replayed to its end.
    */
   private void inASession(String name, String command) throws IOException {
     try (var channel = SocketChannel.open(StandardProtocolFamily.UNIX)) {
@@ -117,15 +117,12 @@ class WorkspaceChangesIT extends AbstractIncusIT {
               name, List.of("sh", "-c", command), "/tmp", PROJECT, "", 80, 24, WORKSPACE));
       assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(channel), "the session opened");
       PtyWire.write(channel, new PtyMessage.Attach(name, false));
-      var attached = PtyWire.read(channel);
-      if (attached instanceof PtyMessage.Err ended) {
-        assertEquals("No live session '" + name + "' to attach.", ended.reason());
-        return;
-      }
-      assertInstanceOf(PtyMessage.Ok.class, attached, "the session attached");
-      while (!(PtyWire.read(channel) instanceof PtyMessage.SessionEnded)) {
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(channel), "the session attached");
+      PtyMessage frame;
+      while (!((frame = PtyWire.read(channel)) instanceof PtyMessage.SessionEnded)) {
         continue;
       }
+      assertEquals(new PtyMessage.SessionEnded("exited(0)"), frame, "the command ended as it does");
     }
   }
 

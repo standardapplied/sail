@@ -1123,8 +1123,10 @@ class HarnessGoldenTest {
    * holds it: Claude Code's {@code claude auth login}, which prints its page's link and reads the
    * code back, and {@code claude auth status}; Codex's ChatGPT sign-in by device code once ChatGPT
    * allows it, and {@code codex login status}; what a person turns on first, beyond the line, is
-   * its {@code more}; what a sign-in's sheet says beside its terminal, and the one host its link is
-   * on, as each prints it: Claude Code's {@code https://claude.com/cai/oauth/authorize?…}.
+   * its {@code more}; what a sign-in's sheet says beside its terminal, and the hosts its link is
+   * on, as each prints it: Claude Code's {@code https://claude.com/cai/oauth/authorize?…}, and
+   * {@code https://platform.claude.com/oauth/authorize?…} where its settings force a Console
+   * account.
    */
   @Test
   void eachHarnessNamesItsOwnSignInAndHowItIsMadeAndRead() {
@@ -1136,7 +1138,7 @@ class HarnessGoldenTest {
             "claude auth login",
             "claude auth status",
             Remedy.of("Sign in in your browser, then paste the code here."),
-            List.of("claude.com")),
+            List.of("claude.com", "platform.claude.com")),
         CLAUDE_CODE.signIn());
     assertEquals(
         new SignIn(

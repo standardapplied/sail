@@ -11,31 +11,32 @@ import ai.singlr.sail.harness.Harness;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.TimeoutException;
 
 /**
  * Which harnesses' own sign-ins a running workspace holds, as each harness's own status command
- * says by its exit ({@link ai.singlr.sail.harness.SignIn#status}), run as its dev user in one login
- * shell for them all, as every lookup of a harness is, since its installer puts it where only the
- * profile's {@code PATH} finds it: nothing a status prints is read, so no account's name or address
- * leaves the workspace, and Sail opens no harness's store. Read afresh on each ask, so a sign-in
- * made in a person's own terminal shows at the next.
+ * says by its exit ({@link ai.singlr.sail.harness.SignIn#status}: 0 yes, 1 no, anything else no
+ * answer), run as its dev user in one login shell for them all, as every lookup of a harness is,
+ * since its installer puts it where only the profile's {@code PATH} finds it: nothing a status
+ * prints is read, so no account's name or address leaves the workspace, and Sail opens no harness's
+ * store. Read afresh on each ask, so a sign-in made in a person's own terminal shows at the next.
  */
 final class WorkspaceSignIns {
 
   /**
-   * Run with pairs of arguments, a harness's name and its status command: prints the name of each
-   * harness whose status exits 0, its own output and errors thrown away and its input empty; the
+   * Run with pairs of arguments, a harness's name and its status command: prints each harness's
+   * name and how its status exited, its own output and errors thrown away and its input empty; the
    * statuses run side by side, each within 3 seconds, so the read costs about its slowest and one
-   * that hangs costs only its own harness.
+   * that hangs costs only its own harness, which then exits 124, no answer.
    */
   static final String HELD =
-      "while [ $# -gt 1 ]; do ( timeout 3 sh -c \"$2\" < /dev/null > /dev/null 2>&1"
-          + " && echo \"$1\" ) & shift 2; done; wait; exit 0";
+      "while [ $# -gt 1 ]; do ( timeout 3 sh -c \"$2\" < /dev/null > /dev/null 2>&1;"
+          + " echo \"$1 $?\" ) & shift 2; done; wait; exit 0";
 
   /** How long the read waits on its workspace before the route answers without it. */
   static final Duration TIMEOUT = Duration.ofSeconds(5);
@@ -57,22 +58,42 @@ final class WorkspaceSignIns {
   }
 
   /**
-   * The names of {@code harnesses} whose own sign-in running workspace {@code instance} holds;
-   * empty when that cannot be read: Incus did not answer in {@link #TIMEOUT}, or the command
-   * failed. Asked of no harness, it holds none, and nothing runs.
+   * Whether running workspace {@code instance} holds each of {@code harnesses}' own sign-ins, by
+   * name, for each whose status answered; empty when nothing can be read: Incus did not answer in
+   * {@link #TIMEOUT}, or the command failed. Asked of no harness, nothing runs.
    */
-  Optional<Set<String>> held(String instance, List<Harness> harnesses) throws InterruptedException {
+  Optional<Map<String, Boolean>> held(String instance, List<Harness> harnesses)
+      throws InterruptedException {
     if (harnesses.isEmpty()) {
-      return Optional.of(Set.of());
+      return Optional.of(Map.of());
     }
-    var names = harnesses.stream().map(Harness::yamlName).toList();
     try {
       var read = shell.exec(ContainerExec.asDevUser(instance, command(harnesses)), null, TIMEOUT);
-      return read.ok()
-          ? Optional.of(Set.copyOf(read.stdout().lines().filter(names::contains).toList()))
-          : Optional.empty();
+      return read.ok() ? Optional.of(answers(read.stdout(), harnesses)) : Optional.empty();
     } catch (IOException | TimeoutException unanswered) {
       return Optional.empty();
     }
+  }
+
+  /**
+   * What {@code printed} by {@link #HELD} says of {@code harnesses}: each one's last line, so a
+   * profile's line before the read's is overruled, taken for an exit of 0 or 1 alone.
+   */
+  static Map<String, Boolean> answers(String printed, List<Harness> harnesses) {
+    var names = harnesses.stream().map(Harness::yamlName).toList();
+    var answers = new HashMap<String, Boolean>();
+    printed
+        .lines()
+        .map(line -> line.split(" ", -1))
+        .filter(said -> said.length == 2 && names.contains(said[0]))
+        .forEach(
+            said -> {
+              switch (said[1]) {
+                case "0" -> answers.put(said[0], true);
+                case "1" -> answers.put(said[0], false);
+                default -> answers.remove(said[0]);
+              }
+            });
+    return Map.copyOf(answers);
   }
 }

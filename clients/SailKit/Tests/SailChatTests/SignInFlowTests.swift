@@ -17,6 +17,11 @@ import Testing
     var on = false
 }
 
+/// The test's own clock, which moves only when the test moves it.
+@MainActor private final class Hands {
+    var now = ContinuousClock.now
+}
+
 @MainActor @Suite(.timeLimit(.minutes(1))) struct SignInFlowTests {
     private static let link = URL(string: "https://claude.com/cai/oauth/authorize?code=true&state=s")!
     private static let asked = "Which tests cover the berths?"
@@ -34,9 +39,14 @@ import Testing
         return watched
     }
 
-    /// The sign-in's session of the sheet's run now ended.
-    private static func ended(_ flow: SignInFlow) async {
-        await flow.ended(run: flow.sheet?.run ?? 0)
+    /// The sign-in's session of the sheet's run now ended, exiting 0 unless it did not `succeed`.
+    private static func ended(_ flow: SignInFlow, succeeded: Bool = true) async {
+        await flow.ended(run: flow.sheet?.run ?? 0, succeeded: succeeded)
+    }
+
+    /// How many times the workspace's agents were read.
+    private static func reads(_ desk: ChatDesk) -> Int {
+        desk.requests.filter { $0.path.hasSuffix("/agents?sign_ins=true") }.count
     }
 
     /// A chat server whose workspace holds no sign-in of its harness.
@@ -239,11 +249,11 @@ import Testing
         #expect(flow.sheet?.stage == .failed(link: Self.link) && flow.sheet?.link == Self.link)
         flow.retry()
         #expect(flow.sheet?.stage == .signingIn(link: nil) && flow.sheet?.run == 2)
-        await flow.ended(run: 1)
+        await flow.ended(run: 1, succeeded: true)
         #expect(flow.sheet?.stage == .signingIn(link: nil), "the end of a run Try Again left failed the next")
-        desk.agents(as: "workspace-agents-pier")
-        await Self.ended(flow)
-        #expect(flow.sheet?.stage == .failed(link: nil), "a sign-in unknown closed the sheet")
+        desk.agents(as: "workspace-agents-dock-unanswered")
+        await Self.ended(flow, succeeded: false)
+        #expect(flow.sheet?.stage == .failed(link: nil), "a sign-in that failed, its workspace unanswered, closed the sheet")
         let gate = HoldingDesk(desk, holding: "/agents")
         let gated = Gated()
         let held = SignInFlow { client(gated.on ? gate : desk) }
@@ -253,7 +263,7 @@ import Testing
         desk.agents(as: "workspace-agents-dock-signed-in")
         try #require(held.sheet != nil, "no sheet up whose end to read")
         gated.on = true
-        let ending = Task { await held.ended(run: 1) }
+        let ending = Task { await held.ended(run: 1, succeeded: true) }
         await gate.holding()
         held.cancel()
         desk.agents(as: "workspace-agents-dock-signed-out")
@@ -264,6 +274,35 @@ import Testing
         #expect(said(desk).isEmpty, "an end read after a cancel sent the message")
         conversation.stopFollowing()
         other.conversation.stopFollowing()
+    }
+
+    /// A status that gives no answer is never taken for signed out: a message to a workspace whose
+    /// read gave none is sent, and the workspace is read again only once that answer has stood
+    /// ``SignInFlow/unknownStands``; a sign-in that failed with no answer fails, and one that
+    /// succeeded with no answer lets its message go, never Try Again with no way out.
+    @Test func aReadWithNoAnswerNeverHoldsAMessage() async throws {
+        let desk = try ChatDesk(), readers = ChatReaders(), hands = Hands(), calls = client(desk)
+        desk.agents(as: "workspace-agents-dock-unanswered")
+        let flow = SignInFlow(client: { calls }, now: { hands.now })
+        let watched = await made(desk, flow, readers: readers)
+        let conversation = watched.conversation
+        #expect(await pressed(conversation, "one", following: readers) == "")
+        #expect(await pressed(conversation, "two", following: readers) == "")
+        #expect(flow.sheet == nil && said(desk) == ["one", "two"], "a workspace with no answer held a message")
+        #expect(Self.reads(desk) == 1, "each Send read a workspace with no answer again")
+        hands.now += SignInFlow.unknownStands
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        #expect(await pressed(conversation, "three", following: readers) == "three")
+        #expect(Self.reads(desk) == 2 && flow.sheet?.stage == .signingIn(link: nil), "an answer that stood its while was not read again")
+        desk.agents(as: "workspace-agents-dock-unanswered")
+        await Self.ended(flow, succeeded: false)
+        #expect(flow.sheet?.stage == .failed(link: nil), "a sign-in that failed let its message go")
+        flow.retry()
+        await Self.ended(flow)
+        #expect(flow.sheet == nil, "a sign-in that succeeded, its workspace then unanswered, kept asking")
+        await watched.until { $0.model.rows.count == 3 }
+        #expect(said(desk) == ["one", "two", "three"] && conversation.draft("three") == "")
+        conversation.stopFollowing()
     }
 
     /// A message queued behind one whose turn came back signed out comes back signed out too: the
@@ -321,21 +360,26 @@ import Testing
     }
 
     /// Frame A's link: only an `https` one on a host the harness declares for its sign-in opens,
-    /// by itself or from the button; a link the workspace's profile printed first, or one on a
-    /// host that only looks like it, never does, and the button stays off until the real one.
+    /// by itself or from the button, Claude Code's Console page among them; a link the workspace's
+    /// profile printed first, or one on a host that only looks like it, never does, and the button
+    /// stays off until the real one.
     @Test func onlyALinkOnTheHarnesssOwnHostOpens() async throws {
         let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
         let conversation = await made(desk, flow, readers: readers).conversation
         _ = await pressed(conversation, Self.asked, following: readers)
         let sheet = try #require(flow.sheet)
-        #expect(sheet.signIn.lineSaid == "Sign in in your browser, then paste the code here." && sheet.signIn.hosts == ["claude.com"])
+        #expect(sheet.signIn.lineSaid == "Sign in in your browser, then paste the code here." && sheet.signIn.hosts == ["claude.com", "platform.claude.com"])
         let lookalikes = [
             "https://evil.example/login", "https://claude.com.evil.example/x", "https://claude.com@evil.example/",
             "https://CLAUDE.COM/x", "https://claude.com./x", "https://claude.com:443/x", "http://claude.com/x",
+            "https://platform.claude.com.evil.example/x", "https://evil.platform.claude.com/x", "https://platformclaude.com/x",
+            "https://platform.claude.com@evil.example/", "http://platform.claude.com/x",
         ]
         #expect(flow.printed { lookalikes } == nil && flow.sheet?.link == nil, "a link not on the harness's host was taken")
         #expect(flow.printed { ["https://evil.example/login", Self.link.absoluteString] } == Self.link)
         #expect(flow.sheet?.link == Self.link)
+        let console = try #require(URL(string: "https://platform.claude.com/oauth/authorize?code=true&state=s"))
+        #expect(sheet.signIn.opens(console.absoluteString) == console, "Claude Code's Console page did not open")
         conversation.stopFollowing()
     }
 

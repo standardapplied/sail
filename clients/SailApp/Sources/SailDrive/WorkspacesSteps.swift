@@ -227,7 +227,7 @@ actor GoldenDesk: Transport {
         if request.method == .get, request.path.hasSuffix("/sessions"), let door = Self.door {
             return HTTPResponse(status: 200, headers: [:], body: Self.encoded(door.listing))
         }
-        guard let answer = answers[request.route] else { throw .unreachable("no golden answers \(request.route)") }
+        guard let answer = answers[request.route] ?? answers[Self.withoutSignIns(request.route)] else { throw .unreachable("no golden answers \(request.route)") }
         guard request.route == "POST /v1/terminal/tickets", answer.status == 201, let door = Self.door,
               var body = (try? JSONSerialization.jsonObject(with: answer.body)) as? [String: Any] else { return answer }
         let asked = Self.ticketRequest(request)
@@ -238,6 +238,12 @@ actor GoldenDesk: Transport {
         body["ticket"] = ticket.ticket
         body["address"] = ticket.address
         return HTTPResponse(status: answer.status, headers: answer.headers, body: (try? JSONSerialization.data(withJSONObject: body)) ?? answer.body)
+    }
+
+    /// A workspace's agents asked with its sign-ins are answered as a step set its agents, so the
+    /// sign-ins a golden says are read where the app asks them.
+    static func withoutSignIns(_ route: String) -> String {
+        route.hasSuffix("/agents?sign_ins=true") ? String(route.dropLast("?sign_ins=true".count)) : route
     }
 
     /// `listing` as the API writes it: snake-case keys and instants with milliseconds.

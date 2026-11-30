@@ -44,8 +44,8 @@ extension WorkbenchView {
         guard let pane = try? terminal(.signIn(start, in: state.workspace.place), start: .open, points: SignInSheet.points, kept: true) else { return nil }
         let run = state.run
         pane.onEvent = { [weak self] _, event in
-            guard case .phase(.ended) = event, let self else { return }
-            Task { await self.signIns.ended(run: run) }
+            guard case let .phase(.ended(end)) = event, let self else { return }
+            Task { await self.signIns.ended(run: run, succeeded: end == .ended("exited(0)")) }
         }
         pane.terminal.onOutput = { [weak self, weak pane] in
             guard let self, let link = signIns.printed({ pane?.terminal.finishedAddresses ?? [] }) else { return }

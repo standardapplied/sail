@@ -184,6 +184,16 @@ package final class NewSessionPanel: NSObject {
         window.beginSheet(sheet)
     }
 
+    /// The workspace's sign-ins, read after the panel opened on the quick answer: its harnesses as
+    /// `agents` says them, the person's choices kept. Nothing for another workspace's answer, or
+    /// one that offers nothing: the quick answer stands, as Start is decided by the server again.
+    func read(_ agents: WorkspaceAgents) {
+        guard isOpen, case let .offered(panel)? = content, panel.agents.project == agents.project,
+              panel.agents.workspace == agents.workspace, agents.refusal == nil else { return }
+        content = .offered(panel.reading(agents))
+        redraw()
+    }
+
     /// What the route answers once a key of `harness` was stored, `harness` chosen with `memory`'s
     /// way in for it, `line` said in its Sign in's place, the primary holding the keys;
     /// VoiceOver hears it ready on the key where the key is its way in, and hears `line` where the

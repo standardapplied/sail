@@ -353,6 +353,10 @@ public final class PtySession implements AutoCloseable {
   private volatile String yieldedRecord;
   private volatile long endedAtNanos;
   private volatile boolean everAttached;
+
+  /** Closed: its ring is let go, so an ended session has nothing left to replay. */
+  private volatile boolean released;
+
   private volatile boolean handedOff;
 
   private PtySession(
@@ -862,8 +866,11 @@ public final class PtySession implements AutoCloseable {
    */
   public long attach(Client client, boolean wantsWrite, String fde, String asker, boolean takes)
       throws IOException {
-    if (endedReason != null) {
+    if (released) {
       throw new IOException("Session '" + name() + "' has ended: " + endedReason + ".");
+    }
+    if (endedReason != null) {
+      return replayEnded(client);
     }
     var firstAttach = !everAttached;
     everAttached = true;
@@ -908,6 +915,18 @@ public final class PtySession implements AutoCloseable {
     senders.add(sender);
     sender.start();
     return subscriber.id();
+  }
+
+  /**
+   * An attach to a session that ended and still holds its ring: its geometry, what it printed and
+   * how it ended, delivered at once and to no subscriber, so it takes no keyboard and holds the
+   * corpse no longer.
+   */
+  private long replayEnded(Client client) throws IOException {
+    client.deliver(new PtyMessage.Resized(cols, rows));
+    replayMessages(replayMax).forEach(client::deliver);
+    client.deliver(new PtyMessage.SessionEnded(endedReason));
+    return subscriberIds.incrementAndGet();
   }
 
   private void send(Subscriber subscriber) {
@@ -1068,6 +1087,11 @@ public final class PtySession implements AutoCloseable {
     return endedReason == null;
   }
 
+  /** Whether it ended and still holds its ring, so an attach is answered with its replay. */
+  public boolean replayable() {
+    return endedReason != null && !released;
+  }
+
   public String endedReason() {
     return endedReason;
   }
@@ -1189,6 +1213,7 @@ public final class PtySession implements AutoCloseable {
    */
   @Override
   public void close() {
+    released = true;
     child.hangUp();
     try {
       if (!gatherDone.await(HANGUP_GRACE.toMillis(), TimeUnit.MILLISECONDS)) {
