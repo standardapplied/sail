@@ -449,7 +449,7 @@ extension Driver {
 
     /// ⋯ clicked in each direction and look, each menu shot (`bar-more`, `bar-more-rtl`) and
     /// measured as the kit's ⋯ is (KitSteps' more-click): laid out in the bar's direction, its top
-    /// edge 2 pt under ⋯'s box, its leading edge at the box's.
+    /// edge 2 pt under ⋯'s box, its trailing edge at the box's.
     private func barMore() async -> (Bool, String) {
         let bench = workbench, before = bench.userInterfaceLayoutDirection
         defer {
@@ -490,8 +490,8 @@ extension Driver {
         guard let menu = opened.menu else { return (false, "the click on ⋯ opened no menu") }
         guard let frame = opened.frame else { return (false, "the menu opened, but AppKit listed no menu window to measure") }
         let laid = menu.userInterfaceLayoutDirection == (rightToLeft ? .rightToLeft : .leftToRight)
-        let gap = Double(box.minY - frame.maxY), edge = rightToLeft ? Double(frame.maxX - box.maxX) : Double(frame.minX - box.minX)
-        let words = String(format: "the %.0f pt wide menu laid out %@, its top %.1f pt under the box, its %@ edge %.1f pt from the box's", Double(frame.width), laid ? "as the bar" : "against the bar", gap, rightToLeft ? "right" : "left", edge)
+        let gap = Double(box.minY - frame.maxY), edge = rightToLeft ? Double(box.minX - frame.minX) : Double(frame.maxX - box.maxX)
+        let words = String(format: "the %.0f pt wide menu laid out %@, its top %.1f pt under the box, its %@ edge %.1f pt from the box's", Double(frame.width), laid ? "as the bar" : "against the bar", gap, rightToLeft ? "left" : "right", edge)
         return (shot != nil && laid && abs(gap - 2) <= 1 && abs(edge) <= 1, words)
     }
 
@@ -1511,8 +1511,8 @@ extension Driver {
     }
 }
 
-/// The menu a click opened, caught as it began tracking: its window's frame a second later, then
-/// closed.
+/// The menu a click opened, caught as it began tracking: its window's frame a second later, closed
+/// at 2.5 s, after the shot begun with the click is taken, as the kit's more-click closes its menu.
 @MainActor
 final class OpenedMenu {
     private(set) var menu: NSMenu?
@@ -1523,7 +1523,7 @@ final class OpenedMenu {
         self.menu = menu
         Timer.onMain(after: 1) { [self] in
             frame = NSApp.windows.first { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }?.frame
-            menu.cancelTracking()
         }
+        menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
     }
 }

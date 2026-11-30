@@ -270,12 +270,16 @@ extension WorkbenchView {
         )
     }
 
-    /// ⋯ opens the selected tab's menu as the kit's ⋯ opens one: laid out as the bar is, its edge 2
-    /// pt under ⋯'s box from its leading corner.
+    /// ⋯ opens the selected tab's menu laid out as the bar is, its edge 2 pt under ⋯'s box as the
+    /// kit's ⋯ hangs one, but from the box's trailing corner, as the strip's count does: ⋯ stands at
+    /// the window's trailing edge, where a menu hung from its leading corner runs past a screen the
+    /// window fills and macOS moves it.
     @objc func openTabMenu() {
         guard let tab = model.selectedTab else { return }
-        let menu = tabMenu(for: tab.id), more = bar.more
+        let menu = tabMenu(for: tab.id), more = bar.more, corner = MenuOpener.corner(under: more)
         menu.userInterfaceLayoutDirection = more.userInterfaceLayoutDirection
-        menu.popUp(positioning: nil, at: MenuOpener.corner(under: more), in: more)
+        let insets = more.alignmentRectInsets, box = Double(more.bounds.width) - Double(insets.left) - Double(insets.right)
+        let past = box - Double(menu.size.width), x = Double(corner.x) + (more.userInterfaceLayoutDirection == .rightToLeft ? -past : past)
+        menu.popUp(positioning: nil, at: NSPoint(x: x, y: Double(corner.y)), in: more)
     }
 }
