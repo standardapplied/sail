@@ -108,6 +108,8 @@ public final class FakeRunnerDoor: Sendable {
         /// A drop's connection is cut, once, when the door holds this many of its bytes.
         var cutDrop: Int64?
         var pauseDrop: (bytes: Int64, then: @Sendable () -> Void)?
+        /// Runs once the next drop is staged, before its ready is said.
+        var readying: (@Sendable () -> Void)?
         /// The next drop staged is answered so in place of its ready.
         var answerDrop: Frame?
         /// Drops landed are not answered on their own connection; a resume of one is answered as
@@ -466,6 +468,12 @@ public final class FakeRunnerDoor: Sendable {
         files.withLock { $0.pauseDrop = (bytes, then) }
     }
 
+    /// Once the next drop is staged, `then` runs before its ready is said, once: its client, which
+    /// sends nothing before the ready, has walked what it drops and opened nothing to stream yet.
+    public func beforeDropReady(_ then: @escaping @Sendable () -> Void) {
+        files.withLock { $0.readying = then }
+    }
+
     /// What every drop's frames were, in order: `begin`, `resume`, `entry <path>`, `bytes <count>`
     /// (inflated), `file-end`, `end`, `cancel`.
     public var dropped: [String] {
@@ -495,12 +503,13 @@ public final class FakeRunnerDoor: Sendable {
                 return files.refuseDrop
             }
             if let refusal { return answer(.filesRefused(id: 0, kind: .known(refusal.kind), message: refusal.message), on: connection) }
-            let (staged, ready) = files.withLock { files in
+            let (staged, ready, readying) = files.withLock { files in
                 let transfer = "drop-\(files.dropped.count)"
                 files.drops[transfer] = Dropping(begin: begin)
-                defer { files.answerDrop = nil }
-                return (transfer, files.answerDrop ?? .dropReady(transfer: transfer, free: 1 << 40))
+                defer { files.answerDrop = nil; files.readying = nil }
+                return (transfer, files.answerDrop ?? .dropReady(transfer: transfer, free: 1 << 40), files.readying)
             }
+            readying?()
             transfer = staged
             answer(ready, on: connection)
         case let .dropResume(resumed):

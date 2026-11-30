@@ -388,14 +388,15 @@ import Testing
         #expect(door.dropped.isEmpty)
     }
 
-    /// A file that turns unreadable once the drop streams still ends it, by name, and nothing lands.
+    /// A file that turns unreadable once the drop began, after the walk read it, still ends it, by
+    /// name, and nothing lands.
     @Test(.enabled(if: getuid() != 0)) func aFileThatTurnsUnreadableMidDropEndsItNamingIt() async throws {
         let door = try FakeRunnerDoor()
         let disk = try Disk()
-        try disk.file("drop/a.bin", [UInt8](repeating: 7, count: 32 << 20))
+        try disk.file("drop/a.bin", [UInt8](repeating: 7, count: 600 << 10))
         let later = try disk.file("drop/b.txt", [2])
         defer { _ = chmod(later, 0o600) }
-        door.pauseDrop(after: 1) { _ = chmod(later, 0) }
+        door.beforeDropReady { _ = chmod(later, 0) }
         let outcome = await Self.drop(door, [.init(path: disk.path("drop"), clash: .keepBoth)]).run()
         #expect(outcome == .failed("drop/b.txt could not be read on this Mac, so nothing was added."))
         await Self.heard(door, "cancel")

@@ -561,15 +561,13 @@ class DropsTest {
   }
 
   /**
-   * The workspace is asked for a stuck save while the drop's stage is made, not before it: an ask
-   * that waits for the stage to exist still lets the drop start.
-   */
-  /**
    * A drop's begin runs one script in the workspace: its stage's run asks for a stuck save too, so
-   * its first byte waits on one exec, the person's decision asked alongside it.
+   * its first byte waits on one exec, the person's decision asked alongside it, so the drop lands
+   * with the separate stuck probe unable to start.
    */
   @Test
   void aDropsBeginRunsOneScriptInTheWorkspace() throws Exception {
+    unstartable.set(FileScripts.STUCK);
     var client = new Client("uday", "");
     client.begin(into(workspace, 1, 0, keep("a")));
     assertInstanceOf(PtyMessage.DropReady.class, client.next());
@@ -591,13 +589,6 @@ class DropsTest {
         List.of(),
         FilesRefusal.FAILED,
         "The workspace could not be reached; try again.");
-    unstartable.set(FileScripts.STUCK);
-    assertRefused(
-        into(workspace, 1, 0, keep("a")),
-        List.of(),
-        FilesRefusal.FAILED,
-        "Sail could not ask whether a save in dock is still ending, so nothing was changed; try"
-            + " again.");
     assertEquals(List.of(), stages());
     unstartable.set(null);
     var file = Files.writeString(workspace.resolve("notes.md"), "n");
@@ -607,7 +598,8 @@ class DropsTest {
         FilesRefusal.NOT_A_FOLDER,
         "The drop's folder " + file + " cannot take it: not_a_folder.");
     edit.set(
-        script -> script.replace("printf 'ready\\0%s\\0%s\\0'", "printf 'ready\\0'; exit 0 #"));
+        script ->
+            script.replace("printf 'ready\\0%s\\0%s\\0%s\\0'", "printf 'ready\\0'; exit 0 #"));
     assertRefused(
         into(workspace, 1, 0, keep("a")),
         List.of(),
@@ -642,7 +634,7 @@ class DropsTest {
     edit.set(
         script ->
             script.replace(
-                "printf 'ready\\0%s\\0%s\\0'",
+                "printf 'ready\\0%s\\0%s\\0%s\\0'",
                 "printf 'ready\\0%s\\0x\\0' \"$stage\"; exec sleep 600 #"));
     assertRefused(
         into(workspace, 1, 0, keep("a")),
@@ -1656,9 +1648,11 @@ class DropsTest {
     var dead = Files.createDirectories(drops.resolve("gone"));
     var live = Files.createDirectories(drops.resolve("mine"));
     var stages = Files.createDirectories(drops.resolve(".stages"));
-    var young = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Young00001.part/d"));
+    var young =
+        Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Young00001.part/d"));
     var held = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Held000001.part/d"));
-    var unrecorded = Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Other00001.part"));
+    var unrecorded =
+        Files.createDirectories(workspace.resolve(FileScripts.SAVING + "Other00001.part"));
     var outside = Files.createDirectories(dir.resolve(FileScripts.SAVING + "Outer00001.part"));
     var linked = Files.createSymbolicLink(home.resolve("linked"), dir);
     var unshaped = Files.createDirectories(workspace.resolve("keep"));
@@ -1735,8 +1729,7 @@ class DropsTest {
       slots.settle(slots.admit("ben", CONTAINER, source()), landed);
     }
     assertEquals(
-        new DropTransfer.Claim.Ended(landed),
-        slots.claim(hers.id(), "ana", CONTAINER, source()));
+        new DropTransfer.Claim.Ended(landed), slots.claim(hers.id(), "ana", CONTAINER, source()));
     assertSame(
         serving,
         assertInstanceOf(

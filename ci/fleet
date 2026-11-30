@@ -2446,17 +2446,17 @@ drop_rows() {
   on "$run" "$from" "command -v iptables > /dev/null || $(installed iptables)" || return 1
   said=$(privately "$run" "$host" "$from" "$handle" "$DROP_ROWS" "$workspace" "$link" "$one" "$many" 2>&1) || status=1
   printf '%s\n' "$said" | grep -E '^(before|P[0-9]+|gain|failed)' | sed "s/^/drop on $host: /" | tee -a "$report"
-  [[ $status == 0 ]] || { printf '%s\n' "$said" | tail -n 5; return 1; }
   journal=$(on "$run" "$host" "sudo journalctl --since '-30min' --no-pager -o cat" | grep -F "session=$container ")
-  landed=$(grep -F "pty-host: drop-landed " <<< "$journal" | grep -F "bytes=1073741824 " | tail -n 1)
   ready=$(awk '/pty-host: drop-ready /{ready=$0} /pty-host: drop-landed .*bytes=1073741824 /{print ready}' <<< "$journal" | tail -n 1)
-  [[ $landed =~ ms=([0-9]+)\ hash_ms=([0-9]+)\ wait_ms=([0-9]+) ]] || { echo "the host logged no landing of the 1 GiB drop: '$landed'"; return 1; }
-  echo "drop stages on $host, after: the 1 GiB drop took ${BASH_REMATCH[1]} ms on the host; its reading thread inflated and hashed for ${BASH_REMATCH[2]} ms ($(( 1073741824 / 1000 / (BASH_REMATCH[2] > 0 ? BASH_REMATCH[2] : 1) )) MB/s) and waited ${BASH_REMATCH[3]} ms for the workspace to take the bytes" | tee -a "$report"
   if [[ $ready =~ stage_ms=([0-9]+)\ ask_ms=([0-9]+) ]]; then
     echo "drop on $host: P4 split on the host: stage_ms=${BASH_REMATCH[1]} ask_ms=${BASH_REMATCH[2]} (the workspace's stage until it said ready, the person's files decision asked alongside)" | tee -a "$report"
   else
     echo "drop on $host: P4 split on the host: no drop-ready line before the 1 GiB drop's landing" | tee -a "$report"
   fi
+  [[ $status == 0 ]] || { printf '%s\n' "$said" | tail -n 5; return 1; }
+  landed=$(grep -F "pty-host: drop-landed " <<< "$journal" | grep -F "bytes=1073741824 " | tail -n 1)
+  [[ $landed =~ ms=([0-9]+)\ hash_ms=([0-9]+)\ wait_ms=([0-9]+) ]] || { echo "the host logged no landing of the 1 GiB drop: '$landed'"; return 1; }
+  echo "drop stages on $host, after: the 1 GiB drop took ${BASH_REMATCH[1]} ms on the host; its reading thread inflated and hashed for ${BASH_REMATCH[2]} ms ($(( 1073741824 / 1000 / (BASH_REMATCH[2] > 0 ? BASH_REMATCH[2] : 1) )) MB/s) and waited ${BASH_REMATCH[3]} ms for the workspace to take the bytes" | tee -a "$report"
 }
 
 # The link from FROM to HOST: one TCP stream of 1 GiB and the round trip, into the report.
