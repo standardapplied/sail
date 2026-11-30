@@ -1818,6 +1818,7 @@ class DropsTest {
     assertEquals(new PtyMessage.DropProgress(0, 2), again.next());
     later.runNext(idle);
     later.runNext(idle);
+    assertTrue(again.channel.isOpen(), "its quiet started anew, so it was not cut as idle");
     again.send(file("a.txt", "abc"), bytes("c"), end("abc"), new PtyMessage.DropEnd());
     assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), again.answer());
   }
