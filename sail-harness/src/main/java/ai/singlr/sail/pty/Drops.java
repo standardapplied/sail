@@ -85,9 +85,9 @@ final class Drops {
       drop = Drop.begin(begin, place.connection(), place.session());
     } catch (Drop.Refused refused) {
       release();
-      refuse(place, refused);
       log.line(
           "drop-refused " + refused.kind().wire(), place.person(), place.container(), "bytes=0");
+      refuse(place, refused);
       return;
     }
     var transfer = HexFormat.of().formatHex(token());
