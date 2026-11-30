@@ -8,13 +8,12 @@ import SailShell
 import SailTestPasskey
 
 /// The app, driven: `--drive <script.json> --out <directory> [--steps <prefix,…>]`, the software
-/// passkey in the
-/// platform's place, its credentials kept in `SAIL_DRIVE_PASSKEY` (beside the output when unset)
-/// so a later launch signs in with them; `SAIL_DRIVE_PRIVATE` names the run's private folder, where
-/// the drive makes the files its steps use; `SAIL_SIGNING=on` says the build is signed;
+/// passkey in the platform's place, its credentials kept in `SAIL_DRIVE_PASSKEY` (beside the output
+/// when unset) so a later launch signs in with them; `SAIL_DRIVE_PRIVATE` names the run's private
+/// folder, where the drive makes the files its steps use; `SAIL_SIGNING=on` says the build is signed;
 /// `SAIL_DRIVE_GOLDENS=on` answers every control-plane call from the server's goldens;
 /// `SAIL_DRIVE_LOCAL=on` says it runs on a build Mac, not CI's runner; `--steps` runs the script's
-/// opening and then only the steps whose names start with one of the prefixes. Never shipped:
+/// opening and then only the chosen steps (``Script/plan(choosing:)``). Never shipped:
 /// it is its own executable, bundled only for CI's drive runs.
 LineBuffered.standardOutput()
 ExitWatch.watchExceptions()

@@ -933,13 +933,14 @@ final class Driver {
         return true
     }
 
-    /// Why text typed now would reach no field, nil when a field takes it. A step's text that no
-    /// field took once reached the system on a build Mac (macOS 27): Emoji & Symbols opened and
-    /// Dictation asked to be turned on, on that Mac's screen, outside the app.
+    /// Why text typed now would reach no view, nil when one has the keys (a field, a terminal, a
+    /// list that types to find). A step's text that no view took once reached the system on a
+    /// build Mac (macOS 27): Emoji & Symbols opened and Dictation asked to be turned on, on that
+    /// Mac's screen, outside the app.
     var typedIntoNothing: String? {
         guard let window = NSApp.keyWindow else { return "no window has the keys, so nothing is typed" }
-        guard let responder = window.firstResponder, responder is NSTextInputClient else {
-            return "no field has the keys, so nothing is typed: the key window's first responder is "
+        guard window.firstResponder is NSView else {
+            return "no view has the keys, so nothing is typed: the key window's first responder is "
                 + (window.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
         }
         return nil
