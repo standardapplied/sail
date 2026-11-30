@@ -161,6 +161,13 @@ public interface HarnessChat {
    */
   boolean signsInInside();
 
+  /**
+   * What a person types in a session of the harness to sign in to it, which a chat never sends: its
+   * process, given messages over pipes, runs no sign-in, so a client opens the harness's own
+   * ({@link SignIn#command}) instead.
+   */
+  String signInWord();
+
   /** What a call of the harness's tool {@code tool} does, as a person reads its row. */
   ChatItem.ToolKind kind(String tool);
 

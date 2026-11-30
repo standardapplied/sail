@@ -30,6 +30,7 @@ import ai.singlr.sail.pty.PtyMessage;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -62,6 +63,8 @@ class ChatHostTest {
   private static final String REQUEST = "a871f652-0656-42bf-8cc8-860ad0a34b79";
   private static final String ACCEPTS_EDITS = line("02b-relay-stdio", 103);
   private static final String CALL = "toolu_011VvCwXcvkemp321CMEyur6";
+  private static final String NOT_LOGGED_IN = line("06c-signed-in-after-start", 4);
+  private static final String SIGN_IN_REFUSED = line("06c-signed-in-after-start", 9);
 
   @TempDir Path dir;
   private ChatBench bench;
@@ -122,7 +125,7 @@ class ChatHostTest {
                 bench.door.admitAgent(
                     project,
                     workspace,
-                    new PtyMessage.Agent("claude-code", "default", false),
+                    new PtyMessage.Agent("claude-code", "default", false, false),
                     person);
               });
       assertEquals(List.of(pty.reason(), pty.remedy()), List.of(api.reason(), api.remedy()));
@@ -312,6 +315,74 @@ class ChatHostTest {
     assertEquals(new ChatHost.Read(List.of(), false), read);
     assertEquals(asked.plusSeconds(25), bench.clock.instant(), "the bound is 25 s");
     assertEquals(List.of(), bench.processes.starts, "reading never starts a process");
+  }
+
+  /**
+   * A turn on its person's own sign-in that finds none, or finds one the API refused, is said
+   * {@code signed_out}, never in Claude Code's words, which name a command a chat cannot run; and
+   * the message sent again once they sign in goes to the same process, which reads its sign-in
+   * afresh each turn (2.1.327, recorded: the process that answered "Not logged in" took the store
+   * written after it and tried it on its next turn), so nothing is restarted for it.
+   */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void aTurnOnItsPersonsOwnSignInThatFindsNoneIsSignedOutAndTheSameProcessTakesTheNext() {
+    var session =
+        as("sam", () -> bench.host.open("acme", "try", "claude-code", "default", true, true))
+            .session();
+    bench.send(session, "hi");
+    bench.says(INIT, NOT_LOGGED_IN);
+
+    bench.send(session, "hi");
+    var fake = bench.says(INIT, SIGN_IN_REFUSED);
+
+    assertEquals(
+        List.of(
+            "message",
+            "session",
+            "signed_out",
+            "turn_ended",
+            "message",
+            "signed_out",
+            "turn_ended"),
+        bench.kinds(session));
+    assertEquals(Map.of("type", "signed_out"), withoutPlace(bench.items(session).get(2)));
+    assertEquals(1, bench.processes.starts.size(), "the same process takes the message again");
+    assertEquals(List.of(LiveStream.userMessage("hi"), LiveStream.userMessage("hi")), fake.written);
+  }
+
+  /**
+   * A chat on its person's stored key whose harness saw no login says so as the harness failed, a
+   * login Sail handed over and the harness never saw, not as a sign-in the person makes.
+   */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void aTurnOnAStoredKeyTheHarnessNeverSawIsAFailedTurnSaidSo() {
+    var session = bench.samsChat();
+    bench.send(session, "hi");
+
+    bench.says(INIT, NOT_LOGGED_IN);
+
+    assertEquals(List.of("message", "session", "failed", "turn_ended"), bench.kinds(session));
+    assertEquals(
+        Map.of(
+            "type",
+            "failed",
+            "words",
+            "Not logged in · Please run /login",
+            "login",
+            Map.of("type", "undelivered"),
+            "clipped",
+            false),
+        withoutPlace(bench.items(session).get(2)));
+  }
+
+  /** {@code item} without its seq and time. */
+  private static Map<String, Object> withoutPlace(Map<String, Object> item) {
+    var kept = new LinkedHashMap<>(item);
+    kept.remove("seq");
+    kept.remove("at");
+    return kept;
   }
 
   /** I5: a message said mid-turn is held, logged so, and given when the turn ends. */

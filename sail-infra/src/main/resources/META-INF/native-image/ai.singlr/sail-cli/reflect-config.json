@@ -180,6 +180,11 @@
     "allRecordComponents": true
   },
   {
+    "name": "ai.singlr.sail.engine.ChatItem$SignedOut",
+    "allDeclaredMethods": true,
+    "allRecordComponents": true
+  },
+  {
     "name": "ai.singlr.sail.engine.ChatItem$Text",
     "allDeclaredMethods": true,
     "allRecordComponents": true

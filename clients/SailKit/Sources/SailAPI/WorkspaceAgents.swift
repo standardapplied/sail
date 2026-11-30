@@ -60,15 +60,51 @@ public struct AgentOffer: Codable, Equatable, Sendable {
 }
 
 /// How a harness chats: its chat modes, the one a chat starts in until a person chooses
-/// (`modeDefault`), and whether a chat may sign in inside instead of with a stored key.
+/// (`modeDefault`), whether a chat may sign in inside instead of with a stored key, and how a chat
+/// signs a person in (`signIn`), nil where this runner cannot: no terminal door to run the
+/// harness's own sign-in in.
 public struct AgentChat: Codable, Equatable, Sendable {
     public let modes: [AgentMode]
     public let modeDefault: String
     public let inside: Bool
+    public let signIn: ChatSignIn?
 
     private enum CodingKeys: String, CodingKey {
         case modes, inside
         case modeDefault = "mode_default"
+        case signIn = "sign_in"
+    }
+}
+
+/// How a chat signs a person in: the word typed in the harness to sign in (`/login`), which a chat
+/// never sends; the one line New Session says of it, and the one its sheet says beside the
+/// sign-in's terminal (`line`), in the server's words; and the hosts the harness's sign-in prints
+/// its page's link on, the only ones such a link is opened on.
+public struct ChatSignIn: Codable, Equatable, Sendable {
+    public let word: String
+    public let how: [RemedyPart]
+    public let line: [RemedyPart]
+    public let hosts: [String]
+
+    /// The line as a sentence a person reads; nil when it names a command.
+    public var said: String? {
+        how.sentence
+    }
+
+    /// The sheet's line as a sentence a person reads; nil when it names a command.
+    public var lineSaid: String? {
+        line.sentence
+    }
+
+    /// `address` as a sign-in's sheet opens it in the person's browser: `https`, on one of
+    /// ``hosts`` exactly, no other case, no trailing dot, no port and no name or password before
+    /// its host; nil for any other, since the workspace's own profile prints into the sign-in's
+    /// terminal before the harness does.
+    public func opens(_ address: String) -> URL? {
+        guard let parts = URLComponents(string: address), parts.scheme == "https", parts.user == nil, parts.password == nil,
+              parts.port == nil, let host = parts.percentEncodedHost, hosts.contains(host)
+        else { return nil }
+        return parts.url
     }
 }
 
@@ -195,8 +231,10 @@ extension Endpoint where Response == KnownAgents {
 extension Endpoint where Response == WorkspaceAgents {
     /// What can start in workspace `name` of `project` for the caller, its owner or an admin;
     /// refused another member, as every workspace door is, and not found where the runner holds no
-    /// such workspace.
-    public static func agents(workspace name: String, project: String) -> Self {
-        Self(.get, Route.workspace(name, project: project) + ["agents"])
+    /// such workspace. Whether the workspace holds each harness's own sign-in is said only where
+    /// `signIns` asks it, since reading it runs each harness's status there: the quick answer New
+    /// session opens on says nothing of it.
+    public static func agents(workspace name: String, project: String, signIns: Bool = false) -> Self {
+        Self(.get, Route.workspace(name, project: project) + ["agents"], query: signIns ? [("sign_ins", "true")] : [])
     }
 }

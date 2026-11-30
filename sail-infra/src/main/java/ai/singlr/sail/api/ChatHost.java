@@ -453,6 +453,7 @@ public final class ChatHost implements AutoCloseable {
             started.agent(),
             log,
             started.form(),
+            chat.inside(),
             started.wire(),
             started.handle(),
             timing,

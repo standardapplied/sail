@@ -194,12 +194,13 @@ import Testing
     }
 
     /// A person's terminals in a listing are its live sessions they opened, newest first as listed:
-    /// not an ended one, not someone else's.
+    /// not an ended one, not someone else's, not a harness's own sign-in, which is a chat's.
     @Test func aPersonsTerminalsAreTheLiveSessionsTheyOpened() {
-        func session(_ name: String, live: Bool = true, opener: String = "uday") -> RunnerSession {
-            RunnerSession(name: name, live: live, attached: 0, writer: "", opener: opener, command: [], createdAt: Self.at, endedReason: nil)
+        func session(_ name: String, live: Bool = true, opener: String = "uday", signIn: Bool = false) -> RunnerSession {
+            let agent = RunnerAgent(harness: "claude-code", display: "Claude Code", mode: signIn ? "" : "default", login: "inside", signIn: signIn)
+            return RunnerSession(name: name, live: live, attached: 0, writer: "", opener: opener, command: [], agent: agent, createdAt: Self.at, endedReason: nil)
         }
-        let listing = RunnerSessions(sessions: [session("app-b"), session("app-c", live: false), session("app-d", opener: "ana"), session("app-a")])
+        let listing = RunnerSessions(sessions: [session("app-b"), session("app-c", live: false), session("app-l", signIn: true), session("app-d", opener: "ana"), session("app-a")])
         #expect(listing.live(for: "uday").map(\.name) == ["app-b", "app-a"])
         #expect(listing.live(for: "ana").map(\.name) == ["app-d"])
         #expect(listing.live(for: "bo").isEmpty)

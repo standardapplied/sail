@@ -194,6 +194,43 @@ import Testing
         #expect(spent == ["welcomed", "This ticket was presented already, and a ticket admits one connection; ask the API for a new one."])
     }
 
+    /// An attach is answered as the real host answers it: accepted, then told who holds the keyboard
+    /// as the attach left it, before anything live; a session that exits the moment the door counts
+    /// the connection attached reaches it after, so an attach is never told a holder it did not
+    /// leave (a sign-in's terminal read "Typing here is paused" when it was).
+    @Test func anAttachIsToldTheKeyboardItTookBeforeAnExitThatComesAtOnce() async throws {
+        let door = try FakeRunnerDoor(person: "ana")
+        defer { door.stop() }
+        let heard = try await onThread { () throws -> [[Frame?]] in
+            let heard = Mutex<[Result<[Frame?], any Error>]>([])
+            DispatchQueue.concurrentPerform(iterations: 400) { round in
+                let said = Result { try Self.attachedThenExited(door, "app-exits-\(round)") }
+                heard.withLock { $0.append(said) }
+            }
+            return try heard.withLock { $0 }.map { try $0.get() }
+        }
+        let answered: [Frame?] = [.accepted, .writerChanged(fde: "ana", yours: true), .sessionEnded(reason: "exited(1)")]
+        let otherwise = heard.filter { $0 != answered }
+        #expect(otherwise.isEmpty, "\(otherwise.count) of \(heard.count) attaches heard otherwise, first \(otherwise.first.map { "\($0)" } ?? "")")
+    }
+
+    /// The three frames a connection attached to `name`, held live at `door`, hears when the
+    /// session exits the moment the door counts it attached.
+    private static func attachedThenExited(_ door: FakeRunnerDoor, _ name: String) throws -> [Frame?] {
+        door.hold(name)
+        let ticket = door.issue(for: .attach(session: name))
+        let connection = try Connection.connect(to: try HostAddress(ticketAddress: ticket.address), timeout: Patience.answer)
+        defer { connection.close() }
+        _ = try connection.admit(token: ticket.ticket)
+        try connection.send(.attach(session: name, write: true, client: "", takes: false))
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !door.attached(name) {
+            guard ContinuousClock.now < deadline else { throw TerminalError.closed }
+        }
+        door.exit(name, saying: "exited(1)")
+        return try (0 ..< 3).map { _ in try connection.next() }
+    }
+
     /// A ticket covers what it was asked for and nothing else: an attach ticket presented to open a
     /// session is refused in the real door's words, and the door hangs up.
     @Test func aTicketCoversOnlyWhatItWasAskedFor() async throws {

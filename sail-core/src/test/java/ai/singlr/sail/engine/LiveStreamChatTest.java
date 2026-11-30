@@ -417,6 +417,16 @@ class LiveStreamChatTest {
         new Step.Result(
             true,
             null,
+            "Failed to authenticate: OAuth session expired and could not be refreshed",
+            false,
+            new LoginOutcome.Refused(),
+            new TurnEnded(null, 0, 0, 890)),
+        read("06c-signed-in-after-start", 9),
+        "a sign-in the API refused, that could not be refreshed, is refused with no status");
+    assertEquals(
+        new Step.Result(
+            true,
+            null,
             "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in"
                 + " a moment. If it persists, check your inference gateway (127.0.0.1:18529).",
             false,

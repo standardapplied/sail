@@ -205,7 +205,7 @@ import Testing
     /// New session offers the choice made in Account the next time it opens, with no restart:
     /// Terminal as shipped, Both a Form, Chat no Shell.
     @Test func newSessionOffersTheChoiceTheNextTimeItOpens() async throws {
-        let desk = try Desk(AccountPaneTests.goldens + ["projects", "workspaces-three", "workspace-agents-dock"])
+        let desk = try Desk(AccountPaneTests.goldens + ["projects", "workspaces-three", "workspace-agents-dock-quick", "workspace-agents-dock"])
         try await Self.keep("terminal", on: desk)
         let (pane, accountWindow) = try await AccountPaneTests.signedIn(desk)
         defer { accountWindow.orderOut(nil) }

@@ -343,7 +343,7 @@ import Testing
         try NewSessionPanelTests.press(sheet.store)
         try #require(await RunnerTabTests.until { window.attachedSheet == nil && panel.stored != nil && !view.busy && panel.view.signIn != nil }, "the panel never came back: \(panel.view.words)")
         let asked = await after.requests.map(\.route)
-        #expect(asked == ["POST /v1/logins/claude-code/work%3Ause", "GET /v1/projects/harbor/workspaces/dock/agents"], "asked \(asked)")
+        #expect(asked == ["POST /v1/logins/claude-code/work%3Ause", "GET /v1/projects/harbor/workspaces/dock/agents?sign_ins=true"], "asked \(asked)")
         if use == .answered {
             #expect(panel.view.signIn?.title == "API key “work”" && panel.view.rows.first?.line.stringValue == "API key “work”" && view.memory.ways == ["claude-code": .key])
             #expect(panel.announced == "Claude Code ready, API key work." && panel.stored == "Stored “work”.")
@@ -373,7 +373,7 @@ import Testing
         held.release()
         try #require(await RunnerTabTests.until { !view.busy }, "the store never ended")
         #expect(view.memory.ways.isEmpty && kept.allSatisfy(\.ways.isEmpty), "ana's starts took uday's key: \(view.memory), kept \(kept)")
-        #expect(!held.routes.contains { $0.hasSuffix("/agents") }, "asked on after someone else signed in: \(held.routes)")
+        #expect(!held.routes.contains { $0.contains("/agents") }, "asked on after someone else signed in: \(held.routes)")
     }
 
     /// The clipboard still holding exactly the key once stored is cleared, and the line says so;

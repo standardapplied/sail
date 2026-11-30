@@ -223,7 +223,6 @@ final class RequestCard: CardRow {
         let answerable = open && request.sending == nil
         if !answerable, choices.contains(where: { $0.field.map(KeyHolder.isFirst) == true }) {
             window?.makeFirstResponder(nil)
-            host?.keysLeft()
         }
         for choice in choices {
             choice.isEnabled = answerable
@@ -314,7 +313,7 @@ final class RequestCard: CardRow {
     }
 
     @objc func pressed(_ button: SailButton) {
-        guard let request, let id = request.id, let kind = button.identifier.flatMap({ ChatDecision(rawValue: $0.rawValue) }), let host else { return }
+        guard let request, request.sending == nil, let id = request.id, let kind = button.identifier.flatMap({ ChatDecision(rawValue: $0.rawValue) }), let host else { return }
         let answer: ChatAnswer
         switch kind {
         case .allow: answer = .allow

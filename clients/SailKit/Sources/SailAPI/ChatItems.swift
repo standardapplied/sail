@@ -10,6 +10,7 @@ public enum ChatItemType: String, CaseIterable, Sendable {
     case text, tool
     case toolDone = "tool_done"
     case permission, question, plan, withdrawn, retrying, compacted, interrupted, refused, unreadable
+    case signedOut = "signed_out"
     case selfStarted = "self_started"
     case failed
     case turnEnded = "turn_ended"
@@ -74,6 +75,7 @@ public struct ChatItem: Decodable, Equatable, Sendable {
         case interrupted
         case refused(Refused)
         case unreadable(Unreadable)
+        case signedOut
         case selfStarted
         case failed(Failed)
         case turnEnded(TurnEnded)
@@ -129,6 +131,7 @@ public struct ChatItem: Decodable, Equatable, Sendable {
         case .interrupted: .interrupted
         case .refused: .refused(try Refused(from: decoder))
         case .unreadable: .unreadable(try Unreadable(from: decoder))
+        case .signedOut: .signedOut
         case .selfStarted: .selfStarted
         case .failed: .failed(try Failed(from: decoder))
         case .turnEnded: .turnEnded(try TurnEnded(from: decoder))
