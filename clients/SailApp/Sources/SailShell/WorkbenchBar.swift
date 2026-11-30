@@ -189,14 +189,16 @@ final class WorkbenchBar: NSView {
         return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
-    /// Where `label`'s words end, laid out `width` wide from the leading edge: past its padding, at
-    /// the width of its words, or of as many as fit before the ellipsis it cuts them with.
+    /// Where `label`'s ink ends, laid out `width` wide from the leading edge: past its padding, at
+    /// the ink of its words, or of as many as fit and the ellipsis it cuts them with. The ink, not
+    /// the advance: an ellipsis's side bearing would put the glyph a point further off.
     private static func wordsEnd(_ label: NSTextField, width: Double) -> Double {
         let room = width - 2 * ChatInk.labelPadding, words = label.attributedStringValue
         let ellipsis = NSAttributedString(string: "…", attributes: words.length > 0 ? words.attributes(at: 0, effectiveRange: nil) : [:])
         let line = CTLineCreateWithAttributedString(words)
         let shown = CTLineCreateTruncatedLine(line, room, .end, CTLineCreateWithAttributedString(ellipsis)) ?? line
-        return leading + ChatInk.labelPadding + min(room, CTLineGetTypographicBounds(shown, nil, nil, nil))
+        let ink = CTLineGetBoundsWithOptions(shown, .useGlyphPathBounds)
+        return leading + ChatInk.labelPadding + min(room, ink.isNull ? 0 : Double(ink.maxX))
     }
 
     /// Its hairline along the foot; the panel's header on the panel's surface, its separator up

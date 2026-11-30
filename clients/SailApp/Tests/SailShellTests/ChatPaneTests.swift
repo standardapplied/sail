@@ -52,12 +52,17 @@ import Testing
     }
 
     /// The columns, in points, where `view` draws ink inside `band` on the ground at the band's
-    /// corner, as it draws itself now.
+    /// corner, as it draws itself now, drawn at 4 pixels a point whatever the screen's scale: a 1x
+    /// screen (CI's) would round every edge to a whole point and the 2x Macs to half of one.
     static func ink(in view: NSView, _ band: NSRect) throws -> ClosedRange<Double>? {
         view.layoutSubtreeIfNeeded()
-        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        let scale = 4.0
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int((Double(view.bounds.width) * scale).rounded(.up)), pixelsHigh: Int((Double(view.bounds.height) * scale).rounded(.up)),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        bitmap.size = view.bounds.size
         view.cacheDisplay(in: view.bounds, to: bitmap)
-        let scale = Double(bitmap.pixelsWide) / Double(view.bounds.width)
         let rows = max(0, Int(Double(band.minY) * scale)) ..< min(bitmap.pixelsHigh, Int(Double(band.maxY) * scale))
         let xs = max(0, Int(Double(band.minX) * scale)) ..< min(bitmap.pixelsWide, Int(Double(band.maxX) * scale))
         let ground = try #require(bitmap.colorAt(x: xs.lowerBound, y: rows.lowerBound)?.usingColorSpace(.sRGB))
@@ -427,7 +432,7 @@ import Testing
         try #require(!header.place.isHidden, "no words before the state at \(width)")
         let before = try #require(try Self.ink(in: header, header.place.frame), "no ink before the state at \(width)")
         let word = try #require(try Self.ink(in: header, header.state.frame), "no state's word at \(width)")
-        #expect(abs(Double(header.glyph.frame.minX) - before.upperBound - 10) <= 1.25, "the glyph is \(Double(header.glyph.frame.minX) - before.upperBound) pt after the words before it at \(width)")
+        #expect(abs(Double(header.glyph.frame.minX) - before.upperBound - 10) <= 0.5, "the glyph is \(Double(header.glyph.frame.minX) - before.upperBound) pt after the words before it at \(width)")
         #expect(abs(word.lowerBound - Double(header.glyph.frame.maxX) - 6) <= 1.25, "the state's word is \(word.lowerBound - Double(header.glyph.frame.maxX)) pt after its glyph at \(width)")
         if width > 1000 { #expect(!header.place.isHidden && header.place.frame.width == header.place.fittingSize.width && Double(header.glyph.frame.minX) < width / 2) }
         let cut = Double(header.place.fittingSize.width) > Double(header.place.frame.width) + 0.5

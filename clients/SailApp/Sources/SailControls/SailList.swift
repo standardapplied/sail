@@ -450,7 +450,15 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     // MARK: Keys
 
     override public func keyDown(with event: NSEvent) {
-        if !act(on: event) { super.keyDown(with: event) }
+        guard !act(on: event) else { return }
+        if event.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: event) }
+    }
+
+    /// Escape goes on up the chain to what holds the list (a files panel floating over a chat puts
+    /// itself away). macOS 27's table keeps the key in its own `keyDown`, so `keyDown` sends it
+    /// here; and only 27's table answers the command, so before it calling it unanswered throws.
+    override public func cancelOperation(_: Any?) {
+        nextResponder?.doCommand(by: #selector(cancelOperation(_:)))
     }
 
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
