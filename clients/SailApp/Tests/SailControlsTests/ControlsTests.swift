@@ -67,9 +67,9 @@ import Testing
 
     static func state(_ button: SailButton, _ name: String) throws {
         switch name {
-        case "hovered": button.mouseEntered(with: try entered())
+        case "hovered": Hover.put(over: button, true)
         case "pressed":
-            button.mouseEntered(with: try entered())
+            Hover.put(over: button, true)
             button.highlight(true)
         case "disabled": button.isEnabled = false
         default: break
@@ -193,9 +193,6 @@ import Testing
         #expect(icon.accessibilityLabel() == "List Again" && icon.intrinsicContentSize == NSSize(width: 32, height: 32) && icon.tooltip != nil && icon.toolTip == nil)
         button.title = "Start and Open"
         #expect(button.accessibilityLabel() == "Start and Open", "VoiceOver reads the old title")
-        _ = Self.sized(button)
-        button.updateTrackingAreas()
-        #expect(button.trackingAreas.contains { $0.rect == button.box && $0.owner === button }, "hover is not tracked on the box")
     }
 
     /// The icon leads the label by 6 pt and the hint trails it by 8, the three centred in the
@@ -316,6 +313,266 @@ import Testing
             #expect(near(laid, wanted), "\(state): the Open is laid out at \(laid), a fresh row's at \(wanted)")
         }
         #expect(Set(widths).count == 3, "the Open's width does not change with each state: \(widths)")
+    }
+
+    /// A pointer event in the window at `point` of `view`.
+    static func pointer(_ type: NSEvent.EventType, at point: NSPoint, in view: NSView) throws -> NSEvent {
+        let at = view.convert(point, to: nil), number = view.window?.windowNumber ?? 0
+        if type == .mouseMoved {
+            return try #require(NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+        }
+        return try #require(NSEvent.enterExitEvent(with: type, location: at, modifierFlags: [], timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+    }
+
+    /// A button in a panel that never takes the keys (New Session's Start and pop-ups) answers the
+    /// pointer over its box, and only there, not in its halo's room; the app giving up being active
+    /// takes it off, as leaving does.
+    @Test func aButtonAnswersThePointerInAPanelThatNeverTakesTheKeys() throws {
+        let look = Look.light, button = Self.sized(SailButton("Start", kind: .quiet, look: look, target: nil, action: nil))
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        defer { panel.orderOut(nil) }
+        panel.contentView?.addSubview(button)
+        panel.orderFront(nil)
+        try #require(!panel.isKeyWindow)
+        let hover = try #require(Hover.of(button)), box = button.box
+        hover.mouseEntered(with: try Self.pointer(.mouseEntered, at: NSPoint(x: box.midX, y: box.midY), in: button))
+        #expect(button.hovered && button.paint.fill == look.fillHover, "a button in a panel without the keys did not answer the pointer: \(button.paint)")
+        hover.mouseMoved(with: try Self.pointer(.mouseMoved, at: NSPoint(x: box.minX - 1, y: box.midY), in: button))
+        #expect(!button.hovered && button.paint.fill == nil, "the halo's room answered the pointer")
+        hover.mouseMoved(with: try Self.pointer(.mouseMoved, at: NSPoint(x: box.midX, y: box.midY), in: button))
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        #expect(!button.hovered, "the app gave up being active and the button kept its hover")
+        hover.mouseEntered(with: try Self.pointer(.mouseEntered, at: NSPoint(x: box.midX, y: box.midY), in: button))
+        hover.mouseExited(with: try Self.pointer(.mouseExited, at: .zero, in: button))
+        #expect(!button.hovered)
+    }
+
+    /// The pointer put over a control by one that knows where it is (a list, the drive, a test)
+    /// stays put as the control comes into a window and changes look: no reading of AppKit's own
+    /// pointer, which may be anywhere, overrules it; only leaving the window does.
+    @Test func aPointerPutOverAControlStaysThroughAWindowAndALook() {
+        let button = Self.sized(SailButton("Open", kind: .quiet, look: .light, target: nil, action: nil))
+        Hover.put(over: button, true)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView?.addSubview(button)
+        window.orderFront(nil)
+        #expect(button.hovered, "coming into a window, the button gave up the pointer put over it")
+        for name in [NSAppearance.Name.darkAqua, .aqua] {
+            button.appearance = NSAppearance(named: name)
+            #expect(button.hovered, "a change of look to \(name.rawValue) gave up the pointer put over it")
+        }
+        button.removeFromSuperview()
+        #expect(!button.hovered, "out of its window, it kept the pointer")
+    }
+
+    /// A control hidden under the pointer gives its hover up, and shown again does not come back
+    /// already lit, where the pointer is elsewhere: a tab's ×, a row's +.
+    @Test func aControlHiddenUnderThePointerComesBackAtRest() throws {
+        let look = Look.light, window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let button = Self.sized(SailButton(icon: .plus, label: "New Session", kind: .quiet, size: .row, look: look, target: nil, action: nil))
+        let plain = PointerButton(frame: NSRect(x: 100, y: 0, width: 20, height: 20))
+        window.contentView?.addSubview(button)
+        window.contentView?.addSubview(plain)
+        for control in [button, plain] as [NSView] {
+            Hover.put(over: control, true)
+            #expect(Hover.of(control)?.inside == true)
+            control.isHidden = true
+            #expect(Hover.of(control)?.inside == false, "\(type(of: control)) hidden kept its hover")
+            control.isHidden = false
+            #expect(Hover.of(control)?.inside == false, "\(type(of: control)) came back lit")
+        }
+        #expect(button.paint.fill == nil && plain.wash(look) == nil)
+        Hover.put(over: plain, true)
+        plain.removeFromSuperview()
+        #expect(!plain.hovered, "a control taken out of its window kept its hover")
+    }
+
+    /// A control shown again under the pointer lights where a click there reaches it: in the
+    /// content view and in the title bar's accessory, where the tab strip's × is; not under a view
+    /// laid over it.
+    @Test func aControlShownUnderThePointerLightsWhereItIsInSight() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.layoutAttribute = .left
+        accessory.view = NSView(frame: NSRect(x: 0, y: 0, width: 160, height: 28))
+        window.addTitlebarAccessoryViewController(accessory)
+        let content = try #require(window.contentView)
+        let open = NSView(frame: NSRect(x: 10, y: 10, width: 40, height: 20)), covered = NSView(frame: NSRect(x: 60, y: 10, width: 40, height: 20))
+        let titled = NSView(frame: NSRect(x: 100, y: 4, width: 20, height: 20))
+        content.addSubview(open)
+        content.addSubview(covered)
+        content.addSubview(NSView(frame: covered.frame))
+        accessory.view.addSubview(titled)
+        window.orderFront(nil)
+        content.superview?.layoutSubtreeIfNeeded()
+        for (name, control, lights) in [("uncovered", open, true), ("under a view laid over it", covered, false), ("in the title bar", titled, true)] {
+            let at = control.convert(NSPoint(x: control.bounds.midX, y: control.bounds.midY), to: nil)
+            let hover = Hover(over: control, pointer: { at }) {}
+            control.isHidden = true
+            control.isHidden = false
+            #expect(hover.inside == lights, "a control \(name) shown again under the pointer is lit \(hover.inside)")
+        }
+    }
+
+    /// The pointer is in a window only where that window is on top: under one laid over it, a
+    /// popover, a menu or a sheet, nothing in it is under the pointer. The window server's answer
+    /// is given, as a session without the screen has no windows on it to ask about.
+    @Test func thePointerCountsOnlyInTheWindowOnTop() {
+        let below = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let above = NSRect(x: 250, y: 220, width: 60, height: 40), aboveNumber = below.windowNumber + 1
+        let top = { (point: NSPoint) in above.contains(point) ? aboveNumber : below.frame.contains(point) ? below.windowNumber : 0 }
+        let middle = NSPoint(x: 280, y: 240), clear = NSPoint(x: 220, y: 280)
+        #expect(Hover.pointer(in: below, at: middle, top: top) == nil, "the pointer over a window laid over another is in the one under it")
+        #expect(Hover.pointer(in: below, at: clear, top: top) == NSPoint(x: 20, y: 80), "the pointer beside the window laid over it is not in the one under")
+    }
+
+    /// The app becoming active again reads the pointer anew: a control it rests on lights though
+    /// the pointer never moved.
+    @Test func aControlUnderThePointerLightsWhenTheAppComesBack() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let control = NSView(frame: NSRect(x: 10, y: 10, width: 40, height: 20))
+        window.contentView?.addSubview(control)
+        var at: NSPoint?
+        let hover = Hover(over: control, pointer: { at }) {}
+        #expect(!hover.inside)
+        at = NSPoint(x: 30, y: 20)
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        #expect(hover.inside, "coming back to the app, the control under the pointer stayed unlit")
+    }
+
+    /// A tooltip answers the pointer while the app is active, as every control's ``Hover`` does,
+    /// so in New Session's panel, which never takes the keys, Start's ⏎ hint shows; and it goes
+    /// when the app stops being active, which AppKit tells no tracking area. A unit test posts no
+    /// pointer event, so the area's own rule is read.
+    @Test func aTooltipFollowsTheActiveAppAsHoverDoes() throws {
+        let anchor = NSView(frame: NSRect(x: 40, y: 40, width: 40, height: 20))
+        let panel = NSPanel(contentRect: NSRect(x: 300, y: 300, width: 200, height: 100), styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        defer { panel.orderOut(nil) }
+        panel.contentView?.addSubview(anchor)
+        panel.orderFront(nil)
+        let tooltip = Tooltip("Start", look: .light, mono: nil)
+        tooltip.attach(to: anchor, saying: "Start")
+        let rules = anchor.trackingAreas.filter { $0.owner === tooltip }.map(\.options)
+        #expect(rules.count == 1 && rules.allSatisfy { $0.contains(.activeInActiveApp) && !$0.contains(.activeInKeyWindow) }, "the tooltip tracks by \(rules)")
+        tooltip.show()
+        try #require(tooltip.isShown)
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        #expect(!tooltip.isShown, "the app gave up being active and the tooltip stayed")
+    }
+
+    /// A head fails fast where it would draw wrongly: a sidebar's given a count (it would land on
+    /// its action), a list's given an action (never placed).
+    @Test func aHeadGivenWhatItCannotDrawStopsTheProcess() async {
+        await #expect(processExitsWith: .failure) {
+            try await MainActor.run {
+                _ = HeadCell("Yours", count: 2, icon: nil, at: (HeadCell.sidebarLeading, 12), look: .light, mono: try ControlsTests.mono(), hairline: false)
+            }
+        }
+        await #expect(processExitsWith: .failure) {
+            try await MainActor.run {
+                _ = HeadCell("Yours", count: nil, icon: nil, at: (RowStyle.list.leading, nil), look: .light, mono: try ControlsTests.mono(), hairline: false, action: NSView())
+            }
+        }
+    }
+
+    /// A row under the pointer stands on the hover fill inside its margins, at its corners, in each
+    /// list's style; a row that cannot be chosen, and a row at rest, stand on nothing.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func aRowUnderThePointerStandsOnTheHoverFill(_ name: String, _ look: Look) {
+        let surface = NSColor(Tint(look.surface))
+        for style in [RowStyle.sidebar, .list, .tree] {
+            for inert in [false, true] {
+                let item = SailList.Item(id: "dock", name: "dock", voice: "dock", content: NSView(), inert: inert)
+                let row = SailRowView(rowStyle: style, look: look, item: item, first: true)
+                row.frame = NSRect(x: 0, y: 0, width: 200, height: style.height)
+                let middle = NSPoint(x: 100, y: style.height / 2), margin = NSPoint(x: style.margin / 2, y: style.height / 2)
+                let bare = Self.swatch(surface, [], scale: 2), washed = Self.swatch(surface, [NSColor(look.fillHover)], scale: 2)
+                #expect(Self.tells(Self.colour(row, on: surface, at: middle, scale: 2), bare, from: washed), "\(name) \(style.height) pt row at rest is filled")
+                row.hovered = true
+                let inside = Self.colour(row, on: surface, at: middle, scale: 2)
+                #expect(Self.tells(inside, inert ? bare : washed, from: inert ? washed : bare), "\(name) \(style.height) pt row, inert \(inert), hovered: \(inside)")
+                if style.margin > 0 {
+                    #expect(Self.tells(Self.colour(row, on: surface, at: margin, scale: 2), bare, from: washed), "\(name): the fill reaches into the row's margin")
+                }
+            }
+        }
+    }
+
+    /// A button AppKit draws takes a quiet button's fills: the hover fill under the pointer, the
+    /// pressed fill while held, neither while disabled.
+    @Test func aPointerButtonTakesAQuietButtonsFills() throws {
+        let look = Look.light, button = PointerButton(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+        #expect(button.wash(look) == nil)
+        Hover.put(over: button, true)
+        #expect(button.wash(look) == look.fillHover)
+        button.highlight(true)
+        #expect(button.wash(look) == look.fillPressed)
+        button.highlight(false)
+        button.isEnabled = false
+        #expect(button.wash(look) == nil, "a disabled button answers the pointer")
+    }
+
+    /// A click's own path, the cell highlighted by AppKit's tracking and let go when the pointer is
+    /// dragged off, tells the button each time, which draws the pressed fill and then gives it up.
+    @Test func aPointerButtonPressedByAClickLetsGoWhenDraggedOff() throws {
+        final class Told: PointerButton {
+            var washes: [Tint?] = []
+            override func pointerChanged() {
+                washes.append(wash(.light))
+            }
+        }
+        let look = Look.light, button = Told(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+        let cell = try #require(button.cell as? NSButtonCell)
+        Hover.put(over: button, true)
+        button.washes = []
+        cell.highlight(true, withFrame: button.bounds, in: button)
+        #expect(button.washes.last == look.fillPressed, "the click's highlight drew \(button.washes)")
+        cell.highlight(false, withFrame: button.bounds, in: button)
+        #expect(button.washes.last == look.fillHover && button.wash(look) == look.fillHover, "dragged off, the press stayed: \(button.washes)")
+    }
+
+    /// A spinner on its own turns in the working ink, the accent on the strong hairline, in each
+    /// look and when the look changes.
+    @Test func aSpinnerTurnsInTheAccent() {
+        let spinner = Spinner(look: .light)
+        for look in [Look.light, .dark] {
+            spinner.look = look
+            #expect(spinner.ring.arc.strokeColor == NSColor(Tint(look.accent)).cgColor && spinner.ring.track.strokeColor == NSColor(look.separatorStrong).cgColor, "the spinner turns in \(String(describing: spinner.ring.arc.strokeColor))")
+        }
+    }
+
+    /// The progress line along a creating row's foot is the wait's own ink, the accent, in each look.
+    @Test(arguments: [Look.light, .dark])
+    func theProgressLineIsTheAccent(_ look: Look) {
+        let line = ProgressLine(look: look)
+        #expect(line.ink == Tint(look.accent) && line.bar.backgroundColor == NSColor(Tint(look.accent)).cgColor, "the line is \(line.ink)")
+    }
+
+    /// A destructive menu item (Delete, Remove) says its words at rest, in the error ink, and
+    /// highlighted, in the highlight's own text colour, however often the pointer passes over it.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func aDestructiveItemIsReadableAtRestAndHighlighted(_ name: String, _ look: Look) throws {
+        let menu = RowMenu([SailList.Action("Copy Name") {}, SailList.Action("Delete", key: "\u{8}", modifiers: .command, destructive: true) {}], look: look)
+        let copy = try #require(menu.item(withTitle: "Copy Name")), delete = try #require(menu.items.last)
+        func said(_ item: NSMenuItem) -> (String, NSColor?) {
+            let words = item.attributedTitle
+            return (words?.string ?? item.title, words.flatMap { $0.length > 0 ? $0.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor : nil })
+        }
+        for round in 1 ... 2 {
+            #expect(said(delete) == ("Delete", NSColor(Tint(look.error))), "\(name), round \(round): at rest Delete says \(said(delete))")
+            menu.menu(menu, willHighlight: delete)
+            #expect(said(delete) == ("Delete", NSColor.selectedMenuItemTextColor), "\(name), round \(round): highlighted Delete says \(said(delete))")
+            menu.menu(menu, willHighlight: copy)
+            #expect(delete.title == "Delete" && said(copy).0 == "Copy Name")
+        }
+        menu.menu(menu, willHighlight: delete)
+        menu.menuWillOpen(menu)
+        #expect(said(delete) == ("Delete", NSColor(Tint(look.error))), "\(name): closed while highlighted, Delete opens again as \(said(delete))")
+        let account = RowMenu([SailList.Action("Remove", destructive: true, enabled: { false }) {}], look: look), remove = try #require(account.items.first)
+        account.menuWillOpen(account)
+        #expect(said(remove) == ("Remove", NSColor.disabledControlTextColor), "\(name): a Remove that cannot be done reads \(said(remove))")
     }
 
     /// The label is drawn, centred in the box within a point.
@@ -440,7 +697,7 @@ import Testing
     func aHoveredFieldsEdgeIsInk(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
         let field = try Self.field(look)
-        field.mouseEntered(with: try Self.entered())
+        Hover.put(over: field, true)
         let edge = Self.colour(field, on: canvas, at: NSPoint(x: field.box.minX + 0.5, y: field.box.midY), scale: 2)
         let surface = NSColor(Tint(look.surface))
         #expect(Self.tells(edge, Self.swatch(canvas, [surface, NSColor(look.text)], scale: 2), from: Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)),
@@ -640,6 +897,48 @@ import Testing
         #expect(bar.alphaValue == 0)
         let shown = await Self.until(2) { bar.alphaValue == 1 }
         #expect(shown && (bar.layer?.animation(forKey: Motion.pulseKey) != nil) == !Motion.shared.reduced)
+    }
+
+    /// Mast's `Logo` (`icons.tsx`) as its source writes it: the view box, the sigma's path and
+    /// stroke, the flare's line and stroke.
+    static let mastLogo = (viewBox: "0 0 100 100", sigma: "M 80 28 L 14 28 L 50 58 L 14 88 L 80 88", sigmaWidth: "15", flare: "32 8 68 8", flareWidth: "7")
+
+    /// The numbers in Mast's words, its path's letters left out.
+    static func numbers(_ words: String) -> [Double] {
+        words.split(separator: " ").compactMap { Double($0) }
+    }
+
+    /// The mark is Mast's, number for number and where Mast draws it, read from Mast's own words
+    /// (``mastLogo``), never from the mark's code. Drawing, Mast's box is the mark's side; still, it
+    /// stands 25 units in on the 150-unit tile, which is Sail's own.
+    @Test(arguments: [44.0, 28.0])
+    func theMarkIsMastsNumberForNumber(_ side: Double) throws {
+        func points(_ words: String) -> [CGPoint] {
+            let numbers = Self.numbers(words)
+            return stride(from: 0, to: numbers.count, by: 2).map { CGPoint(x: numbers[$0], y: numbers[$0 + 1]) }
+        }
+        let logo = Self.mastLogo, box = Self.numbers(logo.viewBox)[2], sigma = points(logo.sigma), flare = points(logo.flare)
+        let strokes = (sigma: Self.numbers(logo.sigmaWidth)[0], flare: Self.numbers(logo.flareWidth)[0])
+        try #require(sigma.count == 5 && flare.count == 2 && box == 100)
+        func points(_ path: CGPath?) -> [CGPoint] {
+            var found: [CGPoint] = []
+            path?.applyWithBlock { element in
+                if [.moveToPoint, .addLineToPoint].contains(element.pointee.type) { found.append(element.pointee.points[0]) }
+            }
+            return found
+        }
+        func same(_ drawn: [CGPoint], _ mast: [CGPoint], scale: Double, inset: Double) -> Bool {
+            drawn.count == mast.count && zip(drawn, mast).allSatisfy { abs($0.x - ($1.x + inset) * scale) < 1e-9 && abs($0.y - ($1.y + inset) * scale) < 1e-9 }
+        }
+        for (presentation, scale, inset) in [(BrandMark.Presentation.drawing(label: nil), side / box, 0.0), (.still, side / 150, 25.0)] {
+            let mark = BrandMark(presentation, side: side, look: .light, mono: try Self.mono())
+            #expect(same(points(mark.sigma.path), sigma, scale: scale, inset: inset), "\(presentation) sigma: \(points(mark.sigma.path))")
+            #expect(same(points(mark.line.path), flare, scale: scale, inset: inset), "\(presentation) flare: \(points(mark.line.path))")
+            #expect(abs(mark.sigma.lineWidth - strokes.sigma * scale) < 1e-9 && abs(mark.line.lineWidth - strokes.flare * scale) < 1e-9, "\(presentation) strokes \(mark.sigma.lineWidth), \(mark.line.lineWidth)")
+            #expect(mark.sigma.lineCap == .round && mark.sigma.lineJoin == .round && mark.line.lineCap == .round)
+        }
+        let still = BrandMark(.still, side: side, look: .light, mono: try Self.mono())
+        #expect(still.tile.path?.boundingBox == CGRect(x: 0, y: 0, width: side, height: side) && !still.tile.isHidden)
     }
 
     static func until(_ seconds: Double, _ condition: () -> Bool) async -> Bool {

@@ -3,6 +3,7 @@ import Foundation
 import AppKit
 import SailControls
 import CoreText
+import SailFiles
 import SailControls
 import SailAPI
 import SailKitTestSupport
@@ -59,6 +60,20 @@ import Testing
             let paint = ButtonPaint(.primary, ButtonState(), look: look)
             #expect(paint.bold, "the accent label is not large text")
             #expect(paint.fill == Tint(look.accent) && paint.label == Tint(look.onAccent))
+        }
+    }
+
+    /// A wait is in the working ink wherever it stands still too: the control plane's Reconnecting
+    /// square and the Files panel's waiting one, as the pills' Starting dot is; `info` stays for
+    /// information.
+    @MainActor @Test func aSquareThatWaitsIsInTheWorkingInk() throws {
+        let mono = try LabelFont(directory: Self.fonts)
+        for look in [Look.dark, Look.light] {
+            let plane = ControlPlaneRow(look: look, mono: mono), files = FilesLineView(look: look)
+            plane.show(address: "main.acme.dev", plane: .reconnecting)
+            files.show(FilesLine(words: "Not live since 3:15 AM. Reconnecting.", mark: .waiting, dims: true), starting: false)
+            let working = SpinnerInk.working(look).arc
+            #expect(plane.ink == working && files.tone == working, "reconnecting is in \(String(describing: plane.ink)) and \(String(describing: files.tone)), not \(working)")
         }
     }
 

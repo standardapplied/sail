@@ -3,37 +3,37 @@ import SailControls
 import SailLook
 import SailWorkbench
 
-/// A chat's header (1a, 1d), 46 pt: its harness's chip, its title, where it runs and since when,
-/// its state's glyph and word, and ⋯ holding the tab's own commands.
+/// A chat's header, 46 pt: one quiet line, with what it runs, where and since when, then its
+/// state's glyph and word where there is one, and ⋯ holding the tab's own commands. No chip and no
+/// title: the tab above names the chat (the owner, 29 Nov).
 @MainActor
 final class ChatHeader: NSView {
     static let height = 46.0
 
-    let chip: HarnessChip
-    let title = NSTextField(labelWithString: "")
     let place = NSTextField(labelWithString: "")
     let glyph: StateGlyph
     let state = NSTextField(labelWithString: "")
     let more: SailButton
+    /// The line whole, on hover while it is cut.
+    let placeTip: Tooltip
     private let ink: ChatInk
 
-    init(harness: String, ink: ChatInk) {
+    init(ink: ChatInk) {
         self.ink = ink
-        chip = HarnessChip(NewSessionWords.monogram(harness), ink: ink)
         glyph = StateGlyph(side: 10, look: ink.look)
         more = SailButton(icon: .more, label: "More", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
+        placeTip = Tooltip("", look: ink.look, mono: nil)
         super.init(frame: .zero)
+        placeTip.onlyWhenCut = true
+        placeTip.attach(to: place, saying: "")
         wantsLayer = true
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
-        title.font = .systemFont(ofSize: Look.Step.body.points, weight: .semibold)
-        title.textColor = NSColor(ink.look.text)
-        title.lineBreakMode = .byTruncatingTail
         place.font = .systemFont(ofSize: Look.Step.callout.points)
         place.textColor = NSColor(ink.look.textTertiary)
         place.lineBreakMode = .byTruncatingTail
         state.font = .systemFont(ofSize: Look.Step.footnote.points)
         state.textColor = NSColor(ink.look.textSecondary)
-        for view in [chip, title, place, glyph, state, more] as [NSView] {
+        for view in [place, glyph, state, more] as [NSView] {
             addSubview(view)
         }
     }
@@ -47,10 +47,9 @@ final class ChatHeader: NSView {
         true
     }
 
-    func show(title words: String, place where: String, state word: String?, mark: TabMark) {
-        title.stringValue = words
-        title.toolTip = words
+    func show(place where: String, state word: String?, mark: TabMark) {
         place.stringValue = `where`
+        placeTip.text = `where`
         state.stringValue = word ?? ""
         state.isHidden = word == nil
         glyph.mark = mark
@@ -74,20 +73,19 @@ final class ChatHeader: NSView {
         more.frame = more.frame(forAlignmentRect: NSRect(x: moreX, y: middle - Double(moreSize.height) / 2, width: Double(moreSize.width), height: Double(moreSize.height)))
         let glyphWidth = glyph.isHidden ? 0 : glyph.side, stateWidth = state.isHidden ? 0 : Double(state.fittingSize.width)
         let stateRoom = glyphWidth + stateWidth + (glyphWidth > 0 && stateWidth > 0 ? 6 : 0), end = moreX - 10 - (stateRoom > 0 ? stateRoom + 10 : 0)
-        chip.frame = NSRect(x: 16, y: middle - HarnessChip.height / 2, width: chip.width, height: HarnessChip.height)
-        let start = 16 + chip.width + 10
-        let titleWidth = min(Double(title.fittingSize.width), 420, max(0, end - start))
-        place(title, x: start, width: titleWidth)
-        let placeStart = start + titleWidth + 10, placeWidth = min(Double(self.place.fittingSize.width), end - placeStart)
+        let placeWidth = min(Double(self.place.fittingSize.width), end - Self.leading)
         self.place.isHidden = placeWidth < 40
-        place(self.place, x: placeStart, width: placeWidth)
-        var x = Self.wordsEnd(self.place.isHidden ? title : self.place) + 10
+        place(self.place, x: Self.leading, width: placeWidth)
+        var x = self.place.isHidden ? Self.leading : Self.wordsEnd(self.place) + 10
         if !glyph.isHidden {
             glyph.frame = NSRect(x: x, y: middle - glyph.side / 2, width: glyph.side, height: glyph.side)
             x += glyph.side + 6
         }
         if !state.isHidden { place(state, x: x - ChatInk.labelPadding, width: stateWidth) }
     }
+
+    /// Where the line starts.
+    static let leading = 16.0
 
     /// Where `label`'s words end: past its padding, at the width of its words, or of as many as
     /// fit before the ellipsis it cuts them with.

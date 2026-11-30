@@ -95,6 +95,14 @@ public final class SidebarRowCell: NSView {
         }
     }
 
+    /// The + in flight under this word while what it opens is asked, and shown; nil, at rest.
+    package var asking: String? {
+        didSet {
+            plus?.fly(asking)
+            showPlus()
+        }
+    }
+
     /// The row offers its +: under the pointer, or chosen while no other row is.
     private var offers = false
     private let name: String
@@ -189,7 +197,7 @@ public final class SidebarRowCell: NSView {
     }
 
     private func showPlus() {
-        plus?.isHidden = !offers && !held
+        plus?.isHidden = !offers && !held && asking == nil
     }
 
     private func repaint() {

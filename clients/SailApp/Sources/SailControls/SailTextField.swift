@@ -71,8 +71,11 @@ public final class SailTextField: NSView {
     private let label: String?
     private let placeholder: String
     private let mono: LabelFont
-    private(set) var hovered = false
-    private var hoverArea: NSTrackingArea?
+    private var hover: Hover?
+    /// The pointer is over its box.
+    var hovered: Bool {
+        hover?.inside == true
+    }
     private lazy var keysWatch = HolderWatch { [weak self] in self?.keysChanged() }
 
     public init(label: String?, placeholder: String, help: String? = nil, size: FieldSize = .regular, secure: Bool = false, look: Look, mono: LabelFont) {
@@ -95,6 +98,7 @@ public final class SailTextField: NSView {
         field.setAccessibilityLabel(label ?? placeholder)
         field.setAccessibilityHelp(help)
         addSubview(field)
+        hover = Hover(over: self, area: { [weak self] in self?.box ?? .zero }) { [weak self] in self?.needsDisplay = true }
         repaint()
     }
 
@@ -266,23 +270,6 @@ public final class SailTextField: NSView {
         repaint()
     }
 
-    override public func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: box, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self)
-        addTrackingArea(area)
-        hoverArea = area
-    }
-
-    override public func mouseEntered(with _: NSEvent) {
-        hovered = true
-        needsDisplay = true
-    }
-
-    override public func mouseExited(with _: NSEvent) {
-        hovered = false
-        needsDisplay = true
-    }
 }
 
 extension SailTextField: Marked {

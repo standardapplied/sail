@@ -188,6 +188,20 @@ import Testing
         #expect(list.onKey?(try Self.arrow(124)) == true && Self.ids(view.panel).contains("harbor/dock") && list.chosen == "harbor", "→ on shut harbor did not open it")
     }
 
+    /// The head's + (Create Project) and a workspace row's + stand on one centre line.
+    @Test func theHeadsPlusAndARowsPlusShareACentreLine() async throws {
+        let (view, window, _, _) = try await Self.shown()
+        defer { window.orderOut(nil) }
+        view.person = WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "127.0.0.1", creates: true)
+        view.panel.list.choose("harbor/dock")
+        view.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        let head = view.panel.createProject, row = try #require(try Self.cell("harbor/dock", in: view.panel).cell.plus)
+        try #require(!head.isHiddenOrHasHiddenAncestor && !row.isHiddenOrHasHiddenAncestor, "the head's + shown \(!head.isHidden), the row's \(!row.isHidden)")
+        let centres = [head, row].map { Double(($0.superview?.convert($0.alignmentRect(forFrame: $0.frame), to: nil) ?? .zero).midX) }
+        #expect(abs(centres[0] - centres[1]) < 0.5, "the head's + is centred at \(centres[0]), the row's at \(centres[1])")
+    }
+
     /// 1 and the Ruling: one + at a time, the row's under the pointer, else the chosen row's; the +
     /// whose popover is open is drawn pressed and stays while the pointer moves on.
     @Test func onePlusShowsAtATime() async throws {
@@ -305,6 +319,29 @@ import Testing
         try NewSessionPanelTests.press(try #require(pier.cell.plus))
         try #require(await RunnerTabTests.until { view.newSession.isOpen }, "pier's + opened nothing")
         #expect(view.newSession.workspace == "pier" && view.project.list.chosen == "pier" && view.panel.list.chosen == "harbor/pier")
+    }
+
+    /// While what starts is asked, the panel row's + is in flight as the page row's is (the same
+    /// button, spinner and word), shown though another row is chosen; once the panel opens both are
+    /// at rest.
+    @Test func thePanelsPlusSaysItIsAskingAsThePagesDoes() async throws {
+        let (view, window, server, _) = try await Self.shown(also: [try Exchange("workspace-agents-dock")])
+        defer { window.orderOut(nil) }
+        let held = Held(server, holding: "agents")
+        view.client = SailClient(transport: held, token: "tok")
+        view.panel.list.choose("harbor/dock")
+        try NewSessionPanelTests.press(try #require(try Self.cell("harbor/dock", in: view.panel).cell.plus))
+        view.panel.list.choose("harbor/pier")
+        func flying(_ plus: NSView?) -> String? {
+            (plus as? SailButton).flatMap { $0.isHiddenOrHasHiddenAncestor ? nil : $0.busyWord }
+        }
+        try #require(await RunnerTabTests.until { flying(view.panel.plus("harbor", "dock")) == NewSessionWords.asking }, "the panel's + never said it was asking")
+        let plus = try #require(view.panel.plus("harbor", "dock") as? SailButton)
+        plus.layoutSubtreeIfNeeded()
+        #expect(plus.spinner.layer.isHidden == false, "the panel's + is in flight with no spinner")
+        held.release()
+        try #require(await RunnerTabTests.until { view.newSession.isOpen }, "the answer opened nothing")
+        #expect(flying(view.panel.plus("harbor", "dock")) == nil && (view.project.plus("dock") as? SailButton)?.busyWord == nil, "a + stayed in flight")
     }
 
     /// 1: at the least window, with the panel slid over the content, a row's + keeps the panel there

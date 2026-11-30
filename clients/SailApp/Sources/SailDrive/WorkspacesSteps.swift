@@ -984,8 +984,9 @@ extension Driver {
     /// The Workspaces card while the app checks the session it holds, on the pane already chosen
     /// (`waitForSignIn(at:)` is what a launch calls; the launch's own order, the mark made under
     /// the hidden pane and then shown, is `ControlsTests.theMarkDrawsOnlyWhileItCanBeSeen`'s): Sail's
-    /// mark alone in the card, the same mark in each look and in that look, and what it draws centred
-    /// on the card's centre: the sigma's ink and the label's, each, as AppKit draws the window's
+    /// mark alone in the card, the same mark in each look and in that look, and what it draws placed
+    /// on the card's centre: the label's ink centred, the sigma's where Mast's stands in its box (its
+    /// ink's middle 47 of Mast's 100 units, 3 left of the box's), as AppKit draws the window's
     /// content at 1x and at 2x, within half a backing pixel (or half a drawn pixel where that is
     /// coarser), so a one-point miss fails at either. The 2x drawing is `<name>-<look>.png`. Then the
     /// mark draws itself with motion on and holds still with it reduced, whatever the runner's
@@ -1024,23 +1025,24 @@ extension Driver {
 
     /// Where the sigma's ink and the label's stand from `card`'s centre, in points, in `image` (the
     /// window's content drawn at `scale`), and whether each is within half a backing pixel, or half
-    /// a drawn pixel where that is coarser.
+    /// a drawn pixel where that is coarser, of where it should: the label on the centre, the sigma
+    /// where Mast's ink stands in Mast's box.
     private func centring(of mark: BrandMark, on card: NSView, in image: NSBitmapImageRep?, at scale: Double) -> (Bool, String) {
         guard let image, let content = shell.window.contentView else { return (false, "at \(Int(scale))x nothing was drawn") }
         let across = card.convert(card.bounds, to: mark), centre = Double(card.convert(card.bounds, to: content).midX)
         let bound = 0.5 / min(Double(shell.window.backingScaleFactor), scale)
-        let bands = [
-            ("sigma", NSRect(x: across.minX, y: 0, width: across.width, height: mark.markSide)),
-            ("label", NSRect(x: across.minX, y: mark.markSide, width: across.width, height: Double(mark.bounds.height) - mark.markSide)),
+        let bands: [(String, NSRect, Double)] = [
+            ("sigma", NSRect(x: across.minX, y: 0, width: across.width, height: mark.markSide), (47.0 - 50) / 100 * mark.markSide),
+            ("label", NSRect(x: across.minX, y: mark.markSide, width: across.width, height: Double(mark.bounds.height) - mark.markSide), 0),
         ]
         var within = true
-        let found = bands.map { name, band -> String in
+        let found = bands.map { name, band, off -> String in
             guard let ink = Self.inkCentre(in: image, of: content, region: mark.convert(band, to: content), scale: scale) else {
                 within = false
                 return "the \(name) drew nothing"
             }
-            within = within && abs(ink - centre) <= bound
-            return String(format: "the %@'s ink %+.2f", name, ink - centre)
+            within = within && abs(ink - centre - off) <= bound
+            return String(format: "the %@'s ink %+.2f (%+.2f wanted)", name, ink - centre, off)
         }
         return (within, "at \(Int(scale))x " + found.joined(separator: " and ") + String(format: " pt from the card's centre (within %.2f)", bound))
     }

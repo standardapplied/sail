@@ -5,8 +5,9 @@ import SailLook
 import SailWorkbench
 
 /// A chat's one state glyph (frame 1b), the same in the strip, the header, the strip's fade and the
-/// menus: needs you a red dot in its halo, working the teal arc (turning, still while motion is
-/// reduced), an unseen turn a green dot, error a red ring, ended a grey square; none draws nothing.
+/// menus: needs you a red dot in its halo, working the working ink's arc (turning, still while
+/// motion is reduced), an unseen turn a green dot, error a red ring, ended a grey square; none
+/// draws nothing.
 @MainActor
 final class StateGlyph: NSView {
     var look: Look {
@@ -73,7 +74,7 @@ final class StateGlyph: NSView {
         halo.path = mark == .needsYou ? CGPath(ellipseIn: box.insetBy(dx: -reach, dy: -reach), transform: nil) : nil
         halo.fillColor = NSColor(Tint(look.error, alpha: 0.22)).cgColor
         CATransaction.commit()
-        ring.paint(SpinnerInk(track: Self.paint(.working, look: look).ring ?? Tint(look.info), arc: Tint(look.info)))
+        ring.paint(.working(look))
         ring.place(at: CGPoint(x: side / 2, y: side / 2), hidden: mark != .working)
         ring.turn(mark == .working)
     }
@@ -83,7 +84,7 @@ final class StateGlyph: NSView {
         switch mark {
         case .none: (nil, nil)
         case .needsYou: (Tint(look.error), nil)
-        case .working: (nil, Tint(look.info, alpha: 0.3))
+        case .working: (nil, SpinnerInk.working(look).track)
         case .unseenTurn: (Tint(look.success), nil)
         case .error: (nil, Tint(look.error))
         case .ended: (look.separatorStrong, nil)
@@ -120,23 +121,22 @@ final class StateGlyph: NSView {
         guard mark == .working else { return }
         context.translateBy(x: box.minX, y: box.minY)
         context.addPath(SpinnerRing.quarter(size: Double(box.width), width: stroke))
-        context.setStrokeColor(NSColor(Tint(look.info)).cgColor)
+        context.setStrokeColor(NSColor(SpinnerInk.working(look).arc).cgColor)
         context.strokePath()
         context.translateBy(x: -box.minX, y: -box.minY)
     }
 }
 
-/// The mark a chat's state shows in its header, where the person is looking: its turn's end as
-/// an unseen turn's green, since the header is the chat shown.
+/// The mark a chat's state shows in its header, where the person is looking: none while the chat
+/// waits on them, idle or its turn ended, which they see.
 enum ChatStateMark {
     static func mark(_ state: ChatState?) -> TabMark {
         switch state {
         case .needsYou?: .needsYou
         case .working?: .working
-        case .yourTurn?: .unseenTurn
         case .error?: .error
         case .ended?: .ended
-        case .idle?, nil: .none
+        case .yourTurn?, .idle?, nil: .none
         }
     }
 }

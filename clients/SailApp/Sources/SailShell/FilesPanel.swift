@@ -894,17 +894,21 @@ final class FilesLineView: NSView {
         button.frame = NSRect(x: rightToLeft ? start : width - start - Double(size.width), y: y, width: Double(size.width), height: Double(size.height))
     }
 
+    /// Its square's ink: a wait's accent, the error's, or the quiet tertiary; nil with no square.
+    var tone: Tint? {
+        switch shown?.mark {
+        case .waiting?: SpinnerInk.working(look).arc
+        case .bad?: Tint(look.error)
+        case .quiet?: look.textTertiary
+        default: nil
+        }
+    }
+
     override func draw(_: NSRect) {
         guard let shown else { return }
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = Double(bounds.width)
         let start = Self.margin + Self.inset, mark = markWidth
         let firstLine = Self.above + firstRow(width) / 2
-        let tone: Tint? = switch shown.mark {
-        case .waiting: Tint(look.info)
-        case .bad: Tint(look.error)
-        case .quiet: look.textTertiary
-        default: nil
-        }
         if let tone {
             NSColor(tone).setFill()
             NSRect(x: rightToLeft ? width - start - Self.square : start, y: firstLine - Self.square / 2, width: Self.square, height: Self.square).fill()
