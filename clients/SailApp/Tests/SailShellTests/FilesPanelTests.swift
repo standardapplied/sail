@@ -11,7 +11,7 @@ import SailTerminalWire
 import SailWorkbench
 import Testing
 
-/// A workspace's files panel: in the workspace's tab at its leading edge (⌃⌘S, one View item that
+/// A workspace's files panel: in the workspace's tab at its trailing edge (⌃⌘S, one View item that
 /// says what it will do in front), a plain tree the workspace's files fill and follow over the
 /// runner's door, the one quiet line only when the tree is not the workspace's live truth, and
 /// nothing redrawn by a tick that changes nothing.
@@ -103,23 +103,31 @@ import Testing
             bench.toggleFiles(nil)
             let panel = try #require(Self.panel(bench), "no panel at \(width)")
             let tab = try #require(panel.superview)
-            let box = tab.convert(panel.frame, to: bench), below = 600 - ChatHeader.height
+            let box = tab.convert(panel.frame, to: bench), below = 600 - WorkbenchBar.height
             let rtl = direction == .rightToLeft
-            #expect(near(Double(box.width), FilesPanel.width) && near(Double(box.height), below) && near(Double(box.minY), ChatHeader.height), "\(width) \(direction): \(box)")
+            #expect(near(Double(box.width), FilesPanel.width) && near(Double(box.height), below) && near(Double(box.minY), WorkbenchBar.height), "\(width) \(direction): \(box)")
             #expect(near(Double(rtl ? box.minX : box.maxX), rtl ? 0 : width), "\(width) \(direction): not at the trailing edge: \(box)")
-            #expect(bench.bar.panel == FilesPanel.width, "\(width) \(direction): the bar does not head the panel")
+            let bar = bench.bar
+            #expect(bar.panel == FilesPanel.width, "\(width) \(direction): the bar does not head the panel")
             for look in [Look.light, .dark] {
                 bench.look = look
+                #expect(bench.bar === bar && bar.look == look, "\(width) \(direction): a change of look made the bar again, or left it in the old look")
                 bench.bar.layoutSubtreeIfNeeded()
                 let heading = [bench.bar.root, bench.bar.files, bench.bar.more].map { bench.bar.convert($0.alignmentRect(forFrame: $0.frame), to: bench) }
                 #expect(heading.allSatisfy { $0.minX >= box.minX - 0.5 && $0.maxX <= box.maxX + 0.5 }, "\(width) \(direction) \(look == .dark ? "dark" : "light"): the panel's header \(heading) is not over the panel \(box)")
             }
+            let turned: NSUserInterfaceLayoutDirection = rtl ? .leftToRight : .rightToLeft
+            #expect(panel.userInterfaceLayoutDirection == direction, "\(width) \(direction): the panel lays out \(panel.userInterfaceLayoutDirection)")
+            bench.userInterfaceLayoutDirection = turned
+            #expect(panel.userInterfaceLayoutDirection == turned && bar.userInterfaceLayoutDirection == turned && bar.more.userInterfaceLayoutDirection == turned,
+                    "\(width): turned \(turned), the panel lays out \(panel.userInterfaceLayoutDirection), the bar \(bar.userInterfaceLayoutDirection)")
+            bench.userInterfaceLayoutDirection = direction
             let floating = width < FilesPanel.width + WorkbenchView.filesBeside
             #expect(panel.floating == floating && panel.shadowView.isHidden == !floating, "\(width): floating \(panel.floating)")
             if let pane = bench.focused {
                 let terminal = pane.superview?.convert(pane.frame, to: bench) ?? .zero
                 let room = floating ? width : width - FilesPanel.width
-                #expect(near(Double(terminal.width), room) && near(Double(terminal.height), below) && near(Double(terminal.minY), ChatHeader.height), "\(width) \(direction): the terminals have \(terminal), not \(room) wide under the bar")
+                #expect(near(Double(terminal.width), room) && near(Double(terminal.height), below) && near(Double(terminal.minY), WorkbenchBar.height), "\(width) \(direction): the terminals have \(terminal), not \(room) wide under the bar")
                 if !floating {
                     #expect(near(Double(rtl ? terminal.maxX : terminal.minX), rtl ? width : 0) && !terminal.intersects(box.insetBy(dx: 1, dy: 1)), "\(width): the terminals under the panel")
                 }
@@ -159,6 +167,39 @@ import Testing
         _ = shell
     }
 
+    /// A click on the bar's Files shows or hides the files and leaves the keys where they were;
+    /// View ▸ Show Files and its key give the tree the keys, and putting the files away by either
+    /// gives them back to the terminal.
+    @Test func theFilesButtonLeavesTheKeysWhereTheyWere() throws {
+        let door = try FakeRunnerDoor(person: "uday")
+        let (shell, bench) = try Self.shell(door)
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = bench
+        defer { window.orderOut(nil) }
+        let terminal = try #require(bench.focused).terminal, files = bench.bar.files
+        window.makeFirstResponder(terminal)
+        let inTree = { (window.firstResponder as? NSView).map { view in Self.panel(bench).map { view.isDescendant(of: $0) } ?? false } ?? false }
+        func press() throws {
+            #expect(NSApp.sendAction(try #require(files.action), to: files.target, from: files), "Files' press reached nothing")
+        }
+        #expect(files.namesKey && files.tooltip?.chip.showsHint == true, "Files' tooltip does not name View ▸ Show Files' ⌃⌘S")
+        try press()
+        #expect(bench.filesPanelShown && window.firstResponder === terminal, "the click on Files took the keys from the terminal: \(String(describing: window.firstResponder))")
+        try press()
+        #expect(!bench.filesPanelShown && window.firstResponder === terminal, "the click on Files that hid them moved the keys")
+        let item = NSMenuItem(title: "Show Files", action: #selector(ShellApp.toggleSidebar(_:)), keyEquivalent: "s")
+        _ = shell
+        bench.toggleFiles(item)
+        #expect(bench.filesPanelShown && inTree(), "View ▸ Show Files did not give the tree the keys")
+        try press()
+        #expect(!bench.filesPanelShown && window.firstResponder === terminal, "Files hid the tree holding the keys, and the keys did not come back to the terminal")
+        bench.toggleFiles(item)
+        window.sendEvent(try NewSessionPanelTests.escape())
+        #expect(bench.filesPanelShown && inTree(), "Escape in the tree beside the terminals put it away or moved its keys")
+        bench.toggleFiles(item)
+        #expect(!bench.filesPanelShown && window.firstResponder === terminal, "View ▸ Hide Files did not give the keys back to the terminal")
+    }
+
     /// The bar is View ▸ ⌃⌘S over every tab: Files says the item's title or, off, its reason, and is
     /// held pressed while the files show; a press shows or hides them; ⋯ is the tab's menu. Its
     /// line says the focused pane: a workspace's terminal its workspace and project, one of this
@@ -182,30 +223,66 @@ import Testing
         let parts = bench.barShown.parts
         #expect(parts.count == 3 && parts.dropFirst().allSatisfy { $0.width == 26 && $0.height == 26 } && parts.allSatisfy { bar.bounds.contains($0) }
             && zip(parts, parts.dropFirst()).allSatisfy { !$0.intersects($1) }, "the drive reads the line, Files and ⋯ at \(parts), not apart 26 pt boxes in \(bar.bounds)")
+        try #require(parts.count == 3, "the drive reads \(parts.count) parts")
+        #expect(near(Double(parts[2].minX - parts[1].maxX), 10) && near(Double(bar.bounds.maxX - parts[2].maxX), 12), "closed, Files is \(parts[2].minX - parts[1].maxX) pt before ⋯, not the bar's 10")
         let workspace = try #require(bench.focused).frame
         try press()
         #expect(bench.filesPanelShown && Self.panel(bench)?.isHidden == false && bar.panel == FilesPanel.width, "pressed, the files do not show under their header")
+        let open = bench.barShown.parts
+        try #require(open.count == 3, "open, the drive reads \(open.count) parts")
+        #expect(near(Double(open[2].minX - open[1].maxX), 6) && near(Double(bar.bounds.maxX - open[2].maxX), 12), "open, Files is \(open[2].minX - open[1].maxX) pt before ⋯, not the panel header's 6")
+        let tree = try #require(Self.panel(bench)).tree
+        #expect(!bar.root.isHidden && bar.root.stringValue == tree.rootName, "the panel's header names \(bar.root.stringValue), its tree \(tree.rootName)")
         agrees("shown")
         try press()
         #expect(!bench.filesPanelShown && Self.panel(bench)?.isHidden == true && bar.panel == nil, "pressed again, the files still show")
         agrees("put away")
         #expect(bar.more.target === bench && bar.more.action == #selector(WorkbenchView.openTabMenu))
-        bench.nameOfThisMac = { "Uday’s MacBook Pro" }
+        bench.nameOfThisMac = "Uday’s MacBook Pro"
         let macPane = bench.model.newTab(session: "mac-1", place: .thisMac(folder: NSHomeDirectory()))
         try #require(bench.makeView(try #require(bench.model.panes[macPane]), start: .attach, points: 15) != nil, "no terminal for this Mac's tab")
         bench.apply()
         agrees("this Mac's tab")
         #expect(!files.isEnabled && files.why == "Files are for workspaces; this tab is this Mac's." && bar.place.stringValue == "Uday’s MacBook Pro · ~", "this Mac's tab says \(bar.place.stringValue)")
         let mac = try #require(bench.focused).frame
-        #expect(near(Double(mac.height), Double(workspace.height)) && near(Double(mac.height), 600 - ChatHeader.height), "the terminal is \(mac.height) pt here and \(workspace.height) pt in the workspace's tab")
+        #expect(near(Double(mac.height), Double(workspace.height)) && near(Double(mac.height), 600 - WorkbenchBar.height), "the terminal is \(mac.height) pt here and \(workspace.height) pt in the workspace's tab")
         let first = try #require(bench.model.selectedTab?.focused)
         let split = bench.model.split(.sideBySide, session: "mac-2", place: .thisMac(folder: "/tmp"), in: bench.room, minimum: CGSize(width: 100, height: 100), scale: 2)
         let second = try #require(split)
         bench.makeView(try #require(bench.model.panes[second]), start: .attach, points: 15)
         bench.apply()
-        #expect(bar.place.stringValue == "Uday’s MacBook Pro · /tmp" && bench.subviews.filter { $0 is ChatHeader }.count == 1, "split, the bar says \(bar.place.stringValue)")
+        #expect(bar.place.stringValue == "Uday’s MacBook Pro · /tmp" && bench.subviews.filter { $0 is WorkbenchBar }.count == 1, "split, the bar says \(bar.place.stringValue)")
         bench.change { $0.focus(first) }
         #expect(bar.place.stringValue == "Uday’s MacBook Pro · ~", "the first pane focused, the bar says \(bar.place.stringValue)")
+        let agent = bench.model.newTab(session: "uday-dock-2", place: .workspace(project: "harbor", name: "dock"), agent: AgentStart(harness: "claude-code", display: "Claude Code", mode: "default"))
+        bench.makeView(try #require(bench.model.panes[agent]), start: .attach, points: 15)
+        bench.apply()
+        #expect(bar.place.stringValue == "Claude Code · dock · harbor", "an agent's terminal: the bar says \(bar.place.stringValue), not its agent first as a chat's does")
+    }
+
+    /// Files' icon shows the panel on the side it opens: right to left, the mirror image of left to
+    /// right; and the tree's chosen mark stands a hairline clear of the panel's separator.
+    @Test func filesShowsThePanelsSideAndTheMarkClearsTheSeparator() throws {
+        let door = try FakeRunnerDoor(person: "uday")
+        let (shell, bench) = try Self.shell(door)
+        let files = bench.bar.files
+        func drawn(_ direction: NSUserInterfaceLayoutDirection) throws -> NSBitmapImageRep {
+            files.userInterfaceLayoutDirection = direction
+            let bitmap = try #require(files.bitmapImageRepForCachingDisplay(in: files.bounds))
+            files.cacheDisplay(in: files.bounds, to: bitmap)
+            return bitmap
+        }
+        let ltr = try drawn(.leftToRight), rtl = try drawn(.rightToLeft)
+        func alpha(_ bitmap: NSBitmapImageRep, _ x: Int, _ y: Int) -> Double {
+            Double(bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0)
+        }
+        let width = ltr.pixelsWide, height = ltr.pixelsHigh
+        let unlike = (0 ..< width).flatMap { x in (0 ..< height).map { y in abs(alpha(ltr, x, y) - alpha(rtl, x, y)) } }.max() ?? 0
+        let unmirrored = (0 ..< width).flatMap { x in (0 ..< height).map { y in abs(alpha(ltr, x, y) - alpha(rtl, width - 1 - x, y)) } }.max() ?? 1
+        #expect(unlike > 0.5 && unmirrored < 0.25, "right to left, Files' icon is not the mirror of left to right's: \(unlike) apart as drawn, \(unmirrored) mirrored")
+        bench.toggleFiles(nil)
+        #expect(Self.panel(bench)?.list.barInset == Look.hairline, "the chosen mark stands on the panel's separator")
+        _ = shell
     }
 
     /// The tree is the workspace's: listed over the door, folders first, and when an entry appears in

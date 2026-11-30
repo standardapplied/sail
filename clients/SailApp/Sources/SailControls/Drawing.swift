@@ -120,12 +120,18 @@ package enum Draw {
     /// A disclosure's chevron filling `rect`: down while open, else pointing along the line, mirrored
     /// right to left.
     package static func disclosure(open: Bool, in rect: NSRect, ink: Tint, rightToLeft: Bool) {
-        guard !open, rightToLeft else { return icon(open ? .down : .right, in: rect, ink: ink) }
+        let shown = open ? LineIcon.down : .right
+        icon(shown, in: rect, ink: ink, mirrored: rightToLeft && shown.mirrors)
+    }
+
+    /// One of the design's line icons filling `rect`, mirrored about its middle when `mirrored`.
+    package static func icon(_ icon: LineIcon, in rect: NSRect, ink: Tint, mirrored: Bool) {
+        guard mirrored else { return self.icon(icon, in: rect, ink: ink) }
         let context = NSGraphicsContext.current?.cgContext
         context?.saveGState()
         context?.translateBy(x: rect.midX * 2, y: 0)
         context?.scaleBy(x: -1, y: 1)
-        icon(.right, in: rect, ink: ink)
+        self.icon(icon, in: rect, ink: ink)
         context?.restoreGState()
     }
 

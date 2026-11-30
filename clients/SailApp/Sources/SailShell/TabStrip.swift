@@ -481,6 +481,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     private var inset: Double {
         chat ? Self.chatTitleInset : Self.titleInset
     }
+
     /// The selected tab's bar, as thick as the rail's.
     static let barHeight = 2.0
 
@@ -572,8 +573,9 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     }
 
     /// The title becomes a field where it is: the same font and baseline, centred between the
-    /// title's insets as the title is, in the tab's own pill ringed in the accent. Return, a click elsewhere or another tab selected names the tab
-    /// what it holds (nothing clears the name); Escape leaves the name as it was.
+    /// title's insets as the title is, in the tab's own pill ringed in the accent. Return, a click
+    /// elsewhere or another tab selected names the tab what it holds (nothing clears the name);
+    /// Escape leaves the name as it was.
     public func rename() {
         guard field == nil else { return }
         layoutSubtreeIfNeeded()

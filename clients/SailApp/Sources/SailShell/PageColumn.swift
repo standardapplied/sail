@@ -4,12 +4,12 @@ import SailLook
 
 /// The one skeleton every page of Workspaces is drawn in, so none is drawn its own way: a column
 /// across the page with its padding around it, the page's head and everything under it sharing
-/// that column, each part spanning it. The head is the page's
-/// title in Newsreader and at most one line under it at the leading edge, its buttons at the
-/// trailing edge, 20 pt between them (the design's `.ph`); the foot, a keycap tall, its count at the
-/// leading edge and its keys at the trailing edge. A Workspaces page is drawn in this view, pinned
-/// to its edges. A stack's width alignment holds no part to the column by itself: This Mac's head,
-/// never pinned to it, hugged its words and stood at the right of a wide window.
+/// that column, each part spanning it. The head is the page's title in Newsreader and at most one
+/// line under it at the leading edge, its buttons at the trailing edge, 20 pt between them (the
+/// design's `.ph`); the foot, a keycap tall, its count at the leading edge and its keys at the
+/// trailing edge. A Workspaces page is drawn in this view, pinned to its edges. A stack's width
+/// alignment holds no part to the column by itself: This Mac's head, never pinned to it, hugged
+/// its words and stood at the right of a wide window.
 @MainActor
 package final class PageColumn: NSView {
     package static let padding = (top: 26.0, sides: 32.0, bottom: 20.0), listGap = 18.0, footGap = 12.0
@@ -55,11 +55,11 @@ package final class PageColumn: NSView {
         addSubview(column)
         let above = column.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -Self.padding.bottom)
         above.priority = WorkspacesView.yields
-        let spans = column.widthAnchor.constraint(equalTo: widthAnchor, constant: -2 * Self.padding.sides)
+        let spans = column.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.padding.sides)
         spans.priority = Self.fills
         NSLayoutConstraint.activate([
-            column.centerXAnchor.constraint(equalTo: centerXAnchor), spans,
-            column.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -2 * Self.padding.sides),
+            column.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.padding.sides), spans,
+            column.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Self.padding.sides),
             column.topAnchor.constraint(equalTo: topAnchor, constant: Self.padding.top), above,
         ])
     }

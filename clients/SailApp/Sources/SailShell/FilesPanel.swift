@@ -127,6 +127,7 @@ final class FilesPanel: NSView {
         addSubview(scroll)
         addSubview(line)
         list.returnKeyShown = false
+        list.barInset = Look.hairline
         list.onKey = { [weak self] event in self?.key(event) ?? false }
         list.onKeys = { [weak self] in
             guard let self else { return }
@@ -528,8 +529,13 @@ final class FilesPanel: NSView {
         }
     }
 
+    /// Escape puts away a panel floating over the terminals; beside them it goes on up the chain.
+    /// AppKit's views do not answer the command themselves, so calling `super` for it throws.
     override func cancelOperation(_ sender: Any?) {
-        guard floating else { return super.cancelOperation(sender) }
+        guard floating else {
+            nextResponder?.doCommand(by: #selector(cancelOperation(_:)))
+            return
+        }
         onDismiss()
     }
 

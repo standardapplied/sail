@@ -2,7 +2,6 @@ import AppKit
 import Foundation
 import SailAPI
 import SailControls
-import SailFiles
 import SailChat
 import SailKitTestSupport
 import SailLook
@@ -395,7 +394,7 @@ import Testing
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
         Self.settle(view)
-        let header = try Self.bar(view.headerWords, width: width)
+        let header = try Self.bar(view.barWords, width: width)
         #expect(!header.state.isHidden && !header.glyph.isHidden, "no state at \(width)")
         #expect(header.state.frame.width == header.state.fittingSize.width && header.state.frame.maxX <= header.files.frame.minX, "the state is cut or under Files at \(width): \(header.state.frame)")
         let word = try #require(try Self.ink(in: header, header.state.frame), "no state's word at \(width)")
@@ -410,16 +409,21 @@ import Testing
 
     /// While the files panel shows, the bar's trailing 236 pt over it are its header: the panel's
     /// surface, its separator up the bar's full height, the folder's name 14 pt past it, Files and
-    /// ⋯ at its end; the line is cut 12 pt before it. Closed, the line runs to Files.
+    /// ⋯ at its end; the line is cut 12 pt before it. Closed, the line runs to Files. The line's
+    /// tooltip says it whole only while it is cut.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theBarHeadsTheFilesPanelUnderIt(_ name: String, _ look: Look) throws {
+        let short = try Self.bar(BarWords(place: "dock · harbor"), width: 900, look: look)
+        #expect(short.place.toolTip == nil && short.placeTip.text == "dock · harbor" && !short.placeTip.shows, "\(name): the whole line's tooltip shows")
         let long = String(repeating: "Claude Code · dock · harbor · started 10:14 AM · ", count: 6)
-        let header = try Self.bar((long, nil, .none), width: 900, look: look)
+        let header = try Self.bar(BarWords(place: long), width: 900, look: look)
         #expect(header.root.isHidden && header.place.frame.maxX <= header.files.alignmentRect(forFrame: header.files.frame).minX - 10 + 0.5, "\(name) closed: the line \(header.place.frame), Files \(header.files.frame)")
+        #expect(header.place.toolTip == nil && header.placeTip.text == long && header.placeTip.shows, "\(name): the cut line's tooltip does not show")
+        header.root.stringValue = "~/workspace"
         header.panel = FilesPanel.width
         header.layoutSubtreeIfNeeded()
         let segment = 900 - FilesPanel.width, files = header.files.alignmentRect(forFrame: header.files.frame), more = header.more.alignmentRect(forFrame: header.more.frame)
-        #expect(!header.root.isHidden && header.root.stringValue == FileTree.rootName && abs(Double(header.root.frame.minX) - segment - 14) < 0.5, "\(name): the folder's name at \(header.root.frame)")
+        #expect(!header.root.isHidden && abs(Double(header.root.frame.minX) - segment - 14) < 0.5, "\(name): the folder's name at \(header.root.frame)")
         #expect(Double(files.minX) > Double(header.root.frame.maxX) && Double(more.maxX) <= 900 - 12 + 0.5 && Double(files.minX) > segment, "\(name): Files \(files) and ⋯ \(more) are not in the panel's header")
         #expect(Double(header.place.frame.maxX) <= segment - 12 + 0.5 && header.place.frame.width < header.place.fittingSize.width, "\(name): the line \(header.place.frame) is not cut before the panel's header")
         let bitmap = try #require(header.bitmapImageRepForCachingDisplay(in: header.bounds))
@@ -431,16 +435,16 @@ import Testing
             return abs(drawn.redComponent - wanted.redComponent) + abs(drawn.greenComponent - wanted.greenComponent) + abs(drawn.blueComponent - wanted.blueComponent) < 0.06
         }
         #expect(near(colour(segment + 4, 6), NSColor(Tint(look.surface))) && near(colour(segment - 4, 6), NSColor(look.canvas)), "\(name): the panel's header is not on the panel's surface")
-        for y in [2.0, ChatHeader.height / 2, ChatHeader.height - 4] {
+        for y in [2.0, WorkbenchBar.height / 2, WorkbenchBar.height - 4] {
             #expect(!near(colour(segment, y), NSColor(Tint(look.surface))) && !near(colour(segment, y), NSColor(look.canvas)), "\(name): no separator at \(segment), \(y)")
         }
     }
 
     /// A bar `width` wide saying `words`, laid out.
-    static func bar(_ words: (place: String, state: String?, mark: TabMark), width: Double, look: Look = .light) throws -> ChatHeader {
-        let header = ChatHeader(ink: ChatInk(look: look, mono: try LabelFont(directory: LookTests.fonts)))
-        header.frame = NSRect(x: 0, y: 0, width: width, height: ChatHeader.height)
-        header.show(place: words.place, state: words.state, mark: words.mark)
+    static func bar(_ words: BarWords, width: Double, look: Look = .light) throws -> WorkbenchBar {
+        let header = WorkbenchBar(ink: ChatInk(look: look, mono: try LabelFont(directory: LookTests.fonts)))
+        header.frame = NSRect(x: 0, y: 0, width: width, height: WorkbenchBar.height)
+        header.show(words)
         header.layoutSubtreeIfNeeded()
         return header
     }
@@ -790,7 +794,7 @@ import Testing
         let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
         #expect(!view.empty.isHidden && view.rows.isHidden, "\(name)")
         #expect(view.empty.title.stringValue == "Start a conversation in dock")
-        #expect(view.headerWords.place == "in dock · harbor · Claude Code" && view.headerWords.state == nil && view.headerWords.mark == .none)
+        #expect(view.barWords == BarWords(place: "Claude Code · dock · harbor"), "the bar says \(view.barWords)")
         #expect(view.composer.placeholder.stringValue == "Ask Claude Code to change, explain or build something in harbor")
     }
 

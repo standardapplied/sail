@@ -59,17 +59,17 @@ public final class WorkbenchView: NSView {
     /// The bar over the tabs (``showBar()``).
     private(set) lazy var bar = makeBar()
 
-    /// The bar lays out as the workbench does, whose direction places the files panel, so the
-    /// panel's header in the bar stands over the panel on either side.
+    /// The one direction the bar and every files panel lay out in, as the workbench places the
+    /// panels by it: the panel's header in the bar stands over the panel on either side, and the
+    /// panel's separator on its inner edge.
     override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             bar.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            bar.needsLayout = true
-            bar.needsDisplay = true
+            tabViews.values.forEach { $0.files?.userInterfaceLayoutDirection = userInterfaceLayoutDirection }
         }
     }
-    /// This Mac's name, said in the bar of its tabs.
-    var nameOfThisMac: @MainActor () -> String = LocalProjectView.current
+    /// This Mac's name, said in the bar of its tabs: asked of the system once.
+    lazy var nameOfThisMac = LocalProjectView.current()
     private var shownSelected: TabID?
     private let banner: Card
     private let emptyLabel = NSTextField(labelWithString: "No terminal is open")
@@ -389,6 +389,7 @@ public final class WorkbenchView: NSView {
 
     private func layout(_ tab: Tab, in view: TabView) {
         tabLayouts += 1
+        if view.frame != roomFrame { view.frame = roomFrame }
         let give = filePaneGive(of: tab, in: view, panelWidth: filesBesideWidth(of: tab, in: view))
         let room = placeFiles(of: tab, in: view, trailing: give)
         placeFilePane(of: tab, in: view, room: room, give: give)
@@ -410,8 +411,7 @@ public final class WorkbenchView: NSView {
 
     func tabView(_ id: TabID) -> TabView {
         if let view = tabViews[id] { return view }
-        let room = TabView(frame: NSRect(x: 0, y: ChatHeader.height, width: Double(bounds.width), height: max(0, Double(bounds.height) - ChatHeader.height)))
-        room.autoresizingMask = [.width, .height]
+        let room = TabView(frame: roomFrame)
         room.onDrag = { [weak self] path, position in self?.drag(path, to: position) }
         room.onDragEnded = { [weak self] in self?.keepSoon() }
         addSubview(room, positioned: .below, relativeTo: banner)
@@ -552,7 +552,12 @@ public final class WorkbenchView: NSView {
 
     /// A tab's room, under the bar.
     package var room: CGSize {
-        CGSize(width: Double(bounds.width), height: max(0, Double(bounds.height) - ChatHeader.height))
+        CGSize(width: Double(bounds.width), height: max(0, Double(bounds.height) - WorkbenchBar.height))
+    }
+
+    /// Where a tab's view stands: its room, under the bar.
+    private var roomFrame: NSRect {
+        NSRect(origin: NSPoint(x: 0, y: WorkbenchBar.height), size: room)
     }
 
     /// The least a pane of the selected tab may be: 10 columns by 3 rows and the padding, at the
@@ -630,7 +635,7 @@ public final class WorkbenchView: NSView {
             let metrics = pane.terminal.metrics
             return Double(metrics.padding.height + metrics.height) / metrics.scale
         }.max() ?? 0
-        bannerTop.constant = ChatHeader.height + max(Look.Space.x3l, firstRow + Look.Space.s)
+        bannerTop.constant = WorkbenchBar.height + max(Look.Space.x3l, firstRow + Look.Space.s)
         told = sentence
         banner.show(sentence)
         Task { [weak self] in
@@ -1039,7 +1044,7 @@ public final class WorkbenchView: NSView {
         empty.spacing = Look.Space.m
         empty.translatesAutoresizingMaskIntoConstraints = false
         banner.translatesAutoresizingMaskIntoConstraints = false
-        bannerTop = banner.topAnchor.constraint(equalTo: topAnchor, constant: ChatHeader.height + Look.Space.x3l)
+        bannerTop = banner.topAnchor.constraint(equalTo: topAnchor, constant: WorkbenchBar.height + Look.Space.x3l)
         addSubview(empty)
         addSubview(bar)
         addSubview(banner)
@@ -1073,12 +1078,7 @@ public final class WorkbenchView: NSView {
         newTerminal.look = look
         banner.look = look
         strip.look = look
-        if bar.look != look {
-            let old = bar
-            bar = makeBar()
-            replaceSubview(old, with: bar)
-            showBar()
-        }
+        bar.look = look
         panes.values.forEach { $0.look = look }
         repaintChats()
         tabViews.values.forEach { $0.paint(look) }

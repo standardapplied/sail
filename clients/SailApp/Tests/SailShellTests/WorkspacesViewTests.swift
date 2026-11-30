@@ -123,7 +123,10 @@ import Testing
             let wanted = PopShadow.layers(look).map { Shadowed(y: $0.y, blur: $0.blur, alpha: $0.color.alpha) }
             #expect(cast.count == wanted.count && zip(cast, wanted).allSatisfy { near($0.y, $1.y) && near($0.blur, $1.blur) && near($0.alpha, $1.alpha) }, "\(look.palette): \(cast)")
         }
-        view.toggleSidebar(nil)
+        view.cancelOperation(nil)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.panel.isHidden, "Escape left the panel over the content")
+        view.cancelOperation(nil)
         window.setContentSize(NSSize(width: 1000, height: 640))
         view.layoutSubtreeIfNeeded()
         #expect(!view.panel.isHidden && near(view.project.frame.minX, view.panel.frame.maxX) && view.panelShadow.isHidden)

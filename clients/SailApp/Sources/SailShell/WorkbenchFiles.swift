@@ -41,13 +41,26 @@ extension WorkbenchView {
         return filesShown.contains(Self.key(project, name))
     }
 
-    /// ⌃⌘S in a workspace's tab: its files panel shown or put away, remembered for that workspace.
+    /// ⌃⌘S (the View item or its key) in a workspace's tab: its files panel shown, the tree taking
+    /// the keys, or put away, the keys back in the pane; remembered for that workspace.
     @objc func toggleFiles(_: Any?) {
-        guard let tab = model.selectedTab, let (project, name) = workspace(of: tab), let view = tabViews[tab.id] else { return }
+        if let panel = flipFiles() { window?.makeFirstResponder(panel.list) }
+    }
+
+    /// The bar's Files: the same, but shown it leaves the keys where they were, in the terminal or
+    /// the composer, as a click on a sidebar's toggle does.
+    @objc func pressFiles() {
+        _ = flipFiles()
+    }
+
+    /// The selected tab's files panel shown or put away, remembered for its workspace: the panel
+    /// when now shown.
+    private func flipFiles() -> FilesPanel? {
+        guard let tab = model.selectedTab, let (project, name) = workspace(of: tab), let view = tabViews[tab.id] else { return nil }
         let key = Self.key(project, name)
         if filesShown.contains(key) { filesShown.remove(key) } else { filesShown.insert(key) }
         apply()
-        if filesPanelShown, let panel = view.files { window?.makeFirstResponder(panel.list) }
+        return filesPanelShown ? view.files : nil
     }
 
     /// Whether the selected tab's files panel holds the keys: drawing the workbench again leaves them
@@ -153,6 +166,7 @@ extension WorkbenchView {
             if let view { self?.openFile(path, entry, in: view) }
         }
         panel.isHidden = true
+        panel.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         view.addSubview(panel.shadowView)
         view.addSubview(panel)
         view.files = panel

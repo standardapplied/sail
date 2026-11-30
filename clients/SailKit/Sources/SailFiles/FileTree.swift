@@ -20,6 +20,10 @@ public struct FileTree: Sendable {
     public static let root: FileName = "/home/dev/workspace"
     /// How the root is named on screen.
     public static let rootName = "~/workspace"
+    /// How this tree's root is named on screen, as its panel's header names it.
+    public var rootName: String {
+        Self.rootName
+    }
     /// How long the tree may hear no tick and still say it is live.
     public static let silence = 2.0
     /// How long an entry that appeared through the watch is marked new.

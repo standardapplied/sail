@@ -653,12 +653,6 @@ extension Driver {
         func direct(_ direction: NSUserInterfaceLayoutDirection) {
             bench.userInterfaceLayoutDirection = direction
             bench.setFrameSize(bench.frame.size)
-            guard let panel = filesShown?.scroll.superview else { return }
-            for view in [panel] + Self.views(in: panel) {
-                view.userInterfaceLayoutDirection = direction
-                view.needsLayout = true
-                view.needsDisplay = true
-            }
         }
         direct(.rightToLeft)
         let (mirrored, saidMirrored) = await inBothLooks(name + "-rtl") { file in await self.capture(.window(window), to: file) }

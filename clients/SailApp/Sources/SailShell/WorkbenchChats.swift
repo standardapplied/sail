@@ -36,7 +36,7 @@ extension WorkbenchView {
             self?.keepSoon()
         }
         view.onFocus = { [weak self] in self?.focusClicked(id) }
-        view.onHeader = { [weak self] in self?.showBar() }
+        view.onBarWords = { [weak self] in self?.showBar() }
         chats[id] = view
         tabView(tab.id).addPane(view)
         chatPerson = signedIn()?.handle ?? chatPerson

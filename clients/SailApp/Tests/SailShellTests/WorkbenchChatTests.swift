@@ -85,7 +85,7 @@ import Testing
         #expect(!tab.glyph.isHidden && tab.glyph.mark == .working && !tab.icon.isHidden && tab.close.isHidden)
         let chat = try #require(bench.chats[id])
         #expect(await RunnerTabTests.until { bench.bar.state.stringValue == "Working" }, "the bar says \(bench.bar.state.stringValue)")
-        #expect(!chat.headerWords.place.isEmpty && bench.bar.place.stringValue == chat.headerWords.place && !bench.bar.glyph.isHidden, "the bar says \(bench.bar.place.stringValue), the chat \(chat.headerWords.place)")
+        #expect(!chat.barWords.place.isEmpty && bench.bar.place.stringValue == chat.barWords.place && !bench.bar.glyph.isHidden, "the bar says \(bench.bar.place.stringValue), the chat \(chat.barWords.place)")
         #expect(tab.zoomMark.isHidden)
         tab.setFrameSize(NSSize(width: TabRow.widest, height: TabStrip.tabHeight))
         tab.layoutSubtreeIfNeeded()
@@ -443,6 +443,47 @@ import Testing
         #expect(bench.model.focusedPane?.draft == "Half a thought")
         bench.newTab(nil)
         #expect(bench.model.panes[chat.id]?.draft == "Half a thought")
+    }
+
+    /// F2: a chat with its files open keeps its column centred in the room the panel leaves, the
+    /// composer inside it.
+    @Test func aChatWithItsFilesOpenStaysCentredBesideThem() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        window.setContentSize(NSSize(width: 1276, height: 760))
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        bench.pressFiles()
+        bench.layoutSubtreeIfNeeded()
+        let room = 1276 - FilesPanel.width, pane = chat.convert(chat.bounds, to: bench), composer = chat.convert(chat.composer.frame, to: bench)
+        #expect(bench.filesPanelShown && FilesPanelTests.panel(bench)?.floating == false, "the files are not beside the chat")
+        #expect(abs(Double(pane.minX)) < 0.5 && abs(Double(pane.width) - room) < 0.5, "the chat has \(pane), not the \(room) pt the panel leaves")
+        #expect(abs(Double(composer.midX) - room / 2) < 0.5 && composer.minX >= 0 && Double(composer.maxX) <= room, "the composer \(composer) is not centred in the \(room) pt room")
+        #expect(chat.holdsKeys, "Files took the keys from the composer")
+    }
+
+    /// At the least window the files float over the chat, its Send under them; Files, View ▸ Hide
+    /// Files and Escape in the tree each put them away, the composer holding the keys again.
+    @Test func filesOverAChatAtTheLeastWindowGoAwayEveryWay() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        window.setContentSize(ShellApp.leastFrame)
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        let panel = { FilesPanelTests.panel(bench) }
+        bench.pressFiles()
+        #expect(panel()?.floating == true && panel()?.isHidden == false, "the files do not float over the chat at the least window")
+        bench.pressFiles()
+        #expect(panel()?.isHidden == true && chat.holdsKeys, "Files did not put the floating files away")
+        bench.toggleFiles(NSMenuItem())
+        #expect(panel()?.isHidden == false && (window.firstResponder as? NSView).map { view in panel().map { view.isDescendant(of: $0) } ?? false } == true, "View ▸ Show Files did not give the tree the keys")
+        bench.toggleFiles(NSMenuItem())
+        #expect(panel()?.isHidden == true && chat.holdsKeys, "View ▸ Hide Files did not put them away, the keys back in the composer")
+        bench.toggleFiles(NSMenuItem())
+        window.sendEvent(try NewSessionPanelTests.escape())
+        #expect(panel()?.isHidden == true && !bench.filesPanelShown && chat.holdsKeys, "Escape in the tree did not put the floating files away")
     }
 }
 

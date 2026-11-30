@@ -497,7 +497,7 @@ import Testing
         let sentence = try #require(bench.subviews.compactMap { $0 as? Card }.first { !$0.isHidden })
         let place = sentence.frame
         let rows = panes.map { Double($0.terminal.metrics.padding.height + $0.terminal.metrics.height) / $0.terminal.metrics.scale }
-        #expect(abs(Double(place.minY) - ChatHeader.height - max(32, (rows.max() ?? 0) + Look.Space.s)) < 0.5 && Double(place.height) <= 60, "the sentence is at \(place) (two lines at most), the first rows end at \(rows)")
+        #expect(abs(Double(place.minY) - WorkbenchBar.height - max(32, (rows.max() ?? 0) + Look.Space.s)) < 0.5 && Double(place.height) <= 60, "the sentence is at \(place) (two lines at most), the first rows end at \(rows)")
         for pane in panes {
             let metrics = pane.terminal.metrics
             let paneFrame = bench.convert(pane.bounds, from: pane)
