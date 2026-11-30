@@ -221,22 +221,20 @@ extension Driver {
         return await clicks(2, on: list, at: point)
     }
 
-    /// `count` clicks at `point` in `view`, each a mouse-down sent through the app with its mouse-up
-    /// queued behind it, numbered as a person's double-click numbers them.
+    /// `count` clicks at `point` in `view`, each queued and handled as ``Driver/click(_:at:modifiers:)``
+    /// makes one, numbered as a person's double-click numbers them.
     private func clicks(_ count: Int, on view: NSView, at point: NSPoint) async -> Bool {
         guard let window = view.window else { return false }
         let location = clickPoint(point, in: view)
         for number in 1 ... count {
+            let click = Self.nextClick()
             func event(_ type: NSEvent.EventType) -> NSEvent? {
                 NSEvent.mouseEvent(
                     with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 0, clickCount: number, pressure: type == .leftMouseDown ? 1 : 0
+                    context: nil, eventNumber: click, clickCount: number, pressure: type == .leftMouseDown ? 1 : 0
                 )
             }
-            guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return false }
-            NSApp.postEvent(up, atStart: false)
-            NSApp.sendEvent(down)
-            await Task.yield()
+            guard let down = event(.leftMouseDown), let up = event(.leftMouseUp), await handled(down, up) else { return false }
         }
         return true
     }

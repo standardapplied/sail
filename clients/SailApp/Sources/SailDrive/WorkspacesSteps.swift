@@ -1356,24 +1356,49 @@ extension Driver {
         }
     }
 
-    /// A click at `point` in `view` as a person makes it: a mouse-down sent through the app, so its
-    /// monitors see it as they see a person's, with its mouse-up queued behind it, so the view's own
-    /// tracking takes both.
+    /// A click at `point` in `view` as a person makes it: its mouse-down and mouse-up queued, as a
+    /// person's arrive, and taken by the app's own event loop, its monitors and the view's tracking.
     func click(_ view: NSView, at point: NSPoint, modifiers: NSEvent.ModifierFlags = []) async -> Bool {
         guard let window = view.window else { return false }
         let location = clickPoint(point, in: view)
+        let number = Self.nextClick()
         func event(_ type: NSEvent.EventType) -> NSEvent? {
             NSEvent.mouseEvent(
                 with: type, location: location, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+                eventNumber: number, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
             )
         }
         guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return false }
-        NSApp.postEvent(up, atStart: false)
-        NSApp.sendEvent(down)
-        await Task.yield()
-        return true
+        return await handled(down, up)
     }
+
+    /// Queues a click's mouse-down and mouse-up behind what the app already has, and returns once
+    /// its event loop took the mouse-down and is back in its default mode (the view's tracking of
+    /// the click over), at most 5 s later. Queued, not sent straight to the app: on macOS 27 the
+    /// window holds a mouse-down sent straight to it for its gesture recognizers, the click chooses
+    /// nothing, and the held mouse-down later reaches a table's drag tracking, which waits for ever
+    /// for its mouse-up.
+    func handled(_ down: NSEvent, _ up: NSEvent) async -> Bool {
+        var reached = false
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            guard event.eventNumber == down.eventNumber else { return event }
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) { reached = true }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
+            return event
+        }
+        defer { monitor.map(NSEvent.removeMonitor) }
+        NSApp.postEvent(down, atStart: false)
+        NSApp.postEvent(up, atStart: false)
+        return await waitUntil(5) { reached }
+    }
+
+    /// A click's own event number, shared by its mouse-down and mouse-up as a person's are.
+    static func nextClick() -> Int {
+        clicks += 1
+        return clicks
+    }
+
+    private static var clicks = 0
 
     func waitUntilAsync(_ seconds: Double, _ condition: () async -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(failedSoFar ? min(seconds, Self.afterAFailure) : seconds)
