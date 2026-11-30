@@ -151,8 +151,8 @@ Usage:
                                 link from client and each stage a drop passes on main (incus
                                 exec's input, tar -x, one sync, sha256sum) measured into the
                                 report, and a drop from client of one 1 GiB file, 10,000 small
-                                files, 200 of 5 MB, a cut one resumed and one left past 2
-                                minutes, each judged against the slower of the link and the
+                                files, 200 of 5 MB, a cut one resumed, one whose connection died
+                                without a word taken over, and one left past 2 minutes, each judged against the slower of the link and the
                                 stages, beside the save and the terminal upload of today, refused a
                                 delete while a command runs in it, and deleted with force; a second
                                 is created and stopped,
@@ -1974,10 +1974,11 @@ conn.close()'
 # From the client, over HOST's private door with HANDLE's token, as the app drops: today's save of
 # 20 MiB and terminal upload of 64 MiB timed first, then a drop of one 1 GiB file with the echo of
 # keys typed meanwhile in a terminal of the same workspace, of 10,000 files of 4 KiB in 400 folders,
-# of 200 files of 5 MB, one cut after a whole file and resumed on a new ticket, and one cut and left
-# past the runner's 2 minutes. Each is judged against the slower of the link's one stream and tar -x
+# of 200 files of 5 MB, one cut after a whole file and resumed on a new ticket, one whose connection
+# dies without a word (its packets dropped both ways on this box) taken over by a resume on a new
+# ticket, and one cut and left past the runner's 2 minutes. Each is judged against the slower of the link's one stream and tar -x
 # and sync of the same payload in that workspace, given as its arguments (MB/s, MB/s, ms).
-readonly DROP_ROWS='import hashlib, json, os, socket, struct, sys, threading, time, urllib.error, urllib.request
+readonly DROP_ROWS='import hashlib, json, os, socket, struct, subprocess, sys, threading, time, urllib.error, urllib.request
 ip, workspace = sys.argv[1], sys.argv[2]
 link, one, many = float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
 token = sys.stdin.readline().strip()
@@ -2287,6 +2288,46 @@ again.close()
 print("P9 a connection cut after 32 MiB of 64 MiB resumes on a new ticket at entry %d, %d bytes held of it, landed %.0f ms after" % (entry, received, ms(started)))
 if entry != 2 or received < held[1]:
     failed.append("P9 resumed from entry %d, not inside the file under way past the whole one" % entry)
+half = Drop("/home/dev", ["fleet-drop-half"])
+half.folder_("fleet-drop-half")
+half.file("fleet-drop-half/whole.bin", 16 * MIB)
+half.file("fleet-drop-half/open.bin", 48 * MIB)
+conn = opened("files")
+begin, _ = half.begin()
+conn.sendall(begin)
+transfer = ready(conn, "the drop to cut without a word")
+half.send(conn, until=32 * MIB)
+held = (0, 0)
+while held[0] < 2 or held[1] == 0:
+    kind, payload = read(conn)
+    if kind != 67:
+        fail("the drop to cut without a word was answered %s" % said(kind, payload))
+    held = struct.unpack(">qq", payload[:16])
+port = conn.getsockname()[1]
+silenced = [["OUTPUT", "-p", "tcp", "-d", ip, "--sport", str(port), "-j", "DROP"], ["INPUT", "-p", "tcp", "-s", ip, "--dport", str(port), "-j", "DROP"]]
+for rule in silenced:
+    subprocess.run(["sudo", "-n", "iptables", "-I"] + rule, check=True)
+try:
+    conn.close()
+    started = time.monotonic()
+    again = opened("files")
+    again.sendall(frame(71, text(transfer)))
+    kind, payload = read(again)
+    if kind != 67:
+        fail("the resume of a drop whose connection died without a word was answered %s" % said(kind, payload))
+    entry, received = struct.unpack(">qq", payload[:16])
+    taken = ms(started)
+    half.send(again, start=(entry, received))
+    landed(again, "the drop taken over")
+    again.close()
+finally:
+    for rule in silenced:
+        subprocess.run(["sudo", "-n", "iptables", "-D"] + rule)
+stages = typed("echo stages-$(ls -a /home/dev /home/dev/fleet-drop-half | grep -c \"^[.]sail-save-\")-left", "counted")
+left = stages.split(b"stages-")[-1].split(b"-left")[0] if b"-left" in stages else b"?"
+print("P9 a connection that died without a word (its packets dropped both ways, so no FIN or RST reached the runner) is taken over by a resume on a new ticket, answered in %.0f ms at entry %d, %d bytes held of it; it landed whole, %s stages left" % (taken, entry, received, left.decode(errors="replace")))
+if entry != 2 or received < held[1] or left != b"0":
+    failed.append("P9 a drop whose connection died without a word was not taken over at the file under way, or left a stage")
 lost = Drop("/home/dev", ["fleet-drop-lost.bin"])
 lost.file("fleet-drop-lost.bin", 16 * MIB)
 conn = opened("files")
@@ -2366,6 +2407,7 @@ drop_rows() {
   one=$(sed -n "s|^drop stages on $host: one 1 GiB file: .*; tar -x and sync \([0-9]*\) MB/s.*|\1|p" "$report" | tail -n 1)
   many=$(sed -n "s|^drop stages on $host: 10,000 files of 4 KiB: .*; tar -x and sync \([0-9]*\) ms|\1|p" "$report" | tail -n 1)
   [[ -n $link && -n $one && -n $many ]] || { echo "the link and the stages were not measured first: '$link' '$one' '$many'"; return 1; }
+  on "$run" "$from" "command -v iptables > /dev/null || $(installed iptables)" || return 1
   said=$(privately "$run" "$host" "$from" "$handle" "$DROP_ROWS" "$workspace" "$link" "$one" "$many" 2>&1) || status=1
   printf '%s\n' "$said" | grep -E '^(before|P[0-9]+|gain|failed)' | sed "s/^/drop on $host: /" | tee -a "$report"
   [[ $status == 0 ]] || { printf '%s\n' "$said" | tail -n 5; return 1; }
@@ -3456,7 +3498,7 @@ storage() {
     link_rate "$run" main client
   check "$run" "the stages of a drop into eng's workspace on main are measured: incus exec's input, tar -x of one 1 GiB file and of 10,000 small files, one sync, sha256sum where they landed" \
     drop_stages "$run" main acme-eng-own
-  check "$run" "from client, eng drops into her workspace on main: one 1 GiB file and 200 of 5 MB at 80% or more of the slower of the link and tar -x with one sync there, 10,000 small files within 5 s of the slower, the first byte under 250 ms, a key's echo meanwhile under 50 ms more at p95, a cut connection resumed past its whole file, and one left past 2 minutes leaving nothing; today's save and terminal upload timed first" \
+  check "$run" "from client, eng drops into her workspace on main: one 1 GiB file and 200 of 5 MB at 80% or more of the slower of the link and tar -x with one sync there, 10,000 small files within 5 s of the slower, the first byte under 250 ms, a key's echo meanwhile under 50 ms more at p95, a cut connection resumed past its whole file, one that died without a word taken over by a resume, and one left past 2 minutes leaving nothing; today's save and terminal upload timed first" \
     drop_rows "$run" main client eng eng-own acme-eng-own
   check "$run" "from client, the agents route of eng's workspace on main answers 200 on 30 new connections and 30 calls on one kept connection, its p50 and p95 for each in the report, beside a TCP handshake alone; the server says Keep-Alive timeout=600 and the kept connection is still open after 90 s idle" \
     agents_answer_timed "$run"

@@ -249,6 +249,9 @@ class FilesHostTest {
     if (script.equals(FileScripts.CHANGES)) {
       return "changes";
     }
+    if (script.equals(FileScripts.DROP_STAGE)) {
+      return "stage";
+    }
     return script.equals(FileScripts.WATCH) ? "watch" : "other";
   }
 
@@ -450,6 +453,50 @@ class FilesHostTest {
       Thread.onSpinWait();
     }
     assertTrue(Files.exists(home.resolve("a.txt")), "a drop into the tree stays");
+  }
+
+  /**
+   * A drop its workspace stops taking (here a folder it cannot write; a full disk or a stopped
+   * workspace alike) is refused at once in the workspace's words on its own connection, which the
+   * host stops reading but still answers on, its client holding the rest of the drop.
+   */
+  @Test
+  void aDropItsWorkspaceStopsTakingIsRefusedOnItsOwnConnection() throws Exception {
+    var tar = "{ printf '%s\\n' \"$BASHPID\"";
+    edits.put("stage", script -> script.replace(tar, "chmod a-w . || exit 1; " + tar));
+    var size = 2L * PtyMessage.DROP_CHUNK;
+    var a = "a".getBytes(StandardCharsets.UTF_8);
+    try (var files = open("tok-mady")) {
+      PtyWire.write(
+          files,
+          new PtyMessage.DropBegin(
+              home.toString(),
+              "",
+              2,
+              1 + size,
+              List.of(
+                  new PtyMessage.DropItem("a.txt", PtyMessage.DropClash.KEEP_BOTH),
+                  new PtyMessage.DropItem("b.bin", PtyMessage.DropClash.KEEP_BOTH))));
+      assertInstanceOf(PtyMessage.DropReady.class, next(files));
+      PtyWire.write(files, new PtyMessage.DropEntry("a.txt", false, false, 0, 1));
+      PtyWire.write(files, new PtyMessage.DropBytes(false, a));
+      PtyWire.write(files, new PtyMessage.DropFileEnd(sha256(a)));
+      PtyWire.write(files, new PtyMessage.DropEntry("b.bin", false, false, 0, size));
+      PtyWire.write(files, new PtyMessage.DropBytes(false, new byte[PtyMessage.DROP_CHUNK]));
+      var answer = next(files);
+      while (answer instanceof PtyMessage.DropProgress) {
+        answer = next(files);
+      }
+      assertEquals(
+          new PtyMessage.FilesRefused(
+              0,
+              PtyMessage.FilesRefusal.FAILED,
+              "The workspace did not take the drop; nothing was added."),
+          answer,
+          "answered with the second item and the drop's end never sent");
+    }
+    assertFalse(Files.exists(home.resolve("a.txt")));
+    assertFalse(Files.exists(home.resolve("b.bin")));
   }
 
   /** Drops {@code name} of three bytes on a files connection of mady's: the host's last answer. */

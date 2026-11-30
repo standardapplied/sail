@@ -8,14 +8,7 @@ package ai.singlr.sail.pty;
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
 import java.nio.channels.ReadableByteChannel;
-import java.security.SecureRandom;
 import java.time.Duration;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HexFormat;
-import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
@@ -71,54 +64,19 @@ final class Drops {
     }
   }
 
-  /**
-   * One drop, from its admission to its last answer kept: whose it is, the connection serving it
-   * (none while it waits to be resumed), and how it ended. Its fields are guarded by the drops'
-   * map, but for the reading thread's own marks.
-   */
-  private static final class Transfer {
-    final String id;
-    final String person;
-    final String container;
-    Drop drop;
-    ReadableByteChannel serving;
-    CompletableFuture<Void> given = new CompletableFuture<>();
-    CompletableFuture<Void> cut;
-    PtyMessage ended;
-    long order;
-    volatile long moved;
-    volatile boolean landing;
-    volatile boolean idle;
-    volatile boolean unstaged;
-
-    Transfer(String id, String person, String container, ReadableByteChannel serving) {
-      this.id = id;
-      this.person = person;
-      this.container = container;
-      this.serving = serving;
-    }
-
-    boolean underWay() {
-      return ended == null;
-    }
-  }
-
   /** Writes one log line: its event, the person, the workspace, and its counts. */
   @FunctionalInterface
   interface Log {
     void line(String event, String person, String container, String counts);
   }
 
-  private final Duration resumable;
+  private final DropSlots slots;
   private final Duration idle;
   private final LongSupplier clock;
   private final Log log;
-  private final Map<String, Transfer> transfers = new HashMap<>();
-  private final SecureRandom random = new SecureRandom();
-  private long endings;
 
   Drops(Duration resumable, Duration idle, LongSupplier clock, Log log) {
-    this.resumable = resumable;
+    this.slots = new DropSlots(resumable);
     this.idle = idle;
     this.clock = clock;
     this.log = log;
@@ -132,26 +90,25 @@ final class Drops {
   /** Serves the drop {@code begin} opens on {@code in}, until it lands, is cut or is lost. */
   void begin(ReadableByteChannel in, PtyMessage.DropBegin begin, Place place)
       throws InterruptedException {
-    Transfer transfer = null;
+    DropTransfer transfer = null;
     try {
-      transfer = admit(place, in);
-      var drop = Drop.begin(begin, place.connection(), place.session());
-      synchronized (transfers) {
-        transfer.drop = drop;
-      }
+      transfer = slots.admit(place.person(), place.container(), in);
+      transfer.staged(Drop.begin(begin, place.connection(), place.session()));
     } catch (Drop.Refused refused) {
       if (transfer != null) {
-        forget(transfer);
+        slots.forget(transfer);
       }
       log.line(
           "drop-refused " + refused.kind().wire(), place.person(), place.container(), "bytes=0");
       refuse(place, refused);
       return;
     } catch (RuntimeException crashed) {
-      forget(transfer);
+      if (transfer != null) {
+        slots.forget(transfer);
+      }
       throw crashed;
     }
-    place.reply().accept(new PtyMessage.DropReady(transfer.id, transfer.drop.free()));
+    place.reply().accept(new PtyMessage.DropReady(transfer.id(), transfer.drop().free()));
     serve(transfer, in, place, clock.getAsLong());
   }
 
@@ -169,51 +126,29 @@ final class Drops {
       return;
     }
     while (true) {
-      PtyMessage answer = null;
-      ReadableByteChannel old = null;
-      CompletableFuture<Void> given = null;
-      Transfer resumed;
-      synchronized (transfers) {
-        resumed = transfers.get(m.transfer());
-        if (resumed == null
-            || !resumed.container.equals(place.container())
-            || !resumed.person.equals(place.person())) {
-          answer = new Drop.Refused(FilesRefusal.NOT_RESUMABLE, UNRESUMABLE).frame();
-        } else if (!resumed.underWay()) {
-          answer = resumed.ended;
-        } else if (resumed.serving != null) {
-          old = resumed.serving;
-          given = resumed.given;
-        } else {
-          resumed.cut.cancel(false);
-          resumed.serving = in;
-          resumed.given = new CompletableFuture<>();
-          resumed.idle = false;
+      switch (slots.claim(m.transfer(), place.person(), place.container(), in)) {
+        case DropTransfer.Claim.Ended ended -> {
+          place.reply().accept(ended.answer());
+          return;
+        }
+        case DropTransfer.Claim.Served served -> served.takeOver();
+        case DropTransfer.Claim.Resumed resumed -> {
+          var drop = resumed.transfer().drop();
+          drop.resumed();
+          place.reply().accept(drop.position());
+          serve(resumed.transfer(), in, place, clock.getAsLong());
+          return;
         }
       }
-      if (answer != null) {
-        place.reply().accept(answer);
-        return;
-      }
-      if (old == null) {
-        resumed.drop.resumed();
-        place.reply().accept(resumed.drop.position());
-        serve(resumed, in, place, clock.getAsLong());
-        return;
-      }
-      close(old);
-      awaitGiven(given);
     }
   }
 
   /** How many drops the host has under way, waiting ones among them. */
   int underWay() {
-    synchronized (transfers) {
-      return (int) transfers.values().stream().filter(Transfer::underWay).count();
-    }
+    return slots.underWay();
   }
 
-  private void serve(Transfer transfer, ReadableByteChannel in, Place place, long started)
+  private void serve(DropTransfer transfer, ReadableByteChannel in, Place place, long started)
       throws InterruptedException {
     var reading = reader(() -> served(transfer, in, place, started));
     try {
@@ -226,22 +161,21 @@ final class Drops {
   }
 
   /** Reads the drop's frames until it settles: landed, cut, refused or parked, never none. */
-  private void served(Transfer transfer, ReadableByteChannel in, Place place, long started) {
+  private void served(DropTransfer transfer, ReadableByteChannel in, Place place, long started) {
     var settled = false;
-    transfer.moved = started;
-    watch(transfer, in, idle.toNanos());
-    transfer.drop.onEnd(() -> unstaged(transfer, in));
+    var drop = transfer.drop();
+    transfer.watch(in, started, clock, idle);
     try {
       settled = stream(transfer, in, place, started);
     } catch (Drop.Refused refused) {
-      settled = ended(transfer, place, transfer.idle ? idled() : refused);
+      settled = ended(transfer, place, transfer.idle() ? idled() : refused);
     } catch (PtyWire.Corrupt corrupt) {
-      settled = ended(transfer, place, transfer.idle ? idled() : unreadable());
+      settled = ended(transfer, place, transfer.idle() ? idled() : unreadable());
     } catch (IOException lost) {
-      if (transfer.idle) {
+      if (transfer.idle()) {
         settled = ended(transfer, place, idled());
-      } else if (transfer.unstaged) {
-        settled = ended(transfer, place, transfer.drop.stopped());
+      } else if (transfer.unstaged()) {
+        settled = ended(transfer, place, drop.stopped());
       } else {
         settled = park(transfer, place);
       }
@@ -255,9 +189,9 @@ final class Drops {
   }
 
   /** Takes the drop's frames: true once it landed or was cancelled. */
-  private boolean stream(Transfer transfer, ReadableByteChannel in, Place place, long started)
+  private boolean stream(DropTransfer transfer, ReadableByteChannel in, Place place, long started)
       throws Drop.Refused, IOException, InterruptedException {
-    var drop = transfer.drop;
+    var drop = transfer.drop();
     var said = drop.bytes();
     var at = clock.getAsLong();
     while (true) {
@@ -266,18 +200,15 @@ final class Drops {
         case PtyMessage.DropBytes chunk -> drop.bytes(chunk);
         case PtyMessage.DropFileEnd end -> drop.fileEnd(end);
         case PtyMessage.DropEnd end -> {
-          synchronized (transfers) {
-            if (transfer.idle) {
-              throw idled();
-            }
-            transfer.landing = true;
+          if (!transfer.landing()) {
+            throw idled();
           }
           landed(transfer, place, started);
           return true;
         }
         case PtyMessage.DropCancel cancel -> {
           drop.cut();
-          forget(transfer);
+          slots.forget(transfer);
           log.line("drop-cancelled", place.person(), place.container(), "bytes=" + drop.bytes());
           return true;
         }
@@ -286,7 +217,7 @@ final class Drops {
                 FilesRefusal.FAILED, "A drop's connection carries drop frames alone.");
       }
       var now = clock.getAsLong();
-      transfer.moved = now;
+      transfer.moved(now);
       if (drop.bytes() - said >= PROGRESS_BYTES || now - at >= PROGRESS_EVERY.toNanos()) {
         place.reply().accept(drop.position());
         said = drop.bytes();
@@ -295,11 +226,12 @@ final class Drops {
     }
   }
 
-  private void landed(Transfer transfer, Place place, long started) throws InterruptedException {
-    var drop = transfer.drop;
+  private void landed(DropTransfer transfer, Place place, long started)
+      throws InterruptedException {
+    var drop = transfer.drop();
     try {
       var landed = new PtyMessage.DropLanded(drop.land(place.connection()));
-      settle(transfer, landed);
+      slots.settle(transfer, landed);
       log.line(
           "drop-landed",
           place.person(),
@@ -318,137 +250,36 @@ final class Drops {
   }
 
   /** Cuts the drop and answers {@code refused}, kept for a resume: true, as it settled it. */
-  private boolean ended(Transfer transfer, Place place, Drop.Refused refused) {
-    transfer.drop.cut();
-    settle(transfer, refused.frame());
+  private boolean ended(DropTransfer transfer, Place place, Drop.Refused refused) {
+    var drop = transfer.drop();
+    drop.cut();
+    slots.settle(transfer, refused.frame());
     log.line(
         "drop-refused " + refused.kind().wire(),
         place.person(),
         place.container(),
-        "bytes=" + transfer.drop.bytes());
+        "bytes=" + drop.bytes());
     refuse(place, refused);
     return true;
   }
 
   /**
-   * Its last answer kept for {@link #resumable}, a person's last {@link #PER_PERSON} alone, and
-   * whoever waits to take it over let in.
+   * Parks the drop for its person to resume, logged before a resume waiting for it is let in: true,
+   * as it settled it.
    */
-  private void settle(Transfer transfer, PtyMessage answer) {
-    synchronized (transfers) {
-      transfer.ended = answer;
-      transfer.order = ++endings;
-      transfer.serving = null;
-      transfer.given.complete(null);
-      transfers.values().stream()
-          .filter(kept -> !kept.underWay() && kept.person.equals(transfer.person))
-          .sorted(Comparator.comparingLong((Transfer kept) -> kept.order).reversed())
-          .skip(PER_PERSON)
-          .toList()
-          .forEach(evicted -> transfers.remove(evicted.id));
-    }
-    later(resumable.toNanos(), () -> forget(transfer));
-  }
-
-  /** Waits for its person to resume it, for {@link #resumable}: true, as it settled it. */
-  private boolean park(Transfer transfer, Place place) {
-    synchronized (transfers) {
-      transfer.serving = null;
-      transfer.cut = later(resumable.toNanos(), () -> expire(transfer));
-      transfer.given.complete(null);
-    }
-    log.line("drop-lost", place.person(), place.container(), "bytes=" + transfer.drop.bytes());
+  private boolean park(DropTransfer transfer, Place place) {
+    log.line("drop-lost", place.person(), place.container(), "bytes=" + transfer.drop().bytes());
+    slots.park(transfer, () -> expire(transfer));
     return true;
   }
 
-  private void expire(Transfer transfer) {
-    synchronized (transfers) {
-      if (transfers.get(transfer.id) != transfer
-          || transfer.serving != null
-          || !transfer.underWay()) {
-        return;
-      }
-      transfers.remove(transfer.id);
-    }
-    transfer.drop.cut();
-    log.line("drop-expired", transfer.person, transfer.container, "bytes=" + transfer.drop.bytes());
-  }
-
-  /**
-   * Cuts the drop {@code in} serves once it moved no bytes for {@link #idle}, from its client or
-   * into its workspace, and is not landing: its connection closed and its workspace's run ended, so
-   * its reading wakes wherever it waits, and refuses it as idle.
-   */
-  private void watch(Transfer transfer, ReadableByteChannel in, long after) {
-    later(
-        after,
-        () -> {
-          long quiet;
-          synchronized (transfers) {
-            if (transfer.serving != in || transfer.landing) {
-              return;
-            }
-            quiet = clock.getAsLong() - transfer.moved;
-            if (quiet >= idle.toNanos()) {
-              transfer.idle = true;
-            }
-          }
-          if (!transfer.idle) {
-            watch(transfer, in, idle.toNanos() - quiet);
-            return;
-          }
-          close(in);
-          transfer.drop.stop();
-        });
-  }
-
-  /**
-   * The drop's workspace run ended while {@code in} serves it and before it landed (a full disk, a
-   * stopped workspace): its connection is closed, so its reading, waiting on its client, wakes and
-   * refuses it in the run's words at once.
-   */
-  private void unstaged(Transfer transfer, ReadableByteChannel in) {
-    synchronized (transfers) {
-      if (transfer.serving != in || transfer.landing) {
-        return;
-      }
-      transfer.unstaged = true;
-    }
-    close(in);
-  }
-
-  private void forget(Transfer transfer) {
-    if (transfer == null) {
+  private void expire(DropTransfer transfer) {
+    if (!slots.expire(transfer)) {
       return;
     }
-    synchronized (transfers) {
-      transfers.remove(transfer.id, transfer);
-      transfer.given.complete(null);
-    }
-  }
-
-  private Transfer admit(Place place, ReadableByteChannel in) throws Drop.Refused {
-    synchronized (transfers) {
-      var under = transfers.values().stream().filter(Transfer::underWay).toList();
-      if (under.size() >= UNDER_WAY) {
-        throw new Drop.Refused(
-            FilesRefusal.BUSY,
-            "The runner has "
-                + UNDER_WAY
-                + " drops under way, the most it takes; try again in a moment.");
-      }
-      if (under.stream().filter(drop -> drop.person.equals(place.person())).count() >= PER_PERSON) {
-        throw new Drop.Refused(
-            FilesRefusal.BUSY,
-            "You have "
-                + PER_PERSON
-                + " drops under way, the most one person may; drop again once one has ended.");
-      }
-      var transfer =
-          new Transfer(HexFormat.of().formatHex(token()), place.person(), place.container(), in);
-      transfers.put(transfer.id, transfer);
-      return transfer;
-    }
+    var drop = transfer.drop();
+    drop.cut();
+    log.line("drop-expired", transfer.person(), transfer.container(), "bytes=" + drop.bytes());
   }
 
   private void refuse(Place place, Drop.Refused refused) {
@@ -471,32 +302,5 @@ final class Drops {
   private static Drop.Refused stoppedTaking() {
     return new Drop.Refused(
         FilesRefusal.FAILED, "Sail stopped taking the drop; nothing was added.");
-  }
-
-  private static CompletableFuture<Void> later(long nanos, Runnable then) {
-    return CompletableFuture.runAsync(
-        then, CompletableFuture.delayedExecutor(nanos, TimeUnit.NANOSECONDS));
-  }
-
-  private static void close(ReadableByteChannel channel) {
-    try {
-      channel.close();
-    } catch (IOException closed) {
-      var unused = closed;
-    }
-  }
-
-  private static void awaitGiven(CompletableFuture<Void> given) throws InterruptedException {
-    try {
-      given.get();
-    } catch (ExecutionException never) {
-      throw new IllegalStateException(never);
-    }
-  }
-
-  private byte[] token() {
-    var bytes = new byte[16];
-    random.nextBytes(bytes);
-    return bytes;
   }
 }

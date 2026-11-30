@@ -4326,7 +4326,7 @@ connection's frames.
   not); the last frees the id before it is sent, and the run's end removes the id only while it is
   still that request's. The app's clients count their ids up and never reuse one at once.
 
-**A drop into a workspace (`Drops`, `Drop`, `DropStage`, `FileDrop`).** A drop is a files
+**A drop into a workspace (`Drops`, `DropSlots`, `DropTransfer`, `Drop`, `DropStage`, `FileDrop`).** A drop is a files
 connection's whole life from its first frame, `DropBegin` or `DropResume`, admitted by the files
 ticket for the person's own running workspace. The control plane carries no byte of it.
 
@@ -4356,16 +4356,19 @@ ticket for the person's own running workspace. The control plane carries no byte
   place (`mv -nT`, checked by inode), the disk synced once; a top that finds no name within 255
   bytes puts back what it would have replaced. Refused, nothing of it is left: its stage, its
   exec and its slot are gone however its reading ended. `DropsTest`.
-- **D4. Bounds (`Drops`).** At most 8 drops under way on a host (`UNDER_WAY`) and 2 for one
-  person (`PER_PERSON`), parked ones among them; a parked drop is cut after 2 minutes
+- **D4. Bounds (named in `Drops`, held by `DropSlots`).** At most 8 drops under way on a host
+  (`UNDER_WAY`) and 2 for one person (`PER_PERSON`), parked ones among them; a parked drop is cut after 2 minutes
   (`RESUMABLE`); a drop that moves no bytes, from its client or into its workspace, for 2 minutes
-  (`IDLE`) is cut and refused saying so. Each drop's frames are read and its bytes hashed on a
+  (`IDLE`) is cut and refused saying so, the refusal sent on its own connection, whose input alone
+  the host shuts to wake its reading; so is one whose workspace stopped taking it. Each drop's frames are read and its bytes hashed on a
   platform thread of its own, at most 8 by the cap, so drops hashing flat out never hold the
   carriers terminals' virtual threads run on. The client's writes on a drop connection have no
   send timeout: a slow disk is backpressure through TCP, and loss is TCP's retransmit bound.
   `DropsTest` (`aCancelledDropLeavesNothingAndTheHostTakesEightAtOnceAndAPersonTwoParkedOnesAmongThem`,
   `aDropThatMovesNoBytesForTheIdleBoundIsEndedAndLeavesNothing`,
-  `dropsHashingFlatOutLeaveEveryVirtualThreadRunning`).
+  `dropsHashingFlatOutLeaveEveryVirtualThreadRunning`), `FilesHostTest`
+  (`aDropItsWorkspaceStopsTakingIsRefusedOnItsOwnConnection`), `WorkspaceDropIT` (a real full
+  disk).
 - **D5. Resume, and outcomes kept.** A drop whose connection is lost waits for `DropResume` by its
   128-bit transfer from the same person in the same workspace, the decision asked again; the
   answer is the position the host holds, and the client resends the entry under way and its bytes
@@ -4374,12 +4377,14 @@ ticket for the person's own running workspace. The control plane carries no byte
   landed or refused, is kept 2 minutes (a person's last 2) and is the answer to a resume, so a
   drop that landed while its client was away is never dropped again. `DropsTest`
   (`aResumeTakesOverADropItsOldConnectionStillServes`,
-  `aResumeAfterTheDropEndedIsAnsweredAsItEnded`), `FileDropTests`.
+  `aResumeAfterTheDropEndedIsAnsweredAsItEnded`), `FileDropTests`; the fleet's storage group cuts
+  one without a FIN (its packets dropped both ways) and resumes it from a new connection.
 - **D6. Nothing left behind.** Terminal and chat drops land under `~/.sail/drops/<session>/`,
   removed as the session ends; as the host makes a workspace's lock anew (a restart, a workspace
   stopped mid-drop), `FileScripts.DROP_SWEEP` removes drops folders of sessions not live and
   stages left over 2 minutes ago that no process works in. `DropsTest`
-  (`theSweepRemovesWhatDropsLeftThatNothingEnded`), `FilesHostTest`.
+  (`theSweepRemovesWhatDropsLeftThatNothingEnded`), `FilesHostTest`, `WorkspaceDropIT` (a real
+  workspace stopped mid-drop).
 - **D7. Read as found on the Mac.** `FileDrop` opens each file without following a link or
   waiting on a FIFO, refuses a placeholder iCloud has not downloaded, and ends the drop naming a
   file whose size or time changed while it was read. Logs carry counts, sizes and times, never a

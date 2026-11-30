@@ -113,6 +113,12 @@ public final class FileDrop: Sendable {
         alarm.ring()
     }
 
+    /// The write timeout, in seconds, of the connection the drop is on now: 0 once it streams, as
+    /// a workspace slow to take its bytes is the pace, not a loss; nil while it is on none.
+    var sendTimeout: Int? {
+        state.withLock { $0.connection?.sendTimeout }
+    }
+
     /// Makes the drop, from walking its items to the runner's answer.
     public func run() async -> Outcome {
         defer { sink.finish() }

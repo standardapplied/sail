@@ -300,6 +300,25 @@ import Testing
         #expect(door.file("/home/dev/workspace/log.bin") == nil)
     }
 
+    /// A drop streams on a connection whose writes wait as long as the runner takes nothing, so a
+    /// workspace slow to take its bytes holds the drop back rather than losing its connection.
+    @Test func aDropStreamsOnAConnectionThatWaitsAsLongAsTheRunnerTakesNothing() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        let path = try disk.file("slow.bin", [UInt8](repeating: 1, count: 1 << 20))
+        let dropping = Mutex<FileDrop?>(nil)
+        let seen = Mutex<Int?>(nil)
+        door.pauseDrop(after: 1) {
+            let drop = dropping.withLock { $0 }
+            seen.withLock { $0 = drop?.sendTimeout }
+        }
+        let drop = Self.drop(door, [.init(path: path, clash: .keepBoth)])
+        dropping.withLock { $0 = drop }
+        let outcome = await drop.run()
+        #expect(outcome == .landed(names: ["slow.bin"], skipped: 0))
+        #expect(seen.withLock { $0 } == 0)
+    }
+
     /// A file the walk found is read only as it found it: a link put in its place is never followed,
     /// a FIFO never waited on, and one of another size or time is changed.
     @Test func aFileIsReadOnlyAsTheWalkFoundIt() throws {
