@@ -1031,15 +1031,18 @@ import Testing
     }
 
     /// A workspace's rows at the drive's width (a 1024 pt window) and at the narrowest card, an
-    /// ended one among them saying its time as en_US does: every row's words are drawn whole, its
-    /// state stands at one x, and the chosen row's words stand the design system's 8 pt clear of
+    /// ended one saying its time as en_US does arriving among them, its state wider than theirs:
+    /// every row's words are drawn whole, its state stands at one x (the rows drawn before it made
+    /// again for its column), and the chosen row's words stand the design system's 8 pt clear of
     /// its actions.
     @Test func aWorkspacesRowsAreWholeAndClearOfTheirActions() throws {
         let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: "exited 3 · 12:07 AM")]
         let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         for (width, narrow) in [(drive, false), (Self.narrowestCard, true)] {
-            let (local, window) = try Self.local(width: width, sessions)
+            let (local, window) = try Self.local(width: width, Self.shells)
             defer { window.orderOut(nil) }
+            local.render(LocalWorkspaceView.Shown(workspace: Self.sail, terminals: .listed(sessions)))
+            local.layoutSubtreeIfNeeded()
             #expect(local.narrow == narrow, "\(width) pt is drawn \(local.narrow ? "narrow" : "wide")")
             var states: [NSRect] = []
             for session in sessions {

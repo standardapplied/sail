@@ -90,8 +90,10 @@ import Testing
         )
     }
 
-    /// `shell` signed in to a control plane that lists nothing, Workspaces shown.
+    /// `shell` signed in to a control plane that lists nothing, Workspaces shown: in view as a
+    /// person's sign-in shows it, the welcome not over it.
     static func signIn(_ shell: ShellApp) {
+        shell.flow.show(AccountPaneTests.someone)
         shell.workspaces.person = WorkspacesViewTests.uday
         shell.workspaces.client = SailClient(transport: RecordedServer([]), token: "tok")
         shell.workspaces.macName = { "Uday’s MacBook Pro" }
@@ -172,7 +174,8 @@ import Testing
     }
 
     /// A row chosen in the list, as a click chooses it, keeps its full weight on the row drawn while
-    /// the panel fills its rows anew: a folder added, then a new look, as the drive's frames go.
+    /// the panel draws its rows again: a folder added (its row alone made), then a new look (every
+    /// row made anew), as the drive's frames go.
     @Test func aRowChosenInTheListKeepsItsWeightAsThePanelFillsAnew() async throws {
         let locals = try Self.locals(["sail", "notes"])
         try await Self.add(["sail"], to: locals)
@@ -432,6 +435,44 @@ import Testing
         #expect(await RunnerTabTests.until(10) { Self.titles(bench) == ["Home"] && door.sessions.count == 1 }, "the shells came back: \(Self.titles(bench)), \(door.sessions)")
     }
 
+    /// What the person does while the first restore lists this Mac's shells, after asking to remove
+    /// sail: Terminals shown, another workspace's page chosen, or notes asked to be removed instead.
+    enum MovedOn: CaseIterable {
+        case sectionLeft, anotherPage, anotherRemove
+    }
+
+    /// Remove asked at the app's opening, before this Mac's shells are listed, asks nothing once
+    /// they are if the person moved on meanwhile (Terminals shown, another page chosen); asked
+    /// again for another workspace, only the latest asks.
+    @Test(arguments: MovedOn.allCases)
+    func aRemoveWaitingOnTheListingAsksNothingOnceThePersonMovedOn(_ moved: MovedOn) async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["sail", "notes"], shells: ["sail"])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, home = bench.locals.home
+        let click = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        let remove = { (name: String) throws in try Self.pick("Remove from Sail", in: try PanelTreeTests.cell(home + "/" + name, in: view.panel).row.menu(for: click)) }
+        try remove("sail")
+        try #require(!bench.restored, "the shells were listed before the person moved on")
+        switch moved {
+        case .sectionLeft: shell.select(.sessions)
+        case .anotherPage: view.panel.onChoose(home + "/notes")
+        case .anotherRemove: try remove("notes")
+        }
+        try #require(await RunnerTabTests.until(10) { bench.restored }, "the restore never ended")
+        if moved == .anotherRemove {
+            try #require(await RunnerTabTests.until(10) { view.removing != nil }, "the latest Remove asked nothing")
+            #expect(view.removing?.title.stringValue == "Remove notes?", "asked \(view.removing?.title.stringValue ?? "nothing")")
+            try NewSessionPanelTests.press(try #require(view.removing).cancel)
+        } else {
+            #expect(view.removing == nil && shell.window.attachedSheet == nil, "Remove asked once the person had moved on (\(moved))")
+        }
+        #expect(bench.locals.workspace(home + "/sail") != nil)
+    }
+
     /// Remove confirmed before the first restore lists this Mac's terminals ends the shells once it
     /// has, asked for now, and only then lists the workspace no more.
     @Test func aRemoveBeforeTheRestoreEndsTheShellsOnceTheyAreListed() async throws {
@@ -479,7 +520,7 @@ import Testing
         try Self.pick("Remove from Sail", in: row.menu(for: click))
         #expect(view.removing == nil && view.text.contains(said), "said \(view.text)")
         door.refuseListing(with: nil)
-        try NewSessionPanelTests.press(WorkspacesSheetTests.button(LocalWorkspaceView.tryAgain, in: view.local))
+        try NewSessionPanelTests.press(Driverless.button(LocalWorkspaceView.tryAgain, in: view.local))
         try #require(await RunnerTabTests.until(10) { bench.restored && bench.terminals(in: sail).rows.count == 2 }, "\(bench.terminals(in: sail))")
         #expect(view.removing == nil && shell.window.attachedSheet == nil && bench.locals.workspace(sail) != nil, "Remove asked by itself once listed")
         try Self.pick("Remove from Sail", in: view.local.more.menu)
@@ -659,8 +700,9 @@ import Testing
         #expect(opened == [FilesPanel.privacySettings], "Open Settings opened \(opened)")
     }
 
-    /// Choose Folder answered with a folder refused says why on the page and moves nothing; pressed
-    /// again while the folder chosen is looked at, it asks nothing, and that folder alone is listed.
+    /// Choose Folder answered with a folder refused says why on the page and moves nothing; while the
+    /// folder chosen is looked at it flies Choosing, and pressed again, or its act told again, it
+    /// asks nothing; that folder alone is listed.
     @Test func chooseFolderRefusedSaysWhyAndAskedTwiceMovesOnce() async throws {
         let looks = HeldLooks()
         let locals = try Self.locals(["notes", "elsewhere", "other"]) { looks.run($0, $1) }
@@ -683,9 +725,11 @@ import Testing
         #expect(locals.workspace(notes) != nil && WorkspacesViewTests.found(Banner.self, in: view.local).first?.tone == .error, "\(locals.all.map(\.path))")
         looks.hold(elsewhere)
         try NewSessionPanelTests.press(try chooseFolder())
-        try NewSessionPanelTests.press(try chooseFolder())
+        let flying = try chooseFolder()
+        #expect(flying.busyWord == LocalWorkspaceView.choosing, "Choose Folder says \(flying.busyWord ?? "nothing") while its folder is looked at")
+        _ = flying.sendAction(flying.action, to: flying.target)
+        view.local.on(.chooseFolder(notes))
         #expect(asked == 2, "Choose Folder asked again while the folder chosen was looked at")
-        #expect(try chooseFolder().busyWord == LocalWorkspaceView.choosing, "Choose Folder says \(try chooseFolder().busyWord ?? "nothing") while its folder is looked at")
         looks.release(elsewhere)
         try #require(await RunnerTabTests.until { view.panel.list.chosen == elsewhere }, "the folder chosen was not listed: \(locals.all.map(\.path))")
         #expect(locals.all.map(\.name) == ["Home", "elsewhere"], "\(locals.all.map(\.name))")
@@ -816,6 +860,96 @@ import Testing
         let choose = try #require(WorkspacesViewTests.found(EmptyState.self, in: local).first?.actions.first)
         try #require(choose.title == "Choose Folder" && choose.convert(choose.bounds, to: nil).contains(at), "Choose Folder is not where New Shell was")
         #expect(choose.hovered, "Choose Folder come under the pointer stayed dark")
+    }
+
+    /// `control`'s middle in its window, the pointer put over it, and a mouse-down there landing on
+    /// it: what AppKit's tracking holds until the mouse-up.
+    static func pressed(_ control: NSView, in window: NSWindow) throws -> NSPoint {
+        Hover.put(over: control, true)
+        let at = control.convert(NSPoint(x: control.bounds.midX, y: control.bounds.midY), to: nil)
+        try #require(Hover.hit(in: window, at: at)?.isDescendant(of: control) == true, "a mouse-down on \(control) lands elsewhere")
+        return at
+    }
+
+    /// `control`, pressed at `at`, is still the view under the pointer, in the window and lit, so
+    /// its mouse-up ends the press as its click.
+    static func stillPressed(_ control: NSView, at: NSPoint, in window: NSWindow) -> Bool {
+        control.window === window && Hover.hit(in: window, at: at)?.isDescendant(of: control) == true && Hover.of(control)?.inside == true
+    }
+
+    /// A press on a shell row's Open or ⋯ outlives another shell ending, and one starting: the page
+    /// makes again only the rows that changed, so the control the mouse-down landed on is still
+    /// under the pointer, lit, when its mouse-up comes, and acts for its row. A unit test sends no
+    /// mouse event through the window; AppKit's tracking holds the view the mouse-down landed on,
+    /// and so does this test (as `RowPressTests`).
+    @Test func aPressOnAShellRowOutlivesAnotherShellEndingOrStarting() throws {
+        let (local, window) = try Self.page(width: 900)
+        defer { window.orderOut(nil) }
+        var acts: [LocalWorkspaceView.Act] = []
+        local.on = { acts.append($0) }
+        let sail = LocalWorkspace(path: "/Users/ud/sail", name: "sail", shownPath: "~/sail", isHome: false, presence: .found)
+        let first = LocalSession(pane: PaneID(1), title: "sail", ended: nil), second = LocalSession(pane: PaneID(2), title: "sail 2", ended: nil)
+        let id = LocalWorkspaceView.rowID(second.pane)
+        let changes = [[LocalSession(pane: PaneID(1), title: "sail", ended: "exited 0"), second], [first, second, LocalSession(pane: PaneID(3), title: "sail 3", ended: nil)]]
+        for isMore in [false, true] {
+            local.render(LocalWorkspaceView.Shown(workspace: sail, terminals: .listed([first, second])))
+            local.layoutSubtreeIfNeeded()
+            local.list.point(at: id)
+            local.layoutSubtreeIfNeeded()
+            let row = try #require(local.list.row(id)?.view, "no row for Shell 2")
+            row.layoutSubtreeIfNeeded()
+            let buttons = WorkspacesViewTests.found(SailButton.self, in: row).filter { !$0.isHiddenOrHasHiddenAncestor }
+            let control = try #require(buttons.first { isMore ? $0.menu != nil : $0.title == "Open" }, "Shell 2 shows \(buttons.map(\.title))")
+            let at = try Self.pressed(control, in: window)
+            local.pointer = { at }
+            let fills = local.list.fills
+            for change in changes {
+                local.render(LocalWorkspaceView.Shown(workspace: sail, terminals: .listed(change)))
+                local.layoutSubtreeIfNeeded()
+                #expect(local.text.count == change.count + 2 && local.list.fills == fills, "\(local.text), filled \(local.list.fills - fills) times")
+                #expect(Self.stillPressed(control, at: at, in: window), "\(local.text.last ?? "") took Shell 2's \(control.title) from under the press")
+            }
+            if isMore {
+                try Self.pick(LocalWorkspaceView.endSession, in: control.menu)
+            } else {
+                _ = control.sendAction(control.action, to: control.target)
+            }
+        }
+        #expect(acts == [.open(PaneID(2)), .end(PaneID(2))], "the presses did \(acts)")
+    }
+
+    /// A press on a panel row's + outlives this Mac's list changing (a folder added, another
+    /// removed): only the local rows that changed are made, the panel is not filled afresh, and
+    /// every other row, the projects' too, keeps its row view.
+    @Test func aPressOnAPanelRowsPlusOutlivesThisMacsListChanging() async throws {
+        let locals = try Self.locals(["sail", "notes", "zeta"])
+        try await Self.add(["sail", "notes"], to: locals)
+        let (view, window) = try await Self.view(locals)
+        defer { window.orderOut(nil) }
+        var acts: [LocalWorkspaceView.Act] = []
+        view.onLocal = { acts.append($0) }
+        let list = view.panel.list, notes = locals.home + "/notes"
+        list.point(at: notes)
+        view.panel.layoutSubtreeIfNeeded()
+        let plus = try #require(try PanelTreeTests.cell(notes, in: view.panel).cell.plus, "notes has no +")
+        let at = try Self.pressed(plus, in: window)
+        let rows = { () -> [String: NSTableRowView] in
+            Dictionary(list.entries.indices.compactMap { index in list.item(at: index).flatMap { item in list.rowView(atRow: index, makeIfNecessary: false).map { (item.id, $0) } } }, uniquingKeysWith: { first, _ in first })
+        }
+        let before = rows(), fills = list.fills
+        try await Self.add(["zeta"], to: locals)
+        view.localsChanged()
+        #expect(locals.remove(locals.home + "/sail"))
+        view.localsChanged()
+        view.panel.layoutSubtreeIfNeeded()
+        let after = rows()
+        #expect(list.fills == fills && after[locals.home + "/zeta"] != nil && after[locals.home + "/sail"] == nil, "filled \(list.fills - fills) times; rows \(after.keys.sorted())")
+        let remade = before.filter { id, view in after[id].map { $0 !== view } ?? false }.keys.sorted()
+        #expect(remade.isEmpty, "rows made again: \(remade)")
+        #expect(Self.stillPressed(plus, at: at, in: window), "this Mac's list changing took notes' + from under the press")
+        _ = plus.sendAction(plus.action, to: plus.target)
+        try #require(await RunnerTabTests.until { !acts.isEmpty }, "the + asked nothing")
+        #expect(acts == [.newShell(notes)], "the + asked \(acts)")
     }
 
     /// A workspace's page alone, `width` wide, in a key window.

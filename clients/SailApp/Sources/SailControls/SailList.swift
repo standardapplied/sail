@@ -365,8 +365,9 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         }
     }
 
-    /// A row's id in an update: its item's, or its head's title.
-    private static func id(_ entry: Entry) -> String? {
+    /// A row's id in an update, what ``apply(_:changed:)``'s `changed` names it by: its item's, or
+    /// its head's title.
+    package static func id(_ entry: Entry) -> String? {
         switch entry {
         case let .item(item): item.id
         case let .head(title, _, _, _, _): "\u{0}head\u{0}" + title

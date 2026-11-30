@@ -90,6 +90,17 @@ package final class LocalWorkspaceView: NSView {
     private var footShows = false
     /// Drawn since the pointer was last read, and where the head's buttons were then, in the window.
     private var drawn = false, placed: [NSRect] = []
+    /// The shells the list last drew, and the workspace, look, width and state column it drew them
+    /// in; nil while it draws none.
+    private var drawnShells: DrawnShells?
+
+    private struct DrawnShells {
+        let sessions: [LocalSession]
+        let workspace: String
+        let look: Look
+        let narrow: Bool
+        let column: Double
+    }
     private(set) var narrow = false {
         didSet { if narrow != oldValue { redraw() } }
     }
@@ -215,6 +226,8 @@ package final class LocalWorkspaceView: NSView {
             let settings = offers.contains(.openSettings) ? button(LocalWords.openSettings, kind: .secondary, size: .small, action: #selector(openSettings(_:))) : nil
             views += [PageColumn.spacer(PageColumn.listGap), Banner(.warning, title: note, action: settings, look: look)]
         }
+        let drew = drawnShells
+        drawnShells = nil
         switch (workspace.presence, shown.terminals) {
         case (.notFound, _): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(goneState(workspace, choosing: shown.choosing), look: look)]
         case (_, .listing): break
@@ -225,8 +238,7 @@ package final class LocalWorkspaceView: NSView {
         case let (_, .listed(sessions)):
             list.actionsColumn = narrow ? columns.narrow : columns.wide
             list.returnKeyShown = !narrow
-            let entries: [SailList.Entry] = [.head(LocalWords.shells, count: sessions.count)] + sessions.map { .item(item($0, in: workspace.name)) }
-            list.entries = entries
+            let entries = fill(sessions, in: workspace.name, over: drew)
             frameView.height = entries.indices.reduce(0.0) { $0 + Double(list.tableView(list, heightOfRow: $1)) }
             views += [PageColumn.spacer(PageColumn.listGap), frameView, PageColumn.spacer(PageColumn.footGap), skeleton.foot]
         }
@@ -278,6 +290,36 @@ package final class LocalWorkspaceView: NSView {
         on(.listAgain)
     }
 
+    /// The list's rows for `sessions` of `workspace`, drawn: filled afresh for another workspace, in
+    /// another look or at another width; else only the rows that differ from those `drew` drew are
+    /// made again (``SailList/apply(_:changed:)``), so a shell starting or ending never takes another
+    /// row's Open or ⋯ from under a press.
+    private func fill(_ sessions: [LocalSession], in workspace: String, over drew: DrawnShells?) -> [SailList.Entry] {
+        let entries: [SailList.Entry] = [.head(LocalWords.shells, count: sessions.count)] + sessions.map { .item(item($0, in: workspace)) }
+        let now = DrawnShells(sessions: sessions, workspace: workspace, look: look, narrow: narrow, column: stateColumn)
+        if let drew, drew.workspace == workspace, drew.look == look, drew.narrow == narrow {
+            list.apply(entries, changed: Self.changed(from: drew, to: now))
+        } else {
+            list.entries = entries
+        }
+        drawnShells = now
+        return entries
+    }
+
+    /// The ids of the rows `now` draws otherwise than `drew`: a shell whose title or state changed,
+    /// every shell when the states' column moved, and the head when its count changed.
+    private static func changed(from drew: DrawnShells, to now: DrawnShells) -> Set<String> {
+        let was = Dictionary(drew.sessions.map { ($0.pane, $0) }, uniquingKeysWith: { first, _ in first })
+        let rows = now.sessions.filter { session in drew.column != now.column || was[session.pane].map { $0 != session } ?? false }
+        let head = drew.sessions.count == now.sessions.count ? nil : SailList.id(.head(LocalWords.shells, count: now.sessions.count))
+        return Set(rows.map { rowID($0.pane) } + [head].compactMap(\.self))
+    }
+
+    /// The row of the shell in pane `pane`.
+    static func rowID(_ pane: PaneID) -> String {
+        "\(pane.value)"
+    }
+
     private func item(_ session: LocalSession, in workspace: String) -> SailList.Item {
         let pane = session.pane, title = LocalWords.row(session.title, in: workspace)
         let line = WorkspaceLine(
@@ -288,7 +330,7 @@ package final class LocalWorkspaceView: NSView {
             SailList.Action("Open") { [weak self] in self?.on(.open(pane)) },
             SailList.Action(Self.endSession, key: "w", modifiers: .command, onRow: false) { [weak self] in self?.on(.end(pane)) },
         ]
-        return SailList.Item(id: "\(pane.value)", name: title, voice: Self.said(session, in: workspace).replacingOccurrences(of: " · ", with: ", "), content: line, actions: actions)
+        return SailList.Item(id: Self.rowID(pane), name: title, voice: Self.said(session, in: workspace).replacingOccurrences(of: " · ", with: ", "), content: line, actions: actions)
     }
 
     /// The foot's keys, each named only while it acts on the chosen row: a row chosen and the list

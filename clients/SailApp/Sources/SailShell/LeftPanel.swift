@@ -80,8 +80,8 @@ package final class LeftPanel: NSView {
     private var stale = false
     /// What it last showed, drawn again in a new look.
     private var shown: WorkspacesModel.Panel?
-    /// What each row of the control plane's group is, by its id, as it is drawn: a row whose kind
-    /// changed is made again, and only it.
+    /// What each row is, by its id, as it is drawn: a row whose kind changed is made again, and only
+    /// it, this Mac's as the control plane's.
     private var kinds: [String: Kind] = [:]
     /// Its rows are being drawn from the model: a choice made so is the model's, told no one.
     private var drawing = false
@@ -189,6 +189,9 @@ package final class LeftPanel: NSView {
 
     /// Shows `panel`: this Mac's group, then the control plane's projects, its chosen one chosen;
     /// before they are listed, skeleton rows in their place, or why none could be with Try Again.
+    /// Only rows that changed are made again (a folder added, removed, gone or back included), so a
+    /// press on another row's control goes on; the rows are filled afresh only in a new look or with
+    /// the control plane's head changed.
     func render(_ panel: WorkspacesModel.Panel) {
         shown = panel
         let failed = !panel.listed && panel.emptyLine != nil
@@ -202,8 +205,8 @@ package final class LeftPanel: NSView {
         let was = list.chosen
         drawing = true
         defer { drawing = false }
-        let head = panel.stale != stale || panel.controlPlane != headed || panel.creates != offered || drawnLocal.map { $0 != local } ?? true
-        if head || panel.projects != projects {
+        let head = panel.stale != stale || panel.controlPlane != headed || panel.creates != offered || drawnLocal == nil
+        if head || panel.projects != projects || drawnLocal.map({ $0 != local }) ?? true {
             projects = panel.projects
             stale = panel.stale
             headed = panel.controlPlane
