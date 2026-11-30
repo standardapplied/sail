@@ -24,7 +24,7 @@ import Testing
 
     /// The panel's two groups: This Mac, the one local project, first, and chosen when it is; then
     /// the control plane's projects under its host as a person reads it, with their count.
-    @Test func thisMacIsListedFirstApartFromTheControlPlanesProjects() throws {
+    @Test func aLocalWorkspaceIsChosenApartFromTheControlPlanesProjects() throws {
         var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "https://main.acme.dev:8443"))
         model.projectsListed(Self.answer(.projects, "projects"))
         guard case let .shown(panel, .project) = model.screen else {
@@ -32,34 +32,34 @@ import Testing
             return
         }
         #expect(panel.controlPlane == "main.acme.dev:8443" && panel.projects.map(\.name) == ["harbor"] && panel.chosen == "harbor")
-        model.chooseThisMac()
-        guard case let .shown(local, .thisMac) = model.screen else {
+        model.chooseLocal("/Users/ud")
+        guard case let .shown(local, .local("/Users/ud")) = model.screen else {
             Issue.record("This Mac not shown: \(model.screen)")
             return
         }
-        #expect(local.chosen == WorkspacesModel.thisMac && local.controlPlane == "main.acme.dev:8443" && local.projects.map(\.name) == ["harbor"])
+        #expect(local.chosen == "/Users/ud" && local.controlPlane == "main.acme.dev:8443" && local.projects.map(\.name) == ["harbor"])
     }
 
     /// Choosing This Mac asks the control plane nothing and sends no name of it anywhere: the
     /// project chosen there stays the one its requests name, and listing the projects again lists
     /// that project, never This Mac. Chosen last, This Mac opens again; choosing a project leaves it.
-    @Test func thisMacIsChosenWithoutAskingTheControlPlane() throws {
+    @Test func aLocalWorkspaceIsChosenWithoutAskingTheControlPlane() throws {
         var model = Self.listed(Self.uday)
-        model.chooseThisMac()
+        model.chooseLocal("/Users/ud")
         #expect(model.chosen == "harbor", "This Mac took the control plane's project: \(model.chosen ?? "none")")
         let again = model.projectsListed(Self.answer(.projects, "projects"))
         #expect(again != nil && model.chosen == "harbor")
-        guard case .shown(_, .thisMac) = model.screen else {
+        guard case .shown(_, .local("/Users/ud")) = model.screen else {
             Issue.record("listing the projects left This Mac: \(model.screen)")
             return
         }
-        var reopened = WorkspacesModel(person: Self.uday, chosen: WorkspacesModel.thisMac)
+        var reopened = WorkspacesModel(person: Self.uday, chosen: "/Users/ud")
         reopened.projectsListed(Self.answer(.projects, "projects"))
-        guard case let .shown(panel, .thisMac) = reopened.screen else {
+        guard case let .shown(panel, .local("/Users/ud")) = reopened.screen else {
             Issue.record("This Mac chosen last did not open: \(reopened.screen)")
             return
         }
-        #expect(panel.chosen == WorkspacesModel.thisMac && reopened.chosen == "harbor")
+        #expect(panel.chosen == "/Users/ud" && reopened.chosen == "harbor")
         _ = reopened.choose("harbor")
         guard case .shown(_, .project) = reopened.screen else {
             Issue.record("harbor chosen, still \(reopened.screen)")
@@ -71,15 +71,15 @@ import Testing
     /// listed, chosen while they load it shows at once, and it stays when their first listing fails,
     /// the control plane's group then counting nothing and saying why under its head. Not chosen,
     /// the section waits or says why as before, the same panel beside it.
-    @Test func thisMacIsShownWhileNoProjectIsListed() {
-        var reopened = WorkspacesModel(person: Self.uday, chosen: WorkspacesModel.thisMac)
-        guard case let .shown(loading, .thisMac) = reopened.screen else {
+    @Test func aLocalWorkspaceIsShownWhileNoProjectIsListed() {
+        var reopened = WorkspacesModel(person: Self.uday, chosen: "/Users/ud")
+        guard case let .shown(loading, .local("/Users/ud")) = reopened.screen else {
             Issue.record("This Mac chosen last waited for the control plane: \(reopened.screen)")
             return
         }
-        #expect(!loading.listed && loading.projects.isEmpty && loading.emptyLine == nil && loading.chosen == WorkspacesModel.thisMac)
+        #expect(!loading.listed && loading.projects.isEmpty && loading.emptyLine == nil && loading.chosen == "/Users/ud")
         reopened.projectsListed(.failure(.unreachable("The network connection was lost.")))
-        guard case let .shown(failed, .thisMac) = reopened.screen else {
+        guard case let .shown(failed, .local("/Users/ud")) = reopened.screen else {
             Issue.record("a failed listing took This Mac away: \(reopened.screen)")
             return
         }
@@ -91,13 +91,13 @@ import Testing
 
         var clicked = WorkspacesModel(person: Self.uday)
         #expect(clicked.screen == .loading && !clicked.panel.listed && clicked.panel.emptyLine == nil)
-        clicked.chooseThisMac()
-        guard case .shown(_, .thisMac) = clicked.screen else {
+        clicked.chooseLocal("/Users/ud")
+        guard case .shown(_, .local("/Users/ud")) = clicked.screen else {
             Issue.record("This Mac chosen while the projects load is not shown: \(clicked.screen)")
             return
         }
         clicked.projectsListed(.failure(.unreachable("lost")))
-        guard case .shown(_, .thisMac) = clicked.screen else {
+        guard case .shown(_, .local("/Users/ud")) = clicked.screen else {
             Issue.record("the listing then failed and took This Mac away: \(clicked.screen)")
             return
         }

@@ -81,8 +81,8 @@ import Testing
         model.chooseRow("quay")
         #expect(model.panel.chosenRow == nil, "ana's quay is not in the panel")
         model.chooseRow("pier")
-        model.chooseThisMac()
-        #expect(model.panel.chosen == WorkspacesModel.thisMac && model.panel.chosenRow == nil)
+        model.chooseLocal("/Users/ud")
+        #expect(model.panel.chosen == "/Users/ud" && model.panel.chosenRow == nil)
     }
 
     /// 5: opening a project asks its workspaces once; the answer is the panel's and, chosen, its
@@ -135,7 +135,7 @@ import Testing
         #expect(model.expanded == ["lighthouse"])
         _ = model.expand("harbor")
         #expect(model.expanded == ["harbor", "lighthouse"])
-        #expect(WorkspacesModel(person: Self.uday, chosen: WorkspacesModel.thisMac, expanded: ["lighthouse"]).expanded == ["lighthouse"])
+        #expect(WorkspacesModel(person: Self.uday, chosen: "/Users/ud", expanded: ["lighthouse"]).expanded == ["lighthouse"])
         #expect(WorkspacesModel(person: Self.uday).expanded.isEmpty)
     }
 

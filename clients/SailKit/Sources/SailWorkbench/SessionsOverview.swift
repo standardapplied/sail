@@ -235,10 +235,10 @@ public struct SessionsOverview: Hashable, Sendable {
 
     /// `pane` of `tab` as a card: the tab's focused pane by the tab's title, another by its own.
     static func card(_ pane: Pane, in tab: Tab, of workbench: Workbench, ended: Date?) -> Card {
-        let own = pane.label ?? (pane.programTitle.isEmpty ? Workbench.untitled : pane.programTitle)
+        let own = workbench.named(pane) ?? (pane.programTitle.isEmpty ? Workbench.untitled : pane.programTitle)
         return Card(
             pane: pane.id, tab: tab.id, title: tab.focused == pane.id ? workbench.title(of: tab.id) : own,
-            workspace: pane.place.label ?? Workbench.untitled, form: pane.form, mark: pane.mark,
+            workspace: workbench.localWorkspace(of: pane)?.name ?? pane.place.label ?? Workbench.untitled, form: pane.form, mark: pane.mark,
             attention: Attention(pane, ended: ended != nil), ended: ended, lastFocused: pane.lastFocused
         )
     }

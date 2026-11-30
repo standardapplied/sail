@@ -30,6 +30,30 @@ import Testing
         #expect(LineIcon.width == 1.75 && LineIcon.side == 24)
     }
 
+    /// This Mac's `i-house` as its three paths, and `i-folder`
+    /// (`M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z`) as one
+    /// outline: each stroke starts where the one before it ends, the last where the first starts.
+    @Test func thisMacsHouseAndFolderAreTheDesigns() {
+        #expect(LineIcon.house.strokes == [
+            Self.line((4, 11.2), (12, 4.5), (20, 11.2)), Self.line((6.2, 9.5), (6.2, 19.5), (17.8, 19.5), (17.8, 9.5)),
+            Self.line((10.2, 19.5), (10.2, 14.3), (13.8, 14.3), (13.8, 19.5)),
+        ])
+        let ends = LineIcon.folder.strokes.map { stroke -> (LineIcon.Point, LineIcon.Point) in
+            switch stroke {
+            case let .arc(centre, radius, from, to):
+                let at = { (angle: Double) in LineIcon.Point(centre.x + radius * cos(angle * .pi / 180), centre.y + radius * sin(angle * .pi / 180)) }
+                return (at(from), at(to))
+            case let .lines(points, _): return (points[0], points[points.count - 1])
+            default: return (LineIcon.Point(-1, -1), LineIcon.Point(-1, -1))
+            }
+        }
+        #expect(ends.count == 8 && ends.first.map { abs($0.0.x - 3.5) < 0.01 && abs($0.0.y - 6.5) < 0.01 } == true, "\(ends)")
+        for (index, end) in ends.enumerated() {
+            let next = ends[(index + 1) % ends.count].0
+            #expect(abs(end.1.x - next.x) < 0.01 && abs(end.1.y - next.y) < 0.01, "stroke \(index) ends at \(end.1), the next starts at \(next)")
+        }
+    }
+
     /// Files' `i-side`: the window, its panel's edge and three ticks; drawn mirrored right to left,
     /// as the shut disclosure is, and no other icon.
     @Test func filesIsTheDesignsSideAndMirrors() {

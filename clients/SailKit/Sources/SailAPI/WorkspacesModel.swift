@@ -1,15 +1,11 @@
 import Foundation
 
 /// What the Workspaces view shows, from what the person did and what the server answered: the left
-/// panel's projects, This Mac's first, and the chosen project's workspaces (yours, then other
+/// panel's projects, this Mac's workspaces first, and the chosen project's workspaces (yours, then other
 /// people's) with opening and creating one. The view only draws ``screen`` and sends the person's
 /// actions here; every word a person reads is the server's or this model's, never a command or a
 /// route.
 public struct WorkspacesModel: Sendable {
-    /// The one local project: this Mac's own shells, which exists on this Mac alone and is never
-    /// named to the control plane. No server project is called so (a name there is lowercase).
-    public static let thisMac = "This Mac"
-
     public struct Person: Equatable, Sendable {
         public let handle: String
         public let admin: Bool
@@ -60,11 +56,12 @@ public struct WorkspacesModel: Sendable {
         case shown(Panel, Content)
     }
 
-    /// The left panel: This Mac's group, then the control plane's projects under its host, each open
+    /// The left panel: this Mac's group, then the control plane's projects under its host, each open
     /// one with the person's own workspaces under it.
     public struct Panel: Equatable, Sendable {
         public let projects: [Project]
-        /// The project chosen, ``WorkspacesModel/thisMac`` while This Mac is.
+        /// The project chosen, or the folder of this Mac's workspace chosen, which starts with "/" as
+        /// no project's name does.
         public let chosen: String?
         /// The person's own workspace chosen in the project chosen, whose row under it is the panel's
         /// row chosen while that project is open.
@@ -83,7 +80,7 @@ public struct WorkspacesModel: Sendable {
         /// What is shown is the last listed, its refresh having failed: the panel is drawn dimmed.
         public let stale: Bool
         /// Create Project is offered beside the projects listed: wherever the main area does not
-        /// offer it, which it does only with no project and This Mac not shown.
+        /// offer it, which it does only with no project and no local workspace shown.
         public let creates: Bool
     }
 
@@ -169,8 +166,8 @@ public struct WorkspacesModel: Sendable {
     public enum Content: Equatable, Sendable {
         case noProjects(Empty)
         case project(Page)
-        /// This Mac's page, its sessions this Mac's own.
-        case thisMac
+        /// The page of this Mac's workspace at that folder.
+        case local(String)
     }
 
     public struct Page: Equatable, Sendable {
@@ -374,10 +371,10 @@ public struct WorkspacesModel: Sendable {
     /// The workspace whose agents route is being asked, for its New Session panel, by its project
     /// and its name: another project's workspace of the same name is not asked.
     public var askingAgentsIn: (project: String, workspace: String)?
-    /// The control plane's project chosen, kept while This Mac is shown in its place.
+    /// The control plane's project chosen, kept while a workspace of this Mac's is shown in its place.
     public private(set) var chosen: String?
-    /// This Mac is shown, not ``chosen``.
-    public private(set) var thisMacChosen = false
+    /// The folder of this Mac's workspace shown, not ``chosen``.
+    public private(set) var chosenLocal: String?
     public private(set) var chosenRow: String?
     private var projects: [ProjectSummary]?
     private var projectsFailure: SailError?
@@ -428,8 +425,9 @@ public struct WorkspacesModel: Sendable {
     /// and open with those they left `expanded`.
     public init(person: Person, chosen: String? = nil, expanded: [String] = []) {
         self.person = person
-        thisMacChosen = chosen == Self.thisMac
-        self.chosen = thisMacChosen ? nil : chosen
+        let local = chosen?.hasPrefix("/") == true
+        chosenLocal = local ? chosen : nil
+        self.chosen = local ? nil : chosen
         self.expanded = Set(expanded + [self.chosen].compactMap { $0 })
     }
 
@@ -460,7 +458,7 @@ public struct WorkspacesModel: Sendable {
             if let created {
                 self.created = nil
                 if list.projects.contains(where: { $0.name == created }) {
-                    thisMacChosen = false
+                    chosenLocal = nil
                     return select(created)
                 }
             }
@@ -485,16 +483,17 @@ public struct WorkspacesModel: Sendable {
         return projectsAsked
     }
 
-    /// Chooses project `name` in This Mac's place, its list's request. A create row typed or sent in
-    /// a project stays with it.
+    /// Chooses project `name` in a local workspace's place, its list's request. A create row typed or
+    /// sent in a project stays with it.
     public mutating func choose(_ name: String) -> Int {
-        thisMacChosen = false
+        chosenLocal = nil
         return select(name)
     }
 
-    /// Shows This Mac: nothing is asked, and the control plane's project chosen stays so.
-    public mutating func chooseThisMac() {
-        thisMacChosen = true
+    /// Shows this Mac's workspace at folder `path`: nothing is asked, and the control plane's
+    /// project chosen stays so.
+    public mutating func chooseLocal(_ path: String) {
+        chosenLocal = path
     }
 
     private mutating func select(_ name: String) -> Int {
@@ -612,7 +611,7 @@ public struct WorkspacesModel: Sendable {
         }
     }
 
-    /// Project `name` was created here: it is chosen, in This Mac's place too, when the projects
+    /// Project `name` was created here: it is chosen, in a local workspace's place too, when the projects
     /// listed next show it.
     public mutating func projectCreated(_ name: String) {
         created = name
@@ -680,7 +679,7 @@ public struct WorkspacesModel: Sendable {
     /// The project whose template its page reads: the one shown, while its template is being built,
     /// its last build failed, or a build asked of it got no answer.
     public var templateShown: String? {
-        guard !thisMacChosen, let project = projects?.first(where: { $0.name == chosen }) else { return nil }
+        guard chosenLocal == nil, let project = projects?.first(where: { $0.name == chosen }) else { return nil }
         return [.building, .buildFailed].contains(Self.mark(project.template)) || buildUnanswered.contains(project.name) ? project.name : nil
     }
 
@@ -861,15 +860,15 @@ public struct WorkspacesModel: Sendable {
 
     // MARK: What is shown
 
-    /// The left panel, This Mac's group listed whether or not the control plane's projects are.
+    /// The left panel, this Mac's group listed whether or not the control plane's projects are.
     public var panel: Panel {
         let shownFailed = chosen.map { listing.rows[$0] != nil && listFailures[$0] != nil } ?? false
         return Panel(
             projects: (projects ?? []).map { Project(name: $0.name, mark: Self.mark($0.template).flatMap { $0 == .noTemplate && !person.builds ? nil : $0 }, expanded: expanded.contains($0.name), holds: expanded.contains($0.name) ? nest($0.name) : nil) },
-            chosen: thisMacChosen ? Self.thisMac : chosen, chosenRow: panelRow, controlPlane: person.named, who: who, listed: projects != nil, emptyLine: emptyLine,
+            chosen: chosenLocal ?? chosen, chosenRow: panelRow, controlPlane: person.named, who: who, listed: projects != nil, emptyLine: emptyLine,
             tryAgain: projects == nil && projectsFailure?.mayTryAgain == true,
             stale: projects != nil && (projectsFailure != nil || shownFailed),
-            creates: person.creates && projects != nil && (projects?.isEmpty == false || thisMacChosen)
+            creates: person.creates && projects != nil && (projects?.isEmpty == false || chosenLocal != nil)
         )
     }
 
@@ -883,7 +882,7 @@ public struct WorkspacesModel: Sendable {
 
     /// The row chosen in the project chosen when it is one of the person's own, which the panel holds.
     private var panelRow: String? {
-        guard !thisMacChosen, let chosen, let chosenRow else { return nil }
+        guard chosenLocal == nil, let chosen, let chosenRow else { return nil }
         return listing.rows[chosen]?.contains { $0.name == chosenRow && $0.owner == person.handle } == true ? chosenRow : nil
     }
 
@@ -899,7 +898,7 @@ public struct WorkspacesModel: Sendable {
 
     public var screen: Screen {
         let panel = panel
-        if thisMacChosen { return .shown(panel, .thisMac) }
+        if let chosenLocal { return .shown(panel, .local(chosenLocal)) }
         guard let projects else { return projectsFailure.map { .unreachable(unreachable($0)) } ?? .loading }
         guard let project = projects.first(where: { $0.name == chosen }) else {
             if person.creates {

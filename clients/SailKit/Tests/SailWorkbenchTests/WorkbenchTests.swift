@@ -330,30 +330,43 @@ import Testing
         #expect(titles() == ["This Mac 3", "This Mac 2", "This Mac"], "the least free number was not taken")
     }
 
-    /// The This Mac project's sessions are this Mac's panes as they are now, a row each in the order
-    /// of their tabs and, in a split, reading order: its tab's title, its folder (where its shell
-    /// last reported it was on this Mac, else where it opened, the home folder said as ~ and a
-    /// folder beside it as it is) and how its session ended. A workspace's pane is none of them, and
-    /// a pane closed leaves the list.
-    @Test func thisMacsSessionsAreItsPanesAsTheyAreNow() throws {
+    /// This Mac's workspaces, Home at `/home/u` and sail, as the app keeps them: their names in
+    /// this Mac's defaults, never looked at.
+    @MainActor
+    static func locals() -> [LocalWorkspace] {
+        let defaults = UserDefaults(suiteName: "WorkbenchTests.\(UUID().uuidString)")!
+        defaults.set(["/home/u/workspace/sail"], forKey: LocalWorkspaces.key)
+        return LocalWorkspaces(home: "/home/u", defaults: defaults).all
+    }
+
+    /// A workspace's page lists this Mac's panes in it as they are now, a row each in the order of
+    /// their tabs and, in a split, reading order: its tab's title, called by the workspace holding
+    /// the folder its shell opened in (Home for one outside every other), and how its session
+    /// ended. Where its shell went since moves nothing; a runner's pane is in none, and a pane
+    /// closed leaves the list.
+    @MainActor
+    @Test func aLocalWorkspacesSessionsAreThePanesOpenedInItsFolder() throws {
         var bench = Workbench()
-        let first = bench.newTab(session: "mac-1", place: .thisMac(folder: "/home/u/workspace/sail"))
+        bench.localWorkspaces = Self.locals()
+        let first = bench.newTab(session: "mac-1", place: .thisMac(folder: "/home/u/workspace/sail/clients"))
         _ = bench.newTab(session: "app-1", place: .workspace(project: "acme", name: "try"))
         let second = bench.newTab(session: "mac-2", place: Self.home)
         let split = bench.split(.sideBySide, session: "mac-3", place: .thisMac(folder: "/tmp"), in: Self.room, minimum: Self.least, scale: 2)
         let third = try #require(split)
         let sibling = bench.newTab(session: "mac-4", place: .thisMac(folder: "/home/u2/x"))
-        bench.setFolder("file://elsewhere/srv", of: first)
-        bench.setFolder("file://box.local/home/u/Downloads", of: third)
-        let rows = bench.localSessions(ended: [third: "exited 3 · 11:02"], hostNames: ["box.local"], home: "/home/u")
-        #expect(rows == [
-            LocalSession(pane: first, title: "This Mac", folder: "~/workspace/sail", ended: nil),
-            LocalSession(pane: second, title: "This Mac 2", folder: "~", ended: nil),
-            LocalSession(pane: third, title: "This Mac 2", folder: "~/Downloads", ended: "exited 3 · 11:02"),
-            LocalSession(pane: sibling, title: "This Mac 3", folder: "/home/u2/x", ended: nil),
+        let again = bench.newTab(session: "mac-5", place: .thisMac(folder: "/home/u/workspace/sail"))
+        bench.setFolder("file://box.local/home/u/Downloads", of: first)
+        bench.setTitle("vim", of: again)
+        #expect(bench.localSessions(in: "/home/u/workspace/sail", ended: [:]) == [
+            LocalSession(pane: first, title: "sail", ended: nil), LocalSession(pane: again, title: "sail 2", ended: nil),
+        ])
+        #expect(bench.localSessions(in: "/home/u", ended: [third: "exited 3 · 11:02"]) == [
+            LocalSession(pane: second, title: "Home", ended: nil), LocalSession(pane: third, title: "Home", ended: "exited 3 · 11:02"),
+            LocalSession(pane: sibling, title: "Home 2", ended: nil),
         ])
         bench.close(second)
-        #expect(bench.localSessions(ended: [:], hostNames: ["box.local"], home: "/home/u").map(\.pane) == [first, third, sibling])
+        #expect(bench.localSessions(in: "/home/u", ended: [:]).map(\.pane) == [third, sibling])
+        #expect(bench.localSessions(in: "/home/u/gone", ended: [:]).isEmpty)
     }
 
     /// brings back none of its panes.

@@ -185,7 +185,13 @@ public final class LocalWorkspaces {
     /// The workspace a shell opened in `folder`, by its real path as Sail started the shell there, is
     /// in: the deepest one holding it, else Home.
     public func holder(of folder: String) -> LocalWorkspace {
-        all.filter { folder == $0.path || folder.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count } ?? homeWorkspace
+        Self.holder(of: folder, in: all) ?? homeWorkspace
+    }
+
+    /// The workspace of `workspaces`, Home first, that a shell opened in `folder` is in: the deepest
+    /// one holding it, else the first; nil when there are none.
+    nonisolated public static func holder(of folder: String, in workspaces: [LocalWorkspace]) -> LocalWorkspace? {
+        workspaces.filter { folder == $0.path || folder.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count } ?? workspaces.first
     }
 
     /// Looks at Home and each added folder outside a guarded one or opened again, side by side,
