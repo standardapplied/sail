@@ -238,12 +238,11 @@ import Testing
         #expect(!bench.filesPanelShown && Self.panel(bench)?.isHidden == true && bar.panel == nil, "pressed again, the files still show")
         agrees("put away")
         #expect(bar.more.target === bench && bar.more.action == #selector(WorkbenchView.openTabMenu))
-        bench.nameOfThisMac = "Uday’s MacBook Pro"
-        let macPane = bench.model.newTab(session: "mac-1", place: .thisMac(folder: NSHomeDirectory()))
+        let macPane = bench.model.newTab(session: "mac-1", place: .thisMac(folder: bench.locals.home))
         try #require(bench.makeView(try #require(bench.model.panes[macPane]), start: .attach, points: 15) != nil, "no terminal for this Mac's tab")
         bench.apply()
         agrees("this Mac's tab")
-        #expect(!files.isEnabled && files.why == "Files are for workspaces; this tab is this Mac's." && bar.place.stringValue == "Uday’s MacBook Pro · ~", "this Mac's tab says \(bar.place.stringValue)")
+        #expect(files.isEnabled && bar.place.stringValue == "Home · ~", "this Mac's tab says \(bar.place.stringValue)")
         let mac = try #require(bench.focused).frame
         #expect(near(Double(mac.height), Double(workspace.height)) && near(Double(mac.height), 600 - WorkbenchBar.height), "the terminal is \(mac.height) pt here and \(workspace.height) pt in the workspace's tab")
         let first = try #require(bench.model.selectedTab?.focused)
@@ -251,9 +250,9 @@ import Testing
         let second = try #require(split)
         bench.makeView(try #require(bench.model.panes[second]), start: .attach, points: 15)
         bench.apply()
-        #expect(bar.place.stringValue == "Uday’s MacBook Pro · /tmp" && bench.subviews.filter { $0 is WorkbenchBar }.count == 1, "split, the bar says \(bar.place.stringValue)")
+        #expect(bar.place.stringValue == "Home · ~" && bench.subviews.filter { $0 is WorkbenchBar }.count == 1, "split in a folder no workspace holds, the bar names Home: \(bar.place.stringValue)")
         bench.change { $0.focus(first) }
-        #expect(bar.place.stringValue == "Uday’s MacBook Pro · ~", "the first pane focused, the bar says \(bar.place.stringValue)")
+        #expect(bar.place.stringValue == "Home · ~", "the first pane focused, the bar says \(bar.place.stringValue)")
         let agent = bench.model.newTab(session: "uday-dock-2", place: .workspace(project: "harbor", name: "dock"), agent: AgentStart(harness: "claude-code", display: "Claude Code", mode: "default"))
         bench.makeView(try #require(bench.model.panes[agent]), start: .attach, points: 15)
         bench.apply()

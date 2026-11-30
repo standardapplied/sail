@@ -84,13 +84,13 @@ public final class WorkspacesView: NSView {
     /// of a workspace removed ended.
     var onLocal: @MainActor (LocalWorkspaceView.Act) -> Void = { _ in }
     /// This Mac's name, read each time the panel is drawn.
-    var macName: @MainActor () -> String = LocalWorkspaceView.macName
-    /// This Mac's workspaces, whose one ``LocalWorkspaces/onChange`` the shell sends to
-    /// ``localsChanged()``.
-    package var locals = LocalWorkspaces(defaults: .standard)
+    package var macName: @MainActor () -> String = LocalWorkspaceView.macName
+    /// This Mac's workspaces, the workbench's one list, whose ``LocalWorkspaces/onChange`` the shell
+    /// sends to ``localsChanged()``.
+    package let locals: LocalWorkspaces
     /// The system's folder chooser as a sheet on the window, folders only, opening at the home, its
     /// button saying `prompt`: the folder chosen, nil for Cancel. A test's own answers in its place.
-    var chooseFolder: @MainActor (_ prompt: String, _ window: NSWindow, _ answer: @escaping @MainActor (String?) -> Void) -> Void = WorkspacesView.folderChooser
+    package var chooseFolder: @MainActor (_ prompt: String, _ window: NSWindow, _ answer: @escaping @MainActor (String?) -> Void) -> Void = WorkspacesView.folderChooser
     /// The pasteboard Copy Path writes: the person's; a test's own.
     var copied = NSPasteboard.general
     /// The New Shell asked whose folder's look has not answered: the workspace and which ask it is.
@@ -174,8 +174,9 @@ public final class WorkspacesView: NSView {
         case asking(String), signedOut, signedIn
     }
 
-    init(look: Look, title: TitleFont, mono: LabelFont) {
+    init(look: Look, title: TitleFont, mono: LabelFont, locals: LocalWorkspaces) {
         self.look = look
+        self.locals = locals
         titleFont = title
         self.mono = mono
         panel = LeftPanel(look: look, mono: mono)
@@ -965,7 +966,7 @@ public final class WorkspacesView: NSView {
 
     /// This Mac's group and the page of its workspace shown drawn again: the list changed, its
     /// terminals did, or the person's own act on it.
-    func localsChanged() {
+    package func localsChanged() {
         render()
     }
 
@@ -1008,11 +1009,11 @@ public final class WorkspacesView: NSView {
         }
     }
 
-    /// Remove from Sail on workspace `path`, asked once on the window: its shells end and their tabs
-    /// close, the folder stays.
+    /// Remove from Sail on workspace `path`, asked once on the window, its question counting the shells
+    /// still running: they end and their tabs close, the folder stays.
     private func askToRemove(_ path: String) {
         guard let workspace = locals.workspace(path), !workspace.isHome, let window else { return }
-        let asked = LocalWords.removeQuestion(workspace.name, shells: terminals(path).rows.count)
+        let asked = LocalWords.removeQuestion(workspace.name, shells: terminals(path).rows.filter { $0.ended == nil }.count)
         let sheet = Sheet(title: asked.title, body: asked.detail, confirm: LocalWords.remove, kind: .destructive, look: look, titleFont: titleFont)
         removing = sheet
         sheet.ask(on: window) { [weak self] confirmed in
@@ -1032,7 +1033,7 @@ public final class WorkspacesView: NSView {
         guard let window else { return }
         chooseFolder(LocalWords.add, window) { [weak self] chosen in
             guard let self, let chosen else { return }
-            panel.addWorkspace.fly(LocalWords.add)
+            panel.addWorkspace.fly(LocalWorkspaceView.adding)
             Task { [weak self] in
                 guard let self else { return }
                 do throws(LocalWorkspaces.Refusal) {

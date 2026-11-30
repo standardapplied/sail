@@ -23,8 +23,10 @@ import Testing
     static let uday = WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "127.0.0.1")
     static let ana = WorkspacesModel.Person(handle: "ana", admin: false, confirmed: true, controlPlane: "127.0.0.1")
 
-    static func view(_ transport: any Transport, width: Double = 1000, chosenLast: String? = nil, ended: Told = Told()) throws -> (WorkspacesView, KeyWindow) {
-        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts))
+    static func view(
+        _ transport: any Transport, width: Double = 1000, chosenLast: String? = nil, ended: Told = Told(), locals: LocalWorkspaces? = nil
+    ) throws -> (WorkspacesView, KeyWindow) {
+        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts), locals: try locals ?? LocalWorkspacesViewTests.locals())
         view.lastChosen = { _ in chosenLast }
         view.person = Self.uday
         view.client = SailClient(transport: transport, token: "tok", ended: ended.tell)
@@ -431,18 +433,17 @@ import Testing
         }
     }
 
-    /// The line under the title is one line at every width: a Mac's name of 240 characters takes all
-    /// the room the buttons leave, less the design's 20 pt, cut at its tail with the whole name as
+    /// The line under the title is one line at every width: a folder of 240 characters takes all
+    /// the room the buttons leave, less the design's 20 pt, cut at its tail with the whole folder as
     /// its tooltip, at 1276 and 1024 pt windows and at the narrowest card.
     @Test func theLedeIsOneLineWhereItFits() throws {
-        let name = String(String(repeating: "Uday’s MacBook Pro, the one upstairs, ", count: 8).prefix(240))
+        let name = String(String(repeating: "~/workspace/the-one-upstairs/", count: 9).prefix(240))
         try #require(name.count == 240)
+        let deep = LocalWorkspace(path: "/Users/ud/deep", name: "deep", shownPath: name, isHome: false, presence: .found)
         let font = NSFont.systemFont(ofSize: Look.Step.callout.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
         for width in [1276.0 - Rail.width - 4 - LeftPanel.width.standard, 1024 - Rail.width - 4 - LeftPanel.width.standard, Self.narrowestCard] {
-            let (local, shown) = try Self.local(width: width, Self.shells)
+            let (local, shown) = try Self.local(width: width, Self.shells, workspace: deep)
             defer { shown.orderOut(nil) }
-            local.macName = name
-            local.layoutSubtreeIfNeeded()
             let skeleton = local.skeleton, lede = skeleton.lede, words = skeleton.words.frame, buttons = skeleton.buttons.frame
             let cut = (lede.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode
             #expect(!lede.isHidden && cut == .byTruncatingTail && lede.maximumNumberOfLines == 1 && lede.toolTip == name, "\(width) pt: cut \(String(describing: cut)), tip \(lede.toolTip ?? "none")")
@@ -824,18 +825,19 @@ import Testing
         #expect(panel.widthConstraint.constant == 260)
     }
 
-    // MARK: This Mac
+    // MARK: This Mac's workspaces
 
+    static let sail = LocalWorkspace(path: "/Users/ud/workspace/sail", name: "sail", shownPath: "~/workspace/sail", isHome: false, presence: .found)
     static let shells = [
-        LocalSession(pane: PaneID(1), title: "This Mac", folder: "~/workspace/sail", ended: nil),
-        LocalSession(pane: PaneID(2), title: "This Mac 2", folder: "~/Downloads", ended: "exited 3 · 11:02"),
+        LocalSession(pane: PaneID(1), title: "sail", ended: nil),
+        LocalSession(pane: PaneID(2), title: "sail 2", ended: "exited 3 · 11:02"),
     ]
 
     /// A list's entries as a line each: a head's title, count and icon; an item's id and actions.
     static func said(_ entries: [SailList.Entry]) -> [String] {
         entries.map { entry in
             switch entry {
-            case let .head(title, count, icon, _): "head \(title) \(count.map { "\($0)" } ?? "-") \(icon?.rawValue ?? "-")"
+            case let .head(title, count, icon, _, _): "head \(title) \(count.map { "\($0)" } ?? "-") \(icon?.rawValue ?? "-")"
             case let .item(item): "item \(item.id) \(item.actions.map { "\($0.title)\($0.onRow ? "" : " in ⋯")\($0.key.isEmpty ? "" : " ⌘\($0.key)")" })"
             }
         }
@@ -847,112 +849,112 @@ import Testing
         return item
     }
 
-    /// The panel's two groups: THIS MAC with its laptop, holding the one local project drawn as a
-    /// project's row (the terminal in its well, no badge, no action of any kind, so no Delete, Build
-    /// Template or New Workspace), then the control plane's projects under its host, counted nowhere.
-    @Test func thisMacIsListedFirstUnderItsOwnHead() async throws {
-        let (view, window, _) = try await Self.listed()
-        defer { window.orderOut(nil) }
-        #expect(Self.said(view.panel.list.entries) == ["head This Mac - laptop", "item This Mac []", "head 127.0.0.1 - cloud", "item harbor []"])
-        let local = try #require(Self.item(view.panel.list.entries, 1), "no This Mac row")
-        #expect(local.voice == "This Mac" && Self.found(Pill.self, in: local.content).isEmpty)
+    /// A workspace's page alone, `width` wide, drawing `sessions` of `workspace`, its list holding
+    /// the keys in a key window.
+    static func local(width: Double, _ sessions: [LocalSession], workspace: LocalWorkspace = Self.sail) throws -> (LocalWorkspaceView, NSWindow) {
+        let (local, window) = try LocalWorkspacesViewTests.page(width: width)
+        local.render(LocalWorkspaceView.Shown(workspace: workspace, terminals: .listed(sessions)))
+        window.makeFirstResponder(local.list)
+        local.layoutSubtreeIfNeeded()
+        return (local, window)
     }
 
-    /// Choosing This Mac shows its page with this Mac's terminals and asks the control plane
-    /// nothing: the next listing asks the projects and the project chosen there, and no request
-    /// names This Mac or this Mac's host; This Mac stays shown.
-    @Test func thisMacsPageAsksTheControlPlaneNothing() async throws {
+    /// Choosing Home shows its page with its terminals and asks the control plane nothing: the next
+    /// listing asks the projects and the project chosen there, and no request names This Mac, this
+    /// Mac's name or its host, or a folder of it; Home stays shown.
+    @Test func homesPageAsksTheControlPlaneNothing() async throws {
         let server = RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")])
         let transport = Held(server, holding: "nothing is held")
-        let (view, window) = try Self.view(transport)
+        let locals = try LocalWorkspacesViewTests.locals()
+        let (view, window) = try Self.view(transport, locals: locals)
         defer { window.orderOut(nil) }
+        view.macName = { "Uday’s MacBook Pro" }
         view.shown()
         try #require(await RunnerTabTests.until { view.text.contains("dock") }, "nothing listed: \(view.text)")
         var shown = 0
-        view.onThisMacShown = { shown += 1 }
-        view.sessions = .listed(Self.shells)
+        view.onLocalShown = { shown += 1 }
+        view.terminals = { _ in .listed([LocalSession(pane: PaneID(1), title: "Home", ended: nil), LocalSession(pane: PaneID(2), title: "Home 2", ended: "exited 3 · 11:02")]) }
         let before = transport.routes.count
-        view.panel.onChoose(WorkspacesModel.thisMac)
-        let lines = [
-            "Workspaces", "This Mac", view.local.macName,
-            "Shell · running · ~/workspace/sail", "Shell 2 · ended · ~/Downloads · exited 3 · 11:02",
-        ]
+        view.panel.onChoose(locals.home)
+        let lines = ["Workspaces", "Home", "~", "Shell · Running", "Shell 2 · Exited 3 · 11:02"]
         #expect(view.text == lines.joined(separator: "\n") && view.project.isHidden && !view.local.isHidden && shown > 0, "\(view.text)")
         await view.refresh()
         let asked = { transport.routes.dropFirst(before).filter { !$0.hasSuffix("/sessions") } }
         #expect(await RunnerTabTests.until { asked().last == "GET /v1/projects/harbor/workspaces" }, "harbor was not listed again: \(asked())")
-        #expect(asked() == ["GET /v1/projects", "GET /v1/projects/harbor/workspaces"], "choosing This Mac asked \(asked())")
-        let requests = await server.requests, names = [WorkbenchView.hostName, view.local.macName].filter { !$0.isEmpty }
+        #expect(asked() == ["GET /v1/projects", "GET /v1/projects/harbor/workspaces"], "choosing Home asked \(asked())")
+        let requests = await server.requests, names = [WorkbenchView.hostName, "Uday’s MacBook Pro", locals.home].filter { !$0.isEmpty }
         let named = requests.filter { request in
             [request.path, String(decoding: request.body ?? Data(), as: UTF8.self)].contains { sent in
                 (["This Mac", "This%20Mac", "This+Mac"] + names).contains { sent.contains($0) }
             }
         }
-        #expect(named.isEmpty, "requests named This Mac: \(named.map(\.path))")
-        #expect(view.text.hasPrefix("Workspaces\nThis Mac\n") && view.panel.list.chosen == WorkspacesModel.thisMac, "\(view.text)")
+        #expect(named.isEmpty, "requests named this Mac: \(named.map(\.path))")
+        #expect(view.text.hasPrefix("Workspaces\nHome\n") && view.panel.list.chosen == locals.home, "\(view.text)")
     }
 
-    /// This Mac's rows are its terminals as the workbench tells them, a row each: Open, and in its ⋯
-    /// only End Session (⌘W), nothing else; a terminal gone leaves the list at once; with none open,
-    /// the project page's empty state says "No shells open" with New Shell, its one action.
-    @Test func aRowIsTitledShellWhereItsTabSaysThisMac() throws {
-        #expect([Workbench.untitled, Workbench.untitled + " 3", "api", Workbench.untitled + " mini", "This Machine"].map(LocalProjectView.row) == ["Shell", "Shell 3", "api", "This Mac mini", "This Machine"])
-        let (local, window) = try Self.local(width: 1024 - Rail.width - 4 - LeftPanel.width.standard, Self.shells)
+    /// A workspace's rows are its terminals as the workbench tells them, a row each: Open, and in
+    /// its ⋯ only End Session (⌘W); a terminal gone leaves the list at once; with none open, the
+    /// empty state says "No shells open" with New Shell, its one action, which asks for a shell there.
+    @Test func aWorkspacesRowsAreItsTerminalsNow() async throws {
+        let locals = try LocalWorkspacesViewTests.locals(["sail"])
+        try await LocalWorkspacesViewTests.add(["sail"], to: locals)
+        let (view, window) = try await LocalWorkspacesViewTests.view(locals)
         defer { window.orderOut(nil) }
-        let items = local.list.entries.compactMap { entry -> SailList.Item? in if case let .item(item) = entry { item } else { nil } }
-        let lines = items.compactMap { Self.found(WorkspaceLine.self, in: $0.content).first }
-        let endings = lines.map { line in line.whose.flatMap { Self.found(NSTextField.self, in: $0).first?.stringValue } ?? "-" }
-        #expect(items.map(\.name) == ["Shell", "Shell 2"] && lines.map(\.title.stringValue) == ["Shell", "Shell 2"], "rows \(items.map(\.name))")
-        #expect(endings == ["", "exited 3 · 11:02"], "a running row says \(endings[0]), an ended one \(endings[1])")
-    }
-
-    @Test func thisMacsRowsAreItsTerminalsNow() async throws {
-        let (view, window, _) = try await Self.listed()
-        defer { window.orderOut(nil) }
-        view.panel.onChoose(WorkspacesModel.thisMac)
-        view.sessions = .listed(Self.shells)
+        let sail = locals.home + "/sail"
+        #expect(["sail", "sail 3", "api", "sail mini", "sailing"].map { LocalWords.row($0, in: "sail") } == ["Shell", "Shell 3", "api", "sail mini", "sailing"])
+        var listed = Self.shells
+        view.terminals = { _ in .listed(listed) }
+        view.panel.onChoose(sail)
         let row = { (id: String) in "item \(id) [\"Open\", \"End Session in ⋯ ⌘w\"]" }
         #expect(Self.said(view.local.list.entries) == ["head Shells 2 -", row("1"), row("2")])
-        var acts: [LocalProjectView.Act] = []
-        view.local.on = { acts.append($0) }
+        var acts: [LocalWorkspaceView.Act] = []
+        view.onLocal = { acts.append($0) }
         let second = try #require(Self.item(view.local.list.entries, 2), "no second row")
         second.actions.forEach { $0.run() }
         #expect(acts == [.open(PaneID(2)), .end(PaneID(2))])
-        view.sessions = .listed([Self.shells[0]])
+        listed = [Self.shells[0]]
+        view.localsChanged()
         #expect(Self.said(view.local.list.entries) == ["head Shells 1 -", row("1")] && Self.found(EmptyState.self, in: view.local).isEmpty)
-        view.sessions = .listed([])
+        listed = []
+        view.localsChanged()
         view.layoutSubtreeIfNeeded()
         let empty = try #require(Self.found(EmptyState.self, in: view.local).first, "no empty state")
         let words = Self.found(NSTextField.self, in: empty).map(\.stringValue)
         #expect(words == ["No shells open", ""] && empty.actions.map(\.title) == ["New Shell"], "\(words)")
         #expect(view.local.list.window == nil && view.text.hasSuffix("\nNo shells open"), "\(view.text)")
-        let action = try #require(empty.actions.first?.action)
-        #expect(NSApp.sendAction(action, to: empty.actions.first?.target, from: empty.actions.first) && acts.last == .newShell)
+        try NewSessionPanelTests.press(empty.actions.first)
+        #expect(await RunnerTabTests.until { acts.last == .newShell(sail) }, "New Shell asked \(acts)")
     }
 
     /// In its rows' place the page says only what it knows: nothing while the terminals are being
     /// listed, that they could not be listed in a banner as a project's page says it, and "No shells
     /// open" only once they are listed and none is.
-    @Test func thisMacSaysOnlyWhatItKnowsOfItsTerminals() async throws {
-        let (view, window, _) = try await Self.listed()
+    @Test func aWorkspaceSaysOnlyWhatItKnowsOfItsTerminals() async throws {
+        let locals = try LocalWorkspacesViewTests.locals()
+        let (view, window) = try await LocalWorkspacesViewTests.view(locals)
         defer { window.orderOut(nil) }
-        view.panel.onChoose(WorkspacesModel.thisMac)
+        var terminals = LocalWorkspaceView.Terminals.listing
+        view.terminals = { _ in terminals }
+        view.panel.onChoose(locals.home)
         let banners = { Self.found(Banner.self, in: view.local) }, empties = { Self.found(EmptyState.self, in: view.local) }
-        #expect(view.sessions == .listing && banners().isEmpty && empties().isEmpty && view.local.list.window == nil, "\(view.text)")
-        #expect(!view.text.contains(LocalProjectView.noShell) && !view.text.contains(LocalProjectView.unlisted), "\(view.text)")
-        view.sessions = .unlisted
+        #expect(banners().isEmpty && empties().isEmpty && view.local.list.window == nil, "\(view.text)")
+        #expect(!view.text.contains(LocalWords.noShells) && !view.text.contains(LocalWorkspaceView.unlisted), "\(view.text)")
+        terminals = .unlisted
+        view.localsChanged()
         #expect(banners().count == 1 && empties().isEmpty && view.text.hasSuffix("\nCouldn’t list this Mac’s shells"), "\(view.text)")
-        view.sessions = .listed([])
-        #expect(banners().isEmpty && empties().count == 1 && view.text.hasSuffix("\n" + LocalProjectView.noShell), "\(view.text)")
+        terminals = .listed([])
+        view.localsChanged()
+        #expect(banners().isEmpty && empties().count == 1 && view.text.hasSuffix("\n" + LocalWords.noShells), "\(view.text)")
     }
 
-    /// This Mac's page follows the window from its least width back to a wide one: the window
+    /// A workspace's page follows the window from its least width back to a wide one: the window
     /// keeps the size it is given, and the page, wide again, stands inside the section.
-    @Test func thisMacsPageFollowsTheWindowBackFromItsLeast() async throws {
-        let (view, window, _) = try await Self.listed()
+    @Test func aWorkspacesPageFollowsTheWindowBackFromItsLeast() async throws {
+        let locals = try LocalWorkspacesViewTests.locals()
+        let (view, window) = try await LocalWorkspacesViewTests.view(locals)
         defer { window.orderOut(nil) }
-        view.panel.onChoose(WorkspacesModel.thisMac)
-        view.sessions = .listed(Self.shells)
+        view.terminals = { _ in .listed(Self.shells) }
+        view.panel.onChoose(locals.home)
         let wide = window.frame
         window.setFrame(NSRect(x: wide.minX, y: wide.maxY - 600, width: 420, height: 600), display: true)
         window.layoutIfNeeded()
@@ -966,14 +968,15 @@ import Testing
     /// Every page of Workspaces is built from the one skeleton and takes the room it is given: each
     /// page (every view of the section but its panel, the panel's shadow and its card) is drawn in a
     /// ``PageColumn``, and at the drive's width, the owner's 1276 pt window and a wider one, a
-    /// project's page and This Mac's put their head and their content across the page, its padding
-    /// each side, This Mac's head exactly where a project's is, its New Shell ending where New
-    /// Workspace ends. Account alone is a column at most 720 pt wide, centred (owner, 29 Nov).
+    /// project's page and a workspace of this Mac's put their head and their content across the
+    /// page, its padding each side, the workspace's head exactly where a project's is, its ⋯ ending
+    /// where New Workspace ends. Account alone is a column at most 720 pt wide, centred.
     @Test func aWorkspacesPageTakesTheWidthAndAccountIsACentredColumn() async throws {
         for window in [1024.0, 1276, 1600] {
             let width = window - Rail.width - 4
             let server = RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")])
-            let (view, shown) = try Self.view(server, width: width)
+            let locals = try LocalWorkspacesViewTests.locals()
+            let (view, shown) = try Self.view(server, width: width, locals: locals)
             defer { shown.orderOut(nil) }
             view.shown()
             try #require(await RunnerTabTests.until { view.text.contains("dock") }, "nothing listed: \(view.text)")
@@ -981,19 +984,14 @@ import Testing
             #expect(pages.count == 2 && pages.allSatisfy { page in page.subviews.contains { $0 is PageColumn } }, "\(window) pt: pages \(pages.map { type(of: $0) })")
             view.layoutSubtreeIfNeeded()
             let project = try Self.inColumn(view.project.skeleton, head: view.project.skeleton.title, content: view.project.list, window: window)
-            view.nameOfThisMac = { "Uday’s MacBook Pro" }
-            view.sessions = .listed(Self.shells)
-            view.panel.onChoose(WorkspacesModel.thisMac)
+            view.terminals = { _ in .listed(Self.shells) }
+            view.panel.onChoose(locals.home)
             view.layoutSubtreeIfNeeded()
             let local = try Self.inColumn(view.local.skeleton, head: view.local.skeleton.title, content: view.local.list, window: window)
             let sameColumn = near(local.content.minX, project.content.minX) && near(local.content.minY, project.content.minY) && near(local.content.width, project.content.width)
-            #expect(near(local.head.origin, project.head.origin) && sameColumn, "\(window) pt: This Mac's head \(local.head) over \(local.content), a project's \(project.head) over \(project.content)")
-            view.local.macName = ""
-            view.layoutSubtreeIfNeeded()
-            let nameless = try Self.inColumn(view.local.skeleton, head: view.local.skeleton.title, content: view.local.list, window: window)
-            #expect(view.local.skeleton.lede.isHidden && near(nameless.content.minY, project.content.minY), "\(window) pt: with no name This Mac's list starts at \(nameless.content.minY), a project's at \(project.content.minY)")
+            #expect(near(local.head.origin, project.head.origin) && sameColumn, "\(window) pt: Home's head \(local.head) over \(local.content), a project's \(project.head) over \(project.content)")
             let at = { (part: NSView) in view.convert(part.alignmentRect(forFrame: part.frame), from: part.superview).maxX }
-            #expect(near(at(view.local.newShell), at(view.project.newWorkspace)), "\(window) pt: New Shell ends at \(at(view.local.newShell)), New Workspace at \(at(view.project.newWorkspace))")
+            #expect(near(at(view.local.more), at(view.project.newWorkspace)), "\(window) pt: ⋯ ends at \(at(view.local.more)), New Workspace at \(at(view.project.newWorkspace))")
             let (account, accountWindow) = try await AccountPaneTests.signedIn(try Desk(AccountPaneTests.goldens), width: width)
             defer { accountWindow.orderOut(nil) }
             let room = Double(account.scroll.contentSize.width), wide = min(720, room - 2 * PageColumn.padding.sides), x = (room - wide) / 2
@@ -1010,18 +1008,6 @@ import Testing
         #expect(near(drawn.head.minX, column.x) && near(drawn.head.minY, PageColumn.padding.top), "\(window) pt: \(type(of: page.superview))'s head at \(drawn.head.origin), the column at \(column.x)")
         #expect(near(drawn.content.minX, column.x) && near(drawn.content.width, column.width), "\(window) pt: \(type(of: page.superview))'s content \(drawn.content), the column \(column)")
         return drawn
-    }
-
-    /// This Mac's page alone, `width` wide, drawing `sessions`, its list holding the keys in a key window.
-    static func local(width: Double, _ sessions: [LocalSession]) throws -> (LocalProjectView, NSWindow) {
-        let local = LocalProjectView(look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
-        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = local
-        window.orderFront(nil)
-        local.render(.listed(sessions))
-        window.makeFirstResponder(local.list)
-        local.layoutSubtreeIfNeeded()
-        return (local, window)
     }
 
     /// `list`'s row `id` chosen: its line, its row, and the boxes of the actions it shows, in the row.
@@ -1043,33 +1029,31 @@ import Testing
         row.convert(view.alignmentRect(forFrame: view.frame), from: view.superview)
     }
 
-    /// This Mac's rows at the drive's width (a 1024 pt window) and at the narrowest card, an ended
-    /// one among them saying its time as en_US does. Wide, the program's column is as wide as its
-    /// longest words, so every row's words are drawn whole and its pill stands at one x; narrow, a
-    /// row drops its program whole, as a narrow workspace row drops its owner's column, and keeps its
-    /// folder. Either way the chosen row's words stand the design system's 8 pt clear of its actions.
-    @Test func thisMacsRowsAreWholeAndClearOfTheirActions() throws {
-        let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "This Mac 3", folder: "~", ended: "exited 3 · 12:07 AM")]
+    /// A workspace's rows at the drive's width (a 1024 pt window) and at the narrowest card, an
+    /// ended one among them saying its time as en_US does: every row's words are drawn whole, its
+    /// state stands at one x, and the chosen row's words stand the design system's 8 pt clear of
+    /// its actions.
+    @Test func aWorkspacesRowsAreWholeAndClearOfTheirActions() throws {
+        let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: "exited 3 · 12:07 AM")]
         let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         for (width, narrow) in [(drive, false), (Self.narrowestCard, true)] {
             let (local, window) = try Self.local(width: width, sessions)
             defer { window.orderOut(nil) }
             #expect(local.narrow == narrow, "\(width) pt is drawn \(local.narrow ? "narrow" : "wide")")
-            var pills: [NSRect] = []
+            var states: [NSRect] = []
             for session in sessions {
                 let (line, row, actions) = try Self.chosen("\(session.pane.value)", in: local.list)
-                let program = line.whose.flatMap { Self.found(NSTextField.self, in: $0).first }
-                for label in [line.title, line.place] + (program.map { [$0] } ?? []) {
+                let stated = try #require(line.arrangedSubviews.dropFirst().first, "\(session.title) states nothing")
+                for label in [line.title] + Self.found(NSTextField.self, in: stated) {
                     #expect(label.intrinsicContentSize.width <= label.frame.width + 0.5, "\(width) pt: \"\(label.stringValue)\" needs \(label.intrinsicContentSize.width) pt and is drawn in \(label.frame.width)")
                 }
-                #expect((line.whose == nil) == narrow && (!narrow || line.place.stringValue == session.folder), "\(width) pt: \(session.title) reads \"\(line.place.stringValue)\"")
-                let pill = Self.box(line.pill!, in: row), end = program.map { Self.box($0, in: row).maxX } ?? pill.maxX
+                let state = Self.box(stated, in: row), words = Self.found(NSTextField.self, in: stated).map { Self.box($0, in: row).maxX }.max() ?? state.maxX
                 let actionsStart = actions.map(\.minX).min() ?? 0
-                #expect(actionsStart - end >= Look.Space.s - 0.5, "\(width) pt: \(session.title)'s words end at \(end), its actions start at \(actionsStart)")
-                pills.append(pill)
+                #expect(actionsStart - words >= Look.Space.s - 0.5, "\(width) pt: \(session.title)'s words end at \(words), its actions start at \(actionsStart)")
+                states.append(state)
             }
-            let edges = pills.map { narrow ? $0.maxX : $0.minX }
-            #expect(edges.allSatisfy { near($0, edges[0]) }, "\(width) pt: the pills' \(narrow ? "ends" : "starts") are \(edges)")
+            let edges = states.map { narrow ? $0.maxX : $0.minX }
+            #expect(edges.allSatisfy { near($0, edges[0]) }, "\(width) pt: the states' \(narrow ? "ends" : "starts") are \(edges)")
         }
     }
 
@@ -1088,12 +1072,11 @@ import Testing
         #expect(actionsStart - pill.maxX >= Look.Space.s - 0.5, "the pill ends at \(pill.maxX), the actions start at \(actionsStart)")
     }
 
-    /// Right to left, a row of This Mac's is its left-to-right self mirrored: the row places its
+    /// Right to left, a row of a workspace's is its left-to-right self mirrored: the row places its
     /// line and actions by arithmetic and the line orders its columns by its direction, so the
-    /// actions stand at the row's left, then the program, the pill, and the title over its folder at
-    /// the right, each as wide as left to right. (The drive's right-to-left run launches the app
-    /// right to left but shows the controls' gallery signed out, never This Mac's page.)
-    @Test func thisMacsRowIsMirroredRightToLeft() throws {
+    /// actions stand at the row's left, then the state, and the title at the right, each as wide as
+    /// left to right.
+    @Test func aWorkspacesRowIsMirroredRightToLeft() throws {
         let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         func tree(_ view: NSView) -> [NSView] {
             [view] + view.subviews.flatMap(tree)
@@ -1109,51 +1092,20 @@ import Testing
                 view.needsLayout = true
             }
             row.layoutSubtreeIfNeeded()
-            let words = try #require(line.title.superview), pill = try #require(line.pill?.superview), whose = try #require(line.whose)
+            let words = try #require(line.title.superview), state = try #require(line.arrangedSubviews.dropFirst().first)
             let actions = Self.found(SailButton.self, in: row).filter { !$0.isHiddenOrHasHiddenAncestor }
-            placed.append([line, words, pill, whose].map { Self.box($0, in: row) } + actions.map { Self.box($0, in: row) })
+            placed.append([line, words, state].map { Self.box($0, in: row) } + actions.map { Self.box($0, in: row) })
             width = Double(row.bounds.width)
         }
         let (ltr, rtl) = (placed[0], placed[1])
-        #expect(ltr.count == 6 && rtl.count == ltr.count, "\(ltr.count) parts left to right, \(rtl.count) right to left")
+        #expect(ltr.count == 5 && rtl.count == ltr.count, "\(ltr.count) parts left to right, \(rtl.count) right to left")
         for (left, right) in zip(ltr, rtl) {
             #expect(near(right.minX, width - left.maxX) && near(right.width, left.width), "\(left) left to right stands at \(right) right to left in a \(width) pt row")
         }
     }
 
-    /// The one line under the title names this Mac as its person knows it: the computer's name as System Settings shows
-    /// it, the host name only when it has none; the page says the name it is given.
-    @Test func theLedeNamesTheMacAsItsPersonKnowsIt() async throws {
-        let host = "sjc22-be111-e287622e-f4b6-4261-bb25-c670db5e7ab5-76B03C2DC9B2.local", computer = "Uday’s MacBook Pro"
-        #expect(LocalProjectView.name(computer: computer, host: host) == computer)
-        #expect([nil, "", " "].allSatisfy { LocalProjectView.name(computer: $0, host: host) == String(host.dropLast(".local".count)) })
-        #expect(LocalProjectView.name(computer: nil, host: "studio") == "studio" && LocalProjectView.name(computer: " ", host: "") == "")
-        let (view, window, _) = try await Self.listed()
-        defer { window.orderOut(nil) }
-        view.panel.onChoose(WorkspacesModel.thisMac)
-        view.sessions = .listed(Self.shells)
-        view.local.macName = computer
-        #expect(view.local.skeleton.lede.stringValue == computer && view.text.contains("\nThis Mac\n\(computer)\n"), "\(view.local.skeleton.lede.stringValue)")
-    }
-
-    /// The Mac's name is read each time its page is shown: renamed while the app runs, the page says
-    /// the new name the next time it is shown.
-    @Test func aRenamedMacIsSaidTheNextTimeItsPageIsShown() async throws {
-        let (view, window, _) = try await Self.listed()
-        defer { window.orderOut(nil) }
-        var name = "Uday’s MacBook Pro"
-        view.nameOfThisMac = { name }
-        view.sessions = .listed(Self.shells)
-        view.panel.onChoose(WorkspacesModel.thisMac)
-        #expect(view.local.skeleton.lede.stringValue == "Uday’s MacBook Pro", "\(view.local.skeleton.lede.stringValue)")
-        name = "studio"
-        view.panel.onChoose("harbor")
-        view.panel.onChoose(WorkspacesModel.thisMac)
-        #expect(view.local.skeleton.lede.stringValue == "studio" && view.text.contains("\nThis Mac\nstudio\n"), "\(view.text)")
-    }
-
     /// A project's foot never says its head's count again: nothing while the list is listed, only
-    /// how long ago it was listed while it is stale; This Mac's foot says nothing either.
+    /// how long ago it was listed while it is stale; a workspace of this Mac's foot says nothing either.
     @Test func theFootSaysOnlyHowLongAgoAStaleListWasListed() throws {
         let (project, window) = try Self.project(width: 900)
         defer { window.orderOut(nil) }
@@ -1165,18 +1117,19 @@ import Testing
         #expect(project.skeleton.count.stringValue.hasPrefix("listed "), "a stale page's foot says \(project.skeleton.count.stringValue)")
         let (local, shown) = try Self.local(width: 900, Self.shells)
         defer { shown.orderOut(nil) }
-        #expect(local.skeleton.count.stringValue.isEmpty, "This Mac's foot says \(local.skeleton.count.stringValue)")
+        #expect(local.skeleton.count.stringValue.isEmpty, "a workspace's foot says \(local.skeleton.count.stringValue)")
     }
 
-    /// The keys under This Mac's rows show only while a row is chosen in the list holding the keys,
-    /// told again as the keys leave it and come back, and kept with the chosen row across a change
-    /// of look; New Shell holds ⌘T and asks for a shell, its one act (⌘T itself reaching it is the
-    /// drive's `m-command-t`).
-    @Test func thisMacsKeysShowOnlyWhileARowIsChosen() async throws {
-        let (view, window, _) = try await Self.listed()
+    /// The keys under a workspace's rows show only while a row is chosen in the list holding the
+    /// keys, told again as the keys leave it and come back, and kept with the chosen row across a
+    /// change of look; New Shell holds ⌘T and asks for a shell, its one act (⌘T itself reaching it
+    /// is the drive's `m-command-t`).
+    @Test func aWorkspacesKeysShowOnlyWhileARowIsChosen() async throws {
+        let locals = try LocalWorkspacesViewTests.locals()
+        let (view, window) = try await LocalWorkspacesViewTests.view(locals)
         defer { window.orderOut(nil) }
-        view.panel.onChoose(WorkspacesModel.thisMac)
-        view.sessions = .listed(Self.shells)
+        view.terminals = { _ in .listed(Self.shells) }
+        view.panel.onChoose(locals.home)
         let foot = view.local.skeleton
         let said = { Self.found(NSTextField.self, in: foot.foot).filter { $0 !== foot.count }.map(\.stringValue) }, shown = { said().count }
         #expect(window.makeFirstResponder(view.local.list) && shown() == 0, "keys shown with no row chosen")
@@ -1190,74 +1143,73 @@ import Testing
         let chosen = view.local.list.chosen
         view.look = .dark
         #expect(chosen != nil && view.local.list.chosen == chosen && window.firstResponder === view.local.list && shown() == 3, "a change of look took the chosen row or its keys: \(view.local.list.chosen ?? "none"), \(String(describing: window.firstResponder))")
-        var acts: [LocalProjectView.Act] = []
-        view.local.on = { acts.append($0) }
+        var acts: [LocalWorkspaceView.Act] = []
+        view.onLocal = { acts.append($0) }
         let button = view.local.newShell
         #expect(button.keyEquivalent == "t" && button.keyEquivalentModifierMask == .command && !button.isHidden)
-        let action = try #require(button.action)
-        #expect(NSApp.sendAction(action, to: button.target, from: button))
-        #expect(acts == [.newShell])
+        try NewSessionPanelTests.press(button)
+        #expect(await RunnerTabTests.until { acts == [.newShell(locals.home)] }, "New Shell asked \(acts)")
     }
 
-    /// This Mac's page acts in Terminals: Open shows its row's tab with that terminal focused, New
-    /// Shell goes to Terminals, End Session ends its own row's terminal, not the one focused, asking
-    /// by its name, and the page's rows are the workbench's panes, a pane ended leaving them at once.
-    @Test func thisMacsPageActsInTerminals() throws {
+    /// A workspace's page acts in Terminals: Open shows its row's tab with that terminal focused,
+    /// End Session ends its own row's terminal, not the one focused, asking by its name, and the
+    /// page's rows are the workbench's panes, a pane ended leaving them at once.
+    @Test func aWorkspacesPageActsInTerminals() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "sail-this-mac-\(UUID().uuidString.prefix(8)).json")
         defer { try? FileManager.default.removeItem(at: file) }
-        let shell = try ShellApp(fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in SoftwarePasskey(file: file) }, defaults: ReattachTests.defaults())
-        let place = Place.thisMac(folder: NSHomeDirectory())
-        let first = shell.thisMac.model.newTab(session: "mac-this-a", place: place)
-        let second = shell.thisMac.model.newTab(session: "mac-this-b", place: place)
-        shell.thisMac.apply()
-        #expect(shell.thisMac.localSessions.map(\.pane) == [first, second] && shell.thisMac.localSessions.map(\.title) == ["This Mac", "This Mac 2"])
+        let shell = try ShellApp(fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in SoftwarePasskey(file: file) }, defaults: ReattachTests.defaults(), home: try LocalWorkspacesViewTests.folder())
+        let bench = shell.thisMac, home = bench.locals.home
+        let place = Place.thisMac(folder: home)
+        let first = bench.model.newTab(session: "mac-this-a", place: place)
+        let second = bench.model.newTab(session: "mac-this-b", place: place)
+        bench.apply()
+        let sessions = { bench.model.localSessions(in: home, ended: [:]) }
+        #expect(sessions().map(\.pane) == [first, second] && sessions().map(\.title) == ["Home", "Home 2"])
         shell.workspaces.local.on(.open(first))
-        #expect(shell.rail.selected == .sessions && shell.thisMac.model.focusedPane?.id == first)
-        shell.select(.workspaces)
-        shell.workspaces.local.on(.newShell)
-        #expect(shell.rail.selected == .sessions)
+        #expect(shell.rail.selected == .sessions && bench.model.focusedPane?.id == first)
         shell.select(.workspaces)
         for id in [first, second] {
-            let pane = try #require(shell.thisMac.model.panes[id])
-            _ = try #require(shell.thisMac.makeView(pane, start: .attach, points: 15))
+            let pane = try #require(bench.model.panes[id])
+            _ = try #require(bench.makeView(pane, start: .attach, points: 15))
         }
-        shell.workspaces.local.render(.listed(shell.thisMac.localSessions))
-        let tab = try #require(shell.thisMac.model.tab(holding: second)), row = try #require(Self.item(shell.workspaces.local.list.entries, 2))
-        #expect(shell.thisMac.model.title(of: tab.id) == "This Mac 2" && row.name == "Shell 2" && LocalProjectView.row(shell.thisMac.model.title(of: tab.id)) == row.name, "the tab \(shell.thisMac.model.title(of: tab.id)), its row \(row.name)")
-        #expect(shell.thisMac.model.focusedPane?.id == first && shell.thisMac.endQuestion(second) == "Close \(row.name)?", "\(shell.thisMac.endQuestion(second))")
+        shell.workspaces.local.render(LocalWorkspaceView.Shown(workspace: bench.locals.homeWorkspace, terminals: .listed(sessions())))
+        let tab = try #require(bench.model.tab(holding: second)), row = try #require(Self.item(shell.workspaces.local.list.entries, 2))
+        #expect(bench.model.title(of: tab.id) == "Home 2" && row.name == "Shell 2", "the tab \(bench.model.title(of: tab.id)), its row \(row.name)")
+        #expect(bench.model.focusedPane?.id == first && bench.endQuestion(second) == "Close \(row.name)?", "\(bench.endQuestion(second))")
         shell.workspaces.local.on(.end(second))
-        #expect(shell.thisMac.model.panes[second] == nil && shell.thisMac.model.panes[first] != nil, "End Session on This Mac 2 ended another terminal")
-        #expect(shell.thisMac.localSessions.map(\.pane) == [first])
+        #expect(bench.model.panes[second] == nil && bench.model.panes[first] != nil, "End Session on Home 2 ended another terminal")
+        #expect(sessions().map(\.pane) == [first])
     }
 
-    /// Choosing This Mac in Workspaces before Terminals was ever shown restores the terminals, so
-    /// its page lists those a person had before quitting.
-    @Test func choosingThisMacFirstRestoresTheTerminals() throws {
+    /// Choosing Home in Workspaces before Terminals was ever shown restores the terminals, so its
+    /// page lists those a person had before quitting.
+    @Test func choosingHomeFirstRestoresTheTerminals() throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "sail-this-mac-\(UUID().uuidString.prefix(8)).json")
         defer { try? FileManager.default.removeItem(at: file) }
-        let shell = try ShellApp(fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in SoftwarePasskey(file: file) }, defaults: ReattachTests.defaults())
+        let shell = try ShellApp(fonts: LookTests.fonts, helper: nil, look: .light, passkeys: { _ in SoftwarePasskey(file: file) }, defaults: ReattachTests.defaults(), home: try LocalWorkspacesViewTests.folder())
         shell.workspaces.person = Self.uday
         shell.workspaces.client = SailClient(transport: RecordedServer([]), token: "tok")
         shell.workspaces.shown()
-        #expect(!shell.thisMac.started, "the terminals were restored before This Mac was chosen")
-        shell.workspaces.panel.onChoose(WorkspacesModel.thisMac)
-        #expect(shell.thisMac.started && shell.rail.selected != .sessions, "choosing This Mac restored nothing")
-        #expect(shell.workspaces.sessions == .listing && !shell.workspaces.text.contains(LocalProjectView.noShell), "\(shell.workspaces.text)")
+        #expect(!shell.thisMac.started, "the terminals were restored before Home was chosen")
+        shell.workspaces.panel.onChoose(shell.thisMac.locals.home)
+        #expect(shell.thisMac.started && shell.rail.selected != .sessions, "choosing Home restored nothing")
+        #expect(shell.thisMac.terminals(in: shell.thisMac.locals.home) == .listing && !shell.workspaces.text.contains(LocalWords.noShells), "\(shell.workspaces.text)")
     }
 
-    /// This Mac needs nothing from the control plane. Chosen last, it opens offline at once, and
-    /// the listing that then fails says so in the control plane's group, with Try Again, which asks
+    /// Home needs nothing from the control plane. Chosen last, it opens offline at once, and the
+    /// listing that then fails says so in the control plane's group, with Try Again, which asks
     /// again; the card stays away.
-    @Test func thisMacChosenLastOpensOffline() async throws {
+    @Test func homeChosenLastOpensOffline() async throws {
         let server = RecordedServer([])
-        let (view, window) = try Self.view(server, chosenLast: WorkspacesModel.thisMac)
+        let locals = try LocalWorkspacesViewTests.locals()
+        let (view, window) = try Self.view(server, chosenLast: locals.home, locals: locals)
         defer { window.orderOut(nil) }
-        view.sessions = .listed(Self.shells)
+        view.macName = { "Uday’s MacBook Pro" }
         view.shown()
-        #expect(!view.local.isHidden && view.project.isHidden && view.card.isHidden && view.text.hasPrefix("Workspaces\nThis Mac\n"), "\(view.text)")
+        #expect(!view.local.isHidden && view.project.isHidden && view.card.isHidden && view.text.hasPrefix("Workspaces\nHome\n"), "\(view.text)")
         try #require(await RunnerTabTests.until { !view.panel.tryAgain.isHiddenOrHasHiddenAncestor }, "the failed listing never said so: \(view.panel.emptyLine.stringValue)")
         #expect(view.panel.emptyLine.stringValue == "Can’t reach the control plane." && !view.panel.isHidden && !view.local.isHidden && view.card.isHidden)
-        #expect(Self.said(view.panel.list.entries) == ["head This Mac - laptop", "item This Mac []", "head 127.0.0.1 - cloud"])
+        #expect(Self.said(view.panel.list.entries) == ["head Uday’s MacBook Pro - laptop", "item \(locals.home) [\"Show in Finder in ⋯\", \"Copy Path in ⋯\"]", "head 127.0.0.1 - cloud"])
         let action = try #require(view.panel.tryAgain.action)
         #expect(NSApp.sendAction(action, to: view.panel.tryAgain.target, from: view.panel.tryAgain))
         #expect(view.panel.tryAgain.isHidden && !view.local.isHidden, "Try Again did not ask again")
@@ -1265,55 +1217,60 @@ import Testing
         #expect(await server.requests.map(\.route) == ["GET /v1/projects", "GET /v1/projects"])
     }
 
-    /// Chosen while the projects load, This Mac's page shows at once, the control plane's head
-    /// counting nothing; their listing then failing leaves it shown, the failure said in their group.
-    @Test func thisMacChosenWhileLoadingStaysWhenTheListingFails() async throws {
+    /// Chosen while the projects load, Home's page shows at once, the control plane's head counting
+    /// nothing; their listing then failing leaves it shown, the failure said in their group.
+    @Test func homeChosenWhileLoadingStaysWhenTheListingFails() async throws {
         let transport = Held(RecordedServer([]), holding: "GET /v1/projects")
-        let (view, window) = try Self.view(transport)
+        let locals = try LocalWorkspacesViewTests.locals()
+        let (view, window) = try Self.view(transport, locals: locals)
         defer { window.orderOut(nil) }
         view.shown()
-        #expect(Self.said(view.panel.list.entries) == ["head This Mac - laptop", "item This Mac []", "head 127.0.0.1 - cloud"] && !view.project.isHidden)
-        view.panel.onChoose(WorkspacesModel.thisMac)
-        #expect(!view.local.isHidden && view.project.isHidden && view.panel.list.chosen == WorkspacesModel.thisMac, "\(view.text)")
+        #expect(Self.said(view.panel.list.entries).dropFirst(2) == ["head 127.0.0.1 - cloud"] && !view.project.isHidden)
+        view.panel.onChoose(locals.home)
+        #expect(!view.local.isHidden && view.project.isHidden && view.panel.list.chosen == locals.home, "\(view.text)")
         transport.release()
         try #require(await RunnerTabTests.until { !view.panel.tryAgain.isHiddenOrHasHiddenAncestor }, "the failed listing never said so")
         #expect(!view.local.isHidden && view.card.isHidden && view.panel.emptyLine.stringValue == "Can’t reach the control plane.")
     }
 
-    /// A slow control plane holds This Mac's page behind nothing: chosen last it shows before the
+    /// A slow control plane holds Home's page behind nothing: chosen last it shows before the
     /// projects answer, and stays shown once they do, the projects then listed under the head.
-    @Test func aSlowListingHoldsThisMacsPageBehindNothing() async throws {
+    @Test func aSlowListingHoldsHomesPageBehindNothing() async throws {
         let transport = Held(RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")]), holding: "GET /v1/projects")
-        let (view, window) = try Self.view(transport, chosenLast: WorkspacesModel.thisMac)
+        let locals = try LocalWorkspacesViewTests.locals()
+        let (view, window) = try Self.view(transport, chosenLast: locals.home, locals: locals)
         defer { window.orderOut(nil) }
         view.shown()
         #expect(!view.local.isHidden && view.project.isHidden && view.panel.tryAgain.isHidden, "\(view.text)")
         transport.release()
         try #require(await RunnerTabTests.until { Self.said(view.panel.list.entries).contains("item harbor []") }, "\(Self.said(view.panel.list.entries))")
-        #expect(!view.local.isHidden && view.panel.list.chosen == WorkspacesModel.thisMac)
+        #expect(!view.local.isHidden && view.panel.list.chosen == locals.home)
     }
 
-    /// Signed in with nothing listed and This Mac not chosen, the card saying why stands in the
-    /// content beside the panel, which still lists This Mac; the card's Try Again is the only one
-    /// until This Mac's page takes the card's place, the group's then offered.
-    @Test func theUnreachableCardStandsBesideThisMac() async throws {
-        let (view, window) = try Self.view(RecordedServer([]))
+    /// Signed in with nothing listed and no workspace of this Mac chosen, the card saying why stands
+    /// in the content beside the panel, which still lists this Mac's; the card's Try Again is the
+    /// only one until Home's page takes the card's place, the group's then offered.
+    @Test func theUnreachableCardStandsBesideThisMacsWorkspaces() async throws {
+        let locals = try LocalWorkspacesViewTests.locals()
+        let (view, window) = try Self.view(RecordedServer([]), locals: locals)
         defer { window.orderOut(nil) }
+        view.macName = { "Uday’s MacBook Pro" }
         view.shown()
         try #require(await RunnerTabTests.until { !view.card.isHidden }, "\(view.text)")
         view.layoutSubtreeIfNeeded()
-        #expect(!view.panel.isHidden && Self.said(view.panel.list.entries).first == "head This Mac - laptop")
+        #expect(!view.panel.isHidden && Self.said(view.panel.list.entries).first == "head Uday’s MacBook Pro - laptop")
         #expect(near(view.card.frame.midX, view.project.frame.midX) && view.project.frame.minX >= view.panel.frame.maxX - 0.5, "the card \(view.card.frame), beside \(view.panel.frame)")
         #expect(view.panel.tryAgain.isHidden && !view.panel.emptyLine.isHidden, "two Try Again buttons beside the card")
-        view.panel.onChoose(WorkspacesModel.thisMac)
-        #expect(!view.local.isHidden && view.card.isHidden, "This Mac is not reached from the card's section")
-        #expect(!view.panel.tryAgain.isHidden, "This Mac's page shown, no Try Again is offered")
+        view.panel.onChoose(locals.home)
+        #expect(!view.local.isHidden && view.card.isHidden, "Home is not reached from the card's section")
+        #expect(!view.panel.tryAgain.isHidden, "Home's page shown, no Try Again is offered")
     }
 
     /// The group's can't-reach line leaves the control plane's name to the head above it, and at
     /// the panel's least width it is drawn whole, a long host name notwithstanding.
     @Test func theCantReachLineIsWholeAtThePanelsLeastWidth() async throws {
-        let (view, window) = try Self.view(RecordedServer([]), chosenLast: WorkspacesModel.thisMac)
+        let locals = try LocalWorkspacesViewTests.locals()
+        let (view, window) = try Self.view(RecordedServer([]), chosenLast: locals.home, locals: locals)
         defer { window.orderOut(nil) }
         view.person = WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "sail.standardapplied.com")
         view.shown()

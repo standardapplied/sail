@@ -21,7 +21,7 @@ package final class LocalWorkspaceView: NSView {
         case open(PaneID), end(PaneID), newShell(String), showInFinder(String), copyPath(String), remove(String), chooseFolder(String), openSettings
     }
 
-    static let endSession = "End Session", unlisted = "Couldn’t list this Mac’s shells", opening = "Opening"
+    static let endSession = "End Session", unlisted = "Couldn’t list this Mac’s shells", opening = "Opening", adding = "Adding"
 
     /// This Mac's terminals as the page knows them: still being listed, listed, or their listing failed.
     enum Terminals: Equatable {

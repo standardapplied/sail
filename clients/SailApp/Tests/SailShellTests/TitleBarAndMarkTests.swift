@@ -17,7 +17,7 @@ import Testing
     /// control plane with no ellipsis; signed out the card holds nothing (the welcome stands in the
     /// section's place).
     @Test func checkingTheHeldSessionIsTheMarkDrawingItself() throws {
-        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts))
+        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts), locals: try LocalWorkspacesViewTests.locals())
         view.waitForSignIn(at: "sail.example.com")
         let mark = try #require(view.card.subviews.first as? BrandMark, "the card holds \(view.card.subviews)")
         #expect(view.card.subviews.count == 1 && mark.presentation == .drawing(label: "Connecting to sail.example.com") && mark.markSide == BrandMark.side)
@@ -30,7 +30,7 @@ import Testing
     /// centres what it draws on it.
     @Test(arguments: [720.0, 721.0])
     func theAskingMarkStandsOnTheCardsCentre(_ width: Double) throws {
-        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts))
+        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts), locals: try LocalWorkspacesViewTests.locals())
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = view
@@ -46,7 +46,7 @@ import Testing
         let motion = Motion.shared, was = motion.reduced
         defer { motion.reduced = was }
         motion.reduced = false
-        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts))
+        let view = WorkspacesView(look: .light, title: try TitleFont(directory: LookTests.fonts), mono: try LabelFont(directory: LookTests.fonts), locals: try LocalWorkspacesViewTests.locals())
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 480), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = view

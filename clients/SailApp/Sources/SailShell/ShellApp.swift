@@ -79,7 +79,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         fonts: URL, helper: String?, look: Look, passkeys: (@escaping @MainActor @Sendable () -> NSWindow?) -> any PasskeyAuthenticator,
         connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) },
         longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) },
-        vault: any TokenVault = KeychainVault(), defaults: UserDefaults = .standard
+        vault: any TokenVault = KeychainVault(), defaults: UserDefaults = .standard, home: String = NSHomeDirectory(), host: LocalHost? = nil
     ) throws(ShellError) {
         self.look = look
         let window = ShellWindow(
@@ -97,11 +97,15 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } catch {
             throw .resources("the app's fonts cannot be read: \(error)")
         }
-        thisMac = try WorkbenchView(fonts: fonts, helper: helper, look: look, defaults: defaults)
+        if let host {
+            thisMac = try WorkbenchView(fonts: fonts, host: host, look: look, defaults: defaults, home: home)
+        } else {
+            thisMac = try WorkbenchView(fonts: fonts, helper: helper, look: look, defaults: defaults, home: home)
+        }
         flow = AccountFlow(account: Account(authenticator: passkeys { [weak window] in window }, vault: vault, connect: connect, longPoll: longPoll), memory: SignInMemory(defaults))
         account = AccountPane(flow: flow, look: look, title: title, labels: labels)
         welcome = WelcomeView(flow: flow, look: look, title: title, mono: labels, version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-        workspaces = WorkspacesView(look: look, title: title, mono: labels)
+        workspaces = WorkspacesView(look: look, title: title, mono: labels, locals: thisMac.locals)
         rail = Rail(look: look)
         cardEdge = CardEdge(look: look)
         userMenu = UserMenu(look: look, mono: labels)
@@ -594,7 +598,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         workspaces.onSignIn = { [weak self] in self?.select(.account) }
         thisMac.onRunnerTabs = { [weak self] project, name in self?.workspaces.recount(project: project, name: name) }
-        workspaces.locals = thisMac.locals
         thisMac.locals.onChange = { [weak self] in
             self?.thisMac.localsChanged()
             self?.workspaces.localsChanged()

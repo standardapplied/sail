@@ -339,7 +339,7 @@ import Testing
             head.userInterfaceLayoutDirection = direction
             let said = "\(host) at \(width) pt"
             try #require(head.accessibilityLabel() == host && head.bounds.width > 0, "\(said): the head says \(head.accessibilityLabel() ?? "nothing") in \(head.bounds)")
-            #expect(panel.list.entries.contains { if case .head(host, nil, _, _) = $0 { true } else { false } }, "\(said): the head counts its projects")
+            #expect(panel.list.entries.contains { if case .head(host, nil, _, _, _) = $0 { true } else { false } }, "\(said): the head counts its projects")
             let whole = host.uppercased(), fitted = head.fitted.string, title = head.titleFrame, trailing = try #require(head.trailing)
             let end = rightToLeft ? trailing : Double(head.bounds.width) - trailing
             let room = rightToLeft ? Double(title.minX) - end - HeadCell.countGap : end - HeadCell.countGap - Double(title.maxX)

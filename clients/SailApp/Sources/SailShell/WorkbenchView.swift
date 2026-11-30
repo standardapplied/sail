@@ -112,28 +112,29 @@ public final class WorkbenchView: NSView {
     /// Who the chats were read as, which a sign-out keeps them for.
     var chatPerson: String?
 
-    convenience init(fonts directory: URL, helper: String?, look: Look, defaults: UserDefaults = .standard) throws(ShellError) {
+    convenience init(fonts directory: URL, helper: String?, look: Look, defaults: UserDefaults = .standard, home: String = NSHomeDirectory()) throws(ShellError) {
         let host: LocalHost
         do {
             host = try LocalHost(binary: helper)
         } catch {
             throw .host("this Mac's terminal host has no place to listen: \(error)")
         }
-        try self.init(fonts: directory, host: host, look: look, defaults: defaults)
+        try self.init(fonts: directory, host: host, look: look, defaults: defaults, home: home)
     }
 
     /// Where the arrangement is kept, which workspaces show their files, and this Mac's workspaces:
     /// the app's own defaults, or a test's.
     let defaults: UserDefaults
     /// This Mac's workspaces, which its tabs are called by and its files read in: the one list the
-    /// shell's Workspaces section draws too.
+    /// shell's Workspaces section draws too, kept in ``defaults`` with `home` the person's home, or
+    /// a test's.
     let locals: LocalWorkspaces
 
-    init(fonts directory: URL, host: LocalHost, look: Look, defaults: UserDefaults = .standard) throws(ShellError) {
+    init(fonts directory: URL, host: LocalHost, look: Look, defaults: UserDefaults = .standard, home: String = NSHomeDirectory()) throws(ShellError) {
         self.look = look
         self.host = host
         self.defaults = defaults
-        locals = LocalWorkspaces(defaults: defaults)
+        locals = LocalWorkspaces(home: home, defaults: defaults)
         do {
             fonts = try TerminalFonts(directory: directory)
             labels = try LabelFont(directory: directory)
@@ -988,7 +989,7 @@ public final class WorkbenchView: NSView {
     package func tabItems() -> [NSMenuItem] {
         let font = NSFont.menuFont(ofSize: 0)
         return TabMenu(model).entries.map { entry in
-            let title = NSAttributedString(string: entry.title, attributes: [.font: font]).cutInTheMiddle(to: Self.listedTitleWidth).string
+            let title = NSAttributedString(string: entry.title, attributes: [.font: font]).cut(to: Self.listedTitleWidth).string
             let item = NSMenuItem(title: title, action: #selector(selectTab(_:)), keyEquivalent: entry.key ?? "")
             item.keyEquivalentModifierMask = .command
             item.target = self

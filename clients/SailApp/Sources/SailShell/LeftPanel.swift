@@ -265,10 +265,10 @@ package final class LeftPanel: NSView {
         needsLayout = true
     }
 
-    /// This Mac's head, its name cut in its middle where long, with Add Workspace; then a row per
+    /// This Mac's head, its name cut at its end where long, with Add Workspace; then a row per
     /// workspace, by its folder, which no project's name starts as.
     private var localEntries: [SailList.Entry] {
-        [.head(local.name, count: nil, icon: .laptop, action: addWorkspace)] + local.workspaces.map { .item(row($0)) }
+        [.head(local.name, count: nil, icon: .laptop, action: addWorkspace, cut: .byTruncatingTail)] + local.workspaces.map { .item(row($0)) }
     }
 
     /// A workspace of this Mac's: its glyph and name, Not found while its folder is gone, else its

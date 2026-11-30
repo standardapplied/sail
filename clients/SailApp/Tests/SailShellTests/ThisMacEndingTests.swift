@@ -328,7 +328,7 @@ import Testing
         try WorkbenchView(fonts: LookTests.fonts, host: Self.host(at: door), look: .light, defaults: ReattachTests.defaults())
     }
 
-    /// Restored for This Mac's page, Terminals not yet shown, the workbench lists the shells that
+    /// Restored for Home's page, Terminals not yet shown, the workbench lists the shells that
     /// live and opens none when none does; the terminals shown first, a restore that finds none
     /// opens one, as it always did.
     @Test func thisMacsPageRestoresWhatLivesAndStartsNothing() async throws {
@@ -339,16 +339,17 @@ import Testing
         }
         let empty = try Self.unshown(at: door)
         empty.restoreOnce()
-        #expect(empty.terminals == .listing)
+        #expect(empty.terminals(in: empty.locals.home) == .listing)
         try #require(await RunnerTabTests.until(10) { empty.restored }, "the restore never ended")
         #expect(empty.model.tabs.isEmpty && door.createsReceived == 0, "the page's restore started a shell nobody asked for")
-        #expect(empty.terminals == .listed([]))
+        #expect(empty.terminals(in: empty.locals.home) == .listed([]))
         let kept = Place.thisMac(folder: "/").newSessionName
         door.hold(kept)
         let restored = try Self.unshown(at: door)
         restored.restoreOnce()
         try #require(await RunnerTabTests.until(10) { restored.restored }, "the restore never ended")
-        #expect(restored.localSessions.map(\.title) == ["This Mac"] && restored.model.panes.values.map(\.session) == [kept], "\(restored.localSessions)")
+        let homes = restored.model.localSessions(in: restored.locals.home, ended: [:])
+        #expect(homes.map(\.title) == ["Home"] && restored.model.panes.values.map(\.session) == [kept], "\(homes)")
         let shown = try Self.unshown(at: other)
         shown.shown()
         #expect(shown.model.tabs.isEmpty, "a shell opened before the restore")
