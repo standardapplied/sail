@@ -744,6 +744,8 @@ struct Step: Decodable {
     var chatSignOut: Bool?
     /// The chat in front says each of these, within `seconds` (10 by default).
     var chatSays: [String]?
+    /// With `chatSays`: the chat in front says none of these.
+    var chatSaysNot: [String]?
     /// The chat in front's conversation scrolled to its top.
     var chatScrollTop: Bool?
     /// The chat in front's Jump to Latest clicked, as the person does to read on after a card.
@@ -777,6 +779,10 @@ struct Step: Decodable {
     var signInOpened: Int?
     /// The sign-in's terminal was typed exactly this; then it shows it, as the harness echoes it.
     var signInTyped: String?
+    /// The pointer put over the control in the window that says this (a button's title or tooltip,
+    /// a tab's title, the open user menu's Appearance segment), within `seconds` (5 by default),
+    /// held there through changes of look; "" gives it back.
+    var pointerOver: String?
     /// The button of this title, or the line opening what it names, on the newest card of the chat
     /// in front that offers one, clicked with real mouse events, within `seconds` (10 by default).
     var chatPress: String?

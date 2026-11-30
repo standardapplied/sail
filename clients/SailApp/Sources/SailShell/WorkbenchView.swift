@@ -352,9 +352,6 @@ public final class WorkbenchView: NSView {
                 unended: tab.layout.leaves.contains { panes[$0]?.unended == true }, chat: model.panes[tab.focused]?.converses == true, mark: model.mark(of: tab.id)
             )
         }
-        for (id, chat) in chats {
-            chat.tabTitle = model.tab(holding: id).map { model.title(of: $0.id) } ?? Workbench.newChat
-        }
         strip.show(items, selected: model.selected)
         let tabs = TabMenu(model)
         if tabs != listed {

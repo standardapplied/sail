@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SailControls
 import SailKitTestSupport
 import SailLook
 import SailVT
@@ -56,10 +57,8 @@ import Testing
         #expect(other.layer?.backgroundColor == NSColor.clear.cgColor)
         #expect(other.label.textColor == NSColor(look.textSecondary))
         #expect(selected.close.isHidden && other.close.isHidden, "\(name): a close button shows without the pointer on its tab")
-        other.mouseEntered(with: try #require(NSEvent.otherEvent(
-            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
-        )))
-        #expect(other.layer?.backgroundColor == NSColor.clear.cgColor, "\(name): a hovered tab is filled")
+        Hover.put(over: other, true)
+        #expect(other.layer?.backgroundColor == NSColor.clear.cgColor && other.label.textColor == NSColor(look.textSecondary), "\(name): a hovered tab took a fill or ink")
         #expect(!other.close.isHidden)
         for button in [selected.close, other.close, strip.add] {
             #expect(!button.isBordered, "\(name): \(button.toolTip ?? "") draws the system's bezel")
@@ -93,15 +92,12 @@ import Testing
     /// the middle, clear of the close button and the zoom mark.
     @Test(arguments: [100.0, 180.0, 240.0])
     func aTabsTitleStartsAtItsLeadingInset(_ width: Double) throws {
-        let hover = try #require(NSEvent.otherEvent(
-            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
-        ))
         for title in ["api", "linuxuser@lightgrid: ~/a/rather/long/working/directory"] {
             let tab = TabButton(id: TabID(1), look: .dark)
             tab.frame = NSRect(x: 0, y: 0, width: width, height: 20)
             tab.show(TabStrip.Item(id: TabID(1), title: title, zoomed: true), selected: true, look: .dark)
             for hovered in [false, true] {
-                if hovered { tab.mouseEntered(with: hover) }
+                if hovered { Hover.put(over: tab, true) }
                 tab.layoutSubtreeIfNeeded()
                 let label = tab.label.alignmentRect(forFrame: tab.label.frame)
                 #expect(tab.close.isHidden == !hovered)

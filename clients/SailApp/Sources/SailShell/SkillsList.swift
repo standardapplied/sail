@@ -4,7 +4,8 @@ import SailControls
 import SailLook
 
 /// The / list (4h): the session's skills, then its other commands, under their eyebrows, the row
-/// chosen in the soft accent fill; ↑↓ move, ⏎ or a click picks, and past eight rows it scrolls. It
+/// chosen in the soft accent fill, the one under the pointer on a row's hover fill; ↑↓ move, ⏎ or
+/// a click picks, and past eight rows it scrolls. It
 /// floats over the conversation on the pop surface and shadow; the field keeps the keys.
 @MainActor
 final class SkillsList: NSView {
@@ -21,7 +22,13 @@ final class SkillsList: NSView {
     private var tops: [Double] = []
     private var contentHeight = 0.0
     private let ink: ChatInk
+    private var hover: Hover?
     var onPick: @MainActor (ChatCommand) -> Void = { _ in }
+
+    /// The row under the pointer, nil over none.
+    var pointed: Int? {
+        hover?.point.flatMap { row(at: document.convert($0, from: self)) }
+    }
 
     init(ink: ChatInk) {
         self.ink = ink
@@ -41,6 +48,7 @@ final class SkillsList: NSView {
         addSubview(raised)
         addSubview(box)
         isHidden = true
+        hover = Hover(over: self, moves: true) { [weak self] in self?.paintFills() }
     }
 
     @available(*, unavailable)
@@ -109,8 +117,23 @@ final class SkillsList: NSView {
             let said = NSMutableAttributedString(string: "/  ", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor(ink.look.textTertiary)])
             said.append(NSAttributedString(string: listed[index].name, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor(ink.look.text)]))
             (row.subviews.first as? NSTextField)?.attributedStringValue = said
-            row.layer?.backgroundColor = index == chosen ? NSColor(ink.look.fillSelected).cgColor : nil
         }
+        paintFills()
+    }
+
+    /// The chosen row in the soft accent fill, the one under the pointer on the hover fill.
+    private func paintFills() {
+        let pointed = pointed
+        for (index, row) in rows.enumerated() {
+            let fill = index == chosen ? ink.look.fillSelected : RowPaint(RowState(hovered: index == pointed)).fill(ink.look)
+            row.layer?.backgroundColor = fill.map { NSColor($0).cgColor }
+        }
+    }
+
+    /// The row at `point` in the document, nil between or past the rows.
+    private func row(at point: NSPoint) -> Int? {
+        guard let index = tops.lastIndex(where: { $0 <= Double(point.y) }), Double(point.y) < tops[index] + Self.row else { return nil }
+        return index
     }
 
     /// Clicks are the list's while it shows, a row's picking it; the wheel scrolls it. Hidden, it
@@ -125,8 +148,7 @@ final class SkillsList: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        let point = document.convert(event.locationInWindow, from: nil)
-        guard let index = tops.lastIndex(where: { $0 <= Double(point.y) }), Double(point.y) < tops[index] + Self.row else { return }
+        guard let index = row(at: document.convert(event.locationInWindow, from: nil)) else { return }
         chosen = index
         pick()
     }

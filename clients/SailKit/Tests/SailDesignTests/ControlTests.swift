@@ -26,7 +26,7 @@ import Testing
             ]
         case .quiet:
             return [
-                Wanted(fill: nil, edge: nil, label: look.textSecondary), Wanted(fill: nil, edge: nil, label: look.text),
+                Wanted(fill: nil, edge: nil, label: look.textSecondary), Wanted(fill: look.fillHover, edge: nil, label: look.text),
                 Wanted(fill: look.fillPressed, edge: nil, label: look.text),
             ]
         case .destructiveQuiet:
@@ -51,7 +51,8 @@ import Testing
         }
     }
 
-    /// Disabled: 45%, and neither hover nor press shows; in flight a press shows nothing either.
+    /// Disabled: 45%, and neither hover nor press shows; in flight neither does (the + saying
+    /// "Asking" stays as it is under the pointer).
     @Test func disabledIgnoresHoverAndPressAndInFlightIgnoresPress() {
         for kind in ButtonKind.allCases {
             let rest = ButtonPaint(kind, ButtonState(), look: .light)
@@ -60,6 +61,8 @@ import Testing
             #expect(disabled.opacity == 0.45 && disabled.halo == nil)
             let busy = ButtonPaint(kind, ButtonState(pressed: true, busy: true), look: .light)
             #expect(busy.fill == rest.fill && busy.edge == rest.edge, "\(kind) in flight took the press")
+            let pointed = ButtonPaint(kind, ButtonState(hovered: true, busy: true), look: .light)
+            #expect(pointed.fill == rest.fill && pointed.edge == rest.edge && pointed.label == rest.label, "\(kind) in flight answered the pointer")
         }
     }
 
@@ -78,7 +81,8 @@ import Testing
         let look = Look.dark
         #expect(ButtonPaint(.primary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: Tint(look.onAccent, alpha: 0.35), arc: Tint(look.onAccent)))
         #expect(ButtonPaint(.destructive, ButtonState(busy: true), look: look).spinner.arc == Tint(look.onError))
-        #expect(ButtonPaint(.secondary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: look.separatorStrong, arc: look.text))
+        #expect(ButtonPaint(.secondary, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: look.separatorStrong, arc: Tint(look.accent)))
+        #expect(SpinnerInk.working(look) == SpinnerInk(track: look.separatorStrong, arc: Tint(look.accent)), "a wait turns in the accent (the owner, 29 Nov)")
     }
 
     @Test func sizesAreTheSheets() {
@@ -110,9 +114,10 @@ import Testing
 
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func eachPillIsTheSheets(_ name: String, _ look: Look) {
+        let working = Tint(look.accent)
         let dots: [PillState: Tint] = [
-            .running: Tint(look.success), .starting: Tint(look.info), .stopping: Tint(look.info), .deleting: Tint(look.info), .creating: Tint(look.info), .stopped: look.textTertiary,
-            .paused: Tint(look.warning), .incomplete: Tint(look.error), .noTemplate: Tint(look.warning), .building: Tint(look.info),
+            .running: Tint(look.success), .starting: working, .stopping: working, .deleting: working, .creating: working, .stopped: look.textTertiary,
+            .paused: Tint(look.warning), .incomplete: Tint(look.error), .noTemplate: Tint(look.warning), .building: working,
             .buildFailed: Tint(look.error), .notCreated: look.textTertiary, .error: Tint(look.error), .unknown: look.textTertiary, .ended: look.textTertiary,
         ]
         for state in PillState.allCases {

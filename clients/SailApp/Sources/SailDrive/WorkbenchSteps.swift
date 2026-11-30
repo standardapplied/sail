@@ -806,7 +806,9 @@ extension Driver {
     /// within 5 s.
     func setLook(_ appearance: NSAppearance.Name?) async -> Bool {
         NSApp.appearance = appearance.flatMap { NSAppearance(named: $0) }
-        return await lookDrawn()
+        let drawn = await lookDrawn()
+        keepPointed()
+        return drawn
     }
 
     /// Whether the shell took the app's look and every terminal shown drew a frame in its palette,

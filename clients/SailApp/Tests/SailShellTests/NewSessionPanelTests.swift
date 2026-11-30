@@ -860,8 +860,7 @@ import Testing
     /// the quiet ink. Each row tracks the pointer over what shows of it. The pointer over a row,
     /// where the window says it is, sets its name at full weight and outlines its tile in ink, as
     /// the chosen one's, with no fill, bar or check; drawn again under the pointer (↓) the row under
-    /// it stays hovered, and so does one the pointer entered while where it is is not known; away
-    /// from the rows, none is.
+    /// it stays hovered; away from the rows, none is.
     @Test func sixKindsAreEqualRowsAndThePointerOutlinesOne() async throws {
         let (view, window, _) = try await Self.listed([], also: [try Self.sixKinds()])
         defer { window.orderOut(nil) }
@@ -871,7 +870,7 @@ import Testing
         #expect(rows.map(\.line.stringValue) == ["Your Claude account", "Your ChatGPT account", "Your Pi account", "Not installed in harbor", "Your Gemini CLI account", "A terminal in dock, no agent"])
         #expect(rows.map(\.tile) == [.monogram("Cl"), .monogram("Co"), .monogram("Pi"), .monogram("Op"), .monogram("Ge"), .icon(.terminal)])
         for row in rows {
-            let areas = row.trackingAreas.filter { $0.owner === row }
+            let areas = row.trackingAreas.filter { $0.owner === Hover.of(row) }
             #expect(areas.count == 1 && areas.allSatisfy { $0.options.isSuperset(of: [.mouseEnteredAndExited, .inVisibleRect]) }, "\(row.name.stringValue) does not track the pointer over it: \(areas.map(\.options))")
         }
         let font = { (row: NewSessionRow) in row.name.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont }
@@ -886,15 +885,9 @@ import Testing
         #expect(panel.view.rows.filter(\.hovered).count == 1 && !pi.chosen)
         try Self.press(try Self.down(), in: window)
         #expect(named("Pi")?.hovered == true && named("Pi") !== pi, "the row under the pointer lost its hover when drawn again")
-        panel.view.pointer = { nil }
-        let event = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
-        try #require(named("Pi")).mouseExited(with: event)
-        try #require(named("Gemini CLI")).mouseEntered(with: event)
-        try Self.press(try Self.down(), in: window)
-        #expect(panel.view.rows.filter(\.hovered).map(\.name.stringValue) == ["Gemini CLI"], "the row hovered was not hovered again when drawn again")
         panel.view.pointer = { NSPoint(x: -100, y: -100) }
         panel.view.pointed()
-        #expect(!panel.view.rows.contains(where: \.hovered) && named("Gemini CLI")?.well == look.well)
+        #expect(!panel.view.rows.contains(where: \.hovered) && named("Pi")?.well == look.well)
     }
 
     /// Someone else's workspace, by ⌥⌘T on its row: no list, the server's sentence and remedy, and

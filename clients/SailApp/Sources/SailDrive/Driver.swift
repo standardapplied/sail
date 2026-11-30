@@ -1,6 +1,8 @@
 import AppKit
 import Darwin
 import QuartzCore
+import SailAPI
+import SailControls
 import SailLook
 import SailRenderer
 import SailShell
@@ -52,6 +54,9 @@ final class Driver {
     var signInPages: [URL] = []
     /// The top line `markTop` kept.
     var markedTop: String?
+    /// What `pointerOver` put the pointer over, the control saying it now and where over it, until
+    /// the next one gives it back.
+    var pointed: (target: String, control: NSView, at: NSPoint?)?
     /// The view `hold` kept, and how many refreshes it had made then.
     var held: (view: TerminalView, refreshes: Int)?
     /// How many times the last divider drag held still for the session's resize hold.
@@ -240,6 +245,48 @@ final class Driver {
         }
     }
 
+    /// The pointer over the control saying `target`, as its ``Hover`` hears it came, the one it was
+    /// over told it left; "" only gives it back.
+    private func pointer(over target: String, within seconds: Double) async -> (Bool, String) {
+        if let pointed { Hover.put(over: pointed.control, false) }
+        pointed = nil
+        guard !target.isEmpty else { return (true, "the pointer given back") }
+        if shell.userMenu.isOpen, let index = Appearance.allCases.firstIndex(where: { $0.said == target }) {
+            let segments = shell.userMenu.view.segments, rect = segments.rects[index], at = NSPoint(x: rect.midX, y: rect.midY)
+            Hover.put(over: segments, at: at)
+            pointed = (target, segments, at)
+            return (segments.pointed == index, "the pointer over Appearance's \(target), segment \(segments.pointed.map(String.init) ?? "none") under it")
+        }
+        guard await waitUntil(seconds, { self.control(saying: target) != nil }), let control = control(saying: target) else { return (false, "no control in sight says \(target)") }
+        Hover.put(over: control, true)
+        pointed = (target, control, nil)
+        return (true, "the pointer over \(type(of: control)) \(target)")
+    }
+
+    /// The pointer kept over what `pointerOver` named after a change of look, which reads every
+    /// control's hover again from the real pointer, and makes a list's rows again.
+    func keepPointed() {
+        guard let pointed, let control = control(saying: pointed.target) ?? (pointed.control.window == nil ? nil : pointed.control) else { return }
+        if let at = pointed.at { Hover.put(over: control, at: at) } else { Hover.put(over: control, true) }
+        self.pointed = (pointed.target, control, pointed.at)
+    }
+
+    private func control(saying target: String) -> NSView? {
+        Self.control(saying: target, in: shell.window.contentView?.superview ?? shell.window.contentView)
+    }
+
+    /// The first control in sight under `view` that says `target`: a button by its title or its
+    /// tooltip, a tab by its title.
+    static func control(saying target: String, in view: NSView?) -> NSView? {
+        guard let view, !view.isHiddenOrHasHiddenAncestor else { return nil }
+        let says: Bool = switch view {
+        case let tab as TabButton: tab.label.stringValue == target
+        case let button as NSButton: button.title == target || button.toolTip == target
+        default: false
+        }
+        return says ? view : view.subviews.lazy.compactMap { control(saying: target, in: $0) }.first
+    }
+
     /// Every word `view` shows, a secure field's text left out: a key typed there is no word to say.
     static func words(in view: NSView?) -> [String] {
         guard let view else { return [] }
@@ -291,6 +338,9 @@ final class Driver {
         }
         if let chat = await performChat(step) {
             return chat
+        }
+        if let target = step.pointerOver {
+            return await pointer(over: target, within: step.seconds ?? 5)
         }
         if let typed = step.type {
             let text = typed.replacingOccurrences(of: "{private}", with: Self.privateFolder)
