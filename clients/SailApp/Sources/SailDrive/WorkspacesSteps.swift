@@ -1367,18 +1367,16 @@ extension Driver {
         return (true, "\(act) \(path)")
     }
 
-    /// `more` clicked with a real mouse-down and up, and its menu's item of `title` chosen once
-    /// AppKit tracks the menu: a posted event does not reach a menu while AppKit tracks it.
+    /// `more` clicked as a person clicks it, and its menu's item of `title` chosen once the menu
+    /// itself says AppKit tracks it (``MenuTracked``).
     private func pick(_ title: String, from more: SailButton) async -> (Bool, String) {
         guard let menu = more.menu, let index = menu.items.firstIndex(where: { $0.title == title }) else { return (false, "⋯ offers no \(title): \(more.menu?.items.map(\.title) ?? [])") }
-        let picked = PickedItem(index)
-        let watch = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
-            nonisolated(unsafe) let menu = note.object as? NSMenu
-            MainActor.assumeIsolated { picked.tracked(menu) }
+        let tracked = MenuTracked(menu) { $0.performActionForItem(at: index) }
+        guard await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY)) else {
+            tracked.abandon()
+            return (false, "⋯ could not be clicked")
         }
-        defer { NotificationCenter.default.removeObserver(watch) }
-        guard await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY)) else { return (false, "⋯ could not be clicked") }
-        let chose = await waitUntil(5) { picked.chosen }
+        let chose = await tracked.chosen(within: 5, by: self)
         return (chose, chose ? "chose \(title) from ⋯" : "the click on ⋯ opened no menu")
     }
 
@@ -1523,29 +1521,5 @@ extension Driver {
             try? await Task.sleep(for: .milliseconds(50))
         }
         return true
-    }
-}
-
-/// The item a menu's tracking is waited on to choose: once it tracks, the menu closed and the item
-/// chosen on a timer's next turn, which fires inside tracking's loop (a cancel sent while tracking
-/// begins is not taken); closed after 5 s whatever happens, so a miss fails its step, not the run.
-@MainActor
-final class PickedItem {
-    private let index: Int
-    private(set) var chosen = false
-
-    init(_ index: Int) {
-        self.index = index
-    }
-
-    func tracked(_ menu: NSMenu?) {
-        guard !chosen, let menu else { return }
-        chosen = true
-        let index = index
-        menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 5, inModes: [.common])
-        Timer.onMain(after: 0) {
-            menu.cancelTracking()
-            menu.performActionForItem(at: index)
-        }
     }
 }
