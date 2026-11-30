@@ -169,7 +169,7 @@ final class Reached: Sendable {
         welcome.ticketField.field.stringValue = AccountPaneTests.ticket
         welcome.createPasskey(nil)
         await welcome.flow.underWay?.value
-        #expect(welcome.ticketField.field.stringValue.isEmpty && welcome.ticketField.field.placeholderAttributedString?.string == "Paste the ticket or its link")
+        #expect(welcome.ticketField.field.stringValue.isEmpty && welcome.ticketField.field.placeholderAttributedString?.string == "Paste the ticket")
         #expect(welcome.ticketField.error == "This ticket is used, expired or not from 127.0.0.1:7979.")
         #expect(welcome.ticketField.remedy == "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one.")
     }

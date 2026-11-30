@@ -59,7 +59,6 @@ public final class WebauthnAuthHandler implements HttpHandler, RouteTable {
   private final EnrollmentTickets enrollment;
   private final SessionAwareAuth auth;
   private final List<String> origins;
-  private final String enrollOrigin;
   private final List<Route<Ceremony>> routes =
       List.of(
           new Route<>(POST, "/v1/auth/register/ticket", Gate.PEOPLE, this::registerTicket),
@@ -81,7 +80,6 @@ public final class WebauthnAuthHandler implements HttpHandler, RouteTable {
     this.enrollment = enrollment;
     this.auth = Objects.requireNonNull(auth, "auth");
     this.origins = origins == null ? List.of() : List.copyOf(origins);
-    this.enrollOrigin = this.origins.isEmpty() ? null : this.origins.getFirst();
   }
 
   /** What answers one passkey route. */
@@ -156,9 +154,6 @@ public final class WebauthnAuthHandler implements HttpHandler, RouteTable {
     result.put("ticket", ticket.ticket());
     result.put("fde", ticket.fdeHandle());
     result.put("expires_at", DateTimeUtils.format(ticket.expiresAt()));
-    if (enrollOrigin != null) {
-      result.put("enroll_url", enrollOrigin + "/enroll?ticket=" + ticket.ticket());
-    }
     return ApiResponse.ok(result);
   }
 
