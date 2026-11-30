@@ -1119,6 +1119,35 @@ class DropsTest {
   }
 
   /**
+   * A resume that takes over a drop its old connection is landing waits for the landing and is
+   * answered as it landed: the old connection's end lets in whoever waits to take it over.
+   */
+  @Test
+  void aResumeWhileTheOldConnectionLandsTheDropIsAnsweredLanded() throws Exception {
+    var gate = dir.resolve("land-gate");
+    assertEquals(0, new ProcessBuilder("mkfifo", gate.toString()).start().waitFor());
+    edit.set(
+        script ->
+            script.equals(FileScripts.DROP_LAND)
+                ? "read -r _ < '" + gate + "'\n" + script
+                : script);
+    var client = new Client("uday", "");
+    client.begin(into(workspace, 1, 3, keep("a.txt")));
+    var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
+    client.send(sent(file("a.txt", "aaa"), "aaa"));
+    client.send(new PtyMessage.DropEnd());
+    var again = new Client("uday", "");
+    again.resume(transfer);
+    while (client.pipe.source().isOpen()) {
+      Thread.onSpinWait();
+    }
+    Files.writeString(gate, "go\n");
+    assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), again.answer());
+    assertEquals("aaa", Files.readString(workspace.resolve("a.txt")));
+    awaitNoDrop();
+  }
+
+  /**
    * A drop that moves no bytes for the idle bound, its client silent or its workspace taking
    * nothing, is ended in words saying so, and leaves nothing.
    */

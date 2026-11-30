@@ -46,10 +46,10 @@ import Testing
         session.close()
     }
 
-    /// A connection's writes give up after the send timeout until it is paced, as a drop's is: then
-    /// a write waits as long as the host takes nothing, a slow disk being backpressure, not loss.
+    /// A TCP connection's writes, as a drop's are, give up after the send timeout until it is paced:
+    /// then a write waits as long as the host takes nothing, a slow disk being backpressure, not loss.
     @Test func aPacedConnectionsWritesWaitAsLongAsTheHostTakesNothing() async throws {
-        let host = try FakeHost()
+        let host = try FakeHost(tcp: ())
         let client = try Connection.connect(to: host.address, timeout: Patience.answer)
         _ = try await host.accept()
         #expect(client.sendTimeout == Socket.sendTimeout)
