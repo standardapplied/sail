@@ -68,6 +68,7 @@ public func messageName(of frame: Frame) -> String {
     case .dropEnd: "DropEnd"
     case .dropLanded: "DropLanded"
     case .dropCancel: "DropCancel"
+    case .dropInPlace: "DropInPlace"
     case .dropResume: "DropResume"
     }
 }

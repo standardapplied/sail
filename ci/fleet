@@ -1948,6 +1948,7 @@ with tarfile.open(os.path.join(work, "big.tar"), "w", format=tarfile.PAX_FORMAT)
     tar.add(big, arcname="big")
 start, extracted, synced, summed = inside(LAND, os.path.join(work, "big.tar"))
 print("one 1 GiB file: into tar -x %s, then sync -f %s, then sha256sum %s; whole %s; tar -x and sync %s" % (rate(GIB, start, extracted), took(extracted, synced), took(synced, summed), rate(GIB, start, summed), rate(GIB, start, synced)))
+print("exact one=%r" % (GIB / ((synced - start) / 1e9) / 1e6))
 small = os.path.join(work, "small")
 for folder in range(400):
     os.makedirs(os.path.join(small, "d%d" % folder))
@@ -1958,6 +1959,7 @@ with tarfile.open(os.path.join(work, "small.tar"), "w", format=tarfile.PAX_FORMA
     tar.add(small, arcname="small")
 start, extracted, synced, summed = inside(LAND, os.path.join(work, "small.tar"))
 print("10,000 files of 4 KiB: into tar -x %s, then sync -f %s, then sha256sum %s; whole %s; tar -x and sync %s" % (took(start, extracted), took(extracted, synced), took(synced, summed), took(start, summed), took(start, synced)))
+print("exact many=%r" % ((synced - start) / 1e6))
 subprocess.run(["rm", "-rf", work], check=True)'
 
 # The link's own rate, the ceiling a drop is held to: one TCP stream of 1 GiB from the sender to
@@ -1974,7 +1976,8 @@ while True:
         break
     size += len(more)
 took = time.monotonic() - started
-print("one TCP stream: %d bytes in %.0f ms, %.0f MB/s" % (size, took * 1000, size / took / 1e6))'
+print("one TCP stream: %d bytes in %.0f ms, %.0f MB/s" % (size, took * 1000, size / took / 1e6))
+print("exact link=%r" % (size / took / 1e6))'
 
 readonly LINK_SENDER='import os, socket, sys, time
 deadline = time.monotonic() + 30
@@ -2454,7 +2457,8 @@ drop_stages() {
   local run=$1 host=$2 workspace=$3 said
   on "$run" "$host" "cat > /tmp/sail-drop-stages.py" <<< "$DROP_STAGES" || return 1
   said=$(on "$run" "$host" "sudo python3 -I /tmp/sail-drop-stages.py $workspace") || return 1
-  printf '%s\n' "$said" | sed "s/^/drop stages on $host: /" | tee -a "$(log_dir "$run")/report.txt"
+  printf '%s\n' "$said" | sed -n 's/^exact //p' >> "$(log_dir "$run")/exact-$host"
+  printf '%s\n' "$said" | grep -v '^exact ' | sed "s/^/drop stages on $host: /" | tee -a "$(log_dir "$run")/report.txt"
 }
 
 # The drop rows from FROM into WORKSPACE (a workspace name, its container CONTAINER) on HOST as
@@ -2465,9 +2469,9 @@ drop_stages() {
 drop_rows() {
   local run=$1 host=$2 from=$3 handle=$4 workspace=$5 container=$6 report link one many said journal landed ready status=0
   report="$(log_dir "$run")/report.txt"
-  link=$(sed -n "s|^link from $from to $host: one TCP stream: .*, \([0-9]*\) MB/s, round trip.*|\1|p" "$report" | tail -n 1)
-  one=$(sed -n "s|^drop stages on $host: one 1 GiB file: .*; tar -x and sync \([0-9]*\) MB/s.*|\1|p" "$report" | tail -n 1)
-  many=$(sed -n "s|^drop stages on $host: 10,000 files of 4 KiB: .*; tar -x and sync \([0-9]*\) ms|\1|p" "$report" | tail -n 1)
+  link=$(sed -n 's/^link=//p' "$(log_dir "$run")/exact-$from-$host" 2>/dev/null | tail -n 1)
+  one=$(sed -n 's/^one=//p' "$(log_dir "$run")/exact-$host" 2>/dev/null | tail -n 1)
+  many=$(sed -n 's/^many=//p' "$(log_dir "$run")/exact-$host" 2>/dev/null | tail -n 1)
   [[ -n $link && -n $one && -n $many ]] || { echo "the link and the stages were not measured first: '$link' '$one' '$many'"; return 1; }
   on "$run" "$from" "command -v iptables > /dev/null || $(installed iptables)" || return 1
   said=$(privately "$run" "$host" "$from" "$handle" "$DROP_ROWS" "$workspace" "$link" "$one" "$many" 2>&1) || status=1
@@ -2496,7 +2500,8 @@ link_rate() {
   receiver=$!
   on "$run" "$from" "timeout 120 python3 -I /tmp/sail-link-sender.py $ip" || status=1
   wait "$receiver" || status=1
-  said=$(cat "$(log_dir "$run")/link-$from-$host")
+  sed -n 's/^exact //p' "$(log_dir "$run")/link-$from-$host" >> "$(log_dir "$run")/exact-$from-$host"
+  said=$(grep -v '^exact ' "$(log_dir "$run")/link-$from-$host")
   rtt=$(on "$run" "$from" "ping -c 10 -q $ip | sed -n 's|^rtt [^=]*= [^/]*/\([^/]*\)/.*|\1|p'")
   [[ $status == 0 && -n $said && -n $rtt ]] || { echo "the link from $from to $host was not measured: '$said', rtt '$rtt'"; return 1; }
   echo "link from $from to $host: $said, round trip $rtt ms" | tee -a "$(log_dir "$run")/report.txt"

@@ -359,6 +359,54 @@ import Testing
         #expect(door.file("/home/dev/workspace/a.txt") == [1, 2, 3])
     }
 
+    /// A drop the runner put in place but whose disk did not finish saving it ends as in place, with
+    /// the runner's words, never as refused and never offered again; so does one cancelled while that
+    /// answer is awaited, never "cancelled".
+    @Test func aDropInPlaceButNotSavedEndsInPlaceEvenWhenCancelledMeanwhile() async throws {
+        let words = "The drop is in place (a.txt), but the workspace's disk did not finish saving it within 10 s."
+        for cancelling in [false, true] {
+            let door = try FakeRunnerDoor()
+            door.answerLandings(.dropInPlace(kind: .known(.unflushed), landed: 1, names: ["a.txt"], message: words))
+            if cancelling { door.withholdLandings() }
+            let disk = try Disk()
+            let drop = Self.drop(door, [.init(path: try disk.file("a.txt", [1, 2, 3]), clash: .keepBoth)])
+            let running = Task { await drop.run() }
+            if cancelling {
+                await Self.heard(door, "end")
+                drop.cancel()
+            }
+            #expect(await running.value == .unflushed(names: ["a.txt"], skipped: 0, message: words))
+        }
+    }
+
+    /// A drop only partly put in place names what landed and what did not, the rest being the only
+    /// items a later drop may send again.
+    @Test func aDropPartlyInPlaceNamesWhatLandedAndTheRest() async throws {
+        let words = "Only part of the drop was put in place, 1 of 2: a.txt; the rest was not added."
+        let door = try FakeRunnerDoor()
+        door.answerLandings(.dropInPlace(kind: .known(.partly), landed: 1, names: ["a.txt"], message: words))
+        let disk = try Disk()
+        let drop = Self.drop(
+            door,
+            [.init(path: try disk.file("a.txt", [1]), clash: .keepBoth), .init(path: try disk.file("b.txt", [2]), clash: .replace)]
+        )
+        #expect(await drop.run() == .partly(landed: 1, names: ["a.txt"], rest: ["b.txt"], message: words))
+    }
+
+    /// A drop cancelled while the runner's refusal is awaited ends refused, in the runner's words.
+    @Test func aDropCancelledWhileItsRefusalIsAwaitedEndsRefused() async throws {
+        let words = "The drop could not be put in place; nothing more was added."
+        let door = try FakeRunnerDoor()
+        door.answerLandings(.filesRefused(id: 0, kind: .known(.failed), message: words))
+        door.withholdLandings()
+        let disk = try Disk()
+        let drop = Self.drop(door, [.init(path: try disk.file("a.txt", [1, 2, 3]), clash: .keepBoth)])
+        let running = Task { await drop.run() }
+        await Self.heard(door, "end")
+        drop.cancel()
+        #expect(await running.value == .refused(kind: .known(.failed), message: words))
+    }
+
     /// A drop cancelled while it streams is ended at the runner on a connection of its own, so the
     /// runner holds nothing of it.
     @Test func aDropCancelledWhileItStreamsIsEndedAtTheRunner() async throws {

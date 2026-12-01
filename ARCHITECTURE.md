@@ -4345,8 +4345,14 @@ ticket for the person's own running workspace. The control plane carries no byte
 - **D1. Frames, in one order.** `DropBegin` (folder or session, items, bytes, top-level items with
   each one's answer where its name is taken) → `DropReady` (transfer, bytes free); then entries
   depth-first, each `DropEntry`, a file's `DropBytes` (raw, or one whole raw deflate where it pays)
-  and its `DropFileEnd` (SHA-256); then `DropEnd` → `DropLanded` (the names each top landed under)
-  or `FilesRefused`. `DropProgress` (whole entries held, bytes held of the next) is for the bar
+  and its `DropFileEnd` (SHA-256); then `DropEnd` → `DropLanded` (the names each top landed under),
+  `DropInPlace` (frame 72: kind `partly` or `unflushed`, how many tops are in place, the first
+  1,000 of their names, the words; D3), or `FilesRefused` (nothing was added). The kit tells them
+  apart (`FileDrop.Outcome`: `landed`, `unflushed`, which is landed with a warning and never
+  offered again, `partly`, which names the items not in place, the only ones a later drop may
+  send again, and `refused`); a drop cancelled while its answer is awaited ends as the runner
+  answered (`FileDropTests`: `aDropInPlaceButNotSavedEndsInPlaceEvenWhenCancelledMeanwhile`,
+  `aDropPartlyInPlaceNamesWhatLandedAndTheRest`, `aDropCancelledWhileItsRefusalIsAwaitedEndsRefused`). `DropProgress` (whole entries held, bytes held of the next) is for the bar
   alone. No chunk comes before the first answer: the host reads nothing past `DropBegin` until it
   has sent `DropReady` and the stage's run has said whether a save is stuck (D3), so anything sent
   early waits in the socket. Anything else on the
@@ -4372,26 +4378,68 @@ ticket for the person's own running workspace. The control plane carries no byte
   it, so the drop is refused at once with the bytes free, never after the rest streamed. Each
   file's SHA-256 is checked as it ends. Under the workspace's write lock, the lock still the
   host's, no save stuck and the decision asked again, each top is renamed into place (`mv -nT`,
-  checked by inode); a replace first moves what is there into the stage's `gone/` under the
-  item's own name. Wherever a stage is removed (the landing's own failure, the host's removal
-  after a cut, `FileScripts.DROP_REMOVE`, and the sweep, D6) each aside whose name is still free
-  is put back first (`FileScripts.UNLAND`), so a cut landing never loses a file that was there
-  before the drop. The landing's run is ended once it said nothing for 10 s while it says its
+  checked by inode); a replace first moves what is there (the original) into the stage's `gone/`
+  under the item's own name, then gives the item that name in one attempt or ends.
+  **The invariant: for every item that replaces an existing entry, at every instant and after any
+  cut, kill, host restart, full disk or read-only folder, the original exists under the
+  workspace's folder either (a) at its own name, (b) replaced by the item that took its name,
+  whole and in place, (c) beside its name under a name the person can see ("b 2.txt", the
+  keep-both naming, `FileScripts.BESIDE`), or (d) in the stage's `gone/`, and then nothing
+  removes the stage until a later pass has moved it to (a) or (c).** How it holds: (1) once an
+  item has taken its name and said it, the landing moves its original on from `gone/` into
+  `replaced/`, so `gone/` only ever holds originals whose replacement never landed; a cut in that
+  one rename's window leaves the original to be put beside the item, an extra file, never a lost
+  one. (2) Every removal of a stage (the host's after a cut or a failed flush,
+  `FileScripts.DROP_REMOVE`, and the sweep, D6) runs `unland` first: each original in `gone/` goes
+  back at its name, or beside it when that name is taken. (3) An original that cannot be put back
+  (a read-only folder, a rename failing on a full disk) stays in `gone/`, `unland` fails, and its
+  stage and record are kept: no path runs `rm -rf` on a stage whose `gone/` holds one, and the
+  next sweep tries again. (4) The answer says it: each original now beside its name ("b.txt was
+  in the way of putting your old b.txt back; it is now b 2.txt.", at most 5 in 400 chars, the rest
+  counted), and one kept, with where (`DropLanding.said`). Kept stages are bounded: a drop's own
+  sweep that finds a stage still holding an original refuses that drop before it makes a stage,
+  naming where the original is kept ("An earlier drop could not put back a file it was
+  replacing, so Sail keeps it in …"), so a workspace holds at most the kept stages of the drops
+  under way when their restores failed (`DropSlots`' caps), and each later drop retries. A
+  session's drops folder is Sail's own and goes whole with its session, what an earlier drop into
+  it put there included. `DropsTest` (`aLandingCutBeforeItsAsideLeavesTheOriginalAtItsName`,
+  `aLandingCutAfterItMovedAsideWhatAnItemReplacesPutsItBack`,
+  `aLandingCutOnceTheItemTookItsNamePutsTheOriginalBesideIt`,
+  `aLandingCutAfterItsLastNameBeforeItsOriginalLeftGoneSaysWhereTheOriginalIs`,
+  `anOriginalWhoseNameIsTakenAtItsRestoreIsPutBesideIt`,
+  `anOriginalThatCannotBePutBackIsKeptUntilALaterDropPutsItBack`,
+  `ofTwoReplacingItemsOnlyTheOneThatNeverLandedGetsItsOriginalBack`,
+  `aReplacedFolderIsPutBackWholeBesideAFileThatTookItsName`, `oddNamesArePutBackAsTheyAre`),
+  `DropSweepTest` (`theSweepPutsBackEveryOriginalALandingMovedAsideAtOrBesideItsName`,
+  `aStageWhoseOriginalCannotBePutBackIsKeptAndRefusesTheNextDrop`,
+  `aReplaceWhoseNameIsTakenAgainEndsAndItsOriginalIsPutBackBeside`). The landing's run is ended once it said nothing for 10 s while it says its
   names (`Drops.LANDING`, a save's bound after its go; `DropLanding`), each name starting that
   anew, so a landing hung on a frozen disk always lets go of the write lock. It works in its
   stage and holds it open while it renames, as a save holds its temporary, so a run that outlives
   that end (a process the disk holds, which may still rename) is found as a save's is
   (`FilesConnection.outlived`, under the lock, within the hold bound): every write in the
-  workspace is then held back until it ends, and its stage is kept for the sweep. A landing cut
-  before its last name is refused naming what is in place, at most 5 names in 400 chars, the
-  rest counted ("Only part of the drop was put in place, 3 of 7: a, b, c; the rest was not
-  added."). Once it said every name it lets go of the write lock, so the folder's filesystem is
+  workspace is then held back until it ends, refused in a drop's words ("A drop into dock is
+  still finishing; writes there resume once it has ended, and any file it was replacing is put
+  back before the next drop."; `FilesConnection.Held` records which kind of write holds the
+  workspace, and a landing a restart orphaned is said by the workspace as a folder, a slash after
+  it), never telling the person to remove anything, and its stage, with any original in `gone/`,
+  is kept for the sweep that finds no process working in it. A landing cut before its last name
+  is answered `DropInPlace` of kind `partly`, carrying how many items are in place (the first
+  ones begun) and the first 1,000 of their names as data, in words naming at most 5 in 400 chars,
+  the rest counted ("Only part of the drop was put in place, 3 of 7: a, b, c; the rest was not
+  added."); when its process outlived its end, "the rest may still be put in place, as its
+  landing has not ended". One that put nothing in place and ended is refused, nothing added. Once it said every name it lets go of the write lock, so the folder's filesystem is
   synced once (`sync -f`) under no lock, bounded by the bytes it landed: `Drops.flush`, 10 s plus
   10 s per GiB, at most 5 minutes (the fleet measured 6.1 s after 1 GiB). **`DropLanded` promises
   the items are in place under the names it gives and that `sync -f` of their filesystem
-  returned: they are on disk.** A flush cut at its bound is answered in words saying the items
-  are in place and the disk did not finish saving them (logged `sync=cut`), never landed and
-  never "nothing was added". The write lock's other holders are bounded too: a save's run 10 s
+  returned with status 0: they are on disk.** A flush that fails or is cut at its bound is
+  answered `DropInPlace` of kind `unflushed` (logged `sync=cut`), the items in place and the disk
+  not saying it saved them, never landed and never "nothing was added". The bound covers the sync
+  alone: the run says `synced` once it returned, then removes its stage with what was replaced;
+  a removal cut at the bound leaves the rest to the sweep and the drop landed. The host logs
+  `drop-landed` with `lock_ms` (how long the landing held the write lock) and `flush_ms` (its
+  flush after), and a resume `drop-resumed` with `ask_ms`, `claim_ms`, `park_wait_ms` (waiting
+  for the connection that served it to let go) and `ready_ms`, counts and times only. The write lock's other holders are bounded too: a save's run 10 s
   after its go, then its process waited for up to 5 s in probes of 250 ms, each probe an exec
   bounded only by the scripts' patience, so at worst 10 s, 5 s and one probe's 2 minutes; a
   create, move or remove and a stuck save's probe by that patience (2 minutes; each says nothing

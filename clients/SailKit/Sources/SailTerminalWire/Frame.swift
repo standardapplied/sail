@@ -122,10 +122,16 @@ public enum Frame: Equatable, Sendable {
     /// The host holds `entry` whole entries and `received` bytes of the next: progress, and where a
     /// resumed drop goes on (that entry sent again, then its bytes from `received`).
     case dropProgress(entry: Int64, received: Int64)
-    /// Every entry is sent: ``dropLanded(names:)`` or a refusal.
+    /// Every entry is sent: ``dropLanded(names:)``, ``dropInPlace(kind:landed:names:message:)`` or a
+    /// refusal.
     case dropEnd
     /// The drop landed: each top-level item under the name it has now.
     case dropLanded(names: [FileName])
+    /// The drop did not land, yet `landed` of its top-level items are in place, the first ones begun,
+    /// `names` the first of them under the names they have now: ``FileRefusal/partly``, the rest not
+    /// put in place, or not yet, as `message` says; ``FileRefusal/unflushed``, every item in place,
+    /// but the workspace's disk did not finish saving them.
+    case dropInPlace(kind: Open<FileRefusal>, landed: Int64, names: [FileName], message: String)
     /// Stops the drop: nothing of it is left.
     case dropCancel
     /// Continues a drop whose connection was lost: ``dropProgress(entry:received:)`` or a refusal.
@@ -145,6 +151,10 @@ public enum Frame: Equatable, Sendable {
     case sessions(SessionPage)
     case accepted
     case refused(HostRefusal)
+
+    /// The most names one ``dropInPlace(kind:landed:names:message:)`` carries; its count says how many
+    /// are in place.
+    public static let dropNames = 1_000
 }
 
 /// What a ticket lets its holder do over the host's TCP listener.
@@ -215,6 +225,10 @@ public enum FileRefusal: String, CaseIterable, Sendable {
     case busy
     /// The drop to resume ended, or waited too long: nothing was added.
     case notResumable = "not_resumable"
+    /// Only part of a drop is in place: never drop it again whole.
+    case partly
+    /// A drop is in place, but the workspace's disk did not finish saving it.
+    case unflushed
     case failed
 }
 

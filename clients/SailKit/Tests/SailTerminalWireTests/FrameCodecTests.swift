@@ -138,6 +138,12 @@ import Testing
         #expect(frames["DropEnd"] == .dropEnd)
         #expect(frames["DropLanded"] == .dropLanded(names: ["report 2.pdf", "docs"]))
         #expect(frames["DropCancel"] == .dropCancel)
+        #expect(
+            frames["DropInPlace"]
+                == .dropInPlace(
+                    kind: .known(.partly), landed: 1, names: ["report 2.pdf"],
+                    message: "Only part of the drop was put in place, 1 of 2: report 2.pdf; the rest was not added."
+                ))
         #expect(frames["DropResume"] == .dropResume(transfer: "0123456789abcdef0123456789abcdef"))
         #expect(frames["Err"] == .refused(HostRefusal(
             message: "You do not hold the write token.",

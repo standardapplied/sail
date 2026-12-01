@@ -1040,6 +1040,11 @@ class ClientGoldensTest {
         new PtyMessage.DropProgress(1, 5),
         new PtyMessage.DropEnd(),
         new PtyMessage.DropLanded(List.of("report 2.pdf", "docs")),
+        new PtyMessage.DropInPlace(
+            PtyMessage.FilesRefusal.PARTLY,
+            1,
+            List.of("report 2.pdf"),
+            "Only part of the drop was put in place, 1 of 2: report 2.pdf; the rest was not added."),
         new PtyMessage.DropCancel(),
         new PtyMessage.DropResume("0123456789abcdef0123456789abcdef"));
   }

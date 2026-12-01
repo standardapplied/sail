@@ -117,6 +117,7 @@ public final class FakeRunnerDoor: Sendable {
         /// Drops landed are not answered on their own connection; a resume of one is answered as
         /// it landed.
         var withholdLanding = false
+        var landingAnswer: Frame?
         var landedUnsaid: [String: Frame] = [:]
     }
 
@@ -459,6 +460,12 @@ public final class FakeRunnerDoor: Sendable {
         files.withLock { $0.withholdLanding = true }
     }
 
+    /// Every drop ended from now on is answered `answer`, as a runner whose landing was cut is, in
+    /// place of landed.
+    public func answerLandings(_ answer: Frame) {
+        files.withLock { $0.landingAnswer = answer }
+    }
+
     /// The next drop's connection is cut, once, when the door holds `bytes` of its files' bytes.
     public func cutDrop(after bytes: Int64) {
         files.withLock { $0.cutDrop = bytes }
@@ -612,11 +619,12 @@ public final class FakeRunnerDoor: Sendable {
                 files.versions += 1
                 files.contents[FileName(folder + "/" + name + path.dropFirst(top.count))] = (bytes, "v\(files.versions)")
             }
+            let answer = files.landingAnswer ?? .dropLanded(names: names)
             guard !files.withholdLanding else {
-                files.landedUnsaid[transfer] = .dropLanded(names: names)
+                files.landedUnsaid[transfer] = answer
                 return .some(nil)
             }
-            return .some(.dropLanded(names: names))
+            return .some(answer)
         case .dropCancel:
             files.dropped.append("cancel")
             files.drops[transfer] = nil

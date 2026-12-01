@@ -390,6 +390,8 @@
     "filtered",
     "busy",
     "not_resumable",
+    "partly",
+    "unflushed",
     "failed"
   ],
   "member_modes": [

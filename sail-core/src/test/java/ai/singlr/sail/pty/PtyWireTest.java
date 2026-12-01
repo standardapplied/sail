@@ -299,6 +299,27 @@ class PtyWireTest {
         roundTrip(new PtyMessage.DropLanded(List.of("report 2.pdf", "d"))));
     assertEquals(new PtyMessage.DropCancel(), roundTrip(new PtyMessage.DropCancel()));
     assertEquals(new PtyMessage.DropResume("ab12"), roundTrip(new PtyMessage.DropResume("ab12")));
+    var inPlace =
+        new PtyMessage.DropInPlace(
+            PtyMessage.FilesRefusal.PARTLY, 3, List.of("a b.txt", "d 2"), "Only part of it.");
+    assertEquals(inPlace, roundTrip(inPlace));
+    var unflushed =
+        new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.UNFLUSHED, 1, List.of("a"), "Unsaved.");
+    assertEquals(unflushed, roundTrip(unflushed));
+    var most = java.util.Collections.nCopies(PtyMessage.DROP_NAMES, "n");
+    var full = new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.PARTLY, 5_000, most, "m");
+    assertEquals(full, roundTrip(full));
+    for (var corrupt :
+        List.of(
+            new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.FAILED, 1, List.of("a"), "m"),
+            new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.PARTLY, 1, List.of("a", "b"), "m"),
+            new PtyMessage.DropInPlace(
+                PtyMessage.FilesRefusal.PARTLY,
+                PtyMessage.DROP_NAMES + 1L,
+                java.util.Collections.nCopies(PtyMessage.DROP_NAMES + 1, "n"),
+                "m"))) {
+      assertThrows(IOException.class, () -> roundTrip(corrupt), corrupt.toString());
+    }
     assertEquals(PtyMessage.DropClash.REPLACE, PtyMessage.DropClash.of("replace"));
     assertThrows(IOException.class, () -> PtyMessage.DropClash.of("overwrite"));
   }

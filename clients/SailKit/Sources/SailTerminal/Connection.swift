@@ -246,6 +246,7 @@ extension Frame {
         case .dropEnd: "DropEnd"
         case .dropLanded: "DropLanded"
         case .dropCancel: "DropCancel"
+        case .dropInPlace: "DropInPlace"
         case .dropResume: "DropResume"
         }
     }

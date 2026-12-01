@@ -48,6 +48,13 @@ public final class FileDrop: Sendable {
         /// Landed: each top-level item under the name it has now, and how many links and other
         /// things that are neither a file nor a folder were skipped.
         case landed(names: [FileName], skipped: Int)
+        /// In place, each top-level item under the name it has now, but the workspace's disk did not
+        /// finish saving it, as `message` says: landed, with a warning, never to be dropped again.
+        case unflushed(names: [FileName], skipped: Int, message: String)
+        /// Only part of it is in place, as `message` says, the rest not, or not yet: `landed` of its
+        /// top-level items, the first ones, `names` the first of them under the names they have now,
+        /// and `rest` the items not in place, the only ones a later drop may send again.
+        case partly(landed: Int, names: [FileName], rest: [FileName], message: String)
         /// The runner refused it, in its words: nothing was added.
         case refused(kind: Open<FileRefusal>, message: String)
         /// It could not be made, in words a person reads: nothing was added.
@@ -241,6 +248,8 @@ public final class FileDrop: Sendable {
             at = (entry, received)
         case let .dropLanded(names)? where transfer != nil:
             return .ended(.landed(names: names, skipped: totals.skipped))
+        case let .dropInPlace(kind, landed, names, message)? where transfer != nil:
+            return .ended(Self.inPlace(kind, landed: landed, names: names, message: message, totals))
         case let .filesRefused(_, kind, message)?:
             return .ended(.refused(kind: kind, message: message))
         case let .refused(refusal)?:
@@ -297,6 +306,8 @@ public final class FileDrop: Sendable {
             case let .dropLanded(names)?:
                 sink.yield(Progress(items: totals.items, bytes: totals.bytes, totalItems: totals.items, totalBytes: totals.bytes, resuming: false))
                 return answers.end(.landed(names))
+            case let .dropInPlace(kind, landed, names, message)?:
+                return answers.end(.ended(Self.inPlace(kind, landed: landed, names: names, message: message, totals)))
             case let .filesRefused(_, kind, message)?:
                 return answers.end(.ended(.refused(kind: kind, message: message)))
             case let .refused(refusal)?:
@@ -394,7 +405,7 @@ public final class FileDrop: Sendable {
     }
 
     /// Ends drop `transfer` on a connection of its own, as far as the runner can be reached now: how
-    /// it truly ended, landed when the runner landed it first, else cancelled.
+    /// it truly ended when the runner ended it first (landed, in place, or refused), else cancelled.
     private func cancelParked(_ transfer: String, totals: DropWalk.Totals) async -> Outcome {
         guard let entry = try? await door.entry(for: .files(project: project, workspace: workspace)) else { return .cancelled }
         return await Self.onThread { [timeout] () -> Outcome in
@@ -405,6 +416,10 @@ public final class FileDrop: Sendable {
             switch answer {
             case let .dropLanded(names)?:
                 return .landed(names: names, skipped: totals.skipped)
+            case let .dropInPlace(kind, landed, names, message)?:
+                return Self.inPlace(kind, landed: landed, names: names, message: message, totals)
+            case let .filesRefused(_, kind, message)?:
+                return .refused(kind: kind, message: message)
             case .dropProgress?:
                 try? connection.send(.dropCancel)
                 return .cancelled
@@ -412,6 +427,14 @@ public final class FileDrop: Sendable {
                 return .cancelled
             }
         }
+    }
+
+    /// What an answer that some of the drop is in place says: in place but not saved, or only part.
+    private static func inPlace(
+        _ kind: Open<FileRefusal>, landed: Int64, names: [FileName], message: String, _ totals: DropWalk.Totals
+    ) -> Outcome {
+        if case .known(.unflushed) = kind { return .unflushed(names: names, skipped: totals.skipped, message: message) }
+        return .partly(landed: Int(landed), names: names, rest: totals.tops.dropFirst(Int(landed)).map(\.name), message: message)
     }
 
     private static let notHere = "Dropping into a workspace on this Mac comes later; nothing was added."

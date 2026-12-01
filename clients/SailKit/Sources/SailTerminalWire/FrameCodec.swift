@@ -136,6 +136,7 @@ private extension Frame {
         case .dropEnd: 68
         case .dropLanded: 69
         case .dropCancel: 70
+        case .dropInPlace: 72
         case .dropResume: 71
         }
     }
@@ -222,6 +223,8 @@ private extension Frame {
         case let .dropProgress(entry, received): [.int64(entry), .int64(received)]
         case let .dropLanded(names): [.count(names.count)] + names.map { .blob($0.bytes) }
         case let .dropResume(transfer): [.string(transfer)]
+        case let .dropInPlace(kind, landed, names, message):
+            [.string(kind.rawValue), .int64(landed), .count(names.count)] + names.map { .blob($0.bytes) } + [.string(message)]
         case .takeWrite, .detach, .replayEnd, .paused, .continued, .accepted, .filesTick, .dropEnd, .dropCancel: []
         }
     }
@@ -395,6 +398,7 @@ private struct Cursor {
         case 69: .dropLanded(names: try list { (cursor: inout Cursor) throws(TerminalWireError) in FileName(try cursor.blob()) })
         case 70: .dropCancel
         case 71: .dropResume(transfer: try string())
+        case 72: try dropInPlace()
         case let other: throw .unknownType(other)
         }
     }
@@ -431,6 +435,17 @@ private struct Cursor {
                 DropItem(name: FileName(try cursor.blob()), clash: Open(rawValue: try cursor.string()))
             }
         )
+    }
+
+    /// A drop in place, never one saying more names than it has in place, or more than a frame carries.
+    private mutating func dropInPlace() throws(TerminalWireError) -> Frame {
+        let kind = Open<FileRefusal>(rawValue: try string())
+        let landed = try int64()
+        let names = try list { (cursor: inout Cursor) throws(TerminalWireError) in FileName(try cursor.blob()) }
+        guard names.count <= Frame.dropNames, landed >= names.count else {
+            throw .malformed("a drop in place names \(names.count) of \(landed)")
+        }
+        return .dropInPlace(kind: kind, landed: landed, names: names, message: try string())
     }
 
     private mutating func agent() throws(TerminalWireError) -> SessionAgent {
