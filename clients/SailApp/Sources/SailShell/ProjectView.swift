@@ -67,13 +67,12 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
 
     /// The create row brought into view with the Yours head over it and its field given the keys, as
     /// it opens or comes back refused; not on every redraw while it is open. The list goes to its top
-    /// before, so the row is in the window for the field to take the keys, and again after: macOS 15
-    /// moves the list by a row's average height as the field, in a row just inserted near its top, is
-    /// laid out and takes the keys, undoing a placement made before.
+    /// first, so the row is in the window for the field to take the keys; the table, placing its rows
+    /// again after the insert as it is scrolled there and laid out by `focusField`, leaves it there
+    /// (``SailList``).
     func showCreateRow() {
         frameView.scroll?.scrollToTop()
         focusField()
-        frameView.scroll?.scrollToTop()
     }
     /// The list's scroll view, for the drive.
     package var listScroll: NSScrollView? {
@@ -142,7 +141,11 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         if newSize.width > 0 { narrow = Double(newSize.width) < Self.wide }
     }
 
-    /// Draws `page`.
+    /// Draws `page`. After rows changed in place (``fill(_:)``), the page, its views placed, is laid
+    /// out at once, not at the window's next layout pass, so the list's frame, as tall as its rows up
+    /// to the room it has, is their height, and a scroll before that pass reaches their end. Not after
+    /// a fill afresh: a change of width fills inside `setFrameSize`, where a layout pass of its own
+    /// would lay the page out at the width before.
     func render(_ page: WorkspacesModel.Page) {
         self.page = page
         drawn = .page(page)
@@ -157,7 +160,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
             button.why = page.createWhy
         }
         centred?.removeFromSuperview()
-        var views: [NSView] = [skeleton.head, PageColumn.spacer(PageColumn.listGap)]
+        var views: [NSView] = [skeleton.head, PageColumn.spacer(PageColumn.listGap)], applied = false
         if let notice = page.banner { views += [banner(notice), PageColumn.spacer(12)] }
         switch page.body {
         case .loading: views.append(loadingList)
@@ -171,12 +174,8 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
             }
             views.append(buildFrame)
         case let .list(table):
-            if let scroll = frameView.scroll, filled == page.name {
-                scroll.keepingScroll { fill(table) }
-            } else {
-                fill(table)
-                frameView.scroll?.scrollToTop()
-            }
+            applied = fill(table)
+            if filled != page.name { frameView.scroll?.scrollToTop() }
             filled = page.name
             frameView.alphaValue = page.stale ? 0.55 : 1
             skeleton.count.attributedStringValue = micro(page.stale ? Self.listed(page.listedAt) : "")
@@ -187,6 +186,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
             showKeys()
         }
         skeleton.show(views)
+        if applied { layoutSubtreeIfNeeded() }
     }
 
     private func relook() {
@@ -327,8 +327,8 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     /// The list's entries: Yours (the create row first), then Other people's. Filled afresh in
     /// another look or at another width; else only the rows that differ from the table drawn are made
     /// again (``SailList/apply(_:changed:)``), so an answer (a session count) never takes a row's ⋯
-    /// or + from under a press.
-    private func fill(_ table: WorkspacesModel.Table) {
+    /// or + from under a press. True when the rows were changed so, not filled afresh.
+    private func fill(_ table: WorkspacesModel.Table) -> Bool {
         list.actionsColumn = narrow ? narrowActionsColumn : Self.actionsColumn
         list.returnKeyShown = !narrow
         let heads = Self.heads(table)
@@ -340,15 +340,17 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         }
         entries += table.yours.map { .item(item($0)) }
         if !table.others.isEmpty { entries += [.head(heads.others.title, count: heads.others.count)] + table.others.map { .item(item($0)) } }
-        if let before = drawnTable, before.look == look, before.narrow == narrow {
-            list.apply(entries, changed: Self.changed(from: before.table, to: table))
+        let before = drawnTable.flatMap { $0.look == look && $0.narrow == narrow ? $0.table : nil }
+        if let before {
+            list.apply(entries, changed: Self.changed(from: before, to: table))
         } else {
             list.entries = entries
         }
         drawnTable = (table, look, narrow)
-        list.choose((table.yours + table.others).first(where: \.chosen)?.name)
+        list.select((table.yours + table.others).first(where: \.chosen)?.name)
         let height = entries.indices.reduce(0.0) { $0 + Double(list.tableView(list, heightOfRow: $1)) }
         frameView.height = height
+        return before != nil
     }
 
     /// The group heads `table` draws, each its title and count: Yours, the create under way among
