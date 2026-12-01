@@ -28,10 +28,11 @@ final class DropLanding implements AutoCloseable {
   record Bound(DropSlots.Later later, LongSupplier clock, Duration within) {}
 
   /**
-   * A landing's names, each as its top landed under, and whether its run synced the folder's disk
-   * and removed the stage: not when its flush was ended at its bound, the items in place.
+   * A landing's names, each as its top landed under, and whether its run synced the folder's disk:
+   * not when its flush failed or was ended at its bound, the items in place, and then what the
+   * stage's removal put back.
    */
-  record Landed(List<String> names, boolean synced) {}
+  record Landed(List<String> names, boolean synced, DropStage.Restored restored) {}
 
   /** At most how many names a sentence names, the rest counted. */
   static final int NAMED = 5;
@@ -99,19 +100,28 @@ final class DropLanding implements AutoCloseable {
   }
 
   /**
-   * Waits for its run to sync the disk and remove the stage, once every name was said, ended once
-   * {@code flush} passed from now: true when it did.
+   * Waits for its run to say it synced the disk, once every name was said, then to remove the
+   * stage, ended once {@code flush} passed from now: true when it said it synced, so a removal of
+   * what was replaced that outlasts the bound, cut, never makes a landing unsaved (the sweep takes
+   * what it left).
    */
   boolean flushed(Bound flush) {
     flushing(flush);
     try {
-      while (landing.field() != null) {
-        continue;
+      if (!"synced".equals(landing.field())) {
+        return false;
       }
     } catch (IOException broken) {
       return false;
     }
-    return landing.status() == 0;
+    try {
+      while (landing.field() != null) {
+        continue;
+      }
+    } catch (IOException cut) {
+      var unused = cut;
+    }
+    return true;
   }
 
   @Override
@@ -120,28 +130,81 @@ final class DropLanding implements AutoCloseable {
   }
 
   /**
-   * The refusal of a landing that said {@code names} of {@code count}: those named as in place, or
-   * none put in place.
+   * The answer to a landing that said {@code names} of {@code count}: those named as in place, and
+   * what its stage's removal put back ({@code restored}); when its process outlived its end ({@code
+   * held}), the rest may still be put in place, and what it replaced is put back later. A landing
+   * that put nothing in place and has ended is refused, nothing added.
    */
-  static Drop.Refused partly(List<String> names, int count) {
+  static Drop.Refused partly(
+      List<String> names, int count, boolean held, DropStage.Restored restored) {
+    var part =
+        "Only part of the drop was put in place, %d of %d%s; "
+            .formatted(names.size(), count, names.isEmpty() ? "" : ": " + named(names));
+    if (held) {
+      return new Drop.Refused(
+          FilesRefusal.PARTLY,
+          part
+              + "the rest may still be put in place, as its landing has not ended. Any file it was"
+              + " replacing is kept, and put back before the next drop.",
+          names);
+    }
+    if (names.isEmpty()) {
+      return new Drop.Refused(
+          FilesRefusal.FAILED,
+          "The drop could not be put in place; nothing more was added." + said(restored));
+    }
     return new Drop.Refused(
-        FilesRefusal.FAILED,
-        names.isEmpty()
-            ? "The drop could not be put in place; nothing more was added."
-            : "Only part of the drop was put in place, %d of %d: %s; the rest was not added."
-                .formatted(names.size(), count, named(names)));
+        FilesRefusal.PARTLY, part + "the rest was not added." + said(restored), names);
   }
 
   /**
-   * The answer to a landing whose items are all in place, {@code names}, but whose flush did not
-   * end within {@code flush}: not landed, as the disk did not say it holds them, and not refused as
-   * nothing added.
+   * The answer to a landing whose items are all in place, {@code names}, but whose disk did not say
+   * it saved them within {@code flush}: not landed, and not refused as nothing added; with what its
+   * stage's removal put back.
    */
-  static Drop.Refused unflushed(List<String> names, Duration flush) {
+  static Drop.Refused unflushed(List<String> names, Duration flush, DropStage.Restored restored) {
     return new Drop.Refused(
-        FilesRefusal.FAILED,
+        FilesRefusal.UNFLUSHED,
         "The drop is in place (%s), but the workspace's disk did not finish saving it within %d s."
-            .formatted(named(names), flush.toSeconds()));
+                .formatted(named(names), flush.toSeconds())
+            + said(restored),
+        names);
+  }
+
+  /**
+   * What a stage's removal put back, as sentences after an answer's: each original now beside its
+   * name, at most {@link #NAMED} in at most {@link #NAMED_CHARS} chars of names, the rest counted;
+   * and those kept in the stage, which the next drop puts back first.
+   */
+  static String said(DropStage.Restored restored) {
+    var said = new StringBuilder();
+    var shown = 0;
+    var chars = 0;
+    for (var moved : restored.moved()) {
+      var was = FileNames.shown(moved.was());
+      var now = FileNames.shown(moved.now());
+      chars += was.length() + now.length();
+      if (shown == NAMED || chars > NAMED_CHARS) {
+        break;
+      }
+      said.append(
+          " %s was in the way of putting your old %s back; it is now %s.".formatted(was, was, now));
+      shown++;
+    }
+    var rest = restored.moved().size() - shown;
+    if (rest > 0) {
+      said.append(" %d more of your old files are now beside their names.".formatted(rest));
+    }
+    if (!restored.kept().isEmpty()) {
+      said.append(
+          " Your old %s could not be put back, so Sail keeps %s in %s and puts %s back before the next drop."
+              .formatted(
+                  named(restored.kept()),
+                  restored.kept().size() == 1 ? "it" : "them",
+                  FileNames.shown(restored.gone()),
+                  restored.kept().size() == 1 ? "it" : "them"));
+    }
+    return said.toString();
   }
 
   /**

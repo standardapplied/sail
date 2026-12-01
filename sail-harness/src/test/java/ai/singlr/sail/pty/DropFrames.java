@@ -95,8 +95,8 @@ final class DropFrames {
     var held = FilesConnection.WorkspaceLock.class.getDeclaredField("held");
     held.setAccessible(true);
     @SuppressWarnings("unchecked")
-    var holding = (AtomicReference<String>) held.get(writes.lock());
-    holding.set(temporary.toString());
+    var holding = (AtomicReference<FilesConnection.Held>) held.get(writes.lock());
+    holding.set(new FilesConnection.Held(temporary.toString(), false));
   }
 
   static PtyMessage.DropBegin into(Path folder, long items, long bytes, DropItem... tops) {

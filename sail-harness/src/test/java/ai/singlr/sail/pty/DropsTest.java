@@ -390,9 +390,9 @@ class DropsTest {
                       at,
                       tops.size() == 1
                           ? hang
-                          : "[ \"$name\" = "
+                          : "[ \"$name\" = '"
                               + tops.getLast().name()
-                              + " ] && { "
+                              + "' ] && { "
                               + hang
                               + "; }; "
                               + at)
@@ -420,8 +420,14 @@ class DropsTest {
      * resume waiting on it.
      */
     Client hungLanding(String at, List<DropItem> tops) throws Exception {
+      return hungLanding(at, tops, () -> {});
+    }
+
+    /** {@link #hungLanding(String, List)}, doing {@code meanwhile} before its bound passes. */
+    Client hungLanding(String at, List<DropItem> tops, Meanwhile meanwhile) throws Exception {
       hang(at, tops, false, 3);
       var resume = resumed();
+      meanwhile.run();
       passBound();
       return resume;
     }
@@ -453,13 +459,18 @@ class DropsTest {
 
     /** The hung landing let go of the write lock, its serving, its stage and its runs. */
     void assertLetGo() throws Exception {
+      assertLetGoOfItsRuns();
+      assertEquals(List.of(), stages());
+    }
+
+    /** The hung landing let go of the write lock, its serving and its runs. */
+    void assertLetGoOfItsRuns() throws Exception {
       assertTrue(
           place.connection().writes().lock().tryLock(), "the workspace's write lock was let go");
       place.connection().writes().lock().unlock();
       served.join(Duration.ofSeconds(30));
       assertFalse(served.isAlive(), "the drop's serving ended within 30 s");
       assertEquals(0, drops.underWay());
-      assertEquals(List.of(), stages());
       assertRunsEnded();
     }
 
@@ -533,9 +544,12 @@ class DropsTest {
     assertEquals(List.of(), stages());
     assertEquals(0, drops.underWay());
     assertEquals(
-        List.of("drop-landed uday acme-dock items=6 bytes=" + bytes + " ms= hash_ms= wait_ms="),
+        List.of(
+            "drop-landed uday acme-dock items=6 bytes="
+                + bytes
+                + " ms= hash_ms= wait_ms= lock_ms= flush_ms="),
         lines.stream()
-            .map(line -> line.replaceAll(" (ms|hash_ms|wait_ms)=[0-9]+", " $1="))
+            .map(line -> line.replaceAll(" (ms|hash_ms|wait_ms|lock_ms|flush_ms)=[0-9]+", " $1="))
             .toList());
     var landed = lines.getFirst();
     var ms = count(landed, "ms");
@@ -1004,6 +1018,11 @@ class DropsTest {
     }
   }
 
+  /** The words a write is refused in while a drop's landing outlives its end. */
+  private static final String STUCK_LANDING =
+      "A drop into dock is still finishing; writes there resume once it has ended, and any file it"
+          + " was replacing is put back before the next drop. Nothing was changed.";
+
   /** The words a write is refused in while the save of {@code temporary} is stuck. */
   private static String stuck(Path temporary) {
     return "A save in dock has not ended since Sail ended it: a process there still holds "
@@ -1299,6 +1318,15 @@ class DropsTest {
     var again = new Client("uday", "");
     again.resume(transfer);
     assertEquals(new PtyMessage.DropProgress(1, 3), again.next());
+    awaitLogged(
+        () ->
+            lines.stream()
+                .anyMatch(
+                    line ->
+                        line.matches(
+                            "drop-resumed uday acme-dock ask_ms=[0-9]+ claim_ms=[0-9]+"
+                                + " park_wait_ms=[0-9]+ ready_ms=[0-9]+")),
+        "the resume's times, split");
     again.send(
         file("b.txt", "bbbbbb"),
         new PtyMessage.DropBytes(false, "bbb".getBytes(StandardCharsets.UTF_8)),
@@ -2053,9 +2081,10 @@ class DropsTest {
     client.now.addAndGet(flush.minus(Drops.LANDING).toNanos());
     client.later.runNext(flush.minus(Drops.LANDING));
     var inPlace =
-        new PtyMessage.FilesRefused(
-            0,
-            FilesRefusal.FAILED,
+        new PtyMessage.DropInPlace(
+            FilesRefusal.UNFLUSHED,
+            1,
+            List.of("a.txt"),
             "The drop is in place (a.txt), but the workspace's disk did not finish saving it within"
                 + " 10 s.");
     assertEquals(inPlace, client.answer());
@@ -2088,11 +2117,7 @@ class DropsTest {
       throws Exception {
     var client = new Client("uday", "", writes(() -> null));
     var resume = client.hungLanding("src=$stage/d/$name", List.of(keep("a.txt"), keep("b.txt")));
-    var refused =
-        new PtyMessage.FilesRefused(
-            0,
-            FilesRefusal.FAILED,
-            "Only part of the drop was put in place, 1 of 2: a.txt; the rest was not added.");
+    var refused = partly("");
     assertEquals(refused, client.answer());
     assertEquals(refused, resume.next());
     client.assertLetGo();
@@ -2100,26 +2125,217 @@ class DropsTest {
   }
 
   /**
-   * A landing cut after it moved aside the file an item replaces, before the item took its name,
-   * puts that file back as its stage is removed: nothing that was there before the drop is lost.
+   * The answer to a landing cut once it put a.txt of a.txt and b.txt in place, then {@code more}.
+   */
+  private static PtyMessage.DropInPlace partly(String more) {
+    return new PtyMessage.DropInPlace(
+        FilesRefusal.PARTLY,
+        1,
+        List.of("a.txt"),
+        "Only part of the drop was put in place, 1 of 2: a.txt; the rest was not added." + more);
+  }
+
+  /** What a cut landing put back beside its name, in its answer's words. */
+  private static String beside(String was, String now) {
+    return " %s was in the way of putting your old %s back; it is now %s.".formatted(was, was, now);
+  }
+
+  /** Something done while a landing hangs. */
+  @FunctionalInterface
+  interface Meanwhile {
+    void run() throws Exception;
+  }
+
+  /**
+   * Hangs the landing of {@code tops} at its step {@code at} (its last item's), does {@code
+   * meanwhile}, then passes its bound: its answer, the resume waiting on it answered the same and
+   * the workspace's write lock let go.
+   */
+  private PtyMessage cutAt(String at, List<DropItem> tops, Meanwhile meanwhile) throws Exception {
+    var client = new Client("uday", "", writes(() -> null));
+    var resume = client.hungLanding(at, tops, meanwhile);
+    var answer = client.answer();
+    assertEquals(answer, resume.next());
+    client.assertLetGoOfItsRuns();
+    return answer;
+  }
+
+  private static List<DropItem> keepThenReplace(String keep, String replace) {
+    return List.of(keep(keep), new DropItem(replace, DropClash.REPLACE));
+  }
+
+  /** Cut before it moved aside the file an item replaces: that file stays where it was. */
+  @Test
+  void aLandingCutBeforeItsAsideLeavesTheOriginalAtItsName() throws Exception {
+    Files.writeString(workspace.resolve("b.txt"), "old");
+    assertEquals(
+        partly(""),
+        cutAt("if [ \"$clash\" = replace ]", keepThenReplace("a.txt", "b.txt"), () -> {}));
+    assertEquals(List.of("a.txt", "b.txt"), names(workspace));
+    assertEquals("old", Files.readString(workspace.resolve("b.txt")));
+    assertEquals(List.of(), stages());
+  }
+
+  /**
+   * Cut after it moved aside the file an item replaces, before the item took its name: the stage's
+   * removal puts that file back at its name.
    */
   @Test
   void aLandingCutAfterItMovedAsideWhatAnItemReplacesPutsItBack() throws Exception {
     Files.writeString(workspace.resolve("b.txt"), "old");
-    var client = new Client("uday", "", writes(() -> null));
-    var resume =
-        client.hungLanding(
-            "final=$name n=1", List.of(keep("a.txt"), new DropItem("b.txt", DropClash.REPLACE)));
-    var refused =
-        new PtyMessage.FilesRefused(
-            0,
-            FilesRefusal.FAILED,
-            "Only part of the drop was put in place, 1 of 2: a.txt; the rest was not added.");
-    assertEquals(refused, client.answer());
-    assertEquals(refused, resume.next());
-    client.assertLetGo();
+    assertEquals(partly(""), cutAt("final=$name n=1", keepThenReplace("a.txt", "b.txt"), () -> {}));
     assertEquals(List.of("a.txt", "b.txt"), names(workspace));
     assertEquals("old", Files.readString(workspace.resolve("b.txt")));
+    assertEquals(List.of(), stages());
+  }
+
+  /**
+   * Cut once the item took its name, before it was said and its original left {@code gone}: the
+   * original is put beside the item, an extra file, never a lost one, and the answer says where.
+   */
+  @Test
+  void aLandingCutOnceTheItemTookItsNamePutsTheOriginalBesideIt() throws Exception {
+    Files.writeString(workspace.resolve("b.txt"), "old");
+    assertEquals(
+        partly(beside("b.txt", "b 2.txt")),
+        cutAt("printf '%s\\0' \"$final\"", keepThenReplace("a.txt", "b.txt"), () -> {}));
+    assertEquals(List.of("a.txt", "b 2.txt", "b.txt"), names(workspace));
+    assertEquals("aaa", Files.readString(workspace.resolve("b.txt")));
+    assertEquals("old", Files.readString(workspace.resolve("b 2.txt")));
+    assertEquals(List.of(), stages());
+  }
+
+  /**
+   * A name taken by something else while the landing hung (an agent, a terminal, a build): the
+   * original is put beside it, never deleted, and the answer says where.
+   */
+  @Test
+  void anOriginalWhoseNameIsTakenAtItsRestoreIsPutBesideIt() throws Exception {
+    Files.writeString(workspace.resolve("b.txt"), "old");
+    assertEquals(
+        partly(beside("b.txt", "b 2.txt")),
+        cutAt(
+            "final=$name n=1",
+            keepThenReplace("a.txt", "b.txt"),
+            () -> Files.writeString(workspace.resolve("b.txt"), "third")));
+    assertEquals("third", Files.readString(workspace.resolve("b.txt")));
+    assertEquals("old", Files.readString(workspace.resolve("b 2.txt")));
+    assertEquals(List.of(), stages());
+  }
+
+  /**
+   * An original that cannot be put back (a folder made read-only meanwhile) stays in the stage,
+   * which nothing removes: the answer says where it is, the next drop is refused saying so, and
+   * once the folder takes changes again, the next drop puts it back first and lands.
+   */
+  @Test
+  void anOriginalThatCannotBePutBackIsKeptUntilALaterDropPutsItBack() throws Exception {
+    Files.writeString(workspace.resolve("b.txt"), "old");
+    PtyMessage answer;
+    try {
+      answer =
+          cutAt(
+              "final=$name n=1",
+              keepThenReplace("a.txt", "b.txt"),
+              () -> assertTrue(workspace.toFile().setWritable(false, false)));
+      var stage = workspace.resolve(stages().getFirst());
+      var gone = stage.resolve("gone");
+      assertEquals(
+          partly(
+              " Your old b.txt could not be put back, so Sail keeps it in "
+                  + gone
+                  + " and puts it back before the next drop."),
+          answer);
+      assertEquals("old", Files.readString(gone.resolve("b.txt")));
+      awaitSeen(() -> !worksIn(stage, -1), "no process to work in the kept stage");
+      var refused = new Client("uday", "", writes(() -> null));
+      refused.begin(into(workspace, 1, 1, keep("c.txt")));
+      assertEquals(
+          new PtyMessage.FilesRefused(
+              0,
+              FilesRefusal.FAILED,
+              "An earlier drop could not put back a file it was replacing, so Sail keeps it in "
+                  + gone
+                  + "; drops into this workspace resume once it is put back, which each drop tries"
+                  + " first. Nothing was added."),
+          refused.next());
+      assertEquals("old", Files.readString(gone.resolve("b.txt")));
+    } finally {
+      assertTrue(workspace.toFile().setWritable(true, true));
+    }
+    var next = new Client("uday", "", writes(() -> null));
+    next.begin(into(workspace, 1, 1, keep("c.txt")));
+    assertInstanceOf(PtyMessage.DropReady.class, next.next());
+    next.send(sent(file("c.txt", "c"), "c"));
+    next.send(new PtyMessage.DropEnd());
+    assertEquals(new PtyMessage.DropLanded(List.of("c.txt")), next.answer());
+    assertEquals(List.of("a.txt", "b.txt", "c.txt"), names(workspace));
+    assertEquals("old", Files.readString(workspace.resolve("b.txt")));
+    assertEquals(List.of(), stages());
+  }
+
+  /**
+   * Two items replacing, the first landed and the second cut after its aside: the first's original
+   * is replaced, never put back beside it, and the second's is put back at its name.
+   */
+  @Test
+  void ofTwoReplacingItemsOnlyTheOneThatNeverLandedGetsItsOriginalBack() throws Exception {
+    Files.writeString(workspace.resolve("a.txt"), "oldA");
+    Files.writeString(workspace.resolve("b.txt"), "oldB");
+    assertEquals(
+        partly(""),
+        cutAt(
+            "final=$name n=1",
+            List.of(
+                new DropItem("a.txt", DropClash.REPLACE), new DropItem("b.txt", DropClash.REPLACE)),
+            () -> {}));
+    assertEquals(List.of("a.txt", "b.txt"), names(workspace));
+    assertEquals("aaa", Files.readString(workspace.resolve("a.txt")));
+    assertEquals("oldB", Files.readString(workspace.resolve("b.txt")));
+  }
+
+  /**
+   * A replaced folder whose name a file took meanwhile is put back whole beside it, named as a
+   * folder is ("b.txt 2", no extension split).
+   */
+  @Test
+  void aReplacedFolderIsPutBackWholeBesideAFileThatTookItsName() throws Exception {
+    Files.writeString(Files.createDirectories(workspace.resolve("b.txt")).resolve("f"), "old-f");
+    assertEquals(
+        partly(beside("b.txt", "b.txt 2")),
+        cutAt(
+            "final=$name n=1",
+            keepThenReplace("a.txt", "b.txt"),
+            () -> Files.writeString(workspace.resolve("b.txt"), "third")));
+    assertEquals("old-f", Files.readString(workspace.resolve("b.txt 2/f")));
+    assertEquals("third", Files.readString(workspace.resolve("b.txt")));
+  }
+
+  /**
+   * Names with spaces, a leading dash and glob characters are put back as they are, beside a name
+   * taken meanwhile before the last extension, and a name the glob would match is never touched.
+   */
+  @Test
+  void oddNamesArePutBackAsTheyAre() throws Exception {
+    var odd = "-b [1]?.tar.gz";
+    Files.writeString(workspace.resolve(odd), "old-odd");
+    Files.writeString(workspace.resolve("[1]?.tar.gz"), "decoy");
+    var answer =
+        cutAt(
+            "final=$name n=1",
+            keepThenReplace("-x *.txt", odd),
+            () -> Files.writeString(workspace.resolve(odd), "third"));
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            FilesRefusal.PARTLY,
+            1,
+            List.of("-x *.txt"),
+            "Only part of the drop was put in place, 1 of 2: -x *.txt; the rest was not added."
+                + beside(odd, "-b [1]?.tar 2.gz")),
+        answer);
+    assertEquals("old-odd", Files.readString(workspace.resolve("-b [1]?.tar 2.gz")));
+    assertEquals("third", Files.readString(workspace.resolve(odd)));
+    assertEquals("decoy", Files.readString(workspace.resolve("[1]?.tar.gz")));
   }
 
   /**
@@ -2130,26 +2346,37 @@ class DropsTest {
    */
   @Test
   void aLandingThatOutlivesItsBoundHoldsBackWritesUntilItsProcessEnds() throws Exception {
+    Files.writeString(workspace.resolve("b.txt"), "old");
     var writes = savingWrites();
     var client = new Client("uday", "", writes);
-    var landing = client.hang("src=$stage/d/$name", List.of(keep("a.txt"), keep("b.txt")), true, 3);
+    var landing =
+        client.hang(
+            "final=$name n=1",
+            List.of(keep("a.txt"), new DropItem("b.txt", DropClash.REPLACE)),
+            true,
+            3);
     try {
       var resume = client.resumed();
       var queued = DropFrames.Saving.of(files, CONTAINER, writes, workspace.resolve("c.txt"));
       awaitSeen(() -> writes.lock().hasQueuedThreads(), "the save to wait behind the landing");
       client.passBound();
       var refused =
-          new PtyMessage.FilesRefused(
-              0,
-              FilesRefusal.FAILED,
-              "Only part of the drop was put in place, 1 of 2: a.txt; the rest was not added.");
+          new PtyMessage.DropInPlace(
+              FilesRefusal.PARTLY,
+              1,
+              List.of("a.txt"),
+              "Only part of the drop was put in place, 1 of 2: a.txt; the rest may still be put in"
+                  + " place, as its landing has not ended. Any file it was replacing is kept, and"
+                  + " put back before the next drop.");
       assertEquals(refused, client.answer());
       assertEquals(refused, resume.next());
       var kept = stages().stream().map(workspace::resolve).filter(Files::isDirectory).toList();
       assertEquals(1, kept.size(), "the stage its process holds is kept");
       var stage = kept.getFirst();
+      assertEquals("old", Files.readString(stage.resolve("gone/b.txt")), "the original is kept");
+      assertFalse(Files.exists(workspace.resolve("b.txt")));
       assertEquals(
-          new PtyMessage.FilesRefused(7, FilesRefusal.FAILED, stuck(stage)),
+          new PtyMessage.FilesRefused(7, FilesRefusal.FAILED, STUCK_LANDING),
           queued.answer(),
           "the save queued behind the landing is held back");
       awaitSeen(
@@ -2158,7 +2385,7 @@ class DropsTest {
       meanwhile.begin(into(workspace, 1, 1, keep("m.txt")));
       assertInstanceOf(PtyMessage.DropReady.class, meanwhile.next());
       assertEquals(
-          new PtyMessage.FilesRefused(0, FilesRefusal.FAILED, stuck(stage)), meanwhile.answer());
+          new PtyMessage.FilesRefused(0, FilesRefusal.FAILED, STUCK_LANDING), meanwhile.answer());
       assertTrue(Files.isDirectory(stage), "a drop's sweep keeps the stage the landing works in");
       Files.writeString(client.gate, "go\n");
       ProcessHandle.of(landing).orElseThrow().onExit().get(30, TimeUnit.SECONDS);
@@ -2173,7 +2400,8 @@ class DropsTest {
       next.send(new PtyMessage.DropEnd());
       assertEquals(new PtyMessage.DropLanded(List.of("e.txt")), next.answer());
       assertEquals(List.of(), stages(), "the next drop's sweep removed the stage");
-      assertEquals(List.of("a.txt", "d.txt", "e.txt"), names(workspace));
+      assertEquals(List.of("a.txt", "b.txt", "d.txt", "e.txt"), names(workspace));
+      assertEquals("old", Files.readString(workspace.resolve("b.txt")), "the sweep put it back");
     } finally {
       if (ProcessHandle.of(landing).isPresent()) {
         Files.writeString(client.gate, "go\n");

@@ -545,8 +545,9 @@ final class FileScripts {
    * of this one before its workspace's lock was dropped, still stuck in the workspace, a process
    * holding open a file of Sail's exact temporary shape under the home whose last change is older
    * than {@code BOUND} seconds, the save bound, and which is none of those in the array {@code
-   * mine}, the saves this host runs. It sets {@code stuck} to that temporary and succeeds, or fails
-   * when there is none. One {@code find} over every process's descriptors, as the sweep's.
+   * mine}, the saves this host runs. It sets {@code stuck} to that temporary, a slash after it when
+   * it is a folder (a drop's stage its landing holds), and succeeds, or fails when there is none.
+   * One {@code find} over every process's descriptors, as the sweep's.
    */
   static final String STUCK_SAVE =
       """
@@ -559,6 +560,7 @@ final class FileScripts {
           changed=$(stat -c %%Y -- "$held" 2>/dev/null) || continue
           [ $((now - changed)) -gt "$1" ] || continue
           stuck=$held
+          [ ! -d "$held" ] || stuck=$held/
           return 0
         done < <(find /proc/[0-9]*/fd -lname '*/%1$s' -printf '%%l\\0' 2>/dev/null)
         return 1
@@ -659,28 +661,73 @@ final class FileScripts {
           """;
 
   /**
-   * The function every removal of a drop's stage runs first, {@code unland STAGE}: each item a
-   * landing moved aside into the stage's {@code gone} to replace it, named as it was, is put back
-   * into the stage's folder where its name is still free, so a landing cut before its new item took
-   * that name never loses the file that was there; where the new item took it, the old one goes
-   * with the stage.
+   * The keep-both naming, Finder's, {@code beside NAME N PATH}: sets {@code final} to the {@code
+   * N}th name of {@code NAME}, "name N", before a file's extension ("b 2.txt"), never a folder's;
+   * fails past the 10,000th or a name's 255 bytes.
    */
-  private static final String UNLAND =
+  private static final String BESIDE =
       """
-      unland() {
-        local aside put
-        for aside in "$1"/gone/* "$1"/gone/.[!.]* "$1"/gone/..?*; do
-          [ -e "$aside" ] || [ -L "$aside" ] || continue
-          put=${1%/*}/${aside##*/}
-          [ -e "$put" ] || [ -L "$put" ] || mv -nT -- "$aside" "$put" 2>/dev/null
-        done
+      beside() {
+        if [ -d "$3" ] || [[ $1 != ?*.* ]]; then
+          final="$1 $2"
+        else
+          final="${1%.*} $2.${1##*.}"
+        fi
+        [ "$2" -le 10000 ] && [ "${#final}" -le 255 ]
       }
       """;
+
+  /** A drop's stage's exit when it still holds what a landing moved aside, kept with it. */
+  static final int KEPT = 51;
+
+  /**
+   * The function every removal of a drop's stage runs first, {@code unland STAGE}: each original a
+   * landing moved aside into the stage's {@code gone} to replace it, which only ever holds those
+   * whose replacement never took their name (a landing moves an aside on into {@code replaced} once
+   * its item took the name), is put back into the stage's folder: at its own name where that is
+   * free, else beside it ({@link #BESIDE}), so it is never lost and never put over anything. Each
+   * one put beside its name is added to the array {@code moved} as its name then the name it has
+   * now, and each that could not be put back (a read-only folder, a full disk) as its name then an
+   * empty one: it stays in {@code gone}, and {@code unland} fails, so the stage is kept for a later
+   * pass to try again.
+   */
+  private static final String UNLAND =
+      BESIDE
+          + """
+          put_back() {
+            local name=${1##*/} n=1
+            final=$name
+            while there "$1"; do
+              if ! there "$2/$final"; then
+                mv -nT -- "$1" "$2/$final" 2>/dev/null
+                there "$1" || return 0
+                there "$2/$final" || return 1
+              fi
+              n=$((n + 1))
+              beside "$name" "$n" "$1" || return 1
+            done
+          }
+          unland() {
+            local aside kept=0
+            for aside in "$1"/gone/* "$1"/gone/.[!.]* "$1"/gone/..?*; do
+              there "$aside" || continue
+              if put_back "$aside" "${1%/*}"; then
+                [ "$final" = "${aside##*/}" ] || moved+=("${aside##*/}" "$final")
+              else
+                moved+=("${aside##*/}" "")
+                kept=1
+              fi
+            done
+            return "$kept"
+          }
+          """;
 
   /**
    * Removes a drop's stage, the path read on standard input, a stage's shape in a folder of the
    * home, as {@link #REMOVE} removes a path, once what a landing moved aside in it is put back
-   * ({@link #UNLAND}).
+   * ({@link #UNLAND}): it first prints, NUL-terminated, each original put beside its name, its name
+   * then the name it has now, and each it could not put back, its name then an empty one; then,
+   * when one could not be, it exits {@link #KEPT}, the stage left whole.
    */
   static final String DROP_REMOVE =
       RESOLVE
@@ -690,13 +737,17 @@ final class FileScripts {
           resolve_parent "$path"
           case $name in %1$s) ;; *) exit 1 ;; esac
           [ -d "$target" ] && [ ! -L "$target" ] || exit 20
+          moved=()
           unland "$target"
+          kept=$?
+          [ "${#moved[@]}" = 0 ] || printf '%%s\\0' "${moved[@]}"
+          [ "$kept" = 0 ] || exit %2$d
           rm -rf --one-file-system -- "$target" 2>/dev/null
           there "$target" && exit 45
           sync -- "$dir" 2>/dev/null
           exit 0
           """
-              .formatted(TEMPORARY_SHAPE);
+              .formatted(TEMPORARY_SHAPE, KEPT);
 
   /**
    * The folder every drop's stage is recorded in, by a link to it named as it is, and {@code
@@ -706,12 +757,14 @@ final class FileScripts {
    * unread. So what a host's restart or a stopped workspace left is found in one place, never by
    * walking the home, and swept however young. Nothing is swept while {@code ~/.sail}, its drops
    * folder or the records' folder is a link ({@code unlinked}), so a sweep never follows one out.
-   * What a landing moved aside in a stage it swept is put back first ({@link #UNLAND}).
+   * What a landing moved aside in a stage it sweeps is put back first ({@link #UNLAND}); a stage
+   * where that fails is kept with its record, for the next sweep, and named in {@code kept}.
    */
   static final String STAGES =
       UNLAND
           + """
       stages=$home/%1$s/.stages
+      kept=
       unlinked() { [ ! -L "$home/.sail" ] && [ ! -L "$home/%1$s" ] && [ ! -L "$stages" ]; }
       sweep_stages() {
         local record old pattern
@@ -726,7 +779,7 @@ final class FileScripts {
             pattern=$(printf '%%s' "$old" | sed 's/[][*?\\\\]/\\\\&/g')
             [ -z "$(find /proc/[0-9]*/cwd -maxdepth 0 \\( -lname "$pattern" -o -lname "$pattern/*" \\) -print -quit 2>/dev/null)" ] \\
               || continue
-            unland "$old"
+            unland "$old" || { kept=$old; continue; }
             rm -rf --one-file-system -- "$old"
           fi
           rm -f -- "$record"
@@ -738,27 +791,30 @@ final class FileScripts {
   /**
    * Stages a drop of {@code $2} bytes in the folder read on standard input, made first when {@code
    * $3} is {@code session} (a session's drops folder): resolved in the home, a folder; then what
-   * drops left that nothing ended is swept ({@link #STAGES}), and the disk asked for the room (the
-   * bytes free printed for a full one, measured once a stage it made is gone). When {@code $4}
-   * names the save bound in seconds, it first reads the temporaries of the saves this host runs,
-   * each NUL-terminated, then an empty one. It makes the stage, a hidden folder of a save's
-   * temporary's shape, which no listing or watch shows and no name Sail makes can take, holding a
-   * {@code .gitignore} of {@code *} before anything else, so git never shows or adds what it holds,
-   * and the folder {@code d} the drop unpacks in, and records it in {@link #STAGES}'s folder once
-   * it works in it. It says {@code ready}, the stage and the bytes free; then, so a drop's begin is
-   * one exec whose first answer never waits on the ask, the stuck save it found when {@code $4}
-   * named the bound ({@link #STUCK_SAVE}; blank for none, or when not asked), before it takes a
-   * byte; and unpacks the rest of its input with {@code tar} in {@code d}, its working folder, as
-   * the dev user, owning nothing it was told and keeping no mode beyond the umask's. Tar's first
-   * complaint (a full disk, a name unpacked twice) kills it, as GNU tar goes on reading past a file
-   * it could not write, so the run ends at once and the host's next write into it fails, rather
-   * than the rest of the drop streaming into a full disk; its warnings are off, so only an error
-   * complains. Once tar has ended well it says {@code staged} and stays there, saying a NUL each
-   * second until its output is closed, so the stage is held, and never swept ({@link #DROP_SWEEP}),
-   * from before its first byte until {@link #DROP_LAND} has landed it, and the run ends on its own
-   * once the host lets it go, however its exec is ended; otherwise it removes the stage, printing
-   * the bytes free when the disk filled. No process ever holds the stage itself open, so it is
-   * never taken for a stuck save ({@link #STUCK}).
+   * drops left that nothing ended is swept ({@link #STAGES}), refused with {@link #KEPT} and the
+   * kept stage's {@code gone} printed when a stage still holds an original it could not put back,
+   * so no drop is staged beside one, and the disk asked for the room (the bytes free printed for a
+   * full one, measured once a stage it made is gone). When {@code $4} names the save bound in
+   * seconds, it first reads the temporaries of the saves this host runs, each NUL-terminated, then
+   * an empty one. It makes the stage, a hidden folder of a save's temporary's shape, which no
+   * listing or watch shows and no name Sail makes can take, holding a {@code .gitignore} of {@code
+   * *} before anything else, so git never shows or adds what it holds, and the folder {@code d} the
+   * drop unpacks in, and records it in {@link #STAGES}'s folder once it works in it. It says {@code
+   * ready}, the stage and the bytes free; then, so a drop's begin is one exec whose first answer
+   * never waits on the ask, the stuck save it found when {@code $4} named the bound ({@link
+   * #STUCK_SAVE}; blank for none, or when not asked), before it takes a byte; and unpacks the rest
+   * of its input with {@code tar} in {@code d}, its working folder, as the dev user, owning nothing
+   * it was told and keeping no mode beyond the umask's. Tar's first complaint (a full disk, a name
+   * unpacked twice) kills it, as GNU tar goes on reading past a file it could not write, so the run
+   * ends at once and the host's next write into it fails, rather than the rest of the drop
+   * streaming into a full disk; its warnings are off, so only an error complains. Once tar has
+   * ended well it says {@code staged} and stays there, saying a NUL each second until its output is
+   * closed, so the stage is held, and never swept ({@link #DROP_SWEEP}), from before its first byte
+   * until {@link #DROP_LAND} has landed it, and the run ends on its own once the host lets it go,
+   * however its exec is ended; otherwise it removes the stage, printing the bytes free when the
+   * disk filled. Only its landing ever holds the stage itself open ({@link #DROP_LAND}), so a
+   * landing a restart orphaned is found as a stuck write ({@link #STUCK}), said as a folder, which
+   * it is meant to be.
    */
   static final String DROP_STAGE =
       RESOLVE
@@ -776,6 +832,7 @@ final class FileScripts {
           [ -d "$at" ] || exit 24
           dir=$at
           sweep_stages
+          [ -z "$kept" ] || { printf '%%s\\0' "$kept/gone"; exit %2$d; }
           measure() { room=$(df -B1 --output=avail -- "$dir" 2>/dev/null); room=${room##*[!0-9]}; }
           measure
           [ "${room:-0}" -ge "$size" ] || { printf '%%s\\0' "${room:-0}"; exit 42; }
@@ -783,7 +840,7 @@ final class FileScripts {
           record=
           trap 'rm -rf --one-file-system -- "$stage"; [ -z "$record" ] || rm -f -- "$record"' EXIT
           printf '*\\n' > "$stage/.gitignore" && mkdir -- "$stage/d" && cd -- "$stage/d" || exit 21
-          mkdir -p -- "$stages" 2>/dev/null && ln -s -- "$stage" "$stages/${stage##*/%1$s}" 2>/dev/null || exit 21
+          { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -s -- "$stage" "$stages/${stage##*/%1$s}" 2>/dev/null || exit 21
           record=$stages/${stage##*/%1$s}
           printf 'ready\\0%%s\\0%%s\\0' "$stage" "$room"
           stuck=
@@ -803,7 +860,7 @@ final class FileScripts {
           printf 'staged\\0'
           while printf '\\0' 2>/dev/null; do sleep 1; done
           """
-              .formatted(SAVING);
+              .formatted(SAVING, KEPT);
 
   /**
    * Lands a staged drop: the folder, its stage and then each top-level item's name and answer
@@ -813,15 +870,19 @@ final class FileScripts {
    * stage's {@code d} into the folder whole, on the folder's own filesystem, never over a name
    * ({@code mv -n}, checked by inode); where its name is taken, {@code replace} first moves what is
    * there into the stage's {@code gone} under the item's own name, once the item is found staged,
-   * and {@code keep_both} tries "name 2", "name 3" and on, before a file's extension, as Finder
-   * does, up to a name's 255 bytes. Should it fail, an item finding no name among the ways, what it
-   * moved aside whose name is still free is put back ({@link #UNLAND}), the items before it landed.
-   * It prints each item's name as it landed; once the last is said it lets go of the stage, drops
-   * what was replaced, syncs the folder's filesystem once, and removes the stage.
+   * then gives the item that name or ends, and {@code keep_both} tries "name 2", "name 3" and on
+   * ({@link #BESIDE}). It prints each item's name as it landed, then moves the original that item
+   * replaced on from {@code gone} into {@code replaced}, so {@code gone} only ever holds originals
+   * whose replacement never took their name, which every removal of the stage puts back first
+   * ({@link #UNLAND}); a cut between an item's rename and that move leaves its original to be put
+   * beside it, an extra file, never a lost one. It ends at its first failure, leaving the rest to
+   * that removal. Once the last name is said it lets go of the stage, syncs the folder's filesystem
+   * once and says {@code synced}, or ends when the sync fails, then removes the stage with what was
+   * replaced, which nothing waits for.
    */
   static final String DROP_LAND =
       RESOLVE
-          + UNLAND
+          + BESIDE
           + """
           IFS= read -r -d '' path || exit 1
           IFS= read -r -d '' stage || exit 1
@@ -831,32 +892,29 @@ final class FileScripts {
           case $stage in "$dir"/%1$s) ;; *) exit 1 ;; esac
           [ -d "$stage" ] && [ ! -L "$stage" ] && [ -d "$stage/d" ] && [ ! -L "$stage/d" ] || exit 1
           cd -- "$stage" && exec 5< "$stage" || exit 1
-          gone=$stage/gone
-          mkdir -- "$gone" || exit 1
-          trap 'unland "$stage"' EXIT
+          gone=$stage/gone replaced=$stage/replaced
+          mkdir -- "$gone" "$replaced" || exit 1
           while IFS= read -r -d '' name && IFS= read -r -d '' clash; do
             src=$stage/d/$name
             inode=$(stat -c %%d:%%i -- "$src") || exit 1
+            aside=
             if [ "$clash" = replace ] && there "$dir/$name"; then
               mv -nT -- "$dir/$name" "$gone/$name" 2>/dev/null || exit 1
+              aside=$gone/$name
             fi
             final=$name n=1
             until ! there "$dir/$final" && mv -nT -- "$src" "$dir/$final" 2>/dev/null \\
                 && [ "$(stat -c %%d:%%i -- "$dir/$final" 2>/dev/null)" = "$inode" ] && ! there "$src"; do
+              [ -z "$aside" ] || exit 1
               n=$((n + 1))
-              if [ -d "$src" ] || [[ $name != ?*.* ]]; then
-                final="$name $n"
-              else
-                final="${name%%.*} $n.${name##*.}"
-              fi
-              [ "$n" -le 10000 ] && [ "${#final}" -le 255 ] || exit 40
+              beside "$name" "$n" "$src" || exit 40
             done
             printf '%%s\\0' "$final"
+            [ -z "$aside" ] || mv -nT -- "$aside" "$replaced/$name" 2>/dev/null || exit 1
           done
-          trap - EXIT
           exec 5<&-
-          rm -rf --one-file-system -- "$gone"
-          sync -f -- "$dir" 2>/dev/null
+          sync -f -- "$dir" 2>/dev/null || exit 1
+          printf 'synced\\0'
           cd / && rm -rf --one-file-system -- "$stage"
           exit 0
           """
@@ -873,6 +931,7 @@ final class FileScripts {
       """
       export LC_ALL=C
       home=$1
+      there() { [ -e "$1" ] || [ -L "$1" ]; }
       """
           + STAGES
           + """

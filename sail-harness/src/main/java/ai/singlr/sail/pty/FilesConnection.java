@@ -117,15 +117,34 @@ final class FilesConnection {
   }
 
   /**
-   * A workspace's write lock, which also remembers a save whose process outlived its kill: while
-   * {@code held} names that save's temporary and a process in the workspace still holds it open, no
-   * write in the workspace is made. The whole workspace, not that file alone: another path can name
-   * the same file through a link, so no path can be said safe from that process's rename.
+   * What a write whose process outlived its kill holds open in the workspace: a save's temporary,
+   * or a drop's stage its landing holds ({@code landing}), which still holds any file it was
+   * replacing.
+   */
+  record Held(String path, boolean landing) {
+
+    /**
+     * What the workspace said a stuck write holds: a folder, a landing's stage, ends in a slash.
+     */
+    static Held said(String said) {
+      return said == null
+          ? null
+          : said.endsWith("/")
+              ? new Held(said.substring(0, said.length() - 1), true)
+              : new Held(said, false);
+    }
+  }
+
+  /**
+   * A workspace's write lock, which also remembers a write whose process outlived its kill: while
+   * {@code held} names what it holds and a process in the workspace still holds that open, no write
+   * in the workspace is made. The whole workspace, not that file alone: another path can name the
+   * same file through a link, so no path can be said safe from that process's rename.
    */
   static final class WorkspaceLock extends ReentrantLock {
     private final Object asking = new Object();
     private final Runnable freed;
-    private final AtomicReference<String> held = new AtomicReference<>();
+    private final AtomicReference<Held> held = new AtomicReference<>();
     private boolean asked;
 
     WorkspaceLock() {
@@ -1129,7 +1148,7 @@ final class FilesConnection {
       var status = script.status();
       bound.cancel(false);
       if (!answered.compareAndSet(false, true)) {
-        var unused = outlived(script, temporary);
+        var unused = outlived(script, new Held(temporary, false));
         unless(running, overdue(request));
         return;
       }
@@ -1331,7 +1350,7 @@ final class FilesConnection {
         return null;
       }
       try {
-        lock.held.set(stuckIn());
+        lock.held.set(Held.said(stuckIn()));
         lock.asked = true;
         return null;
       } catch (IOException unasked) {
@@ -1366,7 +1385,7 @@ final class FilesConnection {
     var lock = writes.lock();
     synchronized (lock.asking) {
       if (!lock.asked) {
-        lock.held.set(held);
+        lock.held.set(Held.said(held));
         lock.asked = true;
       }
     }
@@ -1383,7 +1402,7 @@ final class FilesConnection {
     var held = writes.lock().held.get();
     if (held != null) {
       try {
-        if (released(held, Duration.ZERO)) {
+        if (released(held.path(), Duration.ZERO)) {
           writes.lock().held.compareAndSet(held, null);
         }
       } catch (InterruptedException interrupted) {
@@ -1391,12 +1410,18 @@ final class FilesConnection {
       }
     }
     held = writes.lock().held.get();
-    return held == null
-        ? null
+    if (held == null) {
+      return null;
+    }
+    return held.landing()
+        ? "A drop into "
+            + workspace
+            + " is still finishing; writes there resume once it has ended, and any file it was"
+            + " replacing is put back before the next drop. Nothing was changed."
         : "A save in "
             + workspace
             + " has not ended since Sail ended it: a process there still holds "
-            + FileNames.shown(held)
+            + FileNames.shown(held.path())
             + "; when it ends, or once that file is removed, writes resume. Nothing was changed.";
   }
 
@@ -1407,10 +1432,10 @@ final class FilesConnection {
    * workspace is then held back until it lets go ({@link WorkspaceLock}). Asked by the holder of
    * the write lock, so no write runs beside that process meanwhile.
    */
-  boolean outlived(FileScripts.Script script, String temporary) {
+  boolean outlived(FileScripts.Script script, Held temporary) {
     try {
       script.kill();
-      if (released(temporary, writes.holdBound())) {
+      if (released(temporary.path(), writes.holdBound())) {
         return false;
       }
     } catch (InterruptedException interrupted) {
@@ -1782,7 +1807,7 @@ final class FilesConnection {
               + path
               + ": a name it makes is UTF-8 with no control character, and a folder never moves"
               + " into itself.";
-      case BUSY, NOT_RESUMABLE, FAILED ->
+      case BUSY, NOT_RESUMABLE, PARTLY, UNFLUSHED, FAILED ->
           "Sail could not " + verb + " " + path + " in " + workspace + "; nothing was changed.";
     };
   }

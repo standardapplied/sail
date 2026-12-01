@@ -290,6 +290,11 @@ public final class PtyWire {
         out.type(69).i32(m.names().size());
         m.names().forEach(out::name);
       }
+      case PtyMessage.DropInPlace m -> {
+        out.type(72).string(m.kind().wire()).i64(m.landed()).i32(m.names().size());
+        m.names().forEach(out::name);
+        out.string(m.message());
+      }
       case PtyMessage.DropCancel m -> out.type(70);
       case PtyMessage.DropResume m -> out.type(71).string(m.transfer());
     }
@@ -567,6 +572,7 @@ public final class PtyWire {
       case 69 -> new PtyMessage.DropLanded(names(in));
       case 70 -> new PtyMessage.DropCancel();
       case 71 -> new PtyMessage.DropResume(string(in));
+      case 72 -> dropInPlace(in);
       default -> throw new IOException("Unknown pty frame type " + type + ".");
     };
   }
@@ -598,6 +604,18 @@ public final class PtyWire {
   /** A file's name or path, its bytes kept whatever they are ({@link FileNames}). */
   private static String name(ByteBuffer in) throws IOException {
     return FileNames.decode(bytes(in));
+  }
+
+  private static PtyMessage.DropInPlace dropInPlace(ByteBuffer in) throws IOException {
+    var kind = PtyMessage.FilesRefusal.of(string(in));
+    var landed = in.getLong();
+    var names = names(in);
+    if (kind != PtyMessage.FilesRefusal.PARTLY && kind != PtyMessage.FilesRefusal.UNFLUSHED
+        || names.size() > PtyMessage.DROP_NAMES
+        || landed < names.size()) {
+      throw new IOException("Corrupt pty frame: a drop in place that says no part of it.");
+    }
+    return new PtyMessage.DropInPlace(kind, landed, names, string(in));
   }
 
   private static List<String> names(ByteBuffer in) throws IOException {

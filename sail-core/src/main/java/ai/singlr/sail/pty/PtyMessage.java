@@ -681,7 +681,10 @@ public sealed interface PtyMessage {
    */
   record DropProgress(long entry, long received) implements PtyMessage {}
 
-  /** Every entry of the drop is sent: answered {@link DropLanded} or {@link FilesRefused}. */
+  /**
+   * Every entry of the drop is sent: answered {@link DropLanded}, {@link DropInPlace} or {@link
+   * FilesRefused}.
+   */
   record DropEnd() implements PtyMessage {}
 
   /** The drop landed: each top-level item under the name it has now, in the order begun. */
@@ -690,6 +693,23 @@ public sealed interface PtyMessage {
       names = List.copyOf(names);
     }
   }
+
+  /**
+   * The drop is not landed, yet {@code landed} of its top-level items are in place, the first ones
+   * begun, {@code names} the first {@link #DROP_NAMES} of them under the names they have now, in
+   * the order begun, and {@code message} says what is not: {@link FilesRefusal#PARTLY}, the rest
+   * not put in place, or not yet; {@link FilesRefusal#UNFLUSHED}, every item in place, but the
+   * workspace's disk did not finish saving them.
+   */
+  record DropInPlace(FilesRefusal kind, long landed, List<String> names, String message)
+      implements PtyMessage {
+    public DropInPlace {
+      names = List.copyOf(names);
+    }
+  }
+
+  /** The most names one {@link DropInPlace} carries; its count says how many are in place. */
+  int DROP_NAMES = 1_000;
 
   /** The client stops the drop: nothing of it is left. */
   record DropCancel() implements PtyMessage {}
@@ -773,6 +793,8 @@ public sealed interface PtyMessage {
     FILTERED,
     BUSY,
     NOT_RESUMABLE,
+    PARTLY,
+    UNFLUSHED,
     FAILED;
 
     /** The kind as the wire names it. */

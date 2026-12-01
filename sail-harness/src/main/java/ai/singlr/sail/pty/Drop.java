@@ -8,6 +8,7 @@ package ai.singlr.sail.pty;
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
@@ -26,13 +27,22 @@ import java.util.zip.Inflater;
  */
 final class Drop {
 
-  /** How a drop that cannot go on is refused, in words naming what was wrong. */
+  /**
+   * How a drop that cannot go on is refused, in words naming what was wrong; with the names of its
+   * items in place when some are ({@link PtyMessage.DropInPlace}).
+   */
   static final class Refused extends Exception {
     private final FilesRefusal kind;
+    private final transient List<String> landed;
 
     Refused(FilesRefusal kind, String message) {
+      this(kind, message, null);
+    }
+
+    Refused(FilesRefusal kind, String message, List<String> landed) {
       super(message, null, false, false);
       this.kind = kind;
+      this.landed = landed == null ? null : List.copyOf(landed);
     }
 
     /** A drop whose frames break what it declared, or the order a tar stream is made in. */
@@ -40,8 +50,14 @@ final class Drop {
       return new Refused(FilesRefusal.FAILED, "The drop's frames were out of order: " + why + ".");
     }
 
-    PtyMessage.FilesRefused frame() {
-      return new PtyMessage.FilesRefused(0, kind, getMessage());
+    PtyMessage frame() {
+      return landed == null
+          ? new PtyMessage.FilesRefused(0, kind, getMessage())
+          : new PtyMessage.DropInPlace(
+              kind,
+              landed.size(),
+              landed.subList(0, Math.min(landed.size(), PtyMessage.DROP_NAMES)),
+              getMessage());
     }
 
     FilesRefusal kind() {
@@ -64,6 +80,8 @@ final class Drop {
   private long bytes;
   private long hashing;
   private long waiting;
+  private long locked;
+  private long flushing;
 
   Drop(
       PtyMessage.DropBegin begin,
@@ -133,6 +151,16 @@ final class Drop {
   /** How long, in nanoseconds, the reading thread waited for the workspace to take its bytes. */
   long waiting() {
     return waiting;
+  }
+
+  /** How long, in nanoseconds, its landing held the workspace's write lock. */
+  long locked() {
+    return locked;
+  }
+
+  /** How long, in nanoseconds, its landing's flush took once the lock was let go. */
+  long flushing() {
+    return flushing;
   }
 
   /**
@@ -226,6 +254,7 @@ final class Drop {
     var writes = connection.writes();
     DropLanding landing;
     writes.lock().lockInterruptibly();
+    var lockedAt = System.nanoTime();
     try {
       if (writes.current().get() != writes.lock()) {
         throw new Refused(
@@ -239,9 +268,15 @@ final class Drop {
       landing = stage.land(begin.tops(), bound, connection);
     } finally {
       writes.lock().unlock();
+      locked = System.nanoTime() - lockedAt;
       endInflater();
     }
-    return stage.flushed(landing, flush);
+    var flushedAt = System.nanoTime();
+    try {
+      return stage.flushed(landing, flush);
+    } finally {
+      flushing = System.nanoTime() - flushedAt;
+    }
   }
 
   /**

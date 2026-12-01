@@ -158,24 +158,42 @@ final class Drops {
    */
   void resume(ReadableByteChannel in, PtyMessage.DropResume m, Place place)
       throws InterruptedException {
+    var started = clock.getAsLong();
     try {
       DropStart.permitted(place.connection());
     } catch (Drop.Refused refused) {
       refuse(place, refused);
       return;
     }
+    var permitted = clock.getAsLong();
+    var takingOver = 0L;
     while (true) {
       switch (slots.claim(m.transfer(), place.person(), place.container(), in)) {
         case DropTransfer.Claim.Ended ended -> {
           place.reply().accept(ended.answer());
           return;
         }
-        case DropTransfer.Claim.Served served -> served.takeOver();
+        case DropTransfer.Claim.Served served -> {
+          var at = clock.getAsLong();
+          served.takeOver();
+          takingOver += clock.getAsLong() - at;
+        }
         case DropTransfer.Claim.Resumed resumed -> {
           var drop = resumed.transfer().drop();
           drop.resumed();
           place.reply().accept(drop.position());
-          serve(resumed.transfer(), in, place, clock.getAsLong());
+          var ready = clock.getAsLong();
+          log.line(
+              "drop-resumed",
+              place.person(),
+              place.container(),
+              "ask_ms=%d claim_ms=%d park_wait_ms=%d ready_ms=%d"
+                  .formatted(
+                      TimeUnit.NANOSECONDS.toMillis(permitted - started),
+                      TimeUnit.NANOSECONDS.toMillis(ready - permitted - takingOver),
+                      TimeUnit.NANOSECONDS.toMillis(takingOver),
+                      TimeUnit.NANOSECONDS.toMillis(ready - started)));
+          serve(resumed.transfer(), in, place, ready);
           return;
         }
       }
@@ -289,15 +307,17 @@ final class Drops {
       PtyMessage landed =
           landing.synced()
               ? new PtyMessage.DropLanded(landing.names())
-              : DropLanding.unflushed(landing.names(), flush).frame();
+              : DropLanding.unflushed(landing.names(), flush, landing.restored()).frame();
       var counts =
-          "items=%d bytes=%d ms=%d hash_ms=%d wait_ms=%d%s"
+          "items=%d bytes=%d ms=%d hash_ms=%d wait_ms=%d lock_ms=%d flush_ms=%d%s"
               .formatted(
                   drop.declared().items(),
                   drop.bytes(),
                   TimeUnit.NANOSECONDS.toMillis(clock.getAsLong() - started),
                   TimeUnit.NANOSECONDS.toMillis(drop.hashing()),
                   TimeUnit.NANOSECONDS.toMillis(drop.waiting()),
+                  TimeUnit.NANOSECONDS.toMillis(drop.locked()),
+                  TimeUnit.NANOSECONDS.toMillis(drop.flushing()),
                   landing.synced() ? "" : " sync=cut");
       slots.settle(transfer, landed);
       log.line("drop-landed", place.person(), place.container(), counts);
