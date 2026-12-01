@@ -53,8 +53,11 @@ final class DropStage {
     }
   }
 
-  /** An original put back beside its name: its name, and the name it has now. */
-  record Moved(String was, String now) {}
+  /**
+   * An original put back beside its name: its name, the name it has now, and whether that name is
+   * taken by the item that replaced it, landed though its landing was cut before it said so.
+   */
+  record Moved(String was, String now, boolean landed) {}
 
   private DropStage(
       FileScripts files,
@@ -294,10 +297,11 @@ final class DropStage {
     try (var removing = files.start(container, FileScripts.DROP_REMOVE, path)) {
       for (var was = removing.field(); was != null; was = removing.field()) {
         var now = removing.field();
+        var took = removing.field();
         if (now == null || now.isEmpty()) {
           kept.add(was);
         } else {
-          moved.add(new Moved(was, now));
+          moved.add(new Moved(was, now, "landed".equals(took)));
         }
       }
       var unused = removing.status();

@@ -686,10 +686,12 @@ final class FileScripts {
    * whose replacement never took their name (a landing moves an aside on into {@code replaced} once
    * its item took the name), is put back into the stage's folder: at its own name where that is
    * free, else beside it ({@link #BESIDE}), so it is never lost and never put over anything. Each
-   * one put beside its name is added to the array {@code moved} as its name then the name it has
-   * now, and each that could not be put back (a read-only folder, a full disk) as its name then an
-   * empty one: it stays in {@code gone}, and {@code unland} fails, so the stage is kept for a later
-   * pass to try again.
+   * one put beside its name is added to the array {@code moved} as its name, the name it has now,
+   * and {@code landed} when its replacement left the stage's {@code d}, so the name is taken by
+   * that item itself (a cut between the item's rename and its move on), else an empty one; each
+   * that could not be put back (a read-only folder, a full disk) as its name then two empty ones:
+   * it stays in {@code gone}, and {@code unland} fails, so the stage is kept for a later pass to
+   * try again.
    */
   private static final String UNLAND =
       BESIDE
@@ -708,13 +710,16 @@ final class FileScripts {
             done
           }
           unland() {
-            local aside kept=0
+            local aside took kept=0
             for aside in "$1"/gone/* "$1"/gone/.[!.]* "$1"/gone/..?*; do
               there "$aside" || continue
               if put_back "$aside" "${1%/*}"; then
-                [ "$final" = "${aside##*/}" ] || moved+=("${aside##*/}" "$final")
+                [ "$final" = "${aside##*/}" ] && continue
+                took=
+                there "$1/d/${aside##*/}" || took=landed
+                moved+=("${aside##*/}" "$final" "$took")
               else
-                moved+=("${aside##*/}" "")
+                moved+=("${aside##*/}" "" "")
                 kept=1
               fi
             done
@@ -725,9 +730,10 @@ final class FileScripts {
   /**
    * Removes a drop's stage, the path read on standard input, a stage's shape in a folder of the
    * home, as {@link #REMOVE} removes a path, once what a landing moved aside in it is put back
-   * ({@link #UNLAND}): it first prints, NUL-terminated, each original put beside its name, its name
-   * then the name it has now, and each it could not put back, its name then an empty one; then,
-   * when one could not be, it exits {@link #KEPT}, the stage left whole.
+   * ({@link #UNLAND}): it first prints, NUL-terminated, each original put beside its name, its
+   * name, the name it has now and whether its replacement took the name ({@code landed} or empty),
+   * and each it could not put back, its name then two empty ones; then, when one could not be, it
+   * exits {@link #KEPT}, the stage left whole.
    */
   static final String DROP_REMOVE =
       RESOLVE

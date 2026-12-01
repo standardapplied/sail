@@ -85,6 +85,9 @@ class DropsTest {
   /** Where the stage's run says it is ready, for a test to put something before it. */
   private static final String STAGED = "printf 'ready\\0%s\\0%s\\0' \"$stage\" \"$room\"";
 
+  /** Where the landing says an item's name, once the item took it. */
+  private static final String SAY = "printf '%s\\0' \"$final\"";
+
   /** The landing's sync, which a test holds the landing at once it said every name. */
   private static final String SYNC = "sync -f -- \"$dir\" 2>/dev/null";
 
@@ -2116,7 +2119,7 @@ class DropsTest {
             List.of("a.txt", "b.txt"),
             "The drop is in place (a.txt, b.txt), but the workspace's disk did not finish saving it"
                 + " within 10 s."
-                + beside("b.txt", "b 2.txt"));
+                + besideItself("b.txt", "b 2.txt"));
     assertEquals(inPlace, client.answer());
     assertEquals(inPlace, resume.next());
     client.assertLetGo();
@@ -2190,6 +2193,12 @@ class DropsTest {
     return " %s was in the way of putting your old %s back; it is now %s.".formatted(was, was, now);
   }
 
+  /** What a cut landing put back beside the item that took its name, in its answer's words. */
+  private static String besideItself(String was, String now) {
+    return " Your old %s is now %s, beside the %s the drop put in its place."
+        .formatted(was, now, was);
+  }
+
   /** Something done while a landing hangs. */
   @FunctionalInterface
   interface Meanwhile {
@@ -2241,16 +2250,65 @@ class DropsTest {
 
   /**
    * Cut once the item took its name, before it was said and its original left {@code gone}: the
-   * original is put beside the item, an extra file, never a lost one, and the answer says where.
+   * original is put beside the item, an extra file, never a lost one, and the answer says where and
+   * that the item is in place: every item is, the disk not asked to save them.
    */
   @Test
   void aLandingCutOnceTheItemTookItsNamePutsTheOriginalBesideIt() throws Exception {
     Files.writeString(workspace.resolve("b.txt"), "old");
     assertEquals(
-        partly(beside("b.txt", "b 2.txt")),
-        cutAt("printf '%s\\0' \"$final\"", keepThenReplace("a.txt", "b.txt"), () -> {}));
+        new PtyMessage.DropInPlace(
+            FilesRefusal.UNFLUSHED,
+            2,
+            List.of("a.txt", "b.txt"),
+            "The drop is in place (a.txt, b.txt), but its landing was cut before the workspace's"
+                + " disk saved it."
+                + besideItself("b.txt", "b 2.txt")),
+        cutAt(SAY, keepThenReplace("a.txt", "b.txt"), () -> {}));
     assertEquals(List.of("a.txt", "b 2.txt", "b.txt"), names(workspace));
     assertEquals("aaa", Files.readString(workspace.resolve("b.txt")));
+    assertEquals("old", Files.readString(workspace.resolve("b 2.txt")));
+    assertEquals(List.of(), stages());
+  }
+
+  /**
+   * A landing ended once an item took its name, before it said so, with an item still to land: that
+   * item is answered in place after those said, its original beside it; only the item after it is
+   * not added, the one to send again.
+   */
+  @Test
+  void aLandingEndedOnceAnItemTookItsNameAnswersThatItemInPlace() throws Exception {
+    Files.writeString(workspace.resolve("b.txt"), "old");
+    edit.set(
+        script ->
+            script.equals(FileScripts.DROP_LAND)
+                ? script.replace(SAY, "[ \"$name\" = b.txt ] && exit 1; " + SAY)
+                : script);
+    var client = new Client("uday", "", writes(() -> null));
+    client.begin(
+        into(
+            workspace,
+            3,
+            3,
+            keep("a.txt"),
+            new DropItem("b.txt", DropClash.REPLACE),
+            keep("c.txt")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    for (var name : List.of("a.txt", "b.txt", "c.txt")) {
+      client.send(sent(file(name, "a"), "a"));
+    }
+    client.send(new PtyMessage.DropEnd());
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            FilesRefusal.PARTLY,
+            2,
+            List.of("a.txt", "b.txt"),
+            "Only part of the drop was put in place, 2 of 3: a.txt, b.txt; the rest was not added."
+                + besideItself("b.txt", "b 2.txt")),
+        client.answer());
+    awaitNoDrop();
+    assertEquals(List.of("a.txt", "b 2.txt", "b.txt"), names(workspace));
+    assertEquals("a", Files.readString(workspace.resolve("b.txt")));
     assertEquals("old", Files.readString(workspace.resolve("b 2.txt")));
     assertEquals(List.of(), stages());
   }

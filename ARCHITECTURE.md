@@ -4396,7 +4396,11 @@ ticket for the person's own running workspace. The control plane carries no byte
   stage and record are kept: no path runs `rm -rf` on a stage whose `gone/` holds one, and the
   next sweep tries again. (4) The answer says it: each original now beside its name ("b.txt was
   in the way of putting your old b.txt back; it is now b 2.txt.", at most 5 in 400 chars, the rest
-  counted), and one kept, with where (`DropLanding.said`). Kept stages are bounded: a drop's own
+  counted), and one kept, with where (`DropLanding.said`). The removal's report is the source: an
+  original put beside an item that took its name before the landing said it (the item has left
+  the stage's `d/`) is reported `landed`, so the answer counts that item in place ("Your old b.txt
+  is now b 2.txt, beside the b.txt the drop put in its place.") and every item in place after a
+  cut is answered `unflushed`, never "the rest was not added". Kept stages are bounded: a drop's own
   sweep that finds a stage still holding an original refuses that drop before it makes a stage,
   naming where the original is kept ("An earlier drop could not put back a file it was
   replacing, so Sail keeps it in …"), so a workspace holds at most the kept stages of the drops
@@ -4405,6 +4409,7 @@ ticket for the person's own running workspace. The control plane carries no byte
   it put there included. `DropsTest` (`aLandingCutBeforeItsAsideLeavesTheOriginalAtItsName`,
   `aLandingCutAfterItMovedAsideWhatAnItemReplacesPutsItBack`,
   `aLandingCutOnceTheItemTookItsNamePutsTheOriginalBesideIt`,
+  `aLandingEndedOnceAnItemTookItsNameAnswersThatItemInPlace`,
   `aLandingCutAfterItsLastNameBeforeItsOriginalLeftGoneSaysWhereTheOriginalIs`,
   `anOriginalWhoseNameIsTakenAtItsRestoreIsPutBesideIt`,
   `anOriginalThatCannotBePutBackIsKeptUntilALaterDropPutsItBack`,

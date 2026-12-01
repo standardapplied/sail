@@ -255,6 +255,7 @@ class DropSweepTest {
             FileScriptsTest.CONTAINER, FileScripts.DROP_REMOVE, List.of(stage.toString()), false)) {
       assertEquals("b.txt", removing.field());
       assertEquals("b 2.txt", removing.field());
+      assertEquals("", removing.field(), "the item never took the name");
       assertEquals(0, removing.status());
     }
     assertEquals(List.of("b 2.txt", "b.txt"), listed());

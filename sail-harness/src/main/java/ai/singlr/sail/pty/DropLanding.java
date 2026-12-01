@@ -9,6 +9,7 @@ import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.function.LongSupplier;
 
@@ -130,13 +131,16 @@ final class DropLanding implements AutoCloseable {
   }
 
   /**
-   * The answer to a landing that said {@code names} of {@code count}: those named as in place, and
-   * what its stage's removal put back ({@code restored}); when its process outlived its end ({@code
-   * held}), the rest may still be put in place, and what it replaced is put back later. A landing
-   * that put nothing in place and has ended is refused, nothing added.
+   * The answer to a landing that said {@code said} of {@code count}: those named as in place, with
+   * each item its stage's removal ({@code restored}) found had taken its name before the landing
+   * said so, and what that removal put back; when its process outlived its end ({@code held}), the
+   * rest may still be put in place, and what it replaced is put back later. A landing that put
+   * nothing in place and has ended is refused, nothing added; one that put every item in place was
+   * cut before its disk saved them.
    */
   static Drop.Refused partly(
-      List<String> names, int count, boolean held, DropStage.Restored restored) {
+      List<String> said, int count, boolean held, DropStage.Restored restored) {
+    var names = inPlace(said, restored);
     var part =
         "Only part of the drop was put in place, %d of %d%s; "
             .formatted(names.size(), count, names.isEmpty() ? "" : ": " + named(names));
@@ -153,8 +157,31 @@ final class DropLanding implements AutoCloseable {
           FilesRefusal.FAILED,
           "The drop could not be put in place; nothing more was added." + said(restored));
     }
+    if (names.size() == count) {
+      return new Drop.Refused(
+          FilesRefusal.UNFLUSHED,
+          "The drop is in place (%s), but its landing was cut before the workspace's disk saved it."
+                  .formatted(named(names))
+              + said(restored),
+          names);
+    }
     return new Drop.Refused(
         FilesRefusal.PARTLY, part + "the rest was not added." + said(restored), names);
+  }
+
+  /**
+   * The names {@code said}, then each item {@code restored} found had taken its name unsaid: a
+   * landing cut between an item's rename and its saying the name.
+   */
+  private static List<String> inPlace(List<String> said, DropStage.Restored restored) {
+    var names = new ArrayList<>(said);
+    var known = new HashSet<>(said);
+    for (var moved : restored.moved()) {
+      if (moved.landed() && known.add(moved.was())) {
+        names.add(moved.was());
+      }
+    }
+    return names;
   }
 
   /**
@@ -173,8 +200,9 @@ final class DropLanding implements AutoCloseable {
 
   /**
    * What a stage's removal put back, as sentences after an answer's: each original now beside its
-   * name, at most {@link #NAMED} in at most {@link #NAMED_CHARS} chars of names, the rest counted;
-   * and those kept in the stage, which the next drop puts back first.
+   * name, beside the item that replaced it or what else took the name, at most {@link #NAMED} in at
+   * most {@link #NAMED_CHARS} chars of names, the rest counted; and those kept in the stage, which
+   * the next drop puts back first.
    */
   static String said(DropStage.Restored restored) {
     var said = new StringBuilder();
@@ -188,7 +216,11 @@ final class DropLanding implements AutoCloseable {
         break;
       }
       said.append(
-          " %s was in the way of putting your old %s back; it is now %s.".formatted(was, was, now));
+          moved.landed()
+              ? " Your old %s is now %s, beside the %s the drop put in its place."
+                  .formatted(was, now, was)
+              : " %s was in the way of putting your old %s back; it is now %s."
+                  .formatted(was, was, now));
       shown++;
     }
     var rest = restored.moved().size() - shown;
