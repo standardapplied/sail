@@ -40,10 +40,14 @@ public final class FileDrop: Sendable {
         /// In place, each top-level item under the name it has now, but the workspace's disk did not
         /// finish saving it, as `message` says: landed, with a warning, never to be dropped again.
         case unflushed(names: [FileName], skipped: Int, message: String)
-        /// Only part of it is in place, as `message` says, the rest not, or not yet: `landed` of its
-        /// top-level items, the first ones, `names` the first of them under the names they have now,
-        /// and `rest` the items not in place, the only ones a later drop may send again.
+        /// Only part of it is in place, as `message` says, the rest not: `landed` of its top-level
+        /// items, the first ones, `names` the first of them under the names they have now, and `rest`
+        /// the items not in place, the only ones a later drop may send again.
         case partly(landed: Int, names: [FileName], rest: [FileName], message: String)
+        /// Some of it is in place, and the rest may be, as `message` says: at least `landed` of its
+        /// top-level items, the first ones, `names` the first of them under the names they have now.
+        /// None of it is to be sent again.
+        case unsure(landed: Int, names: [FileName], message: String)
         /// The runner refused it, in its words: nothing was added.
         case refused(kind: Open<FileRefusal>, message: String)
         /// It could not be made, in words a person reads: nothing was added.
@@ -422,12 +426,17 @@ public final class FileDrop: Sendable {
         }
     }
 
-    /// What an answer that some of the drop is in place says: in place but not saved, or only part.
-    private static func inPlace(
+    /// What an answer that some of the drop is in place says: in place but not saved, only part, or
+    /// some and maybe more, as any other kind is read, so nothing is offered to be sent again unless
+    /// the runner said the rest was not added.
+    static func inPlace(
         _ kind: FileRefusal, landed: Int64, names: [FileName], message: String, _ totals: DropWalk.Totals
     ) -> Outcome {
-        if kind == .unflushed { return .unflushed(names: names, skipped: totals.skipped, message: message) }
-        return .partly(landed: Int(landed), names: names, rest: Array(totals.tops.dropFirst(Int(landed))), message: message)
+        switch kind {
+        case .unflushed: .unflushed(names: names, skipped: totals.skipped, message: message)
+        case .partly: .partly(landed: Int(landed), names: names, rest: Array(totals.tops.dropFirst(Int(landed))), message: message)
+        default: .unsure(landed: Int(landed), names: names, message: message)
+        }
     }
 
     private static let notHere = "Dropping into a workspace on \(Device.mac.this) comes later; nothing was added."

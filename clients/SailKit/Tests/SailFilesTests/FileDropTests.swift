@@ -393,6 +393,30 @@ import Testing
         #expect(await drop.run() == .partly(landed: 1, names: ["a.txt"], rest: ["b.txt"], message: words))
     }
 
+    /// A drop the runner cannot say all of in place (its landing still running, or not counted)
+    /// ends unsure, naming what is known in place and offering nothing to send again.
+    @Test func aDropUnsureOfWhatIsInPlaceOffersNothingToSendAgain() async throws {
+        let words = "Part of the drop is in place, at least 1 of 2: a.txt; the rest may be in place. Look in /home/dev/workspace before dropping any of it again."
+        let door = try FakeRunnerDoor()
+        door.answerLandings(.dropInPlace(kind: .unsure, landed: 1, names: ["a.txt"], message: words))
+        let disk = try Disk()
+        let drop = Self.drop(
+            door,
+            [try disk.file("a.txt", [1]), try disk.file("b.txt", [2])]
+        )
+        #expect(await drop.run() == .unsure(landed: 1, names: ["a.txt"], message: words))
+    }
+
+    /// An answer in place of a kind that is neither only part nor unsaved is read as unsure,
+    /// offering nothing to send again, as any of the rest may be in place: the decoder refuses such a
+    /// kind on the wire today, so the kit fails safe should one ever pass it.
+    @Test func anAnswerInPlaceOfAnotherKindOffersNothingToSendAgain() {
+        let words = "Part of the drop is in place, at least 1 of 2: a.txt."
+        let totals = DropWalk.Totals(items: 2, bytes: 2, skipped: 0, tops: ["a.txt", "b.txt"])
+        #expect(FileDrop.inPlace(.failed, landed: 1, names: ["a.txt"], message: words, totals) == .unsure(landed: 1, names: ["a.txt"], message: words))
+        #expect(FileDrop.inPlace(.partly, landed: 1, names: ["a.txt"], message: words, totals) == .partly(landed: 1, names: ["a.txt"], rest: ["b.txt"], message: words))
+    }
+
     /// A drop cancelled while the runner's refusal is awaited ends refused, in the runner's words.
     @Test func aDropCancelledWhileItsRefusalIsAwaitedEndsRefused() async throws {
         let words = "The drop could not be put in place; nothing was added."

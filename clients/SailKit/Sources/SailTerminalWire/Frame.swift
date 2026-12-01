@@ -128,10 +128,10 @@ public enum Frame: Equatable, Sendable {
     /// The drop landed: each top-level item under the name it has now.
     case dropLanded(names: [FileName])
     /// The drop did not land, yet `landed` of its top-level items are in place, the first ones begun,
-    /// `names` the first of them under the names they have now, or as begun for one whose landing
-    /// was cut before it said its name: ``FileRefusal/partly``, the rest not put in place, or not
-    /// yet, as `message` says; ``FileRefusal/unflushed``, every item in place, but the workspace's
-    /// disk did not finish saving them. No other kind is decoded.
+    /// `names` the first of them under the names they have now: ``FileRefusal/partly``, the rest not
+    /// put in place; ``FileRefusal/unsure``, at least `landed` in place and any of the rest may be,
+    /// so none is to be sent again; ``FileRefusal/unflushed``, every item in place, but the
+    /// workspace's disk did not finish saving them; as `message` says. No other kind is decoded.
     case dropInPlace(kind: FileRefusal, landed: Int64, names: [FileName], message: String)
     /// Stops the drop: nothing of it is left.
     case dropCancel
@@ -228,6 +228,8 @@ public enum FileRefusal: String, CaseIterable, Sendable {
     case notResumable = "not_resumable"
     /// Only part of a drop is in place: never drop it again whole.
     case partly
+    /// Some of a drop is in place, and the rest may be: never drop any of it again.
+    case unsure
     /// A drop is in place, but the workspace's disk did not finish saving it.
     case unflushed
     case failed

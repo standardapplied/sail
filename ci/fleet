@@ -2473,19 +2473,24 @@ host_line() {
 # then the host's own account of the 1 GiB drop: how fast its reading thread inflated and hashed,
 # how long it waited for the workspace to take the bytes, and its first byte split into the stage
 # and the person's files decision asked alongside it; and, to read only, the host's landing line
-# (its lock_ms and flush_ms) for the 1 GiB, 10,000-file and P3 drops, and its resume line for the
-# clean-cut resume and the silent-death takeover.
+# (its lock_ms and flush_ms) for the 1 GiB, 10,000-file and P3 drops, and each resume's own line:
+# the rows' three resumes log one each, in the order run (P9's clean cut, P9's silent-death
+# takeover, P11's parked drop; the resume past 2 minutes logs none), read from the host's journal
+# after the rows began, so each row is told its own line, and any other count fails every row loudly.
 drop_rows() {
-  local run=$1 host=$2 from=$3 handle=$4 workspace=$5 container=$6 report link one many said journal landed ready drop resumed status=0
+  local run=$1 host=$2 from=$3 handle=$4 workspace=$5 container=$6 report link one many said journal landed ready drop cursor i status=0
+  local -a resumed rows=("the P9 clean-cut resume" "the P9 silent-death takeover" "the P11 parked drop's resume")
   report="$(log_dir "$run")/report.txt"
   link=$(sed -n 's/^link=//p' "$(log_dir "$run")/exact-$from-$host" 2>/dev/null | tail -n 1)
   one=$(sed -n 's/^one=//p' "$(log_dir "$run")/exact-$host" 2>/dev/null | tail -n 1)
   many=$(sed -n 's/^many=//p' "$(log_dir "$run")/exact-$host" 2>/dev/null | tail -n 1)
   [[ -n $link && -n $one && -n $many ]] || { echo "the link and the stages were not measured first: '$link' '$one' '$many'"; return 1; }
   on "$run" "$from" "command -v iptables > /dev/null || $(installed iptables)" || return 1
+  cursor=$(on "$run" "$host" "sudo journalctl -n 1 --show-cursor --no-pager -o cat" | sed -n 's/^-- cursor: //p')
+  [[ -n $cursor ]] || { echo "the host's journal gave no cursor to read the drops' lines after"; return 1; }
   said=$(privately "$run" "$host" "$from" "$handle" "$DROP_ROWS" "$workspace" "$link" "$one" "$many" 2>&1) || status=1
   printf '%s\n' "$said" | grep -E '^(before|P[0-9]+|gain|failed)' | sed "s/^/drop on $host: /" | tee -a "$report"
-  journal=$(on "$run" "$host" "sudo journalctl --since '-30min' --no-pager -o cat" | grep -F "session=$container ")
+  journal=$(on "$run" "$host" "sudo journalctl --after-cursor '$cursor' --no-pager -o cat" | grep -F "session=$container ")
   ready=$(awk '/pty-host: drop-ready /{ready=$0} /pty-host: drop-landed .*bytes=1073741824 /{print ready}' <<< "$journal" | tail -n 1)
   if [[ $ready =~ stage_ms=([0-9]+)\ ask_ms=([0-9]+) ]]; then
     echo "drop on $host: P4 split on the host: stage_ms=${BASH_REMATCH[1]} ask_ms=${BASH_REMATCH[2]} (the workspace's stage until it said ready, the person's files decision asked alongside)" | tee -a "$report"
@@ -2496,9 +2501,15 @@ drop_rows() {
     landed=$(host_line "$journal" drop-landed "bytes=${drop#*:} ")
     echo "drop on $host: the host's line for the ${drop%%:*}: ${landed:-none logged}" | tee -a "$report"
   done
-  resumed=$(host_line "$journal" drop-resumed "" 2)
-  echo "drop on $host: the host's line for the clean-cut resume: $(sed -n 1p <<< "$resumed")" | tee -a "$report"
-  echo "drop on $host: the host's line for the silent-death takeover: $(sed -n 2p <<< "$resumed")" | tee -a "$report"
+  mapfile -t resumed < <(host_line "$journal" drop-resumed "" 100)
+  for i in "${!rows[@]}"; do
+    if (( ${#resumed[@]} == ${#rows[@]} )); then
+      echo "drop on $host: the host's line for ${rows[i]}: ${resumed[i]}" | tee -a "$report"
+    else
+      echo "drop on $host: the host's line for ${rows[i]}: FAILED, the host logged ${#resumed[@]} resume lines in the rows, not ${#rows[@]}, so none is told apart" | tee -a "$report"
+      status=1
+    fi
+  done
   [[ $status == 0 ]] || { printf '%s\n' "$said" | tail -n 5; return 1; }
   landed=$(host_line "$journal" drop-landed "bytes=1073741824 ")
   [[ $landed =~ ms=([0-9]+)\ hash_ms=([0-9]+)\ wait_ms=([0-9]+) ]] || { echo "the host logged no landing of the 1 GiB drop: '$landed'"; return 1; }

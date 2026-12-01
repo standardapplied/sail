@@ -62,8 +62,8 @@ class DropLinksTest {
               FileScriptsTest.CONTAINER,
               plantedAfter(
                   FileScripts.DROP_STAGE,
-                  "record=\n",
-                  "ln -s -- '" + planted + "' \"$stage/" + name + "\"; record=\n"),
+                  "stage=$made\n",
+                  "stage=$made; ln -s -- '" + planted + "' \"$stage/" + name + "\"\n"),
               List.of(workspace.toString()),
               false,
               "0",
@@ -75,6 +75,32 @@ class DropLinksTest {
       assertUntouched();
       assertEquals(List.of(), listed(workspace), name + ": the stage is removed, its link with it");
     }
+  }
+
+  /**
+   * A link to a folder put at the name of a staging's record before it is written refuses the
+   * staging: no record is written into that folder, and no stage is made.
+   */
+  @Test
+  void stagingNeverWritesItsRecordThroughALinkInItsPlace() throws Exception {
+    var record = "\"$stages/${made##*/" + FileScripts.SAVING + "}.$$\"";
+    try (var staging =
+        files.start(
+            FileScriptsTest.CONTAINER,
+            plantedAfter(
+                FileScripts.DROP_STAGE,
+                "2>/dev/null; } && ln ",
+                "2>/dev/null; } && ln -s -- '" + outside + "' " + record + " && ln "),
+            List.of(workspace.toString()),
+            false,
+            "0",
+            "folder",
+            "")) {
+      assertEquals(null, staging.field(), "nothing is staged");
+      assertEquals(FileScripts.NOT_PERMITTED, staging.status());
+    }
+    assertUntouched();
+    assertEquals(List.of(), listed(workspace), "no stage is made");
   }
 
   /**
@@ -95,6 +121,7 @@ class DropLinksTest {
     Files.createSymbolicLink(Files.createDirectory(d).resolve("a.txt"), precious);
     try (var landing = land(stage, "a.txt")) {
       assertEquals("a.txt", landing.field());
+      assertEquals("", landing.field(), "it is in place");
       assertEquals("synced", landing.field());
       assertEquals(0, landing.status());
     }

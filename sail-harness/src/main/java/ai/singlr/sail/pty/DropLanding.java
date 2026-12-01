@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.LongSupplier;
 
 /**
@@ -33,6 +34,21 @@ final class DropLanding implements AutoCloseable {
    */
   record Landed(List<String> names, boolean synced) {}
 
+  /**
+   * What a landing ended before it said every name said: the names it said, each as its top landed
+   * under; the name it said it was about to take, an item's rename to it not yet said done (null
+   * when none); and whether it ended as every name its next item could take was taken.
+   */
+  record Cut(List<String> said, String taking, boolean crowded) {
+
+    /** A landing that said nothing. */
+    static final Cut NONE = new Cut(List.of(), null, false);
+
+    Cut {
+      said = List.copyOf(said);
+    }
+  }
+
   /** A count of what a stage still holds that the workspace did not say. */
   static final int UNKNOWN = -1;
 
@@ -48,6 +64,7 @@ final class DropLanding implements AutoCloseable {
   private final int count;
   private Bound bound;
   private long said;
+  private String taking;
 
   private DropLanding(FileScripts.Script landing, int count, Bound bound) {
     this.landing = landing;
@@ -73,13 +90,18 @@ final class DropLanding implements AutoCloseable {
 
   private void read() {
     try {
-      for (var left = count; left > 0; left--) {
-        var name = landing.field();
-        if (name == null) {
+      while (names.size() < count) {
+        var field = landing.field();
+        if (field == null || field.isEmpty() && taking == null) {
           return;
         }
-        names.add(name);
-        said();
+        if (field.isEmpty()) {
+          names.add(taking);
+          taking = null;
+          said();
+        } else {
+          taking = field;
+        }
       }
     } catch (IOException broken) {
       var unused = broken;
@@ -94,6 +116,14 @@ final class DropLanding implements AutoCloseable {
   /** The names it said, each as its top landed under. */
   List<String> names() {
     return List.copyOf(names);
+  }
+
+  /**
+   * What it said, ended before it said every name; whether every name was taken is asked of its run
+   * only when its process ended ({@code held} false).
+   */
+  Cut cut(boolean held) {
+    return new Cut(names, taking, !held && landing.status() == FileScripts.EXISTS);
   }
 
   /** Its run, for whoever must know whether its process outlived its end. */
@@ -132,38 +162,35 @@ final class DropLanding implements AutoCloseable {
   }
 
   /**
-   * The answer to a landing ended before it said every name, {@code said} of {@code tops}, its
-   * stage still holding {@code left} of them: in place are the first ones begun that its stage no
-   * longer holds, as an item is renamed out of it whole, the order begun kept; each named as it
-   * said, else as begun (one renamed before it said so). When its process outlived its end ({@code
-   * held}) or the stage's count is {@link #UNKNOWN}, only those it said are known, and the rest may
-   * be in place too. One that put nothing in place is refused, nothing added; one that put every
-   * item in place was cut before its disk saved them.
+   * The answer to a landing into {@code folder} ended before it said every name, as it said ({@code
+   * cut}), of {@code tops}, its stage still holding {@code left} of them: in place are the items it
+   * said, and the one it said it was about to take a name for once its stage no longer holds it, as
+   * an item is renamed out of it whole, in the order begun, each under the name it has now; an item
+   * none said a name for is never named or counted in place. When its process outlived its end
+   * ({@code held}), the stage's count is {@link #UNKNOWN}, or the stage lost more items than it
+   * said (a process that outlived its end unheld and went on renaming), only those it said are
+   * known, and the rest may be in place: {@link FilesRefusal#UNSURE}. One that put nothing in place
+   * is refused, nothing added; one that put every item in place was cut before its disk saved them;
+   * one whose next item found every name taken says so.
    */
-  static Drop.Refused partly(List<String> said, List<String> tops, boolean held, int left) {
-    var unsure = held || left == UNKNOWN;
+  static Drop.Refused partly(Cut cut, List<String> tops, String folder, boolean held, int left) {
     var count = tops.size();
-    var landed = unsure ? said.size() : Math.max(said.size(), count - left);
-    var names = new ArrayList<>(said);
-    names.addAll(tops.subList(said.size(), landed));
-    var part =
-        "Only part of the drop was put in place, %d of %d%s; "
-            .formatted(landed, count, names.isEmpty() ? "" : ": " + named(names));
-    if (held) {
-      return new Drop.Refused(
-          FilesRefusal.PARTLY,
-          part + "the rest may still be put in place, as its landing has not ended.",
-          names);
+    if (held || left == UNKNOWN) {
+      return unsure(cut.said(), count, folder, held);
     }
-    if (unsure) {
-      return new Drop.Refused(
-          FilesRefusal.PARTLY,
-          part + "the rest may be in place too, as the workspace could not be asked.",
-          names);
+    var names = new ArrayList<>(cut.said());
+    if (count - left > names.size() && cut.taking() != null) {
+      names.add(cut.taking());
     }
+    if (count - left > names.size()) {
+      return unsure(names, count, folder, false);
+    }
+    var landed = names.size();
+    var why = cut.crowded() && landed < count ? ", as " + crowded(tops.get(landed)) : "";
     if (landed == 0) {
       return new Drop.Refused(
-          FilesRefusal.FAILED, "The drop could not be put in place; nothing was added.");
+          FilesRefusal.FAILED,
+          "The drop could not be put in place%s; nothing was added.".formatted(why));
     }
     if (landed == count) {
       return new Drop.Refused(
@@ -172,7 +199,41 @@ final class DropLanding implements AutoCloseable {
               .formatted(named(names)),
           names);
     }
-    return new Drop.Refused(FilesRefusal.PARTLY, part + "the rest was not added.", names);
+    return new Drop.Refused(
+        FilesRefusal.PARTLY,
+        "Only part of the drop was put in place, %d of %d: %s; the rest was not added%s."
+            .formatted(landed, count, named(names), why),
+        names);
+  }
+
+  /**
+   * The answer to a landing into {@code folder} whose items in place are not all known, {@code
+   * said} of {@code count} known: still running ({@code held}), or its stage not counted or holding
+   * fewer than it said. Nothing of it is offered to be sent again, as any of the rest may be in
+   * place, so the person is told to look before dropping it again.
+   */
+  private static Drop.Refused unsure(List<String> said, int count, String folder, boolean held) {
+    var yet = held ? " yet" : "";
+    var maybe =
+        held ? "may still be put in place, as its landing has not ended" : "may be in place";
+    var known =
+        said.isEmpty()
+            ? "None of the drop is known to be in place%s; some of it %s.".formatted(yet, maybe)
+            : "Part of the drop is in place, at least %d of %d: %s; the rest %s."
+                .formatted(said.size(), count, named(said), maybe);
+    return new Drop.Refused(
+        FilesRefusal.UNSURE,
+        known + " Look in " + FileNames.shown(folder) + " before dropping any of it again.",
+        said);
+  }
+
+  /** Why {@code name} did not land: it and every name beside it it may take are taken. */
+  private static String crowded(String name) {
+    return String.format(
+        Locale.ROOT,
+        "%s and the %,d names beside it are all taken",
+        FileNames.shown(name),
+        FileScripts.KEEP_BOTH - 1);
   }
 
   /**

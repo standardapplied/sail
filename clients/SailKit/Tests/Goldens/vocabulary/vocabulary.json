@@ -391,6 +391,7 @@
     "busy",
     "not_resumable",
     "partly",
+    "unsure",
     "unflushed",
     "failed"
   ],

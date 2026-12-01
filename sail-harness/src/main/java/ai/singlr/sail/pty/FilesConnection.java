@@ -1805,7 +1805,7 @@ final class FilesConnection {
               + path
               + ": a name it makes is UTF-8 with no control character, and a folder never moves"
               + " into itself.";
-      case BUSY, NOT_RESUMABLE, PARTLY, UNFLUSHED, FAILED ->
+      case BUSY, NOT_RESUMABLE, PARTLY, UNSURE, UNFLUSHED, FAILED ->
           "Sail could not " + verb + " " + path + " in " + workspace + "; nothing was changed.";
     };
   }

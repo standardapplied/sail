@@ -62,8 +62,8 @@ final class DropBench {
   /** Where the stage's run says it is ready, for a test to put something before it. */
   static final String STAGED = "printf 'ready\\0%s\\0%s\\0' \"$stage\" \"$room\"";
 
-  /** Where the landing says an item's name, once the item took it. */
-  static final String SAY = "printf '%s\\0' \"$final\"";
+  /** Where the landing says an item is in place, once it took the name it said it would take. */
+  static final String SAY = "printf '\\0'";
 
   /** How the stage's run holds its stage once it is staged, until the host lets it go. */
   static final String HOLDING = "while printf '\\0' 2>/dev/null; do sleep 1; done";
@@ -617,6 +617,22 @@ final class DropBench {
       client.send(frames.toArray(PtyMessage[]::new));
       first = client.answer();
     }
+    return assertRefused(client, first, kind, message);
+  }
+
+  /**
+   * A drop refused as its first answer, so one said ready fails at once rather than waiting on an
+   * answer to frames never sent.
+   */
+  String assertRefusedAtBegin(PtyMessage.DropBegin begin, FilesRefusal kind, String message)
+      throws Exception {
+    var client = new Client("uday", "mine");
+    client.begin(begin);
+    return assertRefused(client, client.next(), kind, message);
+  }
+
+  private String assertRefused(Client client, PtyMessage first, FilesRefusal kind, String message)
+      throws Exception {
     var refused = assertInstanceOf(PtyMessage.FilesRefused.class, first);
     assertEquals(kind, refused.kind());
     if (message != null) {

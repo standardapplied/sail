@@ -38,10 +38,10 @@ final class FileScripts {
   static final String SAVING = ".sail-save-";
 
   /**
-   * The exact name of a save's temporary, as a shell glob: the prefix, the ten characters {@code
-   * mktemp} chose, {@code .part}. Only a name of this shape is hidden from a listing and the watch,
-   * and only a regular file of it, the dev user's own, is ever swept: a person's {@code
-   * .sail-save-notes} is seen and kept.
+   * The exact name of a save's temporary, as a shell glob: the prefix, the ten letters or digits
+   * {@code mktemp} (or a drop's staging) chose, {@code .part}. Only a name of this shape is hidden
+   * from a listing and the watch, and only a regular file of it, the dev user's own, is ever swept:
+   * a person's {@code .sail-save-notes} is seen and kept.
    */
   static final String TEMPORARY_SHAPE = SAVING + "[A-Za-z0-9]".repeat(10) + ".part";
 
@@ -660,37 +660,41 @@ final class FileScripts {
           exit 0
           """;
 
+  /** The most names an item of a drop may land under: its own, then "name 2" to "name 10000". */
+  static final int KEEP_BOTH = 10_000;
+
   /**
    * The keep-both naming, Finder's, {@code beside NAME N PATH}: sets {@code final} to the {@code
    * N}th name of {@code NAME}, "name N", before a file's extension ("b 2.txt"), never a folder's,
-   * its stem shortened on a UTF-8 character's boundary where that would pass a name's 255 bytes;
-   * fails past the 10,000th, or when no stem is left.
+   * nor one so long it would leave less than a character's four bytes of its stem, its stem
+   * shortened on a UTF-8 character's boundary where that would pass a name's 255 bytes; fails past
+   * the {@link #KEEP_BOTH}th, the only name it cannot make.
    */
   private static final String BESIDE =
       """
       beside() {
-        local stem=$1 tail=" $2" keep cut want
-        if [ ! -d "$3" ] && [[ $1 == ?*.* ]]; then
-          stem=${1%.*} tail=" $2.${1##*.}"
+        local stem=$1 tail=" $2" ext=${1##*.} keep cut want
+        if [ ! -d "$3" ] && [[ $1 == ?*.* ]] && [ $((${#ext} + ${#tail})) -le 250 ]; then
+          stem=${1%%.*} tail=" $2.$ext"
         fi
         keep=$((255 - ${#tail}))
         if [ "${#stem}" -gt "$keep" ]; then
-          [ "$keep" -gt 0 ] || return 1
           stem=${stem:0:keep}
           cut=$stem
-          while [[ $cut == *[$'\\x80'-$'\\xbf'] ]]; do cut=${cut%?}; done
+          while [[ $cut == *[$'\\x80'-$'\\xbf'] ]]; do cut=${cut%%?}; done
           case $cut in
             *[$'\\xc0'-$'\\xdf']) want=2 ;;
             *[$'\\xe0'-$'\\xef']) want=3 ;;
             *[$'\\xf0'-$'\\xf7']) want=4 ;;
             *) want=0 ;;
           esac
-          [ "$want" = 0 ] || [ $((${#stem} - ${#cut} + 1)) = "$want" ] || stem=${cut%?}
+          [ "$want" = 0 ] || [ $((${#stem} - ${#cut} + 1)) = "$want" ] || stem=${cut%%?}
         fi
         final=$stem$tail
-        [ "$2" -le 10000 ] && [ -n "$stem" ]
+        [ "$2" -le %d ]
       }
-      """;
+      """
+          .formatted(KEEP_BOTH);
 
   /**
    * Counts what a drop's stage still holds, its path read on standard input: the items its landing,
@@ -714,16 +718,35 @@ final class FileScripts {
    * stage from before it is recorded until it landed) and each record whose stage is gone: a record
    * not naming a stage of the shape, in a folder of the home reached through no link, is dropped
    * unread. So what a host's restart or a stopped workspace left is found in one place, never by
-   * walking the home, and swept however young. Nothing is swept while {@code ~/.sail}, its drops
-   * folder or the records' folder is a link ({@code unlinked}), so a sweep never follows one out; a
-   * stage is removed with what it holds, a link in it as itself.
+   * walking the home, and swept however young. A stage is recorded, its record named also by its
+   * staging's process, before it is made, so a run killed at any step leaves nothing unrecorded: a
+   * stage not yet made, or made and still empty, is kept while that process works in the folder it
+   * is made in (it may be about to make or enter it), never for another process working there, a
+   * shell sitting in the workspace's root. A stage's state is read once, before the processes'
+   * working folders are, in one look ({@code working}): a staging only moves forward, from its
+   * folder into its stage before the stage holds anything, so a stage read empty is kept while its
+   * staging works in its folder, its stage or under it, and one read holding something while any
+   * process works in it or under it; whatever the staging did between the two reads, the sweep sees
+   * it. A stage read gone whose staging does not work there is read again before its record is
+   * dropped, as a staging killed between the two reads may have made it, and a dead staging makes
+   * nothing more. A record whose stage is gone and whose staging's process is gone too, what every
+   * drop landed and removed leaves, is dropped with no look at all, so a drop's own sweep before it
+   * is ready forks only to read and drop it, as it did before stages were recorded first. Nothing
+   * is swept while {@code ~/.sail}, its drops folder or the records' folder is a link ({@code
+   * unlinked}), so a sweep never follows one out; a stage is removed with what it holds, a link in
+   * it as itself.
    */
   static final String STAGES =
       """
       stages=$home/%1$s/.stages
       unlinked() { [ ! -L "$home/.sail" ] && [ ! -L "$home/%1$s" ] && [ ! -L "$stages" ]; }
+      working() {
+        local pattern
+        pattern=$(printf '%%s' "$1" | sed 's/[][*?\\\\]/\\\\&/g')
+        [ -n "$(find /proc/[0-9]*/cwd -maxdepth 0 \\( -lname "$pattern" -o -lname "$pattern/*" -o -path "/proc/$2/cwd" -lname "${pattern%%/*}" \\) -print -quit 2>/dev/null)" ]
+      }
       sweep_stages() {
-        local record old pattern
+        local record old staging
         unlinked || return 0
         for record in "$stages"/*; do
           [ -L "$record" ] || continue
@@ -731,10 +754,15 @@ final class FileScripts {
           case ${old##*/} in %2$s) ;; *) rm -f -- "$record"; continue ;; esac
           case $old/ in "$home"/*/) ;; *) rm -f -- "$record"; continue ;; esac
           case /$old/ in */../*|*/./*) rm -f -- "$record"; continue ;; esac
-          if [ -d "$old" ] && [ ! -L "$old" ] && [ "$(realpath -e -- "${old%%/*}" 2>/dev/null)" = "${old%%/*}" ]; then
-            pattern=$(printf '%%s' "$old" | sed 's/[][*?\\\\]/\\\\&/g')
-            [ -z "$(find /proc/[0-9]*/cwd -maxdepth 0 \\( -lname "$pattern" -o -lname "$pattern/*" \\) -print -quit 2>/dev/null)" ] \\
-              || continue
+          staging=${record##*.}
+          case $staging in ''|*[!0-9]*) staging=none ;; esac
+          if [ ! -e "$old" ] && [ ! -L "$old" ]; then
+            [ ! -e "/proc/$staging" ] || ! working "$old" "$staging" || continue
+            [ ! -e "$old" ] && [ ! -L "$old" ] || continue
+          elif [ -d "$old" ] && [ ! -L "$old" ]; then
+            [ "$(realpath -e -- "${old%%/*}" 2>/dev/null)" = "${old%%/*}" ] || { rm -f -- "$record"; continue; }
+            [ -z "$(ls -A -- "$old")" ] || staging=none
+            ! working "$old" "$staging" || continue
             rm -rf --one-file-system -- "$old"
           fi
           rm -f -- "$record"
@@ -753,22 +781,23 @@ final class FileScripts {
    * temporary's shape, which no listing or watch shows and no name Sail makes can take, holding a
    * {@code .gitignore} of {@code *} before anything else, so git never shows or adds what it holds,
    * and the folder {@code d} the drop unpacks in, each made anew in the stage itself, never written
-   * through a link in its place, and records it in {@link #STAGES}'s folder once it works in it. It
-   * says {@code ready}, the stage and the bytes free; then, so a drop's begin is one exec whose
-   * first answer never waits on the ask, the stuck save it found when {@code $4} named the bound
-   * ({@link #STUCK_SAVE}; blank for none, or when not asked), before it takes a byte; and unpacks
-   * the rest of its input with {@code tar} in {@code d}, its working folder, as the dev user,
-   * owning nothing it was told and keeping no mode beyond the umask's. Tar's first complaint (a
-   * full disk, a name unpacked twice) kills it, as GNU tar goes on reading past a file it could not
-   * write, so the run ends at once and the host's next write into it fails, rather than the rest of
-   * the drop streaming into a full disk; its warnings are off, so only an error complains. Once tar
-   * has ended well it says {@code staged} and stays there, saying a NUL each second until its
-   * output is closed, so the stage is held, and never swept ({@link #DROP_SWEEP}), from before its
-   * first byte until {@link #DROP_LAND} has landed it, and the run ends on its own once the host
-   * lets it go, however its exec is ended; otherwise it removes the stage, printing the bytes free
-   * when the disk filled. Only its landing ever holds the stage itself open ({@link #DROP_LAND}),
-   * so a landing a restart orphaned is found as a stuck write ({@link #STUCK}), said as a folder,
-   * which it is meant to be.
+   * through a link in its place; it records the stage in {@link #STAGES}'s folder before it makes
+   * it, working in the stage's folder meanwhile, so a sweep finds it however the run ends. It says
+   * {@code ready}, the stage and the bytes free; then, so a drop's begin is one exec whose first
+   * answer never waits on the ask, the stuck save it found when {@code $4} named the bound ({@link
+   * #STUCK_SAVE}; blank for none, or when not asked), before it takes a byte; and unpacks the rest
+   * of its input with {@code tar} in {@code d}, its working folder, as the dev user, owning nothing
+   * it was told and keeping no mode beyond the umask's. Tar's first complaint (a full disk, a name
+   * unpacked twice) kills it, as GNU tar goes on reading past a file it could not write, so the run
+   * ends at once and the host's next write into it fails, rather than the rest of the drop
+   * streaming into a full disk; its warnings are off, so only an error complains. Once tar has
+   * ended well it says {@code staged} and stays there, saying a NUL each second until its output is
+   * closed, so the stage is held, and never swept ({@link #DROP_SWEEP}), from before its first byte
+   * until {@link #DROP_LAND} has landed it, and the run ends on its own once the host lets it go,
+   * however its exec is ended; otherwise it removes the stage, printing the bytes free when the
+   * disk filled. Only its landing ever holds the stage itself open ({@link #DROP_LAND}), so a
+   * landing a restart orphaned is found as a stuck write ({@link #STUCK}), said as a folder, which
+   * it is meant to be.
    */
   static final String DROP_STAGE =
       RESOLVE
@@ -789,14 +818,19 @@ final class FileScripts {
           measure() { room=$(df -B1 --output=avail -- "$dir" 2>/dev/null); room=${room##*[!0-9]}; }
           measure
           [ "${room:-0}" -ge "$size" ] || { printf '%%s\\0' "${room:-0}"; exit 42; }
-          stage=$(mktemp -d --suffix=.part -- "$dir/%1$sXXXXXXXXXX" 2>/dev/null) || exit 21
-          record=
-          trap 'rm -rf --one-file-system -- "$stage"; [ -z "$record" ] || rm -f -- "$record"' EXIT
+          cd -P -- "$dir" && [ "$PWD" = "$dir" ] || exit 21
+          made=$dir/%1$s letters=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
+          for _ in 1 2 3 4 5 6 7 8 9 10; do made+=${letters:$(((RANDOM << 15 | RANDOM) %% 62)):1}; done
+          made+=.part
+          stage= record=
+          trap '[ -z "$stage" ] || rm -rf --one-file-system -- "$stage"; [ -z "$record" ] || rm -f -- "$record"' EXIT
+          { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -sT -- "$made" "$stages/${made##*/%1$s}.$$" 2>/dev/null || exit 21
+          record=$stages/${made##*/%1$s}.$$
+          mkdir -m 700 -- "$made" 2>/dev/null || exit 21
+          stage=$made
           cd -P -- "$stage" && [ "$PWD" = "$stage" ] || exit 21
-          ( set -C; printf '*\\n' > .gitignore ) 2>/dev/null && [ -f .gitignore ] && [ ! -L .gitignore ] || exit 21
+          { set -C; printf '*\\n' > .gitignore; } 2>/dev/null && set +C && [ -f .gitignore ] && [ ! -L .gitignore ] || exit 21
           mkdir d && cd -P d && [ "$PWD" = "$stage/d" ] || exit 21
-          { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -s -- "$stage" "$stages/${stage##*/%1$s}" 2>/dev/null || exit 21
-          record=$stages/${stage##*/%1$s}
           printf 'ready\\0%%s\\0%%s\\0' "$stage" "$room"
           stuck=
           [ -z "$bound" ] || stuck_save "$bound" || stuck=
@@ -823,12 +857,15 @@ final class FileScripts {
    * link in its place, and holds the stage open while it renames, as a save holds its temporary, so
    * a run that outlives its end is seen ({@link #HELD}) and its stage never swept ({@link
    * #STAGES}). Each item is renamed from there into the folder whole, a link as itself, on the
-   * folder's own filesystem, never over a name ({@code mv -n}, checked by inode): where its name is
-   * taken it lands beside it, "name 2", "name 3" and on ({@link #BESIDE}), so nothing that was
-   * there is ever moved or removed. It prints each item's name as it landed, and ends at its first
-   * failure, the rest left in the stage. Once the last name is said it lets go of the stage, syncs
-   * the folder's filesystem once and says {@code synced}, or ends when the sync fails, then removes
-   * the stage, which nothing waits for.
+   * folder's own filesystem, never over a name ({@code mv -n}, landed once the stage no longer
+   * holds it, whatever {@code mv} said): where its name is taken it lands beside it, "name 2",
+   * "name 3" and on ({@link #BESIDE}), so nothing that was there is ever moved or removed. Before
+   * each rename it prints the name it is about to take, and once the item is in place an empty
+   * field, so an item cut between the two is known by the name it has; it ends at its first
+   * failure, the rest left in the stage, with {@link #EXISTS} when every name an item may take is
+   * taken. Once the last name is said it lets go of the stage, syncs the folder's filesystem once
+   * and says {@code synced}, or ends when the sync fails, then removes the stage, which nothing
+   * waits for.
    */
   static final String DROP_LAND =
       RESOLVE
@@ -842,14 +879,15 @@ final class FileScripts {
           case $stage in "$dir"/%1$s) ;; *) exit 1 ;; esac
           cd -P -- "$stage/d" 2>/dev/null && [ "$PWD" = "$stage/d" ] && exec 5< .. || exit 1
           while IFS= read -r -d '' name; do
-            inode=$(stat -c %%d:%%i -- "$name") || exit 1
+            there "$name" || exit 1
             final=$name n=1
-            until ! there "$dir/$final" && mv -nT -- "$name" "$dir/$final" 2>/dev/null \\
-                && [ "$(stat -c %%d:%%i -- "$dir/$final" 2>/dev/null)" = "$inode" ] && ! there "$name"; do
+            until ! there "$dir/$final" && printf '%%s\\0' "$final" \\
+                && { mv -nT -- "$name" "$dir/$final" 2>/dev/null; ! there "$name"; }; do
+              there "$dir/$final" || exit 1
               n=$((n + 1))
               beside "$name" "$n" "$name" || exit 40
             done
-            printf '%%s\\0' "$final"
+            printf '\\0'
           done
           exec 5<&-
           sync -f -- "$dir" 2>/dev/null || exit 1

@@ -437,11 +437,11 @@ private struct Cursor {
         )
     }
 
-    /// A drop in place, only ever partly or unflushed, never one saying more names than it has in
+    /// A drop in place, only ever partly, unsure or unflushed, never one saying more names than it has in
     /// place, or more than a frame carries.
     private mutating func dropInPlace() throws(TerminalWireError) -> Frame {
         let said = try string()
-        guard let kind = FileRefusal(rawValue: said), kind == .partly || kind == .unflushed else {
+        guard let kind = FileRefusal(rawValue: said), [.partly, .unsure, .unflushed].contains(kind) else {
             throw .malformed("a drop in place of kind \(said)")
         }
         let landed = try int64()
