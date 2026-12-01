@@ -799,7 +799,8 @@ import Testing
         panel.heard(.phase(.reconnecting("dropped")))
         played.sent = []
         panel.reroot(FileName(src))
-        #expect(played.sent.isEmpty && panel.tree.rooting == nil && panel.shownLine?.words == "Reconnecting to dock's files.", "away, a root was asked: \(played.sent)")
+        #expect(played.sent.isEmpty && panel.tree.rooting == nil && panel.refused == "Not connected to dock; nothing was changed.", "away, a root was asked: \(played.sent)")
+        #expect(panel.shownLine?.words.hasPrefix("Reconnecting to dock's files.") == true, "away, the line says \(panel.shownLine?.words ?? "nothing"), not the connection first")
     }
 
     /// Up One Level in the panel's head walks the tree up to the workspace's home, above which the
