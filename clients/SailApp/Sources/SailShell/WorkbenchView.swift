@@ -44,6 +44,8 @@ public final class WorkbenchView: NSView {
     private(set) var endings: [PaneID: String] = [:]
     /// The window is closed or in the Dock: no workspace's files are followed.
     var filesAway = false
+    /// The folder each workspace's files panel was rooted at since the app started, by its key.
+    var filesRoots: [String: FileName] = [:]
     /// Starts a workspace for its files panel's Start, answering nil once started or what refused it.
     var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? = { _, _ in ["No one is signed in."] }
 

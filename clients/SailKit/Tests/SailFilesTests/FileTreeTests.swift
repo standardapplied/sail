@@ -570,6 +570,9 @@ func + (folder: FileName, rest: String) -> FileName {
         #expect(tree.rows.map(\.path) == ["/Users", "/etc"], "\(tree.rows.map(\.path))")
         #expect(tree.parent(of: "/Users") == "/" && tree.shownName(of: "/Users") == "Users" && FileName("/Users").isUnder("/") && !FileName("/").isUnder("/"))
         #expect(FileName("/").holder == nil && FileName("/Users").holder == "/" && FileName("/Users/ud").holder == "/Users")
+        let sail: FileName = "/Users/ud/sail"
+        #expect(FileName("/Users/ud/sail/src").nearest(holding: sail) == sail && FileName("/Users").nearest(holding: sail) == "/Users" && sail.nearest(holding: sail) == sail)
+        #expect(FileName("/Users/ud/other").nearest(holding: sail) == "/Users/ud" && FileName("/Volumes/x").nearest(holding: sail) == "/")
     }
 
     /// A root asked while the connection is down is asked at the admission, beside the folders

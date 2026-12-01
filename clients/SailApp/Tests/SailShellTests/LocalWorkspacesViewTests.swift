@@ -910,12 +910,13 @@ import Testing
         #expect(view.local.text.contains("Shell 2 · Running") && listed.contains(sail) && !listed.contains(notes), "the page says \(view.local.text), the panel lists \(listed)")
     }
 
-    /// The selected tab's files panel shows workspace `name`'s tree at `path`, its header, the
-    /// tree and the bar's words agreeing, within 10 s.
+    /// The selected tab's files panel shows workspace `name`'s tree at `path`, its header saying
+    /// the path, the tree and the bar's words agreeing, within 10 s.
     static func filesAgree(_ bench: WorkbenchView, _ name: String, _ path: String) async -> Bool {
-        await RunnerTabTests.until(10) {
+        let shown = LocalWorkspaces.shown(path, home: bench.locals.home)
+        return await RunnerTabTests.until(10) {
             guard let tab = bench.model.selectedTab, let panel = FilesPanelTests.panel(bench), !panel.isHidden else { return false }
-            return panel.tree.root == FileName(path) && panel.tree.rootName == name && bench.bar.root.stringValue == name && bench.barWords(of: tab).place.hasPrefix(name + " · ")
+            return panel.tree.root == FileName(path) && panel.tree.rootName == shown && bench.bar.root.stringValue == shown && bench.barWords(of: tab).place.hasPrefix(name + " · ")
         }
     }
 
@@ -1072,7 +1073,7 @@ import Testing
         bench.toggleFiles(nil)
         let panel = try #require(FilesPanelTests.panel(bench))
         panel.close()
-        panel.source = { PrivacyRefused() }
+        panel.source = { _ in PrivacyRefused() }
         panel.open()
         let said = await RunnerTabTests.until(10) { panel.shownLine?.words == "Sail may not read Documents." && !panel.line.button.isHidden }
         #expect(said && panel.line.button.title == "Open Settings" && panel.tree.onThisMac, "the line says \(panel.shownLine?.words ?? "nothing"), its button \(panel.line.button.title)")
@@ -1612,5 +1613,9 @@ final class PrivacyRefused: FilesSource {
 
     func close() {
         sink.finish()
+    }
+
+    func reaches(_: FileName) -> Bool {
+        true
     }
 }

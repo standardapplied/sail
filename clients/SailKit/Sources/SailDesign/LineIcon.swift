@@ -18,6 +18,8 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case slash
     /// This Mac's workspaces: Home's, and a folder's.
     case house, folder
+    /// The files panel's Up One Level.
+    case up
 
     public static let side = 24.0, width = 1.75
 
@@ -52,6 +54,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .refresh: return [.arc(Point(12, 12), radius: 8.5, from: 0, to: 314.04), line((20.5, 4), (20.5, 8.5), (16, 8.5))]
         case .hammer: return [line((14.5, 4.5), (19.5, 9.5), (17, 12), (12, 7), closed: true), line((12, 7), (4, 15), (7, 18), (15, 10))]
         case .plus: return [line((12, 5), (12, 19)), line((5, 12), (19, 12))]
+        case .up: return [line((5, 12), (12, 5), (19, 12)), line((12, 5), (12, 19))]
         case .close: return [line((7, 7), (17, 17)), line((17, 7), (7, 17))]
         case .box:
             return [

@@ -465,22 +465,25 @@ import Testing
     }
 
     /// While the files panel shows, the bar's trailing 236 pt over it are its header: the bar's own
-    /// colour, never the panel's surface, its separator up the bar's full height, the folder's name's ink 15 pt past it and
-    /// at least 12 pt before Files, cut with a tooltip when it is long, Files and ⋯ at its end; the
-    /// line is cut 12 pt before it. Closed, the line runs to Files. Each tooltip says its words
-    /// whole only while they are cut.
+    /// colour, never the panel's surface, its separator up the bar's full height, the root's path's ink 15 pt past it and
+    /// at least 12 pt before Up One Level, cut in its middle with a tooltip when it is long, Up One
+    /// Level, Files and ⋯ at its end, Up Files' gap before it; the line is cut 12 pt before it.
+    /// Closed, the line runs to Files and Up is not there. Each tooltip says its words whole only
+    /// while they are cut.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theBarHeadsTheFilesPanelUnderIt(_ name: String, _ look: Look) throws {
         let short = try Self.bar(BarWords(place: "dock · harbor"), width: 900, look: look)
         #expect(short.place.toolTip == nil && short.placeTip.text == "dock · harbor" && !short.placeTip.shows, "\(name): the whole line's tooltip shows")
         let long = String(repeating: "Claude Code · dock · harbor · started 10:14 AM · ", count: 6)
         let bar = try Self.bar(BarWords(place: long), width: 900, look: look)
-        #expect(bar.root.isHidden && bar.place.frame.maxX <= bar.files.alignmentRect(forFrame: bar.files.frame).minX - 10 + 0.5, "\(name) closed: the line \(bar.place.frame), Files \(bar.files.frame)")
+        #expect(bar.root.isHidden && bar.up.isHidden && bar.place.frame.maxX <= bar.files.alignmentRect(forFrame: bar.files.frame).minX - 10 + 0.5, "\(name) closed: the line \(bar.place.frame), Files \(bar.files.frame)")
         #expect(bar.place.toolTip == nil && bar.placeTip.text == long && bar.placeTip.shows, "\(name): the cut line's tooltip does not show")
         bar.folder = "~/workspace"
-        bar.panel = FilesPanel.width
+        bar.panel = FilesPanel.width.standard
         bar.layoutSubtreeIfNeeded()
-        let segment = 900 - FilesPanel.width, files = bar.files.alignmentRect(forFrame: bar.files.frame), more = bar.more.alignmentRect(forFrame: bar.more.frame)
+        let segment = 900 - FilesPanel.width.standard, files = bar.files.alignmentRect(forFrame: bar.files.frame), more = bar.more.alignmentRect(forFrame: bar.more.frame)
+        let up = bar.up.alignmentRect(forFrame: bar.up.frame)
+        #expect(!bar.up.isHidden && abs(Double(files.minX - up.maxX) - WorkbenchBar.filesGap.open) <= 0.5 && Double(up.minX) > Double(bar.root.frame.maxX), "\(name): Up \(up) is not Files' gap before Files \(files)")
         let folder = try #require(try Self.ink(in: bar, bar.root.frame), "\(name): the folder's name draws no ink")
         #expect(!bar.root.isHidden && abs(folder.lowerBound - segment - 15) <= 0.5, "\(name): the folder's name's ink starts \(folder.lowerBound - segment) pt past the separator")
         #expect(!bar.rootTip.shows && bar.rootTip.text == "~/workspace", "\(name): the whole folder's name has a tooltip")
@@ -504,8 +507,9 @@ import Testing
         bar.layoutSubtreeIfNeeded()
         let cutFolder = try #require(try Self.ink(in: bar, bar.root.frame), "\(name): the cut folder's name draws no ink")
         #expect(bar.root.frame.width < bar.root.fittingSize.width && bar.rootTip.shows && bar.rootTip.text == bar.folder, "\(name): the cut folder's name has no tooltip")
-        let room = Double(files.minX) - (Double(bar.root.frame.maxX) - ChatInk.labelPadding)
-        #expect(abs(room - 12) <= 1.5 && Double(files.minX) - cutFolder.upperBound >= 12 - 0.5, "\(name): the cut folder's name has room to \(room) pt before Files, and ends \(Double(files.minX) - cutFolder.upperBound) pt before it")
+        let room = Double(up.minX) - (Double(bar.root.frame.maxX) - ChatInk.labelPadding)
+        #expect(abs(room - 12) <= 1.5 && Double(up.minX) - cutFolder.upperBound >= 12 - 0.5, "\(name): the cut root's path has room to \(room) pt before Up, and ends \(Double(up.minX) - cutFolder.upperBound) pt before it")
+        #expect(bar.root.lineBreakMode == .byTruncatingMiddle, "\(name): the root's path is not cut in its middle")
     }
 
     /// A new chat's workspace on the bar is cut at its end where the room is short, and only then

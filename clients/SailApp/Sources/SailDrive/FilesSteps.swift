@@ -600,6 +600,25 @@ extension Driver {
             guard workbench.filesMenu(shown[0]) != nil else { return (false, "\(shown[0]) offers no menu") }
             return await inBothLooks(shown[1]) { file in await self.captureFilesMenu(shown[0], to: file) }
         }
+        if let root = step.filesRoot {
+            let said = await waitForState(step.seconds ?? 10) { self.workbench.barShown.folder == root }
+            return (said, "the panel's head says \(workbench.barShown.folder)")
+        }
+        if let root = step.filesUp {
+            let up = workbench.barShown.up
+            guard !up.isHidden, up.isEnabled, await click(up, at: NSPoint(x: up.bounds.midX, y: up.bounds.midY)) else { return (false, "Up One Level is hidden, off or in no window") }
+            let said = await waitForState(step.seconds ?? 10) { self.workbench.barShown.folder == root }
+            return (said, "up one level, the panel's head says \(workbench.barShown.folder)")
+        }
+        if let by = step.filesWiden {
+            guard let edge = workbench.filesOnScreen?.edge, let before = workbench.barShown.panelBelow else { return (false, "no files panel shown") }
+            let start = clickPoint(NSPoint(x: edge.bounds.midX, y: edge.bounds.midY), in: edge), outward = workbench.userInterfaceLayoutDirection == .rightToLeft ? by : -by
+            mouse(.leftMouseDown, at: start, clicks: 1)
+            mouse(.leftMouseDragged, at: NSPoint(x: Double(start.x) + outward, y: Double(start.y)), clicks: 1)
+            mouse(.leftMouseUp, at: NSPoint(x: Double(start.x) + outward, y: Double(start.y)), clicks: 1)
+            let after = workbench.barShown.panelBelow ?? 0
+            return (abs(after - before - by) <= 0.5, "the panel's edge dragged \(by) pt out: \(before) pt wide, then \(after)")
+        }
         if let title = step.filesAsks {
             let asked = await waitForState(step.seconds ?? 5) { self.workbench.filesQuestion == title }
             return (asked, "the question asks \(workbench.filesQuestion ?? "nothing")")

@@ -544,6 +544,11 @@ extension FileName {
         return FileName(slash == 0 ? [0x2F] : Array(bytes[..<slash]))
     }
 
+    /// The nearest folder, this one or one above it, that holds `path` or is it.
+    public func nearest(holding path: FileName) -> FileName {
+        sequence(first: self, next: \.holder).first { path == $0 || path.isUnder($0) } ?? "/"
+    }
+
     /// What the path of every entry in this folder starts with: the folder and a slash, which the
     /// disk's top already is.
     public var slashed: [UInt8] {

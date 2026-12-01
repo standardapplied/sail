@@ -13,7 +13,13 @@ import SailTerminalWire
 /// stopped workspace: Start is the person's own act.
 @MainActor
 final class FilesPanel: NSView {
-    static let width = 236.0
+    /// 236 pt unless dragged, between 200 pt and 640 pt, as Mast's tree.
+    static let width = (standard: 236.0, least: 200.0, most: 640.0)
+    /// `width` kept between the least and the most.
+    static func clamped(_ width: Double) -> Double {
+        min(max(width, Self.width.least), Self.width.most)
+    }
+
     /// How long after a moment time alone changes the screen the panel looks again, so the moment
     /// has passed (``FilesLine/nextChange(tree:phase:at:)``).
     static let past = 0.01
@@ -28,6 +34,10 @@ final class FilesPanel: NSView {
 
     /// Escape while it floats over the terminals.
     var onDismiss: @MainActor () -> Void = {}
+    /// The tree has a new root, opened by the person.
+    var onRoot: @MainActor (FileName) -> Void = { _ in }
+    /// The strip over its inner edge that drags its width, in its superview beside it.
+    let edge = DividerLine(between: "the terminals and the files", lined: false)
     /// Starts the workspace, answering nil once started or what refused it.
     var onStart: @MainActor (_ project: String, _ name: String) async -> [String]? = { _, _ in nil }
     /// Opens the system's settings at a pane: the Mac's; a test's own.
@@ -63,11 +73,13 @@ final class FilesPanel: NSView {
     package let scroll: QuietScrollView
     package let line: FilesLineView
     private let castShadow: PopShadowView
-    /// Where the tree is read from, made at each open: the workspace's files on the runner, or a
-    /// folder on this Mac.
-    var source: @MainActor () -> any FilesSource
+    /// Where the tree is read from, made at each open to reach the root asked (nil: the tree's
+    /// own): the workspace's files on the runner, or a folder on this Mac.
+    var source: @MainActor (FileName?) -> any FilesSource
     /// A tree as each open starts it, at the panel's seconds then.
-    private let freshTree: (Double) -> FileTree
+    private let freshTree: (FileName?, Double) -> FileTree
+    /// The root the rows were last drawn from.
+    private var shownRoot: FileName
     private let mono: LabelFont
     /// Seconds on the panel's own clock: monotonic, and a test's to move.
     package var clock: @MainActor () -> Double
@@ -112,30 +124,38 @@ final class FilesPanel: NSView {
     var pasteInTerminal: @MainActor () -> (@MainActor (String) -> Void)? = { nil }
     let titleFont: TitleFont
 
-    /// The files of workspace `workspace` of `project` on the runner.
+    /// The files of workspace `workspace` of `project` on the runner, from `root` when one was
+    /// opened as the root, else from the workspace's folder.
     convenience init(
-        project: String, workspace: String, tickets: (any TicketSource)?, look: Look, mono: LabelFont, titleFont: TitleFont,
+        project: String, workspace: String, root: FileName? = nil, tickets: (any TicketSource)?, look: Look, mono: LabelFont, titleFont: TitleFont,
         clock: @escaping @MainActor () -> Double = FilesPanel.monotonic
     ) {
         self.init(
             project: project, workspace: workspace, place: .runner(project: project, name: workspace),
-            source: { FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned())) }, tree: { FileTree(openedAt: $0) }, look: look, mono: mono,
-            titleFont: titleFont, clock: clock
+            source: { _ in FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned())) },
+            tree: { FileTree(root: $0 ?? root, openedAt: $1) }, look: look, mono: mono, titleFont: titleFont, clock: clock
         )
     }
 
-    /// The files of `local`, a workspace of this Mac's, read and changed in its folder on this Mac's
-    /// disk with `home` the person's by its real path, by the same frames and rules as a runner's.
-    convenience init(local: LocalWorkspace, home: String, look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double = FilesPanel.monotonic) {
+    /// The files of `local`, a workspace of this Mac's, read and changed on this Mac's disk with
+    /// `home` the person's by its real path, by the same frames and rules as a runner's: from
+    /// `root` when one was opened as the root, else from its folder, read through the nearest
+    /// folder holding both, so its file pane and a terminal's paths stay in reach.
+    convenience init(local: LocalWorkspace, root: FileName? = nil, home: String, look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double = FilesPanel.monotonic) {
+        let folder = FileName(local.path)
         self.init(
-            project: "", workspace: local.name, place: .local(local), source: { LocalFiles(folder: local.path, named: local.name, home: home) },
-            tree: { FileTree(folder: FileName(local.path), named: local.name, home: home, openedAt: $0) }, look: look, mono: mono, titleFont: titleFont, clock: clock
+            project: "", workspace: local.name, place: .local(local),
+            source: { root in
+                let reach = (root ?? folder).nearest(holding: folder)
+                return LocalFiles(folder: reach.shown, named: reach == folder ? local.name : LocalWorkspaces.shown(reach.shown, home: home), home: home)
+            },
+            tree: { FileTree(folder: folder, root: $0 ?? root, home: home, openedAt: $1) }, look: look, mono: mono, titleFont: titleFont, clock: clock
         )
     }
 
     private init(
-        project: String, workspace: String, place: FilesPlace, source: @escaping @MainActor () -> any FilesSource, tree: @escaping (Double) -> FileTree, look: Look,
-        mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double
+        project: String, workspace: String, place: FilesPlace, source: @escaping @MainActor (FileName?) -> any FilesSource, tree: @escaping (FileName?, Double) -> FileTree,
+        look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double
     ) {
         self.project = project
         self.workspace = workspace
@@ -147,12 +167,13 @@ final class FilesPanel: NSView {
         self.titleFont = titleFont
         self.clock = clock
         actions = FileActions(workspace: workspace)
-        self.tree = tree(clock())
+        self.tree = tree(nil, clock())
+        shownRoot = self.tree.root
         list = SailList(rowStyle: .tree, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
         line = FilesLineView(look: look)
         castShadow = PopShadowView(look: look)
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 400))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.width.standard, height: 400))
         castShadow.isHidden = true
         scroll.documentView = list
         addSubview(scroll)
@@ -209,7 +230,7 @@ final class FilesPanel: NSView {
     func open() {
         guard session == nil else { return }
         openedAt = CACurrentMediaTime()
-        let session = source()
+        let session = source(tree.rooting ?? tree.root)
         self.session = session
         listening = Task { [weak self] in
             for await event in session.events {
@@ -233,7 +254,7 @@ final class FilesPanel: NSView {
         listening = nil
         session?.close()
         session = nil
-        tree = freshTree(clock())
+        tree = freshTree(tree.root, clock())
         shownRevision = nil
         phase = .connecting
         startRefusal = nil
@@ -284,7 +305,9 @@ final class FilesPanel: NSView {
                 break
             }
             if filePane?.takes(frame) == true { break }
+            let rooting = tree.rooting
             send(tree.receive(frame, at: now))
+            if rooting != nil, let words = tree.refusedRoot { refused = words }
             if TreeRowCell.measuring, frame.isWholeListing, let path = tree.lastListed { listingHeard = (path.key, CACurrentMediaTime()) }
             if case let .filesChanged(paths) = frame {
                 let at = CACurrentMediaTime()
@@ -362,6 +385,7 @@ final class FilesPanel: NSView {
     /// changed: a tick that changes nothing touches no view. An action's refusal is the person's own
     /// and goes ahead of the tree's standing line, behind only what the connection says while down.
     package func refresh() {
+        if tree.root != shownRoot { return rooted() }
         let now = clock()
         sayLine(at: now)
         schedule(after: now)
@@ -446,9 +470,13 @@ final class FilesPanel: NSView {
         Date().addingTimeInterval(at - now).formatted(date: .omitted, time: .shortened)
     }
 
+    /// A row's room for its content at the panel's width now.
+    private var rowRoom: Double {
+        Double(bounds.width) - RowStyle.tree.margin * 2 - RowStyle.tree.leading - RowStyle.tree.trailing
+    }
+
     private func item(_ row: FileTree.Row, new: Bool) -> SailList.Item {
-        let look = self.look, direction = userInterfaceLayoutDirection
-        let width = Self.width - RowStyle.tree.margin * 2 - RowStyle.tree.leading - RowStyle.tree.trailing
+        let look = self.look, direction = userInterfaceLayoutDirection, width = rowRoom
         if row.kind == .note {
             let height = TreeRowCell.noteHeight(row.name, depth: row.depth, width: width)
             return SailList.Item(id: row.path.key, name: "", voice: row.name, content: TreeRowCell(row, new: false, height: height, direction: direction, look: look), height: height, inert: true)
@@ -574,19 +602,32 @@ final class FilesPanel: NSView {
     // MARK: Drawing
 
     private func relook() {
-        let held = nameRow?.holdsKeys == true
-        defer { if held { named(focus: true) } }
         list.look = look
         scroll.look = look
         line.look = look
         castShadow.look = look
         nameRow?.field.look = look
         question?.look = look
+        shownLine = nil
+        drawRowsAgain()
+        needsDisplay = true
+    }
+
+    /// Every row made again, the name field keeping the keys it held.
+    private func drawRowsAgain() {
+        let held = nameRow?.holdsKeys == true
+        defer { if held { named(focus: true) } }
         shownRevision = nil
         shownRows = []
-        shownLine = nil
         refresh()
-        needsDisplay = true
+    }
+
+    /// A row's height that its width decides (a note's words, the name field's sentence) is
+    /// measured again at a new width.
+    override func setFrameSize(_ size: NSSize) {
+        let wider = size.width != frame.width
+        super.setFrameSize(size)
+        if wider, naming != nil || shownRows.contains(where: { $0.kind == .note }) { drawRowsAgain() }
     }
 
     override func layout() {
@@ -955,8 +996,9 @@ extension FilesPanel {
     /// What a row offers on its ⋯ and in its context menu, each the File menu's own with its key.
     func rowActions(_ path: FileName) -> [SailList.Action] {
         let reveal = SailList.Action("Reveal in Terminal", onRow: false, enabled: { [weak self] in self?.pasteInTerminal() != nil }) { [weak self] in self?.reveal(from: path) }
-        return [
-            SailList.Action("New File", key: "n", modifiers: [.option, .command], onRow: false) { [weak self] in self?.beginNew(folder: false, at: path) },
+        let root = row(path)?.kind == .folder ? [SailList.Action("Open as Root", onRow: false) { [weak self] in self?.reroot(path) }] : []
+        return root + [
+            SailList.Action("New File", key: "n", modifiers: [.option, .command], onRow: false, startsGroup: !root.isEmpty) { [weak self] in self?.beginNew(folder: false, at: path) },
             SailList.Action("New Folder", key: "n", modifiers: [.shift, .command], onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },
             SailList.Action("Rename", key: Self.renameKey, onRow: false, startsGroup: true) { [weak self] in self?.beginRename(path) },
             reveal,
@@ -993,6 +1035,50 @@ extension FilesPanel {
         "Not connected to \(workspace); nothing was changed."
     }
 
+    // MARK: The root
+
+    /// Open as Root and Up One Level: `path` asked to be the root, the tree as it is until it is
+    /// listed (``FileTree/reroot(_:)``), refused in the line. A tree of this Mac's walked up past
+    /// its source's folder is read through a source that reaches it, the tree kept meanwhile.
+    func reroot(_ path: FileName) {
+        acts()
+        guard admitted else {
+            refused = notConnected
+            return refresh()
+        }
+        let frames = tree.reroot(path)
+        guard session?.reaches(path) != false else { return reach() }
+        send(frames)
+        refresh()
+    }
+
+    /// The source let go for one that reaches the root asked, as a connection had again: what
+    /// awaited the old one is given up, a lookup unsaid, and the tree lists what it shows again.
+    private func reach() {
+        listening?.cancel()
+        listening = nil
+        session?.close()
+        session = nil
+        if let given = lookup {
+            lookup = nil
+            given.done(.nothing)
+        }
+        heard(.phase(.connecting))
+        open()
+    }
+
+    /// The tree has a new root: an open name field closes, and the rows are drawn from its top, the
+    /// folder walked up from chosen, else what was chosen while it is still under the root.
+    private func rooted() {
+        let from = shownRoot
+        shownRoot = tree.root
+        chosenPath = from.isUnder(tree.root) ? from : chosenPath.flatMap { $0.isUnder(tree.root) ? $0 : nil }
+        onRoot(tree.root)
+        scroll.contentView.scroll(to: .zero)
+        guard naming == nil else { return endNaming() }
+        refresh()
+    }
+
     // MARK: The name field
 
     /// New File or New Folder from row `path` (none: the root): the name field opens at the top of
@@ -1013,8 +1099,7 @@ extension FilesPanel {
         guard naming?.asked == nil, question == nil else { return }
         acts()
         let depth = new.folder == tree.root ? 0 : (row(new.folder)?.depth ?? -1) + 1
-        let room = Self.width - RowStyle.tree.margin * 2 - RowStyle.tree.leading - RowStyle.tree.trailing
-        let field = NameRow(name: name, voice: new.voice, depth: depth, room: room, direction: userInterfaceLayoutDirection, look: look, mono: mono)
+        let field = NameRow(name: name, voice: new.voice, depth: depth, room: rowRoom, direction: userInterfaceLayoutDirection, look: look, mono: mono)
         field.onCommit = { [weak self] in self?.commit() }
         field.onCancel = { [weak self] in self?.endNaming() }
         field.onEdit = { [weak self] in

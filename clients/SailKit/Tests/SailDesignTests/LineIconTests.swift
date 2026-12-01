@@ -54,6 +54,12 @@ import Testing
         }
     }
 
+    /// Up One Level is Mast's arrow (Lucide's `arrow-up`: `m5 12 7-7 7 7` and `M12 19V5`), the same
+    /// either way round.
+    @Test func upOneLevelIsMastsArrow() {
+        #expect(LineIcon.up.strokes == [Self.line((5, 12), (12, 5), (19, 12)), Self.line((12, 5), (12, 19))] && !LineIcon.up.mirrors)
+    }
+
     /// Files' `i-side`: the window, its panel's edge and three ticks; drawn mirrored right to left,
     /// as the shut disclosure is, and no other icon.
     @Test func filesIsTheDesignsSideAndMirrors() {

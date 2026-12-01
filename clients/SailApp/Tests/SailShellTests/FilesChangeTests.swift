@@ -15,15 +15,15 @@ import Testing
     static let root = FilesPanelTests.root
     static var windows: [NSWindow] = []
 
-    /// The panel played by hand in a window of its own, so the name field can hold the keys; every
-    /// frame it sends kept in `sent`.
+    /// The panel played by hand in a key window of its own, so the name field can hold the keys and
+    /// draws as it does then; every frame it sends kept in `sent`.
     @MainActor final class Played {
         let panel: FilesPanel
         var sent: [Frame] = []
 
-        init(_ entries: [FileEntry]) throws {
-            panel = try FilesPanelTests.played(entries)
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: FilesPanel.width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        init(_ entries: [FileEntry], look: Look = .light, width: Double = FilesPanel.width.standard) throws {
+            panel = try FilesPanelTests.played(entries, look: look)
+            let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = panel
             FilesChangeTests.windows.append(window)
             panel.layoutSubtreeIfNeeded()
@@ -416,5 +416,62 @@ import Testing
 extension SailList {
     var firstResponderIsList: Bool {
         window?.firstResponder === self
+    }
+
+    /// The name field of New File, New Folder and Rename is drawn whole (owner, 1 Dec: "creating a
+    /// folder or file input box looks cutoff at the bottom"): its box and its focus ring lie inside
+    /// its row on all four sides, and the ring is drawn on each, at 1x and 2x, both looks, both
+    /// directions, in the first row, the last and one between, at the panel's least width.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
+    func theNameFieldIsDrawnWholeInItsRow(_ named: (String, Look), _ scale: Double) throws {
+        let (name, look) = named
+        let opens: [(String, @MainActor (FilesPanel) -> Void)] = [
+            ("New File in the first row", { $0.newFile(nil) }),
+            ("New Folder under src", { $0.beginNew(folder: true, at: FileName(Self.root + "/src")) }),
+            ("Rename of the last row", { $0.beginRename(FileName(Self.root + "/zeta.md")) }),
+        ]
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            for (kind, open) in opens {
+                let label = "\(name) \(scale)x \(direction == .rightToLeft ? "rtl" : "ltr") \(kind)"
+                let played = try Played([Self.folder("src"), Self.file("alpha.md"), Self.file("zeta.md")], look: look, width: FilesPanel.width.least)
+                let panel = played.panel
+                panel.userInterfaceLayoutDirection = direction
+                open(panel)
+                panel.layoutSubtreeIfNeeded()
+                let row = try #require(panel.nameRow, "\(label): no field"), field = row.field
+                #expect(Double(panel.bounds.width) == FilesPanel.width.least && row.holdsKeys, "\(label): the field does not hold the keys at the least width")
+                let index = try #require(panel.list.entries.firstIndex { if case let .item(item) = $0 { item.id == panel.naming?.id } else { false } })
+                let box = field.convert(field.box, to: panel), ring = box.insetBy(dx: -Halo.width, dy: -Halo.width)
+                let rowRect = panel.list.convert(panel.list.rect(ofRow: index), to: panel), own = row.convert(row.bounds, to: panel)
+                #expect(own.contains(ring) && rowRect.contains(ring), "\(label): the ring \(ring) leaves its row \(own) in the list's \(rowRect)")
+                let drawn = try Self.drawn(panel, scale: scale), ground = try Self.colour(drawn, Double(panel.bounds.midX), Double(panel.bounds.maxY) - 4, scale)
+                let sides = [("top", box.midX, box.minY - 1.5), ("bottom", box.midX, box.maxY + 1.5), ("leading", box.minX - 1.5, box.midY), ("trailing", box.maxX + 1.5, box.midY)]
+                let inks = try sides.map { try Self.colour(drawn, Double($0.1), Double($0.2), scale) }
+                for (side, ink) in zip(sides.map(\.0), inks) {
+                    #expect(Self.apart(ink, ground) > 0.08 && Self.apart(ink, inks[0]) < 0.06, "\(label): the ring's \(side) is \(ink), the ground \(ground), the top \(inks[0])")
+                }
+            }
+        }
+    }
+
+    /// `view` drawn at `scale`.
+    static func drawn(_ view: NSView, scale: Double) throws -> NSBitmapImageRep {
+        let image = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(Double(view.bounds.width) * scale), pixelsHigh: Int(Double(view.bounds.height) * scale), bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        image.size = view.bounds.size
+        view.cacheDisplay(in: view.bounds, to: image)
+        return image
+    }
+
+    /// The sRGB channels drawn at `x`, `y` points from the top left.
+    static func colour(_ image: NSBitmapImageRep, _ x: Double, _ y: Double, _ scale: Double) throws -> [Double] {
+        let colour = try #require(image.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB))
+        return [colour.redComponent, colour.greenComponent, colour.blueComponent].map(Double.init)
+    }
+
+    static func apart(_ one: [Double], _ other: [Double]) -> Double {
+        zip(one, other).map { abs($0 - $1) }.reduce(0, +)
     }
 }
