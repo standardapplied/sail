@@ -20,6 +20,7 @@ import static ai.singlr.sail.pty.DropFrames.into;
 import static ai.singlr.sail.pty.DropFrames.savingWrites;
 import static ai.singlr.sail.pty.DropFrames.sent;
 import static ai.singlr.sail.pty.DropFrames.writes;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -465,8 +466,14 @@ class DropLandingTest {
             List.of("a.txt"),
             "The drop is in place (a.txt), but its landing was cut before the workspace's disk"
                 + " saved it."),
-        DropLanding.partly(
-                new DropLanding.Cut(List.of("a.txt"), null, true), List.of("a.txt"), false, 0)
+        assertDoesNotThrow(
+                () ->
+                    DropLanding.partly(
+                        new DropLanding.Cut(List.of("a.txt"), null, true),
+                        List.of("a.txt"),
+                        false,
+                        0),
+                "a count that says every item is in place never names an item after the last")
             .frame());
     assertEquals(
         new PtyMessage.FilesRefused(
