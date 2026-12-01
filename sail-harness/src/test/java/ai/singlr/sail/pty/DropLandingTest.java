@@ -568,6 +568,53 @@ class DropLandingTest {
   }
 
   /**
+   * A landing ended before it said every name whose stage the workspace cannot count (its exec
+   * cannot start) is answered with only the names it said, and says the rest may be in place too,
+   * never that it was not added.
+   */
+  @Test
+  void aCutLandingWhoseStageCannotBeCountedSaysTheRestMayBeInPlace() throws Exception {
+    bench.edit.set(
+        script ->
+            script.equals(FileScripts.DROP_LAND)
+                ? script.replace(SAY, "[ \"$name\" = b.txt ] && exit 1; " + SAY)
+                : script);
+    bench.unstartable.set(FileScripts.DROP_LEFT);
+    var client = bench.client("uday", "", writes(() -> null));
+    client.begin(into(bench.workspace, 2, 2, "a.txt", "b.txt"));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    for (var name : List.of("a.txt", "b.txt")) {
+      client.send(sent(file(name, "a"), "a"));
+    }
+    client.send(new PtyMessage.DropEnd());
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            FilesRefusal.PARTLY,
+            1,
+            List.of("a.txt"),
+            "Only part of the drop was put in place, 1 of 2: a.txt; the rest may be in place too,"
+                + " as the workspace could not be asked."),
+        client.answer());
+    bench.awaitNoDrop();
+    assertEquals(List.of("a.txt", "b.txt"), bench.names(bench.workspace));
+    assertEquals(List.of(), bench.stages());
+  }
+
+  /** A held landing that said no name yet names none: none of the items is known in place. */
+  @Test
+  void aHeldLandingThatSaidNoNameNamesNone() {
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            FilesRefusal.PARTLY,
+            0,
+            List.of(),
+            "Only part of the drop was put in place, 0 of 2; the rest may still be put in place, as"
+                + " its landing has not ended."),
+        DropLanding.partly(List.of(), List.of("a.txt", "b.txt"), true, DropLanding.UNKNOWN)
+            .frame());
+  }
+
+  /**
    * A sentence names at most five of the items in place, in at most 400 chars of names, the rest
    * counted.
    */
