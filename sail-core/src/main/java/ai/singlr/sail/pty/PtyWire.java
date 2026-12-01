@@ -14,7 +14,9 @@ import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The framing for {@link PtyMessage} over a byte channel: an 8-byte magic handshake carrying the
@@ -26,6 +28,13 @@ public final class PtyWire {
 
   static final byte[] MAGIC = "SAILPTY9".getBytes(StandardCharsets.US_ASCII);
   static final int MAX_FRAME = 1 << 20;
+
+  /** The kinds a {@link PtyMessage.DropInPlace} is said in. */
+  private static final Set<PtyMessage.FilesRefusal> IN_PLACE =
+      EnumSet.of(
+          PtyMessage.FilesRefusal.PARTLY,
+          PtyMessage.FilesRefusal.UNSURE,
+          PtyMessage.FilesRefusal.UNFLUSHED);
 
   private PtyWire() {}
 
@@ -610,9 +619,7 @@ public final class PtyWire {
     var kind = PtyMessage.FilesRefusal.of(string(in));
     var landed = in.getLong();
     var names = names(in);
-    if (kind != PtyMessage.FilesRefusal.PARTLY && kind != PtyMessage.FilesRefusal.UNFLUSHED
-        || names.size() > PtyMessage.DROP_NAMES
-        || landed < names.size()) {
+    if (!IN_PLACE.contains(kind) || names.size() > PtyMessage.DROP_NAMES || landed < names.size()) {
       throw new IOException("Corrupt pty frame: a drop in place that says no part of it.");
     }
     return new PtyMessage.DropInPlace(kind, landed, names, string(in));

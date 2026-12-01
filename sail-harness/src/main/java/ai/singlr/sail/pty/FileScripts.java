@@ -660,37 +660,41 @@ final class FileScripts {
           exit 0
           """;
 
+  /** The most names an item of a drop may land under: its own, then "name 2" to "name 10000". */
+  static final int KEEP_BOTH = 10_000;
+
   /**
    * The keep-both naming, Finder's, {@code beside NAME N PATH}: sets {@code final} to the {@code
    * N}th name of {@code NAME}, "name N", before a file's extension ("b 2.txt"), never a folder's,
-   * its stem shortened on a UTF-8 character's boundary where that would pass a name's 255 bytes;
-   * fails past the 10,000th, or when no stem is left.
+   * nor one so long it would leave less than a character's four bytes of its stem, its stem
+   * shortened on a UTF-8 character's boundary where that would pass a name's 255 bytes; fails past
+   * the {@link #KEEP_BOTH}th, the only name it cannot make.
    */
   private static final String BESIDE =
       """
       beside() {
-        local stem=$1 tail=" $2" keep cut want
-        if [ ! -d "$3" ] && [[ $1 == ?*.* ]]; then
-          stem=${1%.*} tail=" $2.${1##*.}"
+        local stem=$1 tail=" $2" ext=${1##*.} keep cut want
+        if [ ! -d "$3" ] && [[ $1 == ?*.* ]] && [ $((${#ext} + ${#tail})) -le 250 ]; then
+          stem=${1%%.*} tail=" $2.$ext"
         fi
         keep=$((255 - ${#tail}))
         if [ "${#stem}" -gt "$keep" ]; then
-          [ "$keep" -gt 0 ] || return 1
           stem=${stem:0:keep}
           cut=$stem
-          while [[ $cut == *[$'\\x80'-$'\\xbf'] ]]; do cut=${cut%?}; done
+          while [[ $cut == *[$'\\x80'-$'\\xbf'] ]]; do cut=${cut%%?}; done
           case $cut in
             *[$'\\xc0'-$'\\xdf']) want=2 ;;
             *[$'\\xe0'-$'\\xef']) want=3 ;;
             *[$'\\xf0'-$'\\xf7']) want=4 ;;
             *) want=0 ;;
           esac
-          [ "$want" = 0 ] || [ $((${#stem} - ${#cut} + 1)) = "$want" ] || stem=${cut%?}
+          [ "$want" = 0 ] || [ $((${#stem} - ${#cut} + 1)) = "$want" ] || stem=${cut%%?}
         fi
         final=$stem$tail
-        [ "$2" -le 10000 ] && [ -n "$stem" ]
+        [ "$2" -le %d ]
       }
-      """;
+      """
+          .formatted(KEEP_BOTH);
 
   /**
    * Counts what a drop's stage still holds, its path read on standard input: the items its landing,
@@ -823,12 +827,15 @@ final class FileScripts {
    * link in its place, and holds the stage open while it renames, as a save holds its temporary, so
    * a run that outlives its end is seen ({@link #HELD}) and its stage never swept ({@link
    * #STAGES}). Each item is renamed from there into the folder whole, a link as itself, on the
-   * folder's own filesystem, never over a name ({@code mv -n}, checked by inode): where its name is
-   * taken it lands beside it, "name 2", "name 3" and on ({@link #BESIDE}), so nothing that was
-   * there is ever moved or removed. It prints each item's name as it landed, and ends at its first
-   * failure, the rest left in the stage. Once the last name is said it lets go of the stage, syncs
-   * the folder's filesystem once and says {@code synced}, or ends when the sync fails, then removes
-   * the stage, which nothing waits for.
+   * folder's own filesystem, never over a name ({@code mv -n}, landed once the stage no longer
+   * holds it, whatever {@code mv} said): where its name is taken it lands beside it, "name 2",
+   * "name 3" and on ({@link #BESIDE}), so nothing that was there is ever moved or removed. Before
+   * each rename it prints the name it is about to take, and once the item is in place an empty
+   * field, so an item cut between the two is known by the name it has; it ends at its first
+   * failure, the rest left in the stage, with {@link #EXISTS} when every name an item may take is
+   * taken. Once the last name is said it lets go of the stage, syncs the folder's filesystem once
+   * and says {@code synced}, or ends when the sync fails, then removes the stage, which nothing
+   * waits for.
    */
   static final String DROP_LAND =
       RESOLVE
@@ -842,14 +849,15 @@ final class FileScripts {
           case $stage in "$dir"/%1$s) ;; *) exit 1 ;; esac
           cd -P -- "$stage/d" 2>/dev/null && [ "$PWD" = "$stage/d" ] && exec 5< .. || exit 1
           while IFS= read -r -d '' name; do
-            inode=$(stat -c %%d:%%i -- "$name") || exit 1
+            there "$name" || exit 1
             final=$name n=1
-            until ! there "$dir/$final" && mv -nT -- "$name" "$dir/$final" 2>/dev/null \\
-                && [ "$(stat -c %%d:%%i -- "$dir/$final" 2>/dev/null)" = "$inode" ] && ! there "$name"; do
+            until ! there "$dir/$final" && printf '%%s\\0' "$final" \\
+                && { mv -nT -- "$name" "$dir/$final" 2>/dev/null; ! there "$name"; }; do
+              there "$dir/$final" || exit 1
               n=$((n + 1))
               beside "$name" "$n" "$name" || exit 40
             done
-            printf '%%s\\0' "$final"
+            printf '\\0'
           done
           exec 5<&-
           sync -f -- "$dir" 2>/dev/null || exit 1

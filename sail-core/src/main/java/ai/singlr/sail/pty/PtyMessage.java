@@ -672,11 +672,12 @@ public sealed interface PtyMessage {
 
   /**
    * The drop is not landed, yet {@code landed} of its top-level items are in place, the first ones
-   * begun, {@code names} the first {@link #DROP_NAMES} of them under the names they have now, or as
-   * begun for one whose landing was cut before it said its name, in the order begun, and {@code
-   * message} says what is not: {@link FilesRefusal#PARTLY}, the rest not put in place, or not yet;
-   * {@link FilesRefusal#UNFLUSHED}, every item in place, but the workspace's disk did not finish
-   * saving them.
+   * begun, {@code names} the first {@link #DROP_NAMES} of them under the names they have now, in
+   * the order begun, and {@code message} says what is not: {@link FilesRefusal#PARTLY}, the rest
+   * not put in place; {@link FilesRefusal#UNSURE}, at least {@code landed} in place, and any of the
+   * rest may be, its landing still running or not counted, so none is to be sent again; {@link
+   * FilesRefusal#UNFLUSHED}, every item in place, but the workspace's disk did not finish saving
+   * them.
    */
   record DropInPlace(FilesRefusal kind, long landed, List<String> names, String message)
       implements PtyMessage {
@@ -771,6 +772,7 @@ public sealed interface PtyMessage {
     BUSY,
     NOT_RESUMABLE,
     PARTLY,
+    UNSURE,
     UNFLUSHED,
     FAILED;
 

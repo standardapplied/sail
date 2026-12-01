@@ -303,6 +303,9 @@ class PtyWireTest {
     var unflushed =
         new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.UNFLUSHED, 1, List.of("a"), "Unsaved.");
     assertEquals(unflushed, roundTrip(unflushed));
+    var unsure =
+        new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.UNSURE, 0, List.of(), "None known.");
+    assertEquals(unsure, roundTrip(unsure));
     var most = Collections.nCopies(PtyMessage.DROP_NAMES, "n");
     var full = new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.PARTLY, 5_000, most, "m");
     assertEquals(full, roundTrip(full));

@@ -227,15 +227,15 @@ final class DropStage {
     fields.add(folder);
     fields.add(path);
     fields.addAll(tops);
-    List<String> names = List.of();
+    var cut = DropLanding.Cut.NONE;
     var held = false;
     try {
       var landing = DropLanding.start(files, container, fields, tops.size(), bound);
       if (landing.whole()) {
         return landing;
       }
-      names = landing.names();
       held = connection.outlived(landing.script(), new FilesConnection.Held(path, true));
+      cut = landing.cut(held);
       landing.close();
     } catch (IOException unreachable) {
       var unused = unreachable;
@@ -243,7 +243,7 @@ final class DropStage {
     var left = held ? DropLanding.UNKNOWN : left();
     letGo();
     settled = held;
-    throw DropLanding.partly(names, tops, held, left);
+    throw DropLanding.partly(cut, tops, held, left);
   }
 
   /**

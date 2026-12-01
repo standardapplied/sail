@@ -62,8 +62,8 @@ final class DropBench {
   /** Where the stage's run says it is ready, for a test to put something before it. */
   static final String STAGED = "printf 'ready\\0%s\\0%s\\0' \"$stage\" \"$room\"";
 
-  /** Where the landing says an item's name, once the item took it. */
-  static final String SAY = "printf '%s\\0' \"$final\"";
+  /** Where the landing says an item is in place, once it took the name it said it would take. */
+  static final String SAY = "printf '\\0'";
 
   /** How the stage's run holds its stage once it is staged, until the host lets it go. */
   static final String HOLDING = "while printf '\\0' 2>/dev/null; do sleep 1; done";

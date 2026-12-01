@@ -93,34 +93,73 @@ class DropLandingTest {
   }
 
   /**
+   * Odd names are kept both as they are: dashes, spaces, glob and bracket characters, a backslash,
+   * a leading dot, never read as an option or a pattern.
+   */
+  @Test
+  void anOddTakenNameIsKeptBothAsItIs() throws Exception {
+    var odd = List.of("-b [1]?.tar.gz", "*", " sp ", "..x", "a\\b", ".hidden", "-");
+    for (var name : odd) {
+      Files.writeString(bench.workspace.resolve(name), "old");
+    }
+    var client = bench.client("uday", "");
+    client.begin(into(bench.workspace, odd.size(), odd.size(), odd.toArray(String[]::new)));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    for (var name : odd) {
+      client.send(sent(file(name, "n"), "n"));
+    }
+    client.send(new PtyMessage.DropEnd());
+    var besides =
+        List.of("-b [1]?.tar 2.gz", "* 2", " sp  2", ". 2.x", "a\\b 2", ".hidden 2", "- 2");
+    assertEquals(new PtyMessage.DropLanded(besides), client.answer());
+    for (var i = 0; i < odd.size(); i++) {
+      assertEquals("old", Files.readString(bench.workspace.resolve(odd.get(i))));
+      assertEquals("n", Files.readString(bench.workspace.resolve(besides.get(i))));
+    }
+    assertEquals(List.of(), bench.stages());
+  }
+
+  /**
    * A keep-both name always fits a name's 255 bytes: the stem of a long name is shortened, on a
-   * UTF-8 character's boundary, before its extension.
+   * UTF-8 character's boundary, before its extension; an extension that would leave less than a
+   * character's four bytes of its stem is not kept apart, the whole name shortened as a folder's.
    */
   @Test
   void aLongTakenNameLandsBesideItShortenedToFitOnACharactersBoundary() throws Exception {
     var ascii = "x".repeat(250) + ".txt";
     var accented = "\u00e9".repeat(125) + ".txt";
     var shelf = "f".repeat(255);
-    for (var name : List.of(ascii, accented, shelf)) {
+    var tail = "a." + "e".repeat(253);
+    var room = "s." + "e".repeat(248);
+    var names = List.of(ascii, accented, shelf, tail, room);
+    for (var name : names) {
       Files.writeString(bench.workspace.resolve(name), "old");
     }
     var client = bench.client("uday", "");
-    client.begin(into(bench.workspace, 3, 2, ascii, accented, shelf));
+    client.begin(into(bench.workspace, 5, 4, ascii, accented, shelf, tail, room));
     assertInstanceOf(PtyMessage.DropReady.class, client.next());
     client.send(sent(file(ascii, "a"), "a"));
     client.send(sent(file(accented, "e"), "e"));
     client.send(folder(shelf));
+    client.send(sent(file(tail, "t"), "t"));
+    client.send(sent(file(room, "r"), "r"));
     client.send(new PtyMessage.DropEnd());
     var besides =
         List.of(
-            "x".repeat(249) + " 2.txt", "\u00e9".repeat(124) + " 2.txt", "f".repeat(253) + " 2");
+            "x".repeat(249) + " 2.txt",
+            "\u00e9".repeat(124) + " 2.txt",
+            "f".repeat(253) + " 2",
+            "a." + "e".repeat(251) + " 2",
+            "s 2." + "e".repeat(248));
     assertEquals(new PtyMessage.DropLanded(besides), client.answer());
+    assertEquals("t", Files.readString(bench.workspace.resolve(besides.get(3))));
+    assertEquals("r", Files.readString(bench.workspace.resolve(besides.get(4))));
     assertEquals(255, besides.getFirst().getBytes(StandardCharsets.UTF_8).length);
     assertEquals(254, besides.get(1).getBytes(StandardCharsets.UTF_8).length);
     assertEquals("a", Files.readString(bench.workspace.resolve(besides.getFirst())));
     assertEquals("e", Files.readString(bench.workspace.resolve(besides.get(1))));
     assertTrue(Files.isDirectory(bench.workspace.resolve(besides.get(2))));
-    for (var name : List.of(ascii, accented, shelf)) {
+    for (var name : names) {
       assertEquals("old", Files.readString(bench.workspace.resolve(name)));
     }
     assertEquals(List.of(), bench.stages());
@@ -218,30 +257,6 @@ class DropLandingTest {
         "The workspace did not stage the drop; try again.");
     assertTrue(Files.isDirectory(bench.workspace), "the home was never removed");
     bench.assertRunsEnded();
-  }
-
-  /**
-   * An item whose name is taken and whose keep-both name cannot fit (an extension of 252 bytes
-   * leaves no stem) stops the landing at once, rather than trying ten thousand names under the
-   * write lock: nothing added, what was there untouched.
-   */
-  @Test
-  void aLandingThatFindsNoNameStopsAtOnce() throws Exception {
-    var taken = "a." + "x".repeat(252);
-    Files.writeString(bench.workspace.resolve(taken), "old");
-    var client = bench.client("uday", "");
-    client.begin(into(bench.workspace, 1, 1, taken));
-    assertInstanceOf(PtyMessage.DropReady.class, client.next());
-    client.send(sent(file(taken, "n"), "n"));
-    client.send(new PtyMessage.DropEnd());
-    assertEquals(
-        new PtyMessage.FilesRefused(
-            0, FilesRefusal.FAILED, "The drop could not be put in place; nothing was added."),
-        client.said.poll(5, TimeUnit.SECONDS));
-    bench.awaitNoDrop();
-    assertEquals(List.of(taken), bench.names(bench.workspace));
-    assertEquals("old", Files.readString(bench.workspace.resolve(taken)));
-    assertEquals(List.of(), bench.stages());
   }
 
   /**
@@ -361,6 +376,132 @@ class DropLandingTest {
     assertEquals(List.of(), bench.stages());
   }
 
+  /**
+   * A landing cut once it said the name its last item is about to take, before the rename, neither
+   * counts nor names that item: the stage still holds it, the one to send again.
+   */
+  @Test
+  void aLandingCutBeforeTheRenameItSaidNamesOnlyWhatIsInPlace() throws Exception {
+    Files.writeString(bench.workspace.resolve("b.txt"), "old");
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            FilesRefusal.PARTLY,
+            1,
+            List.of("a.txt"),
+            "Only part of the drop was put in place, 1 of 2: a.txt; the rest was not added."),
+        cutAt("mv -nT", List.of("a.txt", "b.txt")));
+    assertEquals(List.of("a.txt", "b.txt"), bench.names(bench.workspace));
+    assertEquals("old", Files.readString(bench.workspace.resolve("b.txt")));
+    assertEquals(List.of(), bench.stages());
+  }
+
+  /**
+   * An item whose own name and every name beside it are taken is not added, and the answer says
+   * why; what landed before it stays.
+   */
+  @Test
+  void anItemEveryNameOfWhichIsTakenIsRefusedSayingSo() throws Exception {
+    Files.writeString(bench.workspace.resolve("x.txt"), "old");
+    for (var n = 2; n <= FileScripts.KEEP_BOTH; n++) {
+      Files.createFile(bench.workspace.resolve("x " + n + ".txt"));
+    }
+    var client = bench.client("uday", "");
+    client.begin(into(bench.workspace, 2, 2, "a.txt", "x.txt"));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(sent(file("a.txt", "a"), "a"));
+    client.send(sent(file("x.txt", "x"), "x"));
+    client.send(new PtyMessage.DropEnd());
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            FilesRefusal.PARTLY,
+            1,
+            List.of("a.txt"),
+            "Only part of the drop was put in place, 1 of 2: a.txt; the rest was not added, as"
+                + " x.txt and the 9,999 names beside it are all taken."),
+        client.answer());
+    bench.awaitNoDrop();
+    assertEquals("a", Files.readString(bench.workspace.resolve("a.txt")));
+    assertEquals("old", Files.readString(bench.workspace.resolve("x.txt")));
+    assertEquals(List.of(), bench.stages());
+  }
+
+  /**
+   * Every name taken is said only of an item the landing did not put in place: a count that says
+   * every item is in place answers that, whatever the run's status; a landing that put none in
+   * place says why nothing was added.
+   */
+  @Test
+  void everyNameTakenIsSaidOnlyOfAnItemNotInPlace() {
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            FilesRefusal.UNFLUSHED,
+            1,
+            List.of("a.txt"),
+            "The drop is in place (a.txt), but its landing was cut before the workspace's disk"
+                + " saved it."),
+        DropLanding.partly(
+                new DropLanding.Cut(List.of("a.txt"), null, true), List.of("a.txt"), false, 0)
+            .frame());
+    assertEquals(
+        new PtyMessage.FilesRefused(
+            0,
+            FilesRefusal.FAILED,
+            "The drop could not be put in place, as x.txt and the 9,999 names beside it are all"
+                + " taken; nothing was added."),
+        DropLanding.partly(
+                new DropLanding.Cut(List.of(), "x 10000.txt", true), List.of("x.txt"), false, 1)
+            .frame());
+  }
+
+  /**
+   * A landing whose run says an item is in place before it said the name it was to take is ended
+   * there: no name it did not say is ever answered.
+   */
+  @Test
+  void aLandingThatSaysAnItemInPlaceBeforeItsNameNamesNothing() throws Exception {
+    assertLandingEdited("final=$name n=1", SAY + "; exit 1; final=$name n=1");
+  }
+
+  /**
+   * A landing whose rename fails with its name free (an error of the disk, never a name taken) ends
+   * there, refused as nothing added, never trying the names beside it nor saying they are taken.
+   */
+  @Test
+  void aRenameThatFailsWithItsNameFreeEndsTheLanding() throws Exception {
+    assertLandingEdited("final=$name n=1", "mv() { return 1; }; final=$name n=1");
+  }
+
+  /**
+   * A landing whose item is not in its stage ends there, refused as nothing added: an item the
+   * stage does not hold is never said in place.
+   */
+  @Test
+  void anItemItsStageDoesNotHoldIsNeverSaidInPlace() throws Exception {
+    assertLandingEdited(
+        "there \"$name\" || exit 1", "rm -f -- \"$name\"; there \"$name\" || exit 1");
+  }
+
+  /**
+   * Lands {@code a.txt} with its landing's {@code step} made {@code into}: refused as nothing
+   * added, nothing in the workspace, and no stage.
+   */
+  private void assertLandingEdited(String step, String into) throws Exception {
+    bench.edit.set(
+        script -> script.equals(FileScripts.DROP_LAND) ? script.replace(step, into) : script);
+    var client = bench.client("uday", "");
+    client.begin(into(bench.workspace, 1, 1, "a.txt"));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(sent(file("a.txt", "a"), "a"));
+    client.send(new PtyMessage.DropEnd());
+    assertEquals(
+        new PtyMessage.FilesRefused(
+            0, FilesRefusal.FAILED, "The drop could not be put in place; nothing was added."),
+        client.answer());
+    bench.awaitNoDrop();
+    assertEquals(List.of(), bench.names(bench.workspace));
+    assertEquals(List.of(), bench.stages());
+  }
+
   /** A landing cut before any item took its name is refused, nothing added. */
   @Test
   void aLandingCutBeforeAnyItemAddsNothing() throws Exception {
@@ -376,7 +517,8 @@ class DropLandingTest {
    * A landing cut once its last item took its name, before it said so, counts that item in place
    * from what its stage no longer holds, never only from what it said, so no item is offered to be
    * sent again: every one is in place, the disk not asked to save them. The item whose name was
-   * taken landed beside it, named as begun; what was there stays.
+   * taken landed beside it and is named as it is, by the name the landing said it was about to
+   * take, never as the person's own file it landed beside; what was there stays.
    */
   @Test
   void aLandingCutBetweenItsLastItemsRenameAndItsNameCountsThatItemInPlace() throws Exception {
@@ -385,8 +527,8 @@ class DropLandingTest {
         new PtyMessage.DropInPlace(
             FilesRefusal.UNFLUSHED,
             2,
-            List.of("a.txt", "b.txt"),
-            "The drop is in place (a.txt, b.txt), but its landing was cut before the workspace's"
+            List.of("a.txt", "b 2.txt"),
+            "The drop is in place (a.txt, b 2.txt), but its landing was cut before the workspace's"
                 + " disk saved it."),
         cutAt(SAY, List.of("a.txt", "b.txt")));
     assertEquals(List.of("a.txt", "b 2.txt", "b.txt"), bench.names(bench.workspace));
@@ -483,10 +625,10 @@ class DropLandingTest {
       client.passBound();
       var refused =
           new PtyMessage.DropInPlace(
-              FilesRefusal.PARTLY,
+              FilesRefusal.UNSURE,
               1,
               List.of("a.txt"),
-              "Only part of the drop was put in place, 1 of 2: a.txt; the rest may still be put in"
+              "Part of the drop is in place, at least 1 of 2: a.txt; the rest may still be put in"
                   + " place, as its landing has not ended.");
       assertEquals(refused, client.answer());
       assertEquals(refused, resume.next());
@@ -569,8 +711,8 @@ class DropLandingTest {
 
   /**
    * A landing ended before it said every name whose stage the workspace cannot count (its exec
-   * cannot start) is answered with only the names it said, and says the rest may be in place too,
-   * never that it was not added.
+   * cannot start) is answered unsure, with only the names it said, and says the rest may be in
+   * place, never that it was not added: nothing is offered to be sent again.
    */
   @Test
   void aCutLandingWhoseStageCannotBeCountedSaysTheRestMayBeInPlace() throws Exception {
@@ -589,28 +731,35 @@ class DropLandingTest {
     client.send(new PtyMessage.DropEnd());
     assertEquals(
         new PtyMessage.DropInPlace(
-            FilesRefusal.PARTLY,
+            FilesRefusal.UNSURE,
             1,
             List.of("a.txt"),
-            "Only part of the drop was put in place, 1 of 2: a.txt; the rest may be in place too,"
-                + " as the workspace could not be asked."),
+            "Part of the drop is in place, at least 1 of 2: a.txt; the rest may be in place, as the"
+                + " workspace could not be asked."),
         client.answer());
     bench.awaitNoDrop();
     assertEquals(List.of("a.txt", "b.txt"), bench.names(bench.workspace));
     assertEquals(List.of(), bench.stages());
   }
 
-  /** A held landing that said no name yet names none: none of the items is known in place. */
+  /**
+   * A held landing that said no name yet names none, and never a name it was about to take: none of
+   * the items is known in place, and none is offered to be sent again.
+   */
   @Test
   void aHeldLandingThatSaidNoNameNamesNone() {
     assertEquals(
         new PtyMessage.DropInPlace(
-            FilesRefusal.PARTLY,
+            FilesRefusal.UNSURE,
             0,
             List.of(),
-            "Only part of the drop was put in place, 0 of 2; the rest may still be put in place, as"
+            "None of the drop is known to be in place yet; some of it may still be put in place, as"
                 + " its landing has not ended."),
-        DropLanding.partly(List.of(), List.of("a.txt", "b.txt"), true, DropLanding.UNKNOWN)
+        DropLanding.partly(
+                new DropLanding.Cut(List.of(), "a.txt", false),
+                List.of("a.txt", "b.txt"),
+                true,
+                DropLanding.UNKNOWN)
             .frame());
   }
 
