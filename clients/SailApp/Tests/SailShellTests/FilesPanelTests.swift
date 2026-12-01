@@ -233,8 +233,9 @@ import Testing
         try press()
         #expect(bench.filesPanelShown && Self.panel(bench)?.isHidden == false && bar.panel == FilesPanel.width.standard, "pressed, the files do not show under their header")
         let open = bench.barShown.parts
-        try #require(open.count == 3, "open, the drive reads \(open.count) parts")
-        #expect(near(Double(open[2].minX - open[1].maxX), 6) && near(Double(bar.bounds.maxX - open[2].maxX), 12), "open, Files is \(open[2].minX - open[1].maxX) pt before ⋯, not the panel header's 6")
+        try #require(open.count == 4, "open, the drive reads \(open.count) parts: the line, Up One Level, Files and ⋯")
+        #expect(near(Double(open[3].minX - open[2].maxX), 6) && near(Double(open[2].minX - open[1].maxX), 6) && near(Double(bar.bounds.maxX - open[3].maxX), 12),
+                "open, Up is \(open[2].minX - open[1].maxX) pt before Files and Files \(open[3].minX - open[2].maxX) pt before ⋯, not the panel header's 6")
         let tree = try #require(Self.panel(bench)).tree
         #expect(!bar.root.isHidden && bar.root.stringValue == tree.rootName, "the panel's header names \(bar.root.stringValue), its tree \(tree.rootName)")
         agrees("shown")
@@ -660,7 +661,8 @@ import Testing
     }
 
     /// M6: a refusal under its folder is as tall as its words wrapped, and its words fill it: none
-    /// is cut, in either direction.
+    /// is cut, in either direction; the panel dragged to its most, the words are measured again
+    /// in its width and the row is one line's.
     @Test func aRefusalInPlaceIsAsTallAsItsWords() throws {
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let panel = try Self.played([Self.folder("build"), Self.file("a.txt")])
@@ -673,6 +675,10 @@ import Testing
             #expect(note.row.kind == .note && row > RowStyle.tree.height, "\(direction): the refusal's row is \(row) pt, one line's")
             #expect(near(Double(note.intrinsicContentSize.height), row), "\(direction): the words are \(note.intrinsicContentSize.height) pt in a \(row) pt row")
             #expect(note.userInterfaceLayoutDirection == direction, "\(direction): the row is not laid out as its panel")
+            panel.setFrameSize(NSSize(width: FilesPanel.width.most, height: 600))
+            panel.measureRows()
+            panel.layoutSubtreeIfNeeded()
+            #expect(near(Double(panel.list.rect(ofRow: 1).height), RowStyle.tree.height), "\(direction): at its most the refusal's row is \(panel.list.rect(ofRow: 1).height) pt")
         }
     }
 
@@ -691,20 +697,24 @@ import Testing
         #expect(cells[2].strong && !cells[0].strong && !cells[1].strong, "only the chosen name is semibold")
     }
 
-    /// A real mouse press at `point` in `view`'s window, dragged `by` points across and let go, as
-    /// many clicks as `clicks` says.
+    /// A mouse press at `point` in `view`, dragged `by` points across and let go, as many clicks as
+    /// `clicks` says: the view handed each event as AppKit hands it (real clicks through the app are
+    /// the drive's).
     static func drag(at point: NSPoint, in view: NSView, by: Double, clicks: Int = 1) throws {
-        let window = try #require(view.window), at = view.convert(point, to: nil)
-        for (type, x) in [(NSEvent.EventType.leftMouseDown, 0.0), (.leftMouseDragged, by), (.leftMouseUp, by)] {
-            window.sendEvent(try #require(NSEvent.mouseEvent(
-                with: type, location: NSPoint(x: Double(at.x) + x, y: Double(at.y)), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+        let at = view.convert(point, to: nil), number = view.window?.windowNumber ?? 0
+        func event(_ type: NSEvent.EventType, _ x: Double) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: Double(at.x) + x, y: Double(at.y)), modifierFlags: [], timestamp: 0, windowNumber: number, context: nil,
                 eventNumber: 0, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1
-            )))
+            ))
         }
+        view.mouseDown(with: try event(.leftMouseDown, 0))
+        view.mouseDragged(with: try event(.leftMouseDragged, by))
+        view.mouseUp(with: try event(.leftMouseUp, by))
     }
 
     /// The owner, 1 Dec: "The folder explorer should be resizable (just like we have in Mast)". The
-    /// panel's inner edge, under the pointer where the window says, drags it wider and narrower
+    /// panel's inner edge, the strip the window finds under the pointer there, drags it wider and narrower
     /// between 200 and 640 pt, never taking the terminals' least, the bar's header following; a
     /// double-click there gives back its 236; the width is kept, and the next start's panel takes
     /// it. Both directions.

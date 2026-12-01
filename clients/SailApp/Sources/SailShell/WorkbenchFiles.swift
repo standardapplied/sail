@@ -182,9 +182,10 @@ extension WorkbenchView {
             guard let self, let view else { return }
             dragFiles(by: rightToLeft ? delta : -delta, in: view)
         }
-        panel.edge.onReset = { [weak self] in
+        panel.edge.onReset = { [weak self, weak panel] in
             self?.filesWidth = FilesPanel.width.standard
             self?.apply()
+            panel?.measureRows()
         }
         return CGSize(width: max(Double(size.width) - trailing - beside, 0), height: Double(size.height))
     }
@@ -197,6 +198,7 @@ extension WorkbenchView {
         let file = filePaneGive(of: tab, in: view, panelWidth: filesBesideWidth(of: tab, in: view)) > 0 ? Self.filePaneLeast + DividerLine.width : 0
         filesWidth = min(width + delta, floating ? whole : whole - Self.filesBeside - file)
         apply()
+        view.files?.measureRows()
     }
 
     /// How wide the files panel stands beside the terminals in `tab`: none when hidden or floating.

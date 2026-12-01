@@ -622,12 +622,23 @@ final class FilesPanel: NSView {
         refresh()
     }
 
-    /// A row's height that its width decides (a note's words, the name field's sentence) is
-    /// measured again at a new width.
-    override func setFrameSize(_ size: NSSize) {
-        let wider = size.width != frame.width
-        super.setFrameSize(size)
-        if wider, naming != nil || shownRows.contains(where: { $0.kind == .note }) { drawRowsAgain() }
+    /// The width the rows were last measured at.
+    private var measuredWidth = FilesPanel.width.standard
+
+    /// Rows whose height their width decides (a note's words, the name field's sentence) measured
+    /// again once the panel's width has changed; outside a layout pass, as rows set inside one
+    /// would ask AppKit for another pass from inside it.
+    func measureRows() {
+        let width = Double(bounds.width)
+        guard width != measuredWidth else { return }
+        measuredWidth = width
+        if naming != nil || shownRows.contains(where: { $0.kind == .note }) { drawRowsAgain() }
+    }
+
+    /// The window resized it: its rows measured at the width it ends at.
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        measureRows()
     }
 
     override func layout() {
