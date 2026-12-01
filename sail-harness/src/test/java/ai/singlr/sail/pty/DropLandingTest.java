@@ -250,9 +250,8 @@ class DropLandingTest {
   void aStageTheWorkspaceSaysOutsideItsShapeIsNeverRemoved() throws Exception {
     bench.edit.set(
         script -> script.replace(STAGED, "printf 'ready\\0%s\\0%s\\0' \"$home\" \"$room\""));
-    bench.assertRefused(
+    bench.assertRefusedAtBegin(
         into(bench.workspace, 1, 0, "a"),
-        List.of(),
         FilesRefusal.FAILED,
         "The workspace did not stage the drop; try again.");
     assertTrue(Files.isDirectory(bench.workspace), "the home was never removed");
@@ -276,9 +275,8 @@ class DropLandingTest {
     bench.edit.set(
         script ->
             script.replace(STAGED, "printf 'ready\\0%s\\0%s\\0' '" + outside + "' \"$room\""));
-    bench.assertRefused(
+    bench.assertRefusedAtBegin(
         into(bench.workspace, 1, 0, "a"),
-        List.of(),
         FilesRefusal.FAILED,
         "The workspace did not stage the drop; try again.");
     assertEquals("kept", Files.readString(outside.resolve("kept")));

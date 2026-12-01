@@ -617,6 +617,22 @@ final class DropBench {
       client.send(frames.toArray(PtyMessage[]::new));
       first = client.answer();
     }
+    return assertRefused(client, first, kind, message);
+  }
+
+  /**
+   * A drop refused as its first answer, so one said ready fails at once rather than waiting on an
+   * answer to frames never sent.
+   */
+  String assertRefusedAtBegin(PtyMessage.DropBegin begin, FilesRefusal kind, String message)
+      throws Exception {
+    var client = new Client("uday", "mine");
+    client.begin(begin);
+    return assertRefused(client, client.next(), kind, message);
+  }
+
+  private String assertRefused(Client client, PtyMessage first, FilesRefusal kind, String message)
+      throws Exception {
     var refused = assertInstanceOf(PtyMessage.FilesRefused.class, first);
     assertEquals(kind, refused.kind());
     if (message != null) {
