@@ -57,12 +57,14 @@ import Testing
         return (project, window)
     }
 
-    /// The page `rows` make of harbor, listed for `person` (uday, an admin).
-    static func page(_ rows: [WorkspaceRow], template: TemplateState = .ready, for person: WorkspacesModel.Person = Self.uday) -> WorkspacesModel.Page? {
+    /// The page `rows` make of harbor, listed for `person` (uday, an admin), with a folder `refused`
+    /// said over it, if any.
+    static func page(_ rows: [WorkspaceRow], template: TemplateState = .ready, for person: WorkspacesModel.Person = Self.uday, refused: String? = nil) -> WorkspacesModel.Page? {
         var model = WorkspacesModel(person: person, on: .mac)
         let harbor = ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(template))
         let request = model.projectsListed(.success(ProjectList(projects: [harbor], total: 1))) ?? 0
         model.listed(.success(WorkspaceList(project: "harbor", workspaces: rows)), request: request, at: Date())
+        if let refused, !model.folderRefused(refused) { return nil }
         guard case let .shown(_, .project(page)) = model.screen else { return nil }
         return page
     }

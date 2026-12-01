@@ -317,16 +317,29 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     /// made over where it now stands (its new index: one shifted by an insertion keeps its row view),
     /// its row view, cell and buttons kept (``RowCell``), so a press under way on its ⋯ or + ends as
     /// that row's click, or, the row moved from under the pointer, as none; a changed head, or an item
-    /// whose height changed, goes out and comes back whole. The choice follows its row as the table
-    /// moves it, and once rows went or came, each row on screen is lit as the pointer is over it now.
+    /// whose height changed, goes out and comes back whole, and so does a head that becomes or ceases
+    /// to be the first row (one under another has the hairline above it). The choice follows its row
+    /// as the table moves it, and once rows went or came, each row on screen is lit as the pointer is
+    /// over it now.
     /// The row being edited (``editing``) is never made again, and the rows are never filled afresh
-    /// around it.
+    /// around it. What shows stays: a list at its top is still at its top, rows that came above its
+    /// first one shown; a scrolled list keeps the row at its top where it was, or, that row gone, the
+    /// first row shown under it that stays, or, every row shown gone, the last row above them that
+    /// stays, the rows after it coming up under it.
     public func apply(_ new: [Entry], changed: Set<String>) {
+        let top = visibleTop(keptIn: new)
+        guard update(to: new, changed: changed) else { return }
+        if let top, let row = entries.firstIndex(where: { Self.id($0) == top.id }) { show(from: Double(rect(ofRow: row).minY) + top.into) }
+        if pointerNow != nil { relight() }
+    }
+
+    /// The rows made `new` as ``apply(_:changed:)`` says; true when rows went or came.
+    private func update(to new: [Entry], changed: Set<String>) -> Bool {
         let held = editing.flatMap { id in new.contains { Self.id($0) == id } ? id : nil }
         if editing != nil, held == nil { editGone() }
         guard held != nil || abs(new.count - entries.count) <= Self.applied else {
             entries = new
-            return
+            return true
         }
         let difference = new.map(Self.id).difference(from: entries.map(Self.id))
         func offsets(_ changes: [CollectionDifference<String?>.Change]) -> IndexSet {
@@ -339,7 +352,7 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         var removed = offsets(difference.removals), inserted = offsets(difference.insertions)
         guard held != nil || removed.count + inserted.count <= Self.applied else {
             entries = new
-            return
+            return true
         }
         if let held, difference.removals.contains(where: { if case let .remove(_, id, _) = $0 { id == held } else { false } }) {
             editGone()
@@ -352,7 +365,7 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
             guard !inserted.contains(row), case let .item(item) = new[row], remade.contains(item.id), let was = before[item.id], was.height == item.height else { return nil }
             return (row, item)
         }
-        let rebuilt = remade.subtracting(renewed.map(\.item.id))
+        let rebuilt = remade.subtracting(renewed.map(\.item.id)).union(Self.headsMovedFirst(old, new))
         removed.formUnion(IndexSet(old.indices.filter { Self.id(old[$0]).map(rebuilt.contains) ?? false }))
         inserted.formUnion(IndexSet(new.indices.filter { Self.id(new[$0]).map(rebuilt.contains) ?? false }))
         applying = true
@@ -368,7 +381,67 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         }
         appliedRows += inserted.count + renewed.count
         reloading = false
-        if !removed.isEmpty || !inserted.isEmpty, pointerNow != nil { relight() }
+        return !removed.isEmpty || !inserted.isEmpty
+    }
+
+    /// The heads that become or cease to be the first row from `old` to `new`: a head under another
+    /// row has the hairline above it, and is that much taller.
+    private static func headsMovedFirst(_ old: [Entry], _ new: [Entry]) -> Set<String> {
+        guard old.first.flatMap(id) != new.first.flatMap(id) else { return [] }
+        return Set([old.first, new.first].compactMap { entry -> String? in
+            guard case .head? = entry else { return nil }
+            return entry.flatMap(id)
+        })
+    }
+
+    /// The row at the top of what shows, or, `new` without it, the first row shown under it that
+    /// `new` keeps, and how far into that row the top of what shows is (negative for a row under the
+    /// top): what ``apply(_:changed:)`` keeps in place while rows go and come around it. None of them
+    /// kept, the last row above them that `new` keeps, its bottom at the top, so the gap closes where
+    /// the person was and the next row kept shows at the top; none above kept either, `new`'s first
+    /// row at the top. Nil while the list's first row is at the top, or nothing shows: rows arriving
+    /// above then show.
+    private func visibleTop(keptIn new: [Entry]) -> (id: String, into: Double)? {
+        let shown = visibleRect, top = row(at: NSPoint(x: shown.minX, y: shown.minY))
+        guard shown.minY > 0, entries.indices.contains(top) else { return nil }
+        let kept = Set(new.compactMap(Self.id))
+        func keeps(_ row: Int) -> Bool { Self.id(entries[row]).map(kept.contains) ?? false }
+        if let row = (top ..< max(top, rows(in: shown).upperBound)).first(where: keeps), let id = Self.id(entries[row]) { return (id, Double(shown.minY - rect(ofRow: row).minY)) }
+        guard let row = (0 ..< top).last(where: keeps), let id = Self.id(entries[row]) else { return new.first.flatMap(Self.id).map { (id: $0, into: 0) } }
+        return (id, Double(rect(ofRow: row).height))
+    }
+
+    /// The table's layout pass never scrolls the list: after rows go or come, macOS 15's places the
+    /// rows on screen again from the estimate and scrolls by it, on some runs. What shows stays where
+    /// the person or the app put it, as far as the rows reach.
+    override public func layout() {
+        let top = visibleRect.minY
+        super.layout()
+        if visibleRect.minY != top { show(from: top) }
+    }
+
+    /// A list at its top stays at its top as the table prepares the rows coming into view. Preparing
+    /// them, the table places again the rows it placed by an estimate of their height (their average:
+    /// rows that came out of view) and scrolls the list by what it misjudged (measured on macOS 26 and
+    /// 27: a list sent from 300 pt to its top after an apply was left 0.61 or 37.61 pt down), which
+    /// hides its first rows; that scroll is undone. Nothing else is: a scrolled list is never moved
+    /// here (measured on macOS 26: a scroll by 150 pt either way moved it once, to its aim).
+    override public func prepareContent(in rect: NSRect) {
+        guard visibleRect.minY <= 0 else { return super.prepareContent(in: rect) }
+        super.prepareContent(in: rect)
+        if visibleRect.minY > 0 { show(from: 0) }
+    }
+
+    /// The list scrolled to show from its point `y` down, as far as its rows reach: `scroll(to:)`
+    /// takes any point, so a row kept from above the rows that went, with too few rows after it,
+    /// would leave bare surface under the rows' end.
+    private func show(from y: Double) {
+        guard let scroll = enclosingScrollView else { return }
+        let clip = scroll.contentView
+        var bounds = clip.bounds
+        bounds.origin.y = convert(NSPoint(x: 0, y: y), to: clip).y
+        clip.scroll(to: clip.constrainBoundsRect(bounds).origin)
+        scroll.reflectScrolledClipView(clip)
     }
 
     /// Each row on screen lit as the pointer is over it now: rows that moved under a still pointer,
