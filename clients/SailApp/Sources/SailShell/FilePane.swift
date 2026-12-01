@@ -8,9 +8,7 @@ import SailTerminalWire
 /// only by ⌘S, following the file while clean and never replacing typed text by itself (the spec
 /// `sail-app-reads-a-file-and-opens-it-at-a-line-from-the-terminal`). Its title is the path, the
 /// folder quiet, with a 6 pt dot while unsaved; under it the one line when the file changed or went
-/// underneath; then the text, or the sentence saying why there is none. A file on this Mac is only
-/// read for now: never typed in, so never unsaved, and ⌘S, which writes only unsaved text, writes
-/// nothing.
+/// underneath; then the text, or the sentence saying why there is none.
 @MainActor
 final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     static let titleHeight = 30.0, lineHeight = 30.0, points = 12.0, barFor = 10.0, updatedFor = 3.0
@@ -20,8 +18,6 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// delegate heard first.
     private var file: OpenFile
     let workspace: String
-    /// Only read: a file of this Mac's, whose source writes nothing.
-    let readOnly: Bool
     var look: Look {
         didSet { if look != oldValue { paint() } }
     }
@@ -97,10 +93,9 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     private var applying = false
     var clock: @MainActor () -> Double = { CACurrentMediaTime() }
 
-    init(path: FileName, entry: FileEntry, workspace: String, readOnly: Bool = false, look: Look, mono: LabelFont) {
+    init(path: FileName, entry: FileEntry, workspace: String, look: Look, mono: LabelFont) {
         file = OpenFile(path: path, entry: entry)
         self.workspace = workspace
-        self.readOnly = readOnly
         self.look = look
         self.mono = mono
         editor = PaneTextView(usingTextLayoutManager: true)
@@ -315,9 +310,9 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     // MARK: What the person does
 
     /// ⌘S: the checked save; not connected, it says so and writes nothing; under way, it is saved
-    /// again once that one is answered. A file only read has nothing to save, whole or not.
+    /// again once that one is answered.
     @objc func saveDocument(_: Any?) {
-        guard !readOnly, let text = textToWrite() else { return }
+        guard let text = textToWrite() else { return }
         act { [taken] in $0.save(text, taken: taken) }
         if file.clean { finishLeaving() }
     }
@@ -571,7 +566,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
                 allArrived = true
                 editableWhenIn()
             case .whole:
-                editor.isEditable = !readOnly
+                editor.isEditable = true
                 numbers.invalidate()
                 if let line = pendingLine { go(toLine: line) }
             case let .replaced(text, units, chosen): replace(with: text, units: units, undoable: chosen)

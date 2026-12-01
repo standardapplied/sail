@@ -86,8 +86,8 @@ public struct FilesLine: Equatable, Sendable {
 
     /// The line for `tree` with its connection at `phase`, at `now` in the tree's seconds; nil when
     /// nothing is to be said. `time` names an instant in those seconds as a time of day. ⌥⌘N is
-    /// named only while `treeHoldsKeys`, the one place New File reaches, and never on this Mac, whose
-    /// files are only read. A folder inside that this Mac's privacy keeps Sail out of is said with
+    /// named only while `treeHoldsKeys`, the one place New File reaches. A folder inside that this
+    /// Mac's privacy keeps Sail out of is said with
     /// Open Settings, as its note row cannot offer it.
     public init?(tree: FileTree, phase: FilesSession.Phase, workspace: String, at now: Double, treeHoldsKeys: Bool, time: (Double) -> String) {
         let shown = tree.rootKnown
@@ -123,7 +123,7 @@ public struct FilesLine: Equatable, Sendable {
             let name = tree.shownName(of: unsettled.path)
             self.init(words: unsettled.shownAsOf.map { "\(name) keeps changing; shown as of \(time($0))." } ?? "\(name) keeps changing.", mark: .waiting)
         } else if tree.folders[tree.root]?.entries.isEmpty == true {
-            self.init(words: "\(tree.rootName) is empty.\(treeHoldsKeys && !tree.onThisMac ? Shortcut.said("n", option: true, command: true).map { " \($0) makes a file." } ?? "" : "")", mark: .none)
+            self.init(words: "\(tree.rootName) is empty.\(treeHoldsKeys ? Shortcut.said("n", option: true, command: true).map { " \($0) makes a file." } ?? "" : "")", mark: .none)
         } else if let refused = tree.refusals.filter({ tree.offersSettings($0.value) }).min(by: { $0.key.description < $1.key.description }) {
             self.init(words: refused.value.words, mark: .bad, action: .openSettings)
         } else if !tree.followsAll {

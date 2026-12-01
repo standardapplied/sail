@@ -45,7 +45,7 @@ extension WorkbenchView {
                 if let view { self?.showFile(path, entry, in: view, line: line) }
             })
         }
-        let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, readOnly: panel.tree.onThisMac, look: look, mono: labels)
+        let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, look: look, mono: labels)
         pane.wantsLayer = true
         pane.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         pane.send = { [weak panel] frames in panel?.send(frames) }

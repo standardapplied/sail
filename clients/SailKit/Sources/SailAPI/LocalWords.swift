@@ -82,7 +82,14 @@ public enum LocalWords {
         "\(name) is a whole disk. Add a folder on it."
     }
 
-    /// What Files says when a local file would be made, renamed, moved or deleted: a later step.
-    public static let onlyReads = "Sail only reads files on \(Device.mac.this)."
+    /// What Files says when this Mac, or the permissions of what is there, keep Sail from making,
+    /// saving, renaming, moving or deleting in `name`, the folder macOS asks about: the same words
+    /// for both, as ``mayNotRead(_:)``'s.
+    public static func mayNotChange(_ name: String) -> String {
+        "Sail may not change \(name)."
+    }
+
+    /// What Files says when asked what git says changed in a local workspace.
+    public static let noChanges = "Sail does not show git's changes on \(Device.mac.this)."
 }
 #endif

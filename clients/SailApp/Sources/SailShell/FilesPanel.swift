@@ -124,15 +124,13 @@ final class FilesPanel: NSView {
         )
     }
 
-    /// The files of `local`, a workspace of this Mac's, read from its folder on this Mac's disk with
-    /// `home` the person's by its real path: read only, so its rows offer no making, renaming,
-    /// moving or deleting, and take no drop.
+    /// The files of `local`, a workspace of this Mac's, read and changed in its folder on this Mac's
+    /// disk with `home` the person's by its real path, by the same frames and rules as a runner's.
     convenience init(local: LocalWorkspace, home: String, look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double = FilesPanel.monotonic) {
         self.init(
             project: "", workspace: local.name, place: .local(local), source: { LocalFiles(folder: local.path, named: local.name, home: home) },
             tree: { FileTree(folder: FileName(local.path), named: local.name, home: home, openedAt: $0) }, look: look, mono: mono, titleFont: titleFont, clock: clock
         )
-        list.moves = nil
     }
 
     private init(
@@ -976,7 +974,6 @@ extension FilesPanel {
     /// What a row offers on its ⋯ and in its context menu, each the File menu's own with its key.
     func rowActions(_ path: FileName) -> [SailList.Action] {
         let reveal = SailList.Action("Reveal in Terminal", onRow: false, enabled: { [weak self] in self?.pasteInTerminal() != nil }) { [weak self] in self?.reveal(from: path) }
-        guard !tree.onThisMac else { return [reveal] }
         return [
             SailList.Action("New File", key: "n", modifiers: [.option, .command], onRow: false) { [weak self] in self?.beginNew(folder: false, at: path) },
             SailList.Action("New Folder", key: "n", modifiers: [.shift, .command], onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },
@@ -1284,7 +1281,6 @@ extension FilesPanel: NSMenuItemValidation {
     /// to a name field, the file pane and a terminal; New with no row chosen makes at the root.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard window?.firstResponder === list, naming == nil, question == nil else { return false }
-        if tree.onThisMac, item.action != #selector(revealInTerminal(_:)) { return false }
         switch item.action {
         case #selector(newFile(_:)), #selector(newFolder(_:)): return true
         case #selector(revealInTerminal(_:)): return chosenPath != nil && pasteInTerminal() != nil
