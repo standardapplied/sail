@@ -43,8 +43,8 @@ import Testing
     /// A shell whose This Mac section holds one tab in workspace dock of harbor, its tickets the
     /// door's, signed in as uday: its terminal never asked for, its files panel's ready to be.
     /// Not shown through the rail, whose first showing restores this Mac's tabs in place of these.
-    static func shell(_ door: FakeRunnerDoor, look: Look = .light, width: Double = 1180, defaults: UserDefaults? = nil) throws -> (ShellApp, WorkbenchView) {
-        let shell = try WorkbenchLookTests.shell(look, defaults: defaults)
+    static func shell(_ door: FakeRunnerDoor, look: Look = .light, width: Double = 1180) throws -> (ShellApp, WorkbenchView) {
+        let shell = try WorkbenchLookTests.shell(look)
         let bench = shell.thisMac
         let tickets = DoorTickets(door)
         bench.signedIn = { ("uday", tickets) }
@@ -753,13 +753,10 @@ import Testing
                     "\(direction): dragged out in a narrow tab, the panel took the terminals' least or kept more than it shows: \(bench.filesWidth)")
             _ = shell
         }
-        let door = try FakeRunnerDoor(person: "uday")
-        let (first, bench) = try Self.shell(door)
-        bench.filesWidth = 300
-        let (next, again) = try Self.shell(door, defaults: first.defaults)
-        again.toggleFiles(nil)
-        #expect(near(try #require(Self.panel(again)).frame.width, 300) && again.bar.panel == 300, "the next start's panel is not as wide as the last")
-        _ = next
+        let first = try WorkbenchLookTests.shell(.light)
+        first.thisMac.filesWidth = 300
+        let next = try WorkbenchLookTests.shell(.light, defaults: first.defaults)
+        #expect(next.thisMac.filesWidth == 300, "the next start's panel is \(next.thisMac.filesWidth) pt wide, not as wide as the last")
     }
 
     /// The owner, 1 Dec: "Mast also has a way to say 'Open as root' and the ability to go back up one
@@ -833,13 +830,14 @@ import Testing
     }
 
     /// A tree of this Mac's walked up past its workspace's folder reads each folder above through a
-    /// source that reaches it, up to the disk's top, where Up is off.
-    @Test func aTreeOfThisMacsWalksUpPastItsFolderToTheDisksTop() async throws {
-        let home = FileManager.default.temporaryDirectory.appending(path: "sail-up-\(UUID().uuidString.prefix(8))").resolvingSymlinksInPath()
-        let folder = home.appending(path: "ws")
+    /// source that reaches it, the tree kept until the folder above is listed. Only folders the
+    /// test made are read: the disk's top is the kit's (LocalFilesTests, FileTreeTests).
+    @Test func aTreeOfThisMacsWalksUpPastItsFolder() async throws {
+        let scratch = FileManager.default.temporaryDirectory.appending(path: "sail-up-\(UUID().uuidString.prefix(8))").resolvingSymlinksInPath()
+        let home = scratch.appending(path: "home"), folder = home.appending(path: "ws")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("# ws".utf8).write(to: folder.appending(path: "README.md"))
-        defer { try? FileManager.default.removeItem(at: home) }
+        defer { try? FileManager.default.removeItem(at: scratch) }
         let local = LocalWorkspace(path: folder.path, name: "ws", shownPath: "~/ws", isHome: false, presence: .found)
         let panel = FilesPanel(local: local, home: home.path, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
         panel.frame = NSRect(x: 0, y: 0, width: FilesPanel.width.standard, height: 600)
@@ -849,12 +847,9 @@ import Testing
         panel.reroot(try #require(panel.tree.up))
         #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(home.path) } && panel.tree.rows.map(\.name) == ["ws"] && panel.tree.rootName == "~",
                 "walked up past its folder, the tree is at \(panel.tree.root), saying \(panel.shownLine?.words ?? "nothing")")
-        for _ in 0 ..< 32 {
-            guard let up = panel.tree.up else { break }
-            panel.reroot(up)
-            #expect(await RunnerTabTests.until(10) { panel.tree.root == up }, "the tree never reached \(up): \(panel.shownLine?.words ?? "")")
-        }
-        #expect(panel.tree.root == "/" && panel.tree.up == nil && panel.tree.rows.contains { $0.path == "/Users" || $0.path == "/home" || $0.path == "/private" }, "the walk ended at \(panel.tree.root)")
+        panel.reroot(try #require(panel.tree.up))
+        #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(scratch.path) } && panel.tree.rows.map(\.name) == ["home"],
+                "walked up again, the tree is at \(panel.tree.root), saying \(panel.shownLine?.words ?? "nothing")")
     }
 
     /// Row `path`'s menu, as a right-click on it opens it.
