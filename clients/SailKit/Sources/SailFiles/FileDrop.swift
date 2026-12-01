@@ -429,7 +429,7 @@ public final class FileDrop: Sendable {
     /// What an answer that some of the drop is in place says: in place but not saved, only part, or
     /// some and maybe more, as any other kind is read, so nothing is offered to be sent again unless
     /// the runner said the rest was not added.
-    private static func inPlace(
+    static func inPlace(
         _ kind: FileRefusal, landed: Int64, names: [FileName], message: String, _ totals: DropWalk.Totals
     ) -> Outcome {
         switch kind {

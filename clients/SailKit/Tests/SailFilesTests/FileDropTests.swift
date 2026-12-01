@@ -407,18 +407,14 @@ import Testing
         #expect(await drop.run() == .unsure(landed: 1, names: ["a.txt"], message: words))
     }
 
-    /// A drop answered in place with a kind the kit does not read as only part ends unsure, offering
-    /// nothing to send again, as any of the rest may be in place.
-    @Test func aDropInPlaceOfAnotherKindOffersNothingToSendAgain() async throws {
+    /// An answer in place of a kind that is neither only part nor unsaved is read as unsure,
+    /// offering nothing to send again, as any of the rest may be in place: the decoder refuses such a
+    /// kind on the wire today, so the kit fails safe should one ever pass it.
+    @Test func anAnswerInPlaceOfAnotherKindOffersNothingToSendAgain() {
         let words = "Part of the drop is in place, at least 1 of 2: a.txt."
-        let door = try FakeRunnerDoor()
-        door.answerLandings(.dropInPlace(kind: .failed, landed: 1, names: ["a.txt"], message: words))
-        let disk = try Disk()
-        let drop = Self.drop(
-            door,
-            [try disk.file("a.txt", [1]), try disk.file("b.txt", [2])]
-        )
-        #expect(await drop.run() == .unsure(landed: 1, names: ["a.txt"], message: words))
+        let totals = DropWalk.Totals(items: 2, bytes: 2, skipped: 0, tops: ["a.txt", "b.txt"])
+        #expect(FileDrop.inPlace(.failed, landed: 1, names: ["a.txt"], message: words, totals) == .unsure(landed: 1, names: ["a.txt"], message: words))
+        #expect(FileDrop.inPlace(.partly, landed: 1, names: ["a.txt"], message: words, totals) == .partly(landed: 1, names: ["a.txt"], rest: ["b.txt"], message: words))
     }
 
     /// A drop cancelled while the runner's refusal is awaited ends refused, in the runner's words.
