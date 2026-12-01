@@ -1014,11 +1014,12 @@ A thin client, a Mac that drives a box but runs no control plane, is set up sepa
 hostname, or `~/.ssh/config` alias. The release pipeline builds `sail-darwin-arm64` alongside
 `sail-linux-amd64`. `install.sh` detects the platform, verifies the magic bytes and the
 SHA-256, and strips the Gatekeeper quarantine flag. Every download it makes rides out a short
-outage of the release host: curl retries a failed connection or transfer, and an HTTP 408, 429 or
-5xx, with growing waits for about a minute, and ends an attempt that sends nothing for 15 seconds.
-Any other HTTP answer (a 404, a 403) is refused at once; a host still failing after the minute is
-refused naming the URL and curl's reason. A checksum that is not a SHA-256 is refused, and nothing
-is installed unverified.
+outage of the release host: curl retries a failed connection or transfer, and an HTTP 408, 429,
+500, 502, 503 or 504, with growing waits for about a minute; it gives up on a connection not made in
+10 seconds and on a transfer that has stalled for about 15. Any other HTTP answer (a 404, a 403, a
+501) is refused at once; a host still failing after the minute is refused naming the URL and curl's
+reason. A version that is not one (`1.2.3`, `v1.2.3`, `1.2.3-rc.1`) is refused before anything is
+fetched, and a checksum that is not a SHA-256 is refused, so nothing is installed unverified.
 
 ## Provisioning and execution engine
 

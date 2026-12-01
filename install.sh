@@ -13,6 +13,8 @@ readonly RELEASES="https://github.com/${GITHUB_REPO}/releases/download"
 readonly INSTALL_DIR="/usr/local/bin"
 readonly FETCH_SECONDS=60
 readonly STALL_SECONDS=15
+readonly CONNECT_SECONDS=10
+readonly VERSION_PATTERN='^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
 readonly BINARY="sail"
 
 # --- Colors (disabled if not a TTY) ---
@@ -29,19 +31,16 @@ info()  { echo -e "${BOLD}$1${RESET}"; }
 ok()    { echo -e "${GREEN}$1${RESET}"; }
 fail()  { echo -e "${RED}$1${RESET}" >&2; exit 1; }
 
-# Downloads $1 into $2, or refuses: with $3 at once when the host has no such file; naming $4 and
-# curl's reason once curl's growing waits (1, 2, 4... s) have spent FETCH_SECONDS on any other
-# failure. Without -f an HTTP error is no curl error, so a 404 is not retried. The retry budget
-# never cuts an attempt under way, so a stalled one ends after STALL_SECONDS without a byte; no
-# --max-time, which would cut an honest slow download of the 64 MB binary.
+# Without -f an HTTP error is no curl error, so a 404 is refused at once, not retried.
+# No --max-time: it would cut an honest slow download of the 64 MB binary.
 fetch() {
-  local code
-  code=$(curl -sSL --connect-timeout 10 --speed-limit 1 --speed-time "$STALL_SECONDS" \
-    --retry 100 --retry-all-errors --retry-max-time "$FETCH_SECONDS" \
-    -w '%{http_code}' -o "$2" "$1" 2> "$WORK/curl.err") \
-    || fail "Could not download $4 from $1: $(tail -n 1 "$WORK/curl.err")"
-  [ "$code" != 404 ] || fail "$3"
-  [ "$code" = 200 ] || fail "Could not download $4 from $1: HTTP $code"
+  local url=$1 out=$2 missing=$3 what=$4 code
+  code=$(curl -sSL --connect-timeout "$CONNECT_SECONDS" --speed-limit 1 \
+    --speed-time "$STALL_SECONDS" --retry 100 --retry-all-errors --retry-max-time "$FETCH_SECONDS" \
+    -w '%{http_code}' -o "$out" "$url" 2> "$WORK/curl.err") \
+    || fail "Could not download $what from $url: $(tail -n 1 "$WORK/curl.err")"
+  [ "$code" != 404 ] || fail "$missing"
+  [ "$code" = 200 ] || fail "Could not download $what from $url: HTTP $code"
 }
 
 # --- Platform detection ---
@@ -70,7 +69,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 # --- Resolve version ---
-VERSION="${1:-latest}"
+VERSION="${1-latest}"
 
 if [ "$VERSION" = "latest" ]; then
   info "Fetching latest version..."
@@ -80,6 +79,7 @@ if [ "$VERSION" = "latest" ]; then
     | head -1 | tr -d '", ' | sed 's/tag_name://' | sed 's/^v//')
   [ -n "$VERSION" ] || fail "Could not determine latest version from GitHub."
 fi
+[[ $VERSION =~ $VERSION_PATTERN ]] || fail "Not a Sail version: \"$VERSION\""
 
 # Normalize: strip leading 'v' for display, add for URL
 case "$VERSION" in

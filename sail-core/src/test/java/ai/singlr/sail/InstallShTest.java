@@ -18,6 +18,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,6 +40,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -256,12 +259,88 @@ class InstallShTest {
     assertNothingLeft();
   }
 
+  /**
+   * A connection never made is given up after the connect time: a full accept queue makes Linux
+   * drop the SYN, and the stall time does not cover the connect, so without it each attempt waits
+   * out the kernel's SYN retries, over two minutes.
+   */
+  @Test
+  @EnabledOnOs(value = OS.LINUX, disabledReason = "only Linux drops a SYN to a full accept queue")
+  void aHostThatNeverTakesTheConnectionIsRefusedOnceTheBudgetIsSpent() throws Exception {
+    var loopback = InetAddress.getLoopbackAddress();
+    try (var full = new ServerSocket(0, 1, loopback);
+        var first = new Socket(loopback, full.getLocalPort());
+        var second = new Socket(loopback, full.getLocalPort())) {
+      var releases = "http://127.0.0.1:" + full.getLocalPort();
+
+      var ended =
+          install(
+              Map.of(
+                  "RELEASES", "\"" + releases + "\"", "FETCH_SECONDS", "2", "CONNECT_SECONDS", "1"),
+              "9.9.9");
+
+      assertEquals(1, ended.exit(), ended.stdout() + ended.stderr());
+      assertTrue(
+          ended
+              .stderr()
+              .contains(
+                  "Could not download "
+                      + ASSET
+                      + " from "
+                      + releases
+                      + BINARY_PATH
+                      + ": curl: (28) Failed to connect"),
+          ended.stderr());
+      assertNothingLeft();
+    }
+  }
+
+  /** What is not a version could reach another repository's release, or wait out the budget. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "../../../../../../other/repo/releases/download/v1",
+        "9.9 .9",
+        "",
+        "-K/etc/passwd",
+        "v9.9.9/../v1.0.0"
+      })
+  void aVersionThatIsNotOneIsRefusedBeforeAnythingIsFetched(String version) throws Exception {
+    answers.put(BINARY_PATH, List.of(whole(BINARY)));
+    answers.put(CHECKSUM_PATH, List.of(whole(checksum())));
+
+    var ended = install(Map.of(), version);
+
+    assertEquals(1, ended.exit(), ended.stdout() + ended.stderr());
+    assertEquals("Not a Sail version: \"" + version + "\"\n", ended.stderr());
+    assertEquals(Map.of(), Map.copyOf(asked));
+    assertNothingLeft();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"v9.9.9", "9.9.9-rc.1"})
+  void aVersionWithItsVOrAPreReleaseIsInstalled(String version) throws Exception {
+    var tag = version.startsWith("v") ? version : "v" + version;
+    var binaryPath = "/" + tag + "/" + ASSET;
+    answers.put(binaryPath, List.of(whole(BINARY)));
+    answers.put(binaryPath + ".sha256", List.of(whole(checksum())));
+
+    var ended = install(Map.of(), version);
+
+    assertEquals(0, ended.exit(), ended.stdout() + ended.stderr());
+    assertInstalled();
+  }
+
   private Child.Ended install(Map<String, String> constants) throws Exception {
+    return install(constants, "9.9.9");
+  }
+
+  private Child.Ended install(Map<String, String> constants, String version) throws Exception {
     var rewrites = new LinkedHashMap<String, String>();
     rewrites.put("RELEASES", "\"" + url("") + "\"");
     rewrites.put("INSTALL_DIR", "\"" + bin + "\"");
     rewrites.putAll(constants);
-    var builder = new ProcessBuilder("/bin/bash", copyOfTheInstaller(rewrites).toString(), "9.9.9");
+    var builder = new ProcessBuilder("/bin/bash", copyOfTheInstaller(rewrites).toString(), version);
     builder.environment().put("TMPDIR", tmp.toString());
     return Child.run(builder);
   }

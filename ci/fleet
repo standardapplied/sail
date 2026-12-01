@@ -425,16 +425,22 @@ apt_held_off() {
   done
 }
 
+# Runs main's install.sh for $3 on the box from a file: curl cannot take back what a retry already
+# wrote into a pipe, so bash would run the cut part and then the whole script after it.
+install_from_main() {
+  on "$1" "$2" "f=\$(mktemp) && curl -fsSL --retry 5 --retry-all-errors --retry-max-time 60 --connect-timeout 10 --speed-limit 1 --speed-time 15 -o \"\$f\" https://raw.githubusercontent.com/standardapplied/sail/main/install.sh && bash \"\$f\" $3; s=\$?; rm -f \"\$f\"; [ \$s = 0 ]"
+}
+
 install_box() {
   local run=$1 box=$2 version=$3 release
   quiets_apt "$run" "$box" || return 1
   if [[ -f $version ]]; then
     release=$("$version" -V | awk '{print $2}')
-    on "$run" "$box" "curl -fsSL --retry 5 --retry-all-errors --retry-max-time 60 --connect-timeout 10 https://raw.githubusercontent.com/standardapplied/sail/main/install.sh | bash -s $release"
+    install_from_main "$run" "$box" "$release" || return 1
     gc compute scp "$version" "$(vm "$run" "$box"):/tmp/sail-candidate" --zone "$ZONE"
     on "$run" "$box" "sudo sail upgrade --binary /tmp/sail-candidate && sudo sha256sum \"\$(command -v sail)\""
   else
-    on "$run" "$box" "curl -fsSL --retry 5 --retry-all-errors --retry-max-time 60 --connect-timeout 10 https://raw.githubusercontent.com/standardapplied/sail/main/install.sh | bash -s $version && sail -V"
+    install_from_main "$run" "$box" "$version" && on "$run" "$box" "sail -V"
   fi
 }
 

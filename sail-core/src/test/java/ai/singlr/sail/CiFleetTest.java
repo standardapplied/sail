@@ -1011,6 +1011,14 @@ class CiFleetTest {
     executable(box.resolve("sudo"), "exec \"$@\"\n");
     executable(box.resolve("sleep"), "exit 0\n");
     executable(
+        box.resolve("curl"),
+        """
+        while (( $# )); do [[ $1 == -o ]] && out=$2; shift; done
+        [[ -n ${out:-} ]] || { echo "curl: the installer would go straight into a pipe" >&2; exit 2; }
+        printf '%s\\n' 'echo "install $*" >> "$FLEET_TEST/events-$BOX"' \\
+          'echo "$0" > "$FLEET_TEST/installer-$BOX"' > "$out"
+        """);
+    executable(
         box.resolve("systemctl"),
         """
         case $1 in
@@ -1028,7 +1036,7 @@ class CiFleetTest {
             + """
             case $2 in
               *"disable --now"*) PATH=$FLEET_TEST/box:$PATH BOX=$1 exec bash -c "$2" ;;
-              *"install.sh | bash -s"*) echo install >> "$FLEET_TEST/events-$1" ;;
+              *"main/install.sh"*) PATH=$FLEET_TEST/box:$PATH BOX=$1 exec bash -c "$2" ;;
             esac
             """
             + answersTimers());
@@ -1042,9 +1050,11 @@ class CiFleetTest {
               "systemctl disable --now " + TIMERS,
               "upgrade activating",
               "upgrade inactive",
-              "install"),
+              "install 0.76.0"),
           Files.readAllLines(dir.resolve("events-" + name)),
           name);
+      var installer = Path.of(Files.readString(dir.resolve("installer-" + name)).strip());
+      assertFalse(Files.exists(installer), installer + " was left on " + name);
     }
     assertTrue(
         report("quiet").contains("PASS no box runs Ubuntu's daily package timers"),
