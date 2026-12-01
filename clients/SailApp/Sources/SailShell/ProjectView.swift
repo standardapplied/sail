@@ -455,8 +455,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         createRow = (create.existing, look, row)
         let room = PageColumn.frame(width: Double(bounds.width)).width - 2 - RowStyle.list.leading - RowStyle.list.trailing
         let height = row.height(room: bounds.width > 0 ? room : CreateRow.column + CreateRow.gap + Double(row.buttons.fittingSize.width))
-        let paint: RowPaint = refused ? .refused : .naming
-        return SailList.Item(id: Self.createID, name: "", voice: "A new workspace's name", content: row, height: height, paint: paint, full: true)
+        return SailList.Item(id: Self.createID, name: "", voice: "A new workspace's name", content: row, height: height, paint: .still, full: true)
     }
 
     /// The keys the foot shows now.

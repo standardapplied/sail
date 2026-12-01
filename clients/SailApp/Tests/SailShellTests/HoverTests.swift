@@ -138,7 +138,7 @@ import Testing
     }
 
     /// A rail item under the pointer takes the hover fill on its wash and its icon in ink; the
-    /// chosen one keeps its own wash.
+    /// chosen one keeps its tile.
     @Test func aRailItemUnderThePointerTakesTheHoverFill() throws {
         let look = Look.light, rail = Rail(look: look)
         rail.show(.workspaces)
@@ -147,7 +147,7 @@ import Testing
         Hover.put(over: sessions, true)
         Hover.put(over: workspaces, true)
         #expect(rail.wash(.sessions)?.layer?.backgroundColor == NSColor(look.fillHover).cgColor, "the item under the pointer is not washed")
-        #expect(rail.wash(.workspaces)?.layer?.backgroundColor == NSColor(Tint(look.chromeWash)).cgColor, "the chosen item lost its wash")
+        #expect(rail.wash(.workspaces)?.layer?.backgroundColor == NSColor(look.fillChosen).cgColor, "the chosen item lost its tile")
         let cell = try #require(sessions.cell)
         cell.highlight(true, withFrame: sessions.bounds, in: sessions)
         #expect(rail.wash(.sessions)?.layer?.backgroundColor == NSColor(look.fillPressed).cgColor, "a click's press drew no pressed fill")
@@ -189,7 +189,7 @@ import Testing
         let look = Look.light, window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
         let check = AgentCheck("Claude Code", look: look)
         let row = NewSessionRow(.shell, name: "Shell", line: "", tile: .icon(.terminal), chosen: false, off: false, look: look, mono: try LabelFont(directory: LookTests.fonts), direction: .leftToRight)
-        for (view, fill) in [(check as NSView, { check.paint.fill }), (row, { row.fill })] {
+        for (view, fill) in [(check as NSView, { check.paint.fill }), (row, { row.press })] {
             view.frame = NSRect(x: 0, y: 0, width: 240, height: NewSessionView.row)
             window.contentView?.addSubview(view)
             defer { view.removeFromSuperview() }
@@ -205,8 +205,38 @@ import Testing
         }
     }
 
+    /// The chosen New Session row, in both looks: on the chosen tile, its check at the end in ink
+    /// and not one accent pixel in the row; a press held on it lays the pressed fill over the tile,
+    /// so the row takes more ink than at rest rather than less.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func aChosenNewSessionRowHasAnInkCheckAndItsPressShows(_ name: String, _ look: Look) throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        let row = NewSessionRow(.shell, name: "Shell", line: "", tile: .icon(.terminal), chosen: true, off: false, look: look, mono: try LabelFont(directory: LookTests.fonts), direction: .leftToRight)
+        row.frame = NSRect(x: 0, y: 0, width: 240, height: NewSessionView.row)
+        window.contentView?.addSubview(row)
+        #expect(row.fill == look.fillChosen && row.drawnMarks == [.chosenTile], "\(name): the chosen row counts \(row.drawnMarks)")
+        let scale = 2.0, rest = try FilesChangeTests.drawn(row, scale: scale)
+        let ink = try #require(NSColor(look.text).usingColorSpace(.sRGB))
+        var accented = 0, inked = 0
+        for x in 0 ..< rest.pixelsWide {
+            for y in 0 ..< rest.pixelsHigh {
+                guard let pixel = rest.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.alphaComponent > 0.3 else { continue }
+                if pixel.redComponent - pixel.greenComponent > 0.25 && pixel.redComponent - pixel.blueComponent > 0.3 { accented += 1 }
+                let near = abs(pixel.redComponent - ink.redComponent) + abs(pixel.greenComponent - ink.greenComponent) + abs(pixel.blueComponent - ink.blueComponent) < 0.3
+                if near && Double(x) / scale > 240 - NewSessionRow.gap - NewSessionRow.check { inked += 1 }
+            }
+        }
+        #expect(accented == 0 && inked > 0, "\(name): \(accented) accent pixels in the chosen row, \(inked) ink pixels in its check")
+        let middle = NSPoint(x: 160, y: row.bounds.midY)
+        row.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: middle, in: row))
+        let held = try FilesChangeTests.drawn(row, scale: scale)
+        row.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: middle, in: row))
+        let alpha = { (image: NSBitmapImageRep) in Double(image.colorAt(x: Int(160 * scale), y: Int(Double(row.bounds.midY) * scale))?.alphaComponent ?? 0) }
+        #expect(alpha(held) > alpha(rest) + 0.05, "\(name): the chosen row pressed is \(alpha(held)) ink, at rest \(alpha(rest))")
+    }
+
     /// What a chat's card offers to click answers the pointer: a choice stands on a row's hover
-    /// fill (a chosen one keeps the soft accent), and the Always Allow line's words and chevron
+    /// fill (a chosen one stands on the chosen tile), and the Always Allow line's words and chevron
     /// step up to the secondary ink.
     @Test func aCardsChoicesAndItsLineAnswerThePointer() throws {
         let ink = try ChatPaneTests.ink, look = ink.look
@@ -215,7 +245,7 @@ import Testing
         Hover.put(over: choice, true)
         #expect(choice.fill == look.fillHover, "a choice under the pointer stands on \(String(describing: choice.fill))")
         choice.show(chosen: true, words: "")
-        #expect(choice.fill == look.fillSelected, "a chosen choice under the pointer lost its fill")
+        #expect(choice.fill == look.fillChosen, "a chosen choice under the pointer is not on the chosen tile")
         let line = Disclosure(ChatWords.alwaysKeeps, ink: ink)
         #expect(line.wordsInk == look.textTertiary)
         Hover.put(over: line, true)

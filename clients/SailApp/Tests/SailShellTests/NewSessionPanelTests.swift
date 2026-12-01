@@ -1481,17 +1481,18 @@ import Testing
     }
 
     /// Calm, in both looks: the panel's one accent fill is its primary, none where nothing starts;
-    /// its accent lines the chosen row's bar and check and, once a key is stored, the primary's
-    /// halo; no tint, no grey; and the page under it draws no more than before it opened.
+    /// its one accent line, once a key is stored, the primary's halo (the chosen row's check is
+    /// ink); the chosen row on its one chosen tile; no tint, no other grey; and the page under it
+    /// draws no more than before it opened.
     @Test(arguments: [Look.light, .dark])
     func thePanelIsCalm(_ look: Look) async throws {
         var faults: [String] = []
         try await Self.eachScene(width: 1000, look: look) { scene, panel, _ in
             let count = CalmTests.Count(marks(in: panel.view))
             let primary = panel.view.primary == nil ? 0 : 1, halo = panel.view.primary?.holdsKeys == true ? 1 : 0
-            let lines = (panel.view.rows.contains(where: \.chosen) ? 2 : 0) + halo
-            if count.fill != primary || count.line != lines || count.tint != 0 || count.neutral != 0 || count.error != 0 {
-                faults.append("\(scene): \(count), wanted \(primary) fills and \(lines) lines")
+            let tiles = panel.view.rows.contains(where: \.chosen) ? 1 : 0, lines = halo
+            if count.fill != primary || count.line != lines || count.chosen != tiles || count.tint != 0 || count.neutral != 0 || count.error != 0 {
+                faults.append("\(scene): \(count), wanted \(primary) fills, \(lines) lines and \(tiles) chosen tiles")
             }
         }
         let (view, window, _) = try await Self.listed(["workspace-agents-dock"], look: look)

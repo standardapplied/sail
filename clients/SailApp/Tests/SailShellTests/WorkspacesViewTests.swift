@@ -156,6 +156,14 @@ import Testing
         Exchange(method: "GET", path: "/v1/projects/demo/workspaces", status: 200, body: Data(#"{"project": "demo", "workspaces": [], "schema_version": 1}"#.utf8)),
     ]
 
+    /// The create row drawn as it is now: no fill at all, its corner as bare as the card under it.
+    static func theCreateRowIsBare(_ row: NSView, in view: WorkspacesView, _ said: String) throws {
+        let paint = try #require(view.project.list.row(ProjectView.createID)?.paint)
+        let image = try FilesChangeTests.drawn(row, scale: 2)
+        let corner = image.colorAt(x: image.pixelsWide - 3, y: image.pixelsHigh - 3)?.alphaComponent ?? 1
+        #expect(paint.fill(view.look) == nil && !paint.chosen && corner < 0.01, "\(said): the create row is \(paint), its corner \(corner) opaque")
+    }
+
     /// Opens harbor's create row, types `name` and presses Create; the create held by `transport`.
     static func create(_ name: String, in view: WorkspacesView, _ transport: Held) async {
         view.project.on(.newWorkspace)
@@ -497,6 +505,7 @@ import Testing
     /// the box at the row's end, clear of both lines. The open row is the design's 89 pt with its
     /// field 12 pt under the hairline. The field holds the keys when it opens, when the refusal
     /// comes back, after a redraw (the app made active again), and as typing takes the refusal away.
+    /// The open row is the field alone on the bare card, never the chosen tile, refused or not.
     @Test func aRefusalSaysWhatToDoUnderTheField() async throws {
         let server = RecordedServer([try Exchange("projects"), try Exchange("workspaces-three"), try Exchange("refusal-conflict-workspace-exists")])
         let (view, _) = try Self.view(server, width: 1000)
@@ -511,6 +520,7 @@ import Testing
         let open = try #require(view.project.list.rowView(atRow: 1, makeIfNecessary: true))
         open.layoutSubtreeIfNeeded()
         let openRow = try #require(Self.found(CreateRow.self, in: open).first)
+        try Self.theCreateRowIsBare(open, in: view, "open")
         #expect(openRow.create.namesKey, "Create does not name ⏎ while Return in its field creates")
         #expect(view.window?.makeFirstResponder(view.project.list) == true && !openRow.create.namesKey, "Create names ⏎ while Return goes to the list")
         view.project.focusField()
@@ -527,6 +537,7 @@ import Testing
         let row = try #require(view.project.list.rowView(atRow: 1, makeIfNecessary: true))
         row.layoutSubtreeIfNeeded()
         let create = try #require(Self.found(CreateRow.self, in: row).first)
+        try Self.theCreateRowIsBare(row, in: view, "refused")
         let showLine = try #require(create.showLine)
         let words = Self.found(NSTextField.self, in: showLine).map(\.stringValue) + Self.found(NSButton.self, in: showLine).map(\.title)
         #expect(Set(words) == ["or choose another name.", "Show dock"], "\(words)")

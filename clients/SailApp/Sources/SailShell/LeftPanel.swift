@@ -115,7 +115,6 @@ package final class LeftPanel: NSView {
         self.look = look
         self.mono = mono
         list = SailList(rowStyle: .sidebar, look: look, mono: mono)
-        list.barInset = look.cardEdge == nil ? 0 : Look.hairline
         scroll = QuietScrollView(look: look)
         skeletons = [70.0, 52, 88, 60, 74].map { (tile: Skeleton(width: TilePaint.side, height: TilePaint.side, look: look), name: Skeleton(width: $0, look: look)) }
         tryAgain = SailButton("Try Again", kind: .quiet, size: .small, look: look, target: nil, action: nil)
@@ -178,7 +177,6 @@ package final class LeftPanel: NSView {
         heading.textColor = NSColor(look.text)
         list.look = look
         scroll.look = look
-        list.barInset = look.cardEdge == nil ? 0 : Look.hairline
         tryAgain.look = look
         createProject.look = look
         addWorkspace.look = look

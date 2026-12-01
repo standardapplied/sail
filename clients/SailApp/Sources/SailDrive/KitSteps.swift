@@ -96,7 +96,7 @@ extension Driver {
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
         guard await waitUntil(5, { window.isKeyWindow }) else { return (false, "the gallery's window never became key") }
-        guard let list = kit.specimens.first(where: { $0.name == "row-chosen-quiet" })?.list else { return (false, "the row sheet has no quiet chosen row") }
+        guard let list = kit.specimens.first(where: { $0.name == "row-chosen" })?.list else { return (false, "the row sheet has no chosen row") }
         list.choose("dock")
         list.layoutSubtreeIfNeeded()
         let buttons = Self.views(in: list).compactMap { $0 as? SailButton }
@@ -481,14 +481,12 @@ final class Kit {
             ])
         }
         let (rest, restHeld) = listed([.head("Yours", count: 2), .item(workspace("pier", "pier", .stopped)), .item(workspace("pier-hovered", "pier", .stopped))], .list, width: 440)
-        let (keys, keysHeld) = listed([.item(workspace("dock", "dock", .running)), .item(workspace("tide", "tide", .paused)), .item(workspace("quay", "quay", .running))], .list, width: 440)
         let (quiet, quietHeld) = listed([.item(workspace("dock", "dock", .running))], .list, width: 440)
         row("Head · rest · hover", [
             listRow("row-head", rest, restHeld, row: 0), listRow("row-rest", rest, restHeld, row: 1, id: "pier"),
             listRow("row-hover", rest, restHeld, row: 2, id: "pier-hovered", state: ["hover"]),
         ], showing: [restHeld])
-        row("Chosen, the list holding the keys", [listRow("row-chosen", keys, keysHeld, row: 0, id: "dock", state: ["focused"])], showing: [keysHeld])
-        row("Chosen, the keys elsewhere", [listRow("row-chosen-quiet", quiet, quietHeld, row: 0, id: "dock", state: ["chosen"])], showing: [quietHeld])
+        row("Chosen, the keys here or elsewhere", [listRow("row-chosen", quiet, quietHeld, row: 0, id: "dock", state: ["chosen"])], showing: [quietHeld])
     }
 
     /// The left panel's project rows, 235 wide (its 236 less the hairline), and the design's tiles.
@@ -498,14 +496,12 @@ final class Kit {
         }
         let projects: [(String, RunState?)] = [("atlas", nil), ("keel", nil), ("harbor", nil), ("demo", .noTemplate), ("quarry", .building), ("beacon", .buildFailed)]
         let (states, statesHeld) = listed(projects.map { .item(project($0.0, $0.1)) }, .sidebar, width: 235)
-        row("Rest · hover · chosen, the keys elsewhere · readiness", [
+        row("Rest · hover · chosen, the keys here or elsewhere · readiness", [
             listRow("sidebar-rest", states, statesHeld, row: 0, id: "atlas"), listRow("sidebar-hover", states, statesHeld, row: 1, id: "keel", state: ["hover"]),
-            listRow("sidebar-chosen-quiet", states, statesHeld, row: 2, id: "harbor", state: ["chosen"]),
+            listRow("sidebar-chosen", states, statesHeld, row: 2, id: "harbor", state: ["chosen"]),
             listRow("sidebar-no-template", states, statesHeld, row: 3, id: "demo"), listRow("sidebar-building", states, statesHeld, row: 4, id: "quarry"),
             listRow("sidebar-build-failed", states, statesHeld, row: 5, id: "beacon"),
         ], showing: [statesHeld])
-        let (keys, keysHeld) = listed(["harbor", "lighthouse", "marina"].map { .item(project($0, nil)) }, .sidebar, width: 235)
-        row("Chosen, the list holding the keys", [listRow("sidebar-chosen", keys, keysHeld, row: 0, id: "harbor", state: ["focused"])], showing: [keysHeld])
         let stale = { (name: String) -> SailList.Entry in
             let cell = SidebarRowCell(name, template: nil, look: self.look, mono: self.mono)
             cell.stale = true

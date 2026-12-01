@@ -501,7 +501,8 @@ import Testing
         view.stopFollowing()
     }
 
-    /// A question card made again, as a change of look makes it, shows what was chosen.
+    /// A question card made again, as a change of look makes it, shows what was chosen: the chosen
+    /// answer on the chosen tile with no edge, only its mark (a checked control) in the accent.
     @Test func aCardMadeAgainShowsWhatWasChosen() async throws {
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 12), to: 12)
         let card = try #require(Self.cards(view).first)
@@ -512,7 +513,19 @@ import Testing
         view.layoutSubtreeIfNeeded()
         let again = try #require(Self.cards(view).first)
         #expect(again !== card && again.choices[1].chosen && !again.choices[0].chosen)
-        #expect(again.choices.allSatisfy { $0.layer?.borderWidth == 0 || $0.chosen }, "a choice not chosen is boxed")
+        #expect(again.choices.allSatisfy { ($0.layer?.borderWidth ?? 0) == 0 }, "a choice is boxed")
+        let chosen = again.choices[1]
+        #expect(chosen.fill == Look.dark.fillChosen && chosen.layer?.backgroundColor == NSColor(Look.dark.fillChosen).cgColor, "the chosen answer stands on \(String(describing: chosen.fill))")
+        let scale = 2.0, image = try FilesChangeTests.drawn(chosen, scale: scale)
+        var inMark = 0, elsewhere = 0
+        for x in 0 ..< image.pixelsWide {
+            for y in 0 ..< image.pixelsHigh {
+                guard let pixel = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.alphaComponent > 0.3,
+                      pixel.redComponent - pixel.greenComponent > 0.25 && pixel.redComponent - pixel.blueComponent > 0.3 else { continue }
+                if Double(x) / scale <= ChoiceRow.pad.x + ChoiceRow.mark + 1 { inMark += 1 } else { elsewhere += 1 }
+            }
+        }
+        #expect(inMark > 0 && elsewhere == 0, "the chosen answer: \(inMark) accent pixels in its mark, \(elsewhere) elsewhere")
         view.stopFollowing()
     }
 
@@ -562,7 +575,7 @@ import Testing
         view.layoutSubtreeIfNeeded()
         let rows = view.skills.rows, second = view.skills.convert(NSPoint(x: rows[1].bounds.midX, y: rows[1].bounds.midY), from: rows[1])
         Hover.put(over: view.skills, at: second)
-        #expect(view.skills.pointed == 1 && rows[1].layer?.backgroundColor == NSColor(view.look.fillHover).cgColor && rows[0].layer?.backgroundColor == NSColor(view.look.fillSelected).cgColor, "the row under the pointer is not on the hover fill")
+        #expect(view.skills.pointed == 1 && rows[1].layer?.backgroundColor == NSColor(view.look.fillHover).cgColor && rows[0].layer?.backgroundColor == NSColor(view.look.fillChosen).cgColor, "the row under the pointer is not on the hover fill")
         Hover.put(over: view.skills, false)
         _ = view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.moveDown(_:)))
         _ = view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:)))
