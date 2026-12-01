@@ -7,14 +7,13 @@ set -euo pipefail
 #   curl -fsSL https://raw.githubusercontent.com/standardapplied/sail/main/install.sh | bash
 #   bash install.sh 0.11.2          # install specific version
 #   bash install.sh v0.11.2         # also works with v prefix
-# SAIL_RELEASES, SAIL_INSTALL_DIR and SAIL_FETCH_SECONDS point it at a stand-in release host and
-# directory, and shorten its patience, for its tests.
 
-GITHUB_REPO="standardapplied/sail"
-RELEASES="${SAIL_RELEASES:-https://github.com/${GITHUB_REPO}/releases/download}"
-INSTALL_DIR="${SAIL_INSTALL_DIR:-/usr/local/bin}"
-FETCH_SECONDS="${SAIL_FETCH_SECONDS:-60}"
-BINARY="sail"
+readonly GITHUB_REPO="standardapplied/sail"
+readonly RELEASES="https://github.com/${GITHUB_REPO}/releases/download"
+readonly INSTALL_DIR="/usr/local/bin"
+readonly FETCH_SECONDS=60
+readonly STALL_SECONDS=15
+readonly BINARY="sail"
 
 # --- Colors (disabled if not a TTY) ---
 if [ -t 1 ]; then
@@ -32,10 +31,13 @@ fail()  { echo -e "${RED}$1${RESET}" >&2; exit 1; }
 
 # Downloads $1 into $2, or refuses: with $3 at once when the host has no such file; naming $4 and
 # curl's reason once curl's growing waits (1, 2, 4... s) have spent FETCH_SECONDS on any other
-# failure. Without -f an HTTP error is no curl error, so a 404 is not retried.
+# failure. Without -f an HTTP error is no curl error, so a 404 is not retried. The retry budget
+# never cuts an attempt under way, so a stalled one ends after STALL_SECONDS without a byte; no
+# --max-time, which would cut an honest slow download of the 64 MB binary.
 fetch() {
   local code
-  code=$(curl -sSL --retry 100 --retry-all-errors --retry-max-time "$FETCH_SECONDS" \
+  code=$(curl -sSL --connect-timeout 10 --speed-limit 1 --speed-time "$STALL_SECONDS" \
+    --retry 100 --retry-all-errors --retry-max-time "$FETCH_SECONDS" \
     -w '%{http_code}' -o "$2" "$1" 2> "$WORK/curl.err") \
     || fail "Could not download $4 from $1: $(tail -n 1 "$WORK/curl.err")"
   [ "$code" != 404 ] || fail "$3"
@@ -97,10 +99,12 @@ fetch "$DOWNLOAD_URL" "$TMPFILE" \
 # --- Verify checksum ---
 info "Verifying checksum..."
 CHECKSUM_URL="${DOWNLOAD_URL}.sha256"
+UNVERIFIABLE="Refusing to install an unverifiable binary."
 fetch "$CHECKSUM_URL" "$WORK/checksum" \
-  "Release $TAG has no checksum for $BINARY_NAME. Refusing to install an unverifiable binary." \
-  "the checksum"
-EXPECTED=$(awk '{print $1}' "$WORK/checksum")
+  "Release $TAG has no checksum for $BINARY_NAME at $CHECKSUM_URL. $UNVERIFIABLE" "the checksum"
+EXPECTED=$(awk 'NR == 1 { print $1; exit }' "$WORK/checksum")
+printf '%s\n' "$EXPECTED" | grep -Eq '^[0-9a-f]{64}$' \
+  || fail "The checksum at $CHECKSUM_URL is not a SHA-256. $UNVERIFIABLE"
 ACTUAL=$($CHECKSUM_CMD "$TMPFILE" | awk '{print $1}')
 if [ "$EXPECTED" != "$ACTUAL" ]; then
   fail "Checksum mismatch!\n  Expected: $EXPECTED\n  Actual:   $ACTUAL"

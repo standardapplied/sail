@@ -166,8 +166,7 @@ class SailPathsTest {
     var installer = Files.readString(Path.of("..", "install.sh"));
 
     assertTrue(
-        installer.contains(
-            "INSTALL_DIR=\"${SAIL_INSTALL_DIR:-" + SailPaths.INSTALLED_BINARY.getParent() + "}\""),
+        installer.contains("INSTALL_DIR=\"" + SailPaths.INSTALLED_BINARY.getParent() + "\""),
         "install.sh and SailPaths.INSTALLED_BINARY disagree on where sail lives");
   }
 
