@@ -461,7 +461,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         let ending = self.ending, lines = planeLines
         planeRow.removeFromSuperview()
         planeRow = AccountRowView(.icon(.cloud), title: place, mono: true, detail: ending?.said ?? "", warns: ending?.soon == true, direction: userInterfaceLayoutDirection, look: look, labels: labels)
-        planeRow.detail.toolTip = ending?.until
+        planeRow.detail.tip = ending?.until
         planeFrame.addSubview(planeRow, positioned: .below, relativeTo: nil)
         if lines != bannerLines {
             bannerLines = lines

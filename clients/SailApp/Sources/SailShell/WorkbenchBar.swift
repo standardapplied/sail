@@ -47,22 +47,19 @@ final class WorkbenchBar: NSView {
     static let filesShortcut = (key: "s", modifiers: NSEvent.ModifierFlags([.control, .command]))
     static let filesKey = Shortcut.said(filesShortcut.key, control: filesShortcut.modifiers.contains(.control), command: filesShortcut.modifiers.contains(.command)) ?? ""
 
+    /// Its tooltip says the line whole, only while the line is cut.
     let place = NSTextField(labelWithString: "")
-    /// The line's words whole, on hover, only while the line is cut.
-    let placeTip: Tooltip
     let glyph: StateGlyph
     let state = NSTextField(labelWithString: "")
-    /// The files panel's folder, named in its header (``folder``).
+    /// The files panel's folder, named in its header (``folder``); its tooltip says it whole, only
+    /// while it is cut.
     let root = NSTextField(labelWithString: "")
-    /// The folder's name whole, on hover, only while it is cut.
-    let rootTip: Tooltip
     let files: SailButton
     let more: SailButton
-    /// A new chat's workspace, its menu the person's own workspaces to move it to, after "in".
+    /// A new chat's workspace, its menu the person's own workspaces to move it to, after "in"; its
+    /// tooltip says it whole, only while its name is cut.
     let workspace: SailButton
     let inWords = NSTextField(labelWithString: "in")
-    /// The new chat's workspace in full, while its menu's name is cut.
-    let workspaceTip: Tooltip
     /// Where the pointer is in the window, when the one holding the bar knows better than the
     /// window server (a test); nil, the window server says.
     var pointer: (@MainActor () -> NSPoint?)?
@@ -83,7 +80,7 @@ final class WorkbenchBar: NSView {
         didSet {
             guard folder != oldValue else { return }
             root.stringValue = folder
-            rootTip.text = folder
+            root.tipWhenCut(folder)
             needsLayout = true
         }
     }
@@ -117,9 +114,6 @@ final class WorkbenchBar: NSView {
     init(ink: ChatInk) {
         self.ink = ink
         glyph = StateGlyph(side: 10, look: ink.look)
-        placeTip = Tooltip("", look: ink.look, mono: nil)
-        rootTip = Tooltip("", look: ink.look, mono: nil)
-        workspaceTip = Tooltip("", look: ink.look, mono: nil)
         files = SailButton(icon: .panel, label: "Show Files", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         more = SailButton(icon: .more, label: "More", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         workspace = SailButton("", kind: .quiet, size: .small, popUp: true, look: ink.look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
@@ -128,8 +122,6 @@ final class WorkbenchBar: NSView {
         wantsLayer = true
         place.font = .systemFont(ofSize: Look.Step.callout.points)
         place.lineBreakMode = .byTruncatingTail
-        placeTip.onlyWhenCut = true
-        placeTip.attach(to: place, saying: "")
         state.font = .systemFont(ofSize: Look.Step.footnote.points)
         root.font = ink.mono.font(Look.Step.micro.points, .medium)
         root.lineBreakMode = .byTruncatingTail
@@ -137,10 +129,6 @@ final class WorkbenchBar: NSView {
         place.alignment = .left
         root.alignment = .left
         state.alignment = .left
-        rootTip.onlyWhenCut = true
-        rootTip.attach(to: root, saying: "")
-        workspaceTip.onlyWhenCut = true
-        workspaceTip.attach(to: workspace, saying: "")
         files.says(menuKey: Self.filesKey, mono: ink.mono)
         inWords.font = place.font
         inWords.isHidden = true
@@ -165,9 +153,6 @@ final class WorkbenchBar: NSView {
         inWords.textColor = place.textColor
         state.textColor = NSColor(ink.look.textSecondary)
         root.textColor = NSColor(ink.look.textSecondary)
-        placeTip.look = ink.look
-        rootTip.look = ink.look
-        workspaceTip.look = ink.look
         glyph.look = ink.look
         files.look = ink.look
         more.look = ink.look
@@ -178,12 +163,12 @@ final class WorkbenchBar: NSView {
     func show(_ words: BarWords) {
         if let title = words.workspace, workspace.title != title {
             workspace.title = title
-            workspaceTip.text = title
+            workspace.tipWhenCut(title)
         }
         workspace.isHidden = words.workspace == nil
         inWords.isHidden = workspace.isHidden
         place.stringValue = words.place
-        placeTip.text = words.place
+        place.tipWhenCut(words.place)
         state.stringValue = words.state ?? ""
         state.isHidden = words.state == nil
         glyph.mark = words.mark

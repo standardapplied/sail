@@ -62,7 +62,8 @@ public final class Rail: NSView {
             let button = RailButton(image: Self.image(item, colour: look.textSecondary), target: self, action: #selector(pick(_:)))
             button.isBordered = false
             button.onPointer = { [weak self] in self.map { $0.show($0.selected) } }
-            button.toolTip = item.title
+            button.tip = item.title
+            button.tooltip?.beside = true
             button.setAccessibilityLabel(item.title)
             if item == .account {
                 button.setAccessibilityRole(.menuButton)

@@ -610,7 +610,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     func show(_ item: TabStrip.Item, selected: Bool, look: Look) {
         label.stringValue = item.title
         label.lineBreakMode = item.chat ? .byTruncatingTail : .byTruncatingMiddle
-        toolTip = item.title
+        tip = item.title
         chat = item.chat
         titleStart.constant = inset
         mark = item.mark
@@ -846,7 +846,7 @@ public final class RingedButton: PointerButton {
         imagePosition = .imageOnly
         isBordered = false
         focusRingType = .none
-        toolTip = tip
+        self.tip = tip
         wantsLayer = true
         layer?.cornerRadius = Look.contentRadius / 2
     }
@@ -858,7 +858,7 @@ public final class RingedButton: PointerButton {
 
     func paint(_ look: Look) {
         self.look = look
-        image = TabButton.symbol(symbol, accessibility: toolTip ?? symbol, colour: look.textSecondary)
+        image = TabButton.symbol(symbol, accessibility: tip ?? symbol, colour: look.textSecondary)
         layer?.borderColor = NSColor(look.accent).cgColor
         pointerChanged()
     }

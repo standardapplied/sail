@@ -519,7 +519,7 @@ import Testing
                 #expect(ends.count == 2 && whole.hasPrefix(ends[0]) && whole.hasSuffix(ends[1]) && abs(ends[0].count - ends[1].count) <= 1, "\(said): cut as \(fitted)")
                 #expect(room < glyph, "\(said): \(room) pt left unused beside \(fitted)")
             }
-            #expect(head.tooltip.text == host && head.tooltip.shows == cut, "\(said): the tooltip says \(head.tooltip.text), \(head.tooltip.shows ? "shown" : "not shown")")
+            #expect(head.tip == (cut ? host : nil) && (head.tooltip?.shows == true) == cut, "\(said): the tooltip says \(head.tip ?? "nothing")")
             let gap = rightToLeft ? (end, Double(title.minX)) : (Double(title.maxX), end)
             #expect(!Self.inks(head, from: gap.0, to: gap.1, rightToLeft: rightToLeft), "\(said): ink between the host's \(title) and the head's end at \(end)")
             let control = NSView(frame: NSRect(x: rightToLeft ? end + HeadCell.countGap : end - HeadCell.countGap - 20, y: 0, width: 20, height: Double(head.bounds.height)))

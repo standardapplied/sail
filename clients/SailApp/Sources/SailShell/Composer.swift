@@ -153,11 +153,11 @@ final class ComposerView: NSView {
         showChips(queued)
         if let ended {
             notice.attributedStringValue = Draw.text(ended, ink.mono.font(Look.Step.caption.points) as NSFont, ink.look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true)
-            notice.toolTip = nil
+            notice.tip = nil
         } else {
             notice.stringValue = line?.words ?? ""
             notice.textColor = line.map { NSColor($0.tone) }
-            notice.toolTip = line?.tip
+            notice.tip = line?.tip
         }
         notice.isHidden = line == nil && ended == nil
         needsLayout = true
