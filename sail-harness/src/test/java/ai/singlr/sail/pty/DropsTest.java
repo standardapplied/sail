@@ -98,7 +98,7 @@ class DropsTest {
   private final List<String> readies = new CopyOnWriteArrayList<>();
   private final AtomicReference<UnaryOperator<String>> edit =
       new AtomicReference<>(UnaryOperator.identity());
-  private final AtomicReference<String> unstartable = new AtomicReference<>();
+  private volatile String unstartable;
   private final List<Process> processes = new CopyOnWriteArrayList<>();
   private final List<Process> runs = new CopyOnWriteArrayList<>();
   private final List<Thread> serving = new CopyOnWriteArrayList<>();
@@ -150,7 +150,7 @@ class DropsTest {
             command -> {
               var edited = new ArrayList<>(command);
               var at = edited.indexOf("-c") + 1;
-              if (edited.get(at).equals(unstartable.get())) {
+              if (edited.get(at).equals(unstartable)) {
                 throw new IOException("Error: the workspace could not be reached");
               }
               edited.set(at, edit.get().apply(edited.get(at)));
@@ -419,14 +419,17 @@ class DropsTest {
      * resume waiting on it.
      */
     Client hungLanding(String at, List<DropItem> tops) throws Exception {
-      return hungLanding(at, tops, () -> {});
+      return hungLanding(at, tops, () -> true);
     }
 
-    /** {@link #hungLanding(String, List)}, doing {@code meanwhile} before its bound passes. */
-    Client hungLanding(String at, List<DropItem> tops, Meanwhile meanwhile) throws Exception {
+    /**
+     * {@link #hungLanding(String, List)}, doing {@code meanwhile} before its bound passes, which
+     * says it was done.
+     */
+    Client hungLanding(String at, List<DropItem> tops, BooleanSupplier meanwhile) throws Exception {
       hang(at, tops, false, 3);
       var resume = resumed();
-      meanwhile.run();
+      assertTrue(meanwhile.getAsBoolean(), "what the test does while the landing hangs is done");
       passBound();
       return resume;
     }
@@ -735,7 +738,7 @@ class DropsTest {
    */
   @Test
   void aDropsBeginRunsOneScriptInTheWorkspace() throws Exception {
-    unstartable.set(FileScripts.STUCK);
+    unstartable = FileScripts.STUCK;
     var client = new Client("uday", "");
     client.begin(into(workspace, 1, 0, keep("a")));
     assertInstanceOf(PtyMessage.DropReady.class, client.next());
@@ -803,14 +806,14 @@ class DropsTest {
 
   @Test
   void aWorkspaceThatCannotStageOrLandADropRefusesItAndLeavesNothing() throws Exception {
-    unstartable.set(FileScripts.DROP_STAGE);
+    unstartable = FileScripts.DROP_STAGE;
     assertRefused(
         into(workspace, 1, 0, keep("a")),
         List.of(),
         FilesRefusal.FAILED,
         "The workspace could not be reached; try again.");
     assertEquals(List.of(), stages());
-    unstartable.set(null);
+    unstartable = null;
     var file = Files.writeString(workspace.resolve("notes.md"), "n");
     assertRefused(
         into(file, 1, 0, keep("a")),
@@ -2079,7 +2082,7 @@ class DropsTest {
         "a sync within the bound its bytes give is looked at again, not ended");
     client.now.addAndGet(flush.minus(Drops.LANDING).toNanos());
     client.later.runNext(flush.minus(Drops.LANDING));
-    var inPlace =
+    PtyMessage inPlace =
         new PtyMessage.DropInPlace(
             FilesRefusal.UNFLUSHED,
             1,
@@ -2112,7 +2115,7 @@ class DropsTest {
     client.now.addAndGet(Drops.LANDING.toNanos());
     assertEquals(Drops.LANDING, flush, "a flush of a few bytes is bounded as a landing's quiet");
     client.later.runNext(Drops.LANDING);
-    var inPlace =
+    PtyMessage inPlace =
         new PtyMessage.DropInPlace(
             FilesRefusal.UNFLUSHED,
             2,
@@ -2180,7 +2183,7 @@ class DropsTest {
   /**
    * The answer to a landing cut once it put a.txt of a.txt and b.txt in place, then {@code more}.
    */
-  private static PtyMessage.DropInPlace partly(String more) {
+  private static PtyMessage partly(String more) {
     return new PtyMessage.DropInPlace(
         FilesRefusal.PARTLY,
         1,
@@ -2199,10 +2202,14 @@ class DropsTest {
         .formatted(was, now, was);
   }
 
-  /** Something done while a landing hangs. */
-  @FunctionalInterface
-  interface Meanwhile {
-    void run() throws Exception;
+  /** Something else takes {@code name} in the workspace while a landing hangs: done. */
+  private boolean taken(String name) {
+    try {
+      Files.writeString(workspace.resolve(name), "third");
+    } catch (IOException failed) {
+      throw new UncheckedIOException(failed);
+    }
+    return true;
   }
 
   /**
@@ -2210,7 +2217,8 @@ class DropsTest {
    * meanwhile}, then passes its bound: its answer, the resume waiting on it answered the same and
    * the workspace's write lock let go.
    */
-  private PtyMessage cutAt(String at, List<DropItem> tops, Meanwhile meanwhile) throws Exception {
+  private PtyMessage cutAt(String at, List<DropItem> tops, BooleanSupplier meanwhile)
+      throws Exception {
     var client = new Client("uday", "", writes(() -> null));
     var resume = client.hungLanding(at, tops, meanwhile);
     var answer = client.answer();
@@ -2229,7 +2237,7 @@ class DropsTest {
     Files.writeString(workspace.resolve("b.txt"), "old");
     assertEquals(
         partly(""),
-        cutAt("if [ \"$clash\" = replace ]", keepThenReplace("a.txt", "b.txt"), () -> {}));
+        cutAt("if [ \"$clash\" = replace ]", keepThenReplace("a.txt", "b.txt"), () -> true));
     assertEquals(List.of("a.txt", "b.txt"), names(workspace));
     assertEquals("old", Files.readString(workspace.resolve("b.txt")));
     assertEquals(List.of(), stages());
@@ -2242,7 +2250,8 @@ class DropsTest {
   @Test
   void aLandingCutAfterItMovedAsideWhatAnItemReplacesPutsItBack() throws Exception {
     Files.writeString(workspace.resolve("b.txt"), "old");
-    assertEquals(partly(""), cutAt("final=$name n=1", keepThenReplace("a.txt", "b.txt"), () -> {}));
+    assertEquals(
+        partly(""), cutAt("final=$name n=1", keepThenReplace("a.txt", "b.txt"), () -> true));
     assertEquals(List.of("a.txt", "b.txt"), names(workspace));
     assertEquals("old", Files.readString(workspace.resolve("b.txt")));
     assertEquals(List.of(), stages());
@@ -2264,7 +2273,7 @@ class DropsTest {
             "The drop is in place (a.txt, b.txt), but its landing was cut before the workspace's"
                 + " disk saved it."
                 + besideItself("b.txt", "b 2.txt")),
-        cutAt(SAY, keepThenReplace("a.txt", "b.txt"), () -> {}));
+        cutAt(SAY, keepThenReplace("a.txt", "b.txt"), () -> true));
     assertEquals(List.of("a.txt", "b 2.txt", "b.txt"), names(workspace));
     assertEquals("aaa", Files.readString(workspace.resolve("b.txt")));
     assertEquals("old", Files.readString(workspace.resolve("b 2.txt")));
@@ -2322,10 +2331,7 @@ class DropsTest {
     Files.writeString(workspace.resolve("b.txt"), "old");
     assertEquals(
         partly(beside("b.txt", "b 2.txt")),
-        cutAt(
-            "final=$name n=1",
-            keepThenReplace("a.txt", "b.txt"),
-            () -> Files.writeString(workspace.resolve("b.txt"), "third")));
+        cutAt("final=$name n=1", keepThenReplace("a.txt", "b.txt"), () -> taken("b.txt")));
     assertEquals("third", Files.readString(workspace.resolve("b.txt")));
     assertEquals("old", Files.readString(workspace.resolve("b 2.txt")));
     assertEquals(List.of(), stages());
@@ -2345,7 +2351,7 @@ class DropsTest {
           cutAt(
               "final=$name n=1",
               keepThenReplace("a.txt", "b.txt"),
-              () -> assertTrue(workspace.toFile().setWritable(false, false)));
+              () -> workspace.toFile().setWritable(false, false));
       var stage = workspace.resolve(stages().getFirst());
       var gone = stage.resolve("gone");
       assertEquals(
@@ -2396,7 +2402,7 @@ class DropsTest {
             "final=$name n=1",
             List.of(
                 new DropItem("a.txt", DropClash.REPLACE), new DropItem("b.txt", DropClash.REPLACE)),
-            () -> {}));
+            () -> true));
     assertEquals(List.of("a.txt", "b.txt"), names(workspace));
     assertEquals("aaa", Files.readString(workspace.resolve("a.txt")));
     assertEquals("oldB", Files.readString(workspace.resolve("b.txt")));
@@ -2411,10 +2417,7 @@ class DropsTest {
     Files.writeString(Files.createDirectories(workspace.resolve("b.txt")).resolve("f"), "old-f");
     assertEquals(
         partly(beside("b.txt", "b.txt 2")),
-        cutAt(
-            "final=$name n=1",
-            keepThenReplace("a.txt", "b.txt"),
-            () -> Files.writeString(workspace.resolve("b.txt"), "third")));
+        cutAt("final=$name n=1", keepThenReplace("a.txt", "b.txt"), () -> taken("b.txt")));
     assertEquals("old-f", Files.readString(workspace.resolve("b.txt 2/f")));
     assertEquals("third", Files.readString(workspace.resolve("b.txt")));
   }
@@ -2428,11 +2431,7 @@ class DropsTest {
     var odd = "-b [1]?.tar.gz";
     Files.writeString(workspace.resolve(odd), "old-odd");
     Files.writeString(workspace.resolve("[1]?.tar.gz"), "decoy");
-    var answer =
-        cutAt(
-            "final=$name n=1",
-            keepThenReplace("-x *.txt", odd),
-            () -> Files.writeString(workspace.resolve(odd), "third"));
+    var answer = cutAt("final=$name n=1", keepThenReplace("-x *.txt", odd), () -> taken(odd));
     assertEquals(
         new PtyMessage.DropInPlace(
             FilesRefusal.PARTLY,
