@@ -163,7 +163,7 @@ struct RealRunnerTests {
         try file.close()
         let drop = FileDrop(
             project: try #require(RealRunner.project), workspace: try #require(RealRunner.workspace), door: .runner(runner.counter),
-            target: .folder("/home/dev/workspace"), sources: [.init(path: path, clash: .keepBoth)]
+            target: .folder("/home/dev/workspace"), sources: [path]
         )
         let before = try Resident.resetPeak()
         let started = ContinuousClock.now

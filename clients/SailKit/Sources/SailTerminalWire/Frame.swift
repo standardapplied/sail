@@ -128,10 +128,11 @@ public enum Frame: Equatable, Sendable {
     /// The drop landed: each top-level item under the name it has now.
     case dropLanded(names: [FileName])
     /// The drop did not land, yet `landed` of its top-level items are in place, the first ones begun,
-    /// `names` the first of them under the names they have now: ``FileRefusal/partly``, the rest not
-    /// put in place, or not yet, as `message` says; ``FileRefusal/unflushed``, every item in place,
-    /// but the workspace's disk did not finish saving them.
-    case dropInPlace(kind: Open<FileRefusal>, landed: Int64, names: [FileName], message: String)
+    /// `names` the first of them under the names they have now, or as begun for one whose landing
+    /// was cut before it said its name: ``FileRefusal/partly``, the rest not put in place, or not
+    /// yet, as `message` says; ``FileRefusal/unflushed``, every item in place, but the workspace's
+    /// disk did not finish saving them. No other kind is decoded.
+    case dropInPlace(kind: FileRefusal, landed: Int64, names: [FileName], message: String)
     /// Stops the drop: nothing of it is left.
     case dropCancel
     /// Continues a drop whose connection was lost: ``dropProgress(entry:received:)`` or a refusal.
@@ -524,38 +525,22 @@ public enum TerminalWireError: Error, Equatable, Sendable {
 }
 
 /// A drop's first frame: `items` entries of `bytes` bytes in all, landing in `folder`, or in the
-/// drops folder of the person's own live terminal session `session` when `folder` is empty.
+/// drops folder of the person's own live terminal session `session` when `folder` is empty; `tops`
+/// names its top-level items, each landing beside a name that is taken.
 public struct DropBegin: Equatable, Sendable {
     public var folder: FileName
     public var session: String
     public var items: Int64
     public var bytes: Int64
-    public var tops: [DropItem]
+    public var tops: [FileName]
 
-    public init(folder: FileName, session: String, items: Int64, bytes: Int64, tops: [DropItem]) {
+    public init(folder: FileName, session: String, items: Int64, bytes: Int64, tops: [FileName]) {
         self.folder = folder
         self.session = session
         self.items = items
         self.bytes = bytes
         self.tops = tops
     }
-}
-
-/// A top-level item of a drop and what to do where its name is taken.
-public struct DropItem: Equatable, Sendable {
-    public var name: FileName
-    public var clash: Open<DropClash>
-
-    public init(name: FileName, clash: Open<DropClash>) {
-        self.name = name
-        self.clash = clash
-    }
-}
-
-/// What a drop does where a top-level item's name is taken.
-public enum DropClash: String, CaseIterable, Sendable {
-    case keepBoth = "keep_both"
-    case replace
 }
 
 /// One entry of a drop: `path` under its folder, a folder or a file of `size` bytes.

@@ -611,11 +611,11 @@ public final class FakeRunnerDoor: Sendable {
             }
             let folder = drop.begin.folder.shown.isEmpty ? "/drops/\(drop.begin.session)" : drop.begin.folder.shown
             let names = drop.begin.tops.map { top in
-                files.contents[FileName(folder + "/" + top.name.shown)] == nil ? top.name : FileName(top.name.shown + " 2")
+                files.contents[FileName(folder + "/" + top.shown)] == nil ? top : FileName(top.shown + " 2")
             }
             for (path, bytes) in drop.files where !path.hasSuffix("/") {
                 let top = String(path.prefix { $0 != "/" })
-                let name = names[drop.begin.tops.firstIndex { $0.name.shown == top } ?? 0].shown
+                let name = names[drop.begin.tops.firstIndex { $0.shown == top } ?? 0].shown
                 files.versions += 1
                 files.contents[FileName(folder + "/" + name + path.dropFirst(top.count))] = (bytes, "v\(files.versions)")
             }

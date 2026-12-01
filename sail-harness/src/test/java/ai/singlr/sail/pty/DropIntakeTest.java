@@ -186,7 +186,7 @@ class DropIntakeTest {
                     throw new IllegalStateException(failed);
                   }
                 });
-    DropsTest.awaitSeen(
+    DropBench.awaitSeen(
         () ->
             !putter.isAlive()
                 || Stream.of(putter.getStackTrace())

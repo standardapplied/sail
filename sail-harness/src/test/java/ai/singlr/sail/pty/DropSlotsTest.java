@@ -48,7 +48,7 @@ class DropSlotsTest {
   /** A person's last answers are kept and theirs alone: another's settling evicts none of them. */
   @Test
   void settlingADropEvictsNoOtherPersonsAnswerNorADropUnderWay() throws Exception {
-    var slots = new DropSlots(Drops.RESUMABLE, new DropsTest.Later());
+    var slots = new DropSlots(Drops.RESUMABLE, new DropBench.Later());
     var landed = new PtyMessage.DropLanded(List.of("a"));
     var hers = slots.admit("ana", CONTAINER, source());
     slots.settle(hers, landed);
@@ -71,7 +71,7 @@ class DropSlotsTest {
   /** A kept answer is forgotten once the resume's window passed. */
   @Test
   void aKeptAnswerIsForgottenOnceTheWindowPassed() throws Exception {
-    var later = new DropsTest.Later();
+    var later = new DropBench.Later();
     var slots = new DropSlots(Drops.RESUMABLE, later);
     var landed = new PtyMessage.DropLanded(List.of("a"));
     var transfer = slots.admit("ana", CONTAINER, source());
@@ -92,7 +92,7 @@ class DropSlotsTest {
    */
   @Test
   void forgettingADropLetsAWaitingResumeIn() throws Exception {
-    var slots = new DropSlots(Drops.RESUMABLE, new DropsTest.Later());
+    var slots = new DropSlots(Drops.RESUMABLE, new DropBench.Later());
     var transfer = slots.admit("ana", CONTAINER, source());
     var waiting =
         assertInstanceOf(
@@ -114,7 +114,7 @@ class DropSlotsTest {
    */
   @Test
   void settledDropsLeaveTheirAnswersAndNoTransfer() throws Exception {
-    var later = new DropsTest.Later();
+    var later = new DropBench.Later();
     var slots = new DropSlots(Drops.RESUMABLE, later);
     var ids = new ArrayList<String>();
     for (var i = 0; i < 40; i++) {

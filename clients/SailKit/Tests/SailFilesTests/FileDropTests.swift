@@ -84,7 +84,7 @@ import Testing
         try disk.file("docs/.DS_Store", [0])
         try FileManager.default.createSymbolicLink(atPath: disk.path("docs/link"), withDestinationPath: "/etc/passwd")
         try disk.file("report.txt", Array("report".utf8))
-        let drop = Self.drop(door, [.init(path: disk.path("docs"), clash: .keepBoth), .init(path: disk.path("report.txt"), clash: .replace)])
+        let drop = Self.drop(door, [disk.path("docs"), disk.path("report.txt")])
         let last = Mutex<FileDrop.Progress?>(nil)
         let watching = Task { for await progress in drop.progress { last.withLock { $0 = progress } } }
         let outcome = await drop.run()
@@ -104,7 +104,7 @@ import Testing
         try disk.file("tool", Array("#!".utf8), executable: true)
         try disk.file("Cafe\u{301}.txt", [1, 2])
         var entries: [DropEntry] = []
-        let walk = DropWalk(sources: [.init(path: disk.path("tool"), clash: .keepBoth), .init(path: disk.path("Cafe\u{301}.txt"), clash: .keepBoth)])
+        let walk = DropWalk(sources: [disk.path("tool"), disk.path("Cafe\u{301}.txt")])
         try walk.walk { entries.append($0.entry); return true }
         #expect(entries.map(\.path) == ["tool", FileName("Caf\u{e9}.txt")])
         #expect(entries.map(\.executable) == [true, false])
@@ -117,7 +117,7 @@ import Testing
         door.setFile("/home/dev/workspace/report.txt", Array("old".utf8))
         let disk = try Disk()
         let report = try disk.file("report.txt", Array("new".utf8))
-        let outcome = await Self.drop(door, [.init(path: report, clash: .keepBoth)]).run()
+        let outcome = await Self.drop(door, [report]).run()
         #expect(outcome == .landed(names: ["report.txt 2"], skipped: 0))
         #expect(door.file("/home/dev/workspace/report.txt") == Array("old".utf8))
     }
@@ -126,7 +126,7 @@ import Testing
         let door = try FakeRunnerDoor()
         door.refuseNextDrop(.noSpace, saying: "The workspace's disk or quota has no room for this drop. Nothing was added.")
         let disk = try Disk()
-        let outcome = await Self.drop(door, [.init(path: try disk.file("a", [1]), clash: .keepBoth)]).run()
+        let outcome = await Self.drop(door, [try disk.file("a", [1])]).run()
         #expect(outcome == .refused(kind: .known(.noSpace), message: "The workspace's disk or quota has no room for this drop. Nothing was added."))
         #expect(door.dropped == ["begin"])
     }
@@ -135,7 +135,7 @@ import Testing
         let door = try FakeRunnerDoor()
         let disk = try Disk()
         try FileManager.default.createSymbolicLink(atPath: disk.path("link"), withDestinationPath: "/etc/passwd")
-        let outcome = await Self.drop(door, [.init(path: disk.path("link"), clash: .keepBoth)]).run()
+        let outcome = await Self.drop(door, [disk.path("link")]).run()
         #expect(outcome == .failed("Nothing here can be dropped: links, and what is neither a file nor a folder, are skipped."))
         #expect(door.dropped == [])
     }
@@ -143,7 +143,7 @@ import Testing
     @Test func aDropIntoASessionNamesItsSession() async throws {
         let door = try FakeRunnerDoor()
         let disk = try Disk()
-        let outcome = await Self.drop(door, [.init(path: try disk.file("shot.png", [9, 9]), clash: .keepBoth)], into: .session("in-dock")).run()
+        let outcome = await Self.drop(door, [try disk.file("shot.png", [9, 9])], into: .session("in-dock")).run()
         #expect(outcome == .landed(names: ["shot.png"], skipped: 0))
         #expect(door.file("/drops/in-dock/shot.png") == [9, 9])
     }
@@ -159,7 +159,7 @@ import Testing
         try disk.file("drop/b.bin", second)
         door.cutDrop(after: 700 << 10)
         let resuming = Mutex(false)
-        let drop = Self.drop(door, [.init(path: disk.path("drop"), clash: .keepBoth)])
+        let drop = Self.drop(door, [disk.path("drop")])
         let watching = Task { for await progress in drop.progress where progress.resuming { resuming.withLock { $0 = true } } }
         let outcome = await drop.run()
         await watching.value
@@ -179,7 +179,7 @@ import Testing
         try disk.file("big.bin", Self.bytes(600 << 10, seed: 3))
         door.cutDrop(after: 1)
         let drop = Mutex<FileDrop?>(nil)
-        let made = Self.drop(door, [.init(path: disk.path("big.bin"), clash: .keepBoth)]) { drop.withLock { $0?.cancel() } }
+        let made = Self.drop(door, [disk.path("big.bin")]) { drop.withLock { $0?.cancel() } }
         drop.withLock { $0 = made }
         #expect(await made.run() == .cancelled)
         await Self.heard(door, "cancel")
@@ -195,7 +195,7 @@ import Testing
         try disk.file("drop/a.bin", Self.bytes(600 << 10, seed: 5))
         let later = try disk.file("drop/b.bin", [1, 2, 3])
         door.cutDrop(after: 1)
-        let outcome = await Self.drop(door, [.init(path: disk.path("drop"), clash: .keepBoth)]) {
+        let outcome = await Self.drop(door, [disk.path("drop")]) {
             if grows {
                 try? Data([1, 2, 3, 4]).write(to: URL(fileURLWithPath: later))
             } else {
@@ -220,7 +220,7 @@ import Testing
         let waits = Mutex<[Duration]>([])
         let drop = FileDrop(
             project: "harbor", workspace: "dock", door: .runner(Wobbly(door, failing: [2, 3])), target: .folder("/home/dev/workspace"),
-            sources: [.init(path: disk.path("big.bin"), clash: .keepBoth)], timeout: Patience.answer, retry: .seconds(1)
+            sources: [disk.path("big.bin")], timeout: Patience.answer, retry: .seconds(1)
         ) { wait in
             let count = waits.withLock { waits in
                 waits.append(wait)
@@ -239,7 +239,7 @@ import Testing
         let door = try FakeRunnerDoor()
         door.answerNextDrop(with: .dropProgress(entry: 0, received: 0))
         let disk = try Disk()
-        let outcome = await Self.drop(door, [.init(path: try disk.file("a", [1]), clash: .keepBoth)]).run()
+        let outcome = await Self.drop(door, [try disk.file("a", [1])]).run()
         #expect(outcome == .failed("The runner answered the drop out of turn, so nothing was added."))
         #expect(door.dropped == ["begin"])
     }
@@ -249,7 +249,7 @@ import Testing
     @Test(.enabled(if: FileManager.default.isReadableFile(atPath: shorterThanItsSize)))
     func aFileThatReadsShorterThanItsSizeEndsTheDrop() async throws {
         let door = try FakeRunnerDoor()
-        let outcome = await Self.drop(door, [.init(path: Self.shorterThanItsSize, clash: .keepBoth)]).run()
+        let outcome = await Self.drop(door, [Self.shorterThanItsSize]).run()
         #expect(outcome == .failed("uevent_seqnum changed while it was dropped, so nothing was added; drop it again."))
         await Self.heard(door, "cancel")
         #expect(door.file("/home/dev/workspace/uevent_seqnum") == nil)
@@ -260,7 +260,7 @@ import Testing
         let disk = try Disk()
         try disk.file("big.bin", Self.bytes(600 << 10, seed: 4))
         door.cutDrop(after: 1)
-        let outcome = await Self.drop(door, [.init(path: disk.path("big.bin"), clash: .keepBoth)]) { door.expireDrops() }.run()
+        let outcome = await Self.drop(door, [disk.path("big.bin")]) { door.expireDrops() }.run()
         #expect(outcome == .refused(
             kind: .known(.notResumable),
             message: "That drop cannot be resumed: it ended, or waited more than 2 minutes; drop again whatever is not in the workspace."
@@ -274,7 +274,7 @@ import Testing
         let disk = try Disk()
         try disk.file("big.bin", Self.bytes(600 << 10, seed: 6))
         door.cutDrop(after: 1)
-        let outcome = await Self.drop(door, [.init(path: disk.path("big.bin"), clash: .keepBoth)]) {
+        let outcome = await Self.drop(door, [disk.path("big.bin")]) {
             door.answerNextDrop(with: .dropLanded(names: ["big.bin"]))
         }.run()
         #expect(outcome == .landed(names: ["big.bin"], skipped: 0))
@@ -294,7 +294,7 @@ import Testing
             try? rewritten?.close()
             try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: path)
         }
-        let outcome = await Self.drop(door, [.init(path: path, clash: .keepBoth)]).run()
+        let outcome = await Self.drop(door, [path]).run()
         #expect(outcome == .failed("log.bin changed while it was dropped, so nothing was added; drop it again."))
         await Self.heard(door, "cancel")
         #expect(door.file("/home/dev/workspace/log.bin") == nil)
@@ -312,7 +312,7 @@ import Testing
             let drop = dropping.withLock { $0 }
             seen.withLock { $0 = drop?.sendTimeout }
         }
-        let drop = Self.drop(door, [.init(path: path, clash: .keepBoth)])
+        let drop = Self.drop(door, [path])
         dropping.withLock { $0 = drop }
         let outcome = await drop.run()
         #expect(outcome == .landed(names: ["slow.bin"], skipped: 0))
@@ -350,7 +350,7 @@ import Testing
         let door = try FakeRunnerDoor()
         door.withholdLandings()
         let disk = try Disk()
-        let drop = Self.drop(door, [.init(path: try disk.file("a.txt", [1, 2, 3]), clash: .keepBoth)])
+        let drop = Self.drop(door, [try disk.file("a.txt", [1, 2, 3])])
         let running = Task { await drop.run() }
         await Self.heard(door, "end")
         drop.cancel()
@@ -366,10 +366,10 @@ import Testing
         let words = "The drop is in place (a.txt), but the workspace's disk did not finish saving it within 10 s."
         for cancelling in [false, true] {
             let door = try FakeRunnerDoor()
-            door.answerLandings(.dropInPlace(kind: .known(.unflushed), landed: 1, names: ["a.txt"], message: words))
+            door.answerLandings(.dropInPlace(kind: .unflushed, landed: 1, names: ["a.txt"], message: words))
             if cancelling { door.withholdLandings() }
             let disk = try Disk()
-            let drop = Self.drop(door, [.init(path: try disk.file("a.txt", [1, 2, 3]), clash: .keepBoth)])
+            let drop = Self.drop(door, [try disk.file("a.txt", [1, 2, 3])])
             let running = Task { await drop.run() }
             if cancelling {
                 await Self.heard(door, "end")
@@ -384,23 +384,23 @@ import Testing
     @Test func aDropPartlyInPlaceNamesWhatLandedAndTheRest() async throws {
         let words = "Only part of the drop was put in place, 1 of 2: a.txt; the rest was not added."
         let door = try FakeRunnerDoor()
-        door.answerLandings(.dropInPlace(kind: .known(.partly), landed: 1, names: ["a.txt"], message: words))
+        door.answerLandings(.dropInPlace(kind: .partly, landed: 1, names: ["a.txt"], message: words))
         let disk = try Disk()
         let drop = Self.drop(
             door,
-            [.init(path: try disk.file("a.txt", [1]), clash: .keepBoth), .init(path: try disk.file("b.txt", [2]), clash: .replace)]
+            [try disk.file("a.txt", [1]), try disk.file("b.txt", [2])]
         )
         #expect(await drop.run() == .partly(landed: 1, names: ["a.txt"], rest: ["b.txt"], message: words))
     }
 
     /// A drop cancelled while the runner's refusal is awaited ends refused, in the runner's words.
     @Test func aDropCancelledWhileItsRefusalIsAwaitedEndsRefused() async throws {
-        let words = "The drop could not be put in place; nothing more was added."
+        let words = "The drop could not be put in place; nothing was added."
         let door = try FakeRunnerDoor()
         door.answerLandings(.filesRefused(id: 0, kind: .known(.failed), message: words))
         door.withholdLandings()
         let disk = try Disk()
-        let drop = Self.drop(door, [.init(path: try disk.file("a.txt", [1, 2, 3]), clash: .keepBoth)])
+        let drop = Self.drop(door, [try disk.file("a.txt", [1, 2, 3])])
         let running = Task { await drop.run() }
         await Self.heard(door, "end")
         drop.cancel()
@@ -415,7 +415,7 @@ import Testing
         try disk.file("big.bin", Self.bytes(4 << 20, seed: 8))
         let dropping = Mutex<FileDrop?>(nil)
         door.pauseDrop(after: 1) { dropping.withLock { $0 }?.cancel() }
-        let drop = Self.drop(door, [.init(path: disk.path("big.bin"), clash: .keepBoth)])
+        let drop = Self.drop(door, [disk.path("big.bin")])
         dropping.withLock { $0 = drop }
         #expect(await drop.run() == .cancelled)
         await Self.heard(door, "cancel")
@@ -431,7 +431,7 @@ import Testing
         let locked = try disk.file("drop/b.txt", [2])
         #expect(chmod(locked, 0) == 0)
         defer { _ = chmod(locked, 0o600) }
-        let outcome = await Self.drop(door, [.init(path: disk.path("drop"), clash: .keepBoth)]).run()
+        let outcome = await Self.drop(door, [disk.path("drop")]).run()
         #expect(outcome == .failed("drop/b.txt could not be read on this Mac, so nothing was added."))
         #expect(door.dropped.isEmpty)
     }
@@ -445,7 +445,7 @@ import Testing
         let later = try disk.file("drop/b.txt", [2])
         defer { _ = chmod(later, 0o600) }
         door.beforeDropReady { _ = chmod(later, 0) }
-        let outcome = await Self.drop(door, [.init(path: disk.path("drop"), clash: .keepBoth)]).run()
+        let outcome = await Self.drop(door, [disk.path("drop")]).run()
         #expect(outcome == .failed("drop/b.txt could not be read on this Mac, so nothing was added."))
         await Self.heard(door, "cancel")
         #expect(door.file("/home/dev/workspace/drop/a.bin") == nil)
@@ -456,7 +456,7 @@ import Testing
         let disk = try Disk()
         let drop = FileDrop(
             project: "harbor", workspace: "dock", door: .local(.unix(path: "/nonexistent/sail.sock")), target: .folder("/home/dev/workspace"),
-            sources: [.init(path: try disk.file("a", [1]), clash: .keepBoth)]
+            sources: [try disk.file("a", [1])]
         )
         #expect(await drop.run() == .failed("Dropping into a workspace on this Mac comes later; nothing was added."))
     }
@@ -489,10 +489,10 @@ import Testing
         let entry = DropEntry(path: "a.txt", folder: false, executable: false, mtimeSeconds: 1_700_000_000, size: 3)
         let nowhere = "/nonexistent/a.txt"
         #expect(throws: DropReader.Refusal.notOnThisMac) {
-            _ = try DropReader.opened(DropWalk.Item(local: nowhere, entry: entry, clash: nil, placeholder: true))
+            _ = try DropReader.opened(DropWalk.Item(local: nowhere, entry: entry, top: false, placeholder: true))
         }
         #expect(throws: DropReader.Refusal.unreadable) {
-            _ = try DropReader.opened(DropWalk.Item(local: nowhere, entry: entry, clash: nil, placeholder: false))
+            _ = try DropReader.opened(DropWalk.Item(local: nowhere, entry: entry, top: false, placeholder: false))
         }
         var status = stat()
         status.st_mode = S_IFREG | 0o644
@@ -508,7 +508,7 @@ import Testing
         let door = try FakeRunnerDoor()
         let disk = try Disk()
         let one = try disk.file("one/a.txt", [1]), two = try disk.file("two/a.txt", [2])
-        let outcome = await Self.drop(door, [.init(path: one, clash: .keepBoth), .init(path: two, clash: .keepBoth)]).run()
+        let outcome = await Self.drop(door, [one, two]).run()
         #expect(outcome == .failed("Two of the dropped items are named a.txt, and a folder holds one item of a name, so nothing was added."))
         #expect(door.dropped.isEmpty)
     }

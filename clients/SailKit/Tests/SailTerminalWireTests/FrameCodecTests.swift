@@ -122,7 +122,7 @@ import Testing
         #expect(frames["FilesDiffData"] == .filesDiffData(id: 10, bytes: Array("@@ -1 +1 @@\n-a\n+b\n".utf8), eof: true))
         #expect(frames["DropBegin"] == .dropBegin(DropBegin(
             folder: "/home/dev/workspace", session: "", items: 3, bytes: 11,
-            tops: [DropItem(name: "report.pdf", clash: .known(.keepBoth)), DropItem(name: "docs", clash: .known(.replace))]
+            tops: ["report.pdf", "docs"]
         )))
         #expect(frames["DropReady"] == .dropReady(transfer: "0123456789abcdef0123456789abcdef", free: 1 << 30))
         #expect(frames["DropEntry"] == .dropEntry(DropEntry(
@@ -141,7 +141,7 @@ import Testing
         #expect(
             frames["DropInPlace"]
                 == .dropInPlace(
-                    kind: .known(.partly), landed: 1, names: ["report 2.pdf"],
+                    kind: .partly, landed: 1, names: ["report 2.pdf"],
                     message: "Only part of the drop was put in place, 1 of 2: report 2.pdf; the rest was not added."
                 ))
         #expect(frames["DropResume"] == .dropResume(transfer: "0123456789abcdef0123456789abcdef"))
@@ -257,6 +257,29 @@ import Testing
         #expect(throws: TerminalWireError.malformed("a list claims -2 entries")) {
             try FrameCodec.decode(payload: sessions.dropFirst(4))
         }
+    }
+
+    /// A drop in place is decoded only as the runner sends one: partly or unflushed, at most
+    /// ``Frame/dropNames`` names, never more names than it has in place.
+    @Test func aDropInPlaceOfAnotherKindOrMoreNamesThanItHoldsIsMalformed() throws {
+        func decoded(_ frame: Frame) throws -> Frame { try FrameCodec.decode(payload: try FrameCodec.encode(frame).dropFirst(4)) }
+        #expect(throws: TerminalWireError.malformed("a drop in place of kind failed")) {
+            try decoded(.dropInPlace(kind: .failed, landed: 1, names: ["a"], message: "m"))
+        }
+        var unknown = try FrameCodec.encode(.dropInPlace(kind: .partly, landed: 1, names: ["a"], message: "m"))
+        unknown.replaceSubrange(9 ..< 15, with: Array("pastly".utf8))
+        #expect(throws: TerminalWireError.malformed("a drop in place of kind pastly")) {
+            try FrameCodec.decode(payload: unknown.dropFirst(4))
+        }
+        #expect(throws: TerminalWireError.malformed("a drop in place names 2 of 1")) {
+            try decoded(.dropInPlace(kind: .partly, landed: 1, names: ["a", "b"], message: "m"))
+        }
+        let most = Array(repeating: FileName("n"), count: Frame.dropNames + 1)
+        #expect(throws: TerminalWireError.malformed("a drop in place names 1001 of 5000")) {
+            try decoded(.dropInPlace(kind: .unflushed, landed: 5_000, names: most, message: "m"))
+        }
+        let full = Frame.dropInPlace(kind: .unflushed, landed: 5_000, names: Array(most.dropLast()), message: "m")
+        #expect(try decoded(full) == full)
     }
 
     @Test func aStringThatIsNotUTF8IsMalformed() throws {

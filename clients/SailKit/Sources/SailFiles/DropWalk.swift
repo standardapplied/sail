@@ -13,24 +13,23 @@ import SailTerminalWire
 /// stream, a resume) rather than held, so a drop holds one folder's names at a time however many
 /// items it has.
 struct DropWalk: Sendable {
-    /// One entry: where it is read on this Mac, how the runner is told of it, for a top-level item
-    /// its answer where its name is taken, and whether the walk's own `lstat` found it a placeholder
+    /// One entry: where it is read on this Mac, how the runner is told of it, whether it is a
+    /// top-level item, and whether the walk's own `lstat` found it a placeholder
     /// iCloud has yet to download, which is refused by name and never opened, as opening one
     /// downloads it.
     struct Item {
         let local: String
         let entry: DropEntry
-        let clash: DropClash?
+        let top: Bool
         let placeholder: Bool
     }
 
-    /// What a whole walk found: its entries and bytes, what it skipped, and its top-level items, each
-    /// with its answer where its name is taken.
+    /// What a whole walk found: its entries and bytes, what it skipped, and its top-level items.
     struct Totals: Equatable {
         var items: Int64 = 0
         var bytes: Int64 = 0
         var skipped = 0
-        var tops: [DropItem] = []
+        var tops: [FileName] = []
     }
 
     /// An item this Mac could not read as the walk found it, a folder it could not list among them,
@@ -45,15 +44,15 @@ struct DropWalk: Sendable {
         let name: String
     }
 
-    let sources: [FileDrop.Source]
+    let sources: [String]
 
     /// Every entry in order, `visit` asked of each until it answers false: how many were skipped.
     @discardableResult
     func walk(_ visit: (Item) throws -> Bool) throws -> Int {
         var skipped = 0
         for source in sources {
-            let name = Self.sent((source.path as NSString).lastPathComponent)
-            guard try walk(source.path, as: name, clash: source.clash, skipped: &skipped, visit) else { break }
+            let name = Self.sent((source as NSString).lastPathComponent)
+            guard try walk(source, as: name, top: true, skipped: &skipped, visit) else { break }
         }
         return skipped
     }
@@ -74,16 +73,16 @@ struct DropWalk: Sendable {
             }
             totals.items += 1
             totals.bytes += item.entry.size
-            if let clash = item.clash {
+            if item.top {
                 guard named.insert(item.entry.path.shown).inserted else { throw Clash(name: item.entry.path.shown) }
-                totals.tops.append(DropItem(name: item.entry.path, clash: .known(clash)))
+                totals.tops.append(item.entry.path)
             }
             return true
         }
         return totals
     }
 
-    private func walk(_ local: String, as path: String, clash: DropClash?, skipped: inout Int, _ visit: (Item) throws -> Bool) throws -> Bool {
+    private func walk(_ local: String, as path: String, top: Bool, skipped: inout Int, _ visit: (Item) throws -> Bool) throws -> Bool {
         var status = stat()
         let kind = lstat(local, &status) == 0 ? status.st_mode & S_IFMT : 0
         guard kind == S_IFREG || kind == S_IFDIR else {
@@ -95,11 +94,11 @@ struct DropWalk: Sendable {
             path: FileName(path), folder: folder, executable: !folder && status.st_mode & S_IXUSR != 0,
             mtimeSeconds: Int64(Self.mtime(status)), size: folder ? 0 : Int64(status.st_size)
         )
-        guard try visit(Item(local: local, entry: entry, clash: clash, placeholder: DropReader.isPlaceholder(status))) else { return false }
+        guard try visit(Item(local: local, entry: entry, top: top, placeholder: DropReader.isPlaceholder(status))) else { return false }
         guard folder else { return true }
         guard let listed = try? FileManager.default.contentsOfDirectory(atPath: local) else { throw Unreadable(path: entry.path) }
         for name in listed.filter({ $0 != ".DS_Store" }).sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
-            guard try walk(local + "/" + name, as: path + "/" + Self.sent(name), clash: nil, skipped: &skipped, visit) else { return false }
+            guard try walk(local + "/" + name, as: path + "/" + Self.sent(name), top: false, skipped: &skipped, visit) else { return false }
         }
         return true
     }

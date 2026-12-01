@@ -214,7 +214,7 @@ private extension Frame {
         case let .filesDiffData(id, bytes, eof): [.int32(id), .blob(bytes), .bool(eof)]
         case let .dropBegin(begin):
             [.blob(begin.folder.bytes), .string(begin.session), .int64(begin.items), .int64(begin.bytes), .count(begin.tops.count)]
-                + begin.tops.flatMap { [.blob($0.name.bytes), .string($0.clash.rawValue)] }
+                + begin.tops.map { .blob($0.bytes) }
         case let .dropReady(transfer, free): [.string(transfer), .int64(free)]
         case let .dropEntry(entry):
             [.blob(entry.path.bytes), .bool(entry.folder), .bool(entry.executable), .int64(entry.mtimeSeconds), .int64(entry.size)]
@@ -432,14 +432,18 @@ private struct Cursor {
         DropBegin(
             folder: FileName(try blob()), session: try string(), items: try int64(), bytes: try int64(),
             tops: try list { (cursor: inout Cursor) throws(TerminalWireError) in
-                DropItem(name: FileName(try cursor.blob()), clash: Open(rawValue: try cursor.string()))
+                FileName(try cursor.blob())
             }
         )
     }
 
-    /// A drop in place, never one saying more names than it has in place, or more than a frame carries.
+    /// A drop in place, only ever partly or unflushed, never one saying more names than it has in
+    /// place, or more than a frame carries.
     private mutating func dropInPlace() throws(TerminalWireError) -> Frame {
-        let kind = Open<FileRefusal>(rawValue: try string())
+        let said = try string()
+        guard let kind = FileRefusal(rawValue: said), kind == .partly || kind == .unflushed else {
+            throw .malformed("a drop in place of kind \(said)")
+        }
         let landed = try int64()
         let names = try list { (cursor: inout Cursor) throws(TerminalWireError) in FileName(try cursor.blob()) }
         guard names.count <= Frame.dropNames, landed >= names.count else {

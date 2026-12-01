@@ -156,7 +156,7 @@ class DropSweepTest {
         new ProcessBuilder("bash", "-c", "exec 5< \"$1\"; read -r _", "hold", stage.toString())
             .start();
     processes.add(holder);
-    DropsTest.awaitSeen(() -> holds(holder, stage), "the holder to hold the stage");
+    DropBench.awaitSeen(() -> holds(holder, stage), "the holder to hold the stage");
     try (var stuck =
         files.start(FileScriptsTest.CONTAINER, FileScripts.STUCK, List.of(), false, "10")) {
       assertEquals(stage + "/", stuck.field());

@@ -22,17 +22,6 @@ public final class FileDrop: Sendable {
         case session(String)
     }
 
-    /// One top-level item of the drop: its path on this Mac, and what to do where its name is taken.
-    public struct Source: Equatable, Sendable {
-        public var path: String
-        public var clash: DropClash
-
-        public init(path: String, clash: DropClash) {
-            self.path = path
-            self.clash = clash
-        }
-    }
-
     /// What the runner holds of the drop, of all it will hold; `resuming` while a lost connection is
     /// being made again.
     public struct Progress: Equatable, Sendable {
@@ -93,14 +82,14 @@ public final class FileDrop: Sendable {
         var connection: Connection?
     }
 
-    public convenience init(project: String, workspace: String, door: Door, target: Target, sources: [Source], timeout: Int = FilesSession.timeout) {
+    public convenience init(project: String, workspace: String, door: Door, target: Target, sources: [String], timeout: Int = FilesSession.timeout) {
         self.init(project: project, workspace: workspace, door: door, target: target, sources: sources, timeout: timeout, retry: .seconds(1)) {
             try await Task.sleep(for: $0)
         }
     }
 
     package init(
-        project: String, workspace: String, door: Door, target: Target, sources: [Source], timeout: Int, retry: Duration,
+        project: String, workspace: String, door: Door, target: Target, sources: [String], timeout: Int, retry: Duration,
         sleep: @escaping @Sendable (Duration) async throws -> Void
     ) {
         self.project = project
@@ -431,10 +420,10 @@ public final class FileDrop: Sendable {
 
     /// What an answer that some of the drop is in place says: in place but not saved, or only part.
     private static func inPlace(
-        _ kind: Open<FileRefusal>, landed: Int64, names: [FileName], message: String, _ totals: DropWalk.Totals
+        _ kind: FileRefusal, landed: Int64, names: [FileName], message: String, _ totals: DropWalk.Totals
     ) -> Outcome {
-        if case .known(.unflushed) = kind { return .unflushed(names: names, skipped: totals.skipped, message: message) }
-        return .partly(landed: Int(landed), names: names, rest: totals.tops.dropFirst(Int(landed)).map(\.name), message: message)
+        if kind == .unflushed { return .unflushed(names: names, skipped: totals.skipped, message: message) }
+        return .partly(landed: Int(landed), names: names, rest: Array(totals.tops.dropFirst(Int(landed))), message: message)
     }
 
     private static let notHere = "Dropping into a workspace on this Mac comes later; nothing was added."

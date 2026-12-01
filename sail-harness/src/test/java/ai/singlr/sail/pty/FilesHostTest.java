@@ -304,7 +304,7 @@ class FilesHostTest {
     assertTrue(host.sweepDue("acme-dock"), "no sweep while a drop that came with the lock begins");
     host.tick(made + PtySessionHost.SWEEP_AFTER.toNanos());
     assertFalse(host.sweepDue("acme-dock"), "swept once it was due");
-    DropsTest.awaitSeen(() -> !sweeps.isEmpty(), "the workspace's drops to be swept");
+    DropBench.awaitSeen(() -> !sweeps.isEmpty(), "the workspace's drops to be swept");
     assertEquals(0, sweeps.getFirst().waitFor());
     host.tick(made + 2 * PtySessionHost.SWEEP_AFTER.toNanos());
     assertEquals(1, sweeps.size(), "one lock, one sweep");
@@ -461,7 +461,7 @@ class FilesHostTest {
       PtyWire.write(mady, new PtyMessage.Kill("in-dock"));
       assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
     }
-    DropsTest.awaitSeen(() -> !Files.exists(drops), "the session's drops folder to be removed");
+    DropBench.awaitSeen(() -> !Files.exists(drops), "the session's drops folder to be removed");
     assertTrue(Files.exists(home.resolve("a.txt")), "a drop into the tree stays");
   }
 
