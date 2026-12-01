@@ -60,6 +60,40 @@ import Testing
         #expect(!pane.unsaved)
     }
 
+    /// The file pane lays out in the workbench's direction from when it is made and turns when the
+    /// workbench does, with no layout pass between, as the bar and the panels do; its code stays
+    /// left to right.
+    @Test func theFilePaneTakesTheWorkbenchsDirection() async throws {
+        let (_, _, bench, panel, pane) = try await Self.opened(Array("one\n".utf8))
+        #expect(pane.userInterfaceLayoutDirection == .leftToRight && pane.editor.userInterfaceLayoutDirection == .leftToRight)
+        bench.userInterfaceLayoutDirection = .rightToLeft
+        #expect(pane.userInterfaceLayoutDirection == .rightToLeft, "the open file did not turn with the workbench")
+        pane.onClose()
+        #expect(panel.openFile(FileName(Self.path)))
+        let again = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        #expect(again !== pane && again.userInterfaceLayoutDirection == .rightToLeft, "a file opened right to left was made left to right")
+        #expect(again.editor.userInterfaceLayoutDirection == .leftToRight, "the code turned right to left with the pane")
+    }
+
+    /// A tree row's ⋯ and the bar's over it stand on one vertical line, both directions: two of
+    /// the same glyph over each other that miss by a few points read as a mistake.
+    @Test func theTreesMoreStandsUnderTheBarsMore() async throws {
+        let (_, _, bench, panel, _) = try await Self.opened(Array("one\n".utf8))
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            bench.userInterfaceLayoutDirection = direction
+            bench.setFrameSize(bench.frame.size)
+            panel.list.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            bench.layoutSubtreeIfNeeded()
+            panel.list.layoutSubtreeIfNeeded()
+            func mores(_ view: NSView) -> [SailButton] {
+                view.subviews.flatMap { ($0 as? SailButton).map { [$0] } ?? mores($0) }.filter { $0.accessibilityLabel() == "More" && !$0.isHiddenOrHasHiddenAncestor }
+            }
+            let row = try #require(mores(panel.list).first, "\(direction): the chosen row shows no ⋯")
+            let centre = { (button: NSView) in Double(button.convert(button.alignmentRect(forFrame: button.bounds), to: bench).midX) }
+            #expect(abs(centre(row) - centre(bench.bar.more)) <= 0.5, "\(direction): the row's ⋯ is centred at \(centre(row)), the bar's at \(centre(bench.bar.more))")
+        }
+    }
+
     /// F14: clean, the workspace's change is shown; typed in, the dot is on the title and the row,
     /// a change underneath only says so, and Discard Mine takes the workspace's text.
     @Test func aCleanPaneFollowsAndAnUnsavedOneSaysSo() async throws {

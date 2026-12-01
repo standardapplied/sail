@@ -20,6 +20,23 @@ import Testing
         try LabelFont(directory: fonts)
     }
 
+    /// A menu hung from a button's trailing corner (the bar's ⋯, the strip's count): its edge 2 pt
+    /// under the box, its trailing edge on the box's, both directions, the button's halo room left
+    /// out.
+    @Test func aMenuFromTheTrailingCornerEndsWhereTheBoxDoes() {
+        let more = SailButton(icon: .more, label: "More", size: .small, look: .light, target: nil, action: nil)
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
+        more.frame = NSRect(x: 120, y: 40, width: 34, height: 34)
+        holder.addSubview(more)
+        let box = more.alignmentRect(forFrame: more.frame), top = Double(box.minY) - 2 - MenuOpener.menuPadding
+        #expect(more.alignmentRectInsets.left > 0, "the button keeps no halo room, so the insets go untested")
+        for (direction, edge) in [(NSUserInterfaceLayoutDirection.leftToRight, Double(box.maxX) - 88), (.rightToLeft, Double(box.minX) + 88)] {
+            more.userInterfaceLayoutDirection = direction
+            let at = more.convert(MenuOpener.trailingCorner(under: more, menuWidth: 88), to: holder)
+            #expect(near(at, NSPoint(x: edge, y: top)), "\(direction == .rightToLeft ? "right to left" : "left to right"): an 88 pt menu goes at \(at), not \(edge) under the box \(box)")
+        }
+    }
+
     /// The controls' Medium face is apart from the terminal's: without it a terminal's fonts still
     /// load, and only the labels' face is missing.
     @Test func aMissingMediumNeverStopsATerminal() throws {
