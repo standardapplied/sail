@@ -1013,8 +1013,10 @@ package final class HeadCell: NSView {
     package let trailing: Double?
     /// Its words whole, said on hover while they are cut.
     private let whole: String
-    /// The one view it holds, at its rows' actions' end; its tooltip's hover is no action.
-    private let action: NSView?
+    /// The views it holds, its action among them; its tooltip's hover is none of them.
+    private var held: [NSView] {
+        subviews.filter { !($0 is Hover) }
+    }
 
     package init(_ title: String, count: Int?, icon: LineIcon?, at inset: (leading: Double, trailing: Double?), look: Look, mono: LabelFont, hairline: Bool, action: NSView? = nil, cut: NSLineBreakMode = .byTruncatingMiddle) {
         precondition(inset.trailing == nil ? action == nil : count == nil, "a list's head holds no action and a sidebar's no count")
@@ -1028,7 +1030,6 @@ package final class HeadCell: NSView {
         self.hairline = hairline
         self.cut = cut
         whole = title
-        self.action = action
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
@@ -1056,7 +1057,7 @@ package final class HeadCell: NSView {
 
     /// Its action placed at its rows' actions' end, at the width it is given.
     override package func resizeSubviews(withOldSize _: NSSize) {
-        guard let action, let trailing else { return }
+        guard let action = held.first, let trailing else { return }
         let size = action.intrinsicContentSize, top = hairline ? 1.0 : 0
         let x = userInterfaceLayoutDirection == .rightToLeft ? trailing : Double(bounds.width) - trailing - Double(size.width)
         action.frame = action.frame(forAlignmentRect: NSRect(x: x, y: top + (Double(bounds.height) - top - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height)))
@@ -1067,7 +1068,7 @@ package final class HeadCell: NSView {
     package var fitted: NSAttributedString {
         guard let trailing else { return title }
         let width = Double(bounds.width), rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        let end = [action].compactMap { $0 }.map { rightToLeft ? width - Double($0.frame.maxX) : Double($0.frame.minX) }.reduce(width - trailing, min)
+        let end = held.map { rightToLeft ? width - Double($0.frame.maxX) : Double($0.frame.minX) }.reduce(width - trailing, min)
         return title.cut(to: end - Self.countGap - words, cut)
     }
 
