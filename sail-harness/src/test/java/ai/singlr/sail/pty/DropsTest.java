@@ -137,8 +137,13 @@ class DropsTest {
     var landed = bench.lines.getFirst();
     var ms = count(landed, "ms");
     assertTrue(
-        count(landed, "hash_ms") + count(landed, "wait_ms") <= ms && ms <= elapsed,
-        "the drop's time holds its hashing and waiting, within the test's: " + landed);
+        count(landed, "hash_ms")
+                    + count(landed, "wait_ms")
+                    + count(landed, "lock_ms")
+                    + count(landed, "flush_ms")
+                <= ms
+            && ms <= elapsed,
+        "the drop's time holds its hashing, waiting, lock and flush, within the test's: " + landed);
   }
 
   @Test
