@@ -53,6 +53,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var stripInTheWindow: [NSLayoutConstraint] = []
     private var stripWatch: (any NSObjectProtocol)?
     private var fitting = false
+    /// The strip's width when last fitted beside the window buttons: back in the title bar it keeps
+    /// it until they show again, never 0 pt, at which its row is laid out with no tab shown.
+    private var fittedWidth = 0.0
 
     /// The app from its bundle: the fonts in `Contents/Resources/Fonts`, the host in
     /// `Contents/Helpers/sail`, the look the appearance names. `passkeys` makes the authenticator,
@@ -482,7 +485,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSLayoutConstraint.activate(stripInTheWindow)
         } else {
             strip.translatesAutoresizingMaskIntoConstraints = true
-            strip.setFrameSize(NSSize(width: 0, height: strip.frame.height))
+            strip.setFrameSize(NSSize(width: fittedWidth, height: strip.frame.height))
             titleBarRow.view = strip
             window.addTitlebarAccessoryViewController(titleBarRow)
         }
@@ -526,7 +529,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let start = Double(strip.convert(NSPoint.zero, to: nil).x)
         let wanted = Self.stripFit(card: card, buttons: buttons, start: start, width: Double(window.frame.width), rightToLeft: rightToLeft)
         strip.leading = wanted.leading
-        strip.setFrameSize(NSSize(width: max(0, wanted.end - start), height: strip.frame.height))
+        fittedWidth = max(0, wanted.end - start)
+        strip.setFrameSize(NSSize(width: fittedWidth, height: strip.frame.height))
     }
 
     /// The strip's frame beside the window buttons, in window x, AppKit having started it at

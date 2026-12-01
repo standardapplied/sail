@@ -86,21 +86,27 @@ import Testing
     }
 
     /// Out of full screen with the window's frame as it was, so no resize follows, and the window
-    /// buttons shown again only after `windowDidExitFullScreen`, as AppKit may: on the next turn the
-    /// strip is fitted beside them, its first tab at its place and + after it.
+    /// buttons shown again only after `windowDidExitFullScreen`, as AppKit may: until then the strip
+    /// is at least as wide as it was last fitted (AppKit may stretch it over the hidden buttons' room),
+    /// its tabs shown, never 0 pt with none shown; on the next turn it is fitted beside them, its
+    /// first tab at its place and + after it.
     @Test func leavingFullScreenFitsTheStripOnceTheButtonsAreBack() async throws {
         let shell = try WorkbenchLookTests.shell(.light)
         let window = shell.window
         window.orderFront(nil)
         defer { window.orderOut(nil) }
         shell.select(.sessions)
-        shell.thisMac.strip.show(WorkbenchLookTests.items(), selected: TabID(1))
+        let strip = shell.thisMac.strip
+        strip.show(WorkbenchLookTests.items(), selected: TabID(1))
+        shell.placeTheStrip()
+        let fitted = strip.frame.width
         shell.placeTheStrip(fullScreen: true)
         let frame = window.frame
         let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
         buttons.forEach { $0.isHidden = true }
         shell.windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: window))
-        try #require(shell.thisMac.strip.frame.width == 0, "with the buttons hidden the strip is already \(shell.thisMac.strip.frame)")
+        #expect(strip.frame.width >= fitted && strip.tabs.allSatisfy { !$0.isHidden } && strip.add.frame.minX > 0,
+                "with the buttons hidden the strip is \(strip.frame), less than its \(fitted), its tabs hidden \(strip.tabs.map(\.isHidden)), + at \(strip.add.frame)")
         buttons.forEach { $0.isHidden = false }
         await WorkbenchLookTests.mainQueueTurns()
         #expect(window.frame == frame, "the window's frame changed: \(window.frame), was \(frame)")
@@ -195,6 +201,19 @@ import Testing
             let tab = strip.tabs[index], frame = tab.convert(tab.bounds, to: strip)
             return !tab.isHidden && strip.lane.bounds.contains(tab.frame) && !fades.contains { $0.intersects(frame) }
         }
+    }
+
+    /// The row is laid out for the strip's width the moment that changes, by any hand, not at a
+    /// later layout pass: laid out at 0 pt (no tab shows, + before the strip), then widened, with
+    /// no window and no layout asked, its tabs and + stand where a strip that wide lays them.
+    @Test func aWidenedStripLaysItsRowOutForItsNewWidthAtOnce() throws {
+        let strip = try Self.shown(5, selected: 1, width: 0)
+        try #require(strip.tabs.allSatisfy(\.isHidden) && strip.add.frame.maxX <= 0, "at 0 pt a tab shows or + stands at \(strip.add.frame)")
+        strip.setFrameSize(NSSize(width: 952, height: ShellApp.titleRow))
+        let wanted = try Self.shown(5, selected: 1, width: 952)
+        #expect(strip.tabs.map(\.isHidden) == wanted.tabs.map(\.isHidden) && strip.tabs.map(\.frame) == wanted.tabs.map(\.frame),
+                "the tabs \(strip.tabs.map(\.frame)), not \(wanted.tabs.map(\.frame))")
+        #expect(!strip.add.isHidden && strip.add.frame == wanted.add.frame, "+ stands at \(strip.add.frame), not \(wanted.add.frame)")
     }
 
     /// Scenarios 1 and 2: three tabs as shipped, with no count and no fade; twelve at 124 pt from
