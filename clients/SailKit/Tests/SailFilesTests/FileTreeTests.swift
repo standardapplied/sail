@@ -505,4 +505,97 @@ func + (folder: FileName, rest: String) -> FileName {
         tree.disconnected()
         #expect(tree.expand(Self.root + "/src").isEmpty && tree.expanded.contains(Self.root + "/src"), "an expand while away sent, or was forgotten")
     }
+
+    /// The listing of `path` the tree asked last, answered as `entries` at `version`.
+    static func answer(_ tree: inout FileTree, _ frames: [Frame], _ path: FileName, _ entries: [FileEntry], version: String = "r1") throws -> [Frame] {
+        let id = try #require(Self.id(listing: path, in: frames), "\(path) was not asked: \(frames)")
+        return tree.receive(.filesListing(FileListing(id: id, version: version, entries: entries, more: false, truncated: false)), at: 1)
+    }
+
+    /// Open as Root: the folder's listing asked and the tree left as it is until it comes; then the
+    /// tree is that folder's alone, named from the home, every folder shut but the root, the old
+    /// folders' watch given up for the new root's beside the open file's, and the workspace's own
+    /// folder kept for a terminal's paths.
+    @Test func aFolderOpenedAsTheRootIsTheTreeOnceItsListingComes() throws {
+        var tree = try Self.listed([Self.folder("src"), Self.file("README.md")])
+        let src = Self.root + "/src", lib = src + "/lib"
+        _ = try Self.answer(&tree, tree.expand(src), src, [Self.folder("lib"), Self.file("tide.ts")])
+        _ = try Self.answer(&tree, tree.expand(lib), lib, [Self.file("deep.ts")])
+        _ = tree.watchFile(WatchedPath(path: Self.root + "/README.md", version: "f1"))
+        let before = tree.rows
+        let asked = tree.reroot(src)
+        #expect(asked.count == 1 && Self.id(listing: src, in: asked) != nil, "Open as Root asked more than the folder's listing: \(asked)")
+        #expect(tree.root == Self.root && tree.rows == before && tree.rooting == src, "the tree moved before the folder's listing came")
+        let rooted = try Self.answer(&tree, asked, src, [Self.folder("lib"), Self.file("tide.ts")], version: "s2")
+        #expect(tree.root == src && tree.rootName == "~/workspace/src" && tree.rooting == nil && tree.folder == Self.root, "root \(tree.root), named \(tree.rootName)")
+        #expect(tree.rows.map(\.path) == [lib, src + "/tide.ts"] && tree.rows.allSatisfy { $0.depth == 0 && !$0.expanded } && tree.expanded == [src], "\(tree.rows)")
+        #expect(Self.watched(rooted) == [WatchedPath(path: src, version: "s2"), WatchedPath(path: Self.root + "/README.md", version: "f1")], "the watch did not follow the root: \(rooted)")
+    }
+
+    /// A folder refused as the root (the host says so, as it does of one above the workspace's
+    /// home) leaves the tree where it was, its rows, folders and watch, and says why; a folder that
+    /// changed while listed is asked again at the next tick, not refused.
+    @Test func aRefusedRootLeavesTheTreeWhereItWas() throws {
+        var tree = try Self.listed([Self.folder("src"), Self.folder("locked")])
+        let src = Self.root + "/src", locked = Self.root + "/locked"
+        _ = try Self.answer(&tree, tree.expand(src), src, [Self.file("tide.ts")])
+        let before = (rows: tree.rows, watch: tree.watchSet, expanded: tree.expanded)
+        let asked = try #require(Self.id(listing: locked, in: tree.reroot(locked)))
+        #expect(tree.receive(.filesRefused(id: asked, kind: .known(.changed), message: "changed"), at: 1).isEmpty && tree.rooting == locked)
+        let again = try #require(Self.id(listing: locked, in: tree.receive(.filesTick, at: 2)), "a root that changed while listed was not asked again at the tick")
+        let said = tree.receive(.filesRefused(id: again, kind: .known(.notPermitted), message: "The workspace's user may not open locked."), at: 2)
+        #expect(Self.watched(said) == nil && tree.root == Self.root && tree.rooting == nil, "a refused root moved the tree or its watch: \(said)")
+        #expect(tree.rows == before.rows && tree.watchSet == before.watch && tree.expanded == before.expanded && tree.refusals.isEmpty, "the tree did not stay where it was")
+        #expect(tree.refusedRoot == "The workspace's user may not open locked.")
+        _ = tree.reroot(src)
+        #expect(tree.refusedRoot == nil, "the refusal outlived the next ask")
+    }
+
+    /// Up One Level: the root's folder, up to the workspace's home on the runner, whose host refuses
+    /// any path above it, and to the disk's top on this Mac; at the top there is none.
+    @Test func upOneLevelStopsAtTheHomeOnTheRunnerAndAtTheDisksTopOnThisMac() throws {
+        #expect(FileTree().up == "/home/dev" && FileTree(root: "/home/dev").up == nil && FileTree(root: "/home/dev/a/b").up == "/home/dev/a")
+        let mac = FileTree(folder: "/Users/ud/sail", home: "/Users/ud")
+        #expect(mac.up == "/Users/ud" && mac.rootName == "~/sail")
+        #expect(FileTree(folder: "/Users/ud/sail", root: "/Users", home: "/Users/ud").up == "/")
+        let top = FileTree(folder: "/Users/ud/sail", root: "/", home: "/Users/ud")
+        #expect(top.up == nil && top.rootName == "/")
+    }
+
+    /// Rooted at the disk's top, an entry's path has one slash before it, its folder is the top,
+    /// and it is named by its own name.
+    @Test func aTreeRootedAtTheDisksTopNamesItsEntriesWithOneSlash() throws {
+        var tree = FileTree(folder: "/Users/ud/sail", root: "/", home: "/Users/ud")
+        _ = try Self.answer(&tree, tree.admitted(), "/", [Self.folder("Users"), Self.file("etc")])
+        #expect(tree.rows.map(\.path) == ["/Users", "/etc"], "\(tree.rows.map(\.path))")
+        #expect(tree.parent(of: "/Users") == "/" && tree.shownName(of: "/Users") == "Users" && FileName("/Users").isUnder("/") && !FileName("/").isUnder("/"))
+        #expect(FileName("/").holder == nil && FileName("/Users").holder == "/" && FileName("/Users/ud").holder == "/Users")
+    }
+
+    /// A root asked while the connection is down is asked at the admission, beside the folders
+    /// shown; one asked again while waiting is not asked twice, and asking for the root it has
+    /// gives up the ask.
+    @Test func aRootAskedWhileAwayIsAskedAtTheAdmission() throws {
+        var tree = try Self.listed([Self.folder("src")])
+        let src = Self.root + "/src"
+        tree.disconnected()
+        #expect(tree.reroot(src).isEmpty && tree.rooting == src)
+        let back = tree.admitted()
+        #expect(Self.id(listing: Self.root, in: back) != nil && Self.id(listing: src, in: back) != nil, "the root asked was not asked at the admission: \(back)")
+        #expect(tree.reroot(src).isEmpty, "a root asked twice was asked twice")
+        #expect(tree.reroot(Self.root).isEmpty && tree.rooting == nil, "asking for the root it has kept the other ask")
+        _ = try Self.answer(&tree, back, src, [])
+        #expect(tree.root == Self.root, "a root given up was taken")
+    }
+
+    /// What the old tree still awaited is not taken by the new one: a listing of a folder shown
+    /// before the root moved, answering after, changes nothing.
+    @Test func aListingTheOldTreeAwaitedIsNotTakenAfterTheRootMoves() throws {
+        var tree = try Self.listed([Self.folder("src"), Self.folder("docs")])
+        let src = Self.root + "/src", docs = Self.root + "/docs"
+        let late = tree.expand(docs)
+        _ = try Self.answer(&tree, tree.reroot(src), src, [Self.folder("docs")])
+        let rows = tree.rows
+        #expect(try Self.answer(&tree, late, docs, [Self.file("x")]).isEmpty && tree.rows == rows && tree.folders[docs] == nil, "the old tree's listing was taken")
+    }
 }

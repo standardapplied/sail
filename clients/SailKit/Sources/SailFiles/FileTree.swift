@@ -69,9 +69,11 @@ public struct FileTree: Sendable {
         public let words: String
     }
 
-    /// The folder this tree shows, and how it is named on screen.
-    public let root: FileName
-    public let rootName: String
+    /// The folder this tree shows: the workspace's own at first, and any the person opens as the
+    /// root since (``reroot(_:)``).
+    public private(set) var root: FileName
+    /// The workspace's own folder, kept whatever the root: where a terminal's path is looked for.
+    public let folder: FileName
     /// The folder `~` names where the tree's files are: the workspace's home on the runner, or the
     /// person's on this Mac.
     public let home: String
@@ -125,24 +127,61 @@ public struct FileTree: Sendable {
     /// been waited for is counted from here.
     public let opened: Double
 
-    /// A workspace's tree on the runner, its folder under the workspace's home, asked for at `opened`.
-    public init(openedAt opened: Double = 0) {
-        self.init(root: "/home/dev/workspace", named: "~/workspace", home: "/home/dev", onThisMac: false, openedAt: opened)
+    /// A workspace's tree on the runner, its folder under the workspace's home, rooted at `root`
+    /// (the folder, unless one was opened as the root), asked for at `opened`.
+    public init(root: FileName? = nil, openedAt opened: Double = 0) {
+        self.init(folder: "/home/dev/workspace", root: root, home: "/home/dev", onThisMac: false, openedAt: opened)
     }
 
-    /// The tree of `folder` on this Mac, named `name` on screen ("~/workspace/sail"), `home` the
-    /// person's home folder.
-    public init(folder: FileName, named name: String, home: String, openedAt opened: Double = 0) {
-        self.init(root: folder, named: name, home: home, onThisMac: true, openedAt: opened)
+    /// The tree of `folder` on this Mac, rooted at `root` (the folder, unless one was opened as the
+    /// root), `home` the person's home folder.
+    public init(folder: FileName, root: FileName? = nil, home: String, openedAt opened: Double = 0) {
+        self.init(folder: folder, root: root, home: home, onThisMac: true, openedAt: opened)
     }
 
-    private init(root: FileName, named name: String, home: String, onThisMac: Bool, openedAt opened: Double) {
-        self.root = root
-        rootName = name
+    private init(folder: FileName, root: FileName?, home: String, onThisMac: Bool, openedAt opened: Double) {
+        self.folder = folder
+        self.root = root ?? folder
         self.home = home
         self.onThisMac = onThisMac
-        expanded = [root]
+        expanded = [self.root]
         self.opened = opened
+    }
+
+    /// The root as a person reads it: under the home as `~` ("~/workspace").
+    public var rootName: String {
+        LocalWorkspaces.shown(root.shown, home: home)
+    }
+
+    /// The highest folder the tree may be rooted at: the workspace's home on the runner, whose host
+    /// refuses any path above it; this disk's top on this Mac.
+    public var top: FileName {
+        onThisMac ? "/" : FileName(home)
+    }
+
+    /// The folder holding the root, which Up One Level roots the tree at; nil at ``top``.
+    public var up: FileName? {
+        root == top ? nil : root.holder
+    }
+
+    /// The folder asked to be the root, until its listing comes.
+    public private(set) var rooting: FileName?
+    /// Why the last folder asked to be the root was refused; the root stayed where it was.
+    public private(set) var refusedRoot: String?
+
+    /// Asks for `path` to be the root (Open as Root, Up One Level): its listing asked, the tree as
+    /// it is until the listing comes, then the tree of `path` alone, the root expanded and the rest
+    /// shut, watched from then on; refused, the tree stays and ``refusedRoot`` says why. Asked
+    /// again at each admission until answered.
+    public mutating func reroot(_ path: FileName) -> [Frame] {
+        refusedRoot = nil
+        guard path != root else {
+            rooting = nil
+            return []
+        }
+        guard path != rooting else { return [] }
+        rooting = path
+        return connected ? [list(path)] : []
     }
 
     /// Whether the tree is the workspace's truth: admitted, and a tick or a listing heard within
@@ -190,7 +229,7 @@ public struct FileTree: Sendable {
 
     /// How a folder is named to a person: under the root by its path there, the root by its name.
     public func shownName(of path: FileName) -> String {
-        path == root ? rootName : FileName(Array(path.bytes.dropFirst(root.bytes.count + 1))).shown
+        path == root ? rootName : FileName(Array(path.bytes.dropFirst(root.slashed.count))).shown
     }
 
     /// Whether every expanded folder is followed live: false past ``watchCap``.
@@ -222,7 +261,7 @@ public struct FileTree: Sendable {
         refusedInARow = [:]
         sent = nil
         let watch = self.watch()
-        let listings = expanded.sorted { $0.bytes.lexicographicallyPrecedes($1.bytes) }.map { list($0) }
+        let listings = (expanded.sorted { $0.bytes.lexicographicallyPrecedes($1.bytes) } + [rooting].compactMap { $0 }).map { list($0) }
         batch = Set(pending.keys)
         return watch + listings
     }
@@ -289,14 +328,22 @@ public struct FileTree: Sendable {
             hear(at: now)
             guard latest[held.path] == listing.id else { return batchDone() }
             lastListed = held.path
-            return took(Folder(entries: Self.sorted(held.entries, onThisMac: onThisMac), version: listing.version, truncated: listing.truncated), for: held.path, at: now)
+            let folder = Folder(entries: Self.sorted(held.entries, onThisMac: onThisMac), version: listing.version, truncated: listing.truncated)
+            if held.path == rooting { rooted(at: held.path) }
+            return took(folder, for: held.path, at: now)
         case let .filesRefused(id, kind, message):
             guard let held = pending.removeValue(forKey: id) else { return [] }
             hear(at: now)
-            guard latest[held.path] == id, expanded.contains(held.path) else { return batchDone() }
+            guard latest[held.path] == id, expanded.contains(held.path) || held.path == rooting else { return batchDone() }
             if kind == .known(.changed) {
                 atTick.insert(held.path)
                 refusedInARow[held.path, default: 0] += 1
+                return batchDone()
+            }
+            if held.path == rooting {
+                rooting = nil
+                refusedRoot = message
+                revision += 1
                 return batchDone()
             }
             refusals[held.path] = Refused(kind: kind, words: message)
@@ -350,8 +397,21 @@ public struct FileTree: Sendable {
 
     /// The folder holding `path`, nil for the root.
     public func parent(of path: FileName) -> FileName? {
-        guard path != root, let slash = path.bytes.lastIndex(of: 0x2F) else { return nil }
-        return FileName(Array(path.bytes[..<slash]))
+        path == root ? nil : path.holder
+    }
+
+    /// This tree become `path`'s, its listing about to be taken: the root expanded and nothing else;
+    /// the connection, the open file and the next request's id kept, and nothing the old tree still
+    /// awaits, so no answer to it is taken.
+    private mutating func rooted(at path: FileName) {
+        var tree = FileTree(folder: folder, root: path, home: home, onThisMac: onThisMac, openedAt: opened)
+        tree.connected = connected
+        tree.heard = heard
+        tree.heardSinceAdmission = heardSinceAdmission
+        tree.file = file
+        tree.nextID = nextID
+        tree.revision = revision + 1
+        self = tree
     }
 
     private mutating func took(_ folder: Folder, for path: FileName, at now: Double) -> [Frame] {
@@ -382,7 +442,7 @@ public struct FileTree: Sendable {
 
     /// Lists each expanded folder of `paths` again, or once more after the listing under way.
     private mutating func relist(_ paths: Set<FileName>) -> [Frame] {
-        paths.filter { expanded.contains($0) }.sorted { $0.bytes.lexicographicallyPrecedes($1.bytes) }.flatMap { path -> [Frame] in
+        paths.filter { expanded.contains($0) || $0 == rooting }.sorted { $0.bytes.lexicographicallyPrecedes($1.bytes) }.flatMap { path -> [Frame] in
             if pending.values.contains(where: { $0.path == path }) {
                 again.insert(path)
                 return []
@@ -470,12 +530,24 @@ public struct FileTree: Sendable {
 extension FileName {
     /// The path of entry `name` in this folder.
     public func appending(_ name: FileName) -> FileName {
-        FileName(bytes + [0x2F] + name.bytes)
+        FileName(slashed + name.bytes)
     }
 
     /// Whether this path lies somewhere under folder `folder`.
     public func isUnder(_ folder: FileName) -> Bool {
-        bytes.count > folder.bytes.count + 1 && bytes.starts(with: folder.bytes + [0x2F])
+        bytes.count > folder.slashed.count && bytes.starts(with: folder.slashed)
+    }
+
+    /// The folder holding this path; nil for the disk's top, or a path with no folder.
+    public var holder: FileName? {
+        guard bytes != [0x2F], let slash = bytes.lastIndex(of: 0x2F) else { return nil }
+        return FileName(slash == 0 ? [0x2F] : Array(bytes[..<slash]))
+    }
+
+    /// What the path of every entry in this folder starts with: the folder and a slash, which the
+    /// disk's top already is.
+    public var slashed: [UInt8] {
+        bytes == [0x2F] ? bytes : bytes + [0x2F]
     }
 
     /// A row's path with a suffix no file name can hold (a NUL), for the words shown under it.
