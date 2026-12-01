@@ -620,9 +620,9 @@ import Testing
         }
     }
 
-    /// A file of this Mac's opens only to be read: a key typed changes nothing and marks nothing
-    /// unsaved, ⌘S writes nothing and says nothing.
-    @Test func aFileOfThisMacsOpensOnlyToBeRead() async throws {
+    /// A file of this Mac's is typed in and saved as a runner's: a key typed marks it unsaved, and
+    /// ⌘S writes it over the base it was read at, on the disk, and leaves it saved.
+    @Test func aFileOfThisMacsIsTypedInAndSavedOverItsBase() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
         let shell = try await Self.shell(door, folders: ["sail"])
@@ -648,15 +648,15 @@ import Testing
             isARepeat: false, keyCode: 7
         ))
         pane.editor.keyDown(with: key)
-        #expect(!pane.editor.isEditable && pane.editor.string == "# notes\n" && !pane.unsaved && panel.unsaved == nil, "typed: \(pane.editor.string)")
+        #expect(pane.editor.isEditable && pane.editor.string == "x# notes\n" && pane.unsaved && panel.unsaved == FileName(file), "typed: \(pane.editor.string)")
         #expect(pane.editor.tryToPerform(#selector(FilePane.saveDocument(_:)), with: nil))
-        let written = sent.contains { if case .filesWrite = $0 { true } else { false } }
-        #expect(!written && pane.statusWords.isEmpty && pane.noteWords == nil, "⌘S wrote \(written) and said \(pane.statusWords) \(pane.noteWords ?? "")")
-        #expect(try String(contentsOfFile: file, encoding: .utf8) == "# notes\n")
+        let saved = await RunnerTabTests.until(10) { !pane.unsaved && (try? String(contentsOfFile: file, encoding: .utf8)) == "x# notes\n" }
+        #expect(saved && sent.contains { if case .filesWrite(_, FileName(file), _, _, 9) = $0 { true } else { false } }, "⌘S said \(pane.statusWords) \(pane.noteWords ?? "")")
+        #expect(panel.unsaved == nil && ((try? FileManager.default.contentsOfDirectory(atPath: sail)) ?? []).allSatisfy { !$0.hasPrefix(".sail-save-") })
     }
 
-    /// ⌘S on a file of this Mac's still being read says nothing: there is nothing to save.
-    @Test func commandSOnAFileOfThisMacsStillBeingReadSaysNothing() async throws {
+    /// ⌘S on a file of this Mac's still being read saves nothing and says so, as a runner's does.
+    @Test func commandSOnAFileOfThisMacsStillBeingReadSavesNothing() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
         let shell = try await Self.shell(door, folders: ["sail"])
@@ -674,7 +674,7 @@ import Testing
         let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
         try #require(pane.editor.string.utf8.count < 3_600_000, "read whole at once")
         #expect(pane.editor.tryToPerform(#selector(FilePane.saveDocument(_:)), with: nil))
-        #expect(pane.statusWords.isEmpty && pane.noteWords == nil, "⌘S said \(pane.statusWords) \(pane.noteWords ?? "")")
+        #expect(pane.noteWords == "big.log is still loading. Nothing was saved.", "⌘S said \(pane.statusWords) \(pane.noteWords ?? "")")
     }
 
     /// Files for a local tab whose folder this Mac's privacy keeps Sail out of says so on its line,
@@ -963,9 +963,9 @@ import Testing
     }
 
     /// Files for a local tab reads its workspace's folder from the disk, the bar naming the
-    /// workspace, its whole name a tooltip only while cut; it only reads: a row offers Reveal in
-    /// Terminal alone, and nothing is dragged.
-    @Test func filesForALocalTabReadItsFolderAndOnlyRead() async throws {
+    /// workspace, its whole name a tooltip only while cut; a row offers what a runner's offers,
+    /// from the same items, and takes a drop.
+    @Test func filesForALocalTabReadItsFolderAndOfferEveryVerb() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
         let shell = try await Self.shell(door, folders: ["sail"])
@@ -980,7 +980,7 @@ import Testing
         let panel = try #require(FilesPanelTests.panel(bench), "no files panel for a local tab")
         try #require(await RunnerTabTests.until(10) { panel.tree.folders[panel.tree.root]?.entries.contains { $0.name == "notes.md" } == true }, "the folder was not listed")
         #expect(!bench.bar.root.isHidden && bench.bar.root.stringValue == "sail" && panel.tree.onThisMac, "the bar names \(bench.bar.root.stringValue)")
-        #expect(panel.rowActions(FileName(sail + "/notes.md")).map(\.title) == ["Reveal in Terminal"] && panel.list.moves == nil)
+        #expect(panel.rowActions(FileName(sail + "/notes.md")).map(\.title) == ["New File", "New Folder", "Rename", "Reveal in Terminal", "Delete"] && panel.list.moves != nil)
         #expect(bench.bar.rootTip.text == "sail" && !bench.bar.rootTip.shows, "a whole name's tooltip shows")
         let long = "a-folder-whose-name-runs-far-past-the-files-panels-header"
         try FileManager.default.createDirectory(atPath: bench.locals.home + "/" + long, withIntermediateDirectories: false)
@@ -992,6 +992,49 @@ import Testing
         bench.bar.layoutSubtreeIfNeeded()
         #expect(bench.bar.root.frame.width < bench.bar.root.intrinsicContentSize.width && bench.bar.rootTip.text == long && bench.bar.rootTip.shows, "a cut name has no tooltip")
         #expect(bench.bar.placeTip.text == "\(long) · ~/\(long)" && bench.bar.placeTip.shows == (bench.bar.place.frame.width < bench.bar.place.intrinsicContentSize.width))
+    }
+
+    /// A local workspace's tree makes, renames, moves and deletes on the disk by the File menu's
+    /// items, the name field and a drop, each enabled as on a runner, the rows coming and going by
+    /// the watch.
+    @Test func aLocalFileIsMadeRenamedMovedAndDeletedFromTheTree() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.shell(door, folders: ["sail"])
+        shell.window.orderFront(nil)
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, sail = bench.locals.home + "/sail"
+        try FileManager.default.createDirectory(atPath: sail + "/docs", withIntermediateDirectories: false)
+        shell.select(.sessions)
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { Self.titles(bench).last == "sail" }, "\(Self.titles(bench))")
+        bench.toggleFiles(nil)
+        let panel = try #require(FilesPanelTests.panel(bench))
+        try #require(await RunnerTabTests.until(10) { panel.tree.rows.map(\.name) == ["docs"] }, "the folder was not listed: \(panel.tree.rows.map(\.name))")
+        shell.window.makeFirstResponder(panel.list)
+        let item = { (action: Selector) in NSMenuItem(title: "", action: action, keyEquivalent: "") }
+        #expect(panel.validateMenuItem(item(#selector(FilesPanel.newFile(_:)))) && panel.validateMenuItem(item(#selector(FilesPanel.newFolder(_:)))), "New is off for a local tree")
+        panel.newFile(nil)
+        let field = try #require(panel.nameRow, "New File opened no name field")
+        field.field.field.stringValue = "notes.md"
+        field.onCommit()
+        try #require(await RunnerTabTests.until(10) { panel.list.chosen == sail + "/notes.md" }, "the made file was not listed and chosen: \(panel.tree.rows.map(\.name))")
+        #expect(FileManager.default.fileExists(atPath: sail + "/notes.md"))
+        #expect(panel.validateMenuItem(item(#selector(FilesPanel.renameFile(_:)))) && panel.validateMenuItem(item(#selector(FilesPanel.deleteFiles(_:)))), "Rename or Delete is off for a local tree")
+        panel.renameFile(nil)
+        let renaming = try #require(panel.nameRow, "Rename opened no name field")
+        renaming.field.field.stringValue = "todo.md"
+        renaming.onCommit()
+        try #require(await RunnerTabTests.until(10) { panel.tree.rows.map(\.name) == ["docs", "todo.md"] }, "the rename was not listed: \(panel.tree.rows.map(\.name))")
+        panel.drop([sail + "/todo.md"], into: try #require(panel.landing(sail + "/docs")))
+        try #require(await RunnerTabTests.until(10) { FileManager.default.fileExists(atPath: sail + "/docs/todo.md") && panel.tree.rows.map(\.name) == ["docs"] }, "the drop did not move it: \(panel.tree.rows.map(\.name))")
+        panel.list.choose(sail + "/docs")
+        panel.deleteFiles(nil)
+        let question = try #require(panel.question, "Delete asked nothing")
+        #expect(question.title.stringValue == "Delete docs and everything in it?" && question.body.stringValue == "This cannot be undone.")
+        question.confirm.performClick(nil)
+        let deleted = await RunnerTabTests.until(10) { !FileManager.default.fileExists(atPath: sail + "/docs") && panel.tree.rows.isEmpty }
+        #expect(deleted && [nil, "sail is empty.", "sail is empty. ⌥⌘N makes a file."].contains(panel.shownLine?.words), "the delete left \(panel.tree.rows.map(\.name)), said \(panel.shownLine?.words ?? "nothing")")
     }
 
     /// New Shell waits for its folder's look, however long macOS's question takes, its button and
