@@ -33,7 +33,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
 
     /// The look it is drawn in; a new one repaints it.
     var look: Look {
-        didSet { painter.lookChanged(hidden: isHidden) }
+        didSet { painter.changed(hidden: isHidden) }
     }
 
     private lazy var painter = PaintWhenShown { [unowned self] in self.paint() }

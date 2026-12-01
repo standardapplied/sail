@@ -52,6 +52,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let band = NSToolbar(identifier: "sh.standardapplied.sail.band")
     private var stripInTheWindow: [NSLayoutConstraint] = []
     private var stripWatch: (any NSObjectProtocol)?
+    /// The window buttons watched while hidden after full screen; empty otherwise.
+    private var buttonsWatch: [NSKeyValueObservation] = []
+    /// Whether the strip waits for the window buttons to come back after full screen.
+    package var waitsForTheButtons: Bool {
+        !buttonsWatch.isEmpty
+    }
     private var fitting = false
     /// The strip's width when last fitted beside the window buttons: back in the title bar it keeps
     /// it until they show again, never 0 pt, at which its row is laid out with no tab shown.
@@ -176,6 +182,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     public func windowShouldClose(_: NSWindow) -> Bool {
         _ = thisMac.endSignIn()
+        buttonsWatch = []
         window.orderOut(nil)
         away(true)
         return false
@@ -403,7 +410,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             select(.sessions)
         case let .newShell(path): thisMac.openShell(in: path)
         case let .end(pane): thisMac.endSession(pane)
-        case let .remove(path): thisMac.remove(path)
+        case let .remove(path):
+            thisMac.remove(path) { [weak self] mayStillRun in
+                guard let self else { return }
+                if thisMac.isHiddenOrHasHiddenAncestor { workspaces.tell(.mayStillRun(mayStillRun)) } else { thisMac.tell(mayStillRun) }
+            }
         case .listAgain: thisMac.listAgain()
         case .showInFinder, .copyPath, .chooseFolder, .openSettings: break
         }
@@ -429,18 +440,48 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         paintChrome()
     }
 
+    /// Full screen has no window buttons to wait for.
+    public func windowWillEnterFullScreen(_: Notification) {
+        buttonsWatch = []
+    }
+
     public func windowDidEnterFullScreen(_: Notification) {
         placeTheStrip()
     }
 
     /// AppKit may give the window its buttons back only after this, the window's frame already
-    /// back, so no resize follows: the strip is fitted once more on the next turn.
+    /// back, so no resize follows: the strip is fitted once more on the next turn. Still hidden
+    /// then, they are waited for (``waitForTheButtons()``).
     public func windowDidExitFullScreen(_: Notification) {
         placeTheStrip()
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if Self.buttons(of: self.window) == nil, !self.window.styleMask.contains(.fullScreen) { self.waitForTheButtons() }
                 self.fitTheStrip(fullScreen: self.window.styleMask.contains(.fullScreen))
+            }
+        }
+    }
+
+    /// The window buttons still hidden a turn after full screen: showing them later moves nothing
+    /// the strip watches, so no frame change fits it again. Until they are shown the card alone
+    /// places the strip's first tab; once all are, AppKit places the title bar's
+    /// accessory beside them as it lays the title bar out after that change, so the strip is fitted
+    /// on the next turn, as on leaving full screen.
+    private func waitForTheButtons() {
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
+        buttonsWatch = buttons.map { button in
+            button.observe(\.isHidden) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    guard let self, buttons.allSatisfy({ !$0.isHidden }) else { return }
+                    self.buttonsWatch = []
+                    DispatchQueue.main.async { [weak self] in
+                        MainActor.assumeIsolated {
+                            guard let self else { return }
+                            self.fitTheStrip(fullScreen: self.window.styleMask.contains(.fullScreen))
+                        }
+                    }
+                }
             }
         }
     }
@@ -534,7 +575,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// direction, the title bar's) AppKit puts the buttons at the window's right and the accessory
     /// at its left: the strip, whose tabs then run from its right edge, ends a foot past the first
     /// tab. In full screen the strip spans the window. A window showing no buttons leaves the strip
-    /// as it is.
+    /// as it is, but while they are waited for after full screen: then the card alone fits it.
     func fitTheStrip(fullScreen: Bool) {
         guard thisMac.strip.window != nil, !fitting else { return }
         window.contentView?.superview?.layoutSubtreeIfNeeded()
@@ -558,7 +599,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             strip.leading = (rightToLeft ? Double(root.bounds.width - card.maxX) : Double(card.minX)) + Self.tabsIn
             return
         }
-        guard let buttons = Self.buttons(of: window) else { return }
+        let buttons = Self.buttons(of: window)
+        guard buttons != nil || !buttonsWatch.isEmpty else { return }
         let start = Double(strip.convert(NSPoint.zero, to: nil).x)
         let wanted = Self.stripFit(card: card, buttons: buttons, start: start, width: Double(window.frame.width), rightToLeft: rightToLeft)
         strip.leading = wanted.leading
@@ -570,11 +612,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// `start`: the room it leaves before its first tab and where it ends. The title bar cuts what
     /// lies past the strip's frame, so that room is never less than the tab's foot, either way:
     /// left to right, where AppKit starts the strip later than the tab would stand, the tab moves
-    /// on; right to left, the strip ends a foot past the tab.
-    package static func stripFit(card: NSRect, buttons: NSRect, start: Double, width: Double, rightToLeft: Bool) -> (leading: Double, end: Double) {
+    /// on; right to left, the strip ends a foot past the tab. With no `buttons` shown the card's
+    /// edge alone places the tab.
+    package static func stripFit(card: NSRect, buttons: NSRect?, start: Double, width: Double, rightToLeft: Bool) -> (leading: Double, end: Double) {
         let foot = TabButton.foot
-        guard rightToLeft else { return (max(foot, max(Double(card.minX) + tabsIn, Double(buttons.maxX) + foot) - start), width) }
-        return (foot, min(Double(card.maxX) - tabsIn, Double(buttons.minX) - foot) + foot)
+        guard rightToLeft else { return (max(foot, max(Double(card.minX) + tabsIn, buttons.map { Double($0.maxX) + foot } ?? 0) - start), width) }
+        return (foot, min(Double(card.maxX) - tabsIn, buttons.map { Double($0.minX) - foot } ?? .infinity) + foot)
     }
 
     /// The band, the rail and the card's margin are one chrome surface: the grey ground the paper
@@ -709,6 +752,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         workspaces.terminals = { [weak self] path in self?.thisMac.terminals(in: path) ?? .listing }
         workspaces.onLocalShown = { [weak self] in self?.thisMac.restoreOnce() }
         workspaces.whenListed = { [weak self] then in self?.thisMac.whenListed(then) ?? false }
+        workspaces.beingRemoved = { [weak self] in self?.thisMac.removing ?? [] }
         workspaces.onLocal = { [weak self] act in self?.onLocal(act) }
         workspaces.onOpen = { [weak self] project, name in self?.thisMac.openWorkspace(project: project, name: name) }
         workspaces.remembered = { [defaults] person in ModeMemory.stored(in: defaults, for: person) }

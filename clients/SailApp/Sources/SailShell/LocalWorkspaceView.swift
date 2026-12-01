@@ -2,6 +2,7 @@ import AppKit
 import SailAPI
 import SailControls
 import SailLook
+import SailTerminal
 import SailWorkbench
 import SystemConfiguration
 
@@ -21,16 +22,18 @@ package final class LocalWorkspaceView: NSView {
         case open(PaneID), end(PaneID), newShell(String), showInFinder(String), copyPath(String), remove(String), chooseFolder(String), openSettings, listAgain
     }
 
-    static let endSession = "End Session", unlisted = "Couldn’t list this Mac’s shells", tryAgain = "Try Again", opening = "Opening", adding = "Adding", choosing = "Choosing"
+    static let endSession = "End Session", unlisted = "Couldn’t list this Mac’s shells", tryAgain = "Try Again", listing = "Listing", opening = "Opening", adding = "Adding",
+        choosing = "Choosing", removing = "Removing"
 
     /// Why Remove from Sail asked nothing: this Mac's shells, which it ends, could not be listed.
     static func notRemoved(_ workspace: String) -> String {
         "\(unlisted), so \(workspace) was not removed."
     }
 
-    /// This Mac's terminals as the page knows them: still being listed, listed, or their listing failed.
+    /// This Mac's terminals as the page knows them: still being listed, listed, their listing failed,
+    /// or listed again after it failed.
     enum Terminals: Equatable {
-        case listing, listed([LocalSession]), unlisted
+        case listing, listed([LocalSession]), unlisted, listingAgain
 
         /// The terminals listed; none until they are.
         var rows: [LocalSession] {
@@ -38,14 +41,34 @@ package final class LocalWorkspaceView: NSView {
         }
     }
 
+    /// What the page tells of the person's last act: why a folder was not taken; that a Remove from
+    /// Sail of the workspace named asked nothing, this Mac's shells unlisted; that shells of a
+    /// workspace removed may still run.
+    enum Told: Equatable {
+        case refused(String), notRemoved(String), mayStillRun(String)
+
+        @MainActor var words: String {
+            switch self {
+            case let .refused(words), let .mayStillRun(words): words
+            case let .notRemoved(workspace): LocalWorkspaceView.notRemoved(workspace)
+            }
+        }
+
+        /// Whether it says this Mac's shells could not be listed, whichever workspace it names.
+        var unlisted: Bool {
+            if case .notRemoved = self { true } else { false }
+        }
+    }
+
     /// What the page shows: a workspace, its terminals, whether New Shell or Choose Folder waits on
-    /// a folder's look, and why a folder chosen for it was not taken.
+    /// a folder's look, what it tells of the last act, and whether it is being removed.
     struct Shown: Equatable {
         var workspace: LocalWorkspace
         var terminals: Terminals
         var opening = false
-        var refused: String?
+        var told: Told?
         var choosing = false
+        var removing = false
     }
 
     /// This Mac as its person knows it, read from the system's configuration each time it is asked,
@@ -55,12 +78,13 @@ package final class LocalWorkspaceView: NSView {
     }
 
     /// What `workspace`'s ⋯ and its panel row's right-click menu offer, each told to `on`: Show in
-    /// Finder while its folder is there, Copy Path, and, but on Home, Remove from Sail.
-    static func menu(_ workspace: LocalWorkspace, on: @escaping @MainActor (Act) -> Void) -> [SailList.Action] {
+    /// Finder while its folder is there, Copy Path, and, but on Home or while it is `busy` (being
+    /// removed, or moved to a folder chosen still looked at), Remove from Sail.
+    static func menu(_ workspace: LocalWorkspace, busy: Bool, on: @escaping @MainActor (Act) -> Void) -> [SailList.Action] {
         let path = workspace.path
         let finder = workspace.presence == .notFound ? [] : [SailList.Action(LocalWords.showInFinder, onRow: false) { on(.showInFinder(path)) }]
         return finder + [SailList.Action(LocalWords.copyPath, onRow: false) { on(.copyPath(path)) }]
-            + (workspace.isHome ? [] : [SailList.Action(LocalWords.removeFromSail, onRow: false, startsGroup: true, destructive: true) { on(.remove(path)) }])
+            + (workspace.isHome || busy ? [] : [SailList.Action(LocalWords.removeFromSail, onRow: false, startsGroup: true, destructive: true) { on(.remove(path)) }])
     }
 
     var on: @MainActor (Act) -> Void = { _ in }
@@ -75,7 +99,7 @@ package final class LocalWorkspaceView: NSView {
     package let skeleton: PageColumn
     package let newShell: SailButton
     let newShellIcon: SailButton
-    /// ⋯ at the top right, holding ``menu(_:on:)``.
+    /// ⋯ at the top right, holding ``menu(_:busy:on:)``.
     package let more: SailButton
     private let frameView: ListFrame
     private let mono: LabelFont
@@ -90,8 +114,8 @@ package final class LocalWorkspaceView: NSView {
     private var footShows = false
     /// Drawn since the pointer was last read, and where the head's buttons were then, in the window.
     private var drawn = false, placed: [NSRect] = []
-    /// The shells the list last drew, and the workspace, look, width and state column it drew them
-    /// in; nil while it draws none.
+    /// The shells the list last drew, and the workspace, look and width it drew them in; nil while it
+    /// draws none.
     private var drawnShells: DrawnShells?
 
     private struct DrawnShells {
@@ -99,7 +123,6 @@ package final class LocalWorkspaceView: NSView {
         let workspace: String
         let look: Look
         let narrow: Bool
-        let column: Double
     }
     private(set) var narrow = false {
         didSet { if narrow != oldValue { redraw() } }
@@ -167,10 +190,20 @@ package final class LocalWorkspaceView: NSView {
         2 * PageColumn.padding.sides + 2 + RowStyle.list.leading + RowStyle.list.trailing + stateColumn + columns.wide + 150
     }
 
-    /// The states' column: as wide as the widest state a row says, a workspace's state column at least, so
-    /// every state is drawn whole and stands at one x.
-    private var stateColumn: Double {
-        (shown?.terminals.rows ?? []).map { WorkspaceLine.saidWidth(LocalWords.state(ended: $0.ended), look: look) }.reduce(WorkspaceLine.stateColumn, max)
+    /// The states' column, set before any shell ends, so no ending moves it. It keeps the clock's
+    /// 12- or 24-hour form it was set in, as every ending said keeps its own: the app follows no
+    /// change of that form while it runs, so an ending said after one is cut at its end.
+    private lazy var stateColumn = Self.stateColumn(look: look)
+
+    /// The states' column: as wide as the widest state the app says, Running or its widest exit
+    /// ("Ended 12:59 PM · exit 255", its hour of two figures in either half of the day, as this Mac
+    /// tells the time), with the square before it, a workspace's state column at least, so every
+    /// such state is drawn whole and stands at one x; an ending in the host's own words, longer, is
+    /// cut at its end.
+    static func stateColumn(look: Look) -> Double {
+        let day = Calendar.current.startOfDay(for: Date(timeIntervalSinceReferenceDate: 0))
+        let exits = [0.0, 12].map { hours in LocalWords.state(ended: WorkbenchView.said(.ended("exited(255)"), at: day.addingTimeInterval((hours * 60 + 59) * 60))) }
+        return ([LocalWords.running] + exits).map { WorkspaceLine.saidWidth($0, look: look) }.reduce(WorkspaceLine.stateColumn, max)
     }
 
     /// Draws `shown`; the same again draws nothing.
@@ -182,11 +215,18 @@ package final class LocalWorkspaceView: NSView {
         if narrow == was { redraw() }
     }
 
+    /// What the page tells of the last act, in a banner: why not, in the error's tone, with Try
+    /// Again when it says the shells could not be listed; that shells may still run, as a warning.
+    private func banner(_ told: Told, tryAgain again: Bool) -> Banner {
+        if case .mayStillRun = told { return Banner(.warning, title: told.words, look: look) }
+        return Banner(.error, title: told.words, action: again ? tryAgain() : nil, look: look)
+    }
+
     /// What the page says in its rows' place: why no row shows, nothing while they are listed or listing.
     static func instead(_ terminals: Terminals) -> String? {
         switch terminals {
         case .listing: nil
-        case .unlisted: Self.unlisted
+        case .unlisted, .listingAgain: Self.unlisted
         case let .listed(sessions): sessions.isEmpty ? LocalWords.noShells : nil
         }
     }
@@ -201,7 +241,7 @@ package final class LocalWorkspaceView: NSView {
     var text: [String] {
         guard let shown else { return [] }
         let workspace = shown.workspace
-        var lines = [workspace.name, workspace.shownPath] + [shown.refused, workspace.pageNote].compactMap(\.self)
+        var lines = [workspace.name, workspace.shownPath] + [shown.told?.words, workspace.pageNote].compactMap(\.self)
         guard workspace.presence != .notFound else { return lines }
         lines += Self.instead(shown.terminals).map { [$0] } ?? shown.terminals.rows.map { Self.said($0, in: workspace.name) }
         return lines
@@ -217,11 +257,12 @@ package final class LocalWorkspaceView: NSView {
         newShell.isHidden = narrow || !shells
         newShellIcon.isHidden = !narrow || !shells
         for button in [newShell, newShellIcon] {
-            button.fly(shown.opening ? Self.opening : nil)
+            button.fly(shown.removing ? Self.removing : shown.opening ? Self.opening : nil)
         }
-        more.menu = RowMenu(Self.menu(workspace) { [weak self] act in self?.on(act) }, look: look)
+        more.menu = RowMenu(Self.menu(workspace, busy: shown.removing || shown.choosing) { [weak self] act in self?.on(act) }, look: look)
         var views: [NSView] = [skeleton.head]
-        if let refused = shown.refused { views += [PageColumn.spacer(PageColumn.listGap), Banner(.error, title: refused, look: look)] }
+        let saysWhy = Self.instead(shown.terminals) == Self.unlisted && shown.told?.unlisted == true
+        if let told = shown.told { views += [PageColumn.spacer(PageColumn.listGap), banner(told, tryAgain: saysWhy)] }
         if let note = workspace.pageNote, workspace.presence != .notFound {
             let settings = offers.contains(.openSettings) ? button(LocalWords.openSettings, kind: .secondary, size: .small, action: #selector(openSettings(_:))) : nil
             views += [PageColumn.spacer(PageColumn.listGap), Banner(.warning, title: note, action: settings, look: look)]
@@ -229,11 +270,10 @@ package final class LocalWorkspaceView: NSView {
         let drew = drawnShells
         drawnShells = nil
         switch (workspace.presence, shown.terminals) {
-        case (.notFound, _): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(goneState(workspace, choosing: shown.choosing), look: look)]
+        case (.notFound, _): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(goneState(workspace, choosing: shown.choosing, removing: shown.removing), look: look)]
         case (_, .listing): break
-        case (_, .unlisted):
-            let again = button(Self.tryAgain, kind: .secondary, size: .small, action: #selector(listAgain(_:)))
-            views += [PageColumn.spacer(PageColumn.listGap), Banner(.error, title: Self.unlisted, action: again, look: look)]
+        case (_, .unlisted), (_, .listingAgain):
+            if !saysWhy { views += [PageColumn.spacer(PageColumn.listGap), Banner(.error, title: Self.unlisted, action: tryAgain(), look: look)] }
         case (_, .listed([])): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(emptyState(opening: shown.opening), look: look)]
         case let (_, .listed(sessions)):
             list.actionsColumn = narrow ? columns.narrow : columns.wide
@@ -255,19 +295,28 @@ package final class LocalWorkspaceView: NSView {
         return EmptyState(icon: .terminal, title: LocalWords.noShells, body: "", actions: [action], look: look, titleFont: titleFont, mono: mono)
     }
 
-    /// Its folder gone: Choose Folder and Remove, and Home neither.
-    private func goneState(_ workspace: LocalWorkspace, choosing: Bool) -> EmptyState {
-        let actions = workspace.offers.compactMap { offer -> SailButton? in
+    /// Its folder gone: Choose Folder and Remove, and Home neither; while it is `removing`, neither,
+    /// and it says Removing; while the folder chosen is looked at (`choosing`), Choose Folder alone.
+    private func goneState(_ workspace: LocalWorkspace, choosing: Bool, removing: Bool) -> EmptyState {
+        let actions = removing ? [] : workspace.offers.compactMap { offer -> SailButton? in
             switch offer {
             case .chooseFolder:
                 let choose = button(offer.words, kind: .primary, action: #selector(chooseFolder(_:)))
                 choose.fly(choosing ? Self.choosing : nil)
                 return choose
-            case .remove: return button(offer.words, kind: .secondary, action: #selector(remove(_:)))
+            case .remove: return choosing ? nil : button(offer.words, kind: .secondary, action: #selector(remove(_:)))
             case .newShell, .openSettings: return nil
             }
         }
-        return EmptyState(icon: .folder, title: LocalWords.folderNotFound, body: "", actions: actions, look: look, titleFont: titleFont, mono: mono)
+        return EmptyState(icon: .folder, title: LocalWords.folderNotFound, body: removing ? Self.removing : "", actions: actions, look: look, titleFont: titleFont, mono: mono)
+    }
+
+    /// Try Again on the page's one banner saying its shells could not be listed, in flight while they
+    /// are listed again.
+    private func tryAgain() -> SailButton {
+        let again = button(Self.tryAgain, kind: .secondary, size: .small, action: #selector(listAgain(_:)))
+        again.fly(shown?.terminals == .listingAgain ? Self.listing : nil)
+        return again
     }
 
     private func button(_ title: String, kind: ButtonKind, size: ButtonSize = .regular, action: Selector) -> SailButton {
@@ -296,7 +345,7 @@ package final class LocalWorkspaceView: NSView {
     /// row's Open or ⋯ from under a press.
     private func fill(_ sessions: [LocalSession], in workspace: String, over drew: DrawnShells?) -> [SailList.Entry] {
         let entries: [SailList.Entry] = [.head(LocalWords.shells, count: sessions.count)] + sessions.map { .item(item($0, in: workspace)) }
-        let now = DrawnShells(sessions: sessions, workspace: workspace, look: look, narrow: narrow, column: stateColumn)
+        let now = DrawnShells(sessions: sessions, workspace: workspace, look: look, narrow: narrow)
         if let drew, drew.workspace == workspace, drew.look == look, drew.narrow == narrow {
             list.apply(entries, changed: Self.changed(from: drew, to: now))
         } else {
@@ -307,10 +356,10 @@ package final class LocalWorkspaceView: NSView {
     }
 
     /// The ids of the rows `now` draws otherwise than `drew`: a shell whose title or state changed,
-    /// every shell when the states' column moved, and the head when its count changed.
+    /// and the head when its count changed.
     private static func changed(from drew: DrawnShells, to now: DrawnShells) -> Set<String> {
         let was = Dictionary(drew.sessions.map { ($0.pane, $0) }, uniquingKeysWith: { first, _ in first })
-        let rows = now.sessions.filter { session in drew.column != now.column || was[session.pane].map { $0 != session } ?? false }
+        let rows = now.sessions.filter { session in was[session.pane].map { $0 != session } ?? false }
         let head = drew.sessions.count == now.sessions.count ? nil : SailList.id(.head(LocalWords.shells, count: now.sessions.count))
         return Set(rows.map { rowID($0.pane) } + [head].compactMap(\.self))
     }
@@ -362,9 +411,10 @@ package final class LocalWorkspaceView: NSView {
         return WorkspaceLine.actionsColumn([open, SailButton(icon: .more, label: "More", size: .small, look: look, target: nil, action: nil)])
     }
 
-    /// New Shell, its icon or ⌘T: a shell in this workspace, once its folder's look says it is there.
+    /// New Shell, its icon or ⌘T: a shell in this workspace, once its folder's look says it is there;
+    /// nothing while it is removed.
     @objc private func openShell(_: Any?) {
-        guard let shown, !shown.opening else { return }
+        guard let shown, !shown.opening, !shown.removing else { return }
         on(.newShell(shown.workspace.path))
     }
 }

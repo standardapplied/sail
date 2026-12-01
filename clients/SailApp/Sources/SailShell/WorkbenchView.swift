@@ -88,9 +88,17 @@ public final class WorkbenchView: NSView {
     private(set) var restored = false
     /// The last restore could not list what lives: the pages of this Mac's workspaces say so.
     private(set) var unlisted = false
+    /// What lives is listed again after a restore could not list it: the pages still say why, their
+    /// Try Again in flight.
+    private var listingAgain = false
+    /// This Mac's workspaces, by folder, removed from Sail while their shells end.
+    private(set) var removing: Set<String> = []
     /// Workspaces asked to open, and sessions asked to start, before the first restore, done in turn
     /// once it has replaced the model; a session only for the person who asked for it there.
     private var pending: [@MainActor () -> Void] = []
+    /// What waits on the first listing of this Mac's terminals through ``whenListed(_:)``: run
+    /// after ``pending`` once it lists them, forgotten when it fails.
+    private var listedThen: [@MainActor () -> Void] = []
     /// The control plane signed in to, which with the handle says who asked for a queued start.
     var controlPlane: @MainActor () -> String = { "" }
 
@@ -237,7 +245,7 @@ public final class WorkbenchView: NSView {
     /// The terminals of this Mac's workspace at folder `path` as its page knows them: being listed
     /// until the first restore lists them, unlisted while it could not.
     func terminals(in path: String) -> LocalWorkspaceView.Terminals {
-        restored ? .listed(model.localSessions(in: path, ended: endings)) : unlisted ? .unlisted : .listing
+        restored ? .listed(model.localSessions(in: path, ended: endings)) : unlisted ? .unlisted : listingAgain ? .listingAgain : .listing
     }
 
     /// This Mac's workspaces changed: its tabs are called by them as they are now.
@@ -254,8 +262,8 @@ public final class WorkbenchView: NSView {
     }
 
     /// `then` run once this Mac's terminals are listed: now when they are, else after the first
-    /// restore lists them, asked for now; false, nothing kept, when that listing failed. Remove from
-    /// Sail counts and ends shells only so.
+    /// restore lists them, asked for now; false, nothing kept, when that listing failed, and nothing
+    /// kept once it does. Remove from Sail counts and ends shells only so.
     @discardableResult
     func whenListed(_ then: @escaping @MainActor () -> Void) -> Bool {
         guard !restored else {
@@ -263,7 +271,7 @@ public final class WorkbenchView: NSView {
             return true
         }
         guard !unlisted else { return false }
-        pending.append(then)
+        listedThen.append(then)
         restoreOnce()
         return true
     }
@@ -272,15 +280,17 @@ public final class WorkbenchView: NSView {
     func listAgain() {
         guard unlisted else { return }
         unlisted = false
+        listingAgain = true
         onSessions()
         Task { await restore() }
     }
 
     /// Remove from Sail, confirmed: every terminal opened in this Mac's workspace at folder `path`
     /// ends, its question asked already, its tab closing with its last one, and the workspace
-    /// leaves the list once the host has answered for them, so no shell of it is Home's meanwhile;
-    /// asked before the first restore, once that has listed them.
-    func remove(_ path: String) {
+    /// leaves the list once the host has answered for them, ``removing`` meanwhile, so no shell of
+    /// it is Home's; those the host does not confirm ended leave with it, told to `mayStillRun` in
+    /// one sentence naming them; asked before the first restore, once that has listed them.
+    func remove(_ path: String, mayStillRun: @escaping @MainActor (String) -> Void) {
         whenListed { [weak self] in
             guard let self else { return }
             let ending = leaving(elsewhere: model.localSessions(in: path, ended: [:]).compactMap { self.panes[$0.pane] })
@@ -288,7 +298,15 @@ public final class WorkbenchView: NSView {
                 locals.remove(path)
                 return
             }
-            end(ending) { [weak self] in _ = self?.locals.remove(path) }
+            removing.insert(path)
+            onSessions()
+            end(ending, leavingUnconfirmed: true) { [weak self] left in
+                guard let self else { return }
+                removing.remove(path)
+                _ = locals.remove(path)
+                guard !left.isEmpty else { return }
+                mayStillRun(EndOutcome.mayStillRun(left.map(\.title), left.flatMap(\.why), onThisMac: true))
+            }
         }
     }
 
@@ -305,6 +323,8 @@ public final class WorkbenchView: NSView {
             listed = try await SessionListing.sessions(at: host.address)
         } catch {
             unlisted = true
+            listingAgain = false
+            listedThen = []
             onSessions()
             banner.show(Said.sentence("\(error)"), tone: .error, button: LocalWorkspaceView.tryAgain) { [weak self] in
                 self?.listAgain()
@@ -312,6 +332,7 @@ public final class WorkbenchView: NSView {
             return
         }
         unlisted = false
+        listingAgain = false
         if banner.shown != told { banner.hide() }
         let kept = defaults.data(forKey: Self.arrangementKey).flatMap { try? JSONDecoder().decode(Arrangement.self, from: $0) }
         let person = signedIn()?.handle
@@ -326,8 +347,9 @@ public final class WorkbenchView: NSView {
             if !opened(pane, start: .resume, points: FontLadder.standard) { model.close(pane.id) }
         }
         model.fit(in: room, minimum: minimum(of: Array(panes.values)), scale: scale)
-        let waiting = pending
+        let waiting = pending + listedThen
         pending = []
+        listedThen = []
         sweepFor(person)
         if shownOnce, model.tabs.isEmpty, waiting.isEmpty, held.isEmpty { land(asked: false) } else { apply() }
         waiting.forEach { $0() }
@@ -957,8 +979,9 @@ public final class WorkbenchView: NSView {
     /// Ends `views`' sessions, then runs `then` once the host has answered for each. A pane stays
     /// until its host says its session ended (or had already), the focus moving on at once; when the
     /// host does not confirm, the pane says so and offers to end it again or to close it anyway,
-    /// never vanishing as if it had ended.
-    private func end(_ views: [TerminalPane], then: @escaping @MainActor () -> Void = {}) {
+    /// never vanishing as if it had ended; `leavingUnconfirmed`, as its workspace leaves Sail, it
+    /// closes, and `then` is given those so left, by their tabs' titles, in the order ended.
+    private func end(_ views: [TerminalPane], leavingUnconfirmed: Bool = false, then: @escaping @MainActor (_ left: [Left]) -> Void = { _ in }) {
         var ending: [(TerminalPane, Task<EndOutcome, Never>)] = []
         for view in views where panes[view.id] === view {
             guard let task = view.end() else {
@@ -972,15 +995,20 @@ public final class WorkbenchView: NSView {
         apply()
         let moves = focusMoves
         Task { [weak self] in
-            await withTaskGroup(of: Void.self) { group in
-                for (view, task) in ending {
+            let left = await withTaskGroup(of: (Int, Left)?.self) { group in
+                for (index, (view, task)) in ending.enumerated() {
                     group.addTask { [weak self] in
                         let outcome = await task.value
-                        await self?.settle(view, outcome, focusMovesAtEnd: moves)
+                        return await self?.settle(view, outcome, focusMovesAtEnd: moves, leaving: leavingUnconfirmed).map { (index, $0) }
                     }
                 }
+                var left: [(Int, Left)] = []
+                for await case let ended? in group {
+                    left.append(ended)
+                }
+                return left
             }
-            then()
+            then(left.sorted { $0.0 < $1.0 }.map(\.1))
         }
     }
 
@@ -1003,12 +1031,20 @@ public final class WorkbenchView: NSView {
     /// What an end came to. An unconfirmed pane is shown, its tab selected and the pane focused,
     /// only when the focus has not moved since the end left it (`focusMovesAtEnd`, so moving away
     /// and back counts as moving); once the person has moved, the pane says so where it is and its
-    /// tab is marked, the keys staying where the person is.
-    private func settle(_ view: TerminalPane, _ outcome: EndOutcome, focusMovesAtEnd moves: Int) {
-        guard panes[view.id] === view else { return }
+    /// tab is marked, the keys staying where the person is. `leaving`, it closes as Close Anyway
+    /// closes it, and is what it returns, named as its page's row names it.
+    private func settle(_ view: TerminalPane, _ outcome: EndOutcome, focusMovesAtEnd moves: Int, leaving: Bool) -> Left? {
+        guard panes[view.id] === view else { return nil }
         guard !outcome.closesTab, case let .unconfirmed(why) = outcome else {
             remove(view)
-            return apply()
+            apply()
+            return nil
+        }
+        guard !leaving else {
+            let title = model.tab(holding: view.id).map { model.title(of: view.id, in: $0) } ?? "This terminal"
+            remove(view)
+            apply()
+            return Left(title: title, why: why)
         }
         if focusMoves == moves { model.focus(view.id) }
         apply()
@@ -1017,6 +1053,14 @@ public final class WorkbenchView: NSView {
             remove(view)
             apply()
         })
+        return nil
+    }
+
+    /// A pane closed as its workspace left Sail, its end unconfirmed: what its page's row called it and
+    /// the end's words.
+    struct Left {
+        let title: String
+        let why: [String]
     }
 
     /// Zooms the focused terminal: the file pane hides while it is zoomed, and the keys go to the

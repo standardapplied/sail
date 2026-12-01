@@ -8,8 +8,9 @@ import SailWorkbench
 /// projects: a 46 pt header with the section's title over a hairline, then two groups to its
 /// bottom edge: this Mac's, headed by its name with Add Workspace at its end, holding its workspaces
 /// (Home first, each its glyph, its name, Not found while its folder is gone, its name and glyph
-/// then in the tertiary ink, its + for New Shell and its right-click menu), and the control plane's
-/// projects under its host, as the panel's project rows (disclosure, tile, name, its template's state when not ready).
+/// then in the tertiary ink, its + for New Shell, in flight beside Removing while it is removed,
+/// and its right-click menu), and the control plane's projects under its host, as the panel's
+/// project rows (disclosure, tile, name, its template's state when not ready).
 /// An open project lists the person's own workspaces under it, 14 pt in, each with its state square
 /// and its + for New Session (the row's under the pointer, else the chosen row's); then one quiet
 /// row counting other people's, and a quiet line where its workspaces could not be listed. → opens
@@ -34,6 +35,10 @@ package final class LeftPanel: NSView {
     var onLocal: @MainActor (LocalWorkspaceView.Act) -> Void = { _ in }
     /// This Mac's group: its name, and its workspaces, Home first.
     var local: (name: String, workspaces: [LocalWorkspace]) = (LocalWords.thisMac, [])
+    /// This Mac's workspaces, by folder, removed from Sail while their shells end.
+    var removing: Set<String> = []
+    /// This Mac's workspace, by folder, moved to a folder chosen still looked at.
+    var choosing: String?
     /// The person's own workspace (second) of a project (first) chosen.
     var onChooseRow: @MainActor (String, String) -> Void = { _, _ in }
     /// A project opened or shut.
@@ -74,6 +79,8 @@ package final class LeftPanel: NSView {
     private var headed: String?
     /// This Mac's group as drawn.
     private var drawnLocal: (name: String, workspaces: [LocalWorkspace])?
+    private var drawnRemoving: Set<String> = []
+    private var drawnChoosing: String?
     /// Create Project is on the control plane's head as drawn.
     private var offered = false
     /// The names are drawn in the secondary ink: what is shown failed to refresh.
@@ -100,7 +107,8 @@ package final class LeftPanel: NSView {
         /// A quiet row under a project, in its words: other people's, which chooses the project; or a note.
         case others(String, String)
         case note(String, String)
-        case local(LocalWorkspace)
+        /// This Mac's workspace: whether it is being removed, and whether its folder chosen is looked at.
+        case local(LocalWorkspace, removing: Bool, choosing: Bool)
     }
 
     init(look: Look, mono: LabelFont) {
@@ -208,12 +216,14 @@ package final class LeftPanel: NSView {
         drawing = true
         defer { drawing = false }
         let head = panel.stale != stale || panel.controlPlane != headed || panel.creates != offered || drawnLocal == nil
-        if head || panel.projects != projects || drawnLocal.map({ $0 != local }) ?? true {
+        if head || panel.projects != projects || drawnLocal.map({ $0 != local }) ?? true || drawnRemoving != removing || drawnChoosing != choosing {
             projects = panel.projects
             stale = panel.stale
             headed = panel.controlPlane
             offered = panel.creates
             drawnLocal = local
+            drawnRemoving = removing
+            drawnChoosing = choosing
             let before = kinds
             kinds = [:]
             let entries = localEntries + [.head(panel.controlPlane, count: nil, icon: .cloud, action: panel.creates ? createProject : nil)] + panel.projects.flatMap(entries)
@@ -281,29 +291,33 @@ package final class LeftPanel: NSView {
     }
 
     /// A workspace of this Mac's: its glyph and name, Not found while its folder is gone (glyph and
-    /// name then quiet), else its + for New Shell; its right-click menu as its page's ⋯. Its cell is
-    /// made when its row is, as a project's is, its + held or in flight as the panel is then.
+    /// name then quiet), else its + for New Shell; while it is removed, Removing in its note and its
+    /// + in flight, whatever else it says; its right-click menu as its page's ⋯. Its cell is made when
+    /// its row is, as a project's is, its + held or in flight as the panel is then.
     private func row(_ workspace: LocalWorkspace) -> SailList.Item {
-        kinds[workspace.path] = .local(workspace)
-        let path = workspace.path, plus = workspace.offers.contains(.newShell) ? LocalWords.newShell : nil, look = look, mono = mono
+        let path = workspace.path, leaving = removing.contains(path), look = look, mono = mono
+        kinds[path] = .local(workspace, removing: leaving, choosing: choosing == path)
+        let plus = workspace.offers.contains(.newShell) || leaving ? LocalWords.newShell : nil, note = leaving ? LocalWorkspaceView.removing : workspace.rowNote
         let onPlus: @MainActor () -> Void = { [weak self] in self?.onLocal(.newShell(path)) }
-        let pressed: @MainActor () -> (held: Bool, asking: String?) = { [weak self] in (self?.opened == path, self?.openingShell == path ? LocalWorkspaceView.opening : nil) }
-        let voice = ([workspace.name] + [workspace.rowNote].compactMap(\.self)).joined(separator: ", ")
+        let pressed: @MainActor () -> (held: Bool, asking: String?) = { [weak self] in
+            (self?.opened == path, leaving ? LocalWorkspaceView.removing : self?.openingShell == path ? LocalWorkspaceView.opening : nil)
+        }
+        let voice = ([workspace.name] + [note].compactMap(\.self)).joined(separator: ", ")
         return SailList.Item(id: path, name: workspace.name, voice: voice, content: {
             let lead = SidebarRowCell.Lead.glyph(workspace.isHome ? .house : .folder, quiet: workspace.presence == .notFound)
-            let cell = SidebarRowCell(workspace.name, lead: lead, note: workspace.rowNote, plus: plus, look: look, mono: mono, onPlus: onPlus)
+            let cell = SidebarRowCell(workspace.name, lead: lead, note: note, plus: plus, look: look, mono: mono, onPlus: onPlus)
             let now = pressed()
             cell.held = now.held
             cell.asking = now.asking
             return cell
-        }(), actions: LocalWorkspaceView.menu(workspace) { [weak self] act in self?.onLocal(act) })
+        }(), actions: LocalWorkspaceView.menu(workspace, busy: leaving || choosing == path) { [weak self] act in self?.onLocal(act) })
     }
 
     /// The workspace of this Mac's whose New Shell waits on its folder's look: its + in flight.
     var openingShell: String? {
         didSet {
             guard openingShell != oldValue else { return }
-            for path in [oldValue, openingShell].compactMap({ $0 }) { cell(path)?.asking = path == openingShell ? LocalWorkspaceView.opening : nil }
+            for path in [oldValue, openingShell].compactMap({ $0 }) where !removing.contains(path) { cell(path)?.asking = path == openingShell ? LocalWorkspaceView.opening : nil }
         }
     }
 

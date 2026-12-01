@@ -87,6 +87,9 @@ public final class WorkspacesView: NSView {
     /// and answers true; false, running nothing, when their listing failed: Remove from Sail asks
     /// only once they are listed, its count true.
     var whenListed: @MainActor (_ then: @escaping @MainActor () -> Void) -> Bool = { $0(); return true }
+    /// This Mac's workspaces, by folder, removed from Sail while their shells end: their rows and
+    /// pages say so.
+    var beingRemoved: @MainActor () -> Set<String> = { [] }
     /// What its page does in Terminals: Open, End Session, a shell started in a folder, the shells
     /// of a workspace removed ended.
     var onLocal: @MainActor (LocalWorkspaceView.Act) -> Void = { _ in }
@@ -107,12 +110,19 @@ public final class WorkspacesView: NSView {
     /// The New Shell asked whose folder's look has not answered: the workspace and which ask it is.
     private var wantedShell: (path: String, ask: Int)?
     private var shellAsks = 0
-    /// Remove from Sail asks so far: one waiting on the listing asks nothing once another came since.
+    /// Remove from Sail asks so far: one waiting on the listing asks nothing once another came since,
+    /// or the person moved on (``forgetTheRemove()``).
     private var removeAsks = 0
+    /// The Remove waiting on this Mac's shells being listed: which ask, of which workspace.
+    private var waitingRemove: (ask: Int, path: String, name: String)?
     /// The gone workspace whose Choose Folder's folder is being looked at: asked again, it asks nothing.
     private var choosingFolder: String?
-    /// Why the folder chosen for a workspace was not taken, said on its page until the next act.
-    private var refusedFolder: (path: String, words: String)?
+    /// What a workspace's page tells of the person's last act there, until the next act.
+    private var told: (path: String, what: LocalWorkspaceView.Told)?
+    /// That shells of a workspace removed may still run, not yet told: told on the next page of this
+    /// Mac's workspace drawn, wherever the person was when the removal ended, and kept there until
+    /// the next act.
+    private var unseen: LocalWorkspaceView.Told?
     /// Remove from Sail's question while it asks.
     package private(set) var removing: Sheet?
     /// Open Account, from the card that says the control plane is out of reach.
@@ -126,11 +136,20 @@ public final class WorkspacesView: NSView {
         didSet {
             guard look != oldValue else { return }
             newSession.look = look
-            painter.lookChanged(hidden: isHidden)
+            painter.changed(hidden: isHidden)
         }
     }
 
     private lazy var painter = PaintWhenShown { [unowned self] in self.relook() }
+    /// This Mac's group and page drawn for a change of its workspaces or their shells: at once while
+    /// shown, once on being shown while hidden, so a title that changes many times a second under
+    /// Terminals costs the section nothing.
+    private lazy var localPainter = PaintWhenShown { [unowned self] in
+        self.localPaints += 1
+        self.render()
+    }
+    /// How many times the section was drawn for a change of this Mac's workspaces or their shells.
+    package private(set) var localPaints = 0
     /// How many times the section was painted for a change of look: none while it is hidden, once
     /// when it is next shown.
     package private(set) var lookPaints = 0
@@ -182,6 +201,7 @@ public final class WorkspacesView: NSView {
         didSet {
             project.buildCard.away = away
             readTemplate()
+            if away { forgetTheRemove() }
         }
     }
 
@@ -274,7 +294,7 @@ public final class WorkspacesView: NSView {
 
     override public func viewDidUnhide() {
         super.viewDidUnhide()
-        painter.shown()
+        localPainter.shown(drawn: painter.shown())
         showQuestion()
         readTemplate()
     }
@@ -352,6 +372,9 @@ public final class WorkspacesView: NSView {
 
     func signedOut() {
         door = .signedOut
+        forgetTheRemove()
+        unseen = nil
+        told = nil
         render()
     }
 
@@ -456,7 +479,8 @@ public final class WorkspacesView: NSView {
         guard !shown || (!local && model.chosenRow != row) else { return }
         newSession.close()
         wantedShell = nil
-        refusedFolder = nil
+        forgetTheRemove()
+        told = nil
         if overlaid, !keepingThePanel {
             overlaid = false
             arrange()
@@ -973,6 +997,8 @@ public final class WorkspacesView: NSView {
     private func draw() {
         defer { readTemplate() }
         panel.local = (nameOfMac, locals.all)
+        panel.removing = beingRemoved()
+        panel.choosing = choosingFolder
         panel.openingShell = wantedShell?.path
         let screen: WorkspacesModel.Screen? = door == .signedIn ? model.screen : nil
         switch (door, screen) {
@@ -1011,20 +1037,46 @@ public final class WorkspacesView: NSView {
     }
 
     /// The page of this Mac's workspace at `path` drawn with its terminals now, its terminals asked
-    /// for first, restored once (one no longer listed gave way to Home before the draw).
+    /// for first, restored once (one no longer listed gave way to Home before the draw). Why a Remove
+    /// asked nothing, its shells unlisted, goes once they are listed, however; it tells what was not
+    /// yet told, to be seen there.
     private func showLocal(_ path: String) {
         guard let workspace = locals.workspace(path) else { return }
         onLocalShown()
+        if told?.what.unlisted == true, case .listed = terminals(path) { told = nil }
+        if let shown = unseen {
+            unseen = nil
+            told = (path, shown)
+        }
         local.render(LocalWorkspaceView.Shown(
-            workspace: workspace, terminals: terminals(path), opening: wantedShell?.path == path, refused: refusedFolder?.path == path ? refusedFolder?.words : nil,
-            choosing: choosingFolder == path
+            workspace: workspace, terminals: terminals(path), opening: wantedShell?.path == path, told: told?.path == path ? told?.what : nil,
+            choosing: choosingFolder == path, removing: beingRemoved().contains(path)
         ))
     }
 
-    /// This Mac's group and the page of its workspace shown drawn again: the list changed, its
-    /// terminals did, or the person's own act on it.
+    /// This Mac's group and the page of its workspace shown drawn again, now or once shown: the list
+    /// changed, its terminals did, or the person's own act on it. A Remove waiting on a listing that
+    /// failed is dropped first.
     package func localsChanged() {
-        render()
+        dropTheRemoveUnlisted()
+        localPainter.changed(hidden: isHidden)
+    }
+
+    /// The Remove waiting on this Mac's shells, whose listing failed, waits no more: the workbench
+    /// forgot what waited on that listing, so it asks nothing, ever, wherever the person is; while
+    /// the section is shown, it says why, as a Remove pressed then would.
+    private func dropTheRemoveUnlisted() {
+        guard let waiting = waitingRemove, terminals(waiting.path) == .unlisted else { return }
+        waitingRemove = nil
+        guard !isHiddenOrHasHiddenAncestor else { return }
+        tell(.notRemoved(waiting.name))
+    }
+
+    /// The Remove waiting on this Mac's shells asks nothing, ever, nor says why if its listing then
+    /// fails: the person moved on (another page, the window closed or away, signed out).
+    private func forgetTheRemove() {
+        removeAsks += 1
+        waitingRemove = nil
     }
 
     /// This Mac's name read again, and the panel's head drawn with it.
@@ -1044,7 +1096,7 @@ public final class WorkspacesView: NSView {
     /// Choose Folder through the system's chooser; Show in Finder, Copy Path and Open Settings at
     /// once; Open and End Session in Terminals.
     private func act(_ act: LocalWorkspaceView.Act) {
-        refusedFolder = nil
+        told = nil
         switch act {
         case let .newShell(path): newShell(in: path)
         case let .remove(path): askToRemove(path)
@@ -1081,21 +1133,27 @@ public final class WorkspacesView: NSView {
     /// Remove from Sail on workspace `path`, asked once on the window once this Mac's terminals are
     /// listed (restored first, before which none is known), its question counting the shells still
     /// running: they end and their tabs close, the folder stays. A listing that answers once the
-    /// person moved on (another page, the section left, another Remove) asks nothing; one that failed
-    /// asks nothing and says why where the person is.
+    /// person moved on (another page, the section left, another Remove) asks nothing; one that failed,
+    /// then or once it does, asks nothing and says why where the person is. A workspace being
+    /// removed, or moved to a folder chosen still looked at, is asked nothing, then or once listed.
     private func askToRemove(_ path: String) {
-        guard let workspace = locals.workspace(path), !workspace.isHome else { return }
+        guard let workspace = removable(path) else { return }
         removeAsks += 1
         let asked = removeAsks, shown = model.chosenLocal
+        waitingRemove = (asked, path, workspace.name)
         let listed = whenListed { [weak self] in
-            guard let self, removeAsks == asked, model.chosenLocal == shown, !isHiddenOrHasHiddenAncestor else { return }
+            guard let self else { return }
+            if waitingRemove?.ask == asked { waitingRemove = nil }
+            guard removeAsks == asked, model.chosenLocal == shown, !isHiddenOrHasHiddenAncestor else { return }
             ask(toRemove: path)
         }
-        if !listed { refuse(LocalWorkspaceView.notRemoved(workspace.name)) }
+        guard !listed else { return }
+        waitingRemove = nil
+        tell(.notRemoved(workspace.name))
     }
 
     private func ask(toRemove path: String) {
-        guard let workspace = locals.workspace(path), !workspace.isHome, let window, window.attachedSheet == nil else { return }
+        guard let workspace = removable(path), let window, window.attachedSheet == nil else { return }
         let asked = LocalWords.removeQuestion(workspace.name, shells: terminals(path).rows.filter { $0.ended == nil }.count)
         let sheet = Sheet(title: asked.title, body: asked.detail, confirm: LocalWords.remove, kind: .destructive, look: look, titleFont: titleFont)
         removing = sheet
@@ -1110,7 +1168,7 @@ public final class WorkspacesView: NSView {
 
     /// Add Workspace: a folder chosen with the system's chooser, then added, or the workspace already
     /// listing it chosen; while it is looked at the head's + is in flight. A folder refused is said
-    /// where the person is (``refuse(_:)``). Nothing is asked while a sheet already asks, or while a
+    /// where the person is (``tell(_:)``). Nothing is asked while a sheet already asks, or while a
     /// folder chosen is still looked at.
     func addWorkspace() {
         guard addsWorkspaces, let window, window.attachedSheet == nil, panel.addWorkspace.busyWord == nil else { return }
@@ -1125,19 +1183,26 @@ public final class WorkspacesView: NSView {
                     choose(added.workspace.path)
                 } catch {
                     panel.addWorkspace.fly(nil)
-                    refuse(error.description)
+                    tell(.refused(error.description))
                 }
             }
         }
     }
 
-    /// Why a folder chosen to add was not taken, said where the person is: over the page of this
-    /// Mac's workspace shown, else over the project's page shown as the panel's refusals are, else
-    /// over Home's page, chosen to say it.
-    private func refuse(_ words: String) {
-        if model.chosenLocal == nil, model.folderRefused(words) { return render() }
+    /// What came of the person's act, said where they are: over the page of this Mac's workspace
+    /// shown, else over the project's page shown as the panel's refusals are, else over Home's page,
+    /// chosen to say it. That shells may still run waits for the next page of this Mac's workspace
+    /// shown, a warning, as no project's page tells of this Mac; signed out, it is the last person's,
+    /// so it is not kept for the next.
+    func tell(_ what: LocalWorkspaceView.Told) {
+        if case .mayStillRun = what {
+            guard door == .signedIn else { return }
+            unseen = what
+            return localPainter.changed(hidden: isHidden)
+        }
+        if model.chosenLocal == nil, model.folderRefused(what.words) { return render() }
         if model.chosenLocal == nil { choose(locals.home) }
-        refusedFolder = (model.chosenLocal ?? locals.home, words)
+        told = (model.chosenLocal ?? locals.home, what)
         render()
     }
 
@@ -1159,11 +1224,18 @@ public final class WorkspacesView: NSView {
                 do throws(LocalWorkspaces.Refusal) {
                     if let moved = try await locals.move(path, to: chosen) { choose(moved.workspace.path) }
                 } catch {
-                    refusedFolder = (path, error.description)
+                    told = (path, .refused(error.description))
                     render()
                 }
             }
         }
+    }
+
+    /// Workspace `path` when Remove may ask of it: listed, not Home, not being removed, and not moved
+    /// to a folder chosen still looked at.
+    private func removable(_ path: String) -> LocalWorkspace? {
+        guard let workspace = locals.workspace(path), !workspace.isHome, !beingRemoved().contains(path), choosingFolder != path else { return nil }
+        return workspace
     }
 
     /// The system's folder chooser, as ``chooseFolder`` runs it in the app.

@@ -490,7 +490,8 @@ import Testing
     /// core (an opaque pixel of the error ink, red over green), and those that hold grey ink (a
     /// pixel nine tenths as opaque as the `number`'s ink or more, its channels even: the number and
     /// the chevron). The dot's halo is neither. The bar is the ink's own: the dark look's number is
-    /// 78 % opaque, and macOS 26 lays it on 95 % where macOS 15 leaves it at 78.
+    /// 78 % opaque; drawn offscreen by `cacheDisplay` on macOS 26 it reads 95 % (on screen it is
+    /// 78 %, as on macOS 15).
     static func countInk(_ count: NSView, number: Tint) throws -> (core: [Double], grey: [Double]) {
         let bitmap = try #require(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(Double(count.bounds.width) * countScale), pixelsHigh: Int(Double(count.bounds.height) * countScale),

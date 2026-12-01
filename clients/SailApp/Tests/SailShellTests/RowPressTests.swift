@@ -274,6 +274,26 @@ import Testing
         }
     }
 
+    /// A workspace's state or a template's in words stands at the row's trailing edge, where its +
+    /// stands in its place while shown; only a note the row was given stands before the +.
+    @Test func aStatesWordsGiveTheirPlaceToThePlus() throws {
+        let mono = try LabelFont(directory: LookTests.fonts)
+        let rows = [
+            ("a stopped workspace", SidebarRowCell("dock", lead: .state(.stopped), plus: LocalWords.newShell, look: .light, mono: mono)),
+            ("a template building", SidebarRowCell("demo", template: .building, plus: LocalWords.newShell, look: .light, mono: mono)),
+        ]
+        for (what, cell) in rows {
+            cell.frame = NSRect(x: 0, y: 0, width: 220, height: TilePaint.side)
+            cell.layoutSubtreeIfNeeded()
+            let note = try #require(cell.note), plus = try #require(cell.plus)
+            let words = note.alignmentRect(forFrame: note.frame), box = plus.alignmentRect(forFrame: plus.frame)
+            #expect(!note.isHidden && plus.isHidden && abs(words.maxX - cell.bounds.maxX) < 0.5 && abs(box.maxX - cell.bounds.maxX) < 0.5,
+                    "\(what): its words end at \(words.maxX), its + at \(box.maxX), in \(cell.bounds)")
+            cell.asking = LocalWorkspaceView.opening
+            #expect(note.isHidden && !plus.isHidden, "\(what): with its + shown its words are \(note.isHidden ? "hidden" : "shown")")
+        }
+    }
+
     /// A changed row whose height changed is drawn at its new height, not made over where it stood
     /// at its old one.
     @Test func aRowThatChangesHeightIsDrawnAtItsNewHeight() throws {

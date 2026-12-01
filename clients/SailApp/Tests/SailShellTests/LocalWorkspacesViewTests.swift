@@ -5,6 +5,7 @@ import SailFiles
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
+import SailTerminal
 import SailTerminalWire
 import SailTestPasskey
 import SailWorkbench
@@ -379,7 +380,7 @@ import Testing
         #expect(view.removing?.body.stringValue == "The folder stays." && view.removing?.title.stringValue == "Remove notes?")
         try NewSessionPanelTests.press(try #require(view.removing).confirm)
         view.panel.onChoose(bench.locals.home)
-        #expect(LocalWorkspaceView.menu(bench.locals.homeWorkspace) { _ in }.map(\.title) == ["Show in Finder", "Copy Path"])
+        #expect(LocalWorkspaceView.menu(bench.locals.homeWorkspace, busy: false) { _ in }.map(\.title) == ["Show in Finder", "Copy Path"])
         view.local.on(.remove(bench.locals.home))
         #expect(view.removing == nil && bench.locals.all.map(\.name) == ["Home"] && door.sessions.count == 1)
     }
@@ -436,14 +437,15 @@ import Testing
     }
 
     /// What the person does while the first restore lists this Mac's shells, after asking to remove
-    /// sail: Terminals shown, another workspace's page chosen, or notes asked to be removed instead.
+    /// sail: Terminals shown, another workspace's page chosen, notes asked to be removed instead, the
+    /// window closed, signed out (and in again), or sail removed by another hand.
     enum MovedOn: CaseIterable {
-        case sectionLeft, anotherPage, anotherRemove
+        case sectionLeft, anotherPage, awayAndBack, anotherRemove, windowClosed, signedOutAndIn, removedElsewhere
     }
 
     /// Remove asked at the app's opening, before this Mac's shells are listed, asks nothing once
-    /// they are if the person moved on meanwhile (Terminals shown, another page chosen); asked
-    /// again for another workspace, only the latest asks.
+    /// they are if the person moved on meanwhile (Terminals shown, another page chosen, even if
+    /// they came back); asked again for another workspace, only the latest asks.
     @Test(arguments: MovedOn.allCases)
     func aRemoveWaitingOnTheListingAsksNothingOnceThePersonMovedOn(_ moved: MovedOn) async throws {
         let door = try FakeRunnerDoor(thisMac: true)
@@ -455,12 +457,21 @@ import Testing
             with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
         ))
         let remove = { (name: String) throws in try Self.pick("Remove from Sail", in: try PanelTreeTests.cell(home + "/" + name, in: view.panel).row.menu(for: click)) }
+        view.panel.onChoose(home + "/sail")
         try remove("sail")
         try #require(!bench.restored, "the shells were listed before the person moved on")
         switch moved {
         case .sectionLeft: shell.select(.sessions)
         case .anotherPage: view.panel.onChoose(home + "/notes")
+        case .awayAndBack:
+            view.panel.onChoose(home + "/notes")
+            view.panel.onChoose(home + "/sail")
         case .anotherRemove: try remove("notes")
+        case .windowClosed: _ = shell.windowShouldClose(shell.window)
+        case .signedOutAndIn:
+            shell.flow.show(nil)
+            Self.signIn(shell)
+        case .removedElsewhere: _ = bench.locals.remove(home + "/sail")
         }
         try #require(await RunnerTabTests.until(10) { bench.restored }, "the restore never ended")
         if moved == .anotherRemove {
@@ -471,7 +482,7 @@ import Testing
         } else {
             #expect(view.removing == nil && shell.window.attachedSheet == nil, "Remove asked once the person had moved on (\(moved))")
         }
-        #expect(bench.locals.workspace(home + "/sail") != nil)
+        #expect((bench.locals.workspace(home + "/sail") == nil) == (moved == .removedElsewhere))
     }
 
     /// Remove confirmed before the first restore lists this Mac's terminals ends the shells once it
@@ -482,7 +493,7 @@ import Testing
         let shell = try await Self.relaunched(door, folders: ["sail"], shells: ["sail", "sail"])
         defer { shell.window.orderOut(nil) }
         let bench = shell.thisMac, sail = bench.locals.home + "/sail"
-        bench.remove(sail)
+        bench.remove(sail) { _ in }
         #expect(bench.started, "the restore was not asked for")
         #expect(await RunnerTabTests.until(10) { door.sessions.isEmpty && bench.model.tabs.isEmpty && bench.locals.workspace(sail) == nil }, "\(door.sessions), \(Self.titles(bench))")
     }
@@ -527,6 +538,376 @@ import Testing
         try Self.pick("Remove from Sail", in: view.local.more.menu)
         #expect(view.removing?.body.stringValue == "Its 2 shells end. The folder stays." && !view.text.contains(said))
         try NewSessionPanelTests.press(try #require(view.removing).cancel)
+    }
+
+    /// Remove pressed while this Mac's shells are being listed, a listing that then fails: it asks
+    /// nothing, and the page says "sail was not removed" in its one banner, with Try Again, in
+    /// flight while the shells are listed again; listed, nothing asks by itself.
+    @Test func aRemoveWaitingOnAListingThatFailsSaysSoAndTryAgainAsksNothing() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["sail"], shells: ["sail", "sail"])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail"
+        door.refuseListing(with: HostRefusal(message: "The host is restarting.", remedy: []))
+        view.panel.onChoose(sail)
+        try Self.pick("Remove from Sail", in: view.local.more.menu)
+        try #require(bench.terminals(in: sail) == .listing, "Remove was pressed with the shells \(bench.terminals(in: sail))")
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail) == .unlisted }, "\(bench.terminals(in: sail))")
+        let banners = WorkspacesViewTests.found(Banner.self, in: view.local)
+        #expect(view.removing == nil && shell.window.attachedSheet == nil, "Remove asked with the shells unlisted")
+        #expect(banners.count == 1 && banners.first?.action?.title == LocalWorkspaceView.tryAgain && view.text.contains(LocalWorkspaceView.notRemoved("sail")), "\(banners.count) banners: \(view.text)")
+        door.refuseListing(with: nil)
+        try NewSessionPanelTests.press(try #require(banners.first?.action))
+        let listing = WorkspacesViewTests.found(Banner.self, in: view.local)
+        #expect(listing.count == 1 && listing.first?.action?.busyWord == LocalWorkspaceView.listing, "\(listing.count) banners while listed again, Try Again \(listing.first?.action?.busyWord ?? "at rest")")
+        try #require(await RunnerTabTests.until(10) { bench.restored && bench.terminals(in: sail).rows.count == 2 }, "\(bench.terminals(in: sail))")
+        #expect(view.removing == nil && shell.window.attachedSheet == nil && bench.locals.workspace(sail) != nil, "Remove asked by itself once listed")
+        #expect(WorkspacesViewTests.found(Banner.self, in: view.local).isEmpty, "\(view.text)")
+    }
+
+    /// Where the person went after pressing Remove on sail's page while this Mac's shells were
+    /// being listed, before that listing failed, and where they press Try Again: Terminals, then
+    /// back on sail's page (the review's case) or in Terminals; or notes' page.
+    enum Unseen: CaseIterable {
+        case tryAgainOnThePage, tryAgainInTerminals, anotherPage
+    }
+
+    /// A Remove waiting on a listing that fails where the person does not see it: nothing is said
+    /// there or later, nothing waits on the listing any more, and Try Again lists the shells and
+    /// asks nothing, the terminals once shown opening their tab as when nothing waited.
+    @Test(arguments: Unseen.allCases)
+    func aRemoveWhoseListingFailsUnseenAsksNothingAfterTryAgain(_ unseen: Unseen) async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["sail", "notes"], shells: [])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail"
+        door.refuseListing(with: HostRefusal(message: "The host is restarting.", remedy: []))
+        view.panel.onChoose(sail)
+        try Self.pick("Remove from Sail", in: view.local.more.menu)
+        try #require(bench.terminals(in: sail) == .listing, "Remove was pressed with the shells \(bench.terminals(in: sail))")
+        if unseen == .anotherPage { view.panel.onChoose(bench.locals.home + "/notes") } else { shell.select(.sessions) }
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail) == .unlisted }, "\(bench.terminals(in: sail))")
+        door.refuseListing(with: nil)
+        if unseen == .tryAgainInTerminals {
+            try NewSessionPanelTests.press(Driverless.button(LocalWorkspaceView.tryAgain, in: bench))
+            try #require(await RunnerTabTests.until(10) { bench.restored }, "the shells were never listed again")
+            shell.select(.workspaces)
+        } else {
+            shell.select(.workspaces)
+            let banners = WorkspacesViewTests.found(Banner.self, in: view.local)
+            #expect(banners.count == 1 && !view.text.contains(LocalWorkspaceView.notRemoved("sail")), "said where the person was not: \(view.text)")
+            try NewSessionPanelTests.press(try #require(banners.first?.action))
+            try #require(await RunnerTabTests.until(10) { bench.restored }, "the shells were never listed again")
+        }
+        #expect(view.removing == nil && shell.window.attachedSheet == nil && bench.locals.workspace(sail) != nil, "Remove asked by itself once listed")
+        #expect(bench.model.tabs.count == (unseen == .anotherPage ? 0 : 1), "the terminals opened \(bench.model.tabs.count) tabs")
+    }
+
+    /// Remove from Sail picked on the sail row's menu while notes' page is shown and this Mac's
+    /// shells cannot be listed: the page shows one banner, saying sail was not removed, with Try
+    /// Again; pressed, the shells are listed and nothing asks.
+    @Test func aRemoveOfAnotherRowWhileUnlistedShowsOneBanner() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["sail", "notes"], shells: ["sail"])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, home = bench.locals.home
+        door.refuseListing(with: HostRefusal(message: "The host is restarting.", remedy: []))
+        view.panel.onChoose(home + "/notes")
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: home + "/notes") == .unlisted }, "\(bench.terminals(in: home + "/notes"))")
+        let click = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        try Self.pick("Remove from Sail", in: try PanelTreeTests.cell(home + "/sail", in: view.panel).row.menu(for: click))
+        let banners = WorkspacesViewTests.found(Banner.self, in: view.local)
+        #expect(view.local.workspaceName == "notes" && view.text.contains(LocalWorkspaceView.notRemoved("sail")), "\(view.text)")
+        #expect(banners.count == 1 && banners.first?.action?.title == LocalWorkspaceView.tryAgain, "\(banners.count) banners: \(view.text)")
+        door.refuseListing(with: nil)
+        try NewSessionPanelTests.press(try #require(banners.first?.action))
+        try #require(await RunnerTabTests.until(10) { bench.restored }, "the shells were never listed again")
+        #expect(view.removing == nil && shell.window.attachedSheet == nil && bench.locals.workspace(home + "/sail") != nil, "Remove asked by itself once listed")
+    }
+
+    /// Where the person is as a removal ends: on a workspace's page (and then signing out), in
+    /// Terminals, on Account, signed out, or on Account and then signing out.
+    enum EndsOn: CaseIterable {
+        case page, pageThenSignedOut, terminals, account, signedOut, accountThenSignedOut
+    }
+
+    /// While a removed workspace's shells end, its row's + and its page's New Shell are in flight
+    /// under Removing, and neither its row's menu nor its page's ⋯ offers Remove from Sail; shells
+    /// the host does not confirm ended close as the workspace leaves and become no shells of Home's,
+    /// one sentence naming both saying they may still run where the person is: on the page shown,
+    /// or in Terminals; on Account, a warning on the page next shown, kept until the next act and
+    /// then gone for good; signed out then, before it is shown or after, it is never shown to whoever
+    /// signs in next.
+    @Test(arguments: EndsOn.allCases)
+    func aWorkspaceSaysRemovingWhileItsShellsEndAndTheUnconfirmedLeaveWithIt(_ endsOn: EndsOn) async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer {
+            door.releaseKills()
+            door.stop()
+        }
+        let shell = try await Self.shell(door, folders: ["sail"])
+        shell.window.orderFront(nil)
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail", words = "Session 'sail' is not yours."
+        bench.openShell(in: sail)
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { door.sessions.count == 2 && bench.panes.count == 2 && bench.panes.values.allSatisfy(\.attachedOnce) }, "\(door.sessions)")
+        shell.select(.workspaces)
+        view.panel.onChoose(sail)
+        door.refuseKills(saying: words)
+        door.holdKills()
+        try Self.pick("Remove from Sail", in: view.local.more.menu)
+        try NewSessionPanelTests.press(try #require(view.removing).confirm)
+        let row = try PanelTreeTests.cell(sail, in: view.panel).cell
+        #expect(bench.removing == [sail] && row.plus?.busyWord == LocalWorkspaceView.removing && row.note?.stringValue == LocalWorkspaceView.removing, "the row says \(row.note?.stringValue ?? "nothing"), its + \(row.plus?.busyWord ?? "at rest")")
+        try Self.expectSpinnerBesideRemoving(row)
+        let click = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        let rowOffers = try #require(try PanelTreeTests.cell(sail, in: view.panel).row.menu(for: click)).items.map(\.title)
+        #expect(!rowOffers.contains(LocalWords.removeFromSail), "the removing row's menu offers \(rowOffers)")
+        try FileManager.default.createDirectory(atPath: bench.locals.home + "/notes", withIntermediateDirectories: false)
+        try await Self.add(["notes"], to: bench.locals)
+        try #require(await RunnerTabTests.until(10) { view.panel.list.entries.contains { if case let .item(item) = $0 { item.id == bench.locals.home + "/notes" } else { false } } }, "notes was never listed")
+        let renewed = try PanelTreeTests.cell(sail, in: view.panel).cell
+        #expect(renewed === row, "listing another workspace rebuilt the removing row")
+        try Self.expectSpinnerBesideRemoving(renewed)
+        view.panel.onChoose(sail)
+        #expect(view.local.newShell.busyWord == LocalWorkspaceView.removing && !view.local.newShell.isHidden, "the page says \(view.local.newShell.busyWord ?? "nothing")")
+        let pageOffers = view.local.more.menu?.items.map(\.title) ?? []
+        #expect(pageOffers.contains(LocalWords.copyPath) && !pageOffers.contains(LocalWords.removeFromSail), "the removing page's ⋯ offers \(pageOffers)")
+        switch endsOn {
+        case .page, .pageThenSignedOut: break
+        case .terminals: shell.select(.sessions)
+        case .account, .accountThenSignedOut: shell.select(.account)
+        case .signedOut: shell.flow.show(nil)
+        }
+        door.releaseKills()
+        try #require(await RunnerTabTests.until(10) { bench.locals.workspace(sail) == nil }, "sail never left: \(Self.titles(bench))")
+        #expect(bench.model.tabs.isEmpty && bench.panes.isEmpty && bench.terminals(in: bench.locals.home).rows.isEmpty, "the unconfirmed shells stayed: \(Self.titles(bench))")
+        #expect(door.sessions.count == 2 && bench.removing.isEmpty)
+        let said = EndOutcome.mayStillRun(["sail", "sail 2"], [words], onThisMac: true)
+        let shown = { WorkspacesViewTests.found(Banner.self, in: view.local).filter { !$0.isHiddenOrHasHiddenAncestor && $0.tone == .warning && $0.accessibilityLabel() == said } }
+        switch endsOn {
+        case .page: #expect(shown().count == 1 && bench.bannerSays != said, "the page shown says \(view.text), Terminals \(bench.bannerSays ?? "nothing")")
+        case .pageThenSignedOut:
+            try #require(shown().count == 1, "the page shown says \(view.text)")
+            shell.flow.show(nil)
+            Self.signIn(shell)
+            shell.select(.workspaces)
+            #expect(view.local.workspaceName == "Home" && shown().isEmpty, "the page shown to the next person, \(view.local.workspaceName), says \(view.text)")
+        case .terminals:
+            #expect(bench.bannerSays == said, "Terminals say \(bench.bannerSays ?? "nothing")")
+            shell.select(.workspaces)
+            #expect(shown().isEmpty, "the page says \(view.text)")
+        case .signedOut, .accountThenSignedOut:
+            #expect(bench.bannerSays != said, "Terminals, hidden, say \(bench.bannerSays ?? "nothing")")
+            if endsOn == .accountThenSignedOut { shell.flow.show(nil) }
+            Self.signIn(shell)
+            shell.select(.workspaces)
+            view.panel.onChoose(bench.locals.home)
+            #expect(shown().isEmpty, "the page shown to the next person says \(view.text)")
+        case .account:
+            #expect(bench.bannerSays != said, "Terminals, hidden, say \(bench.bannerSays ?? "nothing")")
+            shell.select(.workspaces)
+            #expect(shown().count == 1, "the page next shown says \(view.text)")
+            shell.select(.account)
+            shell.select(.workspaces)
+            #expect(shown().count == 1, "the page shown again says \(view.text)")
+            view.copied = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
+            try Self.pick(LocalWords.copyPath, in: view.local.more.menu)
+            view.panel.onChoose(bench.locals.home + "/notes")
+            view.panel.onChoose(bench.locals.home)
+            #expect(shown().isEmpty, "the page says it after an act: \(view.text)")
+        }
+        #expect(view.local.workspaceName == "Home")
+    }
+
+    /// That shells may still run is never said over a project's page, where it would be a
+    /// refusal: it waits, a warning, for the next page of this Mac's workspace shown.
+    @Test func mayStillRunWaitsForAPageOfThisMac() async throws {
+        let locals = try Self.locals(["sail"])
+        let (view, window) = try await Self.view(locals)
+        defer { window.orderOut(nil) }
+        let said = EndOutcome.mayStillRun(["sail"], [], onThisMac: true)
+        view.tell(.mayStillRun(said))
+        #expect(view.text.contains("dock") && !view.text.contains(said), "the project's page says \(view.text)")
+        view.panel.onChoose(locals.home)
+        let banners = WorkspacesViewTests.found(Banner.self, in: view.local)
+        #expect(banners.count == 1 && banners.first?.tone == .warning && view.text.contains(said), "Home's page says \(view.text)")
+    }
+
+    /// A workspace whose folder went, being removed, its shells' ends held: its page says Removing
+    /// and offers neither Choose Folder nor Remove, and its Remove told again asks nothing, so no
+    /// second question comes and no folder chosen moves it while it leaves.
+    @Test func aGoneWorkspaceBeingRemovedOffersNothingAndAsksNothingAgain() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer {
+            door.releaseKills()
+            door.stop()
+        }
+        let shell = try await Self.shell(door, folders: ["sail"])
+        shell.window.orderFront(nil)
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail"
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { bench.panes.count == 1 && bench.panes.values.allSatisfy(\.attachedOnce) }, "\(door.sessions)")
+        shell.select(.workspaces)
+        view.panel.onChoose(sail)
+        try FileManager.default.removeItem(atPath: sail)
+        await bench.locals.refresh()
+        view.localsChanged()
+        let gone = { WorkspacesViewTests.found(EmptyState.self, in: view.local).first }
+        try #require(gone()?.actions.map(\.title) == [LocalWords.chooseFolder, LocalWords.remove], "the gone page offers \(gone()?.actions.map(\.title) ?? []): \(view.text)")
+        door.holdKills()
+        try NewSessionPanelTests.press(try #require(gone()?.actions.last))
+        try NewSessionPanelTests.press(try #require(view.removing).confirm)
+        try #require(bench.removing == [sail], "sail is not being removed")
+        view.panel.onChoose(sail)
+        let page = try #require(gone(), "no gone state: \(view.text)")
+        #expect(page.actions.isEmpty && page.body.stringValue == LocalWorkspaceView.removing, "the removing gone page offers \(page.actions.map(\.title)), says \(page.body.stringValue)")
+        view.local.on(.remove(sail))
+        #expect(view.removing == nil && shell.window.attachedSheet == nil, "Remove sail? asked again while it is removed")
+        door.releaseKills()
+        try #require(await RunnerTabTests.until(10) { bench.locals.workspace(sail) == nil }, "sail never left")
+    }
+
+    /// Shells of a workspace removed whose ends the host does not confirm are named as their page's
+    /// rows name them, a split by its own workspace in a tab called by another, and none twice.
+    @Test func theShellsThatMayStillRunAreNamedAsTheirRowsAndNoneTwice() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.shell(door, folders: ["sail", "notes"])
+        shell.window.orderFront(nil)
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail", words = "Session 'sail' is not yours."
+        let attached = { (count: Int) in await RunnerTabTests.until(10) { bench.panes.count == count && bench.panes.values.allSatisfy(\.attachedOnce) } }
+        bench.openShell(in: bench.locals.home + "/notes")
+        try #require(await attached(1), "\(door.sessions)")
+        let notes = try #require(bench.model.focusedPane?.id)
+        door.print(try #require(bench.model.panes[notes]?.session), "\u{1B}]7;file://\(WorkbenchView.hostName)\(sail)\u{07}")
+        try #require(await RunnerTabTests.until(10) { bench.model.panes[notes]?.reportedFolder.hasSuffix(sail) == true }, "the shell's folder was not heard")
+        bench.splitRight(nil)
+        try #require(await attached(2), "\(door.sessions)")
+        bench.focus(notes)
+        bench.openShell(in: sail)
+        try #require(await attached(3), "\(door.sessions)")
+        bench.splitRight(nil)
+        try #require(await attached(4), "\(door.sessions)")
+        bench.openShell(in: sail)
+        try #require(await attached(5), "\(door.sessions)")
+        let rows = bench.terminals(in: sail).rows.map(\.title)
+        try #require(rows == ["sail", "sail", "sail", "sail 2"] && Self.titles(bench) == ["notes", "sail", "sail 2"], "rows \(rows), tabs \(Self.titles(bench))")
+        shell.select(.workspaces)
+        view.panel.onChoose(sail)
+        door.refuseKills(saying: words)
+        try Self.pick("Remove from Sail", in: view.local.more.menu)
+        try NewSessionPanelTests.press(try #require(view.removing).confirm)
+        try #require(await RunnerTabTests.until(10) { bench.locals.workspace(sail) == nil }, "sail never left: \(Self.titles(bench))")
+        let said = EndOutcome.mayStillRun(["sail", "sail 2"], [words], onThisMac: true)
+        let banners = WorkspacesViewTests.found(Banner.self, in: view.local).map { $0.accessibilityLabel() ?? "" }
+        #expect(banners == [said], "the page says \(banners)")
+    }
+
+    /// Two shells that may still run whose rows read alike, a split of another tab and a tab of the
+    /// workspace removed, are named once, in the plural.
+    @Test func twoShellsNamedAlikeAreSaidInThePlural() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.shell(door, folders: ["sail", "notes"])
+        shell.window.orderFront(nil)
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail", words = "Session 'sail' is not yours."
+        let attached = { (count: Int) in await RunnerTabTests.until(10) { bench.panes.count == count && bench.panes.values.allSatisfy(\.attachedOnce) } }
+        bench.openShell(in: bench.locals.home + "/notes")
+        try #require(await attached(1), "\(door.sessions)")
+        let notes = try #require(bench.model.focusedPane?.id)
+        door.print(try #require(bench.model.panes[notes]?.session), "\u{1B}]7;file://\(WorkbenchView.hostName)\(sail)\u{07}")
+        try #require(await RunnerTabTests.until(10) { bench.model.panes[notes]?.reportedFolder.hasSuffix(sail) == true }, "the shell's folder was not heard")
+        bench.splitRight(nil)
+        try #require(await attached(2), "\(door.sessions)")
+        bench.focus(notes)
+        bench.openShell(in: sail)
+        try #require(await attached(3), "\(door.sessions)")
+        let rows = bench.terminals(in: sail).rows.map(\.title)
+        try #require(rows.count >= 2 && Set(rows) == ["sail"], "rows \(rows)")
+        shell.select(.workspaces)
+        view.panel.onChoose(sail)
+        door.refuseKills(saying: words)
+        try Self.pick("Remove from Sail", in: view.local.more.menu)
+        try NewSessionPanelTests.press(try #require(view.removing).confirm)
+        try #require(await RunnerTabTests.until(10) { bench.locals.workspace(sail) == nil }, "sail never left: \(Self.titles(bench))")
+        let banners = WorkspacesViewTests.found(Banner.self, in: view.local).map { $0.accessibilityLabel() ?? "" }
+        #expect(banners == [EndOutcome.mayStillRun(rows, [words], onThisMac: true)] && banners.first?.hasPrefix("sail may still be running") == true
+            && banners.first?.contains("If they are, they keep running") == true, "the page says \(banners)")
+    }
+
+    /// Why a Remove asked nothing, this Mac's shells unlisted, goes from the page once they are
+    /// listed by any route: Terminals' own Try Again here.
+    @Test func whyARemoveAskedNothingGoesOnceTheShellsAreListedInTerminals() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.relaunched(door, folders: ["sail"], shells: ["sail"])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail", said = LocalWorkspaceView.notRemoved("sail")
+        door.refuseListing(with: HostRefusal(message: "The host is restarting.", remedy: []))
+        view.panel.onChoose(sail)
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail) == .unlisted }, "\(bench.terminals(in: sail))")
+        try Self.pick("Remove from Sail", in: view.local.more.menu)
+        try #require(view.text.contains(said), "\(view.text)")
+        door.refuseListing(with: nil)
+        shell.select(.sessions)
+        try NewSessionPanelTests.press(Driverless.button(LocalWorkspaceView.tryAgain, in: bench))
+        try #require(await RunnerTabTests.until(10) { bench.restored && bench.terminals(in: sail).rows.count == 1 }, "the shells were never listed again")
+        shell.select(.workspaces)
+        #expect(!view.text.contains(said) && WorkspacesViewTests.found(Banner.self, in: view.local).isEmpty, "the listed page says \(view.text)")
+    }
+
+    /// A removing row shows both in the window: its + turned to the accent's spinner at the row's
+    /// end, and Removing just before it, a row's gap between them.
+    static func expectSpinnerBesideRemoving(_ row: SidebarRowCell) throws {
+        row.layoutSubtreeIfNeeded()
+        let plus = try #require(row.plus), note = try #require(row.note)
+        #expect(plus.superview === row && !plus.isHiddenOrHasHiddenAncestor && plus.busyWord == LocalWorkspaceView.removing, "the row's + is \(plus.superview == nil ? "not in the row" : plus.isHidden ? "hidden" : "at rest")")
+        #expect(note.superview === row && !note.isHiddenOrHasHiddenAncestor && note.frame.width > 0, "the row's Removing is not shown")
+        let spinner = plus.alignmentRect(forFrame: plus.frame), word = note.alignmentRect(forFrame: note.frame)
+        #expect(word.maxX + RowStyle.gap == spinner.minX && spinner.maxX == row.bounds.maxX, "Removing at \(word), the spinner at \(spinner) in \(row.bounds)")
+    }
+
+    /// Workspaces hidden under Terminals draws nothing for a hundred title changes of this Mac's
+    /// shell, a look switched, a workspace removed and a shell opened, and draws once on being shown,
+    /// as they are now.
+    @Test func theHiddenSectionDrawsThisMacsChangesOnceShown() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.shell(door, folders: ["sail", "notes"])
+        shell.window.orderFront(nil)
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail", notes = bench.locals.home + "/notes"
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { door.sessions.count == 1 && bench.panes.values.allSatisfy(\.attachedOnce) }, "\(door.sessions)")
+        shell.select(.workspaces)
+        view.panel.onChoose(sail)
+        shell.select(.sessions)
+        let drawn = view.localPaints, looked = view.lookPaints, session = try #require(door.sessions.first)
+        for count in 1 ... 100 {
+            door.print(session, "\u{1b}]0;title \(count)\u{07}")
+        }
+        try #require(await RunnerTabTests.until(10) { bench.model.panes.values.first?.programTitle == "title 100" }, "the titles never came")
+        shell.apply(.dark)
+        _ = bench.locals.remove(notes)
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { door.sessions.count == 2 && bench.panes.values.allSatisfy(\.attachedOnce) }, "\(door.sessions)")
+        #expect(view.localPaints == drawn && view.lookPaints == looked, "hidden, the section drew \(view.localPaints - drawn) times for changes, \(view.lookPaints - looked) for the look")
+        shell.select(.workspaces)
+        #expect(view.localPaints - drawn + view.lookPaints - looked == 1, "shown, the section drew \(view.localPaints - drawn) times for changes, \(view.lookPaints - looked) for the look")
+        let listed = view.panel.list.entries.compactMap { if case let .item(item) = $0 { item.id } else { nil } }
+        #expect(view.local.text.contains("Shell 2 · Running") && listed.contains(sail) && !listed.contains(notes), "the page says \(view.local.text), the panel lists \(listed)")
     }
 
     /// The selected tab's files panel shows workspace `name`'s tree at `path`, its header, the
@@ -736,6 +1117,53 @@ import Testing
         #expect(locals.all.map(\.name) == ["Home", "elsewhere"], "\(locals.all.map(\.name))")
     }
 
+    /// While the folder chosen for a gone workspace is looked at, its page offers Choose Folder alone,
+    /// in flight, neither its ⋯ nor its row's menu offers Remove from Sail, and neither a Remove told
+    /// then nor one waiting on the shells' listing from before asks, so no removal races the move;
+    /// once moved, the workspace is listed at the folder chosen.
+    @Test func aGoneWorkspaceWhoseFolderIsChosenOffersNoRemoveMeanwhile() async throws {
+        let looks = HeldLooks()
+        let locals = try Self.locals(["notes", "elsewhere"]) { looks.run($0, $1) }
+        try await Self.add(["notes"], to: locals)
+        let (view, window) = try await Self.view(locals)
+        defer { window.orderOut(nil) }
+        let notes = locals.home + "/notes", elsewhere = locals.home + "/elsewhere"
+        view.panel.onChoose(notes)
+        try FileManager.default.removeItem(atPath: notes)
+        await locals.refresh()
+        view.localsChanged()
+        view.chooseFolder = { _, _, answer in answer(elsewhere) }
+        let gone = { try #require(WorkspacesViewTests.found(EmptyState.self, in: view.local).first, "no gone state: \(view.text)") }
+        let atRest = try gone().actions
+        try #require(atRest.map(\.title) == [LocalWords.chooseFolder, LocalWords.remove], "the gone page offers \(atRest.map(\.title))")
+        var listed: (@MainActor () -> Void)?
+        view.whenListed = { then in
+            listed = then
+            return true
+        }
+        try NewSessionPanelTests.press(try #require(atRest.last))
+        looks.hold(elsewhere)
+        try NewSessionPanelTests.press(try #require(atRest.first))
+        let page = try gone()
+        #expect(page.actions.map(\.title) == [LocalWords.chooseFolder] && page.actions.first?.busyWord == LocalWorkspaceView.choosing,
+                "while its folder is looked at the gone page offers \(page.actions.map(\.title)), Choose Folder says \(page.actions.first?.busyWord ?? "nothing")")
+        let pageOffers = view.local.more.menu?.items.map(\.title) ?? []
+        let click = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        let rowOffers = try #require(try PanelTreeTests.cell(notes, in: view.panel).row.menu(for: click)).items.map(\.title)
+        #expect(pageOffers.contains(LocalWords.copyPath) && !pageOffers.contains(LocalWords.removeFromSail) && rowOffers.contains(LocalWords.copyPath) && !rowOffers.contains(LocalWords.removeFromSail),
+                "while its folder is looked at the ⋯ offers \(pageOffers), the row's menu \(rowOffers)")
+        try #require(listed != nil, "the Remove pressed before did not wait on the listing")
+        listed?()
+        #expect(view.removing == nil && window.attachedSheet == nil, "the Remove waiting on the listing asked while its folder chosen is looked at")
+        view.local.on(.remove(notes))
+        #expect(view.removing == nil && window.attachedSheet == nil, "Remove notes? asked while its folder chosen is looked at")
+        looks.release(elsewhere)
+        try #require(await RunnerTabTests.until { view.panel.list.chosen == elsewhere }, "the folder chosen was not listed: \(locals.all.map(\.path))")
+        #expect(locals.all.map(\.name) == ["Home", "elsewhere"], "\(locals.all.map(\.name))")
+    }
+
     /// Signed out, File ▸ Add Workspace is off and asks nothing: this Mac's workspaces show only in
     /// Workspaces, which the welcome stands in for; signed in, it is on.
     @Test func addWorkspaceIsOffWhileSignedOut() async throws {
@@ -891,7 +1319,8 @@ import Testing
         let sail = LocalWorkspace(path: "/Users/ud/sail", name: "sail", shownPath: "~/sail", isHome: false, presence: .found)
         let first = LocalSession(pane: PaneID(1), title: "sail", ended: nil), second = LocalSession(pane: PaneID(2), title: "sail 2", ended: nil)
         let id = LocalWorkspaceView.rowID(second.pane)
-        let changes = [[LocalSession(pane: PaneID(1), title: "sail", ended: "Ended 11:02"), second], [first, second, LocalSession(pane: PaneID(3), title: "sail 3", ended: nil)]]
+        let ended = WorkbenchView.said(.ended("exited(3)"), at: Date(timeIntervalSinceReferenceDate: 0))
+        let changes = [[LocalSession(pane: PaneID(1), title: "sail", ended: ended), second], [first, second, LocalSession(pane: PaneID(3), title: "sail 3", ended: nil)]]
         for isMore in [false, true] {
             local.render(LocalWorkspaceView.Shown(workspace: sail, terminals: .listed([first, second])))
             local.layoutSubtreeIfNeeded()
@@ -1077,8 +1506,8 @@ import Testing
     }
 
     /// The one list's change reaches both the panel and the tabs: a folder added names the tab
-    /// already open in it; the app coming to the front looks at the folders again in a task of its
-    /// own, a gone one said so.
+    /// already open in it at once, and the panel, hidden under Terminals, once Workspaces is shown;
+    /// the app coming to the front looks at the folders again in a task of its own, a gone one said so.
     @Test func theListsChangeReachesThePanelAndTheTabsAndComingBackLooksAgain() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
@@ -1089,6 +1518,9 @@ import Testing
         bench.openShell(in: sail)
         try #require(await RunnerTabTests.until(10) { Self.titles(bench) == ["Home"] }, "\(Self.titles(bench))")
         try await Self.add(["sail"], to: locals)
+        let hidden = try Self.group(shell.workspaces.panel)
+        try #require(Self.titles(bench) == ["sail"] && !hidden.contains("sail folder - +"), "the hidden panel drew the folder added: \(hidden)")
+        shell.select(.workspaces)
         let group = try Self.group(shell.workspaces.panel)
         #expect(Self.titles(bench) == ["sail"] && group.contains("sail folder - +"), "\(Self.titles(bench)), \(group)")
         try FileManager.default.removeItem(atPath: locals.home + "/notes")

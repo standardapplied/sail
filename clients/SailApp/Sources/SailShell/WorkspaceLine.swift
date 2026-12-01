@@ -27,6 +27,8 @@ final class WorkspaceLine: NSStackView {
     /// The name and the line under it in full, on hover, while cut.
     let titleTip: Tooltip
     let placeTip: Tooltip
+    /// A shell's state in full on hover, while cut; nil for a workspace's words.
+    let saidTip: Tooltip?
 
     convenience init(_ line: WorkspacesModel.Line, narrow: Bool, look: Look, mono: LabelFont) {
         let theirs = narrow ? line.owner.map { WorkspaceLine.whose($0) } : nil
@@ -54,7 +56,9 @@ final class WorkspaceLine: NSStackView {
         ]).cut(cut))
         titleTip = Self.tip(name, look: look)
         placeTip = Self.tip(below, look: look)
-        stated = said.map { Self.stated(state, $0, look: look) } ?? state.words(Look.Step.callout.points, look: look).map(NSTextField.init(labelWithAttributedString:))
+        let tip = said.map { Self.tip($0, look: look) }
+        saidTip = tip
+        stated = said.map { Self.stated(state, $0, tip: tip, look: look) } ?? state.words(Look.Step.callout.points, look: look).map(NSTextField.init(labelWithAttributedString:))
         self.ownerTip = ownerTip
         whose = narrow ? nil : Self.column(column, width: whoseWidth)
         super.init(frame: .zero)
@@ -163,21 +167,35 @@ final class WorkspaceLine: NSStackView {
         return (boxes.reduce(0, +) + Double(max(buttons.count - 1, 0)) * PageColumn.buttonGap + Look.Space.s).rounded(.up)
     }
 
-    /// How wide a state said as `words` is drawn: the square, its gap and the words.
+    /// How wide a state said as `words` is drawn whole: the square, its gap and the words.
     static func saidWidth(_ words: String, look: Look) -> Double {
-        (SidebarRowCell.square + SidebarRowCell.squareGap + Double(secondary(words, look: look).intrinsicContentSize.width)).rounded(.up)
+        (SidebarRowCell.square + SidebarRowCell.squareGap + Double(stateWords(words, look: look).intrinsicContentSize.width)).rounded(.up)
     }
 
-    /// A state as the left panel's square says it, with `words` after it ("Running").
-    private static func stated(_ state: RunState, _ words: String, look: Look) -> NSView {
+    /// A state as the left panel's square says it, with `words` after it ("Running"), cut at their
+    /// end where the column is narrower, in full on `tip`.
+    private static func stated(_ state: RunState, _ words: String, tip: Tooltip?, look: Look) -> NSView {
         let square = StateSquare()
         square.paint(state, look: look)
         square.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: SidebarRowCell.square), square.heightAnchor.constraint(equalToConstant: SidebarRowCell.square)])
-        let row = NSStackView(views: [square, secondary(words, look: look)])
+        let label = stateWords(words, look: look)
+        tip?.attach(to: label, saying: words)
+        let row = NSStackView(views: [square, label])
         row.spacing = SidebarRowCell.squareGap
         row.alignment = .centerY
         return row
+    }
+
+    /// A state's words, secondary, their figures all one width, so every exit and time of as many
+    /// figures is drawn as wide as the column was set for.
+    private static func stateWords(_ words: String, look: Look) -> NSTextField {
+        let label = NSTextField(labelWithAttributedString: NSAttributedString(string: words, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: Look.Step.callout.points, weight: .regular), .foregroundColor: NSColor(look.textSecondary),
+        ]).cut(.byTruncatingTail))
+        label.lineBreakMode = .byTruncatingTail
+        label.maximumNumberOfLines = 1
+        return label
     }
 
     /// Words in the owner's column, as a person's handle is set there.

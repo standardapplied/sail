@@ -31,16 +31,32 @@ public enum EndOutcome: Equatable, Sendable {
         }
     }
 
-    /// What is true of a session whose end was not confirmed, `tab` naming it by its tab's title,
-    /// `why` the end's words: no timeout ends a session left detached, so it runs, and keeps its
-    /// workspace running, until someone ends it or stops the workspace; on this Mac it runs until
-    /// someone ends it, and the next launch opens it as a tab of its own. The one sentence a closed
-    /// tab, a quit and a sign-out say it in.
-    public static func mayStillRun(_ tab: String, _ why: [String], onThisMac: Bool = false) -> String {
-        let (place, after) = onThisMac
-            ? (Device.mac.this, "If it is, it keeps running until someone ends it, and Sail opens it as a tab of its own at its next launch.")
-            : ("the runner", "If it is, it keeps running there, and keeps its workspace running, until someone ends it or stops the workspace.")
-        return (["\(tab) may still be running on \(place)."] + why + [after]).joined(separator: " ")
+    /// What is true of sessions whose end was not confirmed, `tabs` naming them by their tabs'
+    /// titles, one a session (each title once, the first three, then how many more sessions, the
+    /// sentence plural for more than one session, whatever their titles), `why` the end's words, each once: no timeout ends a session
+    /// left detached, so it runs, and keeps its workspace running, until someone ends it or stops the
+    /// workspace; on this Mac it runs until someone ends it, and the next launch opens it as a tab of
+    /// its own. The one sentence a closed tab, a quit, a sign-out and a workspace removed say it in.
+    public static func mayStillRun(_ tabs: [String], _ why: [String], onThisMac: Bool = false) -> String {
+        let after = switch (onThisMac, tabs.count > 1) {
+        case (true, false): "If it is, it keeps running until someone ends it, and Sail opens it as a tab of its own at its next launch."
+        case (true, true): "If they are, they keep running until someone ends them, and Sail opens each as a tab of its own at its next launch."
+        case (false, false): "If it is, it keeps running there, and keeps its workspace running, until someone ends it or stops the workspace."
+        case (false, true): "If they are, they keep running there, and keep their workspace running, until someone ends them or stops the workspace."
+        }
+        return (["\(named(tabs)) may still be running on \(onThisMac ? Device.mac.this : "the runner")."] + once(why) + [after]).joined(separator: " ")
+    }
+
+    /// `tabs` as a sentence names them: each title once, the first three, then how many more.
+    private static func named(_ tabs: [String]) -> String {
+        let shown = once(tabs).prefix(3), more = tabs.filter { !shown.contains($0) }.count
+        let named = more > 0 ? Array(shown) + ["\(more) more"] : Array(shown)
+        return named.count > 1 ? named.dropLast().joined(separator: ", ") + " and " + named[named.count - 1] : named.first ?? ""
+    }
+
+    /// `words` in their order, each once.
+    private static func once(_ words: [String]) -> [String] {
+        words.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 }
 

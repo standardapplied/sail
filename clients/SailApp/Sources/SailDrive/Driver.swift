@@ -323,14 +323,14 @@ final class Driver {
     }
 
     /// What a step may do while a sheet an earlier step opened is up over the window: answer it,
-    /// read it, shoot it, set what the control plane answers under it, or press the keys and menus
-    /// that answer it. Any other step begun under a sheet fails at once, saying which is up, rather
-    /// than every step after failing under it.
+    /// read it, shoot it, set what the control plane or the terminal host answers under it, or press
+    /// the keys and menus that answer it. Any other step begun under a sheet fails at once, saying
+    /// which is up, rather than every step after failing under it.
     static let underASheet: Set<String> = [
         "confirm", "sheet", "asking", "sheetShows", "answeredWhileSheetShows", "sheetClick", "fileSheet", "fileSheetUp", "fileSheetSays", "fileCompare", "fileSave", "fileWrite", "fileTheirs", "fileHolds",
         "filesShot", "filesAct", "filesName", "filesNameSays", "filesDropInto", "filesHover", "filesMenu", "filesAsks", "filesAnswer", "terminalTyped", "shot", "shotScreen", "deletesAsked", "questionsWaiting", "releaseAnswers", "relistAs", "golden", "proxyFails",
         "press", "modifiers", "menuItem", "contextMenu", "choose", "arrangement", "at", "fontPoints", "items", "seconds", "name",
-        "pasteLogin", "loginSheetSays", "loginSheetIs", "loginSheetClick", "pasteboardHolds", "setPasteboard", "holdAnswers", "unreachable",
+        "pasteLogin", "loginSheetSays", "loginSheetIs", "loginSheetClick", "pasteboardHolds", "setPasteboard", "holdAnswers", "unreachable", "pauseHost",
         "projectSheetType", "projectSheetClick", "projectSheetIs", "projectSheetReturnTwice", "goldenRenamed", "createAsked", "projects", "noRows", "templateRead", "window", "leastWindow",
         "accountShot", "accountSays", "signInSays", "signInPrints", "signInEnds", "signInPress", "signInOpened", "signInTyped", "chatSays", "chatAppend",
     ]

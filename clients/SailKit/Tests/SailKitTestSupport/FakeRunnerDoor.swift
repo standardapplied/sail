@@ -1127,21 +1127,23 @@ public final class FakeRunnerDoor: Sendable {
     }
 
     /// This Mac's host serving its person, who may do anything; a shell made or attached to here hears
-    /// what ``print(_:_:)`` prints.
+    /// what ``print(_:_:)`` prints, only after its answer: answered and counted under the door's lock,
+    /// as ``attach(_:write:takes:on:_:)`` does.
     private func served(_ connection: Int32) {
         while let frame = frame(on: connection) {
             switch frame {
             case let .create(create):
                 made(create.session)
-                state.withLock { $0.attached[create.session, default: []].append(connection) }
-                answer(.accepted, on: connection)
-            case let .attach(session, _, _, _):
-                let live = state.withLock { state in
-                    guard state.live.contains(session) else { return false }
-                    state.attached[session, default: []].append(connection)
-                    return true
+                state.withLock { state in
+                    answer(.accepted, on: connection)
+                    state.attached[create.session, default: []].append(connection)
                 }
-                answer(live ? .accepted : .refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection)
+            case let .attach(session, _, _, _):
+                state.withLock { state in
+                    guard state.live.contains(session) else { return answer(.refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection) }
+                    answer(.accepted, on: connection)
+                    state.attached[session, default: []].append(connection)
+                }
             case let .kill(session):
                 answer(killed(session), on: connection)
             case .listSessions:

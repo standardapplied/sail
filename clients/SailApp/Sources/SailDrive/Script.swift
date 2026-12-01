@@ -474,6 +474,9 @@ struct Step: Decodable {
     /// The page's ⋯ clicked as a person clicks it and its item of this title chosen once AppKit
     /// tracks the menu.
     var localMenuItem: String?
+    /// `[folder, words]`: the panel's row of this Mac's workspace at the folder ("~/sail-drive/sail")
+    /// ends in these words, its note or its + in flight under them, within `seconds` (5 by default).
+    var localRowSays: [String]?
     /// The group's head reads this name in place of this Mac's, "" this Mac's own again: drawn whole,
     /// or cut at its end where long, within `seconds` (5 by default).
     var macName: String?

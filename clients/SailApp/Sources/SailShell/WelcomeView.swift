@@ -28,7 +28,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
 
     /// The look it is drawn in; a new one repaints it, once it is shown.
     var look: Look {
-        didSet { painter.lookChanged(hidden: isHidden) }
+        didSet { painter.changed(hidden: isHidden) }
     }
 
     private lazy var painter = PaintWhenShown { [unowned self] in self.paint() }
