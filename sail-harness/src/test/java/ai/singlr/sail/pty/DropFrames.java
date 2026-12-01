@@ -5,8 +5,6 @@
 
 package ai.singlr.sail.pty;
 
-import ai.singlr.sail.pty.PtyMessage.DropClash;
-import ai.singlr.sail.pty.PtyMessage.DropItem;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -99,12 +97,8 @@ final class DropFrames {
     holding.set(new FilesConnection.Held(temporary.toString(), false));
   }
 
-  static PtyMessage.DropBegin into(Path folder, long items, long bytes, DropItem... tops) {
+  static PtyMessage.DropBegin into(Path folder, long items, long bytes, String... tops) {
     return new PtyMessage.DropBegin(folder.toString(), "", items, bytes, List.of(tops));
-  }
-
-  static DropItem keep(String name) {
-    return new DropItem(name, DropClash.KEEP_BOTH);
   }
 
   static PtyMessage.DropEntry file(String path, String content) {

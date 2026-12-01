@@ -62,10 +62,10 @@ final class DropDeclared {
     }
     var tops = new HashSet<String>();
     for (var top : begin.tops()) {
-      if (!name(top.name())) {
+      if (!name(top)) {
         throw unsafe();
       }
-      if (!tops.add(top.name())) {
+      if (!tops.add(top)) {
         throw Drop.Refused.broken("a top-level item was declared twice");
       }
     }

@@ -119,14 +119,7 @@ class WorkspaceDropIT extends AbstractIncusIT {
 
   /** Begins a drop of one file {@code name} of {@code size} bytes into the folder: its transfer. */
   private static String begin(SocketChannel channel, String name, long size) throws IOException {
-    PtyWire.write(
-        channel,
-        new PtyMessage.DropBegin(
-            FOLDER,
-            "",
-            1,
-            size,
-            List.of(new PtyMessage.DropItem(name, PtyMessage.DropClash.KEEP_BOTH))));
+    PtyWire.write(channel, new PtyMessage.DropBegin(FOLDER, "", 1, size, List.of(name)));
     var ready = PtyWire.read(channel);
     return assertInstanceOf(PtyMessage.DropReady.class, ready, () -> "" + ready).transfer();
   }

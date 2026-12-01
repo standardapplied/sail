@@ -21,6 +21,7 @@ import java.nio.channels.Pipe;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -271,11 +272,7 @@ class PtyWireTest {
             "",
             3,
             12,
-            List.of(
-                new PtyMessage.DropItem("report.pdf", PtyMessage.DropClash.KEEP_BOTH),
-                new PtyMessage.DropItem(
-                    FileNames.decode(new byte[] {'d', (byte) 0xff}),
-                    PtyMessage.DropClash.REPLACE)));
+            List.of("report.pdf", FileNames.decode(new byte[] {'d', (byte) 0xff})));
     assertEquals(begin, roundTrip(begin));
     assertEquals(
         new PtyMessage.DropReady("ab12", 99), roundTrip(new PtyMessage.DropReady("ab12", 99)));
@@ -306,7 +303,7 @@ class PtyWireTest {
     var unflushed =
         new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.UNFLUSHED, 1, List.of("a"), "Unsaved.");
     assertEquals(unflushed, roundTrip(unflushed));
-    var most = java.util.Collections.nCopies(PtyMessage.DROP_NAMES, "n");
+    var most = Collections.nCopies(PtyMessage.DROP_NAMES, "n");
     var full = new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.PARTLY, 5_000, most, "m");
     assertEquals(full, roundTrip(full));
     for (var corrupt :
@@ -316,12 +313,10 @@ class PtyWireTest {
             new PtyMessage.DropInPlace(
                 PtyMessage.FilesRefusal.PARTLY,
                 PtyMessage.DROP_NAMES + 1L,
-                java.util.Collections.nCopies(PtyMessage.DROP_NAMES + 1, "n"),
+                Collections.nCopies(PtyMessage.DROP_NAMES + 1, "n"),
                 "m"))) {
       assertThrows(IOException.class, () -> roundTrip(corrupt), corrupt.toString());
     }
-    assertEquals(PtyMessage.DropClash.REPLACE, PtyMessage.DropClash.of("replace"));
-    assertThrows(IOException.class, () -> PtyMessage.DropClash.of("overwrite"));
   }
 
   /**

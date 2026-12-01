@@ -272,7 +272,7 @@ public final class PtyWire {
       case PtyMessage.DropBegin m -> {
         out.type(62).name(m.folder()).string(m.session()).i64(m.items()).i64(m.bytes());
         out.i32(m.tops().size());
-        m.tops().forEach(top -> out.name(top.name()).string(top.clash().wire()));
+        m.tops().forEach(out::name);
       }
       case PtyMessage.DropReady m -> out.type(63).string(m.transfer()).i64(m.free());
       case PtyMessage.DropEntry m ->
@@ -331,9 +331,9 @@ public final class PtyWire {
     var items = in.getLong();
     var bytes = in.getLong();
     var count = bounded(in);
-    var tops = new ArrayList<PtyMessage.DropItem>(count);
+    var tops = new ArrayList<String>(count);
     for (var i = 0; i < count; i++) {
-      tops.add(new PtyMessage.DropItem(name(in), PtyMessage.DropClash.of(string(in))));
+      tops.add(name(in));
     }
     return new PtyMessage.DropBegin(folder, session, items, bytes, tops);
   }

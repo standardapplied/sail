@@ -37,28 +37,6 @@ final class DropStage {
   private final long free;
   private volatile boolean settled;
 
-  /**
-   * What a removal of a stage put back that a landing had moved aside: each original now beside its
-   * name, as it was named and as it is now; and each it could not put back, kept with the stage in
-   * {@code gone}.
-   */
-  record Restored(List<Moved> moved, List<String> kept, String gone) {
-
-    /** Nothing put back, nothing kept. */
-    static final Restored NONE = new Restored(List.of(), List.of(), "");
-
-    public Restored {
-      moved = List.copyOf(moved);
-      kept = List.copyOf(kept);
-    }
-  }
-
-  /**
-   * An original put back beside its name: its name, the name it has now, and whether that name is
-   * taken by the item that replaced it, landed though its landing was cut before it said so.
-   */
-  record Moved(String was, String now, boolean landed) {}
-
   private DropStage(
       FileScripts files,
       String container,
@@ -232,25 +210,23 @@ final class DropStage {
   }
 
   /**
-   * Renames each of {@code tops} from the stage into the folder as its clash answer says, its run
-   * held to {@code bound} ({@link DropLanding}): the landing, once it said every name, the items in
-   * place, its flush still to come ({@link #flushed}). Refused, naming the items in place, when it
-   * did not: its run ended, then the stage removed once what it moved aside is put back, which the
-   * refusal says ({@link #restore}); when its process outlived that in the workspace past {@code
-   * connection}'s hold bound (it may still rename there), every write in the workspace held back
-   * until it ends, as for a save's ({@link FilesConnection#outlived}), and the stage, with any
-   * original it moved aside, kept for the sweep that finds no process working in it.
+   * Renames each of {@code tops} from the stage into the folder, beside a name that is taken, its
+   * run held to {@code bound} ({@link DropLanding}): the landing, once it said every name, the
+   * items in place, its flush still to come ({@link #flushed}). Refused, naming the items in place,
+   * when it did not: its run ended, they are counted from what the stage still holds ({@link
+   * #left}), read while the stage's own run still holds it from any sweep, then that run ended and
+   * the stage left for {@link #remove}, which runs once the write lock is let go; when its process
+   * outlived that in the workspace past {@code connection}'s hold bound (it may still rename
+   * there), every write in the workspace held back until it ends, as for a save's ({@link
+   * FilesConnection#outlived}), and the stage kept for the sweep that finds no process working in
+   * it.
    */
-  DropLanding land(
-      List<PtyMessage.DropItem> tops, DropLanding.Bound bound, FilesConnection connection)
+  DropLanding land(List<String> tops, DropLanding.Bound bound, FilesConnection connection)
       throws Drop.Refused {
     var fields = new ArrayList<String>();
     fields.add(folder);
     fields.add(path);
-    for (var top : tops) {
-      fields.add(top.name());
-      fields.add(top.clash().wire());
-    }
+    fields.addAll(tops);
     List<String> names = List.of();
     var held = false;
     try {
@@ -264,15 +240,32 @@ final class DropStage {
     } catch (IOException unreachable) {
       var unused = unreachable;
     }
+    var left = held ? DropLanding.UNKNOWN : left();
     letGo();
     settled = held;
-    throw DropLanding.partly(names, tops.size(), held, held ? Restored.NONE : restore());
+    throw DropLanding.partly(names, tops, held, left);
+  }
+
+  /**
+   * How many items the stage still holds ({@link FileScripts#DROP_LEFT}), what a landing ended did
+   * not put in place: {@link DropLanding#UNKNOWN} when the workspace does not say.
+   */
+  private int left() {
+    try (var counting = files.start(container, FileScripts.DROP_LEFT, path)) {
+      var count = counting.field();
+      if (counting.status() == 0 && count != null) {
+        return Integer.parseInt(count);
+      }
+    } catch (IOException | NumberFormatException unsaid) {
+      var unused = unsaid;
+    }
+    return DropLanding.UNKNOWN;
   }
 
   /**
    * Waits for {@code landing}'s flush, held to {@code flush}, then ends the stage's run: the items
-   * landed, and whether the disk was synced; when it was not, the stage removed once what the
-   * landing moved aside is put back ({@link #restore}).
+   * landed, and whether the disk was synced; when it was not, the stage removed ({@link #remove})
+   * before the drop is answered.
    */
   DropLanding.Landed flushed(DropLanding landing, DropLanding.Bound flush) {
     boolean synced;
@@ -282,33 +275,10 @@ final class DropStage {
       landing.close();
       letGo();
     }
-    return new DropLanding.Landed(landing.names(), synced, synced ? Restored.NONE : restore());
-  }
-
-  /**
-   * Removes the stage once every original its landing moved aside is put back ({@link
-   * FileScripts#DROP_REMOVE}): what was put beside its name, and what could not be put back, the
-   * stage then kept whole for the next sweep, as it is when the workspace cannot be asked.
-   */
-  private Restored restore() {
-    settled = true;
-    var moved = new ArrayList<Moved>();
-    var kept = new ArrayList<String>();
-    try (var removing = files.start(container, FileScripts.DROP_REMOVE, path)) {
-      for (var was = removing.field(); was != null; was = removing.field()) {
-        var now = removing.field();
-        var took = removing.field();
-        if (now == null || now.isEmpty()) {
-          kept.add(was);
-        } else {
-          moved.add(new Moved(was, now, "landed".equals(took)));
-        }
-      }
-      var unused = removing.status();
-    } catch (IOException unreachable) {
-      var unused = unreachable;
+    if (!synced) {
+      remove();
     }
-    return new Restored(moved, kept, path + "/gone");
+    return new DropLanding.Landed(landing.names(), synced);
   }
 
   /** Ends the stage's run, which held the stage while it landed. */
@@ -330,16 +300,20 @@ final class DropStage {
   }
 
   /**
-   * Ends the stage's run, killed first, and removes the stage, whatever it holds, once what its
-   * landing moved aside is put back ({@link #restore}); never one its landing's answer settled
-   * already: removed, or kept as its landing outlived its end, which the sweep removes once nothing
-   * works in it.
+   * Ends the stage's run, killed first, and removes the stage, whatever it holds, a link in it as
+   * itself, once; never one its landing outlived, which the sweep removes once nothing works in it.
    */
   void remove() {
     kill();
     run.close();
-    if (path != null && !settled) {
-      var unused = restore();
+    if (path == null || settled) {
+      return;
+    }
+    settled = true;
+    try (var removing = files.start(container, FileScripts.REMOVE, path)) {
+      var unused = removing.status();
+    } catch (IOException unreachable) {
+      var unused = unreachable;
     }
   }
 
@@ -351,14 +325,6 @@ final class DropStage {
           "The workspace's disk or quota has no room for this drop"
               + (said == null || said.isBlank() ? "" : ": " + said + " bytes are free")
               + ". Nothing was added.");
-    }
-    if (status == FileScripts.KEPT && said != null) {
-      return new Drop.Refused(
-          FilesRefusal.FAILED,
-          "An earlier drop could not put back a file it was replacing, so Sail keeps it in "
-              + FileNames.shown(said)
-              + "; drops into this workspace resume once it is put back, which each drop tries"
-              + " first. Nothing was added.");
     }
     var kind = FileScripts.refusalOf(status);
     return kind == null

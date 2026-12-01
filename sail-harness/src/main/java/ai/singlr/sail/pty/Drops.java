@@ -312,7 +312,7 @@ final class Drops {
       PtyMessage landed =
           landing.synced()
               ? new PtyMessage.DropLanded(landing.names())
-              : DropLanding.unflushed(landing.names(), flush, landing.restored()).frame();
+              : DropLanding.unflushed(landing.names(), flush).frame();
       var counts =
           "items=%d bytes=%d ms=%d %s%s"
               .formatted(

@@ -617,37 +617,13 @@ public sealed interface PtyMessage {
    * Opens a drop on a files connection, its first frame, after which it carries drop frames alone:
    * {@code items} entries of {@code bytes} bytes in all, landing in folder {@code folder}, or in
    * the drops folder of the person's own live terminal session {@code session} when {@code folder}
-   * is blank. {@code tops} names every top-level item the entries make, each with what to do where
-   * its name is taken. Answered {@link DropReady} or {@link FilesRefused}, id 0.
+   * is blank. {@code tops} names every top-level item the entries make; one whose name is taken
+   * lands beside it, as "name 2". Answered {@link DropReady} or {@link FilesRefused}, id 0.
    */
-  record DropBegin(String folder, String session, long items, long bytes, List<DropItem> tops)
+  record DropBegin(String folder, String session, long items, long bytes, List<String> tops)
       implements PtyMessage {
     public DropBegin {
       tops = List.copyOf(tops);
-    }
-  }
-
-  /** A top-level item of a drop: its name, and what to do when that name is taken. */
-  record DropItem(String name, DropClash clash) {}
-
-  /** What a drop does where a top-level item's name is taken: keep both, or replace it. */
-  enum DropClash {
-    KEEP_BOTH,
-    REPLACE;
-
-    /** The answer as the wire names it. */
-    public String wire() {
-      return name().toLowerCase(Locale.ROOT);
-    }
-
-    /** The answer {@code wire} names, refused when it names none. */
-    public static DropClash of(String wire) throws IOException {
-      for (var clash : values()) {
-        if (clash.wire().equals(wire)) {
-          return clash;
-        }
-      }
-      throw new IOException("Corrupt pty frame: a drop clash of '" + wire + "'.");
     }
   }
 

@@ -118,8 +118,7 @@ final class FilesConnection {
 
   /**
    * What a write whose process outlived its kill holds open in the workspace: a save's temporary,
-   * or a drop's stage its landing holds ({@code landing}), which still holds any file it was
-   * replacing.
+   * or a drop's stage its landing holds ({@code landing}).
    */
   record Held(String path, boolean landing) {
 
@@ -1416,8 +1415,7 @@ final class FilesConnection {
     return held.landing()
         ? "A drop into "
             + workspace
-            + " is still finishing; writes there resume once it has ended, and any file it was"
-            + " replacing is put back before the next drop. Nothing was changed."
+            + " is still finishing; writes there resume once it has ended. Nothing was changed."
         : "A save in "
             + workspace
             + " has not ended since Sail ended it: a process there still holds "

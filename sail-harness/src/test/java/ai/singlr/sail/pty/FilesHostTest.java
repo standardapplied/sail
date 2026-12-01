@@ -479,14 +479,7 @@ class FilesHostTest {
     try (var files = open("tok-mady")) {
       PtyWire.write(
           files,
-          new PtyMessage.DropBegin(
-              home.toString(),
-              "",
-              2,
-              1 + size,
-              List.of(
-                  new PtyMessage.DropItem("a.txt", PtyMessage.DropClash.KEEP_BOTH),
-                  new PtyMessage.DropItem("b.bin", PtyMessage.DropClash.KEEP_BOTH))));
+          new PtyMessage.DropBegin(home.toString(), "", 2, 1 + size, List.of("a.txt", "b.bin")));
       assertInstanceOf(PtyMessage.DropReady.class, dropSaid(files, "the drop is ready"));
       PtyWire.write(files, new PtyMessage.DropEntry("a.txt", false, false, 0, 1));
       PtyWire.write(files, new PtyMessage.DropBytes(false, a));
@@ -512,14 +505,7 @@ class FilesHostTest {
   /** Drops {@code name} of three bytes on a files connection of mady's: the host's last answer. */
   private PtyMessage dropped(String folder, String session, String name) throws Exception {
     try (var files = open("tok-mady")) {
-      PtyWire.write(
-          files,
-          new PtyMessage.DropBegin(
-              folder,
-              session,
-              1,
-              3,
-              List.of(new PtyMessage.DropItem(name, PtyMessage.DropClash.KEEP_BOTH))));
+      PtyWire.write(files, new PtyMessage.DropBegin(folder, session, 1, 3, List.of(name)));
       var ready = dropSaid(files, "the drop is ready");
       if (!(ready instanceof PtyMessage.DropReady)) {
         return ready;

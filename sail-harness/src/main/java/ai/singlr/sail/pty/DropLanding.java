@@ -9,7 +9,6 @@ import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.function.LongSupplier;
 
@@ -30,10 +29,12 @@ final class DropLanding implements AutoCloseable {
 
   /**
    * A landing's names, each as its top landed under, and whether its run synced the folder's disk:
-   * not when its flush failed or was ended at its bound, the items in place, and then what the
-   * stage's removal put back.
+   * not when its flush failed or was ended at its bound, the items in place.
    */
-  record Landed(List<String> names, boolean synced, DropStage.Restored restored) {}
+  record Landed(List<String> names, boolean synced) {}
+
+  /** A count of what a stage still holds that the workspace did not say. */
+  static final int UNKNOWN = -1;
 
   /** At most how many names a sentence names, the rest counted. */
   static final int NAMED = 5;
@@ -103,8 +104,8 @@ final class DropLanding implements AutoCloseable {
   /**
    * Waits for its run to say it synced the disk, once every name was said, then to remove the
    * stage, ended once {@code flush} passed from now: true when it said it synced, so a removal of
-   * what was replaced that outlasts the bound, cut, never makes a landing unsaved (the sweep takes
-   * what it left).
+   * the stage that outlasts the bound, cut, never makes a landing unsaved (the sweep takes what it
+   * left).
    */
   boolean flushed(Bound flush) {
     flushing(flush);
@@ -131,112 +132,59 @@ final class DropLanding implements AutoCloseable {
   }
 
   /**
-   * The answer to a landing that said {@code said} of {@code count}: those named as in place, with
-   * each item its stage's removal ({@code restored}) found had taken its name before the landing
-   * said so, and what that removal put back; when its process outlived its end ({@code held}), the
-   * rest may still be put in place, and what it replaced is put back later. A landing that put
-   * nothing in place and has ended is refused, nothing added; one that put every item in place was
-   * cut before its disk saved them.
+   * The answer to a landing ended before it said every name, {@code said} of {@code tops}, its
+   * stage still holding {@code left} of them: in place are the first ones begun that its stage no
+   * longer holds, as an item is renamed out of it whole, the order begun kept; each named as it
+   * said, else as begun (one renamed before it said so). When its process outlived its end ({@code
+   * held}) or the stage's count is {@link #UNKNOWN}, only those it said are known, and the rest may
+   * be in place too. One that put nothing in place is refused, nothing added; one that put every
+   * item in place was cut before its disk saved them.
    */
-  static Drop.Refused partly(
-      List<String> said, int count, boolean held, DropStage.Restored restored) {
-    var names = inPlace(said, restored);
+  static Drop.Refused partly(List<String> said, List<String> tops, boolean held, int left) {
+    var unsure = held || left == UNKNOWN;
+    var count = tops.size();
+    var landed = unsure ? said.size() : Math.max(said.size(), count - left);
+    var names = new ArrayList<>(said);
+    names.addAll(tops.subList(said.size(), landed));
     var part =
         "Only part of the drop was put in place, %d of %d%s; "
-            .formatted(names.size(), count, names.isEmpty() ? "" : ": " + named(names));
+            .formatted(landed, count, names.isEmpty() ? "" : ": " + named(names));
     if (held) {
       return new Drop.Refused(
           FilesRefusal.PARTLY,
-          part
-              + "the rest may still be put in place, as its landing has not ended. Any file it was"
-              + " replacing is kept, and put back before the next drop.",
+          part + "the rest may still be put in place, as its landing has not ended.",
           names);
     }
-    if (names.isEmpty()) {
+    if (unsure) {
       return new Drop.Refused(
-          FilesRefusal.FAILED,
-          "The drop could not be put in place; nothing more was added." + said(restored));
+          FilesRefusal.PARTLY,
+          part + "the rest may be in place too, as the workspace could not be asked.",
+          names);
     }
-    if (names.size() == count) {
+    if (landed == 0) {
+      return new Drop.Refused(
+          FilesRefusal.FAILED, "The drop could not be put in place; nothing was added.");
+    }
+    if (landed == count) {
       return new Drop.Refused(
           FilesRefusal.UNFLUSHED,
           "The drop is in place (%s), but its landing was cut before the workspace's disk saved it."
-                  .formatted(named(names))
-              + said(restored),
+              .formatted(named(names)),
           names);
     }
-    return new Drop.Refused(
-        FilesRefusal.PARTLY, part + "the rest was not added." + said(restored), names);
-  }
-
-  /**
-   * The names {@code said}, then each item {@code restored} found had taken its name unsaid: a
-   * landing cut between an item's rename and its saying the name.
-   */
-  private static List<String> inPlace(List<String> said, DropStage.Restored restored) {
-    var names = new ArrayList<>(said);
-    var known = new HashSet<>(said);
-    for (var moved : restored.moved()) {
-      if (moved.landed() && known.add(moved.was())) {
-        names.add(moved.was());
-      }
-    }
-    return names;
+    return new Drop.Refused(FilesRefusal.PARTLY, part + "the rest was not added.", names);
   }
 
   /**
    * The answer to a landing whose items are all in place, {@code names}, but whose disk did not say
-   * it saved them within {@code flush}: not landed, and not refused as nothing added; with what its
-   * stage's removal put back.
+   * it saved them within {@code flush}: not landed, and not refused as nothing added.
    */
-  static Drop.Refused unflushed(List<String> names, Duration flush, DropStage.Restored restored) {
+  static Drop.Refused unflushed(List<String> names, Duration flush) {
     return new Drop.Refused(
         FilesRefusal.UNFLUSHED,
         "The drop is in place (%s), but the workspace's disk did not finish saving it within %d s."
-                .formatted(named(names), flush.toSeconds())
-            + said(restored),
+            .formatted(named(names), flush.toSeconds()),
         names);
-  }
-
-  /**
-   * What a stage's removal put back, as sentences after an answer's: each original now beside its
-   * name, beside the item that replaced it or what else took the name, at most {@link #NAMED} in at
-   * most {@link #NAMED_CHARS} chars of names, the rest counted; and those kept in the stage, which
-   * the next drop puts back first.
-   */
-  static String said(DropStage.Restored restored) {
-    var said = new StringBuilder();
-    var shown = 0;
-    var chars = 0;
-    for (var moved : restored.moved()) {
-      var was = FileNames.shown(moved.was());
-      var now = FileNames.shown(moved.now());
-      chars += was.length() + now.length();
-      if (shown == NAMED || chars > NAMED_CHARS) {
-        break;
-      }
-      said.append(
-          moved.landed()
-              ? " Your old %s is now %s, beside the %s the drop put in its place."
-                  .formatted(was, now, was)
-              : " %s was in the way of putting your old %s back; it is now %s."
-                  .formatted(was, was, now));
-      shown++;
-    }
-    var rest = restored.moved().size() - shown;
-    if (rest > 0) {
-      said.append(" %d more of your old files are now beside their names.".formatted(rest));
-    }
-    if (!restored.kept().isEmpty()) {
-      said.append(
-          " Your old %s could not be put back, so Sail keeps %s in %s and puts %s back before the next drop."
-              .formatted(
-                  named(restored.kept()),
-                  restored.kept().size() == 1 ? "it" : "them",
-                  FileNames.shown(restored.gone()),
-                  restored.kept().size() == 1 ? "it" : "them"));
-    }
-    return said.toString();
   }
 
   /**
