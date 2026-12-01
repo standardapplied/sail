@@ -4416,12 +4416,16 @@ ticket for the person's own running workspace. The control plane carries no byte
   carrying how many items are in place and the first 1,000 of their names as data, in words
   naming at most 5 in 400 chars, the rest counted ("Only part of the drop was put in place, 3 of
   7: a, b, c; the rest was not added."); `unflushed` when every item is in place ("…, but its
-  landing was cut before the workspace's disk saved it."); when its process outlived its end, or
-  the workspace does not answer the count, only the items said in place are known: kind `unsure`,
-  "Part of the drop is in place, at least 1 of 2: a.txt; the rest may still be put in place, as
-  its landing has not ended." ("None of the drop is known to be in place yet; …" when none was
-  said), and the kit offers none of it again. One that put nothing in place is refused, nothing
-  added. Once it said every name it lets go of the write lock, so the folder's
+  landing was cut before the workspace's disk saved it."); when its process outlived its end, the
+  workspace does not answer the count, or the stage lost more items than the landing said (a
+  process that outlived its end unheld and went on renaming), only the items said in place are
+  known: kind `unsure`, "Part of the drop is in place, at least 1 of 2: a.txt; the rest may still
+  be put in place, as its landing has not ended. Look in <folder> before dropping any of it
+  again." ("…; the rest may be in place. …" when its landing has ended; "None of the drop is known
+  to be in place yet; …", without "yet" once it has ended, when none was said), and the kit offers
+  none of it again (`DropLandingTest`: `aStageThatLostMoreItemsThanItsLandingSaidIsAnsweredUnsure`,
+  `aCutLandingWhoseStageCannotBeCountedSaysTheRestMayBeInPlace`). One that put nothing in place is
+  refused, nothing added. Once it said every name it lets go of the write lock, so the folder's
   filesystem is synced once (`sync -f`) under no lock, bounded by the bytes it landed:
   `Drops.flush`, 10 s plus 10 s per GiB, at most 5 minutes (the fleet measured 6.1 s after 1 GiB).
   **`DropLanded` promises the items are in place under the names it gives and that `sync -f` of
@@ -4519,8 +4523,9 @@ ticket for the person's own running workspace. The control plane carries no byte
   one without a FIN (its packets dropped both ways) and resumes it from a new connection.
 - **D6. Nothing left behind.** Terminal and chat drops land under `~/.sail/drops/<session>/`,
   removed as the session ends. Each stage is recorded before it is made, as a link in
-  `~/.sail/drops/.stages/`, its run working in the stage's folder until it works in the stage; every
-  recorded stage no process works in, however young, is swept from
+  `~/.sail/drops/.stages/` named also by its staging's process, its run working in the stage's
+  folder until it works in the stage; every recorded stage no process works in, however young, is
+  swept from
   that one place (never a walk of the home) by each drop's own stage run before it stages, and by
   `FileScripts.DROP_SWEEP` 5 s after the host makes a workspace's lock anew (a restart, a
   workspace stopped mid-drop; `PtySessionHost.SWEEP_AFTER`, at the host's tick, so its exec never
@@ -4530,13 +4535,19 @@ ticket for the person's own running workspace. The control plane carries no byte
   landing still works in is never swept, and a link in a stage is deleted as itself; nothing is
   swept
   while `~/.sail`, its drops folder or the records' folder is a link. A run killed at any step
-  leaves nothing unrecorded: a stage not made yet, or made and still empty, is kept while a process
-  works in its folder (its staging may be about to make or enter it) and swept once none does; the
-  record and the stage are not fsynced, as nothing else of a stage is.
+  leaves nothing unrecorded: a stage not made yet, or made and still empty, is kept while its own
+  staging works in its folder (it may be about to make or enter it), never for another process
+  there, so a shell sitting in the workspace's root keeps no empty stage, and swept once that
+  staging is gone. The sweep reads a stage's state once, then the working folders in one look: a
+  staging only moves forward (its folder, then its stage, before the stage holds anything), so
+  one read empty is kept while its staging works in its folder, its stage or under it, and one
+  read holding anything while any process works in it or under it, whatever the staging did
+  between the two reads. The record and the stage are not fsynced, as nothing else of a stage is.
   `DropSweepTest` (`theSweepRemovesWhatDropsLeftThatNothingEnded`,
   `aSweepRemovesNothingThroughALinkedDropsOrRecordsFolder`,
-  `aStagingKilledBeforeItEnteredItsStageLeavesNothingASweepMisses`,
-  `aStageNotYetEnteredIsKeptWhileAProcessWorksInItsFolder`), `DropLinksTest`, `FilesHostTest`
+  `aStagingBeforeItEnteredItsStageIsKeptAndKilledLeavesNothingASweepMisses`,
+  `aStageNotYetEnteredIsKeptOnlyWhileItsStagingWorksInItsFolder`,
+  `aSweepNeverTakesAStageWhoseStagingMovesOnWhileItLooks`), `DropLinksTest`, `FilesHostTest`
   (`aWorkspacesDropsAreSweptOnceSoonAfterItsLockIsMade`), `WorkspaceDropIT` (a real workspace
   stopped mid-drop); the fleet's storage group lands a parked drop whole after another drop's
   begin swept beside its live stage.
