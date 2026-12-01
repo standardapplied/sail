@@ -186,7 +186,7 @@ import Testing
     }
 
     /// Text on every ground a control puts it on: the canvas, the surface, a floating panel, a
-    /// chosen row and a hovered one (each over the surface), and a pill or a field on a chosen row.
+    /// chosen row and a hovered one (each over the surface), and a field on a chosen row.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark), ("light contrasted", Look.light.contrasted()), ("dark contrasted", Look.dark.contrasted())])
     func everyTextOnEveryGroundIsFourAndAHalfToOne(_ name: String, _ look: Look) {
         let grounds: [(String, RGB)] = [

@@ -39,7 +39,7 @@ public final class WorkbenchView: NSView {
     /// menu lists them again.
     var onTabsListed: @MainActor () -> Void = {}
     private var listed = TabMenu(Workbench())
-    /// How each of this Mac's panes whose session ended, the pane kept, ended ("exited 3 · 11:02").
+    /// How each of this Mac's panes whose session ended, the pane kept, ended ("Ended 11:02 · exit 3").
     private(set) var endings: [PaneID: String] = [:]
     /// The window is closed or in the Dock: no workspace's files are followed.
     var filesAway = false
@@ -655,15 +655,15 @@ public final class WorkbenchView: NSView {
         .thisMac(folder: model.folderForNewPane(hostNames: [Self.hostName], isFolder: Self.isFolder).map(LocalWorkspaces.real) ?? locals.home)
     }
 
-    /// How a session of this Mac ended, its pane kept, and when, as `locale` tells the time:
-    /// "exited 3 · 11:02", or "exited 3 · 11:02 AM".
+    /// When a session of this Mac ended, its pane kept, as `locale` tells the time, and how, unless
+    /// its program exited 0: "Ended 11:02", "Ended 11:02 AM · exit 3".
     static func said(_ end: SessionEnd, at date: Date, locale: Locale = .autoupdatingCurrent) -> String {
-        let how = if case let .ended(reason) = end, reason.hasPrefix("exited("), reason.hasSuffix(")") {
-            "exited " + reason.dropFirst("exited(".count).dropLast()
+        let how: String? = if case let .ended(reason) = end, reason.hasPrefix("exited("), reason.hasSuffix(")") {
+            reason == "exited(0)" ? nil : "exit " + reason.dropFirst("exited(".count).dropLast()
         } else {
             end.description
         }
-        return "\(how) · \(date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)))"
+        return Said.ended(date, how: how, locale: locale)
     }
 
     /// This Mac's name as `hostname` says it, read from the kernel: `ProcessInfo.hostName` asks
@@ -1041,15 +1041,27 @@ public final class WorkbenchView: NSView {
     /// The widest a tab's title is listed in a menu before it is cut in the middle.
     static let listedTitleWidth = 280.0
 
+    /// `title` as a tab menu lists it, in `font`, with `sign` after it by the strip's one rule:
+    /// ``TabMark/signGap`` after the words (a kern on their last character), in their ink and weight.
+    static func listed(_ title: String, sign: String?, font: NSFont) -> NSAttributedString {
+        let listed = NSMutableAttributedString(string: title + (sign ?? ""), attributes: [.font: font]), words = title as NSString
+        if sign != nil, words.length > 0 {
+            listed.addAttribute(.kern, value: TabMark.signGap, range: words.rangeOfComposedCharacterSequence(at: words.length - 1))
+        }
+        return listed
+    }
+
     /// Every tab as a menu item, in the strip's order (``TabMenu``): a slot for its mark and its
     /// form's icon, its title as the strip names it, cut in the middle past ``listedTitleWidth`` and
-    /// whole in its tooltip, its key, the selected one checked. The strip's count and the Window
-    /// menu list these.
+    /// whole in its tooltip, its sign after it, its key, the selected one checked. The strip's
+    /// count and the Window menu list these.
     package func tabItems() -> [NSMenuItem] {
         let font = NSFont.menuFont(ofSize: 0)
         return TabMenu(model).entries.map { entry in
-            let title = NSAttributedString(string: entry.title, attributes: [.font: font]).cut(to: Self.listedTitleWidth).string
-            let item = NSMenuItem(title: title, action: #selector(selectTab(_:)), keyEquivalent: entry.key ?? "")
+            let cut = NSAttributedString(string: entry.title, attributes: [.font: font]).cut(to: Self.listedTitleWidth).string
+            let listed = Self.listed(cut, sign: entry.mark.sign, font: font)
+            let item = NSMenuItem(title: listed.string, action: #selector(selectTab(_:)), keyEquivalent: entry.key ?? "")
+            if entry.mark.sign != nil { item.attributedTitle = listed }
             item.keyEquivalentModifierMask = .command
             item.target = self
             item.representedObject = entry.id

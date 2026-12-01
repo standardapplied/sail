@@ -802,12 +802,12 @@ extension TreeRowCell: MarkedRow {
 }
 
 /// The panel's one quiet line, as the mockup's `.sline` draws it: 6 pt in from the panel's sides
-/// with 4 pt under it, 8 pt in, 4 pt above and 6 pt below its words, a hairline under it; its mark
-/// (a spinner, or a 6 pt square in its tone), the words in 12 pt secondary ink (`error` for a bad
-/// one), wrapped, and its action at the trailing end: Try Again, or Start in the accent.
+/// with 4 pt under it, 8 pt in, 4 pt above and 6 pt below its words, a hairline under it; a spinner
+/// while a listing is under way, the words in 12 pt secondary ink (`error` for a bad one), wrapped,
+/// and its action at the trailing end: Try Again, or Start in the accent.
 @MainActor
 final class FilesLineView: NSView {
-    static let top = 6.0, margin = 6.0, inset = 8.0, above = 4.0, below = 6.0, under = 4.0, square = 6.0, gap = 8.0, points = Look.Step.footnote.points
+    static let top = 6.0, margin = 6.0, inset = 8.0, above = 4.0, below = 6.0, under = 4.0, gap = 8.0, points = Look.Step.footnote.points
 
     var look: Look {
         didSet { show(shown, starting: starting) }
@@ -874,14 +874,10 @@ final class FilesLineView: NSView {
     }
 
     private var markWidth: Double {
-        switch shown?.mark {
-        case .working: Double(spinner.intrinsicContentSize.width)
-        case .waiting, .bad, .quiet: Self.square
-        default: 0
-        }
+        shown?.mark == .working ? Double(spinner.intrinsicContentSize.width) : 0
     }
 
-    /// The room for the words and the action in a line `width` wide: after the mark.
+    /// The room for the words and the action in a line `width` wide: after the spinner.
     private func room(_ width: Double) -> Double {
         let mark = markWidth
         return width - 2 * Self.margin - 2 * Self.inset - (mark > 0 ? mark + Self.gap : 0)
@@ -893,7 +889,7 @@ final class FilesLineView: NSView {
         return OneLine.actionsUnder(words: Double(words.size().width), actions: Double(button.intrinsicContentSize.width) + Self.gap, room: room(width))
     }
 
-    /// Where the words go in a line `width` wide: after the mark, before the action beside them.
+    /// Where the words go in a line `width` wide: after the spinner, before the action beside them.
     private func wordsWidth(_ width: Double) -> Double {
         let action = button.isHidden || actionUnder(width) ? 0 : Double(button.intrinsicContentSize.width) + Self.gap
         return max(room(width) - action, 40)
@@ -933,25 +929,10 @@ final class FilesLineView: NSView {
         button.frame = NSRect(x: rightToLeft ? start : width - start - Double(size.width), y: y, width: Double(size.width), height: Double(size.height))
     }
 
-    /// Its square's ink: a wait's accent, the error's, or the quiet tertiary; nil with no square.
-    var tone: Tint? {
-        switch shown?.mark {
-        case .waiting?: SpinnerInk.working(look).arc
-        case .bad?: Tint(look.error)
-        case .quiet?: look.textTertiary
-        default: nil
-        }
-    }
-
     override func draw(_: NSRect) {
-        guard let shown else { return }
+        guard shown != nil else { return }
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = Double(bounds.width)
         let start = Self.margin + Self.inset, mark = markWidth
-        let firstLine = Self.above + firstRow(width) / 2
-        if let tone {
-            NSColor(tone).setFill()
-            NSRect(x: rightToLeft ? width - start - Self.square : start, y: firstLine - Self.square / 2, width: Self.square, height: Self.square).fill()
-        }
         let lead = mark > 0 ? mark + Self.gap : 0, room = wordsWidth(width)
         let x = rightToLeft ? width - start - lead - room : start + lead
         words.draw(with: NSRect(x: x, y: Self.above + wordsTop(width), width: room, height: Double(bounds.height)), options: [.usesLineFragmentOrigin])

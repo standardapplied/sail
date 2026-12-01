@@ -1,15 +1,13 @@
 import AppKit
 import SailAPI
-import SailControls
 import SailLook
 
-/// The control plane as the user menu's line: a 6 pt square in its state's colour (green connected,
-/// the working accent reconnecting, crimson out of reach), the address in mono in the secondary ink cut in its
-/// middle, and the state's word at the line's end in the tertiary ink (crimson when out of reach), at
-/// the micro step. Mirrored right to left.
+/// The control plane as the user menu's line: the address in mono in the secondary ink cut in its
+/// middle, and, only while it is not connected, the state's word at the line's end in the tertiary
+/// ink (crimson when out of reach), at the micro step. Mirrored right to left.
 @MainActor
 final class ControlPlaneRow: NSView {
-    static let square = 6.0, gap = 8.0
+    static let gap = 8.0
 
     var look: Look {
         didSet { repaint() }
@@ -17,8 +15,8 @@ final class ControlPlaneRow: NSView {
 
     private let mono: LabelFont
     private let points = Look.Step.micro.points
-    private let address = NSTextField(labelWithString: "")
-    private let state = NSTextField(labelWithString: "")
+    let address = NSTextField(labelWithString: "")
+    let state = NSTextField(labelWithString: "")
     private(set) var plane: UserMenuContent.Plane?
     private(set) var said = ""
 
@@ -61,21 +59,6 @@ final class ControlPlaneRow: NSView {
         NSSize(width: NSView.noIntrinsicMetric, height: height)
     }
 
-    /// The square's ink: green connected, a wait's accent reconnecting, crimson out of reach.
-    var ink: Tint? {
-        switch plane {
-        case .connected?: Tint(look.success)
-        case .reconnecting?: SpinnerInk.working(look).arc
-        case .unreachable?: Tint(look.error)
-        case nil: nil
-        }
-    }
-
-    /// Where the square is drawn, in its own bounds.
-    var squareRect: NSRect {
-        mirrored(NSRect(x: 0, y: (Double(bounds.height) - Self.square) / 2, width: Self.square, height: Self.square))
-    }
-
     private func mirrored(_ rect: NSRect) -> NSRect {
         guard userInterfaceLayoutDirection == .rightToLeft else { return rect }
         return NSRect(x: Double(bounds.width) - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
@@ -86,12 +69,11 @@ final class ControlPlaneRow: NSView {
         let width = Double(bounds.width), height = Double(bounds.height)
         // The words' own width and the label cell's 2 pt either side: an intrinsic width cut
         // "Connected" to "Connect…" in the menu's frames.
-        let stateWidth = ceil(Double(state.attributedStringValue.size().width)) + 4
+        let stateWidth = state.isHidden ? 0 : ceil(Double(state.attributedStringValue.size().width)) + 4
         let line = ceil(Double(address.attributedStringValue.size().height)) + 1
         let top = (height - line) / 2
         state.frame = mirrored(NSRect(x: width - stateWidth, y: top, width: stateWidth, height: line))
-        let start = Self.square + Self.gap
-        address.frame = mirrored(NSRect(x: start, y: top, width: max(width - start - stateWidth - Self.gap, 0), height: line))
+        address.frame = mirrored(NSRect(x: 0, y: top, width: max(width - stateWidth - (state.isHidden ? 0 : Self.gap), 0), height: line))
     }
 
     private func repaint() {
@@ -105,6 +87,7 @@ final class ControlPlaneRow: NSView {
         address.attributedStringValue = words(said, mono.font(points, .regular) as NSFont, look.textSecondary, trailing: false, cut: .byTruncatingMiddle)
         let stateInk = plane == .unreachable ? Tint(look.error) : look.textTertiary
         state.attributedStringValue = words(plane?.said ?? "", .systemFont(ofSize: points), stateInk, trailing: true, cut: .byTruncatingTail)
+        state.isHidden = plane == nil || plane == .connected
         needsLayout = true
         needsDisplay = true
     }
@@ -116,18 +99,6 @@ final class ControlPlaneRow: NSView {
 
     override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet { repaint() }
-    }
-
-    override func draw(_: NSRect) {
-        guard let ink else { return }
-        NSColor(ink).setFill()
-        squareRect.fill()
-    }
-}
-
-extension ControlPlaneRow: Marked {
-    package var drawnMarks: [Mark] {
-        look.marks(fill: ink, area: Self.square * Self.square)
     }
 }
 

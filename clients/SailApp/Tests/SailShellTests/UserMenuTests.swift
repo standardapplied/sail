@@ -117,7 +117,7 @@ import Testing
     }
 
     /// The mockup's measures: identity 14 pt in with a 32 pt disc and the name in 13 semibold over
-    /// `@handle · Role` in mono 11; the control plane's line with its state square and word; 28 pt
+    /// `@handle · Role` in mono 11; the control plane's line, its word only when not connected; 28 pt
     /// items 6 pt in; the 36 pt Appearance row; Sign Out in a section of its own. Signed out, only
     /// "Not signed in", Sign In and Appearance.
     @Test(arguments: [Look.light, .dark])
@@ -127,12 +127,12 @@ import Testing
         try Self.open(shell)
         let view = shell.userMenu.view
         let labels = WorkspacesViewTests.found(NSTextField.self, in: view).filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue)
-        #expect(labels == ["Uday Chandra", "@uday · Admin", "main.acme.dev", "Connected", "Appearance"], "the menu says \(labels)")
+        #expect(labels == ["Uday Chandra", "@uday · Admin", "main.acme.dev", "Appearance"], "the menu says \(labels)")
         #expect(view.items.map(\.item) == [.account, .signOut] && view.items.allSatisfy { near($0.frame.height, UserMenuView.row) && near($0.frame.minX, 6) })
-        #expect(near(view.avatarDisc.width, 32) && near(view.avatarDisc.minX, 16) && view.planeInk == Tint(look.success))
-        for words in ["Connected", "Reconnecting", "Can’t reach"] {
-            let label = try #require(WorkspacesViewTests.found(NSTextField.self, in: view).first { $0.stringValue == "Connected" || $0.stringValue == "Reconnecting" || $0.stringValue == "Can’t reach" })
-            let plane: UserMenuContent.Plane = words == "Connected" ? .connected : words == "Reconnecting" ? .reconnecting : .unreachable
+        #expect(near(view.avatarDisc.width, 32) && near(view.avatarDisc.minX, 16) && view.planeRow.state.isHidden)
+        for words in ["Reconnecting", "Can’t reach"] {
+            let label = view.planeRow.state
+            let plane: UserMenuContent.Plane = words == "Reconnecting" ? .reconnecting : .unreachable
             shell.userMenu.update(.signedIn(handle: "uday", address: "main.acme.dev", whoami: nil, unreachable: plane != .connected, refreshing: plane == .reconnecting), appearance: .auto)
             view.layoutSubtreeIfNeeded()
             let needs = ceil(Double(label.attributedStringValue.size().width)) + 4
@@ -148,7 +148,8 @@ import Testing
         #expect(out == ["Not signed in", "no control plane yet", "Appearance"] && view.items.map(\.item) == [.signIn], "signed out, the menu says \(out)")
         #expect(view.content.disc == .person && near(view.avatarDisc.width, 32), "signed out, no person's disc")
         shell.userMenu.update(Self.long, appearance: .auto)
-        #expect(view.planeInk == Tint(look.error), "out of reach, the square is not the error's")
+        let state = view.planeRow.state.attributedStringValue
+        #expect(state.string == "Can’t reach" && state.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Tint(look.error)), "out of reach, the line says \(state.string)")
     }
 
     /// Opened by the keys the first item is highlighted, by the pointer none (as a Mac menu); ↓, ↑
@@ -517,7 +518,7 @@ import Testing
         #expect(faults.isEmpty, "\(faults.count) faults: \(faults.joined(separator: "\n"))")
     }
 
-    /// Right to left the menu is mirrored: the avatar and the state square at its right, the name
+    /// Right to left the menu is mirrored: the avatar and the control plane's address at its right, the name
     /// set right, the segments' Light at their right, ← choosing the next Appearance.
     @Test func rightToLeftTheMenuIsMirrored() throws {
         let shell = try Self.shell()
@@ -525,7 +526,7 @@ import Testing
         try #require(shell.rail.button(.account)).userInterfaceLayoutDirection = .rightToLeft
         try Self.open(shell, withKeys: true)
         let view = shell.userMenu.view, width = Double(view.bounds.width)
-        #expect(near(view.avatarDisc.maxX, width - 16) && near(view.planeSquare?.maxX ?? 0, width - 16), "the disc is at \(view.avatarDisc)")
+        #expect(near(view.avatarDisc.maxX, width - 16) && near(view.convert(view.planeRow.address.frame, from: view.planeRow).maxX, width - 16), "the disc is at \(view.avatarDisc)")
         let rects = view.segments.rects
         try #require(rects.count == 3, "the segments are \(rects)")
         #expect(rects[0].minX > rects[1].minX && rects[1].minX > rects[2].minX, "the segments run \(rects)")

@@ -4,7 +4,7 @@ import SailControls
 import SailLook
 
 /// The list before it is listed, as the design's loading frame draws it: the head and three rows,
-/// with skeleton bars where a row's name, instance, pill and owner will be, in the wide row's columns.
+/// with skeleton bars where a row's name, instance, state and owner will be, in the wide row's columns.
 @MainActor
 final class SkeletonRows: NSView {
     static let words: [(name: Double, place: Double)] = [(64, 104), (48, 88), (80, 120)]
@@ -41,15 +41,15 @@ final class SkeletonRows: NSView {
         true
     }
 
-    /// Each row's pill where the wide row's pill column starts, its owner after it, and the name's
+    /// Each row's state where the wide row's state column starts, its owner after it, and the name's
     /// two lines at the row's leading inset.
     override func layout() {
         super.layout()
-        let leading = RowStyle.list.leading, pill = max(leading + 130, Double(bounds.width) - RowStyle.list.trailing - ProjectView.actionsColumn - WorkspaceLine.ownerColumn - WorkspaceLine.pillColumn)
+        let leading = RowStyle.list.leading, state = max(leading + 130, Double(bounds.width) - RowStyle.list.trailing - ProjectView.actionsColumn - WorkspaceLine.ownerColumn - WorkspaceLine.stateColumn)
         bars[0][0].frame = NSRect(x: leading, y: (RowStyle.list.head - 8) / 2, width: 46, height: 8)
         for (index, row) in bars.dropFirst().enumerated() {
             let top = RowStyle.list.head + Double(index) * RowStyle.list.height
-            let at = [(leading, top + 14), (leading, top + 30), (pill, top + 17), (pill + WorkspaceLine.pillColumn, top + 21)]
+            let at = [(leading, top + 14), (leading, top + 30), (state, top + 17), (state + WorkspaceLine.stateColumn, top + 21)]
             for (bar, (x, y)) in zip(row, at) {
                 bar.frame = NSRect(origin: NSPoint(x: x, y: y), size: bar.intrinsicContentSize)
             }

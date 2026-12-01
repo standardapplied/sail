@@ -210,15 +210,15 @@ import Testing
     }
 
     /// A side panel's workspace row made over where it stands keeps its + and presses it into the
-    /// action of the row as it is now, not the one it was made with, its square and its + in flight
-    /// drawn as now; a row whose + went gives way.
+    /// action of the row as it is now, not the one it was made with, its square, its state's words and
+    /// its + in flight drawn as now, the + in the words' place; a row whose + went gives way.
     @Test func aKeptPlusActsForItsRowAsItIsNow() throws {
         let mono = try LabelFont(directory: LookTests.fonts), panel = LeftPanel(look: .light, mono: mono)
         let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
         window.contentView = panel
         var acts: [String] = []
-        let dock = { (act: String, state: PillState, plus: String?, asking: String?) in
+        let dock = { (act: String, state: RunState, plus: String?, asking: String?) in
             SailList.Item(id: "dock", name: "dock", voice: "dock", content: {
                 let cell = SidebarRowCell("dock", lead: .state(state), plus: plus, look: .light, mono: mono, onPlus: { acts.append(act) })
                 cell.asking = asking
@@ -229,14 +229,15 @@ import Testing
         panel.list.entries = [.item(dock("first", .running, NewSessionWords.newSession, nil))]
         panel.layoutSubtreeIfNeeded()
         let made = try #require(try cell()), plus = try #require(made.plus)
-        try #require(made.square?.hollow == false, "running dock's square is hollow")
+        try #require(made.square?.hollow == true && made.note?.isHidden == true, "running dock's square is filled or its state said")
         panel.list.apply([.item(dock("now", .stopped, NewSessionWords.newSession, nil))], changed: ["dock"])
         #expect(try cell() === made && made.plus === plus && plus.window === window, "dock's row was made again around its +")
-        #expect(made.square?.hollow == true, "kept dock still draws its square running")
+        #expect(made.square?.hollow == false && made.note?.stringValue == "Stopped" && made.note?.isHidden == false, "kept dock still draws itself running")
         _ = plus.sendAction(plus.action, to: plus.target)
         #expect(acts == ["now"], "the kept + did \(acts)")
         panel.list.apply([.item(dock("asking", .stopped, NewSessionWords.newSession, NewSessionWords.asking))], changed: ["dock"])
         #expect(try cell() === made && plus.busyWord == NewSessionWords.asking, "kept dock's + says \(plus.busyWord ?? "nothing")")
+        #expect(!plus.isHidden && made.note?.isHidden == true, "the + in flight does not take the place of dock's state's words")
         panel.list.apply([.item(dock("bare", .stopped, nil, nil))], changed: ["dock"])
         #expect(try cell().map { $0 !== made && $0.plus == nil } == true, "a row whose + went kept it")
         let local = { (act: String, quiet: Bool, note: String?) in
@@ -258,7 +259,7 @@ import Testing
         #expect(try cell() !== noted, "a folder row drawn quiet kept its loud glyph")
         let drawn: [(what: String, cell: @MainActor () -> SidebarRowCell)] = [
             ("a chevron", { SidebarRowCell("dock", lead: .glyph(.folder, quiet: false), disclosure: false, plus: LocalWords.newShell, look: .light, mono: mono) }),
-            ("a pill", { SidebarRowCell("dock", lead: .glyph(.folder, quiet: false), template: .building, plus: LocalWords.newShell, look: .light, mono: mono) }),
+            ("a template's words", { SidebarRowCell("dock", lead: .glyph(.folder, quiet: false), template: .building, plus: LocalWords.newShell, look: .light, mono: mono) }),
             ("the stale ink", {
                 let cell = SidebarRowCell("dock", lead: .glyph(.folder, quiet: false), plus: LocalWords.newShell, look: .light, mono: mono)
                 cell.stale = true

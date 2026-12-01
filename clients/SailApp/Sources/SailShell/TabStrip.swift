@@ -57,12 +57,10 @@ public final class TabStrip: NSView {
     /// counted from.
     private var laneReach = 0.0
     let fades = (before: StripFade(), after: StripFade())
-    /// A needs-you tab past an edge puts its dot on that edge's fade (1e).
-    let fadeDots: (before: StateGlyph, after: StateGlyph)
-    /// Whether a tab that needs the person is past each edge, its dot on that edge's fade: what
-    /// the drive reads.
-    package var dotsOnTheFades: (before: Bool, after: Bool) {
-        (!fadeDots.before.isHidden, !fadeDots.after.isHidden)
+    /// A tab that needs the person scrolled out of sight, past either edge: one needs-you dot before
+    /// the count, whose menu reaches it.
+    package private(set) var needsYouHidden = false {
+        didSet { if needsYouHidden != oldValue { count.attributedTitle = countTitle } }
     }
     private let mono: LabelFont
 
@@ -82,7 +80,6 @@ public final class TabStrip: NSView {
         self.mono = mono
         add = RingedButton(symbol: "plus", tip: "New Tab", look: look)
         count = RingedButton(symbol: "chevron.down", tip: "All Tabs", look: look)
-        fadeDots = (StateGlyph(side: 8, look: look), StateGlyph(side: 8, look: look))
         super.init(frame: NSRect(x: 0, y: 0, width: 600, height: ShellApp.titleRow))
         wantsLayer = true
         lane.wantsLayer = true
@@ -94,7 +91,7 @@ public final class TabStrip: NSView {
         count.action = #selector(openCount)
         count.imagePosition = .imageTrailing
         count.imageHugsTitle = true
-        for view in [lane, fades.before, fades.after, fadeDots.before, fadeDots.after, add, count] as [NSView] {
+        for view in [lane, fades.before, fades.after, add, count] as [NSView] {
             addSubview(view)
         }
         setAccessibilityElement(true)
@@ -118,6 +115,7 @@ public final class TabStrip: NSView {
             guard userInterfaceLayoutDirection != oldValue else { return }
             add.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             count.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            count.attributedTitle = countTitle
             needsLayout = true
         }
     }
@@ -135,7 +133,7 @@ public final class TabStrip: NSView {
 
     func show(_ items: [Item], selected: TabID?) {
         let held = Dictionary(uniqueKeysWithValues: tabs.map { ($0.id, $0) })
-        let index = items.firstIndex { $0.id == selected }
+        let index = items.firstIndex { $0.id == selected }, countRoom = row.countRoom
         if selected != selectedID || index != selectedIndex || items.count != tabs.count { revealing = true }
         tabs = items.map { item in
             let tab = held[item.id] ?? makeTab(item.id)
@@ -147,6 +145,7 @@ public final class TabStrip: NSView {
         }
         selectedID = selected
         selectedIndex = index
+        if row.countRoom != countRoom { revealing = true }
         count.attributedTitle = countTitle
         setAccessibilityChildren(tabs)
         needsLayout = true
@@ -156,8 +155,9 @@ public final class TabStrip: NSView {
     private var selectedIndex: Int?
     /// Where a scroll left the strip (``TabRow/position``).
     private var scrolled = 0
-    /// The selection, the tabs or the width changed since the last layout: the selected tab is
-    /// brought into view, the strip moved the least.
+    /// The selection, the tabs or the width changed since the last layout, or a mark changed the
+    /// count's width, which is the tabs' width too: the selected tab is brought into view, the strip
+    /// moved the least. A scroll that widens the count reveals nothing: the person moved the tabs.
     private var revealing = true
     /// A trackpad's travel since its last step.
     private var travelled = 0.0
@@ -174,7 +174,7 @@ public final class TabStrip: NSView {
     package static let band = 33.0
 
     package var row: TabRow {
-        TabRow(tabs: tabs.count, width: Double(bounds.width) - leading, first: scrolled)
+        TabRow(tabs: tabs.count, width: Double(bounds.width) - leading, first: scrolled, needing: tabs.indices.filter { tabs[$0].mark == .needsYou })
     }
 
     /// A new width lays the row out at once, not at AppKit's next pass: the title bar's frame is
@@ -211,8 +211,8 @@ public final class TabStrip: NSView {
         placeDividers()
         add.frame = CGRect(x: placed(leading + row.add, width: TabRow.addSide), y: middle - TabRow.addSide / 2, width: TabRow.addSide, height: TabRow.addSide)
         add.isHidden = !showsTabs
-        let countWidth = TabRow.countSide - Look.Space.s
-        count.frame = CGRect(x: placed(Double(bounds.width) - TabRow.countSide, width: countWidth), y: middle - TabRow.addSide / 2, width: countWidth, height: TabRow.addSide)
+        let countWidth = row.countRoom - Look.Space.s
+        count.frame = CGRect(x: placed(Double(bounds.width) - row.countRoom, width: countWidth), y: middle - TabRow.addSide / 2, width: countWidth, height: TabRow.addSide)
         count.isHidden = !showsTabs || !row.scrolls
         let margins = row.margins, faded = max(0, height - Look.hairline)
         fades.before.frame = CGRect(x: placed(leading, width: margins.before), y: 0, width: margins.before, height: faded)
@@ -220,14 +220,7 @@ public final class TabStrip: NSView {
         fades.before.solidPart = margins.before > 0 ? max(0, (margins.before - TabRow.gap) / margins.before) : 0
         fades.before.isHidden = !showsTabs || !row.fadesBefore
         fades.after.isHidden = !showsTabs || !row.fadesAfter
-        let marks = tabs.map(\.mark), side = fadeDots.before.side
-        let past = (before: marks.indices.contains { $0 < row.first && marks[$0] == .needsYou }, after: marks.indices.contains { $0 >= row.first + row.shown && marks[$0] == .needsYou })
-        for (dot, fade, shown, near) in [(fadeDots.before, fades.before, past.before, true), (fadeDots.after, fades.after, past.after, false)] {
-            dot.mark = .needsYou
-            dot.isHidden = fade.isHidden || !shown
-            let x = Double(fade.frame.minX) + (near != rightToLeft ? 6 : Double(fade.frame.width) - 6 - side)
-            dot.frame = NSRect(x: x, y: middle - side / 2, width: side, height: side)
-        }
+        needsYouHidden = !count.isHidden && row.needsYouHidden
         fades.before.solidOnTheLeft = !rightToLeft
         fades.after.solidOnTheLeft = rightToLeft
     }
@@ -310,10 +303,27 @@ public final class TabStrip: NSView {
         count.pointerChanged()
     }
 
-    /// The number of tabs, in the strip's mono label.
+    /// The number of tabs, in the strip's mono label; after needs-you's 8 pt dot, 6 pt before the
+    /// number, while a tab that needs the person is out of sight. The 6 pt are in the dot's image,
+    /// on its side toward the number, since a button's title does not draw a kern after an
+    /// attachment; the title runs in the strip's direction, so the dot leads the number either way.
     private var countTitle: NSAttributedString {
-        NSAttributedString(string: String(tabs.count), attributes: [.font: mono.font(Look.Step.micro.points) as NSFont, .foregroundColor: NSColor(look.textSecondary)])
+        let font = mono.font(Look.Step.micro.points) as NSFont
+        let number = NSAttributedString(string: String(tabs.count), attributes: [.font: font, .foregroundColor: NSColor(look.textSecondary)])
+        guard needsYouHidden else { return number }
+        let image = StateGlyph.needsYou(side: Self.countDot, room: Self.countDotGap - StateGlyph.reach(Self.countDot), rightToLeft: rightToLeft, look: look)
+        let dot = NSTextAttachment()
+        dot.image = image
+        dot.bounds = CGRect(x: 0, y: ((Double(font.capHeight) - Double(image.size.height)) / 2).rounded(), width: Double(image.size.width), height: Double(image.size.height))
+        let title = NSMutableAttributedString(attachment: dot), runs = NSMutableParagraphStyle()
+        title.append(number)
+        runs.alignment = .center
+        runs.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
+        title.addAttribute(.paragraphStyle, value: runs, range: NSRange(location: 0, length: title.length))
+        return title
     }
+
+    static let countDot = 8.0, countDotGap = 6.0
 
     private func paint() {
         add.paint(look)
@@ -321,8 +331,6 @@ public final class TabStrip: NSView {
         count.attributedTitle = countTitle
         fades.before.chrome = look.chrome
         fades.after.chrome = look.chrome
-        fadeDots.before.look = look
-        fadeDots.after.look = look
         dividers.colour = look.separatorStrong
         tabs.forEach { $0.look = look }
     }
@@ -431,8 +439,8 @@ enum TabIcon {
     static let slot = 10.0
     static let terminal = listed("terminal")
 
-    /// A chat's: its mark in the slot in its colours, then the chat icon in `look`'s text ink; not a
-    /// template, so the mark keeps its colour.
+    /// A chat's: its mark in the slot in its colours, as the strip draws it, then the chat icon in
+    /// `look`'s text ink; not a template, so the mark keeps its colour.
     static func chat(_ mark: TabMark, look: Look) -> NSImage {
         let icon = symbol("bubble.left"), size = room(icon)
         return MarkImage.drawn(size) {
@@ -440,6 +448,7 @@ enum TabIcon {
             icon.draw(in: box)
             NSColor(look.text).set()
             box.fill(using: .sourceAtop)
+            guard mark.drawnInTheStrip else { return }
             StateGlyph.draw(mark, in: NSRect(x: (slot - StateGlyph.menuSide) / 2, y: (Double(size.height) - StateGlyph.menuSide) / 2, width: StateGlyph.menuSide, height: StateGlyph.menuSide), look: look)
         }
     }
@@ -467,6 +476,10 @@ enum TabIcon {
 public final class TabButton: NSView, NSTextFieldDelegate {
     public let id: TabID
     public let label = NSTextField(labelWithString: "")
+    /// What follows the title in its ink and weight (``TabMark/sign``): an unseen turn's asterisk.
+    /// The title and the sign each set their words on the side toward the other, so what a frame
+    /// gains in rounding to the window's pixels (a whole point on a 1x display) falls outside them.
+    let sign = NSTextField(labelWithString: "")
     public let close: RingedButton
     public private(set) var isSelected = false
     public private(set) var field: NSTextField?
@@ -537,7 +550,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
             self?.paint()
             self?.onHover()
         }
-        for view in [label, close, zoomMark, unendedMark, icon, glyph] as [NSView] {
+        for view in [label, sign, close, zoomMark, unendedMark, icon, glyph] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -552,6 +565,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
             unendedMark.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4), unendedMark.centerYAnchor.constraint(equalTo: centerYAnchor),
             unendedMark.widthAnchor.constraint(equalToConstant: 16),
             label.centerYAnchor.constraint(equalTo: centerYAnchor), label.centerXAnchor.constraint(equalTo: centerXAnchor), titleStart,
+            sign.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: TabMark.signGap), sign.firstBaselineAnchor.constraint(equalTo: label.firstBaselineAnchor),
         ])
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setAccessibilityElement(true)
@@ -601,9 +615,9 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         titleStart.constant = inset
         mark = item.mark
         glyph.mark = item.unended ? .none : item.mark
-        glyph.isHidden = item.unended || item.mark == .none
+        glyph.isHidden = item.unended || !item.mark.drawnInTheStrip
         unendedMark.isHidden = !item.unended
-        zoomMark.isHidden = !item.zoomed || item.unended || item.mark != .none
+        zoomMark.isHidden = !item.zoomed || item.unended || item.mark.drawnInTheStrip || item.mark.sign != nil
         isSelected = selected
         setAccessibilityLabel(item.unended ? "\(item.title), a terminal in it may still be running" : item.title)
         setAccessibilityValue(selected)
@@ -744,10 +758,17 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         pill.isHidden = !renaming
         layer?.zPosition = isSelected ? 1 : 0
         drawShape()
-        let loud = isSelected || mark == .needsYou || mark == .unseenTurn
+        let strong = isSelected || mark == .needsYou, loud = strong || mark == .unseenTurn
         label.textColor = NSColor(mark == .ended ? look.textTertiary : loud ? look.text : look.textSecondary)
-        let font = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: loud ? .semibold : .regular)
+        let font = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .regular)
         if label.font != font { label.font = font }
+        sign.stringValue = mark.sign ?? ""
+        sign.font = font
+        sign.textColor = label.textColor
+        sign.isHidden = mark.sign == nil || renaming
+        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
+        label.alignment = sign.isHidden ? .center : rightToLeft ? .left : .right
+        sign.alignment = rightToLeft ? .right : .left
         close.paint(look)
         zoomMark.image = Self.symbol("arrow.up.left.and.arrow.down.right", accessibility: "Zoomed", colour: look.textSecondary)
         unendedMark.image = Self.symbol("exclamationmark.triangle", accessibility: "May still be running", colour: Tint(look.warning))

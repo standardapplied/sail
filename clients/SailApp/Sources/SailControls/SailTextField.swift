@@ -162,12 +162,10 @@ public final class SailTextField: NSView {
         userInterfaceLayoutDirection == .rightToLeft
     }
 
-    /// Where the line under the box is drawn, after the error's mark (before it right to left),
-    /// wrapped to the width.
+    /// Where the line under the box is drawn, from the box's edge, wrapped to the width.
     func lineRect(width: Double) -> NSRect? {
         guard let lineText else { return nil }
-        let indent: Double = error == nil ? 0 : FieldSize.mark + FieldSize.gap
-        return Self.rect(lineText, x: Look.haloRoom + (rightToLeft ? 0 : indent), y: Double(box.maxY) + FieldSize.gap, room: width - 2 * Look.haloRoom - indent)
+        return Self.rect(lineText, x: Look.haloRoom, y: Double(box.maxY) + FieldSize.gap, room: width - 2 * Look.haloRoom)
     }
 
     /// Where the remedy is drawn: under the error's line, from the box's edge, wrapped to the width.
@@ -226,10 +224,6 @@ public final class SailTextField: NSView {
             context.restoreGState()
         }
         guard let lineText, let line = lineRect(width: Double(bounds.width)) else { return }
-        if error != nil {
-            let x = rightToLeft ? Double(box.maxX) - FieldSize.mark : Double(box.minX)
-            Draw.icon(.error, in: NSRect(x: x, y: Double(line.minY) + 1, width: FieldSize.mark, height: FieldSize.mark), ink: Tint(look.error))
-        }
         lineText.draw(with: line, options: [.usesLineFragmentOrigin])
         if let remedyText, let under = remedyRect(width: Double(bounds.width)) { remedyText.draw(with: under, options: [.usesLineFragmentOrigin]) }
     }

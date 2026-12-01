@@ -8,6 +8,22 @@ public enum TabMark: Int, Comparable, CaseIterable, Sendable {
     public static func < (one: TabMark, other: TabMark) -> Bool {
         one.rawValue < other.rawValue
     }
+
+    /// Whether the strip and the tab menus draw it as a glyph: needs you, working and error. An
+    /// unseen turn is said by ``sign`` after the title; an ended chat by its quiet title alone.
+    public var drawnInTheStrip: Bool {
+        [.needsYou, .working, .error].contains(self)
+    }
+
+    /// What follows the title in the title's own ink, at its weight, in the strip and the tab
+    /// menus: an asterisk while a turn ended unseen.
+    public var sign: String? {
+        self == .unseenTurn ? "*" : nil
+    }
+
+    /// The page's 2 pt between a title's words and its ``sign``, in the strip and the tab menus
+    /// alike: from the words' advance to the sign's, so the glyphs' own side bearings add theirs.
+    public static let signGap = 2.0
 }
 
 extension Pane {

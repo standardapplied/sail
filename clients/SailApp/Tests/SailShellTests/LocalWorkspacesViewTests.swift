@@ -152,7 +152,7 @@ import Testing
     }
 
     /// Home first with its house, then the folders added A to Z with their folder, two of one name
-    /// telling their parents; no row has a disclosure or a pill, and each offers New Shell.
+    /// telling their parents; no row has a disclosure or a template's words, and each offers New Shell.
     @Test func homeIsFirstThenAToZAndTwoOfOneNameShowTheirParent() async throws {
         let locals = try Self.locals(["zeta", "alpha", "work/app", "play/app"])
         try await Self.add(["zeta", "work/app", "alpha", "play/app"], to: locals)
@@ -270,7 +270,7 @@ import Testing
     }
 
     /// A workspace's page: its name, its folder in mono, its shells a row each (Shell, Shell 2,
-    /// the panel's square and Running or how it ended, no pill); New Shell at the top right only
+    /// the panel's square and Running or how it ended); New Shell at the top right only
     /// while shells are listed (the empty state's is the one primary); ⋯ holds Show in Finder, Copy
     /// Path and Remove from Sail, as the row's right-click menu does, and Home's no Remove.
     @Test func aWorkspacesPageListsItsShellsWithNewShellAndItsMenu() async throws {
@@ -279,18 +279,18 @@ import Testing
         let sail = locals.home + "/sail"
         let (view, window) = try await Self.view(locals)
         defer { window.orderOut(nil) }
-        let shells = [LocalSession(pane: PaneID(1), title: "sail", ended: nil), LocalSession(pane: PaneID(2), title: "sail 2", ended: "exited 3 · 11:02")]
+        let shells = [LocalSession(pane: PaneID(1), title: "sail", ended: nil), LocalSession(pane: PaneID(2), title: "sail 2", ended: "Ended 11:02 · exit 3")]
         var listed: [LocalSession] = []
         view.terminals = { $0 == sail ? .listed(listed) : .listed([]) }
         view.panel.onChoose(sail)
         #expect(view.local.newShell.isHidden && WorkspacesViewTests.found(EmptyState.self, in: view.local).first?.actions.map(\.title) == ["New Shell"])
         listed = shells
         view.localsChanged()
-        #expect(view.text == ["Workspaces", "sail", "~/sail", "Shell · Running", "Shell 2 · Exited 3 · 11:02"].joined(separator: "\n"), "\(view.text)")
+        #expect(view.text == ["Workspaces", "sail", "~/sail", "Shell · Running", "Shell 2 · Ended 11:02 · exit 3"].joined(separator: "\n"), "\(view.text)")
         let lede = view.local.skeleton.lede.attributedStringValue
         #expect(!view.local.newShell.isHidden && (lede.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.isFixedPitch == true, "the folder is not in mono")
         let lines = WorkspacesViewTests.lines(view.local.list)
-        #expect(lines.map(\.title.stringValue) == ["Shell", "Shell 2"] && lines.allSatisfy { $0.pill == nil && $0.place.isHidden }, "\(lines.map(\.title.stringValue))")
+        #expect(lines.map(\.title.stringValue) == ["Shell", "Shell 2"] && lines.allSatisfy { $0.stated.map { WorkspacesViewTests.found(StateSquare.self, in: $0).count } == 1 && $0.place.isHidden }, "\(lines.map(\.title.stringValue))")
         let menu = ["Show in Finder", "Copy Path", "Remove from Sail"]
         #expect(view.local.more.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) == menu && view.local.more.target === MenuOpener.shared, "\(view.local.more.menu?.items.map(\.title) ?? [])")
         #expect(try #require(view.panel.list.entries.compactMap { if case let .item(item) = $0, item.id == sail { item } else { nil } }.first).actions.map(\.title) == menu)
@@ -891,7 +891,7 @@ import Testing
         let sail = LocalWorkspace(path: "/Users/ud/sail", name: "sail", shownPath: "~/sail", isHome: false, presence: .found)
         let first = LocalSession(pane: PaneID(1), title: "sail", ended: nil), second = LocalSession(pane: PaneID(2), title: "sail 2", ended: nil)
         let id = LocalWorkspaceView.rowID(second.pane)
-        let changes = [[LocalSession(pane: PaneID(1), title: "sail", ended: "exited 0"), second], [first, second, LocalSession(pane: PaneID(3), title: "sail 3", ended: nil)]]
+        let changes = [[LocalSession(pane: PaneID(1), title: "sail", ended: "Ended 11:02"), second], [first, second, LocalSession(pane: PaneID(3), title: "sail 3", ended: nil)]]
         for isMore in [false, true] {
             local.render(LocalWorkspaceView.Shown(workspace: sail, terminals: .listed([first, second])))
             local.layoutSubtreeIfNeeded()

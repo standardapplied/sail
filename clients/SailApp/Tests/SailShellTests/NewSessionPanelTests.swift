@@ -563,6 +563,38 @@ import Testing
         #expect(try WorkspacesViewTests.commandNReachesNewWorkspace(from: window.firstResponder, in: view.project), "⌘N, named while the panel is open, does not reach New Workspace")
     }
 
+    /// Whether `words` stand alone on their line in `panel`: the line's ink starts where theirs
+    /// does, so nothing is drawn before them.
+    static func standAlone(_ words: String, in panel: NewSessionPanel) throws -> Bool {
+        let label = try #require(WorkspacesViewTests.found(NSTextField.self, in: panel.view).first { $0.stringValue == words }, "not shown: \(panel.view.words)")
+        let frame = label.convert(label.bounds, to: panel.view)
+        let line = try #require(try ChatPaneTests.ink(in: panel.view, NSRect(x: 2, y: frame.minY, width: frame.maxX - 2, height: frame.height)))
+        let own = try #require(try ChatPaneTests.ink(in: label, label.bounds))
+        return abs(line.lowerBound - (Double(frame.minX) + own.lowerBound)) < 0.5
+    }
+
+    /// The panel's lines are words alone, in both looks: a stopped workspace, a risky mode's
+    /// warning in the warning tone, and a key that could not be stored, in crimson.
+    @Test(arguments: [Look.light, Look.dark]) func itsLinesAreWordsAlone(look: Look) async throws {
+        let (stopped, stoppedWindow, _) = try await Self.listed(["workspace-agents-pier"], look: look)
+        defer { stoppedWindow.orderOut(nil) }
+        #expect(try Self.standAlone("pier is stopped. Starting a session starts it.", in: try await Self.open("pier", in: stopped)))
+        let (running, runningWindow, _) = try await Self.listed(["workspace-agents-dock"], look: look)
+        defer { runningWindow.orderOut(nil) }
+        let risky = try await Self.open("dock", in: running)
+        try Self.mode("Bypass permissions", in: risky)
+        #expect(try Self.standAlone("Runs everything without asking.", in: risky))
+        let (unread, unreadWindow, _) = try await Self.listed(["workspace-agents-dock-no-login"], look: look)
+        defer { unreadWindow.orderOut(nil) }
+        let panel = try await Self.open("dock", in: unread)
+        try Self.storeKey(panel)
+        try #require(await RunnerTabTests.until { panel.line != nil }, "the ask of the logins never ended")
+        let said = "Can't reach 127.0.0.1 to store a key."
+        #expect(try Self.standAlone(said, in: panel))
+        let label = try #require(WorkspacesViewTests.found(NSTextField.self, in: panel.view).first { $0.stringValue == said })
+        #expect(label.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Tint(look.error)))
+    }
+
     /// A stopped workspace is a fact under the title; it is not read for its sign-in, so Start signs
     /// in as for a workspace not holding it.
     @Test func aStoppedWorkspaceIsSaidAsAFact() async throws {
@@ -943,6 +975,22 @@ import Testing
         #expect(panel.view.words == ["New session in dock", "Workspace 'dock' belongs to 'uday', not you.", "Ask uday to enter it, or have an admin do it.", "Close"], "\(panel.view.words)")
     }
 
+    /// Where nothing starts for the person, the line in Sign in's place is said over the foot: why no
+    /// key could be stored in crimson, a key stored in the secondary ink.
+    @Test func overARefusalsFootAKeyNotStoredIsCrimson() async throws {
+        let (view, window, _) = try await Self.listed(["workspace-agents-quay"])
+        defer { window.orderOut(nil) }
+        let panel = try await Self.open("quay", in: view)
+        let unread = StoreLogin.unread(.unreachable("refused"), address: "sail.standardapplied.com")
+        for line in [NewSessionView.Line.unread(unread), .stored(try #require(Self.storedLines().first))] {
+            panel.say(line)
+            let label = try #require(WorkspacesViewTests.found(NSTextField.self, in: panel.view).first { $0.stringValue == line.said.words }, "\(line) is not said")
+            let ink = label.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor ?? label.textColor
+            let wanted = NSColor(line.said.failed ? Tint(Look.light.error) : Look.light.textSecondary)
+            #expect(panel.view.rows.isEmpty && panel.view.secondary != nil && ink == wanted, "\(line) is drawn in \(String(describing: ink)), not \(wanted)")
+        }
+    }
+
     /// At the least window the panel spans what shows of the page less 8 pt on each side, under
     /// the row where its tallest choice fits there: never past the card, even where the section is
     /// laid out wider than the card shows.
@@ -1198,6 +1246,7 @@ import Testing
     /// where the workspace holds the sign-in as where it does not: never cut, and never reaching the
     /// foot. The measure ``everyModeAndSignInSaysItInOneLine()`` holds `StoreLogin`'s lines to finds
     /// the longest key's line not taken by Start longer than one line, as it would any longer line.
+    /// A stored key's line is in the secondary ink; one that says why none was stored, in crimson.
     @Test func aLongLineUnderSignInWrapsWhole() async throws {
         let long = try Self.storedLines([String(repeating: "k", count: 32)]), notUsed = try #require(long.last)
         let lines: [NewSessionView.Line] = long.map(NewSessionView.Line.stored) + [
@@ -1226,6 +1275,9 @@ import Testing
                     if needs > Double(label.frame.height) + 0.5 { faults.append("\(at): cut, \(needs) pt in \(label.frame.height)") }
                     if Double(label.frame.maxY) > foot - 14 { faults.append("\(at): reaches \(label.frame.maxY) pt, the foot at \(foot)") }
                     if needs > NewSessionView.about + 0.5 { wrapped.insert(words) }
+                    let ink = label.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor ?? label.textColor
+                    let wanted = NSColor(line.said.failed ? Tint(Look.light.error) : Look.light.textSecondary)
+                    if ink != wanted { faults.append("\(at): drawn in \(String(describing: ink)), not \(wanted)") }
                 }
             }
         }

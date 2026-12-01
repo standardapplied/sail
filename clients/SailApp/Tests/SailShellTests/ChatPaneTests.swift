@@ -658,7 +658,7 @@ import Testing
         #expect(composer.send.superview === field.superview && composer.send.frame.minY >= field.frame.maxY - 1 && composer.mode.button.frame.minY >= field.frame.maxY - 1, "the bar is not under the field (4b): field \(field.frame), Send \(composer.send.frame)")
         composer.text = "Run the tests"
         #expect(composer.send.isEnabled)
-        #expect(composer.mode.button.title == "Asks first" && !composer.mode.button.isHidden)
+        #expect(composer.mode.button.title == "Asks first" && !composer.mode.button.isHidden && composer.mode.button.icon == nil, "the mode's button is ticked")
         desk.turnOpen(Self.five, true)
         try desk.append("text", to: Self.five)
         #expect(await RunnerTabTests.until { view.conversation.model.turnOpen })

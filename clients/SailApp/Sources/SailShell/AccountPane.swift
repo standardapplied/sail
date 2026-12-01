@@ -439,15 +439,11 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         relist()
         showGroup(passkeys, frame: passkeyFrame, list: passkeyList, mark: passkeyMark, said: passkeySaid, extra: nil)
         showGroup(keys, frame: keyFrame, list: keyList, mark: keyMark, said: keySaid, extra: storedLine)
-        outSaid.attributedStringValue = refusalWords(signOutLines, look: look, scale: scale)
+        outSaid.attributedStringValue = refusalWords(signOutLines, look: look)
         outSaid.isHidden = signOutLines.isEmpty
         signOut.isEnabled = !flow.isActing
         needsLayout = true
         page.needsLayout = true
-    }
-
-    private var scale: Double {
-        Double(window?.backingScaleFactor ?? 2)
     }
 
     /// The control plane's row, Sign In Again, and its banner: the banner made again only when what
@@ -486,7 +482,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         workRow = AccountRowView(.icon(.layers), title: AccountPage.howYouWork, direction: userInterfaceLayoutDirection, look: look, labels: labels)
         workFrame.addSubview(workRow, positioned: .below, relativeTo: nil)
         workFrame.alphaValue = howYouWork.answered.dimmed ? Self.dimmed : 1
-        workSaid.attributedStringValue = refusalWords(howYouWork.said, look: look, scale: scale)
+        workSaid.attributedStringValue = refusalWords(howYouWork.said, look: look)
         workSaid.isHidden = howYouWork.said.isEmpty
         workChoice.chosen = howYouWork.chosen
         workChoice.isEnabled = howYouWork.choosable
@@ -568,7 +564,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     /// keys pass.
     private func refused(_ id: String) -> [SailList.Entry] {
         guard let lines = refusals[id] else { return [] }
-        let width = rowWidth(in: listWidth, actions: 0), said = underTheWords(refusalWords(lines, look: look, scale: scale))
+        let width = rowWidth(in: listWidth, actions: 0), said = underTheWords(refusalWords(lines, look: look))
         let height = Double(ceil(said.boundingRect(with: NSSize(width: width - 4, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).height))
         let item = SailList.Item(
             id: id + "\u{1F}refused", name: "", voice: lines.joined(separator: " "), content: Self.wrapped(said, width: width), height: height + 2 * Self.refusalPadding, full: true, inert: true
@@ -602,7 +598,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         mark.isHidden = !answered.waiting
         frame.alphaValue = answered.dimmed ? Self.dimmed : 1
         let failure = answered.failure ?? []
-        let told = NSMutableAttributedString(attributedString: refusalWords(failure, look: look, scale: scale))
+        let told = NSMutableAttributedString(attributedString: refusalWords(failure, look: look))
         if let extra { told.append(words((failure.isEmpty ? "" : "\n") + extra, .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary)) }
         said.attributedStringValue = told
         said.isHidden = told.length == 0
@@ -813,7 +809,7 @@ final class AccountColumn: NSView {
 /// icon or a harness's monogram, the title (mono for an address), the detail
 /// under it in the tertiary ink (the warning's when it warns), and controls at its trailing edge
 /// whatever the pointer does: a button of its own (Add Key), or those its view lays out by
-/// ``fit(width:)`` (the control plane's pill and Sign In Again). Its words are read whole: the
+/// ``fit(width:)`` (the control plane's state and Sign In Again). Its words are read whole: the
 /// controls stand beside them while the title fits beside them, else on a line under them, and the
 /// detail wraps to the words' width. Mirrored right to left.
 @MainActor

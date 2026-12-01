@@ -1,92 +1,10 @@
 import AppKit
 import SailLook
 
-/// A workspace's or a template's state (`PillPaint`): a hairline frame in inner corners, a square
-/// dot carrying the colour, and the state in mono capitals. Starting, creating and building pulse
-/// their dot every 1.2 s, held still while motion is reduced.
-@MainActor
-public final class Pill: NSView {
-    public var look: Look {
-        didSet { repaint() }
-    }
-
-    public var state: PillState {
-        didSet { repaint() }
-    }
-
-    public let size: PillSize
-    private let mono: LabelFont
-    let dot = PillDot()
-
-    public init(_ state: PillState, size: PillSize = .regular, look: Look, mono: LabelFont) {
-        self.state = state
-        self.size = size
-        self.look = look
-        self.mono = mono
-        super.init(frame: .zero)
-        addSubview(dot)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
-        repaint()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override public var isFlipped: Bool {
-        true
-    }
-
-    var paint: PillPaint {
-        PillPaint(state, look: look)
-    }
-
-    private var label: NSAttributedString {
-        Draw.text(said, mono.font(size.text) as NSFont, paint.text, tracking: size.tracking, upper: true)
-    }
-
-    public var said: String {
-        state.label
-    }
-
-    override public var intrinsicContentSize: NSSize {
-        let words = Double(ceil(label.size().width))
-        return NSSize(width: size.width(label: words), height: size.height)
-    }
-
-    override public func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        needsLayout = true
-    }
-
-    override public func layout() {
-        super.layout()
-        let width = Double(bounds.width), height = Double(bounds.height)
-        let x = userInterfaceLayoutDirection == .rightToLeft ? width - size.leading - size.dot : size.leading
-        dot.frame = NSRect(x: x, y: ((height - size.dot) / 2).rounded(), width: size.dot, height: size.dot)
-    }
-
-    override public func draw(_: NSRect) {
-        Draw.box(bounds, radius: Look.innerRadius, fill: nil, edge: paint.edge, dash: paint.dashed ? PillSize.dash.map { CGFloat($0) } : [])
-        let label = self.label, leftToRight = userInterfaceLayoutDirection != .rightToLeft
-        let x = leftToRight ? size.leading + size.dot + size.gap : size.trailing
-        Draw.line(label, x: x, baseline: TextLine.baseline(top: (Double(bounds.height) - size.text) / 2, points: size.text, lineHeight: size.text))
-    }
-
-    private func repaint() {
-        dot.paint(state, look: look)
-        setAccessibilityLabel(said)
-        invalidateIntrinsicContentSize()
-        needsDisplay = true
-    }
-}
-
-/// A state's square, the pill's dot and a workspace row's in the left panel: filled, or a 1 pt
-/// square outline for a stopped workspace; pulsing every 1.2 s while in a window for a state under
+/// A state's square, a workspace row's in the left panel and a shell's on this Mac's pages: filled,
+/// or a 1 pt square outline for a running one; pulsing every 1.2 s while in a window for a state under
 /// way, held still while motion is reduced.
-package final class PillDot: NSView {
+package final class StateSquare: NSView {
     package private(set) var ink = Tint(0) {
         didSet { needsDisplay = true }
     }
@@ -110,10 +28,10 @@ package final class PillDot: NSView {
         nil
     }
 
-    /// Drawn as `state`'s dot is in `look`.
-    package func paint(_ state: PillState, look: Look) {
-        let paint = PillPaint(state, look: look)
-        ink = paint.dot
+    /// Drawn as `state`'s square is in `look`.
+    package func paint(_ state: RunState, look: Look) {
+        let paint = RunPaint(state, look: look)
+        ink = paint.square
         hollow = paint.hollow
         pulses = state.pulses
     }
@@ -140,6 +58,14 @@ package final class PillDot: NSView {
         let edge = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
         edge.lineWidth = 1
         edge.stroke()
+    }
+}
+
+extension RunState {
+    /// The state in the kit's words where a row says it, `points` big, in the system font: crimson
+    /// when failed, else the tertiary ink; nil while running, the ordinary state.
+    package func words(_ points: Double, look: Look) -> NSAttributedString? {
+        said.map { Draw.text($0, .systemFont(ofSize: points), RunPaint(self, look: look).text) }
     }
 }
 

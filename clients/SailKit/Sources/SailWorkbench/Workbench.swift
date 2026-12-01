@@ -8,7 +8,7 @@ import SailAPI
 public struct LocalSession: Hashable, Sendable {
     public let pane: PaneID
     public let title: String
-    /// How its session ended ("exited 3 · 11:02"), nil while it runs.
+    /// How its session ended ("Ended 11:02 · exit 3"), nil while it runs.
     public let ended: String?
 
     public init(pane: PaneID, title: String, ended: String?) {

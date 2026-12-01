@@ -125,6 +125,8 @@ import Testing
         window.key = false
         try desk.append("turn_ended", to: session)
         #expect(await RunnerTabTests.until { bench.model.mark(of: tab) == .unseenTurn }, "a turn ended out of sight is not unseen")
+        let listed = try #require(bench.tabItems().first { $0.title.hasSuffix("*") }, "no tab is listed with its sign")
+        #expect(listed.attributedTitle == WorkbenchView.listed(String(listed.title.dropLast()), sign: "*", font: NSFont.menuFont(ofSize: 0)), "the menu signs \(listed.title) by a rule of its own")
         window.key = true
         #expect(await RunnerTabTests.until { bench.model.mark(of: tab) == .none }, "the window key again did not see the turn")
     }

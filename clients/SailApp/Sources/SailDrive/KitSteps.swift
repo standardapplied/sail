@@ -321,7 +321,7 @@ final class Kit {
         switch sheet {
         case "button": buttons()
         case "field": fields()
-        case "pill": pills()
+        case "keycap": keycaps()
         case "spinner": spinners()
         case "mark": marks()
         case "row": listRows()
@@ -393,15 +393,27 @@ final class Kit {
         row("Secure · small", [typed, held("field-small", small)])
     }
 
-    private func pills() {
-        let workspace: [PillState] = [.running, .starting, .creating, .stopped, .paused, .incomplete]
-        let template: [PillState] = [.noTemplate, .building, .buildFailed]
-        row("Workspace states", workspace.map { held("pill-\(Self.slug($0.label))", Pill($0, look: look, mono: mono)) })
-        row("Template states · keys", template.map { held("pill-\(Self.slug($0.label))", Pill($0, look: look, mono: mono)) } + [
+    private func keycaps() {
+        row("Keys · initial", [
             held("keycap-command-n", Keycap("⌘N", look: look, mono: mono)), held("keycap-return", Keycap("⏎", look: look, mono: mono)),
             held("initial", Initial("uday", look: look)),
         ])
-        row("Sidebar size", template.map { held("pill-small-\(Self.slug($0.label))", Pill($0, size: .small, look: look, mono: mono)) })
+        let states: [RunState] = [.running, .starting, .stopped, .paused, .error, .ended]
+        row("States · square and words", states.map { held("state-\(Self.slug($0.label))", stated($0)) })
+    }
+
+    /// `state` as its square and its words say it, as one of this Mac's shells' rows sets them: the
+    /// square, and the words after it but while running.
+    private func stated(_ state: RunState) -> NSView {
+        let square = StateSquare()
+        square.paint(state, look: look)
+        square.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: SidebarRowCell.square), square.heightAnchor.constraint(equalToConstant: SidebarRowCell.square)])
+        let words = state.words(Look.Step.footnote.points, look: look).map(NSTextField.init(labelWithAttributedString:))
+        let stated = NSStackView(views: [square] + [words].compactMap { $0 })
+        stated.spacing = SidebarRowCell.squareGap
+        stated.alignment = .centerY
+        return stated
     }
 
     private func spinners() {
@@ -462,7 +474,7 @@ final class Kit {
     /// The design's list specimen: a head, pier at rest and under the pointer, and dock chosen with
     /// and without the keys, each list 440 wide.
     private func listRows() {
-        let workspace = { (id: String, name: String, state: PillState) in
+        let workspace = { (id: String, name: String, state: RunState) in
             SailList.Item(id: id, name: name, voice: "\(name), \(state.label)", content: MinilistLine(name, state: state, look: self.look, mono: self.mono), actions: [
                 SailList.Action(state == .running ? "Open" : "Start and Open") { self.presses.press(nil) },
                 SailList.Action("Copy Name", key: "c", modifiers: .command, onRow: false) {},
@@ -481,10 +493,10 @@ final class Kit {
 
     /// The left panel's project rows, 235 wide (its 236 less the hairline), and the design's tiles.
     private func sidebarRows() {
-        let project = { (name: String, template: PillState?) in
+        let project = { (name: String, template: RunState?) in
             SailList.Item(id: name, name: name, voice: name, content: SidebarRowCell(name, template: template, look: self.look, mono: self.mono))
         }
-        let projects: [(String, PillState?)] = [("atlas", nil), ("keel", nil), ("harbor", nil), ("demo", .noTemplate), ("quarry", .building), ("beacon", .buildFailed)]
+        let projects: [(String, RunState?)] = [("atlas", nil), ("keel", nil), ("harbor", nil), ("demo", .noTemplate), ("quarry", .building), ("beacon", .buildFailed)]
         let (states, statesHeld) = listed(projects.map { .item(project($0.0, $0.1)) }, .sidebar, width: 235)
         row("Rest · hover · chosen, the keys elsewhere · readiness", [
             listRow("sidebar-rest", states, statesHeld, row: 0, id: "atlas"), listRow("sidebar-hover", states, statesHeld, row: 1, id: "keel", state: ["hover"]),
@@ -729,10 +741,10 @@ final class SkeletonFrame: NSView {
 
 /// A workspace row's words as the design's list specimen (its narrower "minilist") sets them, which the
 /// gallery's rows are compared with: the name in 14 medium over its
-/// instance in mono 11, 158 pt, then the state's pill; the labels' frames start 2 pt early, as a
+/// instance in mono 11, 158 pt, then the state in words when not running; the labels' frames start 2 pt early, as a
 /// label draws its text 2 pt in.
 final class MinilistLine: NSStackView {
-    init(_ name: String, state: PillState, look: Look, mono: LabelFont) {
+    init(_ name: String, state: RunState, look: Look, mono: LabelFont) {
         let title = NSTextField(labelWithAttributedString: NSAttributedString(string: name, attributes: [
             .font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: NSColor(look.text),
         ]))
@@ -745,7 +757,7 @@ final class MinilistLine: NSStackView {
         words.spacing = 3
         words.widthAnchor.constraint(equalToConstant: 160).isActive = true
         super.init(frame: .zero)
-        setViews([words, Pill(state, look: look, mono: mono)], in: .leading)
+        setViews([words] + [state.words(Look.Step.callout.points, look: look).map(NSTextField.init(labelWithAttributedString:))].compactMap { $0 }, in: .leading)
         spacing = 0
         alignment = .centerY
         edgeInsets = NSEdgeInsets(top: 0, left: -2, bottom: 0, right: 0)

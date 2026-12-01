@@ -88,7 +88,7 @@ import Testing
         await pane.acting?.value
         let said = pane.workSaid.attributedStringValue
         #expect(pane.workChoice.chosen == .chat && pane.workChoice.isEnabled && Self.said(pane) == "session_form is chat, terminal or both." && pane.workRow.detail.stringValue.isEmpty, "\(pane.text)")
-        #expect(said.attribute(.foregroundColor, at: said.length - 1, effectiveRange: nil) as? NSColor == NSColor(Tint(pane.look.error)) && said.attribute(.attachment, at: 0, effectiveRange: nil) != nil)
+        #expect(said.attribute(.foregroundColor, at: said.length - 1, effectiveRange: nil) as? NSColor == NSColor(Tint(pane.look.error)) && said.attribute(.attachment, at: 0, effectiveRange: nil) == nil, "a mark leads the refusal")
         await desk.answer(Self.put, status: 502)
         try Self.click(.terminal, in: pane)
         await pane.acting?.value

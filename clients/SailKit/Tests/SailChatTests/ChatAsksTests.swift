@@ -59,6 +59,7 @@ import Testing
         #expect(ChatWords.asking(try asked(12), harness: "Claude Code") == "Needs you · Claude Code has a question")
         #expect(ChatWords.asking(try asked(14), harness: "Claude Code") == "Needs you · Claude Code has a plan")
         #expect(model.card(4)?.asksOnACard == false && ChatModel.Request(asked: .unreadable).asksOnACard == false)
+        #expect(ChatWords.unreadableAsking == "Needs you · A request this app cannot read")
         let verbs = (ChatToolKind.allCases.map(Open.known) + [.unknown("teleport")]).map(ChatWords.verb)
         #expect(verbs == ["run a command", "edit a file", "read a file", "search", "fetch a page", "use a tool", "use a tool", "use a tool", "use a tool"])
     }

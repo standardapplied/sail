@@ -63,7 +63,7 @@
   {"name": "kit-the-keys-back-on-the-button", "menuSays": "closed, the keys on its button"},
   {"name": "kit-buttons", "kit": "button"},
   {"name": "kit-fields", "kit": "field"},
-  {"name": "kit-pills-keys-and-initial", "kit": "pill"},
+  {"name": "kit-keys-and-initial", "kit": "keycap"},
   {"name": "kit-spinner-and-skeleton", "kit": "spinner"},
   {"name": "kit-the-mark-still-and-drawing", "kit": "mark"},
   {"name": "kit-list-rows", "kit": "row"},

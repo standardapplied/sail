@@ -369,15 +369,15 @@ import Testing
 
     /// The rows as the frames draw them, at every width they are drawn: the narrowest card, the
     /// least width drawn wide, and the drive's (a 1024 pt window). With a short name and the longest
-    /// the server allows (63), each row's line runs to its actions column, its pill sits where the
+    /// the server allows (63), each row's line runs to its actions column, its state sits where the
     /// column puts it (the same x on every row: after the name column wide, at the line's end
-    /// narrow), a name is cut short before the pill, never under it, and nothing wraps; narrow, a row
+    /// narrow), a name is cut short before the state, never under it, and nothing wraps; narrow, a row
     /// drops its owner's column and says whose it is in its place.
     @Test func theRowsKeepTheirColumnsAtEveryWidth() throws {
         let long = String(repeating: "w", count: 63), handle = String(repeating: "k", count: 63)
         let page = try #require(Self.page([
             WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.running), owner: "uday"),
-            WorkspaceRow(name: long, instance: "harbor-" + long, state: .known(.running), owner: "uday"),
+            WorkspaceRow(name: long, instance: "harbor-" + long, state: .known(.error), owner: "uday"),
             WorkspaceRow(name: "x" + long.dropFirst(), instance: "harbor-x", state: .known(.stopped), owner: handle),
         ]))
         let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
@@ -389,49 +389,82 @@ import Testing
             #expect(project.narrow == narrow, "\(width) pt is drawn \(project.narrow ? "narrow" : "wide")")
             let lines = Self.lines(project.list)
             #expect(lines.count == 3, "\(width) pt: \(lines.count) rows drawn")
-            var pills: [NSRect] = []
+            var states: [NSRect] = []
             for line in lines {
                 let cell = try #require(line.superview)
-                let pill = cell.convert(line.pill!.alignmentRect(forFrame: line.pill!.frame), from: line.pill!.superview)
+                let stated = line.stated.map { cell.convert($0.alignmentRect(forFrame: $0.frame), from: $0.superview) }
+                #expect((stated == nil) == (line.title.stringValue == "dock"), "\(width) pt: \(line.title.stringValue.prefix(12)) says \(line.stated.map { "\($0)" } ?? "no state")")
+                let state = stated ?? NSRect(x: line.frame.maxX, y: 0, width: 0, height: 0)
                 let reach = Double(cell.bounds.width) - RowStyle.list.trailing - (narrow ? project.narrowActionsColumn : ProjectView.actionsColumn)
                 #expect(near(line.frame.maxX, reach), "\(width) pt: \(line.title.stringValue.prefix(12))'s line ends at \(line.frame.maxX), not at its actions column \(reach)")
                 for label in [line.title, line.place] {
                     let words = cell.convert(label.alignmentRect(forFrame: label.frame), from: label.superview)
-                    #expect(words.maxX <= pill.minX + 0.5 && words.width > 0, "\(width) pt: \(label.stringValue.prefix(12))… ends at \(words.maxX), the pill starts at \(pill.minX)")
+                    #expect(words.maxX <= state.minX + 0.5 && words.width > 0, "\(width) pt: \(label.stringValue.prefix(12))… ends at \(words.maxX), the state starts at \(state.minX)")
                 }
                 #expect(line.place.frame.height <= line.title.frame.height + 0.5, "\(width) pt: \(line.place.stringValue.prefix(12)) wraps")
-                #expect(pill.maxX <= line.frame.maxX + 0.5, "\(width) pt: the pill runs past its line")
+                #expect(state.maxX <= line.frame.maxX + 0.5, "\(width) pt: the state runs past its line")
                 #expect((line.whose == nil) == narrow)
                 if let whose = line.whose, let label = Self.found(NSTextField.self, in: whose).first {
                     let end = whose.convert(label.alignmentRect(forFrame: label.frame), from: label.superview).maxX
                     #expect(end <= whose.bounds.maxX + 0.5 && label.frame.height <= line.title.frame.height + 0.5, "\(width) pt: the owner runs to \(end) in its \(whose.bounds.width) pt column")
                 }
-                pills.append(pill)
+                if stated != nil { states.append(state) }
             }
-            let edges = pills.map { narrow ? $0.maxX : $0.minX }
-            #expect(edges.allSatisfy { near($0, edges[0]) }, "\(width) pt: the pills' \(narrow ? "ends" : "starts") are \(edges)")
+            let edges = states.map { narrow ? $0.maxX : $0.minX }
+            #expect(edges.count == 2 && edges.allSatisfy { near($0, edges[0]) }, "\(width) pt: the states' \(narrow ? "ends" : "starts") are \(edges)")
             if narrow { #expect(lines.map(\.place.stringValue) == ["harbor-dock", "harbor-" + long, handle + "'s"]) }
         }
     }
 
-    /// Narrow, a row still runs to its end: its pill sits there whatever the name's length, as the
+    /// Narrow, a row still runs to its end: its state sits there whatever the name's length, as the
     /// narrow frame draws it, not just after the name.
-    @Test func narrowRowsPutThePillAtTheirEnd() throws {
+    @Test func narrowRowsPutTheirStateAtTheirEnd() throws {
         let page = try #require(Self.page([
-            WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.running), owner: "uday"),
-            WorkspaceRow(name: "lighthouse-keeper", instance: "harbor-lighthouse-keeper", state: .known(.running), owner: "uday"),
+            WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.stopped), owner: "uday"),
+            WorkspaceRow(name: "lighthouse-keeper", instance: "harbor-lighthouse-keeper", state: .known(.stopped), owner: "uday"),
         ]))
         let (project, window) = try Self.project(width: Self.narrowestCard)
         defer { window.orderOut(nil) }
         project.render(page)
         project.layoutSubtreeIfNeeded()
         let ends = try Self.lines(project.list).map { line in
-            let cell = try #require(line.superview)
-            return Double(cell.convert(line.pill!.alignmentRect(forFrame: line.pill!.frame), from: line.pill!.superview).maxX)
+            let cell = try #require(line.superview), stated = try #require(line.stated)
+            return Double(cell.convert(stated.alignmentRect(forFrame: stated.frame), from: stated.superview).maxX)
         }
-        #expect(ends.count == 2 && abs(ends[0] - ends[1]) < 0.5, "the pills end at \(ends)")
+        #expect(ends.count == 2 && abs(ends[0] - ends[1]) < 0.5, "the states end at \(ends)")
         for line in Self.lines(project.list) {
             #expect(line.place.frame.height <= line.title.frame.height, "\(line.place.stringValue) wraps to \(line.place.frame.height) pt")
+        }
+    }
+
+    /// A row says its state in the kit's words only when it is not running, as the page's Proposed
+    /// frame draws it: nothing for a running workspace; "Stopped" and "Paused" in the tertiary ink,
+    /// "Error" in crimson, in either look, wide and narrow; the words alone in their column, no
+    /// frame, fill or square around them.
+    @Test func aRowSaysItsStateOnlyWhenItIsNotRunning() throws {
+        let page = try #require(Self.page([
+            WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.running), owner: "uday"),
+            WorkspaceRow(name: "pier", instance: "harbor-pier", state: .known(.stopped), owner: "uday"),
+            WorkspaceRow(name: "quay", instance: "harbor-quay", state: .known(.error), owner: "uday"),
+            WorkspaceRow(name: "tide", instance: "harbor-tide", state: .known(.frozen), owner: "uday"),
+        ]))
+        for (width, look) in [(ProjectView.wide, Look.light), (ProjectView.wide, .dark), (Self.narrowestCard, .dark)] {
+            let (project, window) = try Self.project(width: width)
+            defer { window.orderOut(nil) }
+            project.look = look
+            project.render(page)
+            project.layoutSubtreeIfNeeded()
+            let lines = Self.lines(project.list), named = "\(look.palette) \(width) pt"
+            let said = lines.map { ($0.stated as? NSTextField)?.stringValue }
+            #expect(said == [nil, "Stopped", "Error", "Paused"], "\(named): \(said)")
+            for line in lines {
+                guard let words = line.stated as? NSTextField else { continue }
+                let ink = words.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+                #expect(ink == NSColor(words.stringValue == "Error" ? Tint(look.error) : look.textTertiary), "\(named): \(words.stringValue) is drawn in \(String(describing: ink))")
+                #expect(!words.isBordered && !words.drawsBackground && words.layer?.borderWidth ?? 0 == 0, "\(named): \(words.stringValue) is framed")
+            }
+            let columns = project.narrow ? lines.map { $0.arrangedSubviews.count } : lines.map { $0.arrangedSubviews[1].subviews.count }
+            #expect(columns == (project.narrow ? [1, 2, 2, 2] : [0, 1, 1, 1]), "\(named): the state columns hold \(columns) views")
         }
     }
 
@@ -519,7 +552,7 @@ import Testing
     }
 
     /// A create under way is the row it will be, as the approved frame draws it: its name over its
-    /// instance, the Creating pill, "about 3 s" and a spinner shown at its end, a 2 pt line along its
+    /// instance, Creating, "about 3 s" and a spinner shown at its end, a 2 pt line along its
     /// foot; no field. New Workspace says why it waits; the created row then takes its place.
     @Test func aCreateUnderWayIsTheRowItWillBe() async throws {
         let exchanges = [try Exchange("projects"), try Exchange("workspaces-three"), try Exchange("workspace-create"), try Exchange("workspaces-made")]
@@ -537,13 +570,13 @@ import Testing
         let row = try #require(view.project.list.rowView(atRow: 1, makeIfNecessary: true))
         row.layoutSubtreeIfNeeded()
         let line = try #require(Self.found(WorkspaceLine.self, in: row).first)
-        #expect(line.title.stringValue == "new" && line.place.stringValue == "harbor-new" && line.pill?.state == .creating)
+        #expect(line.title.stringValue == "new" && line.place.stringValue == "harbor-new" && (line.stated as? NSTextField)?.stringValue == "Creating")
         #expect(Self.found(SailTextField.self, in: row).isEmpty, "the field is still drawn while the create is under way")
         let spinner = try #require(Self.found(Spinner.self, in: row).first)
         let note = try #require(Self.found(NSTextField.self, in: row).first { $0.stringValue == "about 3 s" })
         #expect(!spinner.isHiddenOrHasHiddenAncestor && !note.isHiddenOrHasHiddenAncestor, "the row's end is hidden")
-        let pill = row.convert(line.pill!.bounds, from: line.pill!), end = row.convert(note.bounds, from: note)
-        #expect(end.minX > pill.maxX && row.convert(spinner.bounds, from: spinner).minX > end.maxX, "about 3 s and the spinner are not after the pill")
+        let stated = try #require(line.stated), state = row.convert(stated.bounds, from: stated), end = row.convert(note.bounds, from: note)
+        #expect(end.minX > state.maxX && row.convert(spinner.bounds, from: spinner).minX > end.maxX, "about 3 s and the spinner are not after Creating")
         let foot = try #require(row.subviews.first { String(describing: type(of: $0)) == "ProgressLine" }, "no line along the row's foot")
         #expect(near(foot.frame.height, 2) && near(foot.frame.maxY, row.bounds.height) && near(foot.frame.width, row.bounds.width), "the line is at \(foot.frame)")
         #expect(!view.project.newWorkspace.isEnabled && view.project.newWorkspace.why == "The runner creates one workspace at a time")
@@ -833,7 +866,7 @@ import Testing
     static let sail = LocalWorkspace(path: "/Users/ud/workspace/sail", name: "sail", shownPath: "~/workspace/sail", isHome: false, presence: .found)
     static let shells = [
         LocalSession(pane: PaneID(1), title: "sail", ended: nil),
-        LocalSession(pane: PaneID(2), title: "sail 2", ended: "exited 3 · 11:02"),
+        LocalSession(pane: PaneID(2), title: "sail 2", ended: "Ended 11:02 · exit 3"),
     ]
 
     /// A list's entries as a line each: a head's title, count and icon; an item's id and actions.
@@ -876,10 +909,10 @@ import Testing
         try #require(await RunnerTabTests.until { view.text.contains("dock") }, "nothing listed: \(view.text)")
         var shown = 0
         view.onLocalShown = { shown += 1 }
-        view.terminals = { _ in .listed([LocalSession(pane: PaneID(1), title: "Home", ended: nil), LocalSession(pane: PaneID(2), title: "Home 2", ended: "exited 3 · 11:02")]) }
+        view.terminals = { _ in .listed([LocalSession(pane: PaneID(1), title: "Home", ended: nil), LocalSession(pane: PaneID(2), title: "Home 2", ended: "Ended 11:02 · exit 3")]) }
         let before = transport.routes.count
         view.panel.onChoose(locals.home)
-        let lines = ["Workspaces", "Home", "~", "Shell · Running", "Shell 2 · Exited 3 · 11:02"]
+        let lines = ["Workspaces", "Home", "~", "Shell · Running", "Shell 2 · Ended 11:02 · exit 3"]
         #expect(view.text == lines.joined(separator: "\n") && view.project.isHidden && !view.local.isHidden && shown > 0, "\(view.text)")
         await view.refresh()
         let asked = { transport.routes.dropFirst(before).filter { !$0.hasSuffix("/sessions") } }
@@ -1038,7 +1071,7 @@ import Testing
     /// again for its column), and the chosen row's words stand the design system's 8 pt clear of
     /// its actions.
     @Test func aWorkspacesRowsAreWholeAndClearOfTheirActions() throws {
-        let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: "exited 3 · 12:07 AM")]
+        let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: "Ended 12:07 AM · exit 3")]
         let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         for (width, narrow) in [(drive, false), (Self.narrowestCard, true)] {
             let (local, window) = try Self.local(width: width, Self.shells)
@@ -1063,9 +1096,9 @@ import Testing
         }
     }
 
-    /// A narrow workspace row's pill stands the design system's 8 pt clear of its widest actions,
+    /// A narrow workspace row's state stands the design system's 8 pt clear of its widest actions,
     /// Start and Open, + and ⋯, as the narrow frame's row sets its columns 8 pt apart.
-    @Test func aNarrowRowsPillStandsClearOfItsActions() throws {
+    @Test func aNarrowRowsStateStandsClearOfItsActions() throws {
         let page = try #require(Self.page([WorkspaceRow(name: "pier", instance: "harbor-pier", state: .known(.stopped), owner: "uday")]))
         let (project, window) = try Self.project(width: Self.narrowestCard, key: true)
         defer { window.orderOut(nil) }
@@ -1073,9 +1106,9 @@ import Testing
         window.makeFirstResponder(project.list)
         project.layoutSubtreeIfNeeded()
         let (line, row, actions) = try Self.chosen("pier", in: project.list)
-        let pill = Self.box(line.pill!, in: row), actionsStart = actions.map(\.minX).min() ?? 0
+        let state = Self.box(try #require(line.stated), in: row), actionsStart = actions.map(\.minX).min() ?? 0
         #expect(project.narrow && actions.count == 3, "\(actions.count) actions shown")
-        #expect(actionsStart - pill.maxX >= Look.Space.s - 0.5, "the pill ends at \(pill.maxX), the actions start at \(actionsStart)")
+        #expect(actionsStart - state.maxX >= Look.Space.s - 0.5, "the state ends at \(state.maxX), the actions start at \(actionsStart)")
     }
 
     /// Right to left, a row of a workspace's is its left-to-right self mirrored: the row places its

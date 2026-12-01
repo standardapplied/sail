@@ -167,10 +167,10 @@ package final class LocalWorkspaceView: NSView {
         2 * PageColumn.padding.sides + 2 + RowStyle.list.leading + RowStyle.list.trailing + stateColumn + columns.wide + 150
     }
 
-    /// The states' column: as wide as the widest state a row says, a pill's column at least, so
+    /// The states' column: as wide as the widest state a row says, a workspace's state column at least, so
     /// every state is drawn whole and stands at one x.
     private var stateColumn: Double {
-        (shown?.terminals.rows ?? []).map { WorkspaceLine.saidWidth(LocalWords.state(ended: $0.ended), look: look) }.reduce(WorkspaceLine.pillColumn, max)
+        (shown?.terminals.rows ?? []).map { WorkspaceLine.saidWidth(LocalWords.state(ended: $0.ended), look: look) }.reduce(WorkspaceLine.stateColumn, max)
     }
 
     /// Draws `shown`; the same again draws nothing.
@@ -192,7 +192,7 @@ package final class LocalWorkspaceView: NSView {
     }
 
     /// A session of `workspace` as a person reads it: its row title and its state ("Shell 2 ·
-    /// Running", "Shell 3 · Exited 3 · 12:07 AM").
+    /// Running", "Shell 3 · Ended 12:07 AM · exit 3").
     static func said(_ session: LocalSession, in workspace: String) -> String {
         "\(LocalWords.row(session.title, in: workspace)) · \(LocalWords.state(ended: session.ended))"
     }
@@ -323,7 +323,7 @@ package final class LocalWorkspaceView: NSView {
     private func item(_ session: LocalSession, in workspace: String) -> SailList.Item {
         let pane = session.pane, title = LocalWords.row(session.title, in: workspace)
         let line = WorkspaceLine(
-            title, below: "", cut: .byTruncatingTail, pill: session.ended == nil ? .running : .ended, said: LocalWords.state(ended: session.ended), saidWidth: stateColumn, whose: nil,
+            title, below: "", cut: .byTruncatingTail, state: session.ended == nil ? .running : .ended, said: LocalWords.state(ended: session.ended), saidWidth: stateColumn, whose: nil,
             ownerTip: nil, narrow: narrow, look: look, mono: mono
         )
         let actions = [

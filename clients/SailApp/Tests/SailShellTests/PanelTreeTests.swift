@@ -109,8 +109,9 @@ import Testing
         let others = try Self.cell("harbor\u{0}others", in: view.panel), lighthouse = try Self.cell("lighthouse", in: view.panel)
         #expect(harbor.cell.disclosure?.open == true && lighthouse.cell.disclosure?.open == false && others.cell.disclosure?.open == false && dock.cell.disclosure == nil)
         #expect(others.cell.label.stringValue == "Other people's · 1" && others.cell.plus == nil)
-        let running = PillPaint(.running, look: .light), stopped = PillPaint(.stopped, look: .light)
-        #expect(dock.cell.square?.ink == running.dot && dock.cell.square?.hollow == false && pier.cell.square?.ink == stopped.dot && pier.cell.square?.hollow == true)
+        let running = RunPaint(.running, look: .light), stopped = RunPaint(.stopped, look: .light)
+        #expect(dock.cell.square?.ink == running.square && dock.cell.square?.hollow == true && pier.cell.square?.ink == stopped.square && pier.cell.square?.hollow == false)
+        #expect(dock.cell.note?.isHidden == true && pier.cell.note?.stringValue == "Stopped" && pier.cell.note?.isHidden == false, "pier's state is not said at its end")
         #expect(near(dock.row.frame.height, LeftPanel.nested.height) && near(harbor.row.frame.height, RowStyle.sidebar.height))
         let tile = try #require(harbor.cell.tile), square = try #require(dock.cell.square)
         let tileX = harbor.cell.convert(tile.frame, to: harbor.row).minX, squareX = dock.cell.convert(square.frame, to: dock.row).minX
@@ -231,6 +232,39 @@ import Testing
         view.newSession.close()
         let released = try #require(view.panel.plus("harbor", "dock") as? SailButton)
         #expect(!released.drawnState.pressed, "the + stayed pressed after its popover closed")
+    }
+
+    /// A project whose template is missing, building or failed says so at its row's end in words
+    /// alone, as the page's Proposed frame draws them: "No template" and "Building" in the tertiary
+    /// ink, "Build failed" in crimson, in either look and after a change of look; a ready template's
+    /// row says nothing there; no row draws a frame, fill or square. (No template is said to one
+    /// who builds templates.)
+    @Test func aTemplateNotReadyIsSaidInWords() throws {
+        var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "127.0.0.1", builds: true), on: .mac)
+        let templates: [(String, TemplateState)] = [("demo", .missing), ("harbor", .building), ("quarry", .failed), ("tide", .ready)]
+        let projects = templates.map { ProjectSummary(name: $0.0, containerStatus: .known(.running), template: .known($0.1)) }
+        _ = model.projectsListed(.success(ProjectList(projects: projects, total: projects.count)))
+        let panel = LeftPanel(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = panel
+        panel.render(model.panel)
+        for look in [Look.light, .dark] {
+            panel.look = look
+            panel.layoutSubtreeIfNeeded()
+            let rows = (0 ..< panel.list.numberOfRows).compactMap { panel.list.rowView(atRow: $0, makeIfNecessary: true) }
+            let cells = rows.flatMap { WorkspacesViewTests.found(SidebarRowCell.self, in: $0) }.filter { cell in templates.contains { $0.0 == cell.label.stringValue } }
+            let said = cells.map { cell in cell.note.flatMap { $0.isHidden ? nil : $0.stringValue } }
+            #expect(cells.map(\.label.stringValue) == templates.map(\.0))
+            #expect(said == ["No template", "Building", "Build failed", nil])
+            for cell in cells {
+                let ink = cell.note.flatMap { $0.isHidden ? nil : $0.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor }
+                let wanted = cell.label.stringValue == "quarry" ? NSColor(Tint(look.error)) : NSColor(look.textTertiary)
+                #expect(cell.label.stringValue == "tide" || ink == wanted, "\(look.palette): \(cell.label.stringValue)'s words are drawn in \(String(describing: ink))")
+                let drawn = cell.subviews.filter { !($0 is NSTextField) && $0 !== cell.tile && $0 !== cell.disclosure }
+                #expect(drawn.isEmpty && cell.note.map { !$0.isBordered && !$0.drawsBackground } != false, "\(look.palette): \(cell.label.stringValue) draws \(drawn)")
+            }
+        }
     }
 
     /// The Ruling and m2: the panel makes again only the rows whose drawing changed: a stop on one

@@ -7,7 +7,7 @@ import Testing
 
 /// Each control as AppKit draws it, at 1x and 2x, against swatches AppKit composes the same way:
 /// fills, edges on pixel boundaries, the halo outside the box, the field's caret and selection,
-/// the pills' dots; and how each behaves: in flight, focus, VoiceOver, Reduce Motion.
+/// the state squares; and how each behaves: in flight, focus, VoiceOver, Reduce Motion.
 @MainActor @Suite(.serialized) struct ControlsTests {
     init() {
         ExitWatch.install()
@@ -813,7 +813,8 @@ import Testing
     }
 
     /// A refusal: the error colour on the edge and the eyebrow, the error in place of the help as
-    /// VoiceOver's help, wrapped under its mark; the help back once it is gone.
+    /// VoiceOver's help, wrapped from the box's edge with no mark before it; the help back once it
+    /// is gone.
     @Test func anErrorTakesTheHelpsPlace() throws {
         let field = try Self.field(.light)
         let helped = field.intrinsicContentSize.height
@@ -823,14 +824,17 @@ import Testing
         #expect(field.field.accessibilityHelp() == "Use lowercase letters, digits and dashes, starting with a letter or digit.")
         #expect(field.intrinsicContentSize.height > helped, "the error did not wrap to a second line at 280 pt")
         let line = try #require(field.lineRect(width: Double(field.bounds.width)))
-        #expect(abs(Double(line.minX) - (Look.haloRoom + FieldSize.mark + FieldSize.gap)) < 0.5)
+        #expect(abs(Double(line.minX) - Look.haloRoom) < 0.5)
+        field.error = "   "
+        let drawn = Backdrop(.white, holding: field).ink(in: line)
+        #expect(drawn == nil, "a mark stands where the sentence goes: \(String(describing: drawn))")
         field.error = nil
         #expect(field.field.accessibilityHelp() == "Lowercase letters, digits and dashes." && near(field.intrinsicContentSize.height, helped))
     }
 
     /// A refusal's remedy stands under its sentence in the secondary ink, a line of its own from the
-    /// box's edge, not after the error's mark as the sentence is, either direction; VoiceOver hears
-    /// both; with no error the remedy says nothing.
+    /// box's edge as the sentence is, either direction; VoiceOver hears both; with no error the
+    /// remedy says nothing.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func aRemedyStandsUnderTheErrorFromTheBoxsEdge(_ direction: NSUserInterfaceLayoutDirection) throws {
         let field = try Self.field(.light)
@@ -848,9 +852,8 @@ import Testing
         #expect(sentence.string == "Sail cannot reach it." && sentence.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Tint(Look.light.error)))
         let width = Double(field.bounds.width), box = field.box
         let line = try #require(field.lineRect(width: width)), under = try #require(field.remedyRect(width: width))
-        let indent = FieldSize.mark + FieldSize.gap, rightToLeft = direction == .rightToLeft
         #expect(under.minX == box.minX && under.maxX == box.maxX && under.minY >= line.maxY, "\(direction): the remedy stands at \(under) in the box \(box)")
-        #expect(abs(Double(rightToLeft ? box.maxX - line.maxX : line.minX - box.minX) - indent) < 0.5, "\(direction): the sentence stands at \(line), not after the mark")
+        #expect(line.minX == box.minX && line.maxX == box.maxX, "\(direction): the sentence stands at \(line), not from the box's edge")
     }
 
     /// Waiting on what it started, a field is drawn as a disabled one is, its box dimmed, yet it
@@ -894,36 +897,36 @@ import Testing
         #expect(plain.field.accessibilityLabel() == "Name")
     }
 
-    // MARK: Pill, keycap, spinner, skeleton
+    // MARK: State square, keycap, spinner, skeleton
 
-    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func eachPillsDotAndEdgeAreItsStates(_ name: String, _ look: Look) throws {
-        let canvas = NSColor(Tint(look.canvas))
-        for size in [PillSize.regular, .small] {
-            for state in PillState.allCases {
-                let pill = Pill(state, size: size, look: look, mono: try Self.mono())
-                pill.frame = NSRect(origin: .zero, size: pill.intrinsicContentSize)
-                pill.needsLayout = true
-                pill.layoutSubtreeIfNeeded()
-                #expect(near(pill.frame.height, size.height))
-                let dot = pill.dot.frame
-                #expect(near(dot.minX, size.leading), "\(name) \(state): the dot starts \(dot.minX) pt in, not \(size.leading)")
-                let middle = Self.colour(pill, on: canvas, at: NSPoint(x: dot.midX, y: dot.midY), scale: 2)
-                let wanted = pill.paint.hollow ? Self.swatch(canvas, [], scale: 2) : Self.swatch(canvas, [NSColor(pill.paint.dot)], scale: 2)
-                #expect(Self.tells(middle, wanted, from: Self.swatch(canvas, [NSColor(look.text)], scale: 2)), "\(name) \(state) \(size): the dot is \(middle)")
-                if pill.paint.hollow {
-                    let ring = Self.colour(pill, on: canvas, at: NSPoint(x: dot.minX + 0.5, y: dot.midY), scale: 2)
-                    #expect(Self.tells(ring, Self.swatch(canvas, [NSColor(look.textTertiary)], scale: 2), from: wanted), "\(name): the stopped dot's ring is \(ring)")
-                }
-                let top = Backdrop(canvas, holding: pill).colours(along: 0.5, from: 6, to: Double(pill.frame.width) - 6, scale: 2)
-                let line = Self.swatch(canvas, [NSColor(pill.paint.edge)], scale: 2), bare = Self.swatch(canvas, [], scale: 2)
-                let dashes = top.filter { Self.tells($0, line, from: bare) }.count, gaps = top.filter { Self.tells($0, bare, from: line) }.count
-                #expect(dashes > 0 && (gaps > 0) == (state == .noTemplate), "\(name) \(state): the top edge has \(dashes) edge and \(gaps) bare pixels")
-                guard state != .noTemplate else { continue }
-                let edge = Self.colour(pill, on: canvas, at: NSPoint(x: 0.5, y: Double(pill.frame.height) / 2), scale: 2)
-                let other = pill.paint.edge == look.separatorStrong ? Tint(look.error, alpha: 0.45) : look.separatorStrong
-                #expect(Self.tells(edge, Self.swatch(canvas, [NSColor(pill.paint.edge)], scale: 2), from: Self.swatch(canvas, [NSColor(other)], scale: 2)), "\(name) \(state): the edge is \(edge)")
+    /// The state square, 7 pt, at 1x and 2x: running is its outline alone in the tertiary ink, the
+    /// canvas inside; stopped, ended, not created and unknown fill it grey in that ink; a failure
+    /// crimson; a state under way the working ink; paused and no template the warning tone. Nothing
+    /// is green.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
+    func eachSquareIsItsState(_ named: (String, Look), _ scale: Double) {
+        let (name, look) = named
+        let canvas = NSColor(Tint(look.canvas)), bare = Self.swatch(canvas, [], scale: scale)
+        let grey = look.textTertiary, working = SpinnerInk.working(look).arc
+        let filled: [RunState: Tint] = [
+            .stopped: grey, .ended: grey, .notCreated: grey, .unknown: grey, .error: Tint(look.error), .incomplete: Tint(look.error), .buildFailed: Tint(look.error),
+            .starting: working, .stopping: working, .deleting: working, .creating: working, .building: working, .paused: Tint(look.warning), .noTemplate: Tint(look.warning),
+        ]
+        for state in RunState.allCases {
+            let square = StateSquare()
+            square.frame = NSRect(x: 0, y: 0, width: SidebarRowCell.square, height: SidebarRowCell.square)
+            square.paint(state, look: look)
+            let middle = Self.colour(square, on: canvas, at: NSPoint(x: 3.5, y: 3.5), scale: scale)
+            let edge = Self.colour(square, on: canvas, at: NSPoint(x: 0.25, y: 3.5), scale: scale)
+            let green = Self.swatch(canvas, [NSColor(Tint(look.success))], scale: scale)
+            guard let ink = filled[state] else {
+                let ring = Self.swatch(canvas, [NSColor(grey)], scale: scale)
+                #expect(state == .running && Self.tells(middle, bare, from: ring) && Self.tells(edge, ring, from: bare), "\(name) \(scale)x running: inside \(middle), edge \(edge)")
+                continue
             }
+            let fill = Self.swatch(canvas, [NSColor(ink)], scale: scale)
+            #expect(Self.tells(middle, fill, from: bare) && Self.tells(edge, fill, from: bare), "\(name) \(scale)x \(state): inside \(middle), edge \(edge)")
+            #expect(Self.tells(middle, fill, from: green), "\(name) \(scale)x \(state) is green")
         }
     }
 
@@ -978,7 +981,9 @@ import Testing
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
         let (window, _) = Self.window(holding: holder, on: .white)
         defer { window.orderOut(nil) }
-        let starting = Pill(.starting, look: .light, mono: try Self.mono()), running = Pill(.running, look: .light, mono: try Self.mono())
+        let starting = StateSquare(), running = StateSquare()
+        starting.paint(.starting, look: .light)
+        running.paint(.running, look: .light)
         let spinner = Spinner(look: .light)
         let busy = SailButton("Open", kind: .primary, look: .light, target: nil, action: nil)
         for view in [starting, running, spinner, busy] as [NSView] {
@@ -986,7 +991,7 @@ import Testing
         }
         busy.fly("Opening")
         func moving() -> [Bool] {
-            [starting.dot.layer?.animation(forKey: Motion.pulseKey) != nil, running.dot.layer?.animation(forKey: Motion.pulseKey) != nil, spinner.ring.isTurning, busy.spinner.isTurning]
+            [starting.layer?.animation(forKey: Motion.pulseKey) != nil, running.layer?.animation(forKey: Motion.pulseKey) != nil, spinner.ring.isTurning, busy.spinner.isTurning]
         }
         #expect(moving() == [true, false, true, true])
         motion.reduced = true

@@ -449,7 +449,7 @@ public final class ChatConversation {
         case .working: "Working"
         case .needsYou: ChatWords.needsYou
         case .error: "Error"
-        case .ended: "Ended"
+        case .ended: Said.ended(nil)
         case .yourTurn, .idle: nil
         }
     }

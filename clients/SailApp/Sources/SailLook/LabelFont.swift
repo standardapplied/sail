@@ -1,7 +1,7 @@
 import CoreText
 import Foundation
 
-/// JetBrains Mono as the controls set it: Medium for their labels (eyebrows, pills, keycaps,
+/// JetBrains Mono as the controls set it: Medium for their labels (eyebrows, keycaps,
 /// shortcut hints), Regular for a mono line of body text, SemiBold for a project tile's initial; read
 /// from the files the app ships and checked to be those faces. Apart from `TerminalFonts`, so a
 /// terminal never needs the controls' faces to open.

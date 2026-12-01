@@ -25,7 +25,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     /// id with a listed row of the same name.
     static let createID = "\u{0}create", creatingID = "\u{0}creating"
     /// The least width drawn wide: the wide row's columns, insets and frame, and 150 pt for a name.
-    static let wide = 2 * PageColumn.padding.sides + 2 + RowStyle.list.leading + RowStyle.list.trailing + WorkspaceLine.pillColumn + WorkspaceLine.ownerColumn
+    static let wide = 2 * PageColumn.padding.sides + 2 + RowStyle.list.leading + RowStyle.list.trailing + WorkspaceLine.stateColumn + WorkspaceLine.ownerColumn
         + actionsColumn + 150
 
     var on: @MainActor (Act) -> Void = { _ in }
@@ -49,7 +49,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
 
     /// The narrow rows' actions column: the widest actions a narrow row shows (Start and Open with
     /// no keycap, which narrow rows drop; + and ⋯ beside it), measured with the gap before them, so
-    /// every list's pills stand at one x, clear of the actions, and a row's name keeps the rest; a
+    /// every list's states stand at one x, clear of the actions, and a row's name keeps the rest; a
     /// note ("Only uday or an admin opens it") is cut within it.
     lazy var narrowActionsColumn = WorkspaceLine.actionsColumn([
         SailButton("Start and Open", kind: .primary, size: .small, look: look, target: nil, action: nil),
@@ -222,6 +222,14 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     /// The name field holds the keys now.
     package var fieldHasKeys: Bool {
         (window?.firstResponder as? NSTextView)?.delegate === field.field
+    }
+
+    /// Each listed row's name and the state words it draws, "" while it draws none (running): what
+    /// the person sees, for the drive, beside the model's words the page's text says.
+    package var statesDrawn: [String: String] {
+        let rows = (0 ..< list.numberOfRows).compactMap { list.rowView(atRow: $0, makeIfNecessary: false) }
+        let lines = rows.flatMap { Self.found(WorkspaceLine.self, in: $0) }
+        return Dictionary(lines.map { ($0.title.stringValue, ($0.stated as? NSTextField)?.stringValue ?? "") }) { first, _ in first }
     }
 
     private static func found<Found: NSView>(_ kind: Found.Type, in view: NSView) -> [Found] {
@@ -417,7 +425,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
                 }
             }
         }
-        var said = [line.name, WorkspaceLine.pill(line).label.lowercased()]
+        var said = [line.name, WorkspaceLine.state(line).label.lowercased()]
         if let owner = line.owner { said.append(WorkspaceLine.said(owner)) }
         if let sessions = line.sessionsSaid { said.append(sessions) }
         if let why = line.why { said.append(why) }
@@ -430,7 +438,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     /// Creating, "about 3 s" with a spinner, and the progress line along its foot.
     private func creatingItem(_ line: WorkspacesModel.Line) -> SailList.Item {
         let content = WorkspaceLine(line, narrow: narrow, look: look, mono: mono)
-        let voice = [line.name, WorkspaceLine.pill(line).label.lowercased(), line.why].compactMap { $0 }.joined(separator: ", ")
+        let voice = [line.name, WorkspaceLine.state(line).label.lowercased(), line.why].compactMap { $0 }.joined(separator: ", ")
         return SailList.Item(
             id: Self.creatingID, name: line.name, voice: voice, content: content, note: line.why, paint: .creating, accessory: Spinner(look: look)
         )

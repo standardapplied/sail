@@ -148,7 +148,7 @@ public struct WorkspacesModel: Sendable {
     /// What the panel says under a project whose workspaces could not be listed.
     public static let unlisted = "Couldn’t list its workspaces"
 
-    /// A project's template when no version is current, as its row's pill says it.
+    /// A project's template when no version is current, as its row says it.
     public enum Mark: Equatable, Sendable {
         case noTemplate, building, buildFailed
     }
@@ -295,7 +295,7 @@ public struct WorkspacesModel: Sendable {
         public var sessionsSaid: String? {
             sessions == 0 ? nil : sessions == 1 ? "1 session" : "\(sessions) sessions"
         }
-        /// What is under way on it, its pill said so and its actions waiting.
+        /// What is under way on it, its row said so and its actions waiting.
         public let busy: Action?
         /// What can start in it is being asked, for its New Session panel.
         public let askingAgents: Bool
@@ -653,7 +653,7 @@ public struct WorkspacesModel: Sendable {
         }
     }
 
-    /// Takes project `name`'s template as read: its card is drawn from it, and its pill and New
+    /// Takes project `name`'s template as read: its card is drawn from it, and its row's words and New
     /// Workspace follow its state at once. A read that got no answer keeps the card as read before,
     /// saying so; one the server refused says its words on the card and stops the reads, as one that
     /// found the session ended does, saying nothing. Whether the projects are to be listed again:
@@ -1133,7 +1133,7 @@ public struct WorkspacesModel: Sendable {
         return said
     }
 
-    /// A project's template as both its pill and its page say it: only `ready` names a current
+    /// A project's template as both its row and its page say it: only `ready` names a current
     /// version, so no field, or a word this app does not know, is no template.
     static func mark(_ template: Open<TemplateState>?) -> Mark? {
         switch template {

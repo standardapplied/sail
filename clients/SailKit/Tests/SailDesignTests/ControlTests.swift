@@ -3,7 +3,7 @@ import SailVT
 import Testing
 
 /// What each control is in each state: the component sheet's fills, edges, labels, halos and
-/// pills, and the button's measures.
+/// states, and the button's measures.
 @Suite struct ControlTests {
     struct Wanted {
         let fill: Tint?
@@ -113,43 +113,36 @@ import Testing
     }
 
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func eachPillIsTheSheets(_ name: String, _ look: Look) {
+    func eachRunStateIsTheSheets(_ name: String, _ look: Look) {
         let working = Tint(look.accent)
-        let dots: [PillState: Tint] = [
-            .running: Tint(look.success), .starting: working, .stopping: working, .deleting: working, .creating: working, .stopped: look.textTertiary,
+        let dots: [RunState: Tint] = [
+            .running: look.textTertiary, .starting: working, .stopping: working, .deleting: working, .creating: working, .stopped: look.textTertiary,
             .paused: Tint(look.warning), .incomplete: Tint(look.error), .noTemplate: Tint(look.warning), .building: working,
             .buildFailed: Tint(look.error), .notCreated: look.textTertiary, .error: Tint(look.error), .unknown: look.textTertiary, .ended: look.textTertiary,
         ]
-        for state in PillState.allCases {
-            let paint = PillPaint(state, look: look)
+        for state in RunState.allCases {
+            let paint = RunPaint(state, look: look)
             let failed = state == .incomplete || state == .buildFailed || state == .error
-            #expect(paint.dot == dots[state], "\(name) \(state)'s dot")
-            #expect(paint.text == (failed ? Tint(look.error) : look.textSecondary), "\(name) \(state)'s label")
-            #expect(paint.edge == (failed ? Tint(look.error, alpha: 0.45) : look.separatorStrong), "\(name) \(state)'s edge")
-            #expect(paint.dashed == (state == .noTemplate) && paint.hollow == (state == .stopped || state == .notCreated || state == .ended))
+            #expect(paint.square == dots[state], "\(name) \(state)'s square")
+            #expect(paint.text == (failed ? Tint(look.error) : look.textTertiary), "\(name) \(state)'s label")
+            #expect(state.failed == failed && state.said == (state == .running ? nil : state.label), "\(name) \(state) said")
+            #expect(paint.hollow == (state == .running))
             #expect(state.pulses == [.starting, .stopping, .deleting, .creating, .building].contains(state))
         }
-        #expect(PillState.allCases.map(\.label) == [
+        #expect(RunState.allCases.map(\.label) == [
             "Running", "Starting", "Stopping", "Deleting", "Creating", "Stopped", "Paused", "Not whole", "No template", "Building", "Build failed", "Not created", "Error", "Unknown", "Ended",
         ])
-        #expect([PillSize.regular.height, PillSize.regular.dot, PillSize.regular.text, PillSize.regular.tracking] == [20, 6, 10, 0.08])
-        #expect([PillSize.small.height, PillSize.small.dot, PillSize.small.text, PillSize.small.tracking] == [18, 5, 9, 0.06])
     }
 
-    /// The measures the sheet sets that no other test pins: inside each control's 1 pt edge, the
-    /// pills' paddings and gaps (Running is 76.61 pt in the design's DOM: 1 + 7 + 6 + 6 + 47.61 + 8 + 1),
-    /// the field's gap, inset and mark, the halo, the icons, the inner corners, the eyebrow's
+    /// The measures the sheet sets that no other test pins: the field's gap, inset and mark, the halo, the icons, the inner corners, the eyebrow's
     /// tracking, the timings, and the destructive spinner's track.
     @Test func metricsAreTheSheets() {
         #expect(Look.hairline == 1 && Look.innerRadius == 4 && Look.smallRadius == 5 && Look.haloRoom == 4)
         #expect(Halo.width == 3 && Halo(ring: Look.light.focusHalo, gap: nil, gapWidth: 1).reach == 4)
-        #expect([PillSize.regular.leading, PillSize.regular.trailing, PillSize.regular.gap] == [8, 9, 6])
-        #expect([PillSize.small.leading, PillSize.small.trailing, PillSize.small.gap] == [6, 7, 5] && PillSize.dash == [3, 2])
-        #expect(abs(PillSize.regular.width(label: 47.61) - 76.61) < 0.001)
         #expect([FieldSize.gap, FieldSize.mark, FieldSize.regular.textInset, FieldSize.small.textInset] == [6, 14, 11, 9])
         #expect([ButtonSize.mark, ButtonSize.markGap, ButtonSize.hintGap, ButtonSize.icon] == [14, 6, 8, 15])
         #expect(ButtonSize.hintOpacity == 0.7)
-        #expect(Look.Tracking.eyebrow == 0.2 && Look.Tracking.pill == 0.08 && Look.Tracking.smallPill == 0.06)
+        #expect(Look.Tracking.eyebrow == 0.2 && Look.Tracking.label == 0.12)
         #expect(Look.Timing.hover == 0.12 && Look.Timing.turn == 0.7 && Look.Timing.pulse == 1.2 && Look.Timing.skeletonDelay == 0.15)
         for look in [Look.light, Look.dark] {
             #expect(ButtonPaint(.destructive, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: Tint(look.onError, alpha: 0.35), arc: Tint(look.onError)))
@@ -157,13 +150,11 @@ import Testing
     }
 
     /// Each mono label's baseline where the design's DOM puts it: an eyebrow 8 under its line's
-    /// top, a pill's label at 13 in its 20 pt box (11.5 in the sidebar's 18), a keycap's at 12, a
+    /// top, a keycap's at 12, a
     /// hint (the font's own line height) at 16.5 in a 26 pt button; and a 16.8 pt help line's
     /// extra height split above and below.
     @Test func monoLabelsSitOnTheDesignsBaselines() {
         #expect(TextLine.baseline(top: 0, points: 10, lineHeight: 10) == 8)
-        #expect(TextLine.baseline(top: (20 - 10) / 2, points: 10, lineHeight: 10) == 13)
-        #expect(TextLine.baseline(top: (18 - 9) / 2, points: 9, lineHeight: 9) == 11.5)
         #expect(TextLine.baseline(top: 1 + 3, points: 10, lineHeight: 10) == 12)
         #expect(TextLine.baseline(top: (26 - 13) / 2, points: 10) == 16.5)
         #expect(TextLine.baseline(top: 0, points: 10, lineHeight: 14) == 10, "a positive half-leading of .5 is rounded down")

@@ -472,17 +472,18 @@ import Testing
         let sessions = { bench.model.localSessions(in: bench.locals.home, ended: bench.endings) }
         try #require(await RunnerTabTests.until(10) { sessions().first?.ended != nil }, "the refused attach was never said ended")
         let ended = sessions().first?.ended ?? ""
-        #expect(ended.hasPrefix("No live session 'mac-gone' to attach. · ") && told > before, "\(ended)")
+        #expect(ended.hasPrefix("Ended ") && ended.hasSuffix(" · No live session 'mac-gone' to attach.") && told > before, "\(ended)")
     }
 
-    /// An exit is said by its code, any other end as the host said it, each with its time as the
-    /// locale tells the time.
+    /// An end is said as Ended and its time as the locale tells the time, then an exit's code
+    /// unless it is 0, any other end as the host said it.
     @Test func anEndIsSaidWithItsTime() throws {
         let at = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 26, hour: 11, minute: 2)))
         let british = Locale(identifier: "en_GB")
-        #expect(WorkbenchView.said(.ended("exited(3)"), at: at, locale: british) == "exited 3 · 11:02")
-        #expect(WorkbenchView.said(.hostRestarted, at: at, locale: british) == "the host restarted, which ends every session it held · 11:02")
-        let american = WorkbenchView.said(.ended("exited(3)"), at: at, locale: Locale(identifier: "en_US"))
-        #expect(american.hasPrefix("exited 3 · 11:02") && american.hasSuffix("AM"), "\(american)")
+        #expect(WorkbenchView.said(.ended("exited(3)"), at: at, locale: british) == "Ended 11:02 · exit 3")
+        #expect(WorkbenchView.said(.ended("exited(0)"), at: at, locale: british) == "Ended 11:02")
+        #expect(WorkbenchView.said(.hostRestarted, at: at, locale: british) == "Ended 11:02 · the host restarted, which ends every session it held")
+        let american = WorkbenchView.said(.ended("exited(255)"), at: at, locale: Locale(identifier: "en_US"))
+        #expect(american.hasPrefix("Ended 11:02") && american.hasSuffix("AM · exit 255"), "\(american)")
     }
 }
