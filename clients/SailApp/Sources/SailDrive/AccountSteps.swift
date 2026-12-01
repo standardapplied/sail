@@ -679,7 +679,8 @@ extension Driver {
     /// and its centre against the band's, within 1 pt; the shown tabs 33 pt tall standing on the
     /// row's foot, within half a point; the first tab `tabsIn` past the card's leading edge, or its
     /// foot just clear of the buttons, or a foot past where AppKit starts the accessory, whichever is further,
-    /// and no tab's foot over a button; beside the buttons the strip fitted, to the window's far edge
+    /// and no tab's foot over a button; every tab and + where the row for the strip's present width puts them
+    /// (``offTheRow(_:in:)``); beside the buttons the strip fitted, to the window's far edge
     /// (right to left a foot past the first tab), and a tab shown while it shows tabs; the
     /// card's top `bandHeight` down, its edge the row's last line; and no view of the shell over a button.
     func bandGeometry() -> (Bool, String) {
@@ -702,6 +703,7 @@ extension Driver {
                 misses.append(String(format: "a tab is %.1f pt high, %.1f pt off the row's foot", frame.height, Double(frame.minY) - foot))
             }
         }
+        if !strip.add.isHidden { misses += Self.offTheRow(strip, in: Double(root.bounds.width)) }
         if let tab = strip.tabs.first(where: { !$0.isHiddenOrHasHiddenAncestor }) {
             let frame = tab.convert(tab.bounds, to: nil), buttons = full ? nil : ShellApp.buttons(of: window)
             let found = rightToLeft ? Double(frame.maxX) : Double(frame.minX)
@@ -738,6 +740,27 @@ extension Driver {
             }
         }
         return (misses.isEmpty, (misses.isEmpty ? "" : "MISSED " + misses.joined(separator: ", ") + "; ") + said.joined(separator: ", "))
+    }
+
+    /// Each tab and + not where the strip's row for its present width puts them, measured from the
+    /// strip's leading edge: a tab hidden that the row shows, or shown where it does not, and + not
+    /// after the room or out of a window `width` wide.
+    private static func offTheRow(_ strip: TabStrip, in width: Double) -> [String] {
+        let row = strip.row, rightToLeft = strip.userInterfaceLayoutDirection == .rightToLeft
+        func edge(_ frame: NSRect) -> Double { rightToLeft ? Double(strip.bounds.width - frame.maxX) : Double(frame.minX) }
+        var misses: [String] = []
+        for (index, tab) in strip.tabs.enumerated() {
+            let wanted = row.start(of: index).map { strip.leading + $0 }, found = tab.isHidden ? nil : edge(tab.convert(tab.bounds, to: strip))
+            if let wanted, let found, abs(found - wanted) < 1 { continue }
+            if wanted == nil, found == nil { continue }
+            let at = { (x: Double?) in x.map { String(format: "at %.1f", $0) } ?? "hidden" }
+            misses.append("tab \(index + 1) \(at(found)), the row's \(at(wanted)) in a strip \(Int(strip.bounds.width)) pt wide")
+        }
+        let add = strip.add.convert(strip.add.bounds, to: nil), wanted = strip.leading + row.add
+        if abs(edge(strip.add.frame) - wanted) >= 0.5 || add.minX < 0 || Double(add.maxX) > width {
+            misses.append(String(format: "+ at %.1f in the strip, x %.1f in the window, not at the row's %.1f", edge(strip.add.frame), add.minX, wanted))
+        }
+        return misses
     }
 
     /// The shot in `file` cut to the window's top `points`.

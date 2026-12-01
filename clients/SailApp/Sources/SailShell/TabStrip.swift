@@ -165,7 +165,7 @@ public final class TabStrip: NSView {
     /// The strip's own empty space before the first tab, the title bar's to drag and double-click:
     /// what the room after the window buttons leaves of it, in a title bar never less than the
     /// first tab's foot, which the strip's frame would cut.
-    var leading = Look.Space.s {
+    package var leading = Look.Space.s {
         didSet { needsLayout = true }
     }
 
@@ -177,9 +177,14 @@ public final class TabStrip: NSView {
         TabRow(tabs: tabs.count, width: Double(bounds.width) - leading, first: scrolled)
     }
 
+    /// A new width lays the row out at once, not at AppKit's next pass: the title bar's frame is
+    /// fitted between passes, and the drive read a strip widened from 0 pt still showing no tab,
+    /// + before its edge, 12 ms before the pass that laid it out.
     override public func setFrameSize(_ size: NSSize) {
-        if size.width != frame.width { revealing = true }
+        let widened = size.width != frame.width
+        if widened { revealing = true }
         super.setFrameSize(size)
+        if widened { layoutSubtreeIfNeeded() }
     }
 
     /// Each tab's frame is on whole points, so the hairline traced round the selected one falls on

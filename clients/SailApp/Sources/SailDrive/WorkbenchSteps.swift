@@ -1265,16 +1265,29 @@ extension Driver {
 
     /// The window in full screen once AppKit says the transition ended, filling its screen, its band
     /// measured there (``bandGeometry()``), the whole screen taken in both looks, then out of it again once AppKit says so, to the frame it had
-    /// before, inside its screen, its band measured again there, the buttons back and the first tab `tabsIn` past the card; each frame seen on
-    /// the way back is said. A window that does not enter full screen fails the step; one that cannot (on no screen,
-    /// or not allowing full screen) is skipped, saying why.
+    /// before, inside its screen, its band measured again there: the buttons back, the first tab `tabsIn` past the card, every tab and + where
+    /// the row puts them; three times, as a person goes in and out; each frame seen on the way back is said. A window that does not enter full
+    /// screen fails the step; one that cannot (on no screen, or not allowing full screen) is skipped, saying why.
     private func fullScreen(_ name: String) async -> (Bool, String) {
         let window = shell.window
-        let before = window.frame
-        guard let screen = window.screen else { return (true, "skipped: the window is on no screen, so this runner cannot show it in full screen") }
+        guard window.screen != nil else { return (true, "skipped: the window is on no screen, so this runner cannot show it in full screen") }
         guard window.styleMask.contains(.resizable), !window.collectionBehavior.contains(.fullScreenNone) else {
             return (true, "skipped: the window does not allow full screen")
         }
+        var said: [String] = []
+        for time in 1 ... 3 {
+            let (passed, saidThisTime) = await inAndOutOfFullScreen(shooting: time == 1 ? name : nil)
+            said.append("\(time): " + saidThisTime)
+            guard passed else { return (false, said.joined(separator: "; ")) }
+        }
+        return (true, said.joined(separator: "; "))
+    }
+
+    /// Into full screen and out again once (``fullScreen(_:)``), the screen taken in both looks into `shooting`'s files when named.
+    private func inAndOutOfFullScreen(shooting name: String?) async -> (Bool, String) {
+        let window = shell.window
+        let before = window.frame
+        guard let screen = window.screen else { return (false, "the window left its screen") }
         let entered = Mutex(false), exited = Mutex(false)
         let center = NotificationCenter.default
         let watches = [
@@ -1287,8 +1300,12 @@ extension Driver {
             return (false, "the window did not finish entering full screen within 10 s: its frame \(NSStringFromRect(window.frame)), the screen's \(NSStringFromRect(screen.frame))")
         }
         let (band, bandSaid) = bandGeometry()
-        let (taken, shots) = await inBothLooks(name) { file in await self.capture(.screen, to: file) }
-        let said = "in full screen " + bandSaid + "; " + shots
+        var taken = true, said = "in full screen " + bandSaid
+        if let name {
+            let (shot, shots) = await inBothLooks(name) { file in await self.capture(.screen, to: file) }
+            taken = shot
+            said += "; " + shots
+        }
         var passed: [String] = []
         func sample() {
             let frame = NSStringFromRect(window.frame)
