@@ -724,6 +724,8 @@ struct Step: Decodable {
     var shotMenu: String?
     /// The window in full screen, the whole screen taken, in both looks; then out of full screen.
     var fullScreen: String?
+    /// The window into full screen (true) or out of it (false), and left there.
+    var inFullScreen: Bool?
     /// Every process of this account whose command line holds this is ended (`pkill -U <uid> -f`);
     /// none running is no failure.
     var kill: String?
@@ -849,8 +851,6 @@ struct Step: Decodable {
     var newSessionForm: String?
     /// The newest chat's queued messages delivered, as the server logs them once its turn ends.
     var chatDeliver: Bool?
-    /// A chat is in front, or not, within `seconds` (10 by default).
-    var chatInFront: Bool?
     /// The chat in front's signed-out line's Sign In pressed.
     var chatSignIn: Bool?
     /// The sign-in sheet says each of these, its terminal's text among them, within `seconds` (10
@@ -892,4 +892,41 @@ struct Step: Decodable {
     var chatJumpOverChoice: Bool?
     /// The chat in front's composer holds these words, as if typed over what it held.
     var chatDraft: String?
+    /// The chat server lists project harbor's workspaces as these, running and the person's, and
+    /// in each the live chats opened there: the sweep's listings are its from now on.
+    var sessionsListed: [String]?
+    /// The chat server holds each sessions listing from now on, as a control plane that does not
+    /// answer (true), or answers those it holds and holds no more (false).
+    var sessionsHeld: Bool?
+    /// Another client of the person's opens a chat in this workspace of harbor: the newest chat,
+    /// which the chat steps log into.
+    var chatElsewhere: String?
+    /// The chat server refuses the next call of this kind ("end", "send", …) as this golden.
+    var chatRefuses: [String]?
+    /// The strip's last tab comes to hold the newest chat with this mark ("unseenTurn", …) within
+    /// `seconds`, and is then chosen from the Window menu.
+    var adoptedLast: String?
+    /// The empty card's words hold the first of these and its button is titled the second, if any,
+    /// none of them holding any of `chatSaysNot`, within `seconds`.
+    var emptySays: [String]?
+    /// The empty card's button clicked.
+    var emptyPress: Bool?
+    /// The chat in front's composer holds the keys within `seconds`, or not.
+    var composerHoldsKeys: Bool?
+    /// The new chat in front's workspace menu opened by a click on the bar, shot in both looks.
+    var barMenuShot: String?
+    /// The new chat in front's workspace menu opened by a click, its item titled so chosen.
+    var barChoose: String?
+    /// The bar's workspace name is cut at its end, its tooltip saying it whole (true); or whole,
+    /// with no tooltip (false).
+    var barCut: Bool?
+    /// The strip's + clicked: New session opens for this workspace, hanging from the + and inside
+    /// the window.
+    var plusOpens: String?
+    /// The banner of the chat in front: its action titled so pressed.
+    var chatBannerPress: String?
+    /// The newest chat is held by no tab once the sweep under way ended.
+    var newestNotAdopted: Bool?
+    /// The Sessions card laid out right to left, or left to right again.
+    var benchRightToLeft: Bool?
 }

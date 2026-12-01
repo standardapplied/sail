@@ -110,13 +110,13 @@ extension Workbench {
         return made
     }
 
-    /// Each live session of `person` in `listing`, workspace `place`'s, that no pane and no tab
-    /// of `held` holds, opened as a last tab, oldest first so the newest ends last: a terminal
+    /// Each live session of `person` in `listing`, workspace `place`'s, that no pane, no tab of
+    /// `held` and none of `closed` holds, opened as a last tab, oldest first so the newest ends last: a terminal
     /// running its harness, a chat as a chat. Ended rows, another person's and a form this app does
     /// not know are never adopted; the selected tab stays, or with none the first is. A chat a pane
     /// holds takes the listing's state and title. Answers the panes made.
     @discardableResult
-    public mutating func adopt(listing: RunnerSessions, in place: Place, for person: String, beside held: [Arrangement.Tab] = []) -> [PaneID] {
+    public mutating func adopt(listing: RunnerSessions, in place: Place, for person: String, beside held: [Arrangement.Tab] = [], closed: Set<String> = []) -> [PaneID] {
         precondition(place.onRunner, "a sessions listing is a workspace's, on the runner")
         for chat in listing.chats {
             guard let id = panes.values.first(where: { $0.form == .chat && $0.session == chat.name })?.id else { continue }
@@ -124,8 +124,8 @@ extension Workbench {
             if let title = chat.title { setChatTitle(title, of: id) }
         }
         let terminals: [Arrival] = listing.live(for: person).map { ($0.name, $0.createdAt, $0.agent?.start, nil) }
-        let chats: [Arrival] = listing.chats.filter { $0.live && $0.opener == person }.map { ($0.name, $0.createdAt, $0.agent.start.opened(as: .chat), $0) }
-        var taken = Set(panes.values.map(\.session) + held.flatMap(\.layout.sessions))
+        let chats: [Arrival] = listing.liveChats(for: person).map { ($0.name, $0.createdAt, $0.agent.start.opened(as: .chat), $0) }
+        var taken = closed.union(panes.values.map(\.session) + held.flatMap(\.layout.sessions))
         var made: [PaneID] = []
         for row in (terminals + chats).sorted(by: { ($0.at, $0.name) < ($1.at, $1.name) }) where taken.insert(row.name).inserted {
             let pane = makePane(session: row.name, place: place, agent: row.agent, form: row.chat == nil ? .terminal : .chat)
@@ -136,6 +136,13 @@ extension Workbench {
         }
         if selected == nil { selectTab(at: 0) }
         return made
+    }
+
+    /// The pane holding the newest of `person`'s live sessions in `listing`, terminal or chat; nil
+    /// when no pane holds one.
+    public func newestHeld(in listing: RunnerSessions, for person: String) -> PaneID? {
+        let live = listing.live(for: person).map { ($0.name, $0.createdAt) } + listing.liveChats(for: person).map { ($0.name, $0.createdAt) }
+        return live.sorted { $0.1 > $1.1 }.lazy.compactMap { name, _ in panes.values.first { $0.session == name }?.id }.first
     }
 
     private typealias Arrival = (name: String, at: Date, agent: AgentStart?, chat: ChatRow?)

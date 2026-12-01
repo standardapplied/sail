@@ -30,7 +30,8 @@ public final class WorkbenchView: NSView {
     var signedIn: @MainActor @Sendable () -> (handle: String, tickets: any TicketSource)? = { nil }
     /// Asked to show the account, where a runner tab's lapsed sign-in is signed in again.
     var onSignIn: @MainActor () -> Void = {}
-    /// A runner tab in a workspace attached or went, so what counts its sessions counts again.
+    /// A runner tab in a workspace attached or went, or a chat there opened or went, so what counts
+    /// its sessions counts again.
     var onRunnerTabs: @MainActor (_ project: String, _ name: String) -> Void = { _, _ in }
     /// This Mac's terminals changed (one opened, went, was titled, moved folder or ended) or could
     /// not be listed, which the pages of this Mac's workspaces say (``terminals(in:)``).
@@ -73,8 +74,8 @@ public final class WorkbenchView: NSView {
     }
     private var shownSelected: TabID?
     private let banner: Card
-    private let emptyLabel = NSTextField(labelWithString: "No terminal is open")
-    private let newTerminal: SailButton
+    private let emptyLabel = NSTextField(labelWithString: EmptyCard.noTerminal.words)
+    private let emptyButton: SailButton
     /// The first restore is under way or done.
     package private(set) var started = false
     /// The terminals were shown, or asked to show for a tab about to open in them: a restore that
@@ -99,7 +100,7 @@ public final class WorkbenchView: NSView {
     }
     /// Runner tabs kept aside while no one is signed in, and whose they are: still kept with the
     /// arrangement, and brought back by that person's sign-in alone.
-    private var held: [Arrangement.Tab] = []
+    private(set) var held: [Arrangement.Tab] = []
     private var heldFor: String?
     /// The chat panes, by pane.
     var chats: [PaneID: ChatPane] = [:]
@@ -122,6 +123,33 @@ public final class WorkbenchView: NSView {
     }()
 
     package var signInSheet: SignInSheet?
+    /// The sweeps of the person's live sessions, what the newest found, and the one under way.
+    var sweep = SessionsSweep()
+    package var sweeping: Task<Void, Never>?
+    /// Who the last sweep was for; nil once no one is signed in, so their next sign-in sweeps again.
+    var sweptFor: String?
+    /// The time now, for the sweep's age and the landing's wait: the wall's, or a test's.
+    var now: @MainActor () -> Date = { Date() }
+    /// How the person signed in now works, as the server last said it to this Mac; nil when it never
+    /// has, or no one is signed in.
+    var preference: FormPreference?
+    /// The person's starts, which a new chat's harness and mode follow.
+    var memory: @MainActor () -> ModeMemory = { ModeMemory() }
+    /// Where a landing is or why it opened no chat, said in the empty card until a tab opens.
+    var empty: EmptyCard?
+    /// The landing under way, if any: one at a time.
+    var landing: Landing?
+    /// Wakes a landing still waiting for the first round once its wait is out.
+    var landingWake: Timer?
+    /// The sessions whose tabs the person closed here while they ran on, which no sweep brings back
+    /// in this run of the app; Open on their workspace opens them again, and they leave it.
+    var closedHere: Set<String> = []
+    /// The newest move asked of each new chat still open, so only that choice's answer moves it.
+    var moves: [PaneID: Int] = [:]
+    /// Asked to show Workspaces: the empty card's Workspaces.
+    var onWorkspaces: @MainActor () -> Void = {}
+    /// Asked to open New session for workspace `place` from `anchor`, the strip's +.
+    var onNewSession: @MainActor (_ place: Place, _ anchor: NSView) -> Void = { _, _ in }
     /// Opens a sign-in's page in the person's browser; the drive's own.
     package var openSignInPage: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
 
@@ -157,7 +185,7 @@ public final class WorkbenchView: NSView {
         }
         banner = Card(look: look)
         strip = TabStrip(look: look, mono: labels)
-        newTerminal = SailButton("New Terminal", kind: .primary, look: look, target: nil, action: #selector(WorkbenchView.newTab(_:)))
+        emptyButton = SailButton(EmptyCard.noTerminal.button ?? "", kind: .primary, look: look, target: nil, action: #selector(WorkbenchView.emptyPressed))
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         model.localWorkspaces = locals.all
         compose()
@@ -176,12 +204,18 @@ public final class WorkbenchView: NSView {
         model.focusedPane.flatMap { panes[$0.id] }
     }
 
+    /// The empty card's words and its button while no tab is open: what the drive reads and clicks.
+    package var emptyCard: (words: String, button: NSButton?)? {
+        emptyLabel.isHiddenOrHasHiddenAncestor ? nil : (emptyLabel.stringValue, emptyButton.isHidden ? nil : emptyButton)
+    }
+
     /// The first showing restores what lives, or, a local page having restored none, opens a
     /// shell as a first showing always did; every showing gives the focused pane the keys.
     func shown() {
         if let focused { window?.makeFirstResponder(focused.terminal) }
         model.focusedPane.flatMap { chats[$0.id] }?.focusField()
-        if !shownOnce, restored, model.tabs.isEmpty, held.isEmpty { openTab() }
+        sweepWhenStale()
+        if !shownOnce, restored, model.tabs.isEmpty, held.isEmpty { land(asked: false) }
         shownOnce = true
         restoreOnce()
     }
@@ -281,7 +315,7 @@ public final class WorkbenchView: NSView {
         if banner.shown != told { banner.hide() }
         let kept = defaults.data(forKey: Self.arrangementKey).flatMap { try? JSONDecoder().decode(Arrangement.self, from: $0) }
         let person = signedIn()?.handle
-        model = Workbench.restore(kept, live: listed.filter(\.live).map(\.name) + (kept?.runnerSessions(for: person) ?? []), home: locals.home)
+        model = Workbench.restore(kept, live: listed.filter(\.live).map(\.name) + (kept?.runnerSessions(for: person) ?? []), home: locals.home, for: person)
         model.localWorkspaces = locals.all
         if person == nil, let kept {
             held = kept.runnerTabs
@@ -294,7 +328,8 @@ public final class WorkbenchView: NSView {
         model.fit(in: room, minimum: minimum(of: Array(panes.values)), scale: scale)
         let waiting = pending
         pending = []
-        if shownOnce, model.tabs.isEmpty, waiting.isEmpty, held.isEmpty { openTab() } else { apply() }
+        sweepFor(person)
+        if shownOnce, model.tabs.isEmpty, waiting.isEmpty, held.isEmpty { land(asked: false) } else { apply() }
         waiting.forEach { $0() }
     }
 
@@ -305,6 +340,8 @@ public final class WorkbenchView: NSView {
         readers.signedIn(chatReader())
         guard restored else { return }
         let person = signedIn()?.handle
+        model.setPerson(person)
+        sweepFor(person)
         guard let person else {
             let leaving = panes.values.filter(\.place.onRunner), talking = Array(chats.values)
             guard !leaving.isEmpty || !talking.isEmpty else { return }
@@ -351,17 +388,20 @@ public final class WorkbenchView: NSView {
     /// Its window's key changes, told to the model: a chat's turn is seen only in a key window.
     private var keyWatch: [any NSObjectProtocol] = []
 
+    /// Out of a window, its sweep stops; back in one, it goes on as when the window comes back
+    /// (``away(_:)``).
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         for watch in keyWatch { NotificationCenter.default.removeObserver(watch) }
         keyWatch = []
-        guard let window else { return }
+        guard let window else { return stopSweeping() }
         keyWatch = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated { self?.keyChanged() }
             }
         }
         keyChanged()
+        if !isHidden { sweepWhenStale() }
     }
 
     private func keyChanged() {
@@ -392,8 +432,11 @@ public final class WorkbenchView: NSView {
             layout(tab, in: view)
         }
         panes.values.forEach { $0.begin() }
+        if !model.tabs.isEmpty { empty = nil }
         emptyLabel.isHidden = !model.tabs.isEmpty || !restored
-        newTerminal.isHidden = emptyLabel.isHidden
+        emptyButton.isHidden = emptyLabel.isHidden || emptySaid.button == nil
+        emptyLabel.stringValue = emptySaid.words
+        if let title = emptySaid.button, emptyButton.title != title { emptyButton.title = title }
         showTitles()
         if let focused, !isHidden, !strip.isRenaming, !filesHoldTheKeys, window?.firstResponder !== focused.terminal { window?.makeFirstResponder(focused.terminal) }
         if let chat = model.focusedPane.flatMap({ chats[$0.id] }), !isHidden, !strip.isRenaming, !filesHoldTheKeys, !Self.holds(window, in: chat) { chat.focusField() }
@@ -556,7 +599,7 @@ public final class WorkbenchView: NSView {
     }
 
     /// The view for `pane`, a chat's or a terminal's; false when it cannot be made.
-    private func opened(_ pane: Pane, start: TerminalPane.Start, points: Double) -> Bool {
+    func opened(_ pane: Pane, start: TerminalPane.Start, points: Double) -> Bool {
         pane.converses ? makeChat(pane) != nil : makeView(pane, start: start, points: points) != nil
     }
 
@@ -572,18 +615,19 @@ public final class WorkbenchView: NSView {
         model.close(view.id)
         view.removeFromSuperview()
         panes[view.id] = nil
-        runnerTabsChanged(view)
+        runnerTabsChanged(in: view.place)
     }
 
-    private func runnerTabsChanged(_ view: TerminalPane) {
-        guard case let .workspace(project, name) = view.place else { return }
+    /// A session of the person's in `place` came or went from this window, a terminal's or a chat's.
+    func runnerTabsChanged(in place: Place) {
+        guard case let .workspace(project, name) = place else { return }
         onRunnerTabs(project, name)
     }
 
     private func handle(_ event: SessionEvent, from view: TerminalPane) {
         switch event {
         case .phase(.attached):
-            runnerTabsChanged(view)
+            runnerTabsChanged(in: view.place)
         case let .screen(.title(title)):
             model.setTitle(title, of: view.id)
             showTitles()
@@ -651,7 +695,7 @@ public final class WorkbenchView: NSView {
     /// on this Mac, else where it opened; in the home folder with no tab. The folder is taken by its
     /// real path, as the workspaces' are, so a shell that went there through a link, or by a name
     /// typed in another case, is in the workspace holding it.
-    private func newPlace() -> Place {
+    func newPlace() -> Place {
         .thisMac(folder: model.folderForNewPane(hostNames: [Self.hostName], isFolder: Self.isFolder).map(LocalWorkspaces.real) ?? locals.home)
     }
 
@@ -675,12 +719,12 @@ public final class WorkbenchView: NSView {
         return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }()
 
-    private static func isFolder(_ path: String) -> Bool {
+    static func isFolder(_ path: String) -> Bool {
         var folder: ObjCBool = false
         return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && folder.boolValue
     }
 
-    private var points: Double {
+    var points: Double {
         focused?.terminal.fontPoints ?? FontLadder.standard
     }
 
@@ -718,10 +762,6 @@ public final class WorkbenchView: NSView {
         }
     }
 
-    private func openTab() {
-        openTab(in: newPlace())
-    }
-
     /// Workspace `name` of `project` beside this Mac's terminals, shown for it: a tab attached to
     /// each of the person's live sessions there that no tab holds, newest first, or a tab with a new
     /// one when there are none (or they cannot be listed); before the first restore, once it is done.
@@ -740,26 +780,22 @@ public final class WorkbenchView: NSView {
         }
     }
 
-    /// Opens `place` for `person`, still the one signed in: a tab attached to each of their live
-    /// sessions there that no tab holds, newest first; when every one is in a tab already, the
-    /// newest's tab is chosen and nothing starts (a split of one of its panes starts one); with none,
-    /// a new one.
+    /// Opens `place` for `person`, still the one signed in: a last tab attached to each of their
+    /// live sessions there, terminal or chat, that no tab holds, the newest chosen; when every one
+    /// is in a tab already, the newest's tab is chosen and nothing starts (a split of one of its
+    /// panes starts one); with none, a new terminal.
     func open(_ place: Place, attaching listed: RunnerSessions?, for person: String) {
         guard signedIn()?.handle == person else { return }
-        let held = Set(model.panes.values.map(\.session) + self.held.flatMap(\.layout.sessions))
-        let mine = listed?.live(for: person) ?? []
-        let theirs = mine.filter { !held.contains($0.name) }
-        let panes = model.panes.values
-        if theirs.isEmpty, let newest = mine.lazy.compactMap({ session in panes.first { $0.session == session.name }?.id }).first {
-            model.focus(newest)
-            return apply()
-        }
-        guard !theirs.isEmpty else { return openTab(in: place) }
-        let size = points
-        theirs.forEach { open(model.newTab(session: $0.name, place: place, agent: $0.agent?.start), start: .attach, points: size) }
+        guard let listed else { return openTab(in: place) }
+        let made = model.adopt(listing: listed, in: place, for: person, beside: held)
+        closedHere.subtract(made.compactMap { model.panes[$0]?.session })
+        open(made)
+        guard let newest = made.last(where: { model.panes[$0] != nil }) ?? model.newestHeld(in: listed, for: person) else { return openTab(in: place) }
+        model.focus(newest)
+        apply()
     }
 
-    private func openTab(in place: Place, agent: AgentStart? = nil) {
+    func openTab(in place: Place, agent: AgentStart? = nil) {
         open(model.newTab(session: place.newSessionName, place: place, agent: agent), points: points)
     }
 
@@ -780,15 +816,16 @@ public final class WorkbenchView: NSView {
                 startInWorkspace(agent, project: project, name: name)
             })
         }
-        if let agent, agent.form == .chat { return openChat(agent, project: project, name: name) }
+        if let agent, agent.form == .chat { return openChat(agent, in: .workspace(project: project, name: name)) }
         openTab(in: .workspace(project: project, name: name), agent: agent)
     }
 
-    /// A shell in a new tab, shown; asked before the first restore, once it is done, beside what it restores.
+    /// ⌘T: a tab like the one in front (``openLikeFront()``), shown; asked before the first
+    /// restore, once it is done, beside what it restores.
     @objc public func newTab(_: Any?) {
         showForATab()
-        guard restored else { return pending.append({ [weak self] in self?.openTab() }) }
-        openTab()
+        guard restored else { return pending.append({ [weak self] in self?.openLikeFront() }) }
+        openLikeFront()
     }
 
     @objc public func splitRight(_: Any?) {
@@ -843,6 +880,7 @@ public final class WorkbenchView: NSView {
         let title = model.tab(holding: first.id).map { model.title(of: $0.id) } ?? "This terminal"
         let said = Card.fitting(title, width: min(Card.width, Double(bounds.width) - 2 * Look.Space.l)) { first.stillRunning($0) ?? $0 }
         for view in elsewhere {
+            if let session = model.panes[view.id]?.session { closedHere.insert(session) }
             view.detach()
             remove(view)
         }
@@ -1131,8 +1169,8 @@ public final class WorkbenchView: NSView {
     private func compose() {
         wantsLayer = true
         emptyLabel.font = .systemFont(ofSize: Look.Step.body.points)
-        newTerminal.target = self
-        let empty = NSStackView(views: [emptyLabel, newTerminal])
+        emptyButton.target = self
+        let empty = NSStackView(views: [emptyLabel, emptyButton])
         empty.orientation = .vertical
         empty.spacing = Look.Space.m
         empty.translatesAutoresizingMaskIntoConstraints = false
@@ -1148,14 +1186,14 @@ public final class WorkbenchView: NSView {
             banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
         ])
         emptyLabel.isHidden = true
-        newTerminal.isHidden = true
+        emptyButton.isHidden = true
         strip.onSelect = { [weak self] id in self?.change { $0.select(id) } }
         strip.onMenu = { [weak self] id in self?.tabMenu(for: id) }
         strip.onClose = { [weak self] id in
             guard let self, let tab = model.tabs.first(where: { $0.id == id }) else { return }
             close(tab)
         }
-        strip.onNew = { [weak self] in self?.newTab(nil) }
+        strip.onNew = { [weak self] in self?.plusPressed() }
         strip.onCount = { [weak self] in self?.tabsMenu() ?? NSMenu() }
         strip.onRename = { [weak self] id, name in
             if let name { self?.model.rename(id, to: name) }
@@ -1168,7 +1206,7 @@ public final class WorkbenchView: NSView {
     private func paint() {
         layer?.backgroundColor = NSColor(look.palette.background).cgColor
         emptyLabel.textColor = NSColor(look.textSecondary)
-        newTerminal.look = look
+        emptyButton.look = look
         banner.look = look
         strip.look = look
         bar.look = look

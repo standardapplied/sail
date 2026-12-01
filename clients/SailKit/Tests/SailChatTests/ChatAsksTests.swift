@@ -43,6 +43,33 @@ import Testing
 
     /// Each card says it needs the person and what the agent asks, by the call's kind; its detail a
     /// line each; Always Allow's every sentence, whole, only where the harness offers it.
+    /// A chat New session did not open here (adopted, opened elsewhere) offers the modes its
+    /// workspace's agents read lists for its harness, read until the server answers (none included);
+    /// a read that fails leaves none, is said, and the next read tries again; a chat New session
+    /// opened keeps what it offered and reads none.
+    @Test func aChatNotOpenedHereTakesItsModesFromItsWorkspacesAgents() async throws {
+        let desk = try ChatDesk("chat-items"), calls = client(desk)
+        let reads = { desk.requests.filter { $0.path.hasSuffix("/agents") }.count }
+        let adopted = ChatConversation(chat: six, place: dock, agent: AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat)) { calls }
+        desk.agents(as: "refusal-not-found-workspace")
+        await adopted.readModes()
+        #expect(adopted.modes.isEmpty && reads() == 1 && adopted.modesUnread, "a failed read went unsaid")
+        desk.agents(as: "workspace-agents-dock")
+        await adopted.readModes()
+        #expect(adopted.modes == Self.modes && !adopted.modes.isEmpty && !adopted.modesUnread, "\(adopted.modes)")
+        await adopted.readModes()
+        #expect(reads() == 2, "the modes were read again once known")
+        let none = ChatConversation(chat: six, place: dock, agent: AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", form: .chat)) { calls }
+        desk.agents(as: "workspace-agents-quay")
+        await none.readModes()
+        await none.readModes()
+        #expect(none.modes.isEmpty && !none.modesUnread && reads() == 3, "an answer listing no modes was read again")
+        let (opened, _) = Self.following(desk)
+        await opened.conversation.readModes()
+        #expect(reads() == 3 && opened.conversation.modes == Self.modes, "a chat New session opened read its modes again")
+        opened.conversation.stopFollowing()
+    }
+
     @Test func eachCardSaysWhatTheAgentAsks() throws {
         var model = ChatModel()
         model.take(try page("chat-items-answered").items, ended: false)

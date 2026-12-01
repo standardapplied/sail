@@ -71,7 +71,7 @@ package final class Popover: NSObject {
 
     /// The box on screen.
     package var frame: NSRect {
-        panel.frame.insetBy(dx: Self.room, dy: Self.room)
+        NSRect(origin: NSPoint(x: panel.frame.minX + Self.room, y: panel.frame.minY + Self.room), size: box.frame.size)
     }
 
     /// Shows the box at `frame` on screen over `window`, the keys taken by `keys`; `anchor` is what
@@ -100,9 +100,13 @@ package final class Popover: NSObject {
         }
     }
 
-    /// The box at `frame` on screen; the panel around it holds the shadow's room.
+    /// The box at `frame` on screen; the panel around it holds the shadow's room, cut at the top of
+    /// what the screen shows: a panel reaching over the menu bar, or past a full screen's top, is
+    /// pushed down by AppKit, the box with it (a box hanging under the strip's + of a window at the
+    /// screen's top was, by 22.5 pt).
     func place(_ frame: NSRect) {
-        panel.setFrame(frame.insetBy(dx: -Self.room, dy: -Self.room), display: false)
+        let around = frame.insetBy(dx: -Self.room, dy: -Self.room), top = min(around.maxY, window?.screen?.visibleFrame.maxY ?? around.maxY)
+        panel.setFrame(NSRect(x: around.minX, y: around.minY, width: around.width, height: top - around.minY), display: false)
         let inside = NSRect(x: Self.room, y: Self.room, width: frame.width, height: frame.height)
         box.frame = inside
         shadow.frame = inside

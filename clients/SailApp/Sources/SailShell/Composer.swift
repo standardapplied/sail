@@ -228,7 +228,7 @@ final class ComposerView: NSView {
             newLine.frame = NSRect(x: trailing, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))
         }
         var leading = 6.0
-        for (tool, offered) in [(skills, skillsOffered), (mode.button, !mode.offers.isEmpty)] {
+        for (tool, offered) in [(skills, skillsOffered), (mode.button, mode.shows)] {
             let size = tool.intrinsicContentSize
             tool.isHidden = !offered || leading + Double(size.width) > trailing - 8
             guard !tool.isHidden else { continue }

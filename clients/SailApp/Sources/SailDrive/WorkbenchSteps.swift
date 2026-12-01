@@ -122,6 +122,9 @@ extension Driver {
         if let name = step.fullScreen {
             return await fullScreen(name)
         }
+        if let into = step.inFullScreen {
+            return await inFullScreen(into)
+        }
         if let state = step.otherHost {
             return await otherHost(state)
         }
@@ -904,12 +907,12 @@ extension Driver {
         return drawn
     }
 
-    /// Whether the shell took the app's look and every terminal shown drew a frame in its palette,
-    /// within 5 s.
+    /// Whether the shell took the app's look, New session too where it is open, and every terminal
+    /// shown drew a frame in its palette, within 5 s.
     func lookDrawn() async -> Bool {
         await waitUntil(5) {
-            let look = ShellApp.look(of: NSApp.effectiveAppearance)
-            return self.shell.look == look && self.shownTerminals.allSatisfy { pane in
+            let look = ShellApp.look(of: NSApp.effectiveAppearance), newSession = self.shell.workspaces.newSession
+            return self.shell.look == look && (!newSession.isOpen || newSession.look == look) && self.shownTerminals.allSatisfy { pane in
                 pane.terminal.lastFrame.map { $0.colors.background == look.palette.background } ?? true
             }
         }
@@ -1281,6 +1284,23 @@ extension Driver {
             guard passed else { return (false, said.joined(separator: "; ")) }
         }
         return (true, said.joined(separator: "; "))
+    }
+
+    /// The window into full screen (`into`) or out of it, once AppKit says the transition ended: in,
+    /// filling its screen. One that cannot show in full screen is skipped, saying why.
+    private func inFullScreen(_ into: Bool) async -> (Bool, String) {
+        let window = shell.window
+        guard let screen = window.screen, window.styleMask.contains(.resizable), !window.collectionBehavior.contains(.fullScreenNone) else {
+            return (true, "skipped: the window cannot show in full screen here")
+        }
+        let ended = Mutex(false), center = NotificationCenter.default
+        let watch = center.addObserver(forName: into ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification, object: window, queue: nil) { _ in
+            ended.withLock { $0 = true }
+        }
+        defer { center.removeObserver(watch) }
+        window.toggleFullScreen(nil)
+        let done = await waitUntil(10) { ended.withLock { $0 } && (!into || window.frame == screen.frame) }
+        return (done, "the window \(done ? "went" : "did not finish going within 10 s") \(into ? "into" : "out of") full screen: its frame \(NSStringFromRect(window.frame))")
     }
 
     /// Into full screen and out again once (``fullScreen(_:)``), the screen taken in both looks into `shooting`'s files when named.

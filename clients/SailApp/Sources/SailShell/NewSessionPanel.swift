@@ -30,7 +30,7 @@ import SailWorkbench
 /// resized, and the section going.
 @MainActor
 package final class NewSessionPanel: NSObject {
-    static let width = 388.0, gap = 4.0
+    package static let width = 388.0, gap = 4.0
     package static let inset = 8.0
 
     /// What shows of `page` on screen: its bounds as far as its ancestors and the window show them.
@@ -40,13 +40,21 @@ package final class NewSessionPanel: NSObject {
         window.convertToScreen(page.convert(page.visibleRect.intersection(page.bounds), to: nil))
     }
 
+    /// The highest the top of a box over or covering its row reaches: inside `area` by the inset,
+    /// and under the screen's top by the room its shadow takes. A box hanging under a control above
+    /// the page (``open(_:workspace:memory:under:page:narrow:beside:hanging:anchor:)``) has its top
+    /// under the control, which the window already holds under the screen's top.
+    package static func ceiling(_ area: NSRect, in window: NSWindow) -> Double {
+        min(Double(area.maxY) - inset, window.screen.map { Double($0.visibleFrame.maxY) - Popover.room } ?? .infinity)
+    }
+
     /// The agents route's answer as the panel takes it: what can start, or why nothing was listed.
     enum Answer: Equatable {
         case agents(WorkspaceAgents)
         case failed(String, remedy: String?)
     }
 
-    var look: Look {
+    package var look: Look {
         didSet {
             view.look = look
             popover.look = look
@@ -119,8 +127,9 @@ package final class NewSessionPanel: NSObject {
     /// where that stays in the page, else as high as it needs within the page; never so high that
     /// the room its shadow keeps reaches over the screen's menu bar, where AppKit would push the box
     /// down. `beside`, a row of the left panel: it stands past the row's trailing edge, its top on
-    /// the row's where that stays in the page, else as high as it needs.
-    func open(_ answer: Answer, workspace: String, memory: ModeMemory, under row: NSRect, page: NSView, narrow: Bool, beside: Bool = false, anchor: NSView?) {
+    /// the row's where that stays in the page, else as high as it needs. `hanging`, a control above
+    /// the page (the strip's +): it hangs ``gap`` under it, over what lies there, whatever the page.
+    func open(_ answer: Answer, workspace: String, memory: ModeMemory, under row: NSRect, page: NSView, narrow: Bool, beside: Bool = false, hanging: Bool = false, anchor: NSView?) {
         guard let window = page.window, !isOpen else { return }
         self.workspace = workspace
         line = nil
@@ -139,12 +148,12 @@ package final class NewSessionPanel: NSObject {
         }
         let x = min(max(wanted, Double(area.minX) + Self.inset), Double(area.maxX) - Self.inset - width)
         let tallest = tallest(width: width)
-        let ceiling = min(Double(area.maxY) - Self.inset, window.screen.map { Double($0.visibleFrame.maxY) - Popover.room } ?? .infinity)
+        let ceiling = Self.ceiling(area, in: window)
         let under = Double(row.minY) - Self.gap, over = Double(row.maxY) + Self.gap
         lowest = Double(area.minY) + Self.inset
         let covering = Double(row.maxY)
         let atRow = covering - tallest >= lowest && covering <= ceiling ? covering : lowest + tallest
-        top = min(beside ? atRow : under - tallest >= lowest ? under : over + tallest <= ceiling ? over + tallest : atRow, ceiling)
+        top = hanging ? under : min(beside ? atRow : under - tallest >= lowest ? under : over + tallest <= ceiling ? over + tallest : atRow, ceiling)
         draw(width: width)
         placed = NSRect(x: x, y: top - view.height, width: width, height: view.height)
         popover.open(over: window, anchor: anchor, at: placed, withKeys: false)

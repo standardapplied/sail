@@ -9,10 +9,9 @@ import SailWorkbench
 /// chat as whoever is signed in now; a new chat bound to the chat its first message opened;
 /// closing one ending its chat on the server, asking first only while a turn is open.
 extension WorkbenchView {
-    /// A new chat in workspace `name` of `project` with `agent`, its tab selected and its field
-    /// given the keys.
-    func openChat(_ agent: AgentStart, project: String, name: String) {
-        let id = model.newChat(in: .workspace(project: project, name: name), agent: agent)
+    /// A new chat in workspace `place` with `agent`, its tab selected and its field given the keys.
+    func openChat(_ agent: AgentStart, in place: Place) {
+        let id = model.newChat(in: place, agent: agent)
         if let pane = model.panes[id], makeChat(pane) == nil { model.close(id) }
         apply()
         chats[id]?.focusField()
@@ -48,17 +47,20 @@ extension WorkbenchView {
     /// New chat `id`'s first message opened `chat`: bound to it, unless the pane is gone; a pane
     /// that held the chat already (adopted first) closed.
     private func bind(_ id: PaneID, to chat: String) -> Bool {
-        guard model.panes[id] != nil else { return false }
+        guard let place = model.panes[id]?.place else { return false }
         if let closed = model.bind(id, to: chat), let view = chats[closed.id] { removeChat(view) }
         apply()
+        runnerTabsChanged(in: place)
         return true
     }
 
-    /// The chat read something, in sight or not: its state marks its tab and its title names it.
+    /// The chat read something, in sight or not: its state marks its tab and its title names it;
+    /// ended on its own, its workspace's sessions are counted again.
     private func read(_ view: ChatPane) {
-        guard model.panes[view.id] != nil else { return }
+        guard let pane = model.panes[view.id] else { return }
         let before = TabMenu(model)
         model.show(view.conversation.model, in: view.id)
+        if pane.chatState != .known(.ended), view.conversation.model.ended { runnerTabsChanged(in: pane.place) }
         guard TabMenu(model) != before else { return }
         showTitles()
         keepSoon()
@@ -74,8 +76,14 @@ extension WorkbenchView {
     }
 
     func removeChat(_ view: ChatPane) {
-        view.stopFollowing()
+        unmake(view)
         model.close(view.id)
+        if view.conversation.chat != nil { runnerTabsChanged(in: view.conversation.place) }
+    }
+
+    /// Chat `view` gone from the window, its pane left as it is.
+    func unmake(_ view: ChatPane) {
+        view.stopFollowing()
         view.removeFromSuperview()
         chats[view.id] = nil
     }
@@ -99,6 +107,7 @@ extension WorkbenchView {
                 }
                 view.showUnended(refused, endAgain: { [weak self, weak view] in view.map { self?.endChats([$0]) } }, closeAnyway: { [weak self, weak view] in
                     guard let self, let view, chats[view.id] === view else { return }
+                    if let session = view.conversation.chat { closedHere.insert(session) }
                     removeChat(view)
                     apply()
                 })
@@ -157,6 +166,25 @@ extension WorkbenchView {
     /// The chat in front's mode menu, as its button.
     package var modeButton: NSButton? {
         frontChat?.composer.mode.button
+    }
+
+    /// Whether the chat in front's composer holds the keys.
+    package var chatHoldsKeys: Bool {
+        frontChat?.holdsKeys == true
+    }
+
+    /// The new chat in front's workspace menu on the bar, whether its name is cut, and the tooltip a
+    /// hover shows of it: what the drive clicks and reads; nil with no new chat in front.
+    package var barWorkspace: (button: NSButton, cut: Bool, tip: String?)? {
+        bar.layoutSubtreeIfNeeded()
+        guard frontChat != nil, !bar.workspace.isHidden else { return nil }
+        return (bar.workspace, bar.workspace.isCut, bar.workspaceTip.shows ? bar.workspaceTip.text : nil)
+    }
+
+    /// The chat in front's banner's action titled `title` pressed, as a click does: false where it
+    /// offers none.
+    package func pressChatBanner(_ title: String) -> Bool {
+        frontChat?.banner.press(title) == true
     }
 
     /// The chat in front's composer holds `words`, as typed over what it held: false with no chat.

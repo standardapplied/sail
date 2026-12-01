@@ -53,6 +53,10 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     package private(set) var acting: Task<Void, Never>?
     /// Told each time a group draws an answer: what a test awaits of one group alone.
     var onDrawn: @MainActor () -> Void = {}
+    /// Told How you work as the server kept it after the person chose it here.
+    var onPreference: @MainActor (FormPreference) -> Void = { _ in }
+    /// Told who signed out with Sign Out here, gone for good rather than their sign-in ending.
+    var onSignedOut: @MainActor (SignedIn) -> Void = { _ in }
     /// The rows whose removal is under way, by id: each takes no second Remove meanwhile.
     package private(set) var removing: Set<String> = []
     /// Makes a key just stored the one new sessions take where the server did not, and New Session
@@ -260,10 +264,12 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         }
     }
 
-    /// How you work's answer, dropped when a save was asked since the load began (`asked` saves then).
+    /// How you work's answer, dropped when a save was asked since the load began (`asked` saves then);
+    /// taken, the way it names is how the app works from now on, as a choice here is.
     private func takeWork(from client: SailClient, in load: (number: Int, era: Int), asked: Int) async {
-        await takeAnswer(in: load) { () async throws(SailError) in try await client.send(.preferences) } then: {
-            howYouWork.loaded($0, asked: asked, at: place)
+        await takeAnswer(in: load) { () async throws(SailError) in try await client.send(.preferences) } then: { answer in
+            guard howYouWork.loaded(answer, asked: asked, at: place), case let .known(form)? = try? answer.get().sessionForm else { return }
+            onPreference(form)
         }
     }
 
@@ -298,7 +304,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     /// Signs out at once, asking nothing: what the sign-in opened on the runner lives on there,
     /// for the same person's next sign-in.
     @objc public func signOutHere(_: Any?) {
-        let refused = flow.signOut()
+        let leaving = flow.standing, refused = flow.signOut()
+        if let leaving, flow.standing == nil { onSignedOut(leaving) }
         signOutLines = refused?.lines(on: .mac) ?? []
         whose = flow.standing.map(Self.whose)
         show()
@@ -404,6 +411,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             let answer = await Self.result { () async throws(SailError) in try await client.send(try .setPreferences(kept)) }
             guard let self, era == self.era else { return }
             howYouWork.saved(answer, at: place)
+            if case let .known(form)? = try? answer.get().sessionForm { onPreference(form) }
             show()
         }
     }

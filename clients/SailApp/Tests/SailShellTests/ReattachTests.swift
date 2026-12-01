@@ -156,9 +156,11 @@ import Testing
         #expect(Self.runnerSessions(bench).isEmpty && runner.createsReceived == 0, "uday's queued start ran on another control plane")
     }
 
-    /// R7: Open on a workspace attaches a tab to each of the person's live sessions no tab holds,
-    /// newest first; with all in tabs, it chooses the newest's tab and starts nothing (minor 8).
-    @Test func openingAWorkspaceReattachesItsLiveSessionsNewestFirst() async throws {
+    /// R7: Open on a workspace attaches a last tab to each of the person's live sessions no tab
+    /// holds, as every adopted session arrives (``Workbench/adopt(listing:in:for:beside:)``: oldest
+    /// first, so the newest ends last), the newest chosen; with all in tabs, it chooses the newest's
+    /// tab and starts nothing (minor 8).
+    @Test func openingAWorkspaceReattachesItsLiveSessionsOldestFirstTheNewestInFront() async throws {
         let (local, runner) = (try FakeRunnerDoor(thisMac: true), try FakeRunnerDoor(person: "uday"))
         defer { local.stop(); runner.stop() }
         runner.hold("app-old")
@@ -168,7 +170,8 @@ import Testing
         let bench = try await Self.workbench(local: local, runner: runner, who: Who("uday"))
         bench.openWorkspace(project: "harbor", name: "dock")
         #expect(await RunnerTabTests.until(10) { Self.runnerSessions(bench).count == 2 })
-        #expect(Self.runnerSessions(bench) == ["app-new", "app-old"])
+        #expect(Self.runnerSessions(bench) == ["app-old", "app-new"])
+        #expect(bench.model.focusedPane?.session == "app-new", "the newest is not chosen")
         #expect(await Self.attached(bench))
         #expect(runner.createsReceived == 0)
 

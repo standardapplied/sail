@@ -17,10 +17,17 @@ final class DriveChats: Transport, Sendable {
         fatalError("the drive's ChatDesk cannot read its goldens")
     }
 
-    /// Whether `request` is a chat's: opening one in a workspace, or a call or read of one.
+    /// Whether `request` is a chat's: opening one in a workspace, or a call or read of one; or,
+    /// once a step had it list the person's sessions, the projects, harbor's workspaces or one's
+    /// sessions, as the sessions run's sweep asks them.
     func serves(_ request: HTTPRequest) -> Bool {
         let path = request.path.split(separator: "?").first.map(String.init) ?? ""
-        return path.hasPrefix("/v1/sessions/") || (request.method == .post && path.hasSuffix("/chats"))
+        return path.hasPrefix("/v1/sessions/") || (request.method == .post && path.hasSuffix("/chats")) || (request.method == .get && desk.listsSessions && Self.listing(path))
+    }
+
+    private static func listing(_ path: String) -> Bool {
+        let parts = path.split(separator: "/")
+        return parts == ["v1", "projects"] || parts.starts(with: ["v1", "projects", "harbor", "workspaces"]) && (parts.count == 4 || parts.count == 6 && parts[5] == "sessions")
     }
 
     func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
@@ -144,10 +151,6 @@ extension Driver {
                 _ = try? desk.append("delivered", to: newest, ["message": seq])
             }
             return (!seqs.isEmpty, "delivered \(seqs) in \(newest)")
-        }
-        if let front = step.chatInFront {
-            let reached = await waitUntil(step.seconds ?? 10) { self.shell.thisMac.chatWords.isEmpty != front }
-            return (reached, "a chat is \(shell.thisMac.chatWords.isEmpty ? "not " : "")in front")
         }
         if let marks = step.tabMarks {
             let model = { self.shell.thisMac.model }

@@ -46,6 +46,10 @@ public final class SailButton: NSButton {
     package let icon: LineIcon?
     private let iconOnly: Bool
     private let popUp: Bool
+    /// The widest it grows, its label cut at its end to fit; nil, as wide as its label.
+    public var widest: Double? {
+        didSet { if widest != oldValue { needsDisplay = true } }
+    }
     private var showsShortcut = false
     private var mono: LabelFont?
     private var hover: Hover?
@@ -267,7 +271,22 @@ public final class SailButton: NSButton {
     }
 
     private var label: NSAttributedString {
+        let whole = wholeLabel, over = width(of: whole) - (widest ?? .infinity)
+        return over > 0 ? whole.cut(to: Double(ceil(whole.size().width)) - over, .byTruncatingTail) : whole
+    }
+
+    private var wholeLabel: NSAttributedString {
         Draw.text(busyWord ?? title, labelFont, paint.label)
+    }
+
+    /// Whether its label is cut at its end to fit ``widest``.
+    public var isCut: Bool {
+        width(of: wholeLabel) > widest ?? .infinity
+    }
+
+    private func width(of label: NSAttributedString) -> Double {
+        let hint: Double? = hintText.map { Double(ceil($0.size().width)) } ?? (popUp ? ButtonSize.chevron : nil)
+        return size.width(label: Double(ceil(label.size().width)), mark: busyWord != nil || icon != nil, hint: hint)
     }
 
     /// The key that presses it, after the label: while it has one its room is kept whether or not it
@@ -280,9 +299,7 @@ public final class SailButton: NSButton {
 
     override public var intrinsicContentSize: NSSize {
         guard !iconOnly else { return NSSize(width: size.height, height: size.height) }
-        let hint: Double? = hintText.map { Double(ceil($0.size().width)) } ?? (popUp ? ButtonSize.chevron : nil)
-        let width = size.width(label: Double(ceil(label.size().width)), mark: busyWord != nil || icon != nil, hint: hint)
-        return NSSize(width: max(width, busyWord == nil ? 0 : heldWidth), height: size.height)
+        return NSSize(width: max(width(of: label), busyWord == nil ? 0 : heldWidth), height: size.height)
     }
 
     /// Where the leading mark (icon or spinner), the label and the hint sit in the box, centred

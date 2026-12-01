@@ -52,7 +52,11 @@ public final class WorkspacesView: NSView {
     var onStart: @MainActor (_ start: AgentStart?, _ project: String, _ name: String) -> Void = { _, _, _ in }
     /// How the person works, as the server last said for the person signed in now: what New
     /// session offers, asked beside each ask of what can start.
-    var preference = FormPreference.terminal
+    var preference = FormPreference.terminal {
+        didSet { newSession.preference = preference }
+    }
+    /// Told How you work as the server says it beside an ask of what can start.
+    var onPreference: @MainActor (FormPreference) -> Void = { _ in }
     /// Reads the starts kept for a person on a control plane: asked again whenever someone else signs in.
     var remembered: @MainActor (WorkspacesModel.Person) -> ModeMemory = { _ in ModeMemory() }
     /// Keeps the person's starts between launches, told each time they change.
@@ -117,9 +121,11 @@ public final class WorkspacesView: NSView {
     var pasteboard = NSPasteboard.general
     /// Its look, taken at once while shown and on being shown while hidden: a look switched under
     /// another section costs that section's redraw nothing (the drive's panes4 step waited 101 ms when it did).
+    /// New session takes it at once, shown or not: the strip's + opens it while the section is hidden.
     var look: Look {
         didSet {
             guard look != oldValue else { return }
+            newSession.look = look
             painter.lookChanged(hidden: isHidden)
         }
     }
@@ -225,7 +231,7 @@ public final class WorkspacesView: NSView {
         panel.onNewSession = { [weak self] project, name in
             guard let self, let client else { return }
             choose(project, row: name, keepingThePanel: true)
-            askAgents(name, project: project, client, again: false, inPanel: true)
+            askAgents(name, project: project, client, again: false, from: .panel)
         }
         panel.onTryAgain = { [weak self] in self?.askAgain(nil) }
         panel.onAddWorkspace = { [weak self] in self?.addWorkspace() }
@@ -262,7 +268,6 @@ public final class WorkspacesView: NSView {
         projectSheet?.look = look
         project.look = look
         local.look = look
-        newSession.look = look
         paint()
         render(typing: typing)
     }
@@ -642,6 +647,13 @@ public final class WorkspacesView: NSView {
 
     // MARK: New Session
 
+    /// New session for workspace `place` from the strip's + (`anchor`), hanging 4 pt under it over
+    /// `page`, the Sessions card, within its sides and foot: as a row's +, with no row to follow.
+    func newSession(in place: Place, from anchor: NSView, page: NSView) {
+        guard let client, place.onRunner else { return }
+        askAgents(place.names.name, project: place.names.project, client, again: false, from: .strip(anchor: anchor, page: page))
+    }
+
     /// Asks what can start in workspace `name` of `project`, its row's + in flight meanwhile, and
     /// shows it under its row; asked again for the workspace it shows, the panel closes. `again`,
     /// the row's quick item: the last start starts at once when it still can (``NewSession/startsAgain``),
@@ -649,9 +661,9 @@ public final class WorkspacesView: NSView {
     /// takes it over, its row then marked asking, and the earlier answer is dropped when it lands.
     /// The panel opens on the quick answer, which reads no sign-in; the answer with the workspace's
     /// sign-ins, asked beside it, fills them in once it lands, unless the panel shows another
-    /// press's by then; one that fails leaves the quick answer. `inPanel`, asked from the left
-    /// panel's row, beside which it opens.
-    private func askAgents(_ name: String, project projectName: String, _ client: SailClient, again: Bool, inPanel: Bool = false) {
+    /// press's by then; one that fails leaves the quick answer. It opens where `placement` says, and
+    /// only while what it hangs from is shown when the answer lands.
+    private func askAgents(_ name: String, project projectName: String, _ client: SailClient, again: Bool, from placement: Placement = .row) {
         let asked = startingIn.map { $0.project == projectName && $0.name == name } ?? false
         if newSession.isOpen {
             newSession.close()
@@ -670,26 +682,45 @@ public final class WorkspacesView: NSView {
             async let full = try? client.send(.agents(workspace: name, project: projectName, signIns: true))
             let (answer, works) = await (asked, preferences)
             guard era == self.era, ask == asks else { return }
-            if case let .known(form)? = works?.sessionForm { preference = form }
-            newSession.preference = preference
+            if case let .known(form)? = works?.sessionForm {
+                preference = form
+                onPreference(form)
+            }
             model.askingAgentsIn = nil
-            guard model.chosen == projectName, !isHiddenOrHasHiddenAncestor else { return }
+            render()
+            let shown = switch placement {
+            case let .strip(_, page): !page.isHiddenOrHasHiddenAncestor
+            case .row, .panel: model.chosen == projectName && !isHiddenOrHasHiddenAncestor
+            }
+            guard shown else { return }
             let memory = again ? self.memory.atLastHarness : self.memory
             if again, case let .success(agents) = answer, agents.refusal == nil {
                 var panel = NewSession(agents, memory: memory, preference: preference)
                 if panel.startsAgain, let start = panel.start() { return started(start, panel.memory) }
             }
-            render()
-            guard let row = inPanel ? panel.rowFrame(projectName, name) : project.rowFrame(name), let line = model.screen.line(name) else { return }
-            let anchor = inPanel ? panel.plus(projectName, name) : project.plus(name)
-            newSession.open(said(answer), workspace: name, memory: memory, under: row, page: inPanel ? self : project, narrow: !inPanel && project.narrow, beside: inPanel, anchor: anchor)
-            guard newSession.isOpen else { return }
-            panelRow = (row, line, inPanel)
-            panel.opened = inPanel ? LeftPanel.id(projectName, name) : nil
-            project.list.primaryElsewhere = true
+            switch placement {
+            case let .strip(anchor, page):
+                newSession.open(said(answer), workspace: name, memory: memory, under: anchor.convert(anchor.bounds, to: nil), page: page, narrow: false, hanging: true, anchor: anchor)
+            case .row, .panel:
+                let inPanel = if case .panel = placement { true } else { false }
+                guard let row = inPanel ? panel.rowFrame(projectName, name) : project.rowFrame(name), let line = model.screen.line(name) else { return }
+                let anchor = inPanel ? panel.plus(projectName, name) : project.plus(name)
+                newSession.open(said(answer), workspace: name, memory: memory, under: row, page: inPanel ? self : project, narrow: !inPanel && project.narrow, beside: inPanel, anchor: anchor)
+                guard newSession.isOpen else { return }
+                panelRow = (row, line, inPanel)
+                panel.opened = inPanel ? LeftPanel.id(projectName, name) : nil
+                project.list.primaryElsewhere = true
+            }
             guard case let .success(quick) = answer, let read = await full, era == self.era, ask == asks else { return }
             newSession.read(read, over: quick)
         }
+    }
+
+    /// Where New session hangs: under a project's row, beside the left panel's row, or under the
+    /// strip's + over the Sessions card, with no row to follow.
+    enum Placement {
+        case row, panel
+        case strip(anchor: NSView, page: NSView)
     }
 
     /// The agents route's answer as the panel says it.

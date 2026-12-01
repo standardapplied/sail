@@ -4,10 +4,12 @@ import SailControls
 import SailLook
 import SailWorkbench
 
-/// What the bar says of the focused pane: where it is (and, a chat's, since when), and a chat's
-/// state's word and mark.
+/// What the bar says of the focused pane: where it is (and, a chat's, since when; a new chat's
+/// workspace on its own menu), and a chat's state's word and mark.
 struct BarWords: Equatable {
     var place = ""
+    /// A new chat's workspace, said on the menu that moves it until its first message (1d).
+    var workspace: String?
     var state: String?
     var mark = TabMark.none
 }
@@ -38,6 +40,8 @@ final class WorkbenchBar: NSView {
     static let height = 46.0, leading = 16.0, trailing = 12.0
     /// Files' gap before ⋯: the bar's 10 pt (`.phd`), 6 pt in the panel's header (`.seg`).
     static let filesGap = (closed: 10.0, open: 6.0)
+    /// The widest a new chat's workspace menu grows, a long name cut at its end.
+    static let workspaceWidest = 180.0
     /// View ▸ Show Files' key (Show Sidebar's on the other panes), declared once: the menu binds
     /// it and Files' tooltip names it, so the two cannot part.
     static let filesShortcut = (key: "s", modifiers: NSEvent.ModifierFlags([.control, .command]))
@@ -54,6 +58,11 @@ final class WorkbenchBar: NSView {
     let rootTip: Tooltip
     let files: SailButton
     let more: SailButton
+    /// A new chat's workspace, its menu the person's own workspaces to move it to, after "in".
+    let workspace: SailButton
+    let inWords = NSTextField(labelWithString: "in")
+    /// The new chat's workspace in full, while its menu's name is cut.
+    let workspaceTip: Tooltip
     /// Where the pointer is in the window, when the one holding the bar knows better than the
     /// window server (a test); nil, the window server says.
     var pointer: (@MainActor () -> NSPoint?)?
@@ -110,9 +119,12 @@ final class WorkbenchBar: NSView {
         glyph = StateGlyph(side: 10, look: ink.look)
         placeTip = Tooltip("", look: ink.look, mono: nil)
         rootTip = Tooltip("", look: ink.look, mono: nil)
+        workspaceTip = Tooltip("", look: ink.look, mono: nil)
         files = SailButton(icon: .panel, label: "Show Files", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         more = SailButton(icon: .more, label: "More", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
+        workspace = SailButton("", kind: .quiet, size: .small, popUp: true, look: ink.look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
         super.init(frame: .zero)
+        workspace.isHidden = true
         wantsLayer = true
         place.font = .systemFont(ofSize: Look.Step.callout.points)
         place.lineBreakMode = .byTruncatingTail
@@ -127,8 +139,12 @@ final class WorkbenchBar: NSView {
         state.alignment = .left
         rootTip.onlyWhenCut = true
         rootTip.attach(to: root, saying: "")
+        workspaceTip.onlyWhenCut = true
+        workspaceTip.attach(to: workspace, saying: "")
         files.says(menuKey: Self.filesKey, mono: ink.mono)
-        for view in [place, glyph, state, root, files, more] as [NSView] {
+        inWords.font = place.font
+        inWords.isHidden = true
+        for view in [inWords, workspace, place, glyph, state, root, files, more] as [NSView] {
             addSubview(view)
         }
         paint()
@@ -146,17 +162,26 @@ final class WorkbenchBar: NSView {
     private func paint() {
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
         place.textColor = NSColor(ink.look.textTertiary)
+        inWords.textColor = place.textColor
         state.textColor = NSColor(ink.look.textSecondary)
         root.textColor = NSColor(ink.look.textSecondary)
         placeTip.look = ink.look
         rootTip.look = ink.look
+        workspaceTip.look = ink.look
         glyph.look = ink.look
         files.look = ink.look
         more.look = ink.look
+        workspace.look = ink.look
         needsDisplay = true
     }
 
     func show(_ words: BarWords) {
+        if let title = words.workspace, workspace.title != title {
+            workspace.title = title
+            workspaceTip.text = title
+        }
+        workspace.isHidden = words.workspace == nil
+        inWords.isHidden = workspace.isHidden
         place.stringValue = words.place
         placeTip.text = words.place
         state.stringValue = words.state ?? ""
@@ -208,10 +233,18 @@ final class WorkbenchBar: NSView {
         let glyphWidth = glyph.isHidden ? 0 : glyph.side, stateWidth = state.isHidden ? 0 : Double(state.fittingSize.width)
         let stateRoom = glyphWidth + stateWidth + (glyphWidth > 0 && stateWidth > 0 ? 6 : 0)
         let end = (segment.map { $0 - 12 } ?? filesStart - 10) - (stateRoom > 0 ? stateRoom + 10 : 0)
-        let placeWidth = min(Double(place.fittingSize.width), end - Self.leading)
+        var lead = Self.leading
+        if !workspace.isHidden {
+            lead = label(inWords, inkAt: lead, width: Double(inWords.fittingSize.width)) + 4
+            workspace.widest = max(0, min(Self.workspaceWidest, (end - lead) / 2))
+            let size = workspace.intrinsicContentSize
+            put(workspace, workspace.frame(forAlignmentRect: NSRect(x: lead, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))))
+            lead += Double(size.width) + 6
+        }
+        let placeWidth = min(Double(place.fittingSize.width), end - lead)
         place.isHidden = placeWidth < 40
-        let wordsEnd = label(place, inkAt: Self.leading, width: placeWidth)
-        var x = place.isHidden ? Self.leading : wordsEnd + 10
+        let wordsEnd = label(place, inkAt: lead, width: placeWidth)
+        var x = place.isHidden ? lead : wordsEnd + 10
         if !glyph.isHidden {
             put(glyph, NSRect(x: x, y: middle - glyph.side / 2, width: glyph.side, height: glyph.side))
             x += glyph.side + 6
@@ -275,6 +308,7 @@ extension WorkbenchView {
     func showBar() {
         bar.isHidden = model.tabs.isEmpty
         guard let tab = model.selectedTab else { return }
+        if let pane = model.panes[tab.focused], pane.form == .newChat { bar.workspace.menu = workspaceMenu(for: pane) }
         bar.show(barWords(of: tab))
         bar.showFiles(filesCommand, shown: filesPanelShown)
         let files = filesPanelShown ? tabViews[tab.id]?.files : nil

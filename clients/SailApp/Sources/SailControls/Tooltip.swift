@@ -203,6 +203,7 @@ public final class Tooltip: NSResponder {
 
     private var anchorIsCut: Bool {
         guard let anchor else { return false }
+        if let button = anchor as? SailButton { return button.isCut }
         return Double(anchor.intrinsicContentSize.width) > Double(anchor.alignmentRect(forFrame: anchor.frame).width) + 0.5
     }
 

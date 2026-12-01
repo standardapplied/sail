@@ -6,12 +6,14 @@ import SailLook
 
 /// The composer's mode control (4g): the mode in force in the person's words, a pop-up of the
 /// chat's own modes, each with what it does and the harness's own name for it, the one in force
-/// checked. It changes only between turns: dimmed while one is open, its tooltip saying why.
+/// checked. It changes only between turns: dimmed while one is open, its tooltip saying why. Where
+/// the chat's modes could not be read it says so, its menu offering Try Again.
 @MainActor
 final class ModeMenu: NSObject {
     let button: SailButton
     var onChoose: @MainActor (String) -> Void = { _ in }
-    private var shown: (modes: [AgentMode], mode: String)?
+    var onRetry: @MainActor () -> Void = {}
+    private var shown: (modes: [AgentMode], mode: String, unread: Bool)?
     private let ink: ChatInk
 
     init(ink: ChatInk) {
@@ -20,12 +22,14 @@ final class ModeMenu: NSObject {
         super.init()
     }
 
-    /// `modes`, `mode` in force, offered while `changes`; nothing while the chat has no modes.
-    func show(_ modes: [AgentMode], mode: String, changes: Bool) {
-        button.isEnabled = changes
-        button.why = changes ? nil : ChatWords.modeWaits
-        guard shown.map({ $0.modes != modes || $0.mode != mode }) ?? true else { return }
-        shown = (modes, mode)
+    /// `modes`, `mode` in force, offered while `changes`; nothing while the chat has no modes;
+    /// `unread`, that they could not be read, with Try Again.
+    func show(_ modes: [AgentMode], mode: String, changes: Bool, unread: Bool) {
+        button.isEnabled = changes || unread
+        button.why = changes || unread ? nil : ChatWords.modeWaits
+        guard shown.map({ $0.modes != modes || $0.mode != mode || $0.unread != unread }) ?? true else { return }
+        shown = (modes, mode, unread)
+        guard !unread else { return showUnread() }
         button.title = modes.first { $0.mode == mode }?.label ?? mode
         let menu = NSMenu()
         for each in modes {
@@ -42,9 +46,26 @@ final class ModeMenu: NSObject {
         button.menu = menu
     }
 
+    private func showUnread() {
+        button.title = ChatWords.modesUnread
+        let menu = NSMenu(), again = NSMenuItem(title: ChatWords.tryAgain, action: #selector(retry), keyEquivalent: "")
+        again.target = self
+        menu.addItem(again)
+        button.menu = menu
+    }
+
     /// The modes it offers; none while the chat has none.
     var offers: [AgentMode] {
         shown?.modes ?? []
+    }
+
+    /// Whether it shows: the chat has modes, or they could not be read.
+    var shows: Bool {
+        !offers.isEmpty || shown?.unread == true
+    }
+
+    @objc func retry() {
+        onRetry()
     }
 
     @objc func chose(_ item: NSMenuItem) {

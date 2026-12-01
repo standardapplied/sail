@@ -111,6 +111,11 @@ public struct RunnerSessions: Codable, Equatable, Sendable {
     public func live(for handle: String) -> [RunnerSession] {
         sessions.filter { $0.live && $0.opener == handle && $0.agent?.signIn != true }
     }
+
+    /// The live chats `handle` opened, in the listing's order (newest first).
+    public func liveChats(for handle: String) -> [ChatRow] {
+        chats.filter { $0.live && $0.opener == handle }
+    }
 }
 
 /// One terminal session on the runner: whether it lives, how many clients it has, who holds its
