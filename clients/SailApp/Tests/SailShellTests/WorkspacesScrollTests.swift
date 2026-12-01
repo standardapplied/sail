@@ -444,18 +444,6 @@ import Testing
 
     struct Unshown: Error {}
 
-    /// N2: the card's edge is drawn over the panel's leading edge in dark, so there the chosen bar
-    /// starts a hairline in, clear of it; in light, with no edge, at the panel's edge; a change of
-    /// look moves it.
-    @Test func theChosenBarStartsClearOfTheCardsEdge() throws {
-        let panel = LeftPanel(look: .dark, mono: try LabelFont(directory: LookTests.fonts))
-        #expect(Look.dark.cardEdge != nil && near(panel.list.barInset, Look.hairline), "dark: the bar starts \(panel.list.barInset) pt in")
-        panel.look = .light
-        #expect(Look.light.cardEdge == nil && near(panel.list.barInset, 0), "light: the bar starts \(panel.list.barInset) pt in")
-        panel.look = .dark
-        #expect(near(panel.list.barInset, Look.hairline), "back in dark: the bar starts \(panel.list.barInset) pt in")
-    }
-
     /// The loading panel lists this Mac's workspaces under its name, then keeps the control plane's head, with no count, over
     /// its skeleton rows; each head starts 14 pt in, its icon first, as the design's panel draws it.
     @Test(arguments: [Look.light, .dark])

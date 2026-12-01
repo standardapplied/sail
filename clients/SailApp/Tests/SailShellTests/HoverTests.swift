@@ -138,7 +138,7 @@ import Testing
     }
 
     /// A rail item under the pointer takes the hover fill on its wash and its icon in ink; the
-    /// chosen one keeps its own wash.
+    /// chosen one keeps its tile.
     @Test func aRailItemUnderThePointerTakesTheHoverFill() throws {
         let look = Look.light, rail = Rail(look: look)
         rail.show(.workspaces)
@@ -147,7 +147,7 @@ import Testing
         Hover.put(over: sessions, true)
         Hover.put(over: workspaces, true)
         #expect(rail.wash(.sessions)?.layer?.backgroundColor == NSColor(look.fillHover).cgColor, "the item under the pointer is not washed")
-        #expect(rail.wash(.workspaces)?.layer?.backgroundColor == NSColor(Tint(look.chromeWash)).cgColor, "the chosen item lost its wash")
+        #expect(rail.wash(.workspaces)?.layer?.backgroundColor == NSColor(look.fillChosen).cgColor, "the chosen item lost its tile")
         let cell = try #require(sessions.cell)
         cell.highlight(true, withFrame: sessions.bounds, in: sessions)
         #expect(rail.wash(.sessions)?.layer?.backgroundColor == NSColor(look.fillPressed).cgColor, "a click's press drew no pressed fill")

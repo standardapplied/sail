@@ -8,59 +8,49 @@ import Testing
 
 /// Rows, tiles, banners, empty tiles and where a tooltip goes, as the component sheet draws them.
 @Suite struct RowAndNoticeTests {
-    /// On paper no row is filled at rest: chosen, it has the bar and its name at full weight; under
-    /// the pointer, its name at full weight and its actions; the create row open has the bar; refused,
-    /// nothing; under way, its progress line.
     /// The files tree's row, as the files mockup's third pass draws it: 24 pt, 6 pt in from both
     /// sides with 5 pt corners, its content 4 pt in and 12 pt further each level, 9 pt from its
-    /// trailing end (its ⋯ under the bar's), the 2 x 14 bar.
+    /// trailing end (its ⋯ under the bar's).
     @Test func theTreeRowIsTheFilesMockups() {
         let tree = RowStyle.tree
-        #expect([tree.height, tree.head, tree.margin, tree.leading, tree.trailing, tree.radius, tree.bar] == [24, 24, 6, 4, 9, 5, 14] && !tree.hairline)
+        #expect([tree.height, tree.head, tree.margin, tree.leading, tree.trailing, tree.radius] == [24, 24, 6, 4, 9, 5] && !tree.hairline)
         #expect(RowStyle.indent == 12)
     }
 
+    /// No row is filled at rest: chosen, it is on the chosen tile with its name at full weight;
+    /// under the pointer, its name at full weight and its actions; the create row open for a name is
+    /// drawn chosen; refused, nothing; under way, its progress line.
     @Test func eachRowStateIsTheSheets() {
         let rest = RowPaint(RowState())
-        #expect(!rest.bar && !rest.strong && !rest.actions && rest.fill(.light) == nil)
+        #expect(!rest.chosen && !rest.strong && !rest.actions && rest.fill(.light) == nil)
         let hovered = RowPaint(RowState(hovered: true))
-        #expect(!hovered.bar && hovered.strong && hovered.actions)
-        for chosen in [RowPaint(RowState(chosen: true)), RowPaint(RowState(chosen: true, emphasized: true, hovered: true))] {
-            #expect(chosen.bar && chosen.strong && chosen.actions, "the chosen row is not found by its bar and its weight")
+        #expect(!hovered.chosen && hovered.strong && hovered.actions)
+        for chosen in [RowPaint(RowState(chosen: true)), RowPaint(RowState(chosen: true, hovered: true))] {
+            #expect(chosen.chosen && chosen.strong && chosen.actions, "the chosen row is not found by its tile and its weight")
         }
-        #expect(RowPaint.naming.bar && !RowPaint.refused.bar && !RowPaint.refused.actions && RowPaint.creating.progress && RowPaint.creating.actions)
+        #expect(RowPaint.naming.chosen && !RowPaint.refused.chosen && !RowPaint.refused.actions && RowPaint.creating.progress && RowPaint.creating.actions)
     }
 
-    /// Only the row under the pointer is filled, with the hover fill (Mast's `--surface-hover`),
-    /// chosen or not; at rest, chosen, or drawn by a paint of its own, none is.
+    /// A chosen row is on the chosen tile, under the pointer or not; one under the pointer alone on
+    /// the hover fill (Mast's `--surface-hover`); at rest, refused or under way, none is filled.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func onlyTheRowUnderThePointerIsFilled(_ name: String, _ look: Look) {
-        for state in [RowState(hovered: true), RowState(chosen: true, emphasized: true, hovered: true)] {
-            #expect(RowPaint(state).fill(look) == look.fillHover, "\(name): \(state) is not filled")
+    func aChosenRowIsOnTheTileAndAHoveredOneOnTheHoverFill(_ name: String, _ look: Look) {
+        #expect(RowPaint(RowState(hovered: true)).fill(look) == look.fillHover, "\(name): the row under the pointer is not on the hover fill")
+        for paint in [RowPaint(RowState(chosen: true)), RowPaint(RowState(chosen: true, hovered: true)), .naming] {
+            #expect(paint.fill(look) == look.fillChosen, "\(name): \(paint) is not on the chosen tile")
         }
-        for paint in [RowPaint(RowState()), RowPaint(RowState(chosen: true, emphasized: true)), .naming, .refused, .creating] {
+        for paint in [RowPaint(RowState()), .refused, .creating] {
             #expect(paint.fill(look) == nil, "\(name): \(paint) is filled")
         }
     }
 
-    /// M1: the chosen row's bar says whether its list holds the keys, as macOS's selection does: in
-    /// the accent while it does, in the quiet `barIdle` while it does not; the create row's bar is
-    /// in the accent, its field holding the keys.
-    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func theBarSaysWhichListHoldsTheKeys(_ name: String, _ look: Look) {
-        let keys = RowPaint(RowState(chosen: true, emphasized: true)), away = RowPaint(RowState(chosen: true))
-        #expect(keys.bar && keys.keys && away.bar && !away.keys, "\(name): the bar does not tell the keys")
-        #expect(keys.barInk(look) == Tint(look.accent) && away.barInk(look) == look.barIdle && look.barIdle.rgb != look.accent, "\(name): \(keys.barInk(look)), \(away.barInk(look))")
-        #expect(RowPaint.naming.keys && RowPaint.naming.barInk(look) == Tint(look.accent))
-    }
-
     @Test func theTwoRowStylesAreTheSheets() {
         let sidebar = RowStyle.sidebar, list = RowStyle.list
-        #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius, sidebar.bar] == [30, 6, 6, 5, 14])
+        #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius] == [30, 6, 6, 5])
         #expect(list.head == 34 && sidebar.head == 30 && Look.Tracking.eyebrow == 0.2)
         #expect(sidebar.trailing == 6 && RowStyle.disclosure == 12 && RowStyle.gap == 7)
-        #expect([list.height, list.margin, list.leading, list.trailing, list.radius, list.bar] == [52, 0, 20, 12, 0, 24])
-        #expect(list.hairline && !sidebar.hairline && RowStyle.barWidth == 2)
+        #expect([list.height, list.margin, list.leading, list.trailing, list.radius] == [52, 0, 20, 12, 0])
+        #expect(list.hairline && !sidebar.hairline)
     }
 
     /// Every project's tile is the same outlined well (the owner, 19 Nov 2026): no fill, the strong
