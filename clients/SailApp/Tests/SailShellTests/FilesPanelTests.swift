@@ -755,9 +755,9 @@ import Testing
     /// The owner, 1 Dec: "Mast also has a way to say 'Open as root' and the ability to go back up one
     /// level". A folder's menu offers Open as Root first, a file's does not; picked, the folder's
     /// listing is asked and the tree stays until it comes, then shows that folder alone from its
-    /// top, an open name field closed and the keys back in the tree. Up One Level goes back, the
-    /// folder walked up from chosen. A refused root is said in the line and the tree stays where it
-    /// was; not connected, nothing is asked and that is said.
+    /// top, an open name field closed (one in that very folder too) and the keys back in the tree.
+    /// Up One Level goes back, the folder walked up from chosen. A refused root is said in the line
+    /// and the tree stays where it was; not connected, nothing is asked and that is said.
     @Test func openAsRootAndUpOneLevelMoveTheRootAndARefusedOneMovesNothing() throws {
         let played = try FilesChangeTests.Played([Self.folder("src"), Self.folder("locked"), Self.file("README.md")])
         let panel = played.panel, src = Self.root + "/src", locked = Self.root + "/locked"
@@ -768,8 +768,8 @@ import Testing
         }
         let folderOffers = try menu(src), fileOffers = try menu(Self.root + "/README.md")
         #expect(folderOffers.first == "Open as Root" && !fileOffers.contains("Open as Root"), "src offers \(folderOffers), README.md \(fileOffers)")
-        panel.newFile(nil)
-        #expect(panel.nameRow?.holdsKeys == true)
+        panel.beginNew(folder: false, at: FileName(src))
+        #expect(panel.nameRow?.holdsKeys == true && panel.naming?.folder == FileName(src))
         played.sent = []
         try LocalWorkspacesViewTests.pick("Open as Root", in: try Self.rowMenu(src, in: panel))
         let asked = try #require(played.sent.compactMap { if case let .filesList(id, path) = $0, path == FileName(src) { id } else { nil } }.first, "Open as Root asked nothing: \(played.sent)")
