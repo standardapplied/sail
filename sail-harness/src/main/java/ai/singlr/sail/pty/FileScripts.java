@@ -727,10 +727,12 @@ final class FileScripts {
    * folder into its stage before the stage holds anything, so a stage read empty is kept while its
    * staging works in its folder, its stage or under it, and one read holding something while any
    * process works in it or under it; whatever the staging did between the two reads, the sweep sees
-   * it. A record whose stage is gone and whose staging's process is gone too, what every drop
-   * landed and removed leaves, is dropped with no look at all, so a drop's own sweep before it is
-   * ready forks only to read and drop it, as it did before stages were recorded first. Nothing is
-   * swept while {@code ~/.sail}, its drops folder or the records' folder is a link ({@code
+   * it. A stage read gone whose staging does not work there is read again before its record is
+   * dropped, as a staging killed between the two reads may have made it, and a dead staging makes
+   * nothing more. A record whose stage is gone and whose staging's process is gone too, what every
+   * drop landed and removed leaves, is dropped with no look at all, so a drop's own sweep before it
+   * is ready forks only to read and drop it, as it did before stages were recorded first. Nothing
+   * is swept while {@code ~/.sail}, its drops folder or the records' folder is a link ({@code
    * unlinked}), so a sweep never follows one out; a stage is removed with what it holds, a link in
    * it as itself.
    */
@@ -756,6 +758,7 @@ final class FileScripts {
           case $staging in ''|*[!0-9]*) staging=none ;; esac
           if [ ! -e "$old" ] && [ ! -L "$old" ]; then
             [ ! -e "/proc/$staging" ] || ! working "$old" "$staging" || continue
+            [ ! -e "$old" ] && [ ! -L "$old" ] || continue
           elif [ -d "$old" ] && [ ! -L "$old" ]; then
             [ "$(realpath -e -- "${old%%/*}" 2>/dev/null)" = "${old%%/*}" ] || { rm -f -- "$record"; continue; }
             [ -z "$(ls -A -- "$old")" ] || staging=none
@@ -821,7 +824,7 @@ final class FileScripts {
           made+=.part
           stage= record=
           trap '[ -z "$stage" ] || rm -rf --one-file-system -- "$stage"; [ -z "$record" ] || rm -f -- "$record"' EXIT
-          { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -s -- "$made" "$stages/${made##*/%1$s}.$$" 2>/dev/null || exit 21
+          { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -sT -- "$made" "$stages/${made##*/%1$s}.$$" 2>/dev/null || exit 21
           record=$stages/${made##*/%1$s}.$$
           mkdir -m 700 -- "$made" 2>/dev/null || exit 21
           stage=$made

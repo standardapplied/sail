@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import ai.singlr.sail.engine.Child;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,8 +38,10 @@ import org.junit.jupiter.api.io.TempDir;
 class DropSweepTest {
 
   /**
-   * A staging's steps in its folder ({@code $1} its stage), made up to step {@code $3}, then one
-   * more once told to on {@code $2/go}, said done on {@code $2/ack}; it then stays until ended.
+   * A staging's steps in its folder ({@code $1} its stage), made up to step {@code $3}, then on to
+   * step {@code $4} once told to on {@code $2/go}; killed there when {@code $5} says so, else said
+   * done on {@code $2/ack}, and it stays until ended. It holds {@code $2/ack} open, so a reader
+   * waiting there is answered by its death too.
    */
   private static final String STAGING =
       """
@@ -52,11 +55,13 @@ class DropSweepTest {
       }
       stage=$1
       mkfifo "$2/go" "$2/ack"
+      exec 3<> "$2/ack"
       for ((i = 1; i <= $3; i++)); do step "$i"; done
       echo ready
       read -r _ < "$2/go"
-      step $(($3 + 1))
-      echo > "$2/ack"
+      for ((i = $3 + 1; i <= $4; i++)); do step "$i"; done
+      [ "$5" != killed ] || kill -KILL $$
+      echo >&3
       read -r _
       """;
 
@@ -245,15 +250,25 @@ class DropSweepTest {
    * A staging moves forward one step (makes its stage, enters it, writes in it, enters its {@code
    * d}) while a sweep looks at its record, before each of the sweep's own steps in turn: the sweep
    * never takes its stage nor drops its record, and once the staging is gone, nothing is left that
-   * the next sweep does not find.
+   * the next sweep does not find. A staging that had made nothing makes its stage and goes on to
+   * each later step, and is killed there, before the sweep's next step: its stage is never left
+   * without its record, so the next sweep removes both.
    */
   @Test
   void aSweepNeverTakesAStageWhoseStagingMovesOnWhileItLooks() throws Exception {
+    record Move(int from, int to, boolean killed) {}
+    var moves = new ArrayList<Move>();
+    for (var step = 0; step < 4; step++) {
+      moves.add(new Move(step, step + 1, false));
+    }
+    for (var step = 1; step <= 4; step++) {
+      moves.add(new Move(0, step, true));
+    }
     var stages = Files.createDirectories(home.resolve(DropStage.DROPS).resolve(".stages"));
     var stage = workspace.resolve(FileScripts.SAVING + "Moving0001.part");
-    for (var step = 0; step < 4; step++) {
+    for (var move : moves) {
       for (var at = 1; ; at++) {
-        var probe = Files.createDirectory(dir.resolve("probe-" + step + "-" + at));
+        var probe = Files.createDirectory(dir.resolve("probe-" + moves.indexOf(move) + "-" + at));
         var staging =
             new ProcessBuilder(
                     "bash",
@@ -262,7 +277,9 @@ class DropSweepTest {
                     "staging",
                     stage.toString(),
                     probe.toString(),
-                    String.valueOf(step))
+                    String.valueOf(move.from()),
+                    String.valueOf(move.to()),
+                    move.killed() ? "killed" : "")
                 .directory(workspace.toFile())
                 .start();
         processes.add(staging);
@@ -281,12 +298,22 @@ class DropSweepTest {
                 false)) {
           assertEquals(0, sweep.status());
         }
-        var where = "a staging from step " + step + ", moving on before the sweep's step " + at;
-        assertTrue(Files.isSymbolicLink(record), where + ": its record is kept");
-        assertEquals(
-            step > 0 || Files.exists(moved),
-            Files.isDirectory(stage),
-            where + ": its stage is kept");
+        var where =
+            "a staging from step " + move.from() + ", moving on before the sweep's step " + at;
+        if (move.killed()) {
+          assertTrue(
+              Files.isSymbolicLink(record) || !Files.exists(stage, LinkOption.NOFOLLOW_LINKS),
+              where
+                  + ", killed at step "
+                  + move.to()
+                  + ": its stage is not left without its record");
+        } else {
+          assertTrue(Files.isSymbolicLink(record), where + ": its record is kept");
+          assertEquals(
+              move.from() > 0 || Files.exists(moved),
+              Files.isDirectory(stage),
+              where + ": its stage is kept");
+        }
         Child.end(staging);
         sweep(List.of());
         assertEquals(List.of(), names(workspace), where);

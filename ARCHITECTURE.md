@@ -4542,8 +4542,12 @@ ticket for the person's own running workspace. The control plane carries no byte
   staging only moves forward (its folder, then its stage, before the stage holds anything), so
   one read empty is kept while its staging works in its folder, its stage or under it, and one
   read holding anything while any process works in it or under it, whatever the staging did
-  between the two reads; a record whose stage and staging are both gone (every drop landed and
-  removed leaves one) is dropped with no look at all. The staging names its stage with the shell's
+  between the two reads; a stage read gone whose staging does not work there is read once more
+  before its record is dropped, as a staging killed between the reads may have made it and a dead
+  one makes nothing more; a record whose stage and staging are both gone (every drop landed and
+  removed leaves one) is dropped with no look at all. The record is made with `ln -sT`, so a link
+  put at its name refuses the staging rather than having the record written into the folder it
+  points to. The staging names its stage with the shell's
   own `RANDOM` and writes its `.gitignore` with no subshell, so before `ready` it runs only
   `realpath`, `readlink` and `rm` (for a record a landed drop left), `df`, `ln` and `mkdir` twice,
   and forks three shells (`aStagingRunsOnlyTheseProgramsAndShellsBeforeItIsReady`): each more is

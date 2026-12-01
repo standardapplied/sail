@@ -78,6 +78,32 @@ class DropLinksTest {
   }
 
   /**
+   * A link to a folder put at the name of a staging's record before it is written refuses the
+   * staging: no record is written into that folder, and no stage is made.
+   */
+  @Test
+  void stagingNeverWritesItsRecordThroughALinkInItsPlace() throws Exception {
+    var record = "\"$stages/${made##*/" + FileScripts.SAVING + "}.$$\"";
+    try (var staging =
+        files.start(
+            FileScriptsTest.CONTAINER,
+            plantedAfter(
+                FileScripts.DROP_STAGE,
+                "2>/dev/null; } && ln ",
+                "2>/dev/null; } && ln -s -- '" + outside + "' " + record + " && ln "),
+            List.of(workspace.toString()),
+            false,
+            "0",
+            "folder",
+            "")) {
+      assertEquals(null, staging.field(), "nothing is staged");
+      assertEquals(FileScripts.NOT_PERMITTED, staging.status());
+    }
+    assertUntouched();
+    assertEquals(List.of(), listed(workspace), "no stage is made");
+  }
+
+  /**
    * A landing whose stage's {@code d} is a link moves nothing; one whose item is a link moves the
    * link itself into the folder, never what it points to.
    */
