@@ -42,8 +42,9 @@ public final class Child {
   /**
    * Starts {@code builder}'s child, gives it {@code input} and closes its stdin, reads its stdout
    * and stderr to their ends on threads of their own, closing each, and waits for it within {@code
-   * patience}; a child still running then is ended and fails the test. A child that ends without
-   * taking its input says so itself, by its status or its words.
+   * patience}; a child still running then is ended with every process it started, which would
+   * otherwise hold its streams open, and fails the test. A child that ends without taking its input
+   * says so itself, by its status or its words.
    */
   public static Ended run(ProcessBuilder builder, String input, Duration patience)
       throws IOException, InterruptedException {
@@ -57,7 +58,7 @@ public final class Child {
     }
     var ended = process.waitFor(patience.toMillis(), TimeUnit.MILLISECONDS);
     if (!ended) {
-      process.destroyForcibly();
+      ShellExecutor.destroyWithDescendants(process);
       process.waitFor();
     }
     var said = new Ended(ended ? process.exitValue() : -1, read(stdout), read(stderr));
