@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
@@ -293,6 +294,59 @@ class DropResumeTest {
         new PtyMessage.DropEnd());
     assertEquals(new PtyMessage.DropLanded(List.of("a.txt")), again.answer());
     assertEquals("aaabbb", Files.readString(bench.workspace.resolve("a.txt")));
+  }
+
+  /**
+   * A resume's line splits its time on the drops' clock: the person's permission asked, its claim,
+   * the old connection's letting go waited on within the claim, and the whole until it was ready.
+   * The clock moves on by the next step each time the resuming thread, the one unnamed thread that
+   * reads it while the resume runs, has read it: its reads are the steps' signal. The old reader's
+   * reads say it took each frame, so the resume finds them held.
+   */
+  @Test
+  void aResumesLineTimesItsAskItsClaimAndItsTakeOverOnItsClock() throws Exception {
+    var clock = new ReaderClock();
+    var steps = new ConcurrentLinkedQueue<Duration>();
+    bench.drops =
+        bench.drops(
+            Drops.RESUMABLE,
+            Drops.IDLE,
+            () -> {
+              var at = clock.getAsLong();
+              var step = Thread.currentThread().getName().isEmpty() ? steps.poll() : null;
+              if (step != null) {
+                clock.now.addAndGet(step.toNanos());
+              }
+              return at;
+            },
+            new Later());
+    var client = bench.client("uday", "");
+    client.begin(into(bench.workspace, 1, 6, "a.txt"));
+    var transfer = assertInstanceOf(PtyMessage.DropReady.class, client.next()).transfer();
+    clock.awaitTaken("the reader to start");
+    client.send(file("a.txt", "aaabbb"));
+    clock.awaitTaken("the entry");
+    client.send(bytes("aaa"));
+    clock.awaitTaken("the bytes");
+    steps.addAll(
+        List.of(
+            Duration.ofMillis(200),
+            Duration.ofMillis(300),
+            Duration.ofMillis(700),
+            Duration.ofMillis(100)));
+    var again = bench.client("uday", "");
+    again.resume(transfer);
+    assertEquals(new PtyMessage.DropProgress(0, 3), again.next());
+    bench.awaitLogged(
+        () -> bench.lines.stream().anyMatch(line -> line.startsWith("drop-resumed ")),
+        "the resume's line");
+    assertEquals(
+        List.of(
+            "drop-resumed uday acme-dock ask_ms=200 claim_ms=400 park_wait_ms=700 ready_ms=1300"),
+        bench.lines.stream().filter(line -> line.startsWith("drop-resumed ")).toList());
+    assertTrue(steps.isEmpty(), "the resume read the clock once per step");
+    again.send(new PtyMessage.DropCancel());
+    bench.awaitNoDrop();
   }
 
   /**
