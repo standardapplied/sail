@@ -67,7 +67,7 @@ public final class TerminalPane: NSView {
     private let tickets: (any TicketSource)?
     /// The person the pane's runner session is reached as, empty when no one is named.
     let person: String
-    private var keyboard = Keyboard()
+    private var keyboard = Keyboard(on: .mac)
     /// A key typed while the keyboard is elsewhere was refused, and said: once until it moves again.
     private var refusedSaid = false
     /// Says a refused key: the system's alert sound, as a Mac says a key that goes nowhere.

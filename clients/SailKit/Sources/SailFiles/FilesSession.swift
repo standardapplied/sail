@@ -4,6 +4,19 @@ import SailTerminal
 import SailTerminalWire
 import Synchronization
 
+/// Where a files panel's tree is read from: a workspace's files connection on the runner
+/// (``FilesSession``), or this Mac's disk (``LocalFiles``). Either says what happens and answers
+/// what the tree asks in the same frames, so one tree and one panel serve both.
+public protocol FilesSource: AnyObject, Sendable {
+    var events: AsyncStream<FilesSession.Event> { get }
+    func start()
+    func send(_ frames: [Frame])
+    func reconnectNow()
+    func close()
+}
+
+extension FilesSession: FilesSource {}
+
 /// A workspace's files connection: through the runner's terminal door with a files ticket, kept up
 /// through drops on the same reconnect waits a terminal rides (``ReconnectWaits``). It says what
 /// happens and hands on every frame the host sends, a listing's pages gathered and sorted once on its

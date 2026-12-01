@@ -19,7 +19,7 @@ let package = Package(
     dependencies: [.package(path: "../SailKit")],
     targets: [
         .target(name: "SailLook", dependencies: [kit("SailDesign"), kit("SailSurface"), kit("SailVT")], swiftSettings: strict),
-        .target(name: "SailControls", dependencies: ["SailLook"], swiftSettings: strict),
+        .target(name: "SailControls", dependencies: ["SailLook", kit("SailAPI")], swiftSettings: strict),
         .target(name: "SailRenderer", dependencies: ["SailLook", kit("SailSurface"), kit("SailVT")], swiftSettings: strict),
         .target(
             name: "SailTerminalView",

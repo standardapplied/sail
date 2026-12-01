@@ -26,15 +26,14 @@ public enum AccountPage {
         }
     }
 
-    public static let thisMac = "This Mac"
     /// The groups' list heads, and Try Again's word while a check is under way.
     public static let controlPlane = "Control plane", passkeysHead = "Passkeys", keysHead = "Keys", trying = "Trying"
     /// A row's detail while its removal is under way.
     public static let removing = "Removing"
 
-    /// The control plane not answering, said in its group: what is so, then what to do.
-    public static func unreachable(at host: String) -> [String] {
-        ["Sail cannot reach \(host).", "Check that this Mac is on its network."]
+    /// The control plane not answering, said in its group on `device`: what is so, then what to do.
+    public static func unreachable(at host: String, on device: Device) -> [String] {
+        ["Sail cannot reach \(host).", "Check that \(device.this) is on its network."]
     }
 
     /// When the session ends: how long is left, and `until`, its day and time, for the line's
@@ -74,17 +73,18 @@ public enum AccountPage {
         }
     }
 
-    /// A passkey of the caller's: its label, "This Mac" on the one this session signed in with, and
-    /// when it was last used, or added before its first use.
+    /// A passkey of the caller's: its label, "This Mac" on the one this session signed in with
+    /// (`current`), and when it was last used, or added before its first use.
     public struct PasskeyRow: Equatable, Sendable {
         public let id: String
         public let label: String
-        public let thisMac: Bool
+        public let current: Bool
         public let detail: String
+        let device: Device
 
         /// Its detail as its row says it: "This Mac · last used today" on this Mac's own.
         public var said: String {
-            thisMac ? "\(AccountPage.thisMac) · \(AccountPage.lowered(detail))" : detail
+            current ? "\(device.thisAtStart) · \(AccountPage.lowered(detail))" : detail
         }
 
         public var removing: Question {
@@ -97,13 +97,13 @@ public enum AccountPage {
 
     /// A row per passkey, in the server's order: "Last used today", or "Added 12 November" before
     /// its first use, the day alone within this year.
-    public static func passkeyRows(_ passkeys: [OwnPasskey], now: Date, clock: Clock = Clock()) -> [PasskeyRow] {
+    public static func passkeyRows(_ passkeys: [OwnPasskey], now: Date, clock: Clock = Clock(), on device: Device) -> [PasskeyRow] {
         let calendar = clock.calendar
         let day = { (date: Date) in clock.day(date, year: calendar.component(.year, from: date) != calendar.component(.year, from: now)) }
         return passkeys.map { passkey in
             let used = passkey.lastUsedAt.map { last in calendar.isDate(last, inSameDayAs: now) ? "today" : day(last) }
             let detail = used.map { "Last used \($0)" } ?? "Added \(day(passkey.createdAt))"
-            return PasskeyRow(id: passkey.id, label: passkey.label, thisMac: passkey.current, detail: detail)
+            return PasskeyRow(id: passkey.id, label: passkey.label, current: passkey.current, detail: detail, device: device)
         }
     }
 

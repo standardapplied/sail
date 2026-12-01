@@ -1,3 +1,4 @@
+#if LOCAL_HOST
 import Foundation
 import SailAPI
 import SailKitTestSupport
@@ -145,3 +146,4 @@ struct RealLocalHost {
         return (session, watch)
     }
 }
+#endif

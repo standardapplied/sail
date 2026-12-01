@@ -38,7 +38,7 @@ public enum EndOutcome: Equatable, Sendable {
     /// tab, a quit and a sign-out say it in.
     public static func mayStillRun(_ tab: String, _ why: [String], onThisMac: Bool = false) -> String {
         let (place, after) = onThisMac
-            ? ("this Mac", "If it is, it keeps running until someone ends it, and Sail opens it as a tab of its own at its next launch.")
+            ? (Device.mac.this, "If it is, it keeps running until someone ends it, and Sail opens it as a tab of its own at its next launch.")
             : ("the runner", "If it is, it keeps running there, and keeps its workspace running, until someone ends it or stops the workspace.")
         return (["\(tab) may still be running on \(place)."] + why + [after]).joined(separator: " ")
     }
@@ -77,8 +77,11 @@ extension Door {
         return ended ?? .unconfirmed([said])
     }
 
+    /// The local host, which only a Mac runs.
+    private static let localHost = "\(Device.mac.thisAtStart)'s terminal host"
+
     private var answerer: String {
-        if case .runner = self { "The runner" } else { "This Mac's terminal host" }
+        if case .runner = self { "The runner" } else { Self.localHost }
     }
 
     /// What a failed end comes to. This Mac's host refuses a Kill of a session it no longer holds
@@ -89,9 +92,9 @@ extension Door {
         guard case let .local(address) = self else { return .of(error) }
         switch error {
         case let .unreachable(reason):
-            return .unconfirmed(["This Mac's terminal host could not be reached (\(reason)); if it has stopped, this terminal ended with it."])
+            return .unconfirmed(["\(Self.localHost) could not be reached (\(reason)); if it has stopped, this terminal ended with it."])
         case .closed:
-            return .unconfirmed(["This Mac's terminal host hung up; if it has stopped, this terminal ended with it."])
+            return .unconfirmed(["\(Self.localHost) hung up; if it has stopped, this terminal ended with it."])
         case .refused:
             guard let listed = try? await SessionListing.sessions(at: address, timeout: timeout),
                   !listed.contains(where: { $0.name == session && $0.live })

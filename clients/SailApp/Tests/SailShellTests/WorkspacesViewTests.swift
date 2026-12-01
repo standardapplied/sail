@@ -59,7 +59,7 @@ import Testing
 
     /// The page `rows` make of harbor, listed for `person` (uday, an admin).
     static func page(_ rows: [WorkspaceRow], template: TemplateState = .ready, for person: WorkspacesModel.Person = Self.uday) -> WorkspacesModel.Page? {
-        var model = WorkspacesModel(person: person)
+        var model = WorkspacesModel(person: person, on: .mac)
         let harbor = ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(template))
         let request = model.projectsListed(.success(ProjectList(projects: [harbor], total: 1))) ?? 0
         model.listed(.success(WorkspaceList(project: "harbor", workspaces: rows)), request: request, at: Date())
@@ -599,7 +599,7 @@ import Testing
     /// width it would like (its card's 440 pt, a centred empty state's) holds the window wider.
     @Test func theNarrowestCardIsReachedWhateverIsShown() async throws {
         let (view, window, _) = try await Self.listed()
-        var none = WorkspacesModel(person: Self.uday)
+        var none = WorkspacesModel(person: Self.uday, on: .mac)
         none.projectsListed(.success(ProjectList(projects: [], total: 0)))
         guard case let .shown(_, .noProjects(empty)) = none.screen else { Issue.record("no empty state: \(none.screen)"); return }
         let shown: [(String, () -> Void)] = [
@@ -705,7 +705,7 @@ import Testing
             WorkspaceRow(name: "quay", instance: "harbor-quay", state: .known(.running), owner: "ana"),
         ]
         func model(_ steps: (inout WorkspacesModel) -> Void = { _ in }) -> WorkspacesModel.Page? {
-            var model = WorkspacesModel(person: Self.uday)
+            var model = WorkspacesModel(person: Self.uday, on: .mac)
             let harbor = ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(.ready))
             let request = model.projectsListed(.success(ProjectList(projects: [harbor], total: 1))) ?? 0
             model.listed(.success(WorkspaceList(project: "harbor", workspaces: rows)), request: request, at: Date())
@@ -734,7 +734,7 @@ import Testing
             ("no workspaces", Self.page([])),
             ("no template", Self.page([], template: .missing)),
         ]
-        var none = WorkspacesModel(person: Self.uday)
+        var none = WorkspacesModel(person: Self.uday, on: .mac)
         none.projectsListed(.success(ProjectList(projects: [], total: 0)))
         var scenes: [(String, () -> Void)] = pages.map { name, page in (name, { if let page { project.render(page) } }) }
         scenes.append(("loading", { project.renderLoading() }))
@@ -791,7 +791,7 @@ import Testing
     /// A failed refresh draws the control plane's names in the secondary ink, as the stale frame
     /// does, and leaves this Mac's workspaces, its tiles and its chosen row's bar as they are.
     @Test func aStalePanelSaysItsNamesInTheSecondaryInk() throws {
-        var model = WorkspacesModel(person: Self.uday)
+        var model = WorkspacesModel(person: Self.uday, on: .mac)
         model.projectsListed(.success(ProjectList(projects: [ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(.ready))], total: 1)))
         let asked = model.askingProjects()
         model.projectsListed(.failure(.unreachable("lost")), request: asked)

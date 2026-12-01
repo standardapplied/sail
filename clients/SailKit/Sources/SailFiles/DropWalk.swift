@@ -6,14 +6,14 @@ import Glibc
 import Foundation
 import SailTerminalWire
 
-/// The items of a drop as this Mac holds them, walked depth-first, as the runner takes a tree: each
+/// The items of a drop as this device holds them, walked depth-first, as the runner takes a tree: each
 /// top-level item, and a folder's entries right after it, in byte order. A link is skipped and
 /// counted, never followed; so is anything that is neither a file nor a folder; a `.DS_Store` is
 /// never sent; every name is sent NFC. The walk is made again for each pass (the totals, the
 /// stream, a resume) rather than held, so a drop holds one folder's names at a time however many
 /// items it has.
 struct DropWalk: Sendable {
-    /// One entry: where it is read on this Mac, how the runner is told of it, whether it is a
+    /// One entry: where it is read on this device, how the runner is told of it, whether it is a
     /// top-level item, and whether the walk's own `lstat` found it a placeholder
     /// iCloud has yet to download, which is refused by name and never opened, as opening one
     /// downloads it.
@@ -32,7 +32,7 @@ struct DropWalk: Sendable {
         var tops: [FileName] = []
     }
 
-    /// An item this Mac could not read as the walk found it, a folder it could not list among them,
+    /// An item this device could not read as the walk found it, a folder it could not list among them,
     /// so the drop cannot be whole.
     struct Unreadable: Error {
         let path: FileName
@@ -126,11 +126,11 @@ struct DropReader: ~Copyable {
     /// Why a file could not be read as the walk found it.
     enum Refusal: Error {
         case unreadable
-        case notOnThisMac
+        case notDownloaded
         case changed
     }
 
-    /// `SF_DATALESS` (xnu `sys/stat.h`): a file whose bytes are not on this Mac yet.
+    /// `SF_DATALESS` (xnu `sys/stat.h`): a file whose bytes are not on this device yet.
     private static let dataless: UInt32 = 0x4000_0000
 
     private let descriptor: Int32
@@ -143,10 +143,10 @@ struct DropReader: ~Copyable {
         let nanoseconds: Int
     }
 
-    /// `item` opened as the walk found it: refused as not on this Mac, unopened, when the walk found
+    /// `item` opened as the walk found it: refused as not downloaded, unopened, when the walk found
     /// it a placeholder.
     static func opened(_ item: DropWalk.Item) throws(Refusal) -> DropReader {
-        guard !item.placeholder else { throw .notOnThisMac }
+        guard !item.placeholder else { throw .notDownloaded }
         return try DropReader(item.local, as: item.entry)
     }
 

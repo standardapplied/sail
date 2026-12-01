@@ -75,7 +75,11 @@ public struct SignedIn: Equatable, Sendable {
 /// than Sail's is refused before the authenticator is asked.
 public struct Account: Sendable {
     public static let relyingParty = "sail.standardapplied.com"
-    public static let passkeyLabel = "Sail for Mac"
+    /// The name a passkey made on `device` is given.
+    public static func passkeyLabel(on device: Device) -> String {
+        "Sail for \(device.name)"
+    }
+
     /// How long Continue waits for a control plane's health before saying it cannot reach it. A
     /// reachable one answers within a few seconds even far away or over a relayed overlay: a name
     /// looked up, then TCP, TLS 1.3 and one small GET, four round trips of at most half a second
@@ -88,11 +92,12 @@ public struct Account: Sendable {
     private let connect: @Sendable (ControlPlane) -> any Transport
     private let longPoll: @Sendable (ControlPlane) -> any Transport
     private let reachWithin: Duration
+    private let device: Device
 
     /// Calls reach a control plane through `connect`, and a chat's reads, which the server holds,
     /// through `longPoll`, apart from every other call.
     public init(
-        authenticator: any PasskeyAuthenticator, vault: any TokenVault, reachWithin: Duration = Account.reachLimit,
+        authenticator: any PasskeyAuthenticator, vault: any TokenVault, on device: Device, reachWithin: Duration = Account.reachLimit,
         connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) },
         longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) }
     ) {
@@ -101,6 +106,7 @@ public struct Account: Sendable {
         self.connect = connect
         self.longPoll = longPoll
         self.reachWithin = reachWithin
+        self.device = device
     }
 
     /// The control plane `typed` names, once it answers Sail's health within `reachWithin`: one
@@ -154,7 +160,7 @@ public struct Account: Sendable {
             throw AccountRefusal(error, signingIn: false, at: plane)
         }
         let finish = try built { () throws(SailError) in
-            try Endpoint.registrationFinish(ticket: ticket, challengeId: ceremony.challengeId, made, label: Self.passkeyLabel)
+            try Endpoint.registrationFinish(ticket: ticket, challengeId: ceremony.challengeId, made, label: Self.passkeyLabel(on: device))
         }
         return try await call(finish, on: transport, at: plane, step: .enrolling)
     }

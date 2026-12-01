@@ -367,7 +367,7 @@ import Testing
     func theEmptyStatesCreateProjectIsMirrored(_ direction: NSUserInterfaceLayoutDirection) throws {
         let (project, window) = try WorkspacesViewTests.project(width: 800)
         defer { window.orderOut(nil) }
-        var model = WorkspacesModel(person: BuildCardViewTests.dana)
+        var model = WorkspacesModel(person: BuildCardViewTests.dana, on: .mac)
         model.projectsListed(.success(ProjectList(projects: [], total: 0)))
         guard case let .shown(_, .noProjects(empty)) = model.screen else { Issue.record("\(model.screen)"); return }
         project.renderEmpty(empty)

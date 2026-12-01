@@ -1,4 +1,5 @@
 import AppKit
+import SailAPI
 import SailLook
 
 /// The app's button, in five kinds and three sizes (`ButtonPaint`, `ButtonSize`), drawn whole by

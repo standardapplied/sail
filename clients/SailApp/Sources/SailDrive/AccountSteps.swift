@@ -178,7 +178,7 @@ extension Driver {
         }
         guard let plane = try? ControlPlane(address: "sail.example.com") else { return (false, "no control plane") }
         let mara = RememberedSignIn(handle: "mara", name: "Mara Quill")
-        var welcome = Welcome(plane: nil, person: nil)
+        var welcome = Welcome(plane: nil, person: nil, on: .mac)
         shell.welcome.addressField.field.stringValue = plane.named
         switch state {
         case "welcome": break

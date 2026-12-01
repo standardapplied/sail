@@ -65,7 +65,7 @@ public struct TerminalPath: Equatable, Sendable {
     /// leaves `bound`.
     public static func resolved(_ path: String, in folder: String, home: String, within bound: String) -> String? {
         let joined = path.hasPrefix("/") ? path : path.hasPrefix("~/") ? home + path.dropFirst() : folder + "/" + path
-        let resolved = LocalWorkspaces.lexical(joined)
+        let resolved = Paths.lexical(joined)
         return resolved == bound || resolved.hasPrefix(bound + "/") ? resolved : nil
     }
 

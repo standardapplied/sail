@@ -1,45 +1,8 @@
+#if LOCAL_HOST
 import Foundation
 
-/// A folder on this Mac listed as a workspace: opening it opens a shell there. Home is `~`.
-public struct LocalWorkspace: Hashable, Sendable {
-    /// Whether its folder is there for Sail, as last looked.
-    public enum Presence: Hashable, Sendable {
-        /// There as last looked, or not looked at yet: one inside a folder macOS guards is found
-        /// until it is opened (``LocalWorkspaces/open(_:)``), so a shell is started in it only once
-        /// opening it says it is there, never on a row's found alone.
-        case found
-        /// Gone: moved, deleted, or on a disk that is out.
-        case notFound
-        /// There, but Sail may not read it: `folder` is the one macOS asks about ("Documents"), and
-        /// `privacy` whether this Mac's privacy keeps Sail out, which Settings may change, rather
-        /// than the folder's own permissions. Its shells still open.
-        case mayNotRead(String, privacy: Bool)
-    }
-
-    /// What its page offers.
-    public enum Offer: Hashable, Sendable {
-        case newShell, chooseFolder, remove, openSettings
-
-        public var words: String {
-            switch self {
-            case .newShell: LocalWords.newShell
-            case .chooseFolder: LocalWords.chooseFolder
-            case .remove: LocalWords.remove
-            case .openSettings: LocalWords.openSettings
-            }
-        }
-    }
-
-    /// Its folder, as listed: the workspace's identity.
-    public let path: String
-    /// Its name as the panel says it: Home for `~`, else the folder's name as Finder shows it, with
-    /// as many of its parents before it as tell it from another of that name ("work/app").
-    public let name: String
-    /// Its folder as a person reads it, under the home as `~` ("~/workspace/sail").
-    public let shownPath: String
-    public let isHome: Bool
-    public let presence: Presence
-
+/// A local workspace as its rows and page say it.
+extension LocalWorkspace {
     /// What its row says after its name: Not found while its folder is gone.
     public var rowNote: String? {
         presence == .notFound ? LocalWords.notFound : nil
@@ -54,14 +17,15 @@ public struct LocalWorkspace: Hashable, Sendable {
         case let .mayNotRead(folder, _): LocalWords.mayNotRead(folder)
         }
     }
+}
 
-    /// What its page offers: New Shell while its folder is there, with Open Settings while this
-    /// Mac's privacy keeps Sail out; while gone, Choose Folder and Remove, and Home neither.
-    public var offers: [Offer] {
-        switch presence {
-        case .found: [.newShell]
-        case let .mayNotRead(_, privacy): privacy ? [.newShell, .openSettings] : [.newShell]
-        case .notFound: isHome ? [] : [.chooseFolder, .remove]
+extension LocalWorkspace.Offer {
+    public var words: String {
+        switch self {
+        case .newShell: LocalWords.newShell
+        case .chooseFolder: LocalWords.chooseFolder
+        case .remove: LocalWords.remove
+        case .openSettings: LocalWords.openSettings
         }
     }
 }
@@ -174,7 +138,7 @@ public final class LocalWorkspaces {
     /// The paths kept, as listed: Home is never kept.
     private var kept: [String] {
         var seen: Set<String> = [home]
-        return (defaults.array(forKey: Self.key) ?? []).compactMap { $0 as? String }.filter(Self.isPath).map(Self.lexical).filter { $0 != "/" && seen.insert($0).inserted }
+        return (defaults.array(forKey: Self.key) ?? []).compactMap { $0 as? String }.filter(Self.isPath).map(Paths.lexical).filter { $0 != "/" && seen.insert($0).inserted }
     }
 
     private func keep(_ paths: [String]) {
@@ -192,13 +156,7 @@ public final class LocalWorkspaces {
     /// The workspace a shell opened in `folder`, by its real path as Sail started the shell there, is
     /// in: the deepest one holding it, else Home.
     public func holder(of folder: String) -> LocalWorkspace {
-        Self.holder(of: folder, in: all) ?? homeWorkspace
-    }
-
-    /// The workspace of `workspaces`, Home first, that a shell opened in `folder` is in: the deepest
-    /// one holding it, else the first; nil when there are none.
-    nonisolated public static func holder(of folder: String, in workspaces: [LocalWorkspace]) -> LocalWorkspace? {
-        workspaces.filter { folder == $0.path || folder.hasPrefix($0.path + "/") }.max { $0.path.count < $1.path.count } ?? workspaces.first
+        LocalWorkspace.holder(of: folder, in: all) ?? homeWorkspace
     }
 
     /// Looks at Home and each added folder outside a guarded one or opened again, side by side,
@@ -359,15 +317,6 @@ public final class LocalWorkspaces {
         path.hasPrefix("/") && !path.contains("\u{0}")
     }
 
-    /// Absolute `path` as written, its `.` and `..` taken and no part empty: no link is resolved.
-    nonisolated package static func lexical(_ path: String) -> String {
-        var parts: [Substring] = []
-        for part in path.split(separator: "/") where part != "." {
-            if part == ".." { _ = parts.popLast() } else { parts.append(part) }
-        }
-        return "/" + parts.joined(separator: "/")
-    }
-
     /// `path` as words may say it: a control character, a NUL among them, said as �.
     nonisolated private static func said(_ path: String) -> String {
         String(String.UnicodeScalarView(path.unicodeScalars.map { $0.properties.generalCategory == .control ? "\u{FFFD}" : $0 }))
@@ -432,3 +381,4 @@ public final class LocalWorkspaces {
         return names
     }
 }
+#endif

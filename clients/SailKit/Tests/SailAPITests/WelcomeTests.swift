@@ -36,7 +36,7 @@ final class Silent: Transport, Sendable {
 @Suite struct ReachTests {
     func reached(_ typed: String, answering exchanges: [Exchange]) async throws -> (Result<ControlPlane, AccountRefusal>, [HTTPRequest]) {
         let server = RecordedServer(exchanges)
-        let account = Account(authenticator: ToldPasskey(), vault: MemoryVault(), reachWithin: .seconds(Patience.answer)) { _ in server }
+        let account = Account(authenticator: ToldPasskey(), vault: MemoryVault(), on: .mac, reachWithin: .seconds(Patience.answer)) { _ in server }
         do throws(AccountRefusal) {
             return (.success(try await account.reach(typed)), await server.requests)
         } catch {
@@ -59,7 +59,7 @@ final class Silent: Transport, Sendable {
             let (result, _) = try await reached(example, answering: [answer])
             #expect(throws: AccountRefusal.self) { try result.get() }
             guard case let .failure(refused) = result else { continue }
-            #expect(refused.reason == .unreadable && Array(refused.lines.prefix(2)) == ["\(example) answered in a way Sail cannot read.", "Check that this is your team's control plane address."], "\(refused.lines)")
+            #expect(refused.reason == .unreadable && Array(refused.lines(on: .mac).prefix(2)) == ["\(example) answered in a way Sail cannot read.", "Check that this is your team's control plane address."], "\(refused.lines(on: .mac))")
         }
     }
 
@@ -79,19 +79,19 @@ final class Silent: Transport, Sendable {
             Issue.record("nothing answered and it was reached")
             return
         }
-        #expect(Array(refused.lines.prefix(2)) == ["Sail cannot reach \(example).", "Check that this Mac is on its network and the address is right."])
+        #expect(Array(refused.lines(on: .mac).prefix(2)) == ["Sail cannot reach \(example).", "Check that this Mac is on its network and the address is right."])
     }
 
     /// A control plane that does not answer within the limit is said out of reach, as one that
     /// refuses the connection is; the request is cancelled, not left waiting. The limit is the
     /// test's, so no real second passes; its own bound is the time limit, should the limit not hold.
     @Test(.timeLimit(.minutes(1))) func noAnswerWithinTheLimitIsSaidAsUnreachable() async {
-        let account = Account(authenticator: ToldPasskey(), vault: MemoryVault(), reachWithin: .zero) { _ in Silent() }
+        let account = Account(authenticator: ToldPasskey(), vault: MemoryVault(), on: .mac, reachWithin: .zero) { _ in Silent() }
         do throws(AccountRefusal) {
             _ = try await account.reach("sail.example.com")
             Issue.record("a control plane that never answered was reached")
         } catch {
-            #expect(error.reason == .unreachable && Array(error.lines.prefix(2)) == ["Sail cannot reach \(example).", "Check that this Mac is on its network and the address is right."])
+            #expect(error.reason == .unreachable && Array(error.lines(on: .mac).prefix(2)) == ["Sail cannot reach \(example).", "Check that this Mac is on its network and the address is right."])
         }
     }
 
@@ -111,23 +111,23 @@ final class Silent: Transport, Sendable {
 @MainActor @Suite struct SignInMemoryTests {
     @Test func noControlPlaneKnownIsTheWelcome() throws {
         let memory = SignInMemory(try freshDefaults())
-        #expect(memory.plane == nil && memory.welcome.screen == .address)
+        #expect(memory.plane == nil && memory.welcome(on: .mac).screen == .address)
     }
 
     @Test func aControlPlaneReachedWithNoSignInThereIsEnroll() throws {
         let memory = SignInMemory(try freshDefaults())
         let plane = try ControlPlane(address: example)
         memory.reached(plane)
-        #expect(memory.plane == plane && memory.welcome.screen == .ticket && memory.welcome.plane == plane)
+        #expect(memory.plane == plane && memory.welcome(on: .mac).screen == .ticket && memory.welcome(on: .mac).plane == plane)
     }
 
     @Test func aSignInMadeThereIsWelcomeBackByTheFirstWordOfTheName() throws {
         let memory = SignInMemory(try freshDefaults())
         let plane = try ControlPlane(address: example)
         memory.signedIn(RememberedSignIn(handle: "mara", name: "Mara Quill"), at: plane)
-        #expect(memory.plane == plane && memory.welcome.screen == .back && memory.welcome.title == "Welcome back, Mara")
+        #expect(memory.plane == plane && memory.welcome(on: .mac).screen == .back && memory.welcome(on: .mac).title == "Welcome back, Mara")
         memory.signedIn(RememberedSignIn(handle: "mara", name: nil), at: plane)
-        #expect(memory.welcome.title == "Welcome back")
+        #expect(memory.welcome(on: .mac).title == "Welcome back")
     }
 
     /// A sign-in is remembered for its own control plane only: another one reached is Enroll.
@@ -135,7 +135,7 @@ final class Silent: Transport, Sendable {
         let memory = SignInMemory(try freshDefaults())
         memory.signedIn(RememberedSignIn(handle: "mara", name: "Mara"), at: try ControlPlane(address: example))
         memory.reached(try ControlPlane(address: "https://other.example.com"))
-        #expect(memory.welcome.screen == .ticket)
+        #expect(memory.welcome(on: .mac).screen == .ticket)
         #expect(memory.signIn(at: try ControlPlane(address: example)) == RememberedSignIn(handle: "mara", name: "Mara"))
     }
 
@@ -154,7 +154,7 @@ final class Silent: Transport, Sendable {
     let plane = try! ControlPlane(address: example)
 
     @Test func theWelcomeAsksForTheAddressAlone() {
-        let welcome = Welcome(plane: nil, person: nil)
+        let welcome = Welcome(plane: nil, person: nil, on: .mac)
         #expect(welcome.showsMark && welcome.title == "Welcome to Sail")
         #expect(welcome.lede == "Run Claude Code, Codex and your shells in workspaces that keep going when you close the lid. Start with your team's control plane.")
         #expect(welcome.field == Welcome.Field(label: "Control plane", placeholder: "sail.example.com", help: "The address your admin gave you. Sail adds https:// when you leave it out.", secure: false))
@@ -163,13 +163,13 @@ final class Silent: Transport, Sendable {
     }
 
     @Test func connectingIsContinueBusy() {
-        var welcome = Welcome(plane: nil, person: nil)
+        var welcome = Welcome(plane: nil, person: nil, on: .mac)
         welcome.began(.connecting)
         #expect(welcome.busyWord == "Connecting" && welcome.note == nil && welcome.refusal == nil)
     }
 
     @Test func enrollAsksForTheTicketUnderTheControlPlane() {
-        let welcome = Welcome(plane: plane, person: nil)
+        let welcome = Welcome(plane: plane, person: nil, on: .mac)
         #expect(welcome.screen == .ticket && welcome.showsMark && welcome.title == "Enroll this Mac" && welcome.host == "sail.example.com")
         #expect(welcome.lede == "Your admin gives you a one-time ticket. Paste it here and Sail creates your passkey, kept in iCloud Keychain, then signs you in.")
         #expect(welcome.field == Welcome.Field(label: "Enrollment ticket", placeholder: "Paste the ticket", help: "A ticket lasts 15 minutes and enrolls one passkey.", secure: true))
@@ -177,7 +177,7 @@ final class Silent: Transport, Sendable {
     }
 
     @Test func creatingThenSigningInSayEachSheet() {
-        var welcome = Welcome(plane: plane, person: nil)
+        var welcome = Welcome(plane: plane, person: nil, on: .mac)
         welcome.began(.creating)
         #expect(welcome.busyWord == "Creating Passkey" && welcome.note == Welcome.Note(created: false, words: "Confirm with Touch ID to create your passkey."))
         welcome.began(.signingAfterEnrolling(handle: "mara"))
@@ -185,7 +185,7 @@ final class Silent: Transport, Sendable {
     }
 
     @Test func welcomeBackHasOnePrimaryAndNoMark() {
-        let welcome = Welcome(plane: plane, person: RememberedSignIn(handle: "mara", name: "Mara Quill"))
+        let welcome = Welcome(plane: plane, person: RememberedSignIn(handle: "mara", name: "Mara Quill"), on: .mac)
         #expect(welcome.screen == .back && !welcome.showsMark && welcome.title == "Welcome back, Mara" && welcome.field == nil)
         #expect(welcome.lede == "Sign in to sail.example.com with your passkey." && welcome.primary == "Sign In with Passkey")
         #expect(welcome.other == Welcome.Other(before: "New on this Mac?", link: "Enroll with a Ticket", after: nil))
@@ -195,14 +195,14 @@ final class Silent: Transport, Sendable {
     }
 
     @Test func eachScreenLeadsToTheOtherSoAWrongGuessCostsOneClick() {
-        var welcome = Welcome(plane: plane, person: RememberedSignIn(handle: "mara", name: "Mara"))
+        var welcome = Welcome(plane: plane, person: RememberedSignIn(handle: "mara", name: "Mara"), on: .mac)
         welcome.enrollInstead()
         #expect(welcome.screen == .ticket)
         welcome.signInInstead()
         #expect(welcome.screen == .back)
         welcome.change()
         #expect(welcome.screen == .address && welcome.plane == plane && welcome.typed == "sail.example.com")
-        let plain = Welcome(plane: try? ControlPlane(address: "http://127.0.0.1:7979"), person: nil)
+        let plain = Welcome(plane: try? ControlPlane(address: "http://127.0.0.1:7979"), person: nil, on: .mac)
         #expect(plain.typed == "http://127.0.0.1:7979" && plain.host == "127.0.0.1:7979")
     }
 
@@ -214,13 +214,13 @@ final class Silent: Transport, Sendable {
     ])
     func whatChangePutsBackReachesTheSameControlPlane(_ address: String) throws {
         let plane = try ControlPlane(address: address)
-        var welcome = Welcome(plane: plane, person: nil)
+        var welcome = Welcome(plane: plane, person: nil, on: .mac)
         welcome.change()
         #expect(try ControlPlane(address: welcome.typed) == plane, "\(address) came back as \(welcome.typed)")
     }
 
     @Test func aRefusalStandsUnderItsFieldAsItsSentenceAndRemedy() {
-        var welcome = Welcome(plane: plane, person: nil)
+        var welcome = Welcome(plane: plane, person: nil, on: .mac)
         welcome.began(.creating)
         welcome.refused(AccountRefusal(.ticketRefused, at: plane))
         #expect(welcome.stage == nil && welcome.said == ["This ticket is used, expired or not from sail.example.com.", "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one."])
@@ -229,14 +229,14 @@ final class Silent: Transport, Sendable {
     /// A sign-in after enrolling that does not finish leaves Welcome back: the passkey is made, so a
     /// cancel there says so plainly and points at no new ticket; a refusal is said as it is.
     @Test func aSignInAfterEnrollingThatFailsIsWelcomeBack() {
-        var welcome = Welcome(plane: plane, person: nil)
+        var welcome = Welcome(plane: plane, person: nil, on: .mac)
         welcome.began(.signingAfterEnrolling(handle: "mara"))
         welcome.refused(AccountRefusal(.cancelled(signingIn: true), at: plane))
         #expect(welcome.screen == .back && welcome.title == "Welcome back" && welcome.stage == nil)
         #expect(welcome.cancelled == "Passkey created for @mara. Sign in with it." && welcome.said.isEmpty && welcome.refusal == nil)
         welcome.began(.signingIn)
         #expect(welcome.cancelled == nil)
-        var refused = Welcome(plane: plane, person: nil)
+        var refused = Welcome(plane: plane, person: nil, on: .mac)
         refused.began(.signingAfterEnrolling(handle: "mara"))
         refused.refused(AccountRefusal(.notAccepted, at: plane))
         #expect(refused.screen == .back && refused.cancelled == nil && refused.said.first == "https://sail.example.com did not accept that passkey.")
@@ -245,7 +245,7 @@ final class Silent: Transport, Sendable {
     /// Touch ID cancelled as the passkey is made leaves Enroll as it was, its primary free: nothing
     /// changed, said plainly, no refusal. Cancelled on Welcome back, it is the page's refusal.
     @Test func aCancelledFirstTouchIDChangesNothing() {
-        var welcome = Welcome(plane: plane, person: nil)
+        var welcome = Welcome(plane: plane, person: nil, on: .mac)
         welcome.began(.creating)
         welcome.refused(AccountRefusal(.cancelled(signingIn: false), at: plane))
         #expect(welcome.screen == .ticket && welcome.stage == nil && welcome.busyWord == nil && welcome.refusal == nil && welcome.said.isEmpty)
@@ -258,7 +258,7 @@ final class Silent: Transport, Sendable {
     }
 
     @Test func aSessionThatEndedIsABannerOnWelcomeBack() throws {
-        var welcome = Welcome(plane: plane, person: nil)
+        var welcome = Welcome(plane: plane, person: nil, on: .mac)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
         let day = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 25, hour: 12)))
@@ -299,7 +299,7 @@ final class Silent: Transport, Sendable {
     @Test func noReasonsLineNamesACommand() throws {
         let plane = try ControlPlane(address: example)
         for reason in Self.reasons {
-            let lines = AccountRefusal(reason, at: plane).lines
+            let lines = AccountRefusal(reason, at: plane).lines(on: .mac)
             #expect(!lines.isEmpty && lines.allSatisfy { !Self.namesACommand($0) }, "\(reason): \(lines)")
         }
     }
@@ -318,18 +318,18 @@ final class Silent: Transport, Sendable {
             } catch let failed {
                 error = failed
             }
-            let lines = AccountRefusal(error, at: try ControlPlane(address: example), step: step).lines
+            let lines = AccountRefusal(error, at: try ControlPlane(address: example), step: step).lines(on: .mac)
             #expect(lines.allSatisfy { !Self.namesACommand($0) && !$0.contains("'server start'") && !$0.contains("project apply") }, "\(golden) at \(step): \(lines)")
         }
     }
 
     @Test func thePageReplacesTheRemediesThatNamedCommands() throws {
         let plane = try ControlPlane(address: example)
-        #expect(AccountRefusal(.notATicket).remedy == "Paste the ticket your admin sent.")
-        #expect(AccountRefusal(.ticketRefused, at: plane).remedy == "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one.")
+        #expect(AccountRefusal(.notATicket).remedy(on: .mac) == "Paste the ticket your admin sent.")
+        #expect(AccountRefusal(.ticketRefused, at: plane).remedy(on: .mac) == "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one.")
         for reason in [AccountRefusal.Reason.passkeysNotConfigured, .foreignRelyingParty("example.com"), .originNotAllowed("https://elsewhere.example")] {
-            #expect(AccountRefusal(reason, at: plane).remedy == "Ask your admin to set up passkeys for Sail on this control plane.", "\(reason)")
+            #expect(AccountRefusal(reason, at: plane).remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this control plane.", "\(reason)")
         }
-        #expect(AccountRefusal(.cancelled(signingIn: true), at: plane).remedy == "If this Mac holds no passkey for sail.example.com, enroll with a ticket from your admin.")
+        #expect(AccountRefusal(.cancelled(signingIn: true), at: plane).remedy(on: .mac) == "If this Mac holds no passkey for sail.example.com, enroll with a ticket from your admin.")
     }
 }

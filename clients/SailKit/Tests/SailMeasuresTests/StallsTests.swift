@@ -367,7 +367,7 @@ import Testing
     }
 }
 
-#if canImport(Darwin)
+#if os(macOS)
 /// The Mach and libproc reads a look is made of, on the machine itself.
 @Suite struct MachTests {
     /// A process's CPU read by its pid is in seconds, as this process's own `getrusage` says:

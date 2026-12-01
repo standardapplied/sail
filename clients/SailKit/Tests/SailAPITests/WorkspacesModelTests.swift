@@ -14,9 +14,9 @@ import Testing
     /// the first.
     @Test func theProjectChosenLastOpensWhileItIsListed() {
         let list = ProjectList(projects: ["harbor", "lighthouse"].map { ProjectSummary(name: $0, containerStatus: .known(.running), template: .known(.ready)) }, total: 2)
-        var kept = WorkspacesModel(person: Self.uday, chosen: "lighthouse")
+        var kept = WorkspacesModel(person: Self.uday, on: .mac, chosen: "lighthouse")
         kept.projectsListed(.success(list))
-        var gone = WorkspacesModel(person: Self.uday, chosen: "wreck")
+        var gone = WorkspacesModel(person: Self.uday, on: .mac, chosen: "wreck")
         gone.projectsListed(.success(list))
         #expect(kept.chosen == "lighthouse" && gone.chosen == "harbor")
     }
@@ -25,7 +25,7 @@ import Testing
     /// The panel's two groups: this Mac's workspaces first, one chosen by its folder when it is;
     /// then the control plane's projects under its host as a person reads it.
     @Test func aLocalWorkspaceIsChosenApartFromTheControlPlanesProjects() throws {
-        var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "https://main.acme.dev:8443"))
+        var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "https://main.acme.dev:8443"), on: .mac)
         model.projectsListed(Self.answer(.projects, "projects"))
         guard case let .shown(panel, .project) = model.screen else {
             Issue.record("no project shown: \(model.screen)")
@@ -53,7 +53,7 @@ import Testing
             Issue.record("listing the projects left This Mac: \(model.screen)")
             return
         }
-        var reopened = WorkspacesModel(person: Self.uday, chosen: "/Users/ud")
+        var reopened = WorkspacesModel(person: Self.uday, on: .mac, chosen: "/Users/ud")
         reopened.projectsListed(Self.answer(.projects, "projects"))
         guard case let .shown(panel, .local("/Users/ud")) = reopened.screen else {
             Issue.record("This Mac chosen last did not open: \(reopened.screen)")
@@ -72,7 +72,7 @@ import Testing
     /// the control plane's group then counting nothing and saying why under its head. Not chosen,
     /// the section waits or says why as before, the same panel beside it.
     @Test func aLocalWorkspaceIsShownWhileNoProjectIsListed() {
-        var reopened = WorkspacesModel(person: Self.uday, chosen: "/Users/ud")
+        var reopened = WorkspacesModel(person: Self.uday, on: .mac, chosen: "/Users/ud")
         guard case let .shown(loading, .local("/Users/ud")) = reopened.screen else {
             Issue.record("This Mac chosen last waited for the control plane: \(reopened.screen)")
             return
@@ -89,7 +89,7 @@ import Testing
         reopened.projectsListed(Self.answer(.projects, "projects"))
         #expect(reopened.panel.listed && reopened.panel.emptyLine == nil && reopened.panel.projects.map(\.name) == ["harbor"])
 
-        var clicked = WorkspacesModel(person: Self.uday)
+        var clicked = WorkspacesModel(person: Self.uday, on: .mac)
         #expect(clicked.screen == .loading && !clicked.panel.listed && clicked.panel.emptyLine == nil)
         clicked.chooseLocal("/Users/ud")
         guard case .shown(_, .local("/Users/ud")) = clicked.screen else {
@@ -102,7 +102,7 @@ import Testing
             return
         }
 
-        var away = WorkspacesModel(person: Self.uday)
+        var away = WorkspacesModel(person: Self.uday, on: .mac)
         away.projectsListed(.failure(.unreachable("lost")))
         guard case .unreachable = away.screen else {
             Issue.record("no card while nothing could be listed: \(away.screen)")
@@ -124,7 +124,7 @@ import Testing
         #expect(Self.page(model)?.banner == nil, "the refusal outlived the next list")
         model.chooseLocal("/Users/ud")
         let overLocal = model.folderRefused("No folder at /Users/ud/gone.")
-        var empty = WorkspacesModel(person: Self.uday, chosen: "harbor")
+        var empty = WorkspacesModel(person: Self.uday, on: .mac, chosen: "harbor")
         let overNothing = empty.folderRefused("No folder at /Users/ud/gone.")
         #expect(!overLocal && !overNothing)
     }
@@ -141,7 +141,7 @@ import Testing
 
     /// The model with `golden`'s projects listed and harbor chosen and listed from `workspaces`.
     static func listed(_ person: WorkspacesModel.Person, _ workspaces: String = "workspaces-three") -> WorkspacesModel {
-        var model = WorkspacesModel(person: person)
+        var model = WorkspacesModel(person: person, on: .mac)
         model.projectsListed(answer(.projects, "projects"))
         let request = model.choose("harbor")
         model.listed(answer(.workspaces(project: "harbor"), workspaces), request: request, at: at)
@@ -208,7 +208,7 @@ import Testing
 
     /// Frame "Loading", then "The control plane cannot be reached": nothing listed yet, the card says why.
     @Test func beforeAnyProjectTheCardSaysWhatIsHappening() {
-        var model = WorkspacesModel(person: Self.ana)
+        var model = WorkspacesModel(person: Self.ana, on: .mac)
         #expect(model.screen == .loading)
         model.projectsListed(.failure(.unreachable("The network connection was lost.")))
         guard case let .unreachable(card) = model.screen else { Issue.record("no card: \(model.screen)"); return }
@@ -228,9 +228,26 @@ import Testing
         #expect(proxied.body.hasPrefix("The control plane at main.acme.dev answered with an error (502). Your terminals") && !proxied.body.contains("/v1/"))
     }
 
+    /// Only a Mac has terminals of its own, so only a Mac's card says they keep working; an iPhone's
+    /// and an iPad's say what is so of the control plane alone.
+    @Test(arguments: [
+        (Device.mac, "main.acme.dev did not answer. If it is on your private network, check that the network is connected. "
+            + "Your terminals on this Mac keep working; your workspaces come back when the control plane answers."),
+        (.iPhone(.faceID), "main.acme.dev did not answer. If it is on your private network, check that the network is connected. "
+            + "Your workspaces come back when the control plane answers."),
+        (.iPad(.touchID), "main.acme.dev did not answer. If it is on your private network, check that the network is connected. "
+            + "Your workspaces come back when the control plane answers."),
+    ])
+    func theUnreachableCardSaysTerminalsKeepWorkingOnlyWhereTheDeviceHasItsOwn(_ device: Device, _ body: String) {
+        var model = WorkspacesModel(person: Self.ana, on: device)
+        model.projectsListed(.failure(.unreachable("The network connection was lost.")))
+        guard case let .unreachable(card) = model.screen else { Issue.record("no card: \(model.screen)"); return }
+        #expect(card.body == body)
+    }
+
     /// Frame "No project is open to you": the panel stays, empty, and the identity line says who asks.
     @Test func noProjectSaysWhoIsAsking() {
-        var model = WorkspacesModel(person: Self.ana)
+        var model = WorkspacesModel(person: Self.ana, on: .mac)
         model.projectsListed(.success(ProjectList(projects: [], total: 0)))
         guard case let .shown(panel, .noProjects(empty)) = model.screen else { Issue.record("no empty card: \(model.screen)"); return }
         #expect(panel.projects.isEmpty && panel.who == "ana · member" && panel.emptyLine == "No project is open to you yet.")
@@ -287,7 +304,7 @@ import Testing
     /// or says in a word this app does not know, is marked as having none, as its page says. No
     /// template is marked only for one who may build it: a member learns it on the project's page.
     @Test func thePanelMarksAProjectWhoseTemplateIsNotReady() throws {
-        var model = WorkspacesModel(person: Self.ana)
+        var model = WorkspacesModel(person: Self.ana, on: .mac)
         var projects = ["ready", "missing", "building", "failed", "rebuilding"].enumerated().map { index, state in
             ProjectSummary(name: "p\(index)", containerStatus: .known(.running), template: .init(rawValue: state))
         }
@@ -309,7 +326,7 @@ import Testing
 
     /// Frame "No template yet": the reason in the header, Create unavailable, and who acts next.
     @Test func aProjectWithNoTemplateSaysWhoBuildsIt() throws {
-        var model = WorkspacesModel(person: Self.uday)
+        var model = WorkspacesModel(person: Self.uday, on: .mac)
         let first = model.projectsListed(.success(ProjectList(projects: [ProjectSummary(name: "demo", containerStatus: .known(.notCreated), template: .known(.missing))], total: 1)))
         model.listed(.success(WorkspaceList(project: "demo", workspaces: [])), request: try #require(first), at: Self.at)
         let page = try #require(Self.page(model))
@@ -340,7 +357,7 @@ import Testing
 
     /// An answer for a project no longer chosen, or overtaken by a later request, is dropped.
     @Test func theLatestListWins() throws {
-        var model = WorkspacesModel(person: Self.uday)
+        var model = WorkspacesModel(person: Self.uday, on: .mac)
         model.projectsListed(.success(ProjectList(projects: [
             ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(.ready)),
             ProjectSummary(name: "beacon", containerStatus: .known(.running), template: .known(.ready)),
@@ -465,7 +482,7 @@ import Testing
     // MARK: Review round 1
 
     static func two(_ person: WorkspacesModel.Person = Self.uday) -> WorkspacesModel {
-        var model = WorkspacesModel(person: person)
+        var model = WorkspacesModel(person: person, on: .mac)
         let ready = { (name: String) in ProjectSummary(name: name, containerStatus: .known(.running), template: .known(.ready)) }
         model.projectsListed(.success(ProjectList(projects: [ready("harbor"), ready("demo")], total: 2)))
         let request = model.choose("harbor")
@@ -556,7 +573,7 @@ import Testing
         (TemplateState.missing, "demo has no template yet"), (.failed, "demo’s template could not be built"), (.building, "demo’s template is being built"),
     ])
     func onlyACurrentTemplateOffersCreate(_ state: TemplateState, _ why: String) throws {
-        var model = WorkspacesModel(person: Self.uday)
+        var model = WorkspacesModel(person: Self.uday, on: .mac)
         let first = model.projectsListed(.success(ProjectList(projects: [ProjectSummary(name: "demo", containerStatus: .known(.running), template: .known(state))], total: 1)))
         model.listed(.success(WorkspaceList(project: "demo", workspaces: [])), request: try #require(first), at: Self.at)
         let page = try #require(Self.page(model))
@@ -574,7 +591,7 @@ import Testing
     /// M5, N3: rows say only what the server's owners mean: no one's, or an account that is not
     /// active (removed or disabled, which the server does not tell apart), never "removed" as a handle.
     @Test func ownersAreSaidAsTheyAre() throws {
-        var model = WorkspacesModel(person: Self.ana)
+        var model = WorkspacesModel(person: Self.ana, on: .mac)
         model.projectsListed(Self.answer(.projects, "projects"))
         let request = model.choose("harbor")
         model.listed(.success(WorkspaceList(project: "harbor", workspaces: [
@@ -601,7 +618,7 @@ import Testing
     /// m17: an admin with no project, whose sign-in may not create one, is told so, not to wait for
     /// an admin.
     @Test func anAdminWithNoProjectIsToldWhatIsTrue() {
-        var model = WorkspacesModel(person: Self.uday)
+        var model = WorkspacesModel(person: Self.uday, on: .mac)
         model.projectsListed(.success(ProjectList(projects: [], total: 0)))
         guard case let .shown(_, .noProjects(empty)) = model.screen else { Issue.record("\(model.screen)"); return }
         #expect(empty.body == "Your sign-in may not create projects on main.acme.dev. Once one is added, it appears on the left, and you can create your own workspaces in it.")
@@ -714,7 +731,7 @@ extension WorkspacesModelTests {
 
     /// n8: a projects refresh that fails is said over a project not ready too.
     @Test func aFailedProjectsRefreshIsSaidOverAnUnreadyProject() throws {
-        var model = WorkspacesModel(person: Self.ana)
+        var model = WorkspacesModel(person: Self.ana, on: .mac)
         let first = model.projectsListed(.success(ProjectList(projects: [ProjectSummary(name: "demo", containerStatus: .known(.running), template: .known(.missing))], total: 1)))
         model.listed(.success(WorkspaceList(project: "demo", workspaces: [])), request: try #require(first), at: Self.at)
         let again = model.askingProjects()
@@ -747,7 +764,7 @@ extension WorkspacesModelTests {
     /// had or none, as any project does; it never hides the failure behind its template's words.
     @Test func aFailedListIsSaidOverAProjectWhoseTemplateIsNotCurrent() throws {
         let building = ProjectList(projects: [ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(.building))], total: 1)
-        var never = WorkspacesModel(person: Self.uday)
+        var never = WorkspacesModel(person: Self.uday, on: .mac)
         let first = never.projectsListed(.success(building))
         never.listed(.failure(.unexpected(route: "GET /v1/projects/harbor/workspaces", status: 502)), request: try #require(first), at: Self.at)
         let unlisted = try #require(Self.page(never))
@@ -759,7 +776,7 @@ extension WorkspacesModelTests {
         listed.listed(.failure(.unexpected(route: "GET /v1/projects/harbor/workspaces", status: 502)), request: failed, at: Self.at)
         let kept = try #require(Self.page(listed))
         #expect(kept.banner?.title == "Couldn’t list harbor’s workspaces" && kept.stale && Self.table(listed)?.count == 3, "the rows it had went: \(kept.body)")
-        var empty = WorkspacesModel(person: Self.uday)
+        var empty = WorkspacesModel(person: Self.uday, on: .mac)
         let none = empty.projectsListed(.success(building))
         empty.listed(.success(WorkspaceList(project: "harbor", workspaces: [])), request: try #require(none), at: Self.at)
         let retry = empty.listAgain()
@@ -809,7 +826,7 @@ extension WorkspacesModelTests {
         #expect(Self.row(admin, "pier")?.menu == [.startAndOpen, .newSession, .copyName, .delete], "a stopped row offers a stop")
         #expect(Self.row(admin, "quay")?.menu == [.open, .copyName, .stop, .delete], "an admin may stop or delete anyone's")
         #expect(Self.row(member, "dock")?.menu == [.copyName], "a member may stop or delete another's")
-        var paused = WorkspacesModel(person: Self.uday)
+        var paused = WorkspacesModel(person: Self.uday, on: .mac)
         let first = paused.projectsListed(Self.answer(.projects, "projects"))
         paused.listed(.success(WorkspaceList(project: "harbor", workspaces: [WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.frozen), owner: "uday")])), request: try #require(first), at: Self.at)
         #expect(Self.row(paused, "dock")?.menu == [.startAndOpen, .newSession, .copyName, .stop, .delete], "a paused workspace, which can be stopped, offers no Stop")
@@ -842,7 +859,7 @@ extension WorkspacesModelTests {
         #expect(Self.row(member, "dock")?.menu == [.copyName])
         _ = admin.ask(.stop, "dock", terminals: 0)
         #expect(Self.row(admin, "dock")?.menu == [.copyName], "a row under way offers a new session")
-        var broken = WorkspacesModel(person: Self.uday)
+        var broken = WorkspacesModel(person: Self.uday, on: .mac)
         let first = broken.projectsListed(Self.answer(.projects, "projects"))
         broken.listed(.success(WorkspaceList(project: "harbor", workspaces: [WorkspaceRow(name: "dock", instance: "harbor-dock", state: .known(.error), owner: "uday")])), request: try #require(first), at: Self.at)
         #expect(Self.row(broken, "dock")?.menu == [.copyName, .delete], "a workspace in error offers a new session")

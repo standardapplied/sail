@@ -188,18 +188,114 @@ jobs:
           if-no-files-found: ignore
           path: ${{ runner.temp }}/reports
 
+  # The kit as the iOS app takes it: every target built for a device and tested on the simulator,
+  # through the scheme xcodebuild makes of the package. The pinned xcframework's simulator slice is
+  # arm64 alone, so the simulator builds arm64 alone. The simulator is the newest iPhone of the
+  # newest iOS runtime the image holds, asked of simctl, so a device the image renames breaks
+  # nothing. It is booted first, before both builds, which take minutes: the first bundle tested
+  # within about 1 to 3 minutes of a simulator's first boot ran up to 50 times slower (4.4 to 167 s
+  # against 3.3 s warm). Every portable suite runs, the exhaustive ones after the rest, as
+  # scripts/suites says and with the suites it names, over the one build; the fixtures prove the
+  # xcframework's simulator slice of libghostty-vt fixture by fixture. It reads the kit alone, so
+  # it runs on the kit's changes (ci/changes' kit), never on the app's or the Java modules'.
+  sailkit-ios:
+    name: SailKit on iOS
+    needs: changes
+    if: needs.changes.outputs.kit == 'true' && !inputs.release
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: clients/SailKit
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Xcode
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+
+      - name: The iPhone simulator
+        run: |
+          echo "Runner image: $ImageOS $ImageVersion, $(sysctl -n hw.ncpu) cores, $(sysctl -n hw.memsize) bytes"
+          xcodebuild -version
+          chosen=$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[]
+              | select(.key | test("SimRuntime\\.iOS-[0-9]+"))
+              | (.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)) as $runtime
+              | .value[] | select(.name | test("^iPhone [0-9]+$"))
+              | {runtime: $runtime, number: (.name | ltrimstr("iPhone ") | tonumber), name, udid}]
+            | sort_by(.runtime, .number) | last | select(. != null) | "\(.udid) \(.name) iOS \(.runtime | map(tostring) | join("."))"')
+          [[ -n $chosen ]] || { echo "::error::this image holds no available iPhone simulator"; xcrun simctl list devices available; exit 1; }
+          echo "Simulator: ${chosen#* }"
+          echo "SIMULATOR=${chosen%% *}" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "${chosen%% *}" -b
+          echo "SIMULATOR_BOOTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Keep SwiftPM's downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-ios-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
+
+      - name: Build for an iOS device
+        run: |
+          xcodebuild build -scheme SailKit-Package -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
+
+      - name: Build for the iOS simulator
+        run: |
+          xcodebuild build-for-testing -scheme SailKit-Package -destination "id=$SIMULATOR" \
+            -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+
+      - name: Test on the iOS simulator
+        run: |
+          set -o pipefail
+          echo "The simulator booted $(( $(date +%s) - SIMULATOR_BOOTED )) s ago"
+          exhaustive=$(scripts/suites names | tr . /)
+          skip=()
+          only=()
+          for suite in $exhaustive; do
+            skip+=("-skip-testing:$suite")
+            only+=("-only-testing:$suite")
+          done
+          suites() {
+            xcodebuild test-without-building -scheme SailKit-Package -destination "id=$SIMULATOR" \
+              -derivedDataPath "$RUNNER_TEMP/derived" -resultBundlePath "$RUNNER_TEMP/ios-$1.xcresult" \
+              ARCHS=arm64 CODE_SIGNING_ALLOWED=NO "${@:2}" | tee "$RUNNER_TEMP/ios-$1.log"
+          }
+          suites rest "${skip[@]}"
+          suites exhaustive "${only[@]}"
+          for suite in $exhaustive; do
+            grep -qF "Suite ${suite#*/} started." "$RUNNER_TEMP/ios-exhaustive.log" ||
+              { echo "::error::scripts/suites names $suite, and no such suite ran"; exit 1; }
+          done
+          for run in rest exhaustive; do
+            grep -oE 'Test run with [0-9]+ tests? in [0-9]+ suites?' "$RUNNER_TEMP/ios-$run.log" |
+              awk -v run="$run" '{ tests += $4; suites += $7 } END { print run ": " tests " tests in " suites " suites" }'
+          done
+
+      - name: Leave the test results
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sailkit-ios-results
+          if-no-files-found: ignore
+          retention-days: 7
+          path: ${{ runner.temp }}/ios-*.xcresult
+
   # Whether this change can affect the client lanes, as ci/changes decides it for this workflow and
   # CI: clients/ (SailApp's one dependency is ../SailKit by path), this workflow, that script, and
   # what the darwin sail the macOS lanes test against and bundle is built from (the build files and
-  # the Java modules' main sources). A job skipped by `if:` reports success, unlike a
-  # workflow-level path filter, so a required check is not left waiting. An unknown base (a new
-  # branch, a forced push), an empty change and a dispatch run the lanes.
+  # the Java modules' main sources); the iOS lane's, as its kit output: SailKit, this workflow and
+  # that script alone. A job skipped by `if:` reports success, unlike a workflow-level path filter,
+  # so a required check is not left waiting. An unknown base (a new branch, a forced push), an
+  # empty change and a dispatch run the lanes.
   changes:
     name: What the change touches
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       clients: ${{ steps.diff.outputs.clients }}
+      kit: ${{ steps.diff.outputs.kit }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:

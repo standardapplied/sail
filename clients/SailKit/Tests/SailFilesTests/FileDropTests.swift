@@ -42,7 +42,7 @@ import Testing
 
     static func drop(_ door: FakeRunnerDoor, _ sources: [String], into target: FileDrop.Target = .folder("/home/dev/workspace"), waiting: @escaping @Sendable () -> Void = {}) -> FileDrop {
         FileDrop(
-            project: "harbor", workspace: "dock", door: .runner(FilesSessionTests.Desk(door)), target: target, sources: sources,
+            project: "harbor", workspace: "dock", door: .runner(FilesSessionTests.Desk(door)), target: target, sources: sources, on: .mac,
             timeout: Patience.answer, retry: .zero
         ) { _ in waiting() }
     }
@@ -220,7 +220,7 @@ import Testing
         let waits = Mutex<[Duration]>([])
         let drop = FileDrop(
             project: "harbor", workspace: "dock", door: .runner(Wobbly(door, failing: [2, 3])), target: .folder("/home/dev/workspace"),
-            sources: [disk.path("big.bin")], timeout: Patience.answer, retry: .seconds(1)
+            sources: [disk.path("big.bin")], on: .mac, timeout: Patience.answer, retry: .seconds(1)
         ) { wait in
             let count = waits.withLock { waits in
                 waits.append(wait)
@@ -456,9 +456,21 @@ import Testing
         let disk = try Disk()
         let drop = FileDrop(
             project: "harbor", workspace: "dock", door: .local(.unix(path: "/nonexistent/sail.sock")), target: .folder("/home/dev/workspace"),
-            sources: [try disk.file("a", [1])]
+            sources: [try disk.file("a", [1])], on: .mac
         )
         #expect(await drop.run() == .failed("Dropping into a workspace on this Mac comes later; nothing was added."))
+    }
+
+    /// What could not be read is said of the device the drop is made from.
+    @Test(arguments: [(Device.mac, "Mac"), (.iPhone(.faceID), "iPhone"), (.iPad(.touchID), "iPad")])
+    func whatCouldNotBeReadIsSaidOfItsDevice(device: Device, name: String) {
+        let path: FileName = "drop/b.txt"
+        #expect(FileDrop.unreadable(path, .unreadable, on: device) == "drop/b.txt could not be read on this \(name), so nothing was added.")
+        #expect(
+            FileDrop.unreadable(DropWalk.Unreadable(path: path, refusal: .notDownloaded), on: device)
+                == "drop/b.txt is in iCloud but not on this \(name) yet, so nothing was added; download it, then drop again."
+        )
+        #expect(FileDrop.unreadable(CocoaError(.fileReadUnknown), on: device) == "The items could not be read on this \(name), so nothing was added.")
     }
 
     /// The open file's own stat decides whether it reads as the walk found it: not a regular file is
@@ -484,11 +496,11 @@ import Testing
 
     /// A placeholder iCloud has yet to download is found by the walk's own `lstat`, which never
     /// downloads it, and refused by name without being opened, as opening one downloads it: its
-    /// path is never asked, so one that is not there is still said not on this Mac.
+    /// path is never asked, so one that is not there is still said not downloaded.
     @Test func aPlaceholderIsRefusedByNameAndNeverOpened() {
         let entry = DropEntry(path: "a.txt", folder: false, executable: false, mtimeSeconds: 1_700_000_000, size: 3)
         let nowhere = "/nonexistent/a.txt"
-        #expect(throws: DropReader.Refusal.notOnThisMac) {
+        #expect(throws: DropReader.Refusal.notDownloaded) {
             _ = try DropReader.opened(DropWalk.Item(local: nowhere, entry: entry, top: false, placeholder: true))
         }
         #expect(throws: DropReader.Refusal.unreadable) {
@@ -531,10 +543,10 @@ import Testing
     }
 
     /// The seam's speed on this machine, printed for a reader and never judged: CryptoKit and
-    /// Compression on a Mac, SailKit's own hash and no compression on Linux, whose debug build is
-    /// slow, so it hashes less there.
+    /// Compression on Apple's platforms, SailKit's own hash and no compression on Linux. A few
+    /// chunks, so it takes seconds in a debug build on every lane, an iOS simulator's included.
     @Test func theSeamsSpeedIsPrinted() {
-        let chunks = DropSeam.compresses ? 256 : 4
+        let chunks = 4
         let words = ["let", "drop", "=", "FileDrop(", "project:", "name,", "workspace:", "door)", "\n", "    ", "guard", "else", "return", "case", "try", "await"]
             .map { Array($0.utf8) + [0x20] }
         var seed: UInt64 = 1

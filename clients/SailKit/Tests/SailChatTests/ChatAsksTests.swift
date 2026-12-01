@@ -119,7 +119,7 @@ import Testing
         #expect(try Self.posted(desk, as: golden))
         await watched.until { Self.request($0, seq)?.closed != nil }
         let request = try #require(Self.request(conversation, seq))
-        #expect(ChatWords.folded(request, harness: "Claude Code", person: "dana").line == folded && !request.asksOnACard)
+        #expect(ChatWords.folded(request, harness: "Claude Code", person: "dana", on: .mac).line == folded && !request.asksOnACard)
         #expect(conversation.model.held.isEmpty)
         conversation.stopFollowing()
     }
@@ -209,9 +209,11 @@ import Testing
         return model
     }
 
-    static func folded(_ items: [(type: String, fields: [String: any Sendable])], answering answer: ChatAnswer? = nil) async throws -> String? {
+    static func folded(
+        _ items: [(type: String, fields: [String: any Sendable])], answering answer: ChatAnswer? = nil, on device: Device = .mac
+    ) async throws -> String? {
         let model = try await read(items, answering: answer)
-        return model.request(at: 0).map { ChatWords.folded($0, harness: "Claude Code", person: "dana").line }
+        return model.request(at: 0).map { ChatWords.folded($0, harness: "Claude Code", person: "dana", on: device).line }
     }
 
     /// An outcome says what was asked in its own words and who answered when it is not this Mac's
@@ -222,11 +224,12 @@ import Testing
         let allow: [String: any Sendable] = ["request": "req-2", "decision": "allow"]
         var whole = ChatModel()
         whole.take(try page("chat-items-answered").items, ended: false)
-        #expect(whole.card(8).map { ChatWords.folded($0, harness: "Claude Code", person: "dana").line } == "Create probe-c.txt via xargs touch · Allowed")
-        #expect(whole.card(8).map { ChatWords.folded($0, harness: "Claude Code", person: "uday") } == ChatWords.Folded(asked: "Create probe-c.txt via xargs touch", outcome: "Allowed · dana"))
-        #expect(whole.card(12).map { ChatWords.folded($0, harness: "Claude Code", person: "uday") } == ChatWords.Folded(asked: "Colors: Red, Blue · Size: teal, but only on weekends", outcome: "dana"))
+        #expect(whole.card(8).map { ChatWords.folded($0, harness: "Claude Code", person: "dana", on: .mac).line } == "Create probe-c.txt via xargs touch · Allowed")
+        #expect(whole.card(8).map { ChatWords.folded($0, harness: "Claude Code", person: "uday", on: .mac) } == ChatWords.Folded(asked: "Create probe-c.txt via xargs touch", outcome: "Allowed · dana"))
+        #expect(whole.card(12).map { ChatWords.folded($0, harness: "Claude Code", person: "uday", on: .mac) } == ChatWords.Folded(asked: "Colors: Red, Blue · Size: teal, but only on weekends", outcome: "dana"))
         #expect(try await Self.folded([("permission", [:]), ("answered", allow)], answering: .allow) == "Run the tests · Allowed")
         #expect(try await Self.folded([("permission", [:]), ("answered", allow)]) == "Run the tests · Allowed · dana on another Mac")
+        #expect(try await Self.folded([("permission", [:]), ("answered", allow)], on: .iPhone(.faceID)) == "Run the tests · Allowed · dana on another device")
         #expect(try await Self.folded([("permission", [:]), ("answered", allow.merging(["by": "ana"]) { $1 })]) == "Run the tests · Allowed · ana")
         #expect(try await Self.folded([("permission", [:]), ("answered", ["request": "req-2", "decision": "deny"])], answering: .allow) == "Run the tests · Not allowed · dana on another Mac")
         #expect(try await Self.folded([("permission", [:]), ("answered", ["request": "req-2", "decision": "deny"])], answering: .deny(nil)) == "Run the tests · Not allowed")
@@ -403,7 +406,7 @@ import Testing
         #expect(await conversation.answer(id, with: try #require(draft.answer(question))))
         #expect(Self.body(Self.call(desk)?.body) == ["decision": "answer", "answers": ["Which colors?": ["chosen": [String](), "own": "Red, teal"], "Which size?": ["chosen": ["Large"]]]] as NSDictionary)
         await watched.until { Self.request($0, 12)?.closed != nil }
-        #expect(Self.request(conversation, 12).map { ChatWords.folded($0, harness: "Claude Code", person: "dana").line } == "Colors: Red, teal · Size: Large")
+        #expect(Self.request(conversation, 12).map { ChatWords.folded($0, harness: "Claude Code", person: "dana", on: .mac).line } == "Colors: Red, teal · Size: Large")
         conversation.stopFollowing()
     }
 
@@ -421,7 +424,7 @@ import Testing
         gate.release()
         #expect(await first.value)
         await watched.until { Self.request($0, 8)?.closed != nil }
-        #expect(Self.request(conversation, 8).map { ChatWords.folded($0, harness: "Claude Code", person: "dana").line } == "Create probe-c.txt via xargs touch · Allowed")
+        #expect(Self.request(conversation, 8).map { ChatWords.folded($0, harness: "Claude Code", person: "dana", on: .mac).line } == "Create probe-c.txt via xargs touch · Allowed")
         #expect(await conversation.answer(Self.ids.allow, with: .allow) == false && gate.arrived == 1, "an answered request was answered again")
         conversation.stopFollowing()
     }
