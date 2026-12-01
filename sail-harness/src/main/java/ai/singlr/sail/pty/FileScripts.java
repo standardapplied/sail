@@ -718,16 +718,24 @@ final class FileScripts {
    * stage from before it is recorded until it landed) and each record whose stage is gone: a record
    * not naming a stage of the shape, in a folder of the home reached through no link, is dropped
    * unread. So what a host's restart or a stopped workspace left is found in one place, never by
-   * walking the home, and swept however young. Nothing is swept while {@code ~/.sail}, its drops
-   * folder or the records' folder is a link ({@code unlinked}), so a sweep never follows one out; a
-   * stage is removed with what it holds, a link in it as itself.
+   * walking the home, and swept however young. A stage is recorded before it is made, so a run
+   * killed at any step leaves nothing unrecorded: a stage not yet made, or made and still empty, is
+   * kept while a process works in the folder it is made in (its staging may be about to make or
+   * enter it), and swept once none does. Nothing is swept while {@code ~/.sail}, its drops folder
+   * or the records' folder is a link ({@code unlinked}), so a sweep never follows one out; a stage
+   * is removed with what it holds, a link in it as itself.
    */
   static final String STAGES =
       """
       stages=$home/%1$s/.stages
       unlinked() { [ ! -L "$home/.sail" ] && [ ! -L "$home/%1$s" ] && [ ! -L "$stages" ]; }
+      working() {
+        local pattern
+        pattern=$(printf '%%s' "$1" | sed 's/[][*?\\\\]/\\\\&/g')
+        [ -n "$(find /proc/[0-9]*/cwd -maxdepth 0 \\( -lname "$pattern" -o -lname "$pattern$2" \\) -print -quit 2>/dev/null)" ]
+      }
       sweep_stages() {
-        local record old pattern
+        local record old
         unlinked || return 0
         for record in "$stages"/*; do
           [ -L "$record" ] || continue
@@ -736,10 +744,11 @@ final class FileScripts {
           case $old/ in "$home"/*/) ;; *) rm -f -- "$record"; continue ;; esac
           case /$old/ in */../*|*/./*) rm -f -- "$record"; continue ;; esac
           if [ -d "$old" ] && [ ! -L "$old" ] && [ "$(realpath -e -- "${old%%/*}" 2>/dev/null)" = "${old%%/*}" ]; then
-            pattern=$(printf '%%s' "$old" | sed 's/[][*?\\\\]/\\\\&/g')
-            [ -z "$(find /proc/[0-9]*/cwd -maxdepth 0 \\( -lname "$pattern" -o -lname "$pattern/*" \\) -print -quit 2>/dev/null)" ] \\
-              || continue
+            ! working "$old" '/*' || continue
+            [ -n "$(ls -A -- "$old")" ] || ! working "${old%%/*}" || continue
             rm -rf --one-file-system -- "$old"
+          elif [ ! -e "$old" ] && [ ! -L "$old" ] && working "${old%%/*}"; then
+            continue
           fi
           rm -f -- "$record"
         done
@@ -757,22 +766,23 @@ final class FileScripts {
    * temporary's shape, which no listing or watch shows and no name Sail makes can take, holding a
    * {@code .gitignore} of {@code *} before anything else, so git never shows or adds what it holds,
    * and the folder {@code d} the drop unpacks in, each made anew in the stage itself, never written
-   * through a link in its place, and records it in {@link #STAGES}'s folder once it works in it. It
-   * says {@code ready}, the stage and the bytes free; then, so a drop's begin is one exec whose
-   * first answer never waits on the ask, the stuck save it found when {@code $4} named the bound
-   * ({@link #STUCK_SAVE}; blank for none, or when not asked), before it takes a byte; and unpacks
-   * the rest of its input with {@code tar} in {@code d}, its working folder, as the dev user,
-   * owning nothing it was told and keeping no mode beyond the umask's. Tar's first complaint (a
-   * full disk, a name unpacked twice) kills it, as GNU tar goes on reading past a file it could not
-   * write, so the run ends at once and the host's next write into it fails, rather than the rest of
-   * the drop streaming into a full disk; its warnings are off, so only an error complains. Once tar
-   * has ended well it says {@code staged} and stays there, saying a NUL each second until its
-   * output is closed, so the stage is held, and never swept ({@link #DROP_SWEEP}), from before its
-   * first byte until {@link #DROP_LAND} has landed it, and the run ends on its own once the host
-   * lets it go, however its exec is ended; otherwise it removes the stage, printing the bytes free
-   * when the disk filled. Only its landing ever holds the stage itself open ({@link #DROP_LAND}),
-   * so a landing a restart orphaned is found as a stuck write ({@link #STUCK}), said as a folder,
-   * which it is meant to be.
+   * through a link in its place; it records the stage in {@link #STAGES}'s folder before it makes
+   * it, working in the stage's folder meanwhile, so a sweep finds it however the run ends. It says
+   * {@code ready}, the stage and the bytes free; then, so a drop's begin is one exec whose first
+   * answer never waits on the ask, the stuck save it found when {@code $4} named the bound ({@link
+   * #STUCK_SAVE}; blank for none, or when not asked), before it takes a byte; and unpacks the rest
+   * of its input with {@code tar} in {@code d}, its working folder, as the dev user, owning nothing
+   * it was told and keeping no mode beyond the umask's. Tar's first complaint (a full disk, a name
+   * unpacked twice) kills it, as GNU tar goes on reading past a file it could not write, so the run
+   * ends at once and the host's next write into it fails, rather than the rest of the drop
+   * streaming into a full disk; its warnings are off, so only an error complains. Once tar has
+   * ended well it says {@code staged} and stays there, saying a NUL each second until its output is
+   * closed, so the stage is held, and never swept ({@link #DROP_SWEEP}), from before its first byte
+   * until {@link #DROP_LAND} has landed it, and the run ends on its own once the host lets it go,
+   * however its exec is ended; otherwise it removes the stage, printing the bytes free when the
+   * disk filled. Only its landing ever holds the stage itself open ({@link #DROP_LAND}), so a
+   * landing a restart orphaned is found as a stuck write ({@link #STUCK}), said as a folder, which
+   * it is meant to be.
    */
   static final String DROP_STAGE =
       RESOLVE
@@ -793,14 +803,17 @@ final class FileScripts {
           measure() { room=$(df -B1 --output=avail -- "$dir" 2>/dev/null); room=${room##*[!0-9]}; }
           measure
           [ "${room:-0}" -ge "$size" ] || { printf '%%s\\0' "${room:-0}"; exit 42; }
-          stage=$(mktemp -d --suffix=.part -- "$dir/%1$sXXXXXXXXXX" 2>/dev/null) || exit 21
-          record=
-          trap 'rm -rf --one-file-system -- "$stage"; [ -z "$record" ] || rm -f -- "$record"' EXIT
+          cd -P -- "$dir" && [ "$PWD" = "$dir" ] || exit 21
+          made=$(mktemp -u --suffix=.part -- "$dir/%1$sXXXXXXXXXX" 2>/dev/null) || exit 21
+          stage= record=
+          trap '[ -z "$stage" ] || rm -rf --one-file-system -- "$stage"; [ -z "$record" ] || rm -f -- "$record"' EXIT
+          { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -s -- "$made" "$stages/${made##*/%1$s}" 2>/dev/null || exit 21
+          record=$stages/${made##*/%1$s}
+          mkdir -m 700 -- "$made" 2>/dev/null || exit 21
+          stage=$made
           cd -P -- "$stage" && [ "$PWD" = "$stage" ] || exit 21
           ( set -C; printf '*\\n' > .gitignore ) 2>/dev/null && [ -f .gitignore ] && [ ! -L .gitignore ] || exit 21
           mkdir d && cd -P d && [ "$PWD" = "$stage/d" ] || exit 21
-          { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -s -- "$stage" "$stages/${stage##*/%1$s}" 2>/dev/null || exit 21
-          record=$stages/${stage##*/%1$s}
           printf 'ready\\0%%s\\0%%s\\0' "$stage" "$room"
           stuck=
           [ -z "$bound" ] || stuck_save "$bound" || stuck=

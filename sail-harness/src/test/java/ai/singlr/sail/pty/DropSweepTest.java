@@ -7,6 +7,7 @@ package ai.singlr.sail.pty;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.Child;
@@ -142,6 +143,65 @@ class DropSweepTest {
     }
     assertTrue(Files.exists(stage), "a drop's own sweep removed nothing through the link");
     assertTrue(Files.isSymbolicLink(record), "its record is kept");
+  }
+
+  /**
+   * A stage's run killed at any step before it works in its stage leaves nothing a sweep misses:
+   * the stage is recorded before it is made, so the next sweep removes the record, and the stage
+   * once made, empty or holding its {@code .gitignore}.
+   */
+  @Test
+  void aStagingKilledBeforeItEnteredItsStageLeavesNothingASweepMisses() throws Exception {
+    var stages = home.resolve(DropStage.DROPS).resolve(".stages");
+    for (var step : List.of("mkdir -m 700", "stage=$made", "mkdir d && cd -P d")) {
+      try (var staging =
+          files.start(
+              FileScriptsTest.CONTAINER,
+              FileScripts.DROP_STAGE.replace(step, "kill -9 $$; " + step),
+              List.of(workspace.toString()),
+              true,
+              "0",
+              "folder",
+              "")) {
+        assertNotEquals(0, staging.status(), step);
+      }
+      assertEquals(1, names(stages).size(), step + ": the stage is recorded");
+      sweep(List.of());
+      assertEquals(List.of(), names(workspace), step);
+      assertEquals(List.of(), names(stages), step);
+    }
+  }
+
+  /**
+   * A recorded stage not made yet, or made and still empty, is kept while a process works in the
+   * folder it is made in, as its staging may be about to make or enter it; once none does, the
+   * sweep removes it and its record.
+   */
+  @Test
+  void aStageNotYetEnteredIsKeptWhileAProcessWorksInItsFolder() throws Exception {
+    var stages = Files.createDirectories(home.resolve(DropStage.DROPS).resolve(".stages"));
+    var unmade = workspace.resolve(FileScripts.SAVING + "Unmade0001.part");
+    var empty = Files.createDirectory(workspace.resolve(FileScripts.SAVING + "Empty00001.part"));
+    Files.createSymbolicLink(stages.resolve("Unmade0001.part"), unmade);
+    Files.createSymbolicLink(stages.resolve("Empty00001.part"), empty);
+    var working = new ProcessBuilder("cat").directory(workspace.toFile()).start();
+    processes.add(working);
+    sweep(List.of());
+    assertEquals(2, names(stages).size(), "both records are kept");
+    assertTrue(Files.isDirectory(empty), "the empty stage is kept");
+    Child.end(working);
+    sweep(List.of());
+    assertEquals(List.of(), names(workspace));
+    assertEquals(List.of(), names(stages));
+  }
+
+  private static List<String> names(Path folder) throws IOException {
+    if (!Files.isDirectory(folder)) {
+      return List.of();
+    }
+    try (var names = Files.list(folder)) {
+      return names.map(path -> path.getFileName().toString()).sorted().toList();
+    }
   }
 
   /**

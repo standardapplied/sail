@@ -260,6 +260,36 @@ class DropLandingTest {
   }
 
   /**
+   * A stage the workspace says outside the home, even one of a stage's shape, is never removed, nor
+   * is anything when it says no stage at all: the drop is refused either way, as only the stage's
+   * name and place in the home guard what a removal takes.
+   */
+  @Test
+  void aStageSaidOutsideTheHomeOrNotAtAllIsNeverRemoved() throws Exception {
+    var outside =
+        Files.createDirectories(
+            bench
+                .workspace
+                .getParent()
+                .getParent()
+                .resolve(FileScripts.SAVING + "Outer00001.part"));
+    Files.writeString(outside.resolve("kept"), "kept");
+    for (var said :
+        List.of(
+            "printf 'ready\\0%s\\0%s\\0' '" + outside + "' \"$room\"",
+            "printf 'ready\\0'; exit 0")) {
+      bench.edit.set(script -> script.replace(STAGED, said));
+      bench.assertRefused(
+          into(bench.workspace, 1, 0, "a"),
+          List.of(),
+          FilesRefusal.FAILED,
+          "The workspace did not stage the drop; try again.");
+      assertEquals("kept", Files.readString(outside.resolve("kept")), said);
+      bench.assertRunsEnded();
+    }
+  }
+
+  /**
    * A landing lets go of the workspace's write lock once it said every name, so a save runs while
    * the disk syncs, and the drop is answered landed only once the sync ended, its stage gone.
    */

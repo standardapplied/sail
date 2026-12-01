@@ -62,8 +62,8 @@ class DropLinksTest {
               FileScriptsTest.CONTAINER,
               plantedAfter(
                   FileScripts.DROP_STAGE,
-                  "record=\n",
-                  "ln -s -- '" + planted + "' \"$stage/" + name + "\"; record=\n"),
+                  "stage=$made\n",
+                  "stage=$made; ln -s -- '" + planted + "' \"$stage/" + name + "\"\n"),
               List.of(workspace.toString()),
               false,
               "0",
@@ -95,6 +95,7 @@ class DropLinksTest {
     Files.createSymbolicLink(Files.createDirectory(d).resolve("a.txt"), precious);
     try (var landing = land(stage, "a.txt")) {
       assertEquals("a.txt", landing.field());
+      assertEquals("", landing.field(), "it is in place");
       assertEquals("synced", landing.field());
       assertEquals(0, landing.status());
     }
