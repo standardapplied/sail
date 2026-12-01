@@ -41,7 +41,7 @@ class DropSweepTest {
    * A staging's steps in its folder ({@code $1} its stage), made up to step {@code $3}, then on to
    * step {@code $4} once told to on {@code $2/go}; killed there when {@code $5} says so, else said
    * done on {@code $2/ack}, and it stays until ended. It holds {@code $2/ack} open, so a reader
-   * waiting there is answered by its death too.
+   * that opened it before telling it to go on is answered by its death too.
    */
   private static final String STAGING =
       """
@@ -292,7 +292,7 @@ class DropSweepTest {
                 FileScriptsTest.CONTAINER,
                 FileScripts.DROP_SWEEP.replace(
                     "\nsweep_stages\n",
-                    "\nset -T\ntrap '[ \"$BASHPID\" != \"$$\" ] || [ $((++at)) != %d ] || { echo > %s/go; read -r _ < %s/ack; : > %s; }' DEBUG\nsweep_stages\n"
+                    "\nset -T\ntrap '[ \"$BASHPID\" != \"$$\" ] || [ $((++at)) != %d ] || { exec 9< %s/ack; echo > %s/go; read -r _ <&9; exec 9<&-; : > %s; }' DEBUG\nsweep_stages\n"
                         .formatted(at, probe, probe, moved)),
                 List.of(),
                 false)) {
