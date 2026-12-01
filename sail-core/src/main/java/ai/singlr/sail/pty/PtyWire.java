@@ -8,6 +8,7 @@ package ai.singlr.sail.pty;
 import ai.singlr.sail.common.Remedy;
 import java.io.EOFException;
 import java.io.IOException;
+import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
@@ -23,10 +24,21 @@ import java.util.List;
  */
 public final class PtyWire {
 
-  static final byte[] MAGIC = "SAILPTY8".getBytes(StandardCharsets.US_ASCII);
+  static final byte[] MAGIC = "SAILPTY9".getBytes(StandardCharsets.US_ASCII);
   static final int MAX_FRAME = 1 << 20;
 
   private PtyWire() {}
+
+  /**
+   * A frame that is not one the wire makes: longer than its cap, of a type or kind it does not
+   * name, a field longer than the frame, or cut short. Apart from a lost connection, so what reads
+   * a frame can refuse its peer at once rather than wait for it to come back.
+   */
+  public static final class Corrupt extends IOException {
+    Corrupt(String message) {
+      super(message);
+    }
+  }
 
   /** Sends the magic; the peer must echo it back. Throws on any mismatch. */
   public static void handshake(ReadableByteChannel in, WritableByteChannel out) throws IOException {
@@ -34,7 +46,7 @@ public final class PtyWire {
     var peer = ByteBuffer.allocate(MAGIC.length);
     readFully(in, peer);
     if (!ByteBuffer.wrap(MAGIC).equals(peer.flip())) {
-      throw new IOException("Peer is not speaking sail pty protocol v8; refusing the connection.");
+      throw new IOException("Peer is not speaking sail pty protocol v9; refusing the connection.");
     }
   }
 
@@ -74,13 +86,28 @@ public final class PtyWire {
     readFully(in, lengthBuf);
     var length = lengthBuf.flip().getInt();
     if (length < 1 || length > cap) {
-      throw new IOException(
+      throw new Corrupt(
           "Refusing pty frame of " + length + " bytes; the cap is " + cap + " bytes.");
     }
     var payload = ByteBuffer.allocate(length);
     readFully(in, payload);
     payload.flip();
-    return decode(payload);
+    return decoded(payload);
+  }
+
+  /**
+   * The frame {@code payload} holds, refused as {@link Corrupt} however it is not one: decoding
+   * reads no channel, so whatever fails in it is the payload's, a field cut short among them.
+   */
+  private static PtyMessage decoded(ByteBuffer payload) throws Corrupt {
+    try {
+      return decode(payload);
+    } catch (BufferUnderflowException cutShort) {
+      throw new Corrupt(
+          "Corrupt pty frame: a frame of type " + payload.get(0) + " ends before its fields do.");
+    } catch (IOException wrong) {
+      throw new Corrupt(wrong.getMessage());
+    }
   }
 
   private static byte[] encode(PtyMessage message) {
@@ -242,6 +269,34 @@ public final class PtyWire {
         out.bytes(m.bytes());
         out.bool(m.eof());
       }
+      case PtyMessage.DropBegin m -> {
+        out.type(62).name(m.folder()).string(m.session()).i64(m.items()).i64(m.bytes());
+        out.i32(m.tops().size());
+        m.tops().forEach(out::name);
+      }
+      case PtyMessage.DropReady m -> out.type(63).string(m.transfer()).i64(m.free());
+      case PtyMessage.DropEntry m ->
+          out.type(64)
+              .name(m.path())
+              .bool(m.folder())
+              .bool(m.executable())
+              .i64(m.mtimeSeconds())
+              .i64(m.size());
+      case PtyMessage.DropBytes m -> out.type(65).bool(m.deflated()).bytes(m.bytes());
+      case PtyMessage.DropFileEnd m -> out.type(66).bytes(m.sha256());
+      case PtyMessage.DropProgress m -> out.type(67).i64(m.entry()).i64(m.received());
+      case PtyMessage.DropEnd m -> out.type(68);
+      case PtyMessage.DropLanded m -> {
+        out.type(69).i32(m.names().size());
+        m.names().forEach(out::name);
+      }
+      case PtyMessage.DropInPlace m -> {
+        out.type(72).string(m.kind().wire()).i64(m.landed()).i32(m.names().size());
+        m.names().forEach(out::name);
+        out.string(m.message());
+      }
+      case PtyMessage.DropCancel m -> out.type(70);
+      case PtyMessage.DropResume m -> out.type(71).string(m.transfer());
     }
     return out.finish();
   }
@@ -268,6 +323,19 @@ public final class PtyWire {
       paths.add(new PtyMessage.Watched(name(in), string(in)));
     }
     return new PtyMessage.FilesWatch(paths);
+  }
+
+  private static PtyMessage.DropBegin dropBegin(ByteBuffer in) throws IOException {
+    var folder = name(in);
+    var session = string(in);
+    var items = in.getLong();
+    var bytes = in.getLong();
+    var count = bounded(in);
+    var tops = new ArrayList<String>(count);
+    for (var i = 0; i < count; i++) {
+      tops.add(name(in));
+    }
+    return new PtyMessage.DropBegin(folder, session, items, bytes, tops);
   }
 
   private static PtyMessage.FilesListing listing(ByteBuffer in) throws IOException {
@@ -308,6 +376,7 @@ public final class PtyWire {
       case PtyMessage.FilesData(var id, var version, var bytes, var eof, var whole, var digest) ->
           bytes.length + version.length() + digest.length() + 32;
       case PtyMessage.FilesDiffData(var id, var bytes, var eof) -> bytes.length + 16;
+      case PtyMessage.DropBytes(var deflated, var bytes) -> bytes.length + 16;
       case PtyMessage.SessionEnded(var reason) -> reason.length() + 16;
       default -> 512;
     };
@@ -491,6 +560,19 @@ public final class PtyWire {
       case 59 -> changeList(in);
       case 60 -> new PtyMessage.FilesDiff(in.getInt(), name(in));
       case 61 -> new PtyMessage.FilesDiffData(in.getInt(), bytes(in), in.get() == 1);
+      case 62 -> dropBegin(in);
+      case 63 -> new PtyMessage.DropReady(string(in), in.getLong());
+      case 64 ->
+          new PtyMessage.DropEntry(
+              name(in), in.get() == 1, in.get() == 1, in.getLong(), in.getLong());
+      case 65 -> new PtyMessage.DropBytes(in.get() == 1, bytes(in));
+      case 66 -> new PtyMessage.DropFileEnd(bytes(in));
+      case 67 -> new PtyMessage.DropProgress(in.getLong(), in.getLong());
+      case 68 -> new PtyMessage.DropEnd();
+      case 69 -> new PtyMessage.DropLanded(names(in));
+      case 70 -> new PtyMessage.DropCancel();
+      case 71 -> new PtyMessage.DropResume(string(in));
+      case 72 -> dropInPlace(in);
       default -> throw new IOException("Unknown pty frame type " + type + ".");
     };
   }
@@ -522,6 +604,18 @@ public final class PtyWire {
   /** A file's name or path, its bytes kept whatever they are ({@link FileNames}). */
   private static String name(ByteBuffer in) throws IOException {
     return FileNames.decode(bytes(in));
+  }
+
+  private static PtyMessage.DropInPlace dropInPlace(ByteBuffer in) throws IOException {
+    var kind = PtyMessage.FilesRefusal.of(string(in));
+    var landed = in.getLong();
+    var names = names(in);
+    if (kind != PtyMessage.FilesRefusal.PARTLY && kind != PtyMessage.FilesRefusal.UNFLUSHED
+        || names.size() > PtyMessage.DROP_NAMES
+        || landed < names.size()) {
+      throw new IOException("Corrupt pty frame: a drop in place that says no part of it.");
+    }
+    return new PtyMessage.DropInPlace(kind, landed, names, string(in));
   }
 
   private static List<String> names(ByteBuffer in) throws IOException {

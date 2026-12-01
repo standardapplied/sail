@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Remedied;
@@ -28,6 +29,7 @@ import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -91,6 +93,9 @@ class FilesHostTest {
   private final LinkedBlockingQueue<String> started = new LinkedBlockingQueue<>();
 
   private final List<Process> processes = new CopyOnWriteArrayList<>();
+
+  /** The drop sweeps the host ran, kept apart from the scripts a connection's requests run. */
+  private final List<Process> sweeps = new CopyOnWriteArrayList<>();
 
   /** Every connection a test opened to the host, each closed once it has run. */
   private final List<SocketChannel> channels = new CopyOnWriteArrayList<>();
@@ -214,6 +219,10 @@ class FilesHostTest {
               new ProcessBuilder(FileScriptsTest.onASocket(inner))
                   .redirectError(ProcessBuilder.Redirect.DISCARD)
                   .start();
+          if (script.equals(FileScripts.DROP_SWEEP)) {
+            sweeps.add(process);
+            return process;
+          }
           processes.add(process);
           if (kind.equals("write")) {
             saves.add(process);
@@ -240,6 +249,9 @@ class FilesHostTest {
     }
     if (script.equals(FileScripts.CHANGES)) {
       return "changes";
+    }
+    if (script.equals(FileScripts.DROP_STAGE)) {
+      return "stage";
     }
     return script.equals(FileScripts.WATCH) ? "watch" : "other";
   }
@@ -275,6 +287,27 @@ class FilesHostTest {
     }
     host.close();
     processes.forEach(Process::destroyForcibly);
+    sweeps.forEach(Process::destroyForcibly);
+  }
+
+  /**
+   * The host sweeps a workspace's home of what drops left once its lock was made, once for every
+   * connection sharing that lock: a few seconds later, at its tick, so the sweep never runs beside
+   * the stage of a drop that came with the lock; with no drop begun all the same.
+   */
+  @Test
+  void aWorkspacesDropsAreSweptOnceSoonAfterItsLockIsMade() throws Exception {
+    open("tok-mady");
+    open("tok-mady");
+    var made = now.get();
+    host.tick(made + PtySessionHost.SWEEP_AFTER.toNanos() - 1);
+    assertTrue(host.sweepDue("acme-dock"), "no sweep while a drop that came with the lock begins");
+    host.tick(made + PtySessionHost.SWEEP_AFTER.toNanos());
+    assertFalse(host.sweepDue("acme-dock"), "swept once it was due");
+    DropBench.awaitSeen(() -> !sweeps.isEmpty(), "the workspace's drops to be swept");
+    assertEquals(0, sweeps.getFirst().waitFor());
+    host.tick(made + 2 * PtySessionHost.SWEEP_AFTER.toNanos());
+    assertEquals(1, sweeps.size(), "one lock, one sweep");
   }
 
   private SocketChannel unix(String token) throws IOException {
@@ -338,6 +371,12 @@ class FilesHostTest {
     }
   }
 
+  /** The next frame that is not a tick, which the host says within 30 s while a drop runs. */
+  private static PtyMessage dropSaid(SocketChannel channel, String what) {
+    return assertTimeoutPreemptively(
+        Duration.ofSeconds(30), () -> next(channel), "waited 30 s for the host to say " + what);
+  }
+
   private static String said(PtyMessage answer) {
     var refused = (PtyMessage.TicketRefused) answer;
     return refused.kind().wire() + " " + Remedied.message(refused.reason(), refused.remedy());
@@ -386,6 +425,103 @@ class FilesHostTest {
     }
     assertEquals(List.of(), entered, "a files ticket enters nothing, so starts nothing");
     assertEquals(List.of(), commands, "and runs nothing in a workspace");
+  }
+
+  /**
+   * A drop on a files connection is served by the host's drops: into the tree it lands and stays;
+   * into a session's drops folder only for a live session of that workspace the person may attach,
+   * and that folder leaves with the session.
+   */
+  @Test
+  void aDropLandsInTheTreeOrInALiveSessionsDropsFolderWhichLeavesWithTheSession() throws Exception {
+    try (var mady = unix("tok-mady")) {
+      PtyWire.write(
+          mady, new PtyMessage.Create("in-dock", List.of(), "/tmp", "acme", "", 80, 24, "dock"));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
+      PtyWire.write(
+          mady, new PtyMessage.Create("in-spare", List.of(), "/tmp", "acme", "", 80, 24, "spare"));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
+    }
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("a.txt")), dropped(home.toString(), "", "a.txt"));
+    assertEquals("abc", Files.readString(home.resolve("a.txt")));
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("shot.png")), dropped("", "in-dock", "shot.png"));
+    var drops = home.resolve(DropStage.DROPS).resolve("in-dock");
+    assertEquals("abc", Files.readString(drops.resolve("shot.png")));
+    for (var session : List.of("in-spare", "nowhere")) {
+      assertEquals(
+          new PtyMessage.FilesRefused(
+              0,
+              PtyMessage.FilesRefusal.NOT_PERMITTED,
+              "A drop into a session lands in a live session of your own."),
+          dropped("", session, "shot.png"));
+    }
+    try (var mady = unix("tok-mady")) {
+      PtyWire.write(mady, new PtyMessage.Kill("in-dock"));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
+    }
+    DropBench.awaitSeen(() -> !Files.exists(drops), "the session's drops folder to be removed");
+    assertTrue(Files.exists(home.resolve("a.txt")), "a drop into the tree stays");
+  }
+
+  /**
+   * A drop its workspace stops taking (here a folder it cannot write; a full disk or a stopped
+   * workspace alike) is refused at once in the workspace's words on its own connection, which the
+   * host stops reading but still answers on, its client holding the rest of the drop.
+   */
+  @Test
+  void aDropItsWorkspaceStopsTakingIsRefusedOnItsOwnConnection() throws Exception {
+    var tar = "{ printf '%s\\n' \"$BASHPID\"";
+    edits.put("stage", script -> script.replace(tar, "chmod a-w . || exit 1; " + tar));
+    var size = 2L * PtyMessage.DROP_CHUNK;
+    var a = "a".getBytes(StandardCharsets.UTF_8);
+    try (var files = open("tok-mady")) {
+      PtyWire.write(
+          files,
+          new PtyMessage.DropBegin(home.toString(), "", 2, 1 + size, List.of("a.txt", "b.bin")));
+      assertInstanceOf(PtyMessage.DropReady.class, dropSaid(files, "the drop is ready"));
+      PtyWire.write(files, new PtyMessage.DropEntry("a.txt", false, false, 0, 1));
+      PtyWire.write(files, new PtyMessage.DropBytes(false, a));
+      PtyWire.write(files, new PtyMessage.DropFileEnd(sha256(a)));
+      PtyWire.write(files, new PtyMessage.DropEntry("b.bin", false, false, 0, size));
+      PtyWire.write(files, new PtyMessage.DropBytes(false, new byte[PtyMessage.DROP_CHUNK]));
+      var answer = dropSaid(files, "its answer");
+      while (answer instanceof PtyMessage.DropProgress) {
+        answer = dropSaid(files, "its answer");
+      }
+      assertEquals(
+          new PtyMessage.FilesRefused(
+              0,
+              PtyMessage.FilesRefusal.FAILED,
+              "The workspace did not take the drop; nothing was added."),
+          answer,
+          "answered with the second item and the drop's end never sent");
+    }
+    assertFalse(Files.exists(home.resolve("a.txt")));
+    assertFalse(Files.exists(home.resolve("b.bin")));
+  }
+
+  /** Drops {@code name} of three bytes on a files connection of mady's: the host's last answer. */
+  private PtyMessage dropped(String folder, String session, String name) throws Exception {
+    try (var files = open("tok-mady")) {
+      PtyWire.write(files, new PtyMessage.DropBegin(folder, session, 1, 3, List.of(name)));
+      var ready = dropSaid(files, "the drop is ready");
+      if (!(ready instanceof PtyMessage.DropReady)) {
+        return ready;
+      }
+      var bytes = "abc".getBytes(StandardCharsets.UTF_8);
+      PtyWire.write(files, new PtyMessage.DropEntry(name, false, false, 0, 3));
+      PtyWire.write(files, new PtyMessage.DropBytes(false, bytes));
+      PtyWire.write(files, new PtyMessage.DropFileEnd(sha256(bytes)));
+      PtyWire.write(files, new PtyMessage.DropEnd());
+      while (true) {
+        var answer = dropSaid(files, "its answer");
+        if (!(answer instanceof PtyMessage.DropProgress)) {
+          return answer;
+        }
+      }
+    }
   }
 
   @Test

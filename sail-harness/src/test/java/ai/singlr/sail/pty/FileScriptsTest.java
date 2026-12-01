@@ -13,9 +13,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.Child;
+import ai.singlr.sail.engine.ClosesWhatItOpens;
 import ai.singlr.sail.pty.PtyMessage.FileEntry;
 import ai.singlr.sail.pty.PtyMessage.FileKind;
 import java.io.IOException;
+import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -104,15 +106,32 @@ class FileScriptsTest {
           }
           var inner = new ArrayList<>(command.subList(command.indexOf("--") + 1, command.size()));
           var at = inner.indexOf("-c") + 1;
+          var named = named(inner.get(at));
           inner.set(at, edit.apply(inner.get(at)));
           standIn(inner, env);
           var builder =
               new ProcessBuilder(onASocket(inner)).redirectError(ProcessBuilder.Redirect.DISCARD);
           builder.environment().putAll(env);
-          return started.apply(builder.start());
+          return started.apply(ClosesWhatItOpens.started(builder, named));
         },
         place,
         home.toString());
+  }
+
+  /** {@code script} by the name {@link FileScripts} gives it, so a pipe left open names it. */
+  private static String named(String script) {
+    for (var field : FileScripts.class.getDeclaredFields()) {
+      try {
+        if (Modifier.isStatic(field.getModifiers())
+            && field.getType() == String.class
+            && script.equals(field.get(null))) {
+          return "FileScripts." + field.getName();
+        }
+      } catch (IllegalAccessException unread) {
+        var unused = unread;
+      }
+    }
+    return "a script FileScripts does not name";
   }
 
   /**

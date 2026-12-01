@@ -90,7 +90,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SailTerminalTests",
-            dependencies: ["SailMeasures", "SailSurface", "SailTerminal", "SailTerminalWire", "SailVT", "SailWorkbench", "sail-term-probe", "SailKitTestSupport"],
+            dependencies: ["SailFiles", "SailMeasures", "SailSurface", "SailTerminal", "SailTerminalWire", "SailVT", "SailWorkbench", "sail-term-probe", "SailKitTestSupport"],
             swiftSettings: strict
         ),
         .testTarget(

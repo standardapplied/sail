@@ -613,6 +613,93 @@ public sealed interface PtyMessage {
     }
   }
 
+  /**
+   * Opens a drop on a files connection, its first frame, after which it carries drop frames alone:
+   * {@code items} entries of {@code bytes} bytes in all, landing in folder {@code folder}, or in
+   * the drops folder of the person's own live terminal session {@code session} when {@code folder}
+   * is blank. {@code tops} names every top-level item the entries make; one whose name is taken
+   * lands beside it, as "name 2". Answered {@link DropReady} or {@link FilesRefused}, id 0.
+   */
+  record DropBegin(String folder, String session, long items, long bytes, List<String> tops)
+      implements PtyMessage {
+    public DropBegin {
+      tops = List.copyOf(tops);
+    }
+  }
+
+  /**
+   * The drop is staged and its bytes may come: {@code transfer} resumes it on a new connection, and
+   * {@code free} is the bytes free where it lands.
+   */
+  record DropReady(String transfer, long free) implements PtyMessage {}
+
+  /**
+   * The drop's next entry: {@code path} under the drop's folder, a folder or a file of {@code size}
+   * bytes, executable or not, modified at {@code mtimeSeconds}. A file's bytes follow as {@link
+   * DropBytes} frames, then its {@link DropFileEnd}.
+   */
+  record DropEntry(String path, boolean folder, boolean executable, long mtimeSeconds, long size)
+      implements PtyMessage {}
+
+  /**
+   * The next bytes of the file under way, at most {@link #DROP_CHUNK} of them once inflated; a
+   * {@code deflated} chunk is raw deflate, whole in itself.
+   */
+  record DropBytes(boolean deflated, byte[] bytes) implements PtyMessage {}
+
+  /** The file under way is all sent; {@code sha256} is the digest of its bytes. */
+  record DropFileEnd(byte[] sha256) implements PtyMessage {}
+
+  /**
+   * The host holds {@code entry} whole entries of the drop and {@code received} bytes of the next:
+   * said as bytes arrive, and in answer to a {@link DropResume}, where the client sends that entry
+   * again and its bytes from {@code received}.
+   */
+  record DropProgress(long entry, long received) implements PtyMessage {}
+
+  /**
+   * Every entry of the drop is sent: answered {@link DropLanded}, {@link DropInPlace} or {@link
+   * FilesRefused}.
+   */
+  record DropEnd() implements PtyMessage {}
+
+  /** The drop landed: each top-level item under the name it has now, in the order begun. */
+  record DropLanded(List<String> names) implements PtyMessage {
+    public DropLanded {
+      names = List.copyOf(names);
+    }
+  }
+
+  /**
+   * The drop is not landed, yet {@code landed} of its top-level items are in place, the first ones
+   * begun, {@code names} the first {@link #DROP_NAMES} of them under the names they have now, or as
+   * begun for one whose landing was cut before it said its name, in the order begun, and {@code
+   * message} says what is not: {@link FilesRefusal#PARTLY}, the rest not put in place, or not yet;
+   * {@link FilesRefusal#UNFLUSHED}, every item in place, but the workspace's disk did not finish
+   * saving them.
+   */
+  record DropInPlace(FilesRefusal kind, long landed, List<String> names, String message)
+      implements PtyMessage {
+    public DropInPlace {
+      names = List.copyOf(names);
+    }
+  }
+
+  /** The most names one {@link DropInPlace} carries; its count says how many are in place. */
+  int DROP_NAMES = 1_000;
+
+  /** The client stops the drop: nothing of it is left. */
+  record DropCancel() implements PtyMessage {}
+
+  /**
+   * Continues drop {@code transfer}, whose connection was lost, on this one: answered {@link
+   * DropProgress}, or {@link FilesRefused} as not resumable.
+   */
+  record DropResume(String transfer) implements PtyMessage {}
+
+  /** The most bytes one {@link DropBytes} frame carries once inflated. */
+  int DROP_CHUNK = 512 << 10;
+
   /** The version of a file that is not there: a write's base, or a conflict's present. */
   String ABSENT = "absent";
 
@@ -681,6 +768,10 @@ public sealed interface PtyMessage {
     NO_REPOSITORY,
     BINARY,
     FILTERED,
+    BUSY,
+    NOT_RESUMABLE,
+    PARTLY,
+    UNFLUSHED,
     FAILED;
 
     /** The kind as the wire names it. */

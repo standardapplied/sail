@@ -217,6 +217,8 @@ public final class PtySessionHost implements AutoCloseable {
   private final PtyEvents events;
   private final PtyUploads uploads;
   private final FileScripts files;
+  private final Drops drops;
+  private final Set<String> droppedInto = ConcurrentHashMap.newKeySet();
   private final String version;
   private final Limits limits;
   private final Handoff handoff;
@@ -226,6 +228,12 @@ public final class PtySessionHost implements AutoCloseable {
   private final Map<String, PtySession> sessions = new ConcurrentHashMap<>();
   private final Set<Admitted> admitted = ConcurrentHashMap.newKeySet();
   private final Set<Served> served = ConcurrentHashMap.newKeySet();
+
+  /**
+   * When each workspace's drops are next swept, by its instance, on the network's clock: due {@link
+   * #SWEEP_AFTER} once its lock was made, and run by the first {@link #tick} at or past it.
+   */
+  private final Map<String, Long> sweepsDue = new ConcurrentHashMap<>();
 
   /**
    * Each served workspace's write lock, by its instance, which every files connection to it shares
@@ -287,6 +295,13 @@ public final class PtySessionHost implements AutoCloseable {
 
   /** How long a files connection being ended may take to hear why before it is closed anyway. */
   static final Duration TOLD = Duration.ofSeconds(5);
+
+  /**
+   * How long after a workspace's lock is made its drops are swept ({@link #sweepDrops}): past the
+   * begin of a drop that came with the lock, so the sweep's exec never runs beside its stage's,
+   * which sweeps the stages itself.
+   */
+  static final Duration SWEEP_AFTER = Duration.ofSeconds(5);
 
   /**
    * What a connection's principal is resolved again from at every sweep: the token its unix {@code
@@ -429,6 +444,12 @@ public final class PtySessionHost implements AutoCloseable {
       PtyUploads uploads,
       FileScripts files) {
     this.uploads = uploads;
+    this.drops =
+        new Drops(
+            Drops.RESUMABLE,
+            Drops.IDLE,
+            System::nanoTime,
+            (event, person, container, counts) -> log(event, person, container, counts));
     this.files = files;
     this.socketPath = socketPath;
     this.sessionsDir = sessionsDir;
@@ -495,12 +516,19 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   /**
-   * One pass of the TCP door at {@code nowNanos}: it binds its address once it can, and closes the
-   * connections that presented no ticket in time ({@link PtyTcpDoor#tick}). The production timer
-   * drives it each second; tests drive it with synthetic time. Nothing on a host with no door.
+   * One pass at {@code nowNanos}: the TCP door binds its address once it can, and closes the
+   * connections that presented no ticket in time ({@link PtyTcpDoor#tick}), on a host with one;
+   * each workspace's drops due a sweep are swept. The production timer drives it each second; tests
+   * drive it with synthetic time.
    */
   public void tick(long nowNanos) {
     door.ifPresent(tcp -> tcp.tick(nowNanos));
+    sweepsDue.forEach(
+        (instance, due) -> {
+          if (nowNanos - due >= 0 && sweepsDue.remove(instance, due)) {
+            sweepDrops(instance);
+          }
+        });
   }
 
   /** The address the host listens on over TCP, once its door is bound. */
@@ -986,10 +1014,18 @@ public final class PtySessionHost implements AutoCloseable {
             case PtyMessage.FilesRemove m -> reply(channel, NO_FILES);
             case PtyMessage.FilesChanges m -> reply(channel, NO_FILES);
             case PtyMessage.FilesDiff m -> reply(channel, NO_FILES);
+            case PtyMessage.DropBegin m when files != null -> {
+              drops.begin(channel, m, dropPlace(channel, files));
+              return;
+            }
+            case PtyMessage.DropResume m when files != null -> {
+              drops.resume(channel, m, dropPlace(channel, files));
+              return;
+            }
             default -> reply(channel, new PtyMessage.Err("Unexpected client frame."));
           }
         }
-      } catch (RuntimeException crashed) {
+      } catch (PtyWire.Corrupt | RuntimeException crashed) {
         log("exception", principal, "-", crashed.toString());
         reply(channel, new PtyMessage.Err(UNSERVED));
       }
@@ -1449,11 +1485,83 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   /**
-   * What the host does as a session ends: its uploads leave its container, and an agent's login
-   * file, should its wrapper never have read it (a profile that never returned, a kill, a stop in
-   * that window), is withdrawn.
+   * Where a drop on files connection {@code files} is served: a session it lands in must be live,
+   * in the connection's workspace, and one its person may attach.
+   */
+  private Drops.Place dropPlace(SocketChannel channel, Served files) {
+    var container = files.connection().container();
+    return new Drops.Place(
+        files.who().fde(),
+        files.connection(),
+        name -> {
+          var session = sessions.get(name);
+          var landed =
+              session != null
+                  && session.origin().project().equals(files.project())
+                  && session.origin().workspace().equals(files.workspace())
+                  && attachRefusal(name, session, files.who()) == null;
+          if (landed) {
+            droppedInto.add(container + "/" + name);
+          }
+          return landed;
+        },
+        message -> reply(channel, message));
+  }
+
+  /**
+   * Sweeps workspace {@code instance}'s home of what drops left that nothing ended ({@link
+   * FileScripts#DROP_SWEEP}), its live sessions' drops folders kept, on a thread of its own, once
+   * its lock was made anew ({@link #SWEEP_AFTER}): after a restart, or once it was stopped, what is
+   * on disk says what is left.
+   */
+  private void sweepDrops(String instance) {
+    var live =
+        sessions.values().stream()
+            .map(PtySession::origin)
+            .filter(origin -> origin.instance().equals(instance))
+            .map(PtySession.Origin::name)
+            .toList();
+    Thread.ofVirtual()
+        .name("pty-drops-sweep")
+        .start(
+            () -> {
+              try (var sweeping = files.start(instance, FileScripts.DROP_SWEEP, live, false)) {
+                var unused = sweeping.status();
+              } catch (IOException unreachable) {
+                log("drops-sweep-failed", "-", instance, "unreachable");
+              }
+            });
+  }
+
+  /** Removes session {@code origin}'s drops folder, when a drop landed in it, as the dev user. */
+  private void forgetDrops(PtySession.Origin origin) {
+    var container = origin.instance();
+    if (!droppedInto.remove(container + "/" + origin.name())) {
+      return;
+    }
+    Thread.ofVirtual()
+        .name("pty-drops-forget")
+        .start(
+            () -> {
+              try (var removing =
+                  files.start(
+                      container,
+                      FileScripts.REMOVE,
+                      files.home() + "/" + DropStage.DROPS + "/" + origin.name())) {
+                var unused = removing.status();
+              } catch (IOException unreachable) {
+                log("drops-forget-failed", origin.ownerFde(), container, "unreachable");
+              }
+            });
+  }
+
+  /**
+   * What the host does as a session ends: its uploads and drops leave its container, and an agent's
+   * login file, should its wrapper never have read it (a profile that never returned, a kill, a
+   * stop in that window), is withdrawn.
    */
   private void ended(PtySession.Origin origin) {
+    forgetDrops(origin);
     uploads.ended(origin);
     if (!origin.agent().none() && !origin.agent().inside()) {
       withdraw(origin.instance(), SessionLogin.file(origin.instanceId()));
@@ -1943,7 +2051,12 @@ public final class PtySessionHost implements AutoCloseable {
       }
       var lock =
           writeLocks.computeIfAbsent(
-              instance, unused -> new FilesConnection.WorkspaceLock(() -> forget(instance)));
+              instance,
+              unused -> {
+                sweepsDue.putIfAbsent(
+                    instance, network.clock().getAsLong() + SWEEP_AFTER.toNanos());
+                return new FilesConnection.WorkspaceLock(() -> forget(instance));
+              });
       var changes =
           changeRuns.computeIfAbsent(
               instance,
@@ -2077,6 +2190,11 @@ public final class PtySessionHost implements AutoCloseable {
         changeRuns.remove(instance);
       }
     }
+  }
+
+  /** Whether workspace {@code instance}'s drops are due a sweep that has not run yet. */
+  boolean sweepDue(String instance) {
+    return sweepsDue.containsKey(instance);
   }
 
   /** How many files connections to workspace {@code workspace} of {@code project} are served. */

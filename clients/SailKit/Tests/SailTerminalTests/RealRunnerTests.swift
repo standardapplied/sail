@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailFiles
 @testable import SailTerminal
 import SailTerminalWire
 import SailVT
@@ -138,6 +139,40 @@ struct RealRunnerTests {
             #expect(refusal.message == "There is no session '\(name)' on this box that you may attach.")
         }
     }
+
+    /// A drop of 64 MiB from this machine through a files ticket lands whole in the workspace while
+    /// this process's resident memory grows by under 16 MiB at its peak: the client holds a few
+    /// chunks of a drop, never the drop. The peak is the kernel's own, reset first, so no sample can
+    /// miss it; the runner is another process. This client hashes in pure Swift and never deflates,
+    /// as SailKit does on Linux.
+    @Test(.enabled(if: RealRunner.project != nil && RealRunner.workspace != nil))
+    func aDropOf64MiBLandsWholeWhileTheClientsMemoryGrowsUnder16MiB() async throws {
+        let runner = try RealRunner()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("drop-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let name = "p6-" + UUID().uuidString.prefix(8).lowercased() + ".bin"
+        let path = folder.appendingPathComponent(name).path
+        #expect(FileManager.default.createFile(atPath: path, contents: nil))
+        let file = try #require(FileHandle(forWritingAtPath: path))
+        var mebibyte = (0 ..< 1 << 20).map { UInt8(truncatingIfNeeded: $0 &* 31) }
+        for index in 0 ..< 64 {
+            mebibyte[0] = UInt8(index)
+            try file.write(contentsOf: mebibyte)
+        }
+        try file.close()
+        let drop = FileDrop(
+            project: try #require(RealRunner.project), workspace: try #require(RealRunner.workspace), door: .runner(runner.counter),
+            target: .folder("/home/dev/workspace"), sources: [path]
+        )
+        let before = try Resident.resetPeak()
+        let started = ContinuousClock.now
+        let outcome = await drop.run()
+        let grown = try Resident.peak() - before
+        print("drop of 64 MiB through the runner: \(outcome) in \(ContinuousClock.now - started); resident peak grew \(grown >> 10) KiB")
+        #expect(outcome == .landed(names: [FileName(name)], skipped: 0))
+        #expect(grown < 16 << 20, "the client's resident memory grew \(grown >> 10) KiB at its peak during the drop")
+    }
 }
 
 /// Presents `ticket` on a connection of its own, and closes it once welcomed.
@@ -195,6 +230,32 @@ struct RealRunner {
         session.start()
         try await watch.attached()
         return (session, watch)
+    }
+}
+
+/// This process's resident memory as the kernel counts it (`/proc/self/status`), in bytes: its peak
+/// since the last reset, and the reset (`/proc/self/clear_refs`), which answers what is resident.
+enum Resident {
+    static func resetPeak() throws -> Int {
+        guard let peak = FileHandle(forWritingAtPath: "/proc/self/clear_refs") else {
+            throw HostError("/proc/self/clear_refs could not be opened: the peak is read on Linux")
+        }
+        try peak.write(contentsOf: Data("5".utf8))
+        try peak.close()
+        return try field("VmRSS")
+    }
+
+    static func peak() throws -> Int {
+        try field("VmHWM")
+    }
+
+    private static func field(_ name: String) throws -> Int {
+        let status = try String(contentsOfFile: "/proc/self/status", encoding: .utf8)
+        let line = status.split(separator: "\n").first { $0.hasPrefix(name + ":") }
+        guard let kibibytes = line?.split(whereSeparator: { $0 == " " || $0 == "\t" }).dropFirst().first.flatMap({ Int($0) }) else {
+            throw HostError("/proc/self/status says no \(name)")
+        }
+        return kibibytes << 10
     }
 }
 

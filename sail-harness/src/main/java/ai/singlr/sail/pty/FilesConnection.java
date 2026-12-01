@@ -20,6 +20,7 @@ import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -116,15 +117,33 @@ final class FilesConnection {
   }
 
   /**
-   * A workspace's write lock, which also remembers a save whose process outlived its kill: while
-   * {@code held} names that save's temporary and a process in the workspace still holds it open, no
-   * write in the workspace is made. The whole workspace, not that file alone: another path can name
-   * the same file through a link, so no path can be said safe from that process's rename.
+   * What a write whose process outlived its kill holds open in the workspace: a save's temporary,
+   * or a drop's stage its landing holds ({@code landing}).
+   */
+  record Held(String path, boolean landing) {
+
+    /**
+     * What the workspace said a stuck write holds: a folder, a landing's stage, ends in a slash.
+     */
+    static Held said(String said) {
+      return said == null
+          ? null
+          : said.endsWith("/")
+              ? new Held(said.substring(0, said.length() - 1), true)
+              : new Held(said, false);
+    }
+  }
+
+  /**
+   * A workspace's write lock, which also remembers a write whose process outlived its kill: while
+   * {@code held} names what it holds and a process in the workspace still holds that open, no write
+   * in the workspace is made. The whole workspace, not that file alone: another path can name the
+   * same file through a link, so no path can be said safe from that process's rename.
    */
   static final class WorkspaceLock extends ReentrantLock {
     private final Object asking = new Object();
     private final Runnable freed;
-    private volatile String held;
+    private final AtomicReference<Held> held = new AtomicReference<>();
     private boolean asked;
 
     WorkspaceLock() {
@@ -145,11 +164,6 @@ final class FilesConnection {
     public void unlock() {
       super.unlock();
       freed.run();
-    }
-
-    /** Whether a save's process that outlived its kill may still be writing in the workspace. */
-    boolean stuck() {
-      return held != null;
     }
   }
 
@@ -293,6 +307,21 @@ final class FilesConnection {
     this.end = end;
     this.writes = writes;
     this.changes = changes;
+  }
+
+  /** What the connection's writes are given, which a drop on it lands under. */
+  Writes writes() {
+    return writes;
+  }
+
+  /** The scripts its workspace's files are read and written by. */
+  FileScripts files() {
+    return files;
+  }
+
+  /** Its workspace's container. */
+  String container() {
+    return container;
   }
 
   void list(PtyMessage.FilesList m) throws InterruptedException {
@@ -1118,15 +1147,7 @@ final class FilesConnection {
       var status = script.status();
       bound.cancel(false);
       if (!answered.compareAndSet(false, true)) {
-        try {
-          script.kill();
-          if (!released(temporary, writes.holdBound())) {
-            writes.lock().held = temporary;
-          }
-        } catch (InterruptedException interrupted) {
-          Thread.currentThread().interrupt();
-          writes.lock().held = temporary;
-        }
+        var unused = outlived(script, new Held(temporary, false));
         unless(running, overdue(request));
         return;
       }
@@ -1265,31 +1286,12 @@ final class FilesConnection {
       unless(running, refused(request, FilesRefusal.FAILED));
       return false;
     }
-    var held = writes.lock().held;
-    if (held != null) {
-      try {
-        if (released(held, Duration.ZERO)) {
-          writes.lock().held = null;
-        }
-      } catch (InterruptedException interrupted) {
-        Thread.currentThread().interrupt();
-      }
-    }
-    if (writes.lock().stuck()) {
+    var stuck = stuckSave();
+    if (stuck != null) {
       if (script != null) {
         script.cut();
       }
-      unless(
-          running,
-          new PtyMessage.FilesRefused(
-              request.id(),
-              FilesRefusal.FAILED,
-              "A save in "
-                  + workspace
-                  + " has not ended since Sail ended it: a process there still holds "
-                  + FileNames.shown(writes.lock().held)
-                  + "; when it ends, or once that file is removed, writes resume. Nothing was"
-                  + " changed."));
+      unless(running, new PtyMessage.FilesRefused(request.id(), FilesRefusal.FAILED, stuck));
       return false;
     }
     PtyMessage.Err refusal;
@@ -1328,27 +1330,117 @@ final class FilesConnection {
    * refuses the write, and the next write asks again.
    */
   private boolean askedOnce(Request request, Running running) {
+    var unasked = askedOnce();
+    if (unasked != null) {
+      unless(running, new PtyMessage.FilesRefused(request.id(), FilesRefusal.FAILED, unasked));
+    }
+    return unasked == null;
+  }
+
+  /**
+   * Asks the workspace for a save stuck there once for its lock, as {@link #askedOnce(Request,
+   * Running)} does for a request and a drop does before it is staged: null once it was asked, now
+   * or before; else the sentence saying it could not be.
+   */
+  String askedOnce() {
     var lock = writes.lock();
     synchronized (lock.asking) {
       if (lock.asked) {
-        return true;
+        return null;
       }
       try {
-        lock.held = stuckIn();
+        lock.held.set(Held.said(stuckIn()));
         lock.asked = true;
-        return true;
+        return null;
       } catch (IOException unasked) {
-        unless(
-            running,
-            new PtyMessage.FilesRefused(
-                request.id(),
-                FilesRefusal.FAILED,
-                "Sail could not ask whether a save in "
-                    + workspace
-                    + " is still ending, so nothing was changed; try again."));
-        return false;
+        return "Sail could not ask whether a save in "
+            + workspace
+            + " is still ending, so nothing was changed; try again.";
       }
     }
+  }
+
+  /**
+   * The workspace's ask for a stuck save, made by a drop's own stage run: the temporaries of the
+   * saves this host runs there, and the save bound.
+   */
+  record StuckAsk(List<String> running, Duration bound) {}
+
+  /**
+   * What a drop's stage asks the workspace for a stuck save once for its lock, as {@link
+   * #askedOnce()} would: null once it was asked.
+   */
+  StuckAsk stuckUnasked() {
+    var lock = writes.lock();
+    synchronized (lock.asking) {
+      return lock.asked ? null : new StuckAsk(running(), writes.afterGo());
+    }
+  }
+
+  /**
+   * The workspace said {@code held}, the stuck save its lock now holds back writes for, or none.
+   */
+  void stuckAsked(String held) {
+    var lock = writes.lock();
+    synchronized (lock.asking) {
+      if (!lock.asked) {
+        lock.held.set(Held.said(held));
+        lock.asked = true;
+      }
+    }
+  }
+
+  /**
+   * The sentence a write in the workspace is refused in while a save there is stuck, its process
+   * asked again first: null when none is. Asked by a holder of the write lock, a request's as a
+   * drop's landing, and by a drop before its first frame, under no lock: so only the save it asked
+   * about is forgotten once that save's process is gone, never one another write recorded
+   * meanwhile.
+   */
+  String stuckSave() {
+    var held = writes.lock().held.get();
+    if (held != null) {
+      try {
+        if (released(held.path(), Duration.ZERO)) {
+          writes.lock().held.compareAndSet(held, null);
+        }
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    }
+    held = writes.lock().held.get();
+    if (held == null) {
+      return null;
+    }
+    return held.landing()
+        ? "A drop into "
+            + workspace
+            + " is still finishing; writes there resume once it has ended. Nothing was changed."
+        : "A save in "
+            + workspace
+            + " has not ended since Sail ended it: a process there still holds "
+            + FileNames.shown(held.path())
+            + "; when it ends, or once that file is removed, writes resume. Nothing was changed.";
+  }
+
+  /**
+   * Ends {@code script}, a write's run ended past its bound, and waits up to {@link
+   * Writes#holdBound} for no process in the workspace to hold its {@code temporary} open (a save's
+   * temporary, a drop's stage while it lands): true when one still does, and every write in the
+   * workspace is then held back until it lets go ({@link WorkspaceLock}). Asked by the holder of
+   * the write lock, so no write runs beside that process meanwhile.
+   */
+  boolean outlived(FileScripts.Script script, Held temporary) {
+    try {
+      script.kill();
+      if (released(temporary.path(), writes.holdBound())) {
+        return false;
+      }
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
+    writes.lock().held.set(temporary);
+    return true;
   }
 
   /** A save's {@code temporary} as {@link Writes#saving} holds it: its container's, then it. */
@@ -1381,15 +1473,9 @@ final class FilesConnection {
    * cannot be asked.
    */
   private String stuckIn() throws IOException {
-    var mine = saving("");
-    var running =
-        writes.saving().stream()
-            .filter(saving -> saving.startsWith(mine))
-            .map(saving -> saving.substring(mine.length()))
-            .toList();
     try (var stuck =
         files.start(
-            container, FileScripts.STUCK, running, false, "" + writes.afterGo().toSeconds())) {
+            container, FileScripts.STUCK, running(), false, "" + writes.afterGo().toSeconds())) {
       var held = stuck.field();
       while (stuck.field() != null) {
         continue;
@@ -1403,6 +1489,15 @@ final class FilesConnection {
       }
       return null;
     }
+  }
+
+  /** The temporaries of the saves this host runs in the workspace. */
+  private List<String> running() {
+    var mine = saving("");
+    return writes.saving().stream()
+        .filter(saving -> saving.startsWith(mine))
+        .map(saving -> saving.substring(mine.length()))
+        .toList();
   }
 
   private int probe(String temporary) {
@@ -1710,7 +1805,7 @@ final class FilesConnection {
               + path
               + ": a name it makes is UTF-8 with no control character, and a folder never moves"
               + " into itself.";
-      case FAILED ->
+      case BUSY, NOT_RESUMABLE, PARTLY, UNFLUSHED, FAILED ->
           "Sail could not " + verb + " " + path + " in " + workspace + "; nothing was changed.";
     };
   }

@@ -747,6 +747,7 @@ class PtyUploadsTest {
       PtyWire.write(study, new PtyMessage.PutBegin(1, "a", 1));
       c.awaitCommand(UploadCopy.OPEN);
       PtyWire.write(lounge, new PtyMessage.PutBegin(2, "b", 1));
+      handled(lounge);
       try (var killer = connect()) {
         PtyWire.write(killer, new PtyMessage.Kill("lounge"));
         assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(killer));

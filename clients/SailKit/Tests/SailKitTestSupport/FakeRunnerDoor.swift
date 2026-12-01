@@ -1,3 +1,6 @@
+#if canImport(Compression)
+import Compression
+#endif
 #if canImport(Darwin)
 import Darwin
 #else
@@ -99,6 +102,34 @@ public final class FakeRunnerDoor: Sendable {
         var listed: [String] = []
         var connections: [Int32] = []
         var admitted = 0
+        /// Each drop the door holds, by its transfer, and what every drop's frames were, in order.
+        var drops: [String: Dropping] = [:]
+        var dropped: [String] = []
+        /// The next drop is refused so before it is staged.
+        var refuseDrop: (kind: FileRefusal, message: String)?
+        /// A drop's connection is cut, once, when the door holds this many of its bytes.
+        var cutDrop: Int64?
+        var pauseDrop: (bytes: Int64, then: @Sendable () -> Void)?
+        /// Runs once the next drop is staged, before its ready is said.
+        var readying: (@Sendable () -> Void)?
+        /// The next drop staged is answered so in place of its ready.
+        var answerDrop: Frame?
+        /// Drops landed are not answered on their own connection; a resume of one is answered as
+        /// it landed.
+        var withholdLanding = false
+        var landingAnswer: Frame?
+        var landedUnsaid: [String: Frame] = [:]
+    }
+
+    /// A drop the door holds: what it declared, its whole entries, the file under way and its bytes,
+    /// and the files and folders it holds, by path under its folder.
+    struct Dropping {
+        let begin: DropBegin
+        var entries: Int64 = 0
+        var open: DropEntry?
+        var bytes: [UInt8] = []
+        var repeating = false
+        var files: [(path: String, bytes: [UInt8])] = []
     }
 
     struct Folder {
@@ -411,7 +442,212 @@ public final class FakeRunnerDoor: Sendable {
         files.withLock { $0.connections.forEach { shutdown($0, Int32(SHUT_RDWR)) } }
     }
 
-    /// One files ticket's connection: its listings and its watch, a tick each second while it lives.
+    /// The next drop is refused as `kind`, in `message`, before anything is staged.
+    public func refuseNextDrop(_ kind: FileRefusal, saying message: String) {
+        files.withLock { $0.refuseDrop = (kind, message) }
+    }
+
+    /// The next drop staged or resumed is answered with `frame` in place of its ready or its
+    /// position: as a runner speaking out of turn would, or one that landed the drop while its
+    /// client was away.
+    public func answerNextDrop(with frame: Frame) {
+        files.withLock { $0.answerDrop = frame }
+    }
+
+    /// Every drop landed from now on is not answered on its own connection, as a runner whose answer
+    /// is lost on the way; a resume of it is answered as it landed.
+    public func withholdLandings() {
+        files.withLock { $0.withholdLanding = true }
+    }
+
+    /// Every drop ended from now on is answered `answer`, as a runner whose landing was cut is, in
+    /// place of landed.
+    public func answerLandings(_ answer: Frame) {
+        files.withLock { $0.landingAnswer = answer }
+    }
+
+    /// The next drop's connection is cut, once, when the door holds `bytes` of its files' bytes.
+    public func cutDrop(after bytes: Int64) {
+        files.withLock { $0.cutDrop = bytes }
+    }
+
+    /// Once the door holds `bytes` of the next drop's files' bytes, `then` runs before it reads on,
+    /// once: what the drop's client does meanwhile waits on the socket.
+    public func pauseDrop(after bytes: Int64, then: @escaping @Sendable () -> Void) {
+        files.withLock { $0.pauseDrop = (bytes, then) }
+    }
+
+    /// Once the next drop is staged, `then` runs before its ready is said, once: its client, which
+    /// sends nothing before the ready, has walked what it drops and opened nothing to stream yet.
+    public func beforeDropReady(_ then: @escaping @Sendable () -> Void) {
+        files.withLock { $0.readying = then }
+    }
+
+    /// What every drop's frames were, in order: `begin`, `resume`, `entry <path>`, `bytes <count>`
+    /// (inflated), `file-end`, `end`, `cancel`.
+    public var dropped: [String] {
+        files.withLock { $0.dropped }
+    }
+
+    /// Every drop the door holds is forgotten, as the runner forgets one not resumed in 2 minutes.
+    public func expireDrops() {
+        files.withLock { $0.drops = [:] }
+    }
+
+    /// How many drops the door holds, landed and cancelled ones not among them.
+    public var dropsHeld: Int {
+        files.withLock { $0.drops.count }
+    }
+
+    /// A drop served as the runner serves one: staged, each file checked by its SHA-256 at its end and
+    /// its progress said, landed whole at its end under its folder, each top-level item kept beside
+    /// a taken name as "name 2"; a lost connection leaves it to be resumed by its transfer.
+    private func dropServed(_ connection: Int32, _ first: Frame) {
+        var transfer: String
+        switch first {
+        case let .dropBegin(begin):
+            let refusal = files.withLock { files -> (kind: FileRefusal, message: String)? in
+                files.dropped.append("begin")
+                defer { files.refuseDrop = nil }
+                return files.refuseDrop
+            }
+            if let refusal { return answer(.filesRefused(id: 0, kind: .known(refusal.kind), message: refusal.message), on: connection) }
+            let (staged, ready, readying) = files.withLock { files in
+                let transfer = "drop-\(files.dropped.count)"
+                files.drops[transfer] = Dropping(begin: begin)
+                defer { files.answerDrop = nil; files.readying = nil }
+                return (transfer, files.answerDrop ?? .dropReady(transfer: transfer, free: 1 << 40), files.readying)
+            }
+            readying?()
+            transfer = staged
+            answer(ready, on: connection)
+        case let .dropResume(resumed):
+            transfer = resumed
+            let held = files.withLock { files -> Frame? in
+                files.dropped.append("resume")
+                defer { files.answerDrop = nil }
+                if let answer = files.answerDrop { return answer }
+                if let landed = files.landedUnsaid.removeValue(forKey: resumed) { return landed }
+                guard var drop = files.drops[resumed] else { return nil }
+                drop.repeating = drop.open != nil
+                files.drops[resumed] = drop
+                return .dropProgress(entry: drop.entries, received: Int64(drop.bytes.count))
+            }
+            guard let held else {
+                return answer(.filesRefused(id: 0, kind: .known(.notResumable), message: "That drop cannot be resumed: it ended, or waited more than 2 minutes; drop again whatever is not in the workspace."), on: connection)
+            }
+            answer(held, on: connection)
+        default:
+            return
+        }
+        while let frame = frame(on: connection) {
+            guard let reply = files.withLock({ files -> Frame?? in Self.dropped(frame, transfer, &files) }) else {
+                shutdown(connection, Int32(SHUT_RDWR))
+                return
+            }
+            guard let reply else { continue }
+            answer(reply, on: connection)
+            if case .dropProgress = reply { continue }
+            return
+        }
+    }
+
+    /// What the door does with drop `transfer`'s next `frame`: nil to cut its connection, an answer
+    /// to send (progress goes on; anything else ends it), or nothing.
+    private static func dropped(_ frame: Frame, _ transfer: String, _ files: inout Files) -> Frame?? {
+        guard var drop = files.drops[transfer] else { return .some(nil) }
+        defer { files.drops[transfer] = files.drops[transfer] == nil ? nil : drop }
+        switch frame {
+        case let .dropEntry(entry):
+            files.dropped.append("entry \(entry.path.shown)")
+            if drop.repeating {
+                drop.repeating = false
+                return entry == drop.open ? .some(nil) : .some(.filesRefused(id: 0, kind: .known(.failed), message: "another entry was sent again"))
+            }
+            if !entry.folder, entry.size > drop.begin.bytes - Int64(drop.files.reduce(0) { $0 + $1.bytes.count }) {
+                files.drops[transfer] = nil
+                return .some(.filesRefused(id: 0, kind: .known(.failed), message: "The drop's frames were out of order: a file is larger than the drop's bytes left."))
+            }
+            if entry.folder {
+                drop.files.append((entry.path.shown + "/", []))
+                drop.entries += 1
+            } else {
+                drop.open = entry
+                drop.bytes = []
+            }
+        case let .dropBytes(deflated, bytes):
+            guard let raw = deflated ? inflated(bytes) : bytes else {
+                return .some(.filesRefused(id: 0, kind: .known(.failed), message: "a deflated chunk was not deflate"))
+            }
+            files.dropped.append("bytes \(raw.count)")
+            drop.bytes += raw
+            let held = drop.files.reduce(0) { $0 + $1.bytes.count } + drop.bytes.count
+            if let cut = files.cutDrop, held >= cut {
+                files.cutDrop = nil
+                return nil
+            }
+            if let pause = files.pauseDrop, held >= pause.bytes {
+                files.pauseDrop = nil
+                pause.then()
+            }
+        case let .dropFileEnd(sha256):
+            files.dropped.append("file-end")
+            var hash = SHA256()
+            hash.update(drop.bytes)
+            guard let open = drop.open, hash.finalize() == sha256, drop.bytes.count == open.size else {
+                files.drops[transfer] = nil
+                return .some(.filesRefused(id: 0, kind: .known(.failed), message: "The bytes of a dropped file did not match their SHA-256, so nothing was added."))
+            }
+            drop.files.append((open.path.shown, drop.bytes))
+            drop.open = nil
+            drop.bytes = []
+            drop.entries += 1
+            return .some(.dropProgress(entry: drop.entries, received: 0))
+        case .dropEnd:
+            files.dropped.append("end")
+            files.drops[transfer] = nil
+            guard drop.open == nil, drop.entries == drop.begin.items else {
+                return .some(.filesRefused(id: 0, kind: .known(.failed), message: "The drop's frames were out of order: the drop ended before every entry it declared came."))
+            }
+            let folder = drop.begin.folder.shown.isEmpty ? "/drops/\(drop.begin.session)" : drop.begin.folder.shown
+            let names = drop.begin.tops.map { top in
+                files.contents[FileName(folder + "/" + top.shown)] == nil ? top : FileName(top.shown + " 2")
+            }
+            for (path, bytes) in drop.files where !path.hasSuffix("/") {
+                let top = String(path.prefix { $0 != "/" })
+                let name = names[drop.begin.tops.firstIndex { $0.shown == top } ?? 0].shown
+                files.versions += 1
+                files.contents[FileName(folder + "/" + name + path.dropFirst(top.count))] = (bytes, "v\(files.versions)")
+            }
+            let answer = files.landingAnswer ?? .dropLanded(names: names)
+            guard !files.withholdLanding else {
+                files.landedUnsaid[transfer] = answer
+                return .some(nil)
+            }
+            return .some(answer)
+        case .dropCancel:
+            files.dropped.append("cancel")
+            files.drops[transfer] = nil
+            return nil
+        default:
+            return .some(.filesRefused(id: 0, kind: .known(.failed), message: "A drop's connection carries drop frames alone."))
+        }
+        return .some(nil)
+    }
+
+    /// `bytes` inflated as the runner inflates a deflated chunk; nil where this platform cannot.
+    private static func inflated(_ bytes: [UInt8]) -> [UInt8]? {
+        #if canImport(Compression)
+        var out = [UInt8](repeating: 0, count: DropEntry.chunk)
+        let size = out.withUnsafeMutableBufferPointer { compression_decode_buffer($0.baseAddress!, $0.count, bytes, bytes.count, nil, COMPRESSION_ZLIB) }
+        return size > 0 ? Array(out[..<size]) : nil
+        #else
+        nil
+        #endif
+    }
+
+    /// One files ticket's connection: its listings and its watch, a tick each second while it lives
+    /// and carries no drop, as a drop's connection carries drop frames alone.
     /// It is a files connection (``dropFiles()`` reaches it) before its welcome, so a test that acts
     /// on the admission finds it.
     private func filesServed(_ connection: Int32, _ ticket: TicketRequest) {
@@ -420,10 +656,11 @@ public final class FakeRunnerDoor: Sendable {
             files.admitted += 1
         }
         answer(.welcome(hostBootID: "door-1"), on: connection)
+        let dropping = Mutex(false)
         let ticks = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "files.ticks"))
         ticks.schedule(deadline: .now() + 1, repeating: 1)
         ticks.setEventHandler { [self] in
-            if files.withLock({ $0.ticking }) { answer(.filesTick, on: connection) }
+            if files.withLock({ $0.ticking }), !dropping.withLock({ $0 }) { answer(.filesTick, on: connection) }
         }
         let stopped = DispatchSemaphore(value: 0)
         ticks.setCancelHandler { stopped.signal() }
@@ -442,6 +679,9 @@ public final class FakeRunnerDoor: Sendable {
             }
             files.withLock { $0.received.append(frame) }
             switch frame {
+            case .dropBegin, .dropResume:
+                dropping.withLock { $0 = true }
+                return dropServed(connection, frame)
             case let .filesRead(id, path, offset, length):
                 guard let file = files.withLock({ $0.contents[path] }) else {
                     answer(.filesRefused(id: id, kind: .known(.notFound), message: "No file at \(path.shown)."), on: connection)

@@ -541,30 +541,50 @@ final class FileScripts {
           """;
 
   /**
-   * Whether a save of an earlier host, or of this one before its workspace's lock was dropped, is
-   * still stuck in the workspace: a process holding open a file of Sail's exact temporary shape
-   * under the home ({@code $1}) whose last change is older than {@code $2} seconds, the save bound,
-   * and which is none of the temporaries read on standard input, those of the saves this host runs.
-   * Prints that temporary, NUL-terminated, and exits {@code 50}; else exits {@code 0}. One {@code
-   * find} over every process's descriptors, as the sweep's.
+   * The function a stuck save is found by, {@code stuck_save BOUND}: a save of an earlier host, or
+   * of this one before its workspace's lock was dropped, still stuck in the workspace, a process
+   * holding open a file of Sail's exact temporary shape under the home whose last change is older
+   * than {@code BOUND} seconds, the save bound, and which is none of those in the array {@code
+   * mine}, the saves this host runs. It sets {@code stuck} to that temporary, a slash after it when
+   * it is a folder (a drop's stage its landing holds), and succeeds, or fails when there is none.
+   * One {@code find} over every process's descriptors, as the sweep's.
+   */
+  static final String STUCK_SAVE =
+      """
+      stuck_save() {
+        local now held changed
+        printf -v now '%%(%%s)T' -1
+        while IFS= read -r -d '' held; do
+          case $held in "$home"/*) ;; *) continue ;; esac
+          [ -z "${mine["$held"]+x}" ] || continue
+          changed=$(stat -c %%Y -- "$held" 2>/dev/null) || continue
+          [ $((now - changed)) -gt "$1" ] || continue
+          stuck=$held
+          [ ! -d "$held" ] || stuck=$held/
+          return 0
+        done < <(find /proc/[0-9]*/fd -lname '*/%1$s' -printf '%%l\\0' 2>/dev/null)
+        return 1
+      }
+      """
+          .formatted(TEMPORARY_SHAPE);
+
+  /**
+   * Whether a save is stuck in the workspace ({@link #STUCK_SAVE}), the home {@code $1}, the save
+   * bound {@code $2} seconds, the temporaries of the saves this host runs read on standard input:
+   * prints that temporary, NUL-terminated, and exits {@code 50}; else exits {@code 0}.
    */
   static final String STUCK =
       """
       export LC_ALL=C
-      home=$1 bound=$2 now=$(date +%%s)
+      home=$1
       declare -A mine=()
       while IFS= read -r -d '' running; do mine["$running"]=1; done
-      while IFS= read -r -d '' held; do
-        case $held in "$home"/*) ;; *) continue ;; esac
-        [ -z "${mine["$held"]+x}" ] || continue
-        changed=$(stat -c %%Y -- "$held" 2>/dev/null) || continue
-        [ $((now - changed)) -gt "$bound" ] || continue
-        printf '%%s\\0' "$held"
-        exit 50
-      done < <(find /proc/[0-9]*/fd -lname '*/%1$s' -printf '%%l\\0' 2>/dev/null)
-      exit 0
       """
-          .formatted(TEMPORARY_SHAPE);
+          + STUCK_SAVE
+          + """
+          stuck_save "$2" && { printf '%s\\0' "$stuck"; exit 50; }
+          exit 0
+          """;
 
   /** {@link #HELD}'s answer when a process still holds the temporary open. */
   static final int STILL_HELD = 50;
@@ -639,6 +659,232 @@ final class FileScripts {
           sync -- "$dir" 2>/dev/null
           exit 0
           """;
+
+  /**
+   * The keep-both naming, Finder's, {@code beside NAME N PATH}: sets {@code final} to the {@code
+   * N}th name of {@code NAME}, "name N", before a file's extension ("b 2.txt"), never a folder's,
+   * its stem shortened on a UTF-8 character's boundary where that would pass a name's 255 bytes;
+   * fails past the 10,000th, or when no stem is left.
+   */
+  private static final String BESIDE =
+      """
+      beside() {
+        local stem=$1 tail=" $2" keep cut want
+        if [ ! -d "$3" ] && [[ $1 == ?*.* ]]; then
+          stem=${1%.*} tail=" $2.${1##*.}"
+        fi
+        keep=$((255 - ${#tail}))
+        if [ "${#stem}" -gt "$keep" ]; then
+          [ "$keep" -gt 0 ] || return 1
+          stem=${stem:0:keep}
+          cut=$stem
+          while [[ $cut == *[$'\\x80'-$'\\xbf'] ]]; do cut=${cut%?}; done
+          case $cut in
+            *[$'\\xc0'-$'\\xdf']) want=2 ;;
+            *[$'\\xe0'-$'\\xef']) want=3 ;;
+            *[$'\\xf0'-$'\\xf7']) want=4 ;;
+            *) want=0 ;;
+          esac
+          [ "$want" = 0 ] || [ $((${#stem} - ${#cut} + 1)) = "$want" ] || stem=${cut%?}
+        fi
+        final=$stem$tail
+        [ "$2" -le 10000 ] && [ -n "$stem" ]
+      }
+      """;
+
+  /**
+   * Counts what a drop's stage still holds, its path read on standard input: the items its landing,
+   * ended, did not put in place, as each is renamed out of the stage's {@code d} whole, in the
+   * order begun. Read in that folder itself, never through a link in its place.
+   */
+  static final String DROP_LEFT =
+      """
+      IFS= read -r -d '' stage || exit 1
+      case ${stage##*/} in %1$s) ;; *) exit 1 ;; esac
+      cd -P -- "$stage/d" 2>/dev/null && [ "$PWD" = "$stage/d" ] || exit 1
+      shopt -s nullglob dotglob
+      set -- *
+      printf '%%s\\0' "$#"
+      """
+          .formatted(TEMPORARY_SHAPE);
+
+  /**
+   * The folder every drop's stage is recorded in, by a link to it named as it is, and {@code
+   * sweep_stages}, which removes each recorded stage no process works in (a drop's run works in its
+   * stage from before it is recorded until it landed) and each record whose stage is gone: a record
+   * not naming a stage of the shape, in a folder of the home reached through no link, is dropped
+   * unread. So what a host's restart or a stopped workspace left is found in one place, never by
+   * walking the home, and swept however young. Nothing is swept while {@code ~/.sail}, its drops
+   * folder or the records' folder is a link ({@code unlinked}), so a sweep never follows one out; a
+   * stage is removed with what it holds, a link in it as itself.
+   */
+  static final String STAGES =
+      """
+      stages=$home/%1$s/.stages
+      unlinked() { [ ! -L "$home/.sail" ] && [ ! -L "$home/%1$s" ] && [ ! -L "$stages" ]; }
+      sweep_stages() {
+        local record old pattern
+        unlinked || return 0
+        for record in "$stages"/*; do
+          [ -L "$record" ] || continue
+          old=$(readlink -- "$record")
+          case ${old##*/} in %2$s) ;; *) rm -f -- "$record"; continue ;; esac
+          case $old/ in "$home"/*/) ;; *) rm -f -- "$record"; continue ;; esac
+          case /$old/ in */../*|*/./*) rm -f -- "$record"; continue ;; esac
+          if [ -d "$old" ] && [ ! -L "$old" ] && [ "$(realpath -e -- "${old%%/*}" 2>/dev/null)" = "${old%%/*}" ]; then
+            pattern=$(printf '%%s' "$old" | sed 's/[][*?\\\\]/\\\\&/g')
+            [ -z "$(find /proc/[0-9]*/cwd -maxdepth 0 \\( -lname "$pattern" -o -lname "$pattern/*" \\) -print -quit 2>/dev/null)" ] \\
+              || continue
+            rm -rf --one-file-system -- "$old"
+          fi
+          rm -f -- "$record"
+        done
+      }
+      """
+          .formatted(DropStage.DROPS, TEMPORARY_SHAPE);
+
+  /**
+   * Stages a drop of {@code $2} bytes in the folder read on standard input, made first when {@code
+   * $3} is {@code session} (a session's drops folder): resolved in the home, a folder; then what
+   * drops left that nothing ended is swept ({@link #STAGES}), and the disk asked for the room (the
+   * bytes free printed for a full one, measured once a stage it made is gone). When {@code $4}
+   * names the save bound in seconds, it first reads the temporaries of the saves this host runs,
+   * each NUL-terminated, then an empty one. It makes the stage, a hidden folder of a save's
+   * temporary's shape, which no listing or watch shows and no name Sail makes can take, holding a
+   * {@code .gitignore} of {@code *} before anything else, so git never shows or adds what it holds,
+   * and the folder {@code d} the drop unpacks in, each made anew in the stage itself, never written
+   * through a link in its place, and records it in {@link #STAGES}'s folder once it works in it. It
+   * says {@code ready}, the stage and the bytes free; then, so a drop's begin is one exec whose
+   * first answer never waits on the ask, the stuck save it found when {@code $4} named the bound
+   * ({@link #STUCK_SAVE}; blank for none, or when not asked), before it takes a byte; and unpacks
+   * the rest of its input with {@code tar} in {@code d}, its working folder, as the dev user,
+   * owning nothing it was told and keeping no mode beyond the umask's. Tar's first complaint (a
+   * full disk, a name unpacked twice) kills it, as GNU tar goes on reading past a file it could not
+   * write, so the run ends at once and the host's next write into it fails, rather than the rest of
+   * the drop streaming into a full disk; its warnings are off, so only an error complains. Once tar
+   * has ended well it says {@code staged} and stays there, saying a NUL each second until its
+   * output is closed, so the stage is held, and never swept ({@link #DROP_SWEEP}), from before its
+   * first byte until {@link #DROP_LAND} has landed it, and the run ends on its own once the host
+   * lets it go, however its exec is ended; otherwise it removes the stage, printing the bytes free
+   * when the disk filled. Only its landing ever holds the stage itself open ({@link #DROP_LAND}),
+   * so a landing a restart orphaned is found as a stuck write ({@link #STUCK}), said as a folder,
+   * which it is meant to be.
+   */
+  static final String DROP_STAGE =
+      RESOLVE
+          + STAGES
+          + STUCK_SAVE
+          + """
+          size=$2 into=$3 bound=$4
+          IFS= read -r -d '' path || exit 1
+          declare -A mine=()
+          if [ -n "$bound" ]; then
+            while IFS= read -r -d '' running && [ -n "$running" ]; do mine["$running"]=1; done
+          fi
+          [ "$into" = session ] && { mkdir -p -- "$path" 2>/dev/null || exit 21; }
+          resolve "$path"
+          [ -d "$at" ] || exit 24
+          dir=$at
+          sweep_stages
+          measure() { room=$(df -B1 --output=avail -- "$dir" 2>/dev/null); room=${room##*[!0-9]}; }
+          measure
+          [ "${room:-0}" -ge "$size" ] || { printf '%%s\\0' "${room:-0}"; exit 42; }
+          stage=$(mktemp -d --suffix=.part -- "$dir/%1$sXXXXXXXXXX" 2>/dev/null) || exit 21
+          record=
+          trap 'rm -rf --one-file-system -- "$stage"; [ -z "$record" ] || rm -f -- "$record"' EXIT
+          cd -P -- "$stage" && [ "$PWD" = "$stage" ] || exit 21
+          ( set -C; printf '*\\n' > .gitignore ) 2>/dev/null && [ -f .gitignore ] && [ ! -L .gitignore ] || exit 21
+          mkdir d && cd -P d && [ "$PWD" = "$stage/d" ] || exit 21
+          { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -s -- "$stage" "$stages/${stage##*/%1$s}" 2>/dev/null || exit 21
+          record=$stages/${stage##*/%1$s}
+          printf 'ready\\0%%s\\0%%s\\0' "$stage" "$room"
+          stuck=
+          [ -z "$bound" ] || stuck_save "$bound" || stuck=
+          printf '%%s\\0' "$stuck"
+          umask 022
+          { printf '%%s\\n' "$BASHPID"
+            exec tar -x -f - --no-same-owner --no-same-permissions --keep-old-files --warning=none 2>&1 > /dev/null
+          } | { IFS= read -r tar; ! IFS= read -r _ || kill -KILL "$tar" 2>/dev/null; }
+          if [ "${PIPESTATUS[0]}" != 0 ]; then
+            cd / && rm -rf --one-file-system -- "$stage"
+            measure
+            [ "${room:-0}" -lt 1048576 ] && { printf '%%s\\0' "${room:-0}"; exit 42; }
+            exit 43
+          fi
+          trap - EXIT
+          printf 'staged\\0'
+          while printf '\\0' 2>/dev/null; do sleep 1; done
+          """
+              .formatted(SAVING);
+
+  /**
+   * Lands a staged drop: the folder, its stage and then each top-level item's name read on standard
+   * input. It works in the stage's {@code d}, entered only when it is that folder itself, never a
+   * link in its place, and holds the stage open while it renames, as a save holds its temporary, so
+   * a run that outlives its end is seen ({@link #HELD}) and its stage never swept ({@link
+   * #STAGES}). Each item is renamed from there into the folder whole, a link as itself, on the
+   * folder's own filesystem, never over a name ({@code mv -n}, checked by inode): where its name is
+   * taken it lands beside it, "name 2", "name 3" and on ({@link #BESIDE}), so nothing that was
+   * there is ever moved or removed. It prints each item's name as it landed, and ends at its first
+   * failure, the rest left in the stage. Once the last name is said it lets go of the stage, syncs
+   * the folder's filesystem once and says {@code synced}, or ends when the sync fails, then removes
+   * the stage, which nothing waits for.
+   */
+  static final String DROP_LAND =
+      RESOLVE
+          + BESIDE
+          + """
+          IFS= read -r -d '' path || exit 1
+          IFS= read -r -d '' stage || exit 1
+          resolve "$path"
+          [ -d "$at" ] || exit 24
+          dir=$at
+          case $stage in "$dir"/%1$s) ;; *) exit 1 ;; esac
+          cd -P -- "$stage/d" 2>/dev/null && [ "$PWD" = "$stage/d" ] && exec 5< .. || exit 1
+          while IFS= read -r -d '' name; do
+            inode=$(stat -c %%d:%%i -- "$name") || exit 1
+            final=$name n=1
+            until ! there "$dir/$final" && mv -nT -- "$name" "$dir/$final" 2>/dev/null \\
+                && [ "$(stat -c %%d:%%i -- "$dir/$final" 2>/dev/null)" = "$inode" ] && ! there "$name"; do
+              n=$((n + 1))
+              beside "$name" "$n" "$name" || exit 40
+            done
+            printf '%%s\\0' "$final"
+          done
+          exec 5<&-
+          sync -f -- "$dir" 2>/dev/null || exit 1
+          printf 'synced\\0'
+          cd / && rm -rf --one-file-system -- "$stage"
+          exit 0
+          """
+              .formatted(TEMPORARY_SHAPE);
+
+  /**
+   * Sweeps what drops left in the home ({@code $1}) when nothing ends them, a host's restart or a
+   * workspace stopped mid-drop: each session's drops folder under {@link DropStage#DROPS} whose
+   * session is none of the live ones read on standard input, and every recorded stage no process
+   * works in ({@link #STAGES}). Asked as the host makes a workspace's lock anew, as each drop's
+   * stage sweeps the stages too, so what is on disk is the only record it needs.
+   */
+  static final String DROP_SWEEP =
+      """
+      export LC_ALL=C
+      home=$1
+      there() { [ -e "$1" ] || [ -L "$1" ]; }
+      """
+          + STAGES
+          + """
+          declare -A live=()
+          while IFS= read -r -d '' session; do live["$session"]=1; done
+          unlinked || exit 0
+          for old in "$home"/%1$s/*; do
+            [ -d "$old" ] && [ ! -L "$old" ] || continue
+            [ -n "${live["${old##*/}"]+x}" ] || rm -rf --one-file-system -- "$old"
+          done
+          sweep_stages
+          exit 0
+          """
+              .formatted(DropStage.DROPS);
 
   private final UploadCopy.Processes processes;
   private final UploadCopy.Place place;

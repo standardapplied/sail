@@ -6,6 +6,7 @@
 package ai.singlr.sail.engine;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -58,6 +59,64 @@ class ClosesWhatItOpensTest {
       assertTrue(
           named(refusal).containsAll(List.of(path.toString(), path + "-wal", path + "-shm")),
           refusal.getMessage());
+    }
+  }
+
+  /**
+   * A process a class started and left running names itself: its pid, its command line and the
+   * pipes it holds with the fork, each pipe the one who started it, and every thread's stack, a
+   * virtual one's among them, so the leftover says which class and thread it is.
+   */
+  @Test
+  void aClassThatLeavesAProcessRunningFailsNamingItAndThePipesItHolds() throws Exception {
+    var before = OpenDescriptors.list();
+    var process = ClosesWhatItOpens.started(new ProcessBuilder("cat"), "a cat");
+    var parked = new java.util.concurrent.CountDownLatch(1);
+    var holder =
+        Thread.ofVirtual()
+            .name("holds-a-pipe")
+            .start(
+                () -> {
+                  try {
+                    parked.await();
+                  } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                  }
+                });
+    try {
+      var refusal =
+          assertThrows(AssertionError.class, () -> ClosesWhatItOpens.assertClosed("Leaky", before));
+
+      var pipes = named(refusal);
+      assertEquals(3, pipes.size(), refusal.getMessage());
+      assertTrue(
+          refusal
+              .getMessage()
+              .contains("processes still running: " + process.pid() + " /usr/bin/cat holding "),
+          refusal.getMessage());
+      assertTrue(
+          pipes.stream().allMatch(pipe -> refusal.getMessage().contains(pipe)),
+          refusal.getMessage());
+      assertTrue(
+          refusal
+              .getMessage()
+              .contains(
+                  " started by "
+                      + process.pid()
+                      + " a cat (thread "
+                      + Thread.currentThread().getName()
+                      + " in "
+                      + getClass().getName()
+                      + ")"),
+          refusal.getMessage());
+      assertTrue(refusal.getMessage().contains("\"holds-a-pipe\""), refusal.getMessage());
+    } finally {
+      parked.countDown();
+      holder.join();
+      process.destroyForcibly().waitFor();
+      process.getInputStream().close();
+      process.getErrorStream().close();
+      process.getOutputStream().close();
     }
   }
 
@@ -115,7 +174,8 @@ class ClosesWhatItOpensTest {
   private static List<String> named(AssertionError refusal) {
     var prefix = "Leaky left these open: ";
     assertTrue(refusal.getMessage().startsWith(prefix), refusal.getMessage());
-    return Arrays.stream(refusal.getMessage().substring(prefix.length()).split(", "))
+    var listed = refusal.getMessage().substring(prefix.length());
+    return Arrays.stream(listed.substring(0, listed.indexOf("; ")).split(", "))
         .map(left -> left.substring(left.indexOf(' ') + 1))
         .toList();
   }

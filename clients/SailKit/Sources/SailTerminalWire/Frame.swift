@@ -1,6 +1,6 @@
 import SailAPI
 
-/// One message of the `SAILPTY8` terminal protocol, in either direction: the host's `PtyMessage`.
+/// One message of the `SAILPTY9` terminal protocol, in either direction: the host's `PtyMessage`.
 /// The client sends the requests and receives the notifications; both are modelled so every frame
 /// round-trips through ``FrameCodec``.
 public enum Frame: Equatable, Sendable {
@@ -107,6 +107,36 @@ public enum Frame: Equatable, Sendable {
     /// The next bytes of diff `id`, `eof` on its last frame: a diff, never a file's content, so it
     /// carries no version and no digest.
     case filesDiffData(id: Int32, bytes: [UInt8], eof: Bool)
+    /// Opens a drop, a files connection's first frame, after which it carries drop frames alone:
+    /// ``dropReady(transfer:free:)``, or ``filesRefused(id:kind:message:)`` with id 0.
+    case dropBegin(DropBegin)
+    /// The drop is staged: `transfer` resumes it on a new connection; `free` is the bytes free where it lands.
+    case dropReady(transfer: String, free: Int64)
+    /// The drop's next entry; a file's bytes follow as ``dropBytes(deflated:bytes:)``, then its ``dropFileEnd(sha256:)``.
+    case dropEntry(DropEntry)
+    /// The next bytes of the file under way, at most ``DropEntry/chunk`` once inflated; a `deflated`
+    /// chunk is raw deflate, whole in itself.
+    case dropBytes(deflated: Bool, bytes: [UInt8])
+    /// The file under way is all sent; `sha256` is the digest of its bytes.
+    case dropFileEnd(sha256: [UInt8])
+    /// The host holds `entry` whole entries and `received` bytes of the next: progress, and where a
+    /// resumed drop goes on (that entry sent again, then its bytes from `received`).
+    case dropProgress(entry: Int64, received: Int64)
+    /// Every entry is sent: ``dropLanded(names:)``, ``dropInPlace(kind:landed:names:message:)`` or a
+    /// refusal.
+    case dropEnd
+    /// The drop landed: each top-level item under the name it has now.
+    case dropLanded(names: [FileName])
+    /// The drop did not land, yet `landed` of its top-level items are in place, the first ones begun,
+    /// `names` the first of them under the names they have now, or as begun for one whose landing
+    /// was cut before it said its name: ``FileRefusal/partly``, the rest not put in place, or not
+    /// yet, as `message` says; ``FileRefusal/unflushed``, every item in place, but the workspace's
+    /// disk did not finish saving them. No other kind is decoded.
+    case dropInPlace(kind: FileRefusal, landed: Int64, names: [FileName], message: String)
+    /// Stops the drop: nothing of it is left.
+    case dropCancel
+    /// Continues a drop whose connection was lost: ``dropProgress(entry:received:)`` or a refusal.
+    case dropResume(transfer: String)
     case output(lastInputSequence: Int64, bytes: [UInt8])
     /// What follows until ``replayEnd`` is the session's journal replayed; `safe` says whether it
     /// starts on a clean terminal boundary.
@@ -122,6 +152,10 @@ public enum Frame: Equatable, Sendable {
     case sessions(SessionPage)
     case accepted
     case refused(HostRefusal)
+
+    /// The most names one ``dropInPlace(kind:landed:names:message:)`` carries; its count says how many
+    /// are in place.
+    public static let dropNames = 1_000
 }
 
 /// What a ticket lets its holder do over the host's TCP listener.
@@ -188,6 +222,14 @@ public enum FileRefusal: String, CaseIterable, Sendable {
     /// The file passes through a filter (Git LFS and its like), so its change is not shown as text;
     /// it is still listed as changed.
     case filtered
+    /// The runner has as many drops under way as it takes.
+    case busy
+    /// The drop to resume ended, or waited too long: nothing was added.
+    case notResumable = "not_resumable"
+    /// Only part of a drop is in place: never drop it again whole.
+    case partly
+    /// A drop is in place, but the workspace's disk did not finish saving it.
+    case unflushed
     case failed
 }
 
@@ -480,4 +522,43 @@ public enum TerminalWireError: Error, Equatable, Sendable {
     case malformed(String)
     /// The peer's magic is not this protocol's: another version of Sail, or not Sail.
     case otherProtocol
+}
+
+/// A drop's first frame: `items` entries of `bytes` bytes in all, landing in `folder`, or in the
+/// drops folder of the person's own live terminal session `session` when `folder` is empty; `tops`
+/// names its top-level items, each landing beside a name that is taken.
+public struct DropBegin: Equatable, Sendable {
+    public var folder: FileName
+    public var session: String
+    public var items: Int64
+    public var bytes: Int64
+    public var tops: [FileName]
+
+    public init(folder: FileName, session: String, items: Int64, bytes: Int64, tops: [FileName]) {
+        self.folder = folder
+        self.session = session
+        self.items = items
+        self.bytes = bytes
+        self.tops = tops
+    }
+}
+
+/// One entry of a drop: `path` under its folder, a folder or a file of `size` bytes.
+public struct DropEntry: Equatable, Sendable {
+    /// The most bytes one ``Frame/dropBytes(deflated:bytes:)`` carries once inflated.
+    public static let chunk = 512 << 10
+
+    public var path: FileName
+    public var folder: Bool
+    public var executable: Bool
+    public var mtimeSeconds: Int64
+    public var size: Int64
+
+    public init(path: FileName, folder: Bool, executable: Bool, mtimeSeconds: Int64, size: Int64) {
+        self.path = path
+        self.folder = folder
+        self.executable = executable
+        self.mtimeSeconds = mtimeSeconds
+        self.size = size
+    }
 }

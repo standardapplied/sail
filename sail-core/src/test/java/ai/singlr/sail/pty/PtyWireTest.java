@@ -8,19 +8,20 @@ package ai.singlr.sail.pty;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Remedy;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.Pipe;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -87,7 +88,35 @@ class PtyWireTest {
 
   @Test
   void aRefusalWithoutItsRemedyIsTruncatedNotReadAsWords() {
-    assertThrows(BufferUnderflowException.class, () -> readPayload(err("No live session.")));
+    assertThrows(PtyWire.Corrupt.class, () -> readPayload(err("No live session.")));
+  }
+
+  /**
+   * Every frame type the wire knows, cut short at every length up to 64 bytes and filled with zero
+   * or with every bit set, is read as a frame or refused as {@link PtyWire.Corrupt}: no decoder
+   * lets an unchecked exception past the reader, whose callers end what they serve on an {@code
+   * IOException} alone.
+   */
+  @Test
+  void everyFrameCutShortOrFilledWithGarbageIsReadOrRefusedAsCorrupt() {
+    for (var type = 0; type < 128; type++) {
+      for (var length = 0; length <= 64; length++) {
+        for (var fill : new byte[] {0, -1}) {
+          var payload = ByteBuffer.allocate(1 + length).put((byte) type);
+          while (payload.hasRemaining()) {
+            payload.put(fill);
+          }
+          var described = "type " + type + ", " + length + " bytes of " + fill;
+          try {
+            readPayload(payload);
+          } catch (PtyWire.Corrupt corrupt) {
+            assertNotNull(corrupt.getMessage(), described);
+          } catch (Exception other) {
+            throw new AssertionError(described + " escaped the reader as " + other, other);
+          }
+        }
+      }
+    }
   }
 
   @Test
@@ -233,6 +262,61 @@ class PtyWireTest {
     assertTrue(diff.eof());
     assertThrows(IOException.class, () -> PtyMessage.ChangeState.of("staged"));
     assertEquals(PtyMessage.ChangeState.UNTRACKED, PtyMessage.ChangeState.of("untracked"));
+  }
+
+  @Test
+  void everyDropFrameRoundTripsWithItsFieldsInOrder() throws Exception {
+    var begin =
+        new PtyMessage.DropBegin(
+            "/home/dev/workspace",
+            "",
+            3,
+            12,
+            List.of("report.pdf", FileNames.decode(new byte[] {'d', (byte) 0xff})));
+    assertEquals(begin, roundTrip(begin));
+    assertEquals(
+        new PtyMessage.DropReady("ab12", 99), roundTrip(new PtyMessage.DropReady("ab12", 99)));
+    var entry = new PtyMessage.DropEntry("docs/a b.txt", false, true, 1_700_000_000L, 12);
+    assertEquals(entry, roundTrip(entry));
+    var chunk = new byte[PtyMessage.DROP_CHUNK];
+    chunk[chunk.length - 1] = 7;
+    var bytes = (PtyMessage.DropBytes) roundTrip(new PtyMessage.DropBytes(true, chunk));
+    assertTrue(bytes.deflated());
+    assertArrayEquals(chunk, bytes.bytes());
+    var digest = new byte[32];
+    digest[0] = 1;
+    assertArrayEquals(
+        digest, ((PtyMessage.DropFileEnd) roundTrip(new PtyMessage.DropFileEnd(digest))).sha256());
+    assertEquals(
+        new PtyMessage.DropProgress(2, 1L << 33),
+        roundTrip(new PtyMessage.DropProgress(2, 1L << 33)));
+    assertEquals(new PtyMessage.DropEnd(), roundTrip(new PtyMessage.DropEnd()));
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("report 2.pdf", "d")),
+        roundTrip(new PtyMessage.DropLanded(List.of("report 2.pdf", "d"))));
+    assertEquals(new PtyMessage.DropCancel(), roundTrip(new PtyMessage.DropCancel()));
+    assertEquals(new PtyMessage.DropResume("ab12"), roundTrip(new PtyMessage.DropResume("ab12")));
+    var inPlace =
+        new PtyMessage.DropInPlace(
+            PtyMessage.FilesRefusal.PARTLY, 3, List.of("a b.txt", "d 2"), "Only part of it.");
+    assertEquals(inPlace, roundTrip(inPlace));
+    var unflushed =
+        new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.UNFLUSHED, 1, List.of("a"), "Unsaved.");
+    assertEquals(unflushed, roundTrip(unflushed));
+    var most = Collections.nCopies(PtyMessage.DROP_NAMES, "n");
+    var full = new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.PARTLY, 5_000, most, "m");
+    assertEquals(full, roundTrip(full));
+    for (var corrupt :
+        List.of(
+            new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.FAILED, 1, List.of("a"), "m"),
+            new PtyMessage.DropInPlace(PtyMessage.FilesRefusal.PARTLY, 1, List.of("a", "b"), "m"),
+            new PtyMessage.DropInPlace(
+                PtyMessage.FilesRefusal.PARTLY,
+                PtyMessage.DROP_NAMES + 1L,
+                Collections.nCopies(PtyMessage.DROP_NAMES + 1, "n"),
+                "m"))) {
+      assertThrows(IOException.class, () -> roundTrip(corrupt), corrupt.toString());
+    }
   }
 
   /**
@@ -728,12 +812,13 @@ class PtyWireTest {
 
     var v2 = pipe();
     var v2Reply = pipe();
-    v2.sink().write(ByteBuffer.wrap("SAILPTY7".getBytes(StandardCharsets.US_ASCII)));
+    v2.sink().write(ByteBuffer.wrap("SAILPTY8".getBytes(StandardCharsets.US_ASCII)));
     var skew =
         assertThrows(IOException.class, () -> PtyWire.handshake(v2.source(), v2Reply.sink()));
-    assertTrue(
-        skew.getMessage().contains("v8"),
-        "a v7 peer, whose agent carries no sign-in, is refused by name: " + skew.getMessage());
+    assertEquals(
+        "Peer is not speaking sail pty protocol v9; refusing the connection.",
+        skew.getMessage(),
+        "a v8 peer, which knows no drop frames, is refused by name");
   }
 
   @Test

@@ -1,6 +1,6 @@
 import SailAPI
 
-/// The `SAILPTY8` framing, byte for byte as the host's `PtyWire` writes it: a big-endian `Int32`
+/// The `SAILPTY9` framing, byte for byte as the host's `PtyWire` writes it: a big-endian `Int32`
 /// length, then the payload, a type byte and its fields. Integers are big-endian; strings and byte
 /// blobs are an `Int32` length and the bytes; a list is an `Int32` count and its entries.
 public enum FrameCodec {
@@ -127,6 +127,17 @@ private extension Frame {
         case .filesChangeList: 59
         case .filesDiff: 60
         case .filesDiffData: 61
+        case .dropBegin: 62
+        case .dropReady: 63
+        case .dropEntry: 64
+        case .dropBytes: 65
+        case .dropFileEnd: 66
+        case .dropProgress: 67
+        case .dropEnd: 68
+        case .dropLanded: 69
+        case .dropCancel: 70
+        case .dropInPlace: 72
+        case .dropResume: 71
         }
     }
 
@@ -201,7 +212,20 @@ private extension Frame {
                 + [.bool(list.truncated), .bool(list.more)]
         case let .filesDiff(id, path): [.int32(id), .blob(path.bytes)]
         case let .filesDiffData(id, bytes, eof): [.int32(id), .blob(bytes), .bool(eof)]
-        case .takeWrite, .detach, .replayEnd, .paused, .continued, .accepted, .filesTick: []
+        case let .dropBegin(begin):
+            [.blob(begin.folder.bytes), .string(begin.session), .int64(begin.items), .int64(begin.bytes), .count(begin.tops.count)]
+                + begin.tops.map { .blob($0.bytes) }
+        case let .dropReady(transfer, free): [.string(transfer), .int64(free)]
+        case let .dropEntry(entry):
+            [.blob(entry.path.bytes), .bool(entry.folder), .bool(entry.executable), .int64(entry.mtimeSeconds), .int64(entry.size)]
+        case let .dropBytes(deflated, bytes): [.bool(deflated), .blob(bytes)]
+        case let .dropFileEnd(sha256): [.blob(sha256)]
+        case let .dropProgress(entry, received): [.int64(entry), .int64(received)]
+        case let .dropLanded(names): [.count(names.count)] + names.map { .blob($0.bytes) }
+        case let .dropResume(transfer): [.string(transfer)]
+        case let .dropInPlace(kind, landed, names, message):
+            [.string(kind.rawValue), .int64(landed), .count(names.count)] + names.map { .blob($0.bytes) } + [.string(message)]
+        case .takeWrite, .detach, .replayEnd, .paused, .continued, .accepted, .filesTick, .dropEnd, .dropCancel: []
         }
     }
 }
@@ -360,6 +384,21 @@ private struct Cursor {
         case 59: .filesChangeList(try changeList())
         case 60: .filesDiff(id: try int32(), path: FileName(try blob()))
         case 61: .filesDiffData(id: try int32(), bytes: try blob(), eof: try bool())
+        case 62: .dropBegin(try dropBegin())
+        case 63: .dropReady(transfer: try string(), free: try int64())
+        case 64:
+            .dropEntry(DropEntry(
+                path: FileName(try blob()), folder: try bool(), executable: try bool(), mtimeSeconds: try int64(),
+                size: try int64()
+            ))
+        case 65: .dropBytes(deflated: try bool(), bytes: try blob())
+        case 66: .dropFileEnd(sha256: try blob())
+        case 67: .dropProgress(entry: try int64(), received: try int64())
+        case 68: .dropEnd
+        case 69: .dropLanded(names: try list { (cursor: inout Cursor) throws(TerminalWireError) in FileName(try cursor.blob()) })
+        case 70: .dropCancel
+        case 71: .dropResume(transfer: try string())
+        case 72: try dropInPlace()
         case let other: throw .unknownType(other)
         }
     }
@@ -387,6 +426,30 @@ private struct Cursor {
             ignored: try list { (cursor: inout Cursor) throws(TerminalWireError) in FileName(try cursor.blob()) },
             truncated: try bool(), more: try bool()
         )
+    }
+
+    private mutating func dropBegin() throws(TerminalWireError) -> DropBegin {
+        DropBegin(
+            folder: FileName(try blob()), session: try string(), items: try int64(), bytes: try int64(),
+            tops: try list { (cursor: inout Cursor) throws(TerminalWireError) in
+                FileName(try cursor.blob())
+            }
+        )
+    }
+
+    /// A drop in place, only ever partly or unflushed, never one saying more names than it has in
+    /// place, or more than a frame carries.
+    private mutating func dropInPlace() throws(TerminalWireError) -> Frame {
+        let said = try string()
+        guard let kind = FileRefusal(rawValue: said), kind == .partly || kind == .unflushed else {
+            throw .malformed("a drop in place of kind \(said)")
+        }
+        let landed = try int64()
+        let names = try list { (cursor: inout Cursor) throws(TerminalWireError) in FileName(try cursor.blob()) }
+        guard names.count <= Frame.dropNames, landed >= names.count else {
+            throw .malformed("a drop in place names \(names.count) of \(landed)")
+        }
+        return .dropInPlace(kind: kind, landed: landed, names: names, message: try string())
     }
 
     private mutating func agent() throws(TerminalWireError) -> SessionAgent {
