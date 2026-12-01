@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import ai.singlr.sail.engine.Child;
 import com.sun.net.httpserver.HttpExchange;
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -295,24 +297,48 @@ class InstallShTest {
     }
   }
 
-  /** What is not a version could reach another repository's release, or wait out the budget. */
+  /**
+   * What is not a version could reach another repository's release, or wait out the budget. It is
+   * shown with each character no version holds as a question mark, so the person's own escape
+   * sequences never reach their terminal.
+   */
   @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "../../../../../../other/repo/releases/download/v1",
-        "9.9 .9",
-        "",
-        "-K/etc/passwd",
-        "v9.9.9/../v1.0.0"
-      })
-  void aVersionThatIsNotOneIsRefusedBeforeAnythingIsFetched(String version) throws Exception {
+  @CsvSource({
+    "'../../../../../../other/repo/releases/download/v1', '..?..?..?..?..?..?other?repo?releases?download?v1'",
+    "'9.9 .9', '9.9?.9'",
+    "'', ''",
+    "'-K/etc/passwd', '-K?etc?passwd'",
+    "'v9.9.9/../v1.0.0', 'v9.9.9?..?v1.0.0'",
+    "'\u001b[31m9.9.9', '??31m9.9.9'",
+    "'\\033[31m9.9.9\\c', '?033?31m9.9.9?c'"
+  })
+  void aVersionThatIsNotOneIsRefusedBeforeAnythingIsFetched(String version, String shown)
+      throws Exception {
     answers.put(BINARY_PATH, List.of(whole(BINARY)));
     answers.put(CHECKSUM_PATH, List.of(whole(checksum())));
 
     var ended = install(Map.of(), version);
 
     assertEquals(1, ended.exit(), ended.stdout() + ended.stderr());
-    assertEquals("Not a Sail version: \"" + version + "\"\n", ended.stderr());
+    assertEquals("", ended.stdout());
+    assertEquals("Not a Sail version: \"" + shown + "\"\n", ended.stderr());
+    assertEquals(Map.of(), Map.copyOf(asked));
+    assertNothingLeft();
+  }
+
+  /** Under a UTF-8 locale bash's {@code [0-9]} can match another script's digits. */
+  @Test
+  void aVersionInAnotherScriptsDigitsIsRefusedBeforeAnythingIsFetched() throws Exception {
+    var version = "١.٢.٣";
+    var locale = Map.of("LC_ALL", "en_US.UTF-8");
+    var probe = new ProcessBuilder("/bin/bash", "-c", "[[ $1 =~ ^[0-9.]+$ ]]", "_", version);
+    probe.environment().putAll(locale);
+    assumeTrue(Child.run(probe).exit() == 0, "no locale here in which [0-9] matches " + version);
+
+    var ended = install(Map.of(), version, locale);
+
+    assertEquals(1, ended.exit(), ended.stdout() + ended.stderr());
+    assertTrue(ended.stderr().startsWith("Not a Sail version: \""), ended.stderr());
     assertEquals(Map.of(), Map.copyOf(asked));
     assertNothingLeft();
   }
@@ -336,11 +362,17 @@ class InstallShTest {
   }
 
   private Child.Ended install(Map<String, String> constants, String version) throws Exception {
+    return install(constants, version, Map.of());
+  }
+
+  private Child.Ended install(
+      Map<String, String> constants, String version, Map<String, String> env) throws Exception {
     var rewrites = new LinkedHashMap<String, String>();
     rewrites.put("RELEASES", "\"" + url("") + "\"");
     rewrites.put("INSTALL_DIR", "\"" + bin + "\"");
     rewrites.putAll(constants);
     var builder = new ProcessBuilder("/bin/bash", copyOfTheInstaller(rewrites).toString(), version);
+    builder.environment().putAll(env);
     builder.environment().put("TMPDIR", tmp.toString());
     return Child.run(builder);
   }

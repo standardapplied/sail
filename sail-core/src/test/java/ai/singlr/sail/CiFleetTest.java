@@ -53,6 +53,16 @@ class CiFleetTest {
   private static final Path SCRIPT = Path.of("..", "ci", "fleet").toAbsolutePath();
   private static final String READS_ITS_INPUT = "cat > \"$3.in\"\n";
   private static final String TIMERS = "apt-daily.timer apt-daily-upgrade.timer";
+  private static final Path INSTALLER = Path.of("..", "install.sh").toAbsolutePath();
+
+  /** A box's curl that hands out main's installer, the real one, and reaches nothing else. */
+  private static final String MAINS_INSTALLER_OFFLINE =
+      """
+      while (( $# )); do [[ $1 == -o ]] && out=$2; [[ $1 == http* ]] && url=$1; shift; done
+      [[ $url == */main/install.sh ]] || { echo "curl: this box reaches nothing but $url" >&2; exit 7; }
+      cp '%s' "$out"
+      """;
+
   private static final String PROBE_CONTENT = "5f2b0c9e41d7a3b86e0f1c2d3a4b5c6d";
   private static final String SOURCED = "source <(sed '/^case ${1:-} in$/,$d' \"$0\") && ";
   private static final String PROBE = "/home/dev/.ssh/fleet-read-deny-probe";
@@ -1007,39 +1017,13 @@ class CiFleetTest {
   @Test
   void provisioningTurnsOffUbuntusDailyUpgradeAndLetsARunningOneFinishBeforeSailIsInstalled()
       throws Exception {
-    var box = Files.createDirectories(dir.resolve("box"));
-    executable(box.resolve("sudo"), "exec \"$@\"\n");
-    executable(box.resolve("sleep"), "exit 0\n");
-    executable(
-        box.resolve("curl"),
+    boxesWhoseCurlRuns(
         """
         while (( $# )); do [[ $1 == -o ]] && out=$2; shift; done
         [[ -n ${out:-} ]] || { echo "curl: the installer would go straight into a pipe" >&2; exit 2; }
         printf '%s\\n' 'echo "install $*" >> "$FLEET_TEST/events-$BOX"' \\
           'echo "$0" > "$FLEET_TEST/installer-$BOX"' > "$out"
         """);
-    executable(
-        box.resolve("systemctl"),
-        """
-        case $1 in
-          disable) echo "systemctl $*" >> "$FLEET_TEST/events-$BOX" ;;
-          is-active)
-            state=inactive
-            [[ -e $FLEET_TEST/upgraded-$BOX ]] || { state=activating; : > "$FLEET_TEST/upgraded-$BOX"; }
-            echo "upgrade $state" >> "$FLEET_TEST/events-$BOX"
-            [[ $2 == --quiet ]] || printf 'inactive\\n%s\\n' "$state"
-            exit 3 ;;
-        esac
-        """);
-    remote(
-        READS_ITS_INPUT
-            + """
-            case $2 in
-              *"disable --now"*) PATH=$FLEET_TEST/box:$PATH BOX=$1 exec bash -c "$2" ;;
-              *"main/install.sh"*) PATH=$FLEET_TEST/box:$PATH BOX=$1 exec bash -c "$2" ;;
-            esac
-            """
-            + answersTimers());
 
     var ended = Child.run(fleet(Map.of(), "install", "quiet", "0.76.0"));
 
@@ -1059,6 +1043,32 @@ class CiFleetTest {
     assertTrue(
         report("quiet").contains("PASS no box runs Ubuntu's daily package timers"),
         String.join("\n", report("quiet")));
+  }
+
+  /** A candidate that prints no version would otherwise install the latest release in its stead. */
+  @Test
+  void aCandidateThatNamesNoReleaseFailsItsInstallWithTheInstallersRefusal() throws Exception {
+    boxesWhoseCurlRuns(MAINS_INSTALLER_OFFLINE.formatted(INSTALLER));
+    var candidate = dir.resolve("candidate");
+    executable(candidate, "exit 0\n");
+
+    var ended = Child.run(fleet(Map.of(), "install", "quiet", candidate.toString()));
+
+    assertEquals(1, ended.exit(), ended.stdout() + ended.stderr());
+    assertEveryInstallFailedSaying(candidate.toString(), "Not a Sail version: \"\"");
+  }
+
+  @Test
+  void aReleaseHoldingASemicolonRunsNoSecondCommandOnTheBox() throws Exception {
+    boxesWhoseCurlRuns(MAINS_INSTALLER_OFFLINE.formatted(INSTALLER));
+    var injected = dir.resolve("injected");
+    var release = "9.9.9;touch " + injected;
+
+    var ended = Child.run(fleet(Map.of(), "install", "quiet", release));
+
+    assertEquals(1, ended.exit(), ended.stdout() + ended.stderr());
+    assertEveryInstallFailedSaying(release, "Not a Sail version: \"9.9.9?touch?");
+    assertFalse(Files.exists(injected), injected + " was made on a box");
   }
 
   @Test
@@ -1140,6 +1150,47 @@ class CiFleetTest {
    * The stand-in's answer to the timers check: each box's states, or both off, ending as {@code
    * systemctl is-enabled} does, 1 when none is enabled.
    */
+  private void assertEveryInstallFailedSaying(String version, String words) throws Exception {
+    for (var box : List.of("main", "eng", "client", "observer")) {
+      var name = "install " + version + " on " + box;
+      var log = runs.resolve("quiet").resolve(logOf(name));
+      assertTrue(
+          report("quiet").contains("FAIL " + name + " (see " + log + ")"),
+          String.join("\n", report("quiet")));
+      assertTrue(Files.readString(log).contains(words), Files.readString(log));
+    }
+  }
+
+  /** Boxes whose {@code curl} runs {@code curl}, each provisioned through the box's own tools. */
+  private void boxesWhoseCurlRuns(String curl) throws IOException {
+    var box = Files.createDirectories(dir.resolve("box"));
+    executable(box.resolve("sudo"), "exec \"$@\"\n");
+    executable(box.resolve("sleep"), "exit 0\n");
+    executable(box.resolve("curl"), curl);
+    executable(
+        box.resolve("systemctl"),
+        """
+        case $1 in
+          disable) echo "systemctl $*" >> "$FLEET_TEST/events-$BOX" ;;
+          is-active)
+            state=inactive
+            [[ -e $FLEET_TEST/upgraded-$BOX ]] || { state=activating; : > "$FLEET_TEST/upgraded-$BOX"; }
+            echo "upgrade $state" >> "$FLEET_TEST/events-$BOX"
+            [[ $2 == --quiet ]] || printf 'inactive\\n%s\\n' "$state"
+            exit 3 ;;
+        esac
+        """);
+    remote(
+        READS_ITS_INPUT
+            + """
+            case $2 in
+              *"disable --now"*) PATH=$FLEET_TEST/box:$PATH BOX=$1 exec bash -c "$2" ;;
+              *"main/install.sh"*) PATH=$FLEET_TEST/box:$PATH BOX=$1 exec bash -c "$2" ;;
+            esac
+            """
+            + answersTimers());
+  }
+
   private static String answersTimers() {
     return """
         case $2 in

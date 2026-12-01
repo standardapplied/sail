@@ -31,6 +31,9 @@ info()  { echo -e "${BOLD}$1${RESET}"; }
 ok()    { echo -e "${GREEN}$1${RESET}"; }
 fail()  { echo -e "${RED}$1${RESET}" >&2; exit 1; }
 
+# In a UTF-8 locale bash's [0-9] also matches other scripts' digits.
+is_version() { local LC_ALL=C; [[ $1 =~ $VERSION_PATTERN ]]; }
+
 # Without -f an HTTP error is no curl error, so a 404 is refused at once, not retried.
 # No --max-time: it would cut an honest slow download of the 64 MB binary.
 fetch() {
@@ -79,7 +82,7 @@ if [ "$VERSION" = "latest" ]; then
     | head -1 | tr -d '", ' | sed 's/tag_name://' | sed 's/^v//')
   [ -n "$VERSION" ] || fail "Could not determine latest version from GitHub."
 fi
-[[ $VERSION =~ $VERSION_PATTERN ]] || fail "Not a Sail version: \"$VERSION\""
+is_version "$VERSION" || fail "Not a Sail version: \"${VERSION//[^[:alnum:].-]/?}\""
 
 # Normalize: strip leading 'v' for display, add for URL
 case "$VERSION" in

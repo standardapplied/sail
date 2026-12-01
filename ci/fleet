@@ -428,7 +428,7 @@ apt_held_off() {
 # Runs main's install.sh for $3 on the box from a file: curl cannot take back what a retry already
 # wrote into a pipe, so bash would run the cut part and then the whole script after it.
 install_from_main() {
-  on "$1" "$2" "f=\$(mktemp) && curl -fsSL --retry 5 --retry-all-errors --retry-max-time 60 --connect-timeout 10 --speed-limit 1 --speed-time 15 -o \"\$f\" https://raw.githubusercontent.com/standardapplied/sail/main/install.sh && bash \"\$f\" $3; s=\$?; rm -f \"\$f\"; [ \$s = 0 ]"
+  on "$1" "$2" "f=\$(mktemp) && curl -fsSL --retry 5 --retry-all-errors --retry-max-time 60 --connect-timeout 10 --speed-limit 1 --speed-time 15 -o \"\$f\" https://raw.githubusercontent.com/standardapplied/sail/main/install.sh && bash \"\$f\" \"$3\"; s=\$?; rm -f \"\$f\"; [ \$s = 0 ]"
 }
 
 install_box() {
