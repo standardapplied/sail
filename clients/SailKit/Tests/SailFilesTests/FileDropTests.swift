@@ -396,9 +396,23 @@ import Testing
     /// A drop the runner cannot say all of in place (its landing still running, or not counted)
     /// ends unsure, naming what is known in place and offering nothing to send again.
     @Test func aDropUnsureOfWhatIsInPlaceOffersNothingToSendAgain() async throws {
-        let words = "Part of the drop is in place, at least 1 of 2: a.txt; the rest may be in place, as the workspace could not be asked."
+        let words = "Part of the drop is in place, at least 1 of 2: a.txt; the rest may be in place. Look in /home/dev/workspace before dropping any of it again."
         let door = try FakeRunnerDoor()
         door.answerLandings(.dropInPlace(kind: .unsure, landed: 1, names: ["a.txt"], message: words))
+        let disk = try Disk()
+        let drop = Self.drop(
+            door,
+            [try disk.file("a.txt", [1]), try disk.file("b.txt", [2])]
+        )
+        #expect(await drop.run() == .unsure(landed: 1, names: ["a.txt"], message: words))
+    }
+
+    /// A drop answered in place with a kind the kit does not read as only part ends unsure, offering
+    /// nothing to send again, as any of the rest may be in place.
+    @Test func aDropInPlaceOfAnotherKindOffersNothingToSendAgain() async throws {
+        let words = "Part of the drop is in place, at least 1 of 2: a.txt."
+        let door = try FakeRunnerDoor()
+        door.answerLandings(.dropInPlace(kind: .failed, landed: 1, names: ["a.txt"], message: words))
         let disk = try Disk()
         let drop = Self.drop(
             door,
