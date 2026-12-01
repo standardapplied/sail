@@ -341,7 +341,7 @@ extension ControlsTests {
     func theCardIsItsStyle(_ name: (String, Look), _ scale: Double) throws {
         let look = name.1, canvas = NSColor(Tint(look.canvas))
         let chip = TooltipChip("Up One Level", hint: "⌘↑", look: look, mono: try ControlsTests.mono())
-        let room = TooltipChip.room, card = chip.card, middle = room + Double(card.height) / 2
+        let room = TooltipChip.room, card = chip.chip, middle = room + Double(card.height) / 2
         let ground = ControlsTests.swatch(canvas, [NSColor(TooltipStyle.ground(look))], scale: scale)
         let edged = ControlsTests.swatch(canvas, [NSColor(TooltipStyle.ground(look)), NSColor(TooltipStyle.edge(look))], scale: scale)
         let inside = ControlsTests.colour(chip, on: canvas, at: NSPoint(x: room + 4, y: middle), scale: scale)
@@ -362,9 +362,9 @@ extension ControlsTests {
             chip.userInterfaceLayoutDirection = direction
             let image = Backdrop(canvas, holding: chip).drawn(scale: 2)
             let ground = NSColor(TooltipStyle.ground(look)).usingColorSpace(.sRGB)
-            let room = Int(TooltipChip.room * 2), row = Int((TooltipChip.room + Double(chip.card.height) / 2) * 2)
+            let room = Int(TooltipChip.room * 2), row = Int((TooltipChip.room + Double(chip.chip.height) / 2) * 2)
             var columns: [Int] = []
-            for x in (room + 4) ..< (room + Int(chip.card.width * 2) - 4) {
+            for x in (room + 4) ..< (room + Int(chip.chip.width * 2) - 4) {
                 guard let found = image?.colorAt(x: x, y: row)?.usingColorSpace(.sRGB), let ground else { continue }
                 if abs(found.redComponent - ground.redComponent) + abs(found.greenComponent - ground.greenComponent) > 0.3 { columns.append(x) }
             }

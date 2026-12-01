@@ -50,7 +50,7 @@ public final class TooltipChip: NSView {
     }
 
     private func fit() {
-        setFrameSize(NSSize(width: Double(card.width) + 2 * Self.room, height: Double(card.height) + 2 * Self.room))
+        setFrameSize(NSSize(width: Double(chip.width) + 2 * Self.room, height: Double(chip.height) + 2 * Self.room))
         invalidateIntrinsicContentSize()
         needsDisplay = true
     }
@@ -66,13 +66,13 @@ public final class TooltipChip: NSView {
     }
 
     /// The card alone, without its shadow's room.
-    var card: NSSize {
+    var chip: NSSize {
         let said = words.size(), key = keyWords.map { Double($0.size().width) + TooltipStyle.hintGap } ?? 0
         return NSSize(width: ceil(Double(said.width) + key) + 2 * TooltipStyle.horizontal, height: ceil(Double(said.height)) + TooltipStyle.top + TooltipStyle.bottom)
     }
 
     override public var intrinsicContentSize: NSSize {
-        card
+        chip
     }
 
     override public var alignmentRectInsets: NSEdgeInsets {
@@ -302,7 +302,7 @@ public final class Tooltip: NSObject {
         let spot = parts == nil ? anchor.alignmentRect(forFrame: anchor.bounds) : over ?? anchor.bounds
         let at = window.convertToScreen(anchor.convert(spot, to: nil))
         let place = TooltipPlacement(
-            chip: chip.card, anchor: at, window: window.frame, screen: screen.visibleFrame, beside: beside, rightToLeft: anchor.userInterfaceLayoutDirection == .rightToLeft
+            chip: chip.chip, anchor: at, window: window.frame, screen: screen.visibleFrame, beside: beside, rightToLeft: anchor.userInterfaceLayoutDirection == .rightToLeft
         )
         placed = place
         let panel = self.panel ?? NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
