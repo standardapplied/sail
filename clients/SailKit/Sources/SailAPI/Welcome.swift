@@ -122,9 +122,6 @@ public struct Welcome: Equatable, Sendable {
     /// What a cancelled Touch ID left, said plainly where a refusal would stand, since nothing was
     /// refused: on Enroll that nothing changed, after enrolling that the passkey is made.
     public private(set) var cancelled: String?
-    /// Whether the control plane answered: true once it did in this run, false when it was said
-    /// unreachable, nil when not yet asked.
-    public private(set) var answers: Bool?
     private var endedOn: Date?
     /// The device the screens name.
     public let device: Device
@@ -160,7 +157,6 @@ public struct Welcome: Equatable, Sendable {
     public mutating func reached(_ plane: ControlPlane, person: RememberedSignIn?) {
         self.plane = plane
         self.person = person
-        answers = true
         show(person == nil ? .ticket : .back)
     }
 
@@ -170,7 +166,6 @@ public struct Welcome: Equatable, Sendable {
     public mutating func refused(_ refusal: AccountRefusal) {
         let was = stage
         if case .signingAfterEnrolling? = was { screen = .back }
-        if refusal.reason == .unreachable { answers = false }
         stage = nil
         switch (refusal.reason, was) {
         case (.cancelled, .creating?): cancelled = "Nothing changed. Paste the ticket again to create your passkey."

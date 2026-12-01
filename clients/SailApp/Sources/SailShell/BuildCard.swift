@@ -17,7 +17,7 @@ final class BuildCard: NSView {
     static let bar = 4.0, barGap = 6.0, row = 30.0, rowGap = 2.0, iconColumn = 18.0, iconGap = 10.0, icon = 15.0, dot = 8.0
     /// The tinted box's insets and type (the page's `.bsaid`), and the least room the line beside Build
     /// Again keeps before it goes under it.
-    static let box = (vertical: 10.0, sides: 12.0, points: 12.5), againGap = 10.0, beside = 160.0, refusalMark = 14.0, refusalGap = 6.0
+    static let box = (vertical: 10.0, sides: 12.0, points: 12.5), againGap = 10.0, beside = 160.0, refusalGap = 6.0
     /// Narrower than this, as at the least window, the card is drawn tighter (rows 24 pt, gaps and its
     /// top and bottom 12 and 16 pt), so a stopped build's Build Again is in view without a scroll.
     static let compact = (below: 420.0, row: 24.0, gap: 12.0, padding: 16.0)
@@ -135,7 +135,6 @@ final class BuildCard: NSView {
         var icons: [(mark: WorkspacesModel.BuildCard.Mark, rect: NSRect)] = []
         var box: NSRect?
         var again: NSRect?
-        var refusalMark: NSRect?
         var height = 0.0
 
         /// Laid right to left in `width`: each part where it stands measured from the other side.
@@ -149,7 +148,6 @@ final class BuildCard: NSView {
             laid.icons = icons.map { (mark: $0.mark, rect: flip($0.rect)) }
             laid.box = box.map(flip)
             laid.again = again.map(flip)
-            laid.refusalMark = refusalMark.map(flip)
             return laid
         }
     }
@@ -254,10 +252,8 @@ final class BuildCard: NSView {
         }
         if !build.refusal.isEmpty {
             y += Self.againGap
-            let said = refusal(build.refusal), wordsX = x + Self.refusalMark + Self.refusalGap, wordsRoom = max(room - Self.refusalMark - Self.refusalGap, 1)
-            let height = Self.height(said, wordsRoom)
-            laid.refusalMark = NSRect(x: x, y: y + 2, width: Self.refusalMark, height: Self.refusalMark)
-            laid.texts.append((said, NSRect(x: wordsX, y: y, width: wordsRoom, height: height)))
+            let said = refusal(build.refusal), height = Self.height(said, room)
+            laid.texts.append((said, NSRect(x: x, y: y, width: room, height: height)))
             y += height
         }
         laid.height = (y + ends).rounded(.up)
@@ -340,7 +336,6 @@ final class BuildCard: NSView {
             let paint = BannerPaint(.error, look: look)
             Draw.box(box, radius: Look.contentRadius, fill: Tint(paint.fill), edge: paint.edge)
         }
-        if let mark = laid.refusalMark { Draw.icon(.error, in: mark, ink: Tint(look.error)) }
         for (text, rect) in laid.texts {
             text.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
         }

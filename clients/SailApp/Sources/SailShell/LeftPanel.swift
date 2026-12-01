@@ -9,7 +9,7 @@ import SailWorkbench
 /// bottom edge: this Mac's, headed by its name with Add Workspace at its end, holding its workspaces
 /// (Home first, each its glyph, its name, Not found while its folder is gone, its name and glyph
 /// then in the tertiary ink, its + for New Shell and its right-click menu), and the control plane's
-/// projects under its host, as the panel's project rows (disclosure, tile, name, readiness pill).
+/// projects under its host, as the panel's project rows (disclosure, tile, name, its template's state when not ready).
 /// An open project lists the person's own workspaces under it, 14 pt in, each with its state square
 /// and its + for New Session (the row's under the pointer, else the chosen row's); then one quiet
 /// row counting other people's, and a quiet line where its workspaces could not be listed. → opens
@@ -158,7 +158,7 @@ package final class LeftPanel: NSView {
         true
     }
 
-    /// What a project row keeps clear at its end, past its 6 pt inset, so its pill never sits under
+    /// What a project row keeps clear at its end, past its 6 pt inset, so its words never sit under
     /// the scroller's track, which runs to the drag edge.
     static let trackRoom = ScrollerStyle.track + edge - RowStyle.sidebar.margin - RowStyle.sidebar.trailing
 
@@ -321,21 +321,22 @@ package final class LeftPanel: NSView {
     }
 
     /// A project's row: its disclosure (`open`, nil for none, where it holds nothing), its tile, its
-    /// name and its template's pill; VoiceOver reads its name and pill.
+    /// name and its template's state in words while not ready; VoiceOver reads both.
     private func row(_ project: WorkspacesModel.Project, open: Bool?) -> SailList.Item {
-        let pill = Self.pill(project.mark), look = look, mono = mono, stale = stale, name = project.name
-        let voice = pill.map { "\(project.name), \($0.label.lowercased())" } ?? project.name
+        let template = Self.template(project.mark), look = look, mono = mono, stale = stale, name = project.name
+        let voice = template.map { "\(project.name), \($0.label.lowercased())" } ?? project.name
         return SailList.Item(id: name, name: name, voice: voice, content: {
-            let cell = SidebarRowCell(name, disclosure: open, template: pill, look: look, mono: mono, onDisclose: { [weak self] in self?.onToggle(name) })
+            let cell = SidebarRowCell(name, disclosure: open, template: template, look: look, mono: mono, onDisclose: { [weak self] in self?.onToggle(name) })
             cell.stale = stale
             return cell
         }())
     }
 
-    /// One of the person's own workspaces under `project`: its state square, its name, its +, in
-    /// flight while what starts in it is asked.
+    /// One of the person's own workspaces under `project`: its state square, its name, its state in
+    /// a word while it is not running, its + in the word's place, in flight while what starts in it
+    /// is asked.
     private func row(_ workspace: WorkspacesModel.Workspace, in project: String) -> SailList.Item {
-        let id = Self.id(project, workspace.name), look = look, mono = mono, state = WorkspaceLine.pill(state: workspace.state, busy: workspace.busy)
+        let id = Self.id(project, workspace.name), look = look, mono = mono, state = WorkspaceLine.state(of: workspace.state, busy: workspace.busy)
         kinds[id] = .workspace(project, workspace)
         let cell = SidebarRowCell(
             workspace.name, lead: .state(state), indent: Self.nested.indent, plus: workspace.newSession ? NewSessionWords.newSession : nil, look: look, mono: mono,
@@ -420,7 +421,7 @@ package final class LeftPanel: NSView {
         return view.subviews.flatMap(cells)
     }
 
-    static func pill(_ mark: WorkspacesModel.Mark?) -> PillState? {
+    static func template(_ mark: WorkspacesModel.Mark?) -> RunState? {
         switch mark {
         case .noTemplate: .noTemplate
         case .building: .building

@@ -322,6 +322,10 @@ extension Driver {
             return (found, "the pane says: " + pane.text.replacingOccurrences(of: "\n", with: " | ")
                 + "; selected \(pane.project.list.chosen ?? "none")\(focused ? ", the list focused" : ""), New Workspace \(pane.project.newWorkspace.isEnabled ? "enabled" : "disabled")")
         }
+        if let wanted = step.statesDrawn {
+            let found = await waitUntil(step.seconds ?? 10) { !pane.busy && wanted.allSatisfy { $0.count == 2 && pane.project.statesDrawn[$0[0]] == $0[1] } }
+            return (found, "the rows draw: " + pane.project.statesDrawn.sorted { $0.key < $1.key }.map { "\($0.key) “\($0.value)”" }.joined(separator: ", "))
+        }
         if let wanted = step.listChosen {
             let found = await waitUntil(step.seconds ?? 10) { !pane.busy && pane.project.list.chosen == wanted }
             return (found, "the pane says: " + pane.text.replacingOccurrences(of: "\n", with: " | "))

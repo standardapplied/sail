@@ -146,6 +146,10 @@ public struct TabRow: Equatable, Sendable {
     public static let stretch = 40.0
     /// The count's room at the strip's end, its box and the space after it: three digits fit.
     public static let countSide = 48.0
+    /// The count's room while it carries the needs-you dot (8 pt in its 2 pt halo, and 6 pt after
+    /// the dot) for a tab that needs you out of sight: three digits still fit after it, so the
+    /// number is never cut for it.
+    public static let dottedCountSide = 63.0
     public static let fade = 60.0
 
     public let tabs: Int
@@ -162,13 +166,27 @@ public struct TabRow: Equatable, Sendable {
     /// Where the first tab shown whole starts in that room: the room left before it, for the tab
     /// before it under the fade.
     public let inset: Double
+    /// The count's room: ``dottedCountSide`` while a tab that needs you is out of sight, which the
+    /// count says with its dot; ``countSide`` otherwise.
+    public let countRoom: Double
+    /// The tabs that need you, by index.
+    public let needing: [Int]
     private let strip: Double
 
     /// The row of `tabs` in a strip `strip` wide, run from the ``position`` `first` as far as the
-    /// strip lets.
-    public init(tabs: Int, width strip: Double, first wanted: Int) {
+    /// strip lets, laid out with the count at ``countSide``, and again at ``dottedCountSide`` only
+    /// when that row hides a tab of `needing`. The wider count only hides more tabs from the same
+    /// position, so the tab it was widened for stays out of sight and the row settles at once.
+    public init(tabs: Int, width strip: Double, first wanted: Int, needing: [Int] = []) {
+        let plain = TabRow(tabs: tabs, width: strip, first: wanted, countRoom: Self.countSide, needing: needing)
+        self = needing.contains { !plain.shows($0) } ? TabRow(tabs: tabs, width: strip, first: wanted, countRoom: Self.dottedCountSide, needing: needing) : plain
+    }
+
+    private init(tabs: Int, width strip: Double, first wanted: Int, countRoom: Double, needing: [Int]) {
         self.tabs = tabs
         self.strip = strip
+        self.countRoom = countRoom
+        self.needing = needing
         let free = strip - Self.addSide - Self.gap - Self.stretch
         guard Self.fitting(free) < tabs else {
             shown = tabs
@@ -180,7 +198,7 @@ public struct TabRow: Equatable, Sendable {
             return
         }
         width = Self.narrowest
-        room = free - Self.countSide - Self.gap
+        room = free - countRoom - Self.gap
         let edge = Self.fitting(room - Self.fade), middle = Self.fitting(room - 2 * Self.fade)
         position = min(max(0, wanted), tabs - middle)
         if position == 0 {
@@ -207,6 +225,11 @@ public struct TabRow: Equatable, Sendable {
     /// Whether some tab is not shown whole: the strip scrolls and the count shows.
     public var scrolls: Bool {
         shown < tabs
+    }
+
+    /// Whether a tab that needs you is out of sight: the count carries the needs-you dot.
+    public var needsYouHidden: Bool {
+        countRoom == Self.dottedCountSide
     }
 
     /// Whether tabs lie past the leading edge, and past the trailing one: those edges fade.
@@ -241,13 +264,14 @@ public struct TabRow: Equatable, Sendable {
 
     /// The same row `steps` tabs toward its end, toward its start for a negative count.
     public func stepped(_ steps: Int) -> TabRow {
-        TabRow(tabs: tabs, width: strip, first: position + steps)
+        TabRow(tabs: tabs, width: strip, first: position + steps, needing: needing)
     }
 
-    /// The same row moved the least so tab `index` is shown whole.
+    /// The same row moved the least so tab `index` is shown whole; moved again when the move hid a
+    /// tab that needs you and the wider count left `index` out, which a move by its room cannot.
     public func revealing(_ index: Int?) -> TabRow {
         guard let index, scrolls, !shows(index) else { return self }
         let middle = Self.fitting(room - 2 * Self.fade)
-        return TabRow(tabs: tabs, width: strip, first: index < first ? index : index - middle + 1)
+        return TabRow(tabs: tabs, width: strip, first: index < first ? index : index - middle + 1, needing: needing).revealing(index)
     }
 }

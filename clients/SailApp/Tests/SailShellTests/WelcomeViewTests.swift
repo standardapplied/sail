@@ -120,7 +120,10 @@ final class Reached: Sendable {
         await welcome.flow.underWay?.value
         #expect(reached.asked == ["https://sail.example.com"] && transport.routes == ["GET /v1/health"])
         #expect(welcome.welcome.screen == .ticket && welcome.text == "Enroll this Mac\nsail.example.com" && welcome.proceed.busyWord == nil)
-        #expect(SignInMemory(defaults).plane?.description == "https://sail.example.com" && welcome.chip.answers == true)
+        #expect(SignInMemory(defaults).plane?.description == "https://sail.example.com")
+        let chip = welcome.chip, gap = NSRect(x: chip.host.frame.maxX, y: 2, width: chip.change.frame.minX - chip.host.frame.maxX, height: chip.bounds.height - 4)
+        let between = gap.insetBy(dx: 1, dy: 0), ink = try ChatPaneTests.ink(in: chip, between)
+        #expect(ink == nil, "ink at \(String(describing: ink)) between the host and Change in \(between)")
     }
 
     /// A control plane that does not answer is said under the field, its sentence crimson after the
@@ -189,7 +192,7 @@ final class Reached: Sendable {
         let primary = welcome.convert(welcome.signIn.bounds, from: welcome.signIn), said = welcome.convert(welcome.said.bounds, from: welcome.said)
         let chip = welcome.convert(welcome.chipUnder.bounds, from: welcome.chipUnder)
         #expect(Self.visible(welcome.said) && said.maxY <= primary.minY + 0.5 && chip.maxY <= said.minY + 0.5, "the refusal is not under the primary, over the chip")
-        #expect(welcome.said.attributedStringValue.containsAttachments)
+        #expect(!welcome.said.attributedStringValue.containsAttachments, "a mark leads the refusal")
         #expect(welcome.announced == "Cancelled. If this Mac holds no passkey for 127.0.0.1:7979, enroll with a ticket from your admin.", "VoiceOver heard \(welcome.announced ?? "nothing")")
     }
 

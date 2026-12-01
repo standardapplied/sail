@@ -63,17 +63,51 @@ import Testing
         }
     }
 
-    /// A wait is in the working ink wherever it stands still too: the control plane's Reconnecting
-    /// square and the Files panel's waiting one, as the pills' Starting dot is; `info` stays for
-    /// information.
-    @MainActor @Test func aSquareThatWaitsIsInTheWorkingInk() throws {
+    /// The control plane's line in the user menu is words alone, in both looks and directions: the
+    /// address from the line's start and no square; nothing more while connected, "Reconnecting" in
+    /// the tertiary ink, "Can’t reach" in crimson, and nothing drawn but the word.
+    @MainActor @Test func theControlPlanesLineIsWordsAlone() throws {
         let mono = try LabelFont(directory: Self.fonts)
         for look in [Look.dark, Look.light] {
-            let plane = ControlPlaneRow(look: look, mono: mono), files = FilesLineView(look: look)
-            plane.show(address: "main.acme.dev", plane: .reconnecting)
-            files.show(FilesLine(words: "Not live since 3:15 AM. Reconnecting.", mark: .waiting, dims: true), starting: false)
-            let working = SpinnerInk.working(look).arc
-            #expect(plane.ink == working && files.tone == working, "reconnecting is in \(String(describing: plane.ink)) and \(String(describing: files.tone)), not \(working)")
+            for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+                let plane = ControlPlaneRow(look: look, mono: mono)
+                plane.userInterfaceLayoutDirection = direction
+                plane.frame = NSRect(x: 0, y: 0, width: 240, height: plane.height)
+                let said: [(UserMenuContent.Plane, String?, Tint?)] = [(.connected, nil, nil), (.reconnecting, "Reconnecting", look.textTertiary), (.unreachable, "Can’t reach", Tint(look.error))]
+                for (state, words, ink) in said {
+                    plane.show(address: "", plane: state)
+                    plane.layoutSubtreeIfNeeded()
+                    let drawn = try ChatPaneTests.ink(in: plane, plane.bounds), word = plane.state
+                    guard let words, let tint = ink else {
+                        #expect(drawn == nil && word.isHidden, "\(state), \(direction): the line draws \(String(describing: drawn))")
+                        continue
+                    }
+                    #expect(!word.isHidden && word.stringValue == words && word.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(tint))
+                    let span = try #require(drawn)
+                    #expect(span.lowerBound >= Double(word.frame.minX) && span.upperBound <= Double(word.frame.maxX), "\(state), \(direction): ink at \(String(describing: drawn)) outside the word's \(word.frame)")
+                }
+                plane.show(address: "main.acme.dev", plane: .connected)
+                plane.layoutSubtreeIfNeeded()
+                let address = plane.address.frame
+                #expect(direction == .leftToRight ? address.minX == 0 : address.maxX == plane.bounds.maxX, "\(direction): the address stands at \(address)")
+            }
+        }
+    }
+
+    /// The Files panel's line is its words alone, in both looks: no square before them, quiet or
+    /// bad, the words starting where the line's content does.
+    @MainActor @Test func theFilesLineIsItsWordsAlone() throws {
+        for look in [Look.dark, Look.light] {
+            let files = FilesLineView(look: look)
+            files.frame = NSRect(x: 0, y: 0, width: 320, height: 40)
+            let band = NSRect(x: 0, y: 0, width: 320, height: FilesLineView.above + Look.Step.footnote.points * 1.25)
+            for mark in [FilesLine.Mark.none, .bad] {
+                files.show(FilesLine(words: "", mark: mark, dims: true), starting: false)
+                #expect(try ChatPaneTests.ink(in: files, band) == nil, "\(mark): the line draws a mark without words")
+                files.show(FilesLine(words: "Not live since 3:15 AM. Reconnecting.", mark: mark, dims: true), starting: false)
+                let words = try #require(try ChatPaneTests.ink(in: files, band))
+                #expect(words.lowerBound < FilesLineView.margin + FilesLineView.inset + 2, "\(mark): the words start at \(words.lowerBound)")
+            }
         }
     }
 

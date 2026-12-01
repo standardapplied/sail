@@ -1,6 +1,8 @@
-/// What a person reads of a refusal in the app: the server's sentence, then what they can do. A
-/// fix that names a command is said as who acts, never as the command, since a person on the team
-/// types none; one the app does not know is left out, the sentence alone.
+import Foundation
+
+/// What a person reads in the app of a session's end, and of a refusal: the server's sentence, then
+/// what they can do. A fix that names a command is said as who acts, never as the command, since a
+/// person on the team types none; one the app does not know is left out, the sentence alone.
 public enum Said {
     /// What the person can do about a refusal whose remedy is `remedy`: its first command said as
     /// who acts when the app knows it, nothing when it does not; `words` when it names no command.
@@ -24,6 +26,14 @@ public enum Said {
     /// The one composition every refusal is said by, the API's and a terminal host's alike.
     public static func lines(_ message: String, remedy: [RemedyPart], otherwise words: String?) -> [String] {
         [message] + (fix(remedy, otherwise: words).map { [$0] } ?? [])
+    }
+
+    /// A session's end, a shell's or a chat's: "Ended" and its time as `locale` tells it ("Ended
+    /// 12:07 PM"), then `how` where it says more than that it ended ("Ended 12:07 PM · exit 255").
+    /// Workspaces stop; sessions end.
+    public static func ended(_ date: Date?, how: String? = nil, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        let time = date.map { " " + $0.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone)) } ?? ""
+        return "Ended" + time + (how.map { " · " + $0 } ?? "")
     }
 
     /// `text` as a sentence: its first letter upper case and a full stop at its end.

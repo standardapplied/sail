@@ -114,7 +114,7 @@ import Testing
             #expect(right.texts.map { $0.rect } == left.texts.map { mirror($0.rect) }, "a text not mirrored: \(right.texts.map { $0.rect })")
             #expect(right.icons.map { $0.rect } == left.icons.map { mirror($0.rect) } && right.icons.map { $0.mark } == left.icons.map { $0.mark }, "an icon not mirrored")
             #expect(right.mark == mirror(left.mark) && right.bar == left.bar.map(mirror) && right.box == left.box.map(mirror), "the mark, the bar or the box not mirrored")
-            #expect(right.again == left.again.map(mirror) && right.refusalMark == left.refusalMark.map(mirror), "Build Again or the refusal's mark not mirrored")
+            #expect(right.again == left.again.map(mirror), "Build Again not mirrored")
             let bar = try #require(right.bar), filled = try #require(right.filled)
             #expect(filled.maxX == bar.maxX && filled.width < bar.width && right.filled == left.filled.map(mirror), "the fill at \(filled) in \(bar) does not run from the right")
         }
@@ -256,7 +256,7 @@ import Testing
         return (view, window, desk)
     }
 
-    /// Lighthouse's row in the panel as VoiceOver reads it: its name and its pill.
+    /// Lighthouse's row in the panel as VoiceOver reads it: its name and its template's state.
     static func row(_ view: WorkspacesView) -> String? {
         view.panel.list.entries.lazy.compactMap { entry -> String? in
             guard case let .item(item) = entry, item.id == "lighthouse" else { return nil }

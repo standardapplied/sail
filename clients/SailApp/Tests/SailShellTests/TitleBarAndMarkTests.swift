@@ -453,7 +453,7 @@ import Testing
     }
 
     /// An ended chat's tab says its title in the quiet ink, selected or not, at the selected weight
-    /// when selected (invariant 7).
+    /// when selected (invariant 7), and draws no mark.
     @Test func anEndedChatsTabIsQuietSelectedOrNot() {
         let tab = TabButton(id: TabID(1), look: .light)
         var item = TabStrip.Item(id: TabID(1), title: "Hello", zoomed: false)
@@ -462,7 +462,94 @@ import Testing
         for selected in [true, false] {
             tab.show(item, selected: selected, look: .light)
             #expect(tab.label.textColor == NSColor(Look.light.textTertiary), "selected \(selected): \(String(describing: tab.label.textColor))")
+            #expect(tab.glyph.isHidden && tab.sign.isHidden, "selected \(selected): the ended chat's tab draws a mark")
         }
+    }
+
+    /// A turn ended unseen signs its tab's title with an asterisk 2 pt after its words (the labels'
+    /// alignment rects, their words' own edges; their ink 2 pt and the two glyphs' own side bearings
+    /// apart, within three quarters of a point (the ink read at 4 pixels a point): 3.5 pt after "s",
+    /// 4.5 before "H"), cut or whole, either direction, in a window of 1 and of 2 pixels a point
+    /// (the sign's frame is rounded to that scale's pixels, its asterisk kept to its side toward
+    /// the words), at the title's regular weight and in its full ink, in both looks, and draws no
+    /// dot; its menu item draws no mark in its slot and ends its title with the asterisk. Seen, the
+    /// sign goes.
+    @Test(arguments: ["light", "dark"], [1.0, 2.0])
+    func anUnseenTurnSignsItsTitle(_ name: String, _ scale: Double) throws {
+        let look = name == "dark" ? Look.dark : Look.light, window = JoinedTabTests.ScaledWindow(scale: scale)
+        var tab = TabButton(id: TabID(2), look: look)
+        var item = TabStrip.Item(id: TabID(2), title: "Count the moorings in the harbor and the bay beyond it", zoomed: false)
+        item.chat = true
+        item.mark = .unseenTurn
+        for (title, direction) in [("Count the moorings in the harbor and the bay beyond it", NSUserInterfaceLayoutDirection.leftToRight), ("Hello", .leftToRight), ("Count the moorings in the harbor and the bay beyond it", .rightToLeft), ("Hello", .rightToLeft)] {
+            var signed = TabStrip.Item(id: TabID(2), title: title, zoomed: false)
+            signed.chat = true
+            signed.mark = .unseenTurn
+            tab.removeFromSuperview()
+            tab = TabButton(id: TabID(2), look: look)
+            tab.frame = NSRect(x: 0, y: 0, width: 220, height: TabStrip.band)
+            tab.userInterfaceLayoutDirection = direction
+            window.contentView?.addSubview(tab)
+            tab.show(signed, selected: false, look: look)
+            tab.layoutSubtreeIfNeeded()
+            let words = try #require(try ChatPaneTests.ink(in: tab.label, tab.label.bounds)), asterisk = try #require(try ChatPaneTests.ink(in: tab.sign, tab.sign.bounds))
+            let rightToLeft = direction == .rightToLeft, label = tab.label.frame, sign = tab.sign.frame
+            let gap = rightToLeft ? Double(label.minX) + words.lowerBound - Double(sign.minX) - asterisk.upperBound : Double(sign.minX) + asterisk.lowerBound - Double(label.minX) - words.upperBound
+            let room = rightToLeft ? Double(sign.minX) : Double(tab.frame.width - sign.maxX)
+            let edges = (tab.label.alignmentRect(forFrame: label), tab.sign.alignmentRect(forFrame: sign))
+            #expect((rightToLeft ? edges.0.minX - edges.1.maxX : edges.1.minX - edges.0.maxX) == 2)
+            let font = try #require(tab.label.font), cut = Double(tab.label.attributedStringValue.size().width) > Double(label.width)
+            let edge = rightToLeft ? String(title.prefix(1)) : cut ? "…" : String(title.suffix(1))
+            let wanted = TabMark.signGap + JoinedTabTests.bearing(of: edge, font as CTFont, trailing: !rightToLeft) + JoinedTabTests.bearing(of: "*", font as CTFont, trailing: rightToLeft)
+            #expect(abs(gap - wanted) <= 0.75, "\(name), \(scale)x, \(title.count) letters, \(direction): the sign's ink is \(gap) pt after the words', not 2 pt and the glyphs' bearings, \(wanted)")
+            #expect(room >= 4, "\(name), \(direction): the sign is \(room) pt from the tab's end")
+            #expect(tab.sign.alignment == (rightToLeft ? .right : .left), "\(name), \(scale)x, \(direction): the sign sets its asterisk \(tab.sign.alignment.rawValue), not on its side toward the words")
+        }
+        let regular = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .regular)
+        #expect(tab.glyph.isHidden && !tab.sign.isHidden && tab.sign.stringValue == "*", "\(name): the unseen tab shows \(tab.sign.stringValue), its dot shown \(!tab.glyph.isHidden)")
+        #expect(tab.label.font == regular && tab.sign.font == regular, "\(name): the unseen title is \(String(describing: tab.label.font))")
+        #expect(tab.label.textColor == NSColor(look.text) && tab.sign.textColor == tab.label.textColor, "\(name): the sign is \(String(describing: tab.sign.textColor))")
+        let image = TabIcon.chat(.unseenTurn, look: look)
+        let bitmap = try #require(image.representations.first as? NSBitmapImageRep)
+        let slot = try #require(bitmap.colorAt(x: Int(TabIcon.slot), y: bitmap.pixelsHigh / 2))
+        #expect(slot.alphaComponent < 0.05, "\(name): the menu's slot holds a mark \(slot)")
+        item.mark = .none
+        tab.show(item, selected: false, look: look)
+        #expect(tab.sign.isHidden && tab.label.textColor == NSColor(look.textSecondary), "\(name): a seen turn keeps its sign")
+    }
+
+    /// T8: the tab menus sign an unseen turn's title by the strip's one rule: the asterisk
+    /// ``TabMark/signGap`` after the words' advance, in their ink and weight (no colour or font of
+    /// its own), so drawn in the menu's font its ink is 2 pt and the two glyphs' side bearings after
+    /// the words' ink, within three quarters of a point, as in the strip; a title with no sign is
+    /// listed as it is.
+    @Test func theMenusSignATitleByTheStripsRule() throws {
+        let font = NSFont.menuFont(ofSize: 0)
+        for title in ["Count the moorings", "Hello", "Why does PierTest time…out on CI"] {
+            let listed = WorkbenchView.listed(title, sign: "*", font: font), plain = WorkbenchView.listed(title, sign: nil, font: font)
+            #expect(listed.string == title + "*" && plain.string == title && plain.attribute(.kern, at: plain.length - 1, effectiveRange: nil) == nil, "\(title): listed \(listed.string)")
+            let signAttributes = listed.attributes(at: listed.length - 1, effectiveRange: nil)
+            #expect(signAttributes[.foregroundColor] == nil && signAttributes[.font] as? NSFont == font, "\(title): the sign has attributes of its own \(signAttributes)")
+            let signed = try Self.inkColumns(listed), sign = try #require(signed.indices.last { $0 > 0 && signed[$0 - 1] + 1 < signed[$0] }, "\(title): no sign drawn apart from the words")
+            let gap = Double(signed[sign] - signed[sign - 1] - 1) / 4
+            let wanted = TabMark.signGap + JoinedTabTests.bearing(of: String(title.suffix(1)), font as CTFont, trailing: true) + JoinedTabTests.bearing(of: "*", font as CTFont, trailing: false)
+            #expect(abs(gap - wanted) <= 0.75, "\(title): the sign's ink is \(gap) pt after the words', not 2 pt and the glyphs' bearings, \(wanted), as in the strip")
+        }
+    }
+
+    /// The columns `text` puts ink in, drawn offscreen at 4 pixels a point from 2 pt in.
+    static func inkColumns(_ text: NSAttributedString) throws -> [Int] {
+        let size = text.size()
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int((Double(size.width) + 4) * 4), pixelsHigh: Int((Double(size.height) + 4) * 4),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        bitmap.size = NSSize(width: Double(size.width) + 4, height: Double(size.height) + 4)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        text.draw(at: NSPoint(x: 2, y: 2))
+        NSGraphicsContext.restoreGraphicsState()
+        return (0 ..< bitmap.pixelsWide).filter { x in (0 ..< bitmap.pixelsHigh).contains { (bitmap.colorAt(x: x, y: $0)?.alphaComponent ?? 0) > 0.3 } }
     }
 
     /// A change of look recolours the fades at once, and a change of the window's size moves them at

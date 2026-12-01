@@ -57,7 +57,7 @@ let package = Package(
         .target(name: "SailSurface", dependencies: ["SailVT", "SailTerminal"], swiftSettings: strict),
         .target(name: "SailWorkbench", dependencies: ["SailAPI", "SailTerminalWire"], swiftSettings: strict),
         .target(name: "SailMeasures", dependencies: ["SailSurface", "SailTerminal"], swiftSettings: strict),
-        .target(name: "SailDesign", dependencies: ["SailVT"], swiftSettings: strict),
+        .target(name: "SailDesign", dependencies: ["SailAPI", "SailVT"], swiftSettings: strict),
         .target(name: "SailChat", dependencies: ["SailAPI", "SailWorkbench"], swiftSettings: strict),
         .executableTarget(
             name: "sail-term-probe",

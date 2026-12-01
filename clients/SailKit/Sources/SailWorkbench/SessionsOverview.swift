@@ -66,8 +66,7 @@ public struct SessionsOverview: Hashable, Sendable {
             case .lastUsed:
                 return nil
             case .ended:
-                let time = ended?.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone))
-                return time.map { "Ended \($0)" } ?? "Ended"
+                return Said.ended(ended, locale: locale, timeZone: timeZone)
             default:
                 return attention.words.map { $0.prefix(1).uppercased() + $0.dropFirst() }
             }

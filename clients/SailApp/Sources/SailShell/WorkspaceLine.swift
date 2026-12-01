@@ -4,20 +4,22 @@ import SailControls
 import SailLook
 
 /// A workspace row's words as the approved list sets them: the name in 14 medium over its instance
-/// in mono 11, in a column that takes what is left; the state's pill in a 112 pt column; and a 104 pt
+/// in mono 11, in a column that takes what is left; the state in words in a 112 pt column, only when
+/// it is not running; and a 104 pt
 /// column with someone else's initial and handle, or on the person's own how many of their sessions
 /// run in it ("2 sessions"). Narrow, as under a 720 pt card, it drops the owner's column, says whose
 /// the workspace is in place of its instance, and its sessions after it.
 @MainActor
 final class WorkspaceLine: NSStackView {
-    static let pillColumn = 112.0, ownerColumn = 104.0
+    static let stateColumn = 112.0, ownerColumn = 104.0
     /// Rows' words made, ever: a redraw makes them only for the rows it makes, never for every row.
     private(set) static var made = 0
 
     let title: NSTextField
     let place: NSTextField
-    /// The state's pill; nil where the state is said as a square and words.
-    let pill: Pill?
+    /// The state where the row says it: a workspace's in words, crimson when failed, and none while
+    /// it runs; one of this Mac's shells' as the panel's square and words.
+    let stated: NSView?
     /// The owner's column; nil when narrow.
     let whose: NSView?
     /// The owner's handle in full, on hover (a tracking area does not keep its owner).
@@ -32,16 +34,16 @@ final class WorkspaceLine: NSStackView {
         let owned = narrow ? nil : line.owner.map { WorkspaceLine.owner($0, look: look) }
         let counted = narrow ? nil : line.sessionsSaid.map { WorkspaceLine.secondary($0, look: look) }
         self.init(
-            line.name, below: below, cut: theirs == nil ? .byTruncatingMiddle : .byTruncatingTail, pill: WorkspaceLine.pill(line), whose: owned?.view ?? counted,
+            line.name, below: below, cut: theirs == nil ? .byTruncatingMiddle : .byTruncatingTail, state: WorkspaceLine.state(line), whose: owned?.view ?? counted,
             ownerTip: owned?.tip, narrow: narrow, look: look, mono: mono
         )
     }
 
-    /// A row of `name` over `below` in mono (cut as `cut` says; none when empty), `pill`, and `whose`
-    /// in the owner's column, `whoseWidth` wide, while wide: a workspace's; or, with `said`, one of
-    /// this Mac's shells, its state the panel's square and `said` in place of the pill.
+    /// A row of `name` over `below` in mono (cut as `cut` says; none when empty), `state` in words,
+    /// and `whose` in the owner's column, `whoseWidth` wide, while wide: a workspace's; or, with
+    /// `said`, one of this Mac's shells, its state the panel's square and `said`.
     init(
-        _ name: String, below: String, cut: NSLineBreakMode, pill state: PillState, said: String? = nil, saidWidth: Double = WorkspaceLine.pillColumn, whose column: NSView?,
+        _ name: String, below: String, cut: NSLineBreakMode, state: RunState, said: String? = nil, saidWidth: Double = WorkspaceLine.stateColumn, whose column: NSView?,
         whoseWidth: Double = WorkspaceLine.ownerColumn,
         ownerTip: Tooltip?, narrow: Bool, look: Look, mono: LabelFont
     ) {
@@ -52,7 +54,7 @@ final class WorkspaceLine: NSStackView {
         ]).cut(cut))
         titleTip = Self.tip(name, look: look)
         placeTip = Self.tip(below, look: look)
-        pill = said == nil ? Pill(state, look: look, mono: mono) : nil
+        stated = said.map { Self.stated(state, $0, look: look) } ?? state.words(Look.Step.callout.points, look: look).map(NSTextField.init(labelWithAttributedString:))
         self.ownerTip = ownerTip
         whose = narrow ? nil : Self.column(column, width: whoseWidth)
         super.init(frame: .zero)
@@ -68,9 +70,8 @@ final class WorkspaceLine: NSStackView {
         words.alignment = .leading
         words.spacing = 3
         words.setHuggingPriority(.defaultLow, for: .horizontal)
-        let stated = pill ?? Self.stated(state, said ?? "", look: look)
-        stated.setContentHuggingPriority(.required, for: .horizontal)
-        let shown: [NSView] = narrow ? [words, stated] : [words, Self.column(stated, width: saidWidth), whose].compactMap { $0 }
+        stated?.setContentHuggingPriority(.required, for: .horizontal)
+        let shown: [NSView] = narrow ? [words, stated].compactMap { $0 } : [words, Self.column(stated, width: saidWidth), whose].compactMap { $0 }
         distribution = .fill
         setHuggingPriority(.defaultLow, for: .horizontal)
         for view in shown {
@@ -81,7 +82,7 @@ final class WorkspaceLine: NSStackView {
     }
 
     /// Below the stacks' own priorities, so a long name is cut short inside its column; stacks that
-    /// clip instead let their words run under the pill.
+    /// clip instead let their words run under the state.
     static let cutShort = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.defaultLow.rawValue - 50)
 
     @available(*, unavailable)
@@ -89,15 +90,15 @@ final class WorkspaceLine: NSStackView {
         nil
     }
 
-    /// The pill a row shows: Creating only for the create under way here; each state the server
+    /// The state a row shows: Creating only for the create under way here; each state the server
     /// sends by its own word, and Unknown for one this app does not know.
-    static func pill(_ line: WorkspacesModel.Line) -> PillState {
-        line.creating ? .creating : pill(state: line.state, busy: line.busy)
+    static func state(_ line: WorkspacesModel.Line) -> RunState {
+        line.creating ? .creating : state(of: line.state, busy: line.busy)
     }
 
-    /// The state a workspace in `state` shows, with `busy` under way on it: its page row's pill, and
+    /// The state a workspace in `state` shows, with `busy` under way on it: its page row's words, and
     /// its square in the left panel.
-    static func pill(state: Open<WorkspaceState>, busy: WorkspacesModel.Action?) -> PillState {
+    static func state(of state: Open<WorkspaceState>, busy: WorkspacesModel.Action?) -> RunState {
         switch busy {
         case .stop?: return .stopping
         case .delete?: return .deleting
@@ -164,19 +165,17 @@ final class WorkspaceLine: NSStackView {
 
     /// How wide a state said as `words` is drawn: the square, its gap and the words.
     static func saidWidth(_ words: String, look: Look) -> Double {
-        (SidebarRowCell.square + Self.saidGap + Double(secondary(words, look: look).intrinsicContentSize.width)).rounded(.up)
+        (SidebarRowCell.square + SidebarRowCell.squareGap + Double(secondary(words, look: look).intrinsicContentSize.width)).rounded(.up)
     }
 
-    static let saidGap = 6.0
-
     /// A state as the left panel's square says it, with `words` after it ("Running").
-    private static func stated(_ state: PillState, _ words: String, look: Look) -> NSView {
-        let square = PillDot()
+    private static func stated(_ state: RunState, _ words: String, look: Look) -> NSView {
+        let square = StateSquare()
         square.paint(state, look: look)
         square.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: SidebarRowCell.square), square.heightAnchor.constraint(equalToConstant: SidebarRowCell.square)])
         let row = NSStackView(views: [square, secondary(words, look: look)])
-        row.spacing = saidGap
+        row.spacing = SidebarRowCell.squareGap
         row.alignment = .centerY
         return row
     }

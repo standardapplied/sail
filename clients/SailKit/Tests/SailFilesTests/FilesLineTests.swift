@@ -57,7 +57,7 @@ import Testing
     @Test func aTreeNotLiveSaysSinceWhenAndIsDimmed() throws {
         var tree = try Self.listed([FileTreeTests.file("a.txt")], at: 100)
         let quiet = try #require(Self.line(tree, .connected, at: 102.5))
-        #expect(quiet == FilesLine(words: "Not live since 100s.", mark: .waiting, dims: true), "M1: said reconnecting while still connected: \(quiet)")
+        #expect(quiet == FilesLine(words: "Not live since 100s.", mark: .none, dims: true), "M1: said reconnecting while still connected: \(quiet)")
         tree.disconnected()
         #expect(Self.line(tree, .reconnecting("the network is down"), at: 103)?.words == "Not live since 100s. Reconnecting.")
         #expect(Self.line(tree, .connecting, at: 103)?.words == "Not live since 100s. Reconnecting.")
@@ -66,7 +66,7 @@ import Testing
     @Test func unreachableOffersTryAgainAndStoppedOffersStartAsThePersonsOwnAct() throws {
         let tree = try Self.listed([])
         #expect(Self.line(tree, .unreachable("refused"), at: 1) == FilesLine(words: "Can't reach dock's files.", mark: .bad, action: .tryAgain, dims: true))
-        #expect(Self.line(FileTree(), .stopped("dock is stopped."), at: 1) == FilesLine(words: "dock is stopped.", mark: .quiet, action: .start, dims: true))
+        #expect(Self.line(FileTree(), .stopped("dock is stopped."), at: 1) == FilesLine(words: "dock is stopped.", mark: .none, action: .start, dims: true))
         #expect(Self.line(tree, .stopped("Workspace dock of harbor was stopped by ana."), at: 1)?.words == "Workspace dock of harbor was stopped by ana.", "M35: not the stop's own record")
         #expect(Self.line(FileTree(), .stopped(""), at: 1)?.words == "dock is stopped.")
     }
@@ -77,7 +77,7 @@ import Testing
         tree.disconnected()
         #expect(Self.line(tree, .unreachable("refused"), at: 30)?.words == "Can't reach dock's files.", "not live outranked can't reach")
         #expect(Self.line(tree, .stopped("dock is stopped."), at: 30)?.words == "dock is stopped.")
-        #expect(Self.line(tree, .reconnecting("down"), at: 30)?.mark == .waiting)
+        #expect(Self.line(tree, .reconnecting("down"), at: 30)?.mark == FilesLine.Mark.none)
     }
 
     /// M61: past the watch's 1,024 folders the line says which it follows.
@@ -86,7 +86,7 @@ import Testing
         for index in 0 ... FileTree.watchCap {
             _ = tree.expand(Self.root + "/d\(index)")
         }
-        #expect(Self.line(tree, .connected, at: 0) == FilesLine(words: "Following the 1,024 most recent folders live.", mark: .quiet))
+        #expect(Self.line(tree, .connected, at: 0) == FilesLine(words: "Following the 1,024 most recent folders live.", mark: .none))
     }
 
     /// Calm: the panel wakes only when time alone changes what it shows: the first listing's 300 ms
@@ -145,7 +145,7 @@ import Testing
             let next = tree.receive(.filesTick, at: 101 + Double(tick))
             if tick < FileTree.unsettledAfter { asked = try #require(FileTreeTests.id(listing: modules, in: next)) }
         }
-        #expect(Self.line(tree, .connected, at: 104.2) == FilesLine(words: "node_modules keeps changing; shown as of 100s.", mark: .waiting))
+        #expect(Self.line(tree, .connected, at: 104.2) == FilesLine(words: "node_modules keeps changing; shown as of 100s.", mark: .none))
         #expect(Self.line(tree, .connected, at: 104 + FileTree.silence + 0.5)?.words == "Not live since 104s.", "an unsettled folder was said over a tree that is not live")
     }
 

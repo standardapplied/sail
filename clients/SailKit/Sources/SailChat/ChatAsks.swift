@@ -69,6 +69,9 @@ extension ChatWords {
     public static let alwaysKeeps = "What Always Allow keeps"
     public static let modeWaits = "Change it once this turn ends"
 
+    /// A request this app cannot read, said as a card's eyebrow says it needs the person.
+    public static let unreadableAsking = "\(needsYou) · \(unreadable)"
+
     /// A card's eyebrow: that it needs the person, and what the agent asks.
     public static func asking(_ asked: ChatModel.Request.Asked, harness: String) -> String {
         let what = switch asked {

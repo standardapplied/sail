@@ -557,8 +557,7 @@ actor Desk: Transport {
         let content = pane.flow.menuContent
         #expect(pane.heading.stringValue == content.name && content.name == "Uday" && pane.disc.name == content.name)
         #expect(pane.email.stringValue == "uday@example.com")
-        let pills = WorkspacesViewTests.found(Pill.self, in: pane).filter { !$0.isHidden }
-        #expect(pills.isEmpty, "\(pills.map(\.said)) shown on a connected account")
+        #expect(!pane.text.contains("Connected"), "Connected said on a connected account: \(pane.text)")
         #expect(pane.disc.drawn == pane.look.headerAvatar && pane.disc.drawn.fill != nil, "the disc is not the page's filled one: \(pane.disc.drawn)")
         #expect(pane.text.hasPrefix("Uday\nuday@example.com\n127.0.0.1:7979\nSigned in · 29 days left\n"), "\(pane.text)")
         #expect(pane.planeRow.detail.toolTip?.hasPrefix("Until ") == true, "the end's day and time are not the line's tooltip: \(pane.planeRow.detail.toolTip ?? "none")")
@@ -933,7 +932,7 @@ actor Desk: Transport {
         replaced.withdraw()
     }
 
-    /// Can't reach is said once, in the control plane's group's banner with Try Again, and no pill
+    /// Can't reach is said once, in the control plane's group's banner with Try Again, and nothing else
     /// says it again; the other groups keep their answers undimmed. Try Again reads Trying while it
     /// asks again.
     @Test func cantReachIsABannerAndTheGroupsKeepTheirAnswers() async throws {
@@ -949,13 +948,13 @@ actor Desk: Transport {
         #expect(pane.banner === banner, "a check out of reach again made the banner, and its Try Again, again")
         #expect(pane.planeLines == ["Sail cannot reach 127.0.0.1:7979.", "Check that this Mac is on its network."] && banner.action?.busyWord == nil)
         #expect(pane.passkeyFrame.alphaValue == 1 && pane.keyFrame.alphaValue == 1 && Self.names(pane.passkeyList).count == 2)
-        #expect(WorkspacesViewTests.found(Pill.self, in: pane).isEmpty && pane.text.contains("\n127.0.0.1:7979\n") && pane.text.contains("network.\nTry Again\n"), "\(pane.text)")
+        #expect(pane.text.contains("\n127.0.0.1:7979\n") && pane.text.contains("network.\nTry Again\n"), "\(pane.text)")
         #expect(pane.email.stringValue.isEmpty && pane.email.frame.height == 0 && near(pane.heading.frame.midY, pane.disc.frame.midY), "with no email the name stands at \(pane.heading.frame) beside the disc at \(pane.disc.frame)")
         try await desk.answer("whoami")
         await desk.hold("GET /v1/whoami")
         pane.tryAgain(nil)
         await desk.arrived(during: pane.acting)
-        #expect(banner.action?.busyWord == "Trying" && pane.text.contains("network.\nTrying\n") && WorkspacesViewTests.found(Pill.self, in: pane).isEmpty, "\(pane.text)")
+        #expect(banner.action?.busyWord == "Trying" && pane.text.contains("network.\nTrying\n"), "\(pane.text)")
         await desk.release()
         await pane.acting?.value
         await pane.loading?.value

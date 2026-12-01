@@ -1,3 +1,4 @@
+import SailAPI
 import SailVT
 
 /// The focus halo around a control's box: a 3 pt ring in `ring`, after a `gapWidth` gap in `gap`
@@ -32,7 +33,7 @@ public struct SpinnerInk: Equatable, Sendable {
     }
 
     /// Every wait in progress, turning, pulsing or still (a spinner, a chat's working glyph and
-    /// dots, a pill's dot, a reconnecting square): the accent on the strong hairline (the owner,
+    /// dots, a state's square, a reconnecting square): the accent on the strong hairline (the owner,
     /// 29 Nov). `info` is for information, never a wait. A filled button's own spinner is in its
     /// label's ink instead, so it reads on the fill.
     public static func working(_ look: Look) -> SpinnerInk {
@@ -148,7 +149,7 @@ public struct FieldSize: Equatable, Sendable {
 
     /// The gap between the eyebrow, the box and the line under it.
     public static let gap = 6.0
-    /// The error line's mark: its room and the SF Symbol size drawn in it.
+    /// The glyph before the host in the welcome's chip: its room and the size it is drawn at.
     public static let mark = 14.0
 
     /// Where the text starts: the inset inside the 1 pt edge.
@@ -192,18 +193,18 @@ public struct FieldPaint: Equatable, Sendable {
     }
 }
 
-/// The state pills: a workspace's and a template's. The square dot carries the colour; only the
-/// error states colour the whole pill; starting, stopping, deleting, creating and building pulse; no
-/// template is dashed.
-public enum PillState: CaseIterable, Sendable {
+/// A workspace's, a template's or a shell's state: said in words where a row says it, only when it
+/// is not running, and drawn as a square where a row shows one; starting, stopping, deleting,
+/// creating and building pulse.
+public enum RunState: CaseIterable, Sendable {
     case running, starting, stopping, deleting, creating, stopped, paused, incomplete, noTemplate, building, buildFailed
-    /// A workspace listed but never made: hollow, as stopped.
+    /// A workspace listed but never made: grey, as stopped.
     case notCreated
     /// A workspace whose instance is in Incus's error state.
     case error
     /// A state this app does not know.
     case unknown
-    /// A terminal of This Mac whose session ended, its pane kept: hollow, as stopped.
+    /// A terminal of This Mac whose session ended, its pane kept: grey, as stopped.
     case ended
 
     public var label: String {
@@ -222,58 +223,41 @@ public enum PillState: CaseIterable, Sendable {
         case .notCreated: "Not created"
         case .error: "Error"
         case .unknown: "Unknown"
-        case .ended: "Ended"
+        case .ended: Said.ended(nil)
         }
     }
 
     public var pulses: Bool {
         [.starting, .stopping, .deleting, .creating, .building].contains(self)
     }
-}
 
-/// The pill's measures: 20 pt (18 in the sidebar), padding before the dot and after the label, the
-/// dot, the gap, the label's size and tracking.
-public struct PillSize: Equatable, Sendable {
-    public let height: Double
-    public let leading: Double
-    public let trailing: Double
-    public let dot: Double
-    public let gap: Double
-    public let text: Double
-    public let tracking: Double
+    /// Something failed: its square and its words in crimson.
+    public var failed: Bool {
+        [.incomplete, .buildFailed, .error].contains(self)
+    }
 
-    public static let regular = PillSize(height: 20, leading: 8, trailing: 9, dot: 6, gap: 6, text: 10, tracking: Look.Tracking.pill)
-    public static let small = PillSize(height: 18, leading: 6, trailing: 7, dot: 5, gap: 5, text: 9, tracking: Look.Tracking.smallPill)
-    /// No template's dashed edge: 3 pt on, 2 off.
-    public static let dash = [3.0, 2.0]
-
-    /// The pill's width for a label this wide.
-    public func width(label: Double) -> Double {
-        leading + dot + gap + label + trailing
+    /// The state in words where a row says it: none while running, the ordinary state.
+    public var said: String? {
+        self == .running ? nil : label
     }
 }
 
-/// How a pill is drawn: its label and edge inks, a dashed edge, and its dot, filled or hollow; the
-/// dot of one under way, which pulses, in the working ink, as every wait.
-public struct PillPaint: Equatable, Sendable {
+/// How a state is drawn: its words' ink, and its square: an outline while running, the ordinary
+/// state, else filled: grey once stopped or ended, crimson when failed, the working ink of one under
+/// way, which pulses, as every wait.
+public struct RunPaint: Equatable, Sendable {
     public let text: Tint
-    public let edge: Tint
-    public let dashed: Bool
-    public let dot: Tint
+    public let square: Tint
     public let hollow: Bool
 
-    public init(_ state: PillState, look: Look) {
-        let failed = state == .incomplete || state == .buildFailed || state == .error
-        text = failed ? Tint(look.error) : look.textSecondary
-        edge = failed ? Tint(look.error, alpha: 0.45) : look.separatorStrong
-        dashed = state == .noTemplate
-        hollow = state == .stopped || state == .notCreated || state == .ended
-        dot = switch state {
-        case .running: Tint(look.success)
+    public init(_ state: RunState, look: Look) {
+        text = state.failed ? Tint(look.error) : look.textTertiary
+        hollow = state == .running
+        square = switch state {
         case .starting, .stopping, .deleting, .creating, .building: SpinnerInk.working(look).arc
         case .paused, .noTemplate: Tint(look.warning)
         case .incomplete, .buildFailed, .error: Tint(look.error)
-        case .stopped, .notCreated, .unknown, .ended: look.textTertiary
+        case .running, .stopped, .notCreated, .unknown, .ended: look.textTertiary
         }
     }
 }

@@ -193,8 +193,24 @@ import Testing
         card.pressed(try #require(card.foot.buttons.first { $0.title == "Don’t Allow" }))
         #expect(await RunnerTabTests.until { Self.cards(view).first?.refusal?.string == words }, "the card says \(String(describing: Self.cards(view).first?.refusal?.string))")
         let shown = try #require(Self.cards(view).first)
-        #expect(shown.foot.isHidden == closes && shown.refusal?.isHidden == false && shown.glyph.isHidden == closes)
+        #expect(shown.foot.isHidden == closes && shown.refusal?.isHidden == false && !shown.subviews.contains { $0 is StateGlyph })
         #expect(await RunnerTabTests.until { view.composer.text == "not now" }, "the words of a denial not taken did not come back")
+        view.stopFollowing()
+    }
+
+    /// A request this app cannot read is one line, in words alone: "Needs you" in crimson, then
+    /// what it is in the secondary ink, and no mark before it, in both looks.
+    @Test(arguments: [Look.light, Look.dark]) func aRequestThisAppCannotReadSaysItNeedsYouInWords(look: Look) async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 11)
+        let seq = try desk.append("permission", to: Self.six, ["id": 1])
+        let view = try await Self.pane(desk, to: seq, look: look)
+        let row = try #require(view.rows.live.values.compactMap { $0 as? LineRow }.first { $0.text.string.hasPrefix("Needs you") }, "the lines say \(Self.lines(view))")
+        let said = try #require(row.text.textStorage)
+        #expect(Self.cards(view).isEmpty && said.string == "Needs you · A request this app cannot read")
+        let needs = said.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        let rest = said.attribute(.foregroundColor, at: said.length - 1, effectiveRange: nil) as? NSColor
+        #expect(needs == NSColor(look.error) && rest == NSColor(look.textSecondary))
+        #expect(!row.subviews.contains { $0 is StateGlyph })
         view.stopFollowing()
     }
 

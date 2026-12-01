@@ -240,7 +240,7 @@ import Testing
 
     /// A sidebar row lays a project out as the left panel does: the tile after the disclosure's
     /// 12 pt slot, the name's ink starting where the mockup's does (x 58, 7 pt after the tile), the
-    /// pill ending 12 pt in from the row's trailing edge, at whatever width the row is.
+    /// template's words ending 12 pt in from the row's trailing edge, at whatever width the row is.
     @Test func aSidebarRowIsThePanelsProjectRow() throws {
         let mono = try ControlsTests.mono()
         let list = SailList(rowStyle: .sidebar, look: .light, mono: mono)
@@ -251,14 +251,14 @@ import Testing
         defer { window.orderOut(nil) }
         let row = try Self.row(list, 0)
         row.layoutSubtreeIfNeeded()
-        let pill = try #require(cell.pill)
+        let said = try #require(cell.note)
         let tile = cell.convert(try #require(cell.tile).frame, to: row)
-        let badge = cell.convert(pill.alignmentRect(forFrame: pill.frame), to: row)
+        let words = cell.convert(said.alignmentRect(forFrame: said.frame), to: row)
         #expect(near(tile.minX, 31) && near(tile.width, 20) && abs(Double(tile.midY) - 15) <= 0.5, "the tile is at \(tile)")
         let name = try #require(backdrop.ink(in: NSRect(x: 52, y: 2, width: 60, height: 26)))
         #expect(abs(Double(name.minX) - 58) <= 1, "the name's ink starts at \(name.minX), not at the mockup's 58")
         let trailing = Double(row.bounds.width) - 12
-        #expect(abs(Double(badge.maxX) - trailing) <= 0.5, "the pill ends at \(badge.maxX), not 12 pt in from the row's \(row.bounds.width)")
+        #expect(abs(Double(words.maxX) - trailing) <= 0.5, "the template's words end at \(words.maxX), not 12 pt in from the row's \(row.bounds.width)")
     }
 
     /// A row's state set to what it already is touches nothing: the table sets it on every layout

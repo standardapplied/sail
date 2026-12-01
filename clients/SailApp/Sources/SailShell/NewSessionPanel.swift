@@ -489,7 +489,7 @@ final class NewSessionKeys: NSView {
 /// so no layout pass changes what it shows; mirrored right to left.
 @MainActor
 package final class NewSessionView: NSView {
-    static let radius = 8.0, padding = 14.0, row = 46.0, rowGap = 2.0, listInset = 6.0, gap = 10.0, about = 17.0, labelWidth = 62.0, mark = 13.0
+    static let radius = 8.0, padding = 14.0, row = 46.0, rowGap = 2.0, listInset = 6.0, gap = 10.0, about = 17.0, labelWidth = 62.0
 
     /// What it shows: the route's harnesses and the Shell, or why no agent starts and whether the
     /// workspace still opens as a shell for the person.
@@ -528,7 +528,7 @@ package final class NewSessionView: NSView {
     /// The chosen harness's Sign in pop-up: its own sign-in, the person's key, Store a Key; nil
     /// where it does not start.
     package private(set) var signIn: SailButton?
-    /// The mode's words said in the warning tone, after the warning mark; nil where none warns.
+    /// The mode's words said in the warning tone; nil where none warns.
     package private(set) var warned: String?
     /// Under its sheet's veil, its primary elsewhere: the sheet's.
     package private(set) var veiled = false
@@ -542,13 +542,8 @@ package final class NewSessionView: NSView {
     /// Where the pointer is in its window while the app is active and its window key; nil, not
     /// known. The tests and the drive place it.
     package var pointer: (@MainActor () -> NSPoint?)?
-    /// The hairlines across it, the stopped line's square, the stored line's and the warning mark,
-    /// as last laid out.
+    /// The hairlines across it, as last laid out.
     private var hairlines: [Double] = []
-    private var square: NSRect?
-    private var lineSquare: NSRect?
-    private var warning: NSRect?
-    private var lineFailed = false
 
     /// The quiet line in Sign in's place: a key stored, or why none can be stored now.
     package enum Line: Equatable {
@@ -625,9 +620,6 @@ package final class NewSessionView: NSView {
         signIn = nil
         warned = nil
         hairlines = []
-        square = nil
-        lineSquare = nil
-        warning = nil
         boxWidth = width
         let edge = Look.hairline, inner = width - 2 * (Self.padding + edge)
         let title = NSMutableAttributedString(attributedString: Self.text(NewSessionWords.title(workspace).lead, .systemFont(ofSize: Look.Step.callout.points, weight: .semibold), look.text, direction: direction))
@@ -638,10 +630,10 @@ package final class NewSessionView: NSView {
         switch content {
         case let .offered(panel):
             if !panel.agents.running {
-                square = quietLine(NewSessionWords.stopped(workspace), y: &y, width: width)
+                quietLine(NewSessionWords.stopped(workspace), y: &y, width: width)
             }
             if panel.choices.isEmpty, panel.filter.isEmpty {
-                square = quietLine(NewSessionWords.noChat, y: &y, width: width)
+                quietLine(NewSessionWords.noChat, y: &y, width: width)
             }
             hairlines.append(y)
             y = list(panel, workspace: workspace, y: y, width: width, room: room)
@@ -782,8 +774,8 @@ package final class NewSessionView: NSView {
     /// Under Sign in, a slot as tall as the taller of its two ways' words and one line at least, so
     /// neither choosing a way nor a key stored changes the box's height: the words of `way` and,
     /// where a person must do something first, Learn more or, once it was asked (`more`), what they
-    /// must do; or, while `line` says a key was stored or why none can be, that line after its square
-    /// in their place, whole, the slot growing where a server's refusal wraps; where the slot ends.
+    /// must do; or, while `line` says a key was stored or why none can be, that line in their place,
+    /// in crimson where none can be, whole, the slot growing where a server's refusal wraps; where the slot ends.
     private func signInWords(_ offer: AgentOffer, way: Way, form: SessionForm, more: Bool, line: Line?, x: Double, y: Double, width: Double) -> Double {
         let views = Dictionary(uniqueKeysWithValues: [Way.signIn, .key].map { ($0, signInViews(offer, way: $0, form: form, more: more, x: x, y: y, width: width)) })
         let slot = max(views.values.map(Self.height).max() ?? 0, Self.about)
@@ -795,11 +787,9 @@ package final class NewSessionView: NSView {
             return y + slot
         }
         let (words, failed) = line.said
-        let after = 6.0 + 8, label = said(words, width: width - after), height = Self.height(of: label, width: width - after)
-        label.frame = mirrored(NSRect(x: x + after, y: y, width: width - after, height: height))
+        let label = said(words, failed: failed, width: width), height = Self.height(of: label, width: width)
+        label.frame = mirrored(NSRect(x: x, y: y, width: width, height: height))
         addSubview(label)
-        lineFailed = failed
-        lineSquare = mirrored(NSRect(x: x, y: y + (Self.about - 6) / 2, width: 6, height: 6))
         return y + max(slot, height)
     }
 
@@ -829,15 +819,13 @@ package final class NewSessionView: NSView {
         return (views.map { Double($0.frame.maxY) }.max() ?? top) - top
     }
 
-    /// `words` under a pop-up at `x`, `width` wide: quiet, or in the warning tone after its mark
-    /// where they warn; where they end.
+    /// `words` under a pop-up at `x`, `width` wide: quiet, or in the warning tone where they warn;
+    /// where they end.
     private func help(_ words: String, warns: Bool, x: Double, y: Double, width: Double) -> Double {
         guard warns else { return place(quiet(words, width: width), x: x, y: y, width: width) }
-        let after = Self.mark + 6
         warned = words
-        warning = mirrored(NSRect(x: x, y: y + (Self.about - Self.mark) / 2, width: Self.mark, height: Self.mark))
-        let warn = Self.wrapping(words, .systemFont(ofSize: Look.Step.footnote.points), Tint(look.warning), width: width - after, direction: direction, lineHeight: Self.about)
-        return place(warn, x: x + after, y: y, width: width - after)
+        let warn = Self.wrapping(words, .systemFont(ofSize: Look.Step.footnote.points), Tint(look.warning), width: width, direction: direction, lineHeight: Self.about)
+        return place(warn, x: x, y: y, width: width)
     }
 
     private func lineLabel(_ words: String) -> NSTextField {
@@ -930,22 +918,19 @@ package final class NewSessionView: NSView {
         return y + ButtonSize.small.height
     }
 
-    /// `line`, if any, said at `y` after its square: the success's for a store, the error's for none.
+    /// `line`, if any, said at `y`: in crimson where no key can be stored.
     private func said(_ line: Line?, y: inout Double, width: Double) {
         guard let said = line?.said else { return }
-        lineFailed = said.failed
-        lineSquare = quietLine(said.words, y: &y, width: width)
+        quietLine(said.words, failed: said.failed, y: &y, width: width)
     }
 
-    /// A quiet line across the box at `y`, under a hairline, after a square: a fact said, not a
-    /// refusal. `y` moves past it; the square's place is returned.
-    private func quietLine(_ said: String, y: inout Double, width: Double) -> NSRect {
-        let edge = Look.hairline, start = edge + Self.padding + 6 + 8
+    /// A quiet line across the box at `y`, under a hairline: a fact said, not a refusal, in crimson
+    /// where it `failed`. `y` moves past it.
+    private func quietLine(_ said: String, failed: Bool = false, y: inout Double, width: Double) {
+        let edge = Look.hairline, start = edge + Self.padding, room = width - 2 * start
         hairlines.append(y)
-        let words = Self.wrapping(said, .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary, width: width - start - Self.padding - edge, direction: direction)
-        let top = y + 7
-        y = place(words, x: start, y: top, width: width - start - Self.padding - edge) + 8
-        return mirrored(NSRect(x: edge + Self.padding, y: top + (min(Double(words.frame.height), Self.about) - 6) / 2, width: 6, height: 6))
+        let words = Self.wrapping(said, .systemFont(ofSize: Look.Step.footnote.points), failed ? Tint(look.error) : look.textSecondary, width: room, direction: direction)
+        y = place(words, x: start, y: y + 7, width: room) + 8
     }
 
     /// The foot's keys, quiet mono, ordered in the box's own direction whatever was typed.
@@ -980,8 +965,8 @@ package final class NewSessionView: NSView {
         return y + height
     }
 
-    private func said(_ words: String, width: Double) -> NSTextField {
-        Self.wrapping(words, .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary, width: width, direction: direction, lineHeight: Self.about)
+    private func said(_ words: String, failed: Bool = false, width: Double) -> NSTextField {
+        Self.wrapping(words, .systemFont(ofSize: Look.Step.footnote.points), failed ? Tint(look.error) : look.textSecondary, width: width, direction: direction, lineHeight: Self.about)
     }
 
     private func quiet(_ words: String, width: Double) -> NSTextField {
@@ -1067,15 +1052,6 @@ package final class NewSessionView: NSView {
         for line in hairlines {
             NSRect(x: Look.hairline, y: line, width: Double(bounds.width) - 2 * Look.hairline, height: Look.hairline).fill()
         }
-        if let square {
-            NSColor(look.textTertiary).setFill()
-            square.fill()
-        }
-        if let lineSquare {
-            NSColor(Tint(lineFailed ? look.error : look.success)).setFill()
-            lineSquare.fill()
-        }
-        if let warning { Draw.icon(.warning, in: warning, ink: Tint(look.warning)) }
         NSColor(look.separatorStrong).setStroke()
         shape.lineWidth = 1
         shape.stroke()

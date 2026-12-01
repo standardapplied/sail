@@ -250,7 +250,11 @@ struct Step: Decodable {
     var golden: [String]?
     /// The Workspaces section says this, within `seconds` (10 by default), no call under way.
     var workspaces: String?
-    /// The controls' gallery sheet of this name ("button", "field", "pill", "spinner") shot in
+    /// The project page's rows of these names draw these state words, read from the rows as drawn,
+    /// within `seconds` (10 by default): "" for one that draws none (running), else "Stopped",
+    /// "Error" and the like (`[["dock", ""], ["pier", "Stopped"]]`).
+    var statesDrawn: [[String]]?
+    /// The controls' gallery sheet of this name ("button", "field", "keycap", "spinner") shot in
     /// every state and look, cut into `<control>-<state>-<look>.png`.
     var kit: String?
     /// The projects listed from now on, each its name and its template's state ("missing").
@@ -837,9 +841,9 @@ struct Step: Decodable {
     var chatEnds: Int?
     /// The strip's tabs between them show each of these marks, within `seconds` (10 by default).
     var tabMarks: [String]?
-    /// ⌘T pressed until a tab that needs the person is past the strip's leading edge, its dot on
-    /// that edge's fade (1e), at most this many times.
-    var newTabsUntilAFadeDot: Int?
+    /// ⌘T pressed until a tab that needs the person is out of sight, its dot on the strip's count,
+    /// at most this many times.
+    var newTabsUntilACountDot: Int?
     /// New session's Form segment of this word, Chat or Terminal, clicked with real mouse events
     /// through the panel's own window.
     var newSessionForm: String?

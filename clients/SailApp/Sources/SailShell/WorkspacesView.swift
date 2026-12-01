@@ -321,10 +321,12 @@ public final class WorkspacesView: NSView {
         }
     }
 
-    /// A row as a person reads it: its name, its state, its owner when not theirs, and how many of
-    /// their sessions run in their own ("quay · running · ana", "dock · running · 1 session").
+    /// A row as the drive reads it: its name, its state, its owner when not theirs, and how many of
+    /// their sessions run in their own ("quay · running · ana", "dock · running · 1 session"). It
+    /// says running, which the row leaves unsaid, so a step can tell a running row from one whose
+    /// state is yet to come.
     private func said(_ line: WorkspacesModel.Line) -> String {
-        var parts = [line.name, WorkspaceLine.pill(line).label.lowercased()]
+        var parts = [line.name, WorkspaceLine.state(line).label.lowercased()]
         if let owner = line.owner { parts.append(WorkspaceLine.said(owner)) }
         if let sessions = line.sessionsSaid { parts.append(sessions) }
         return parts.joined(separator: " · ")

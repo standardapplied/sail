@@ -16,6 +16,22 @@ import Testing
         ExitWatch.install()
     }
 
+    /// A window never shown whose backing holds `scale` pixels a point, whatever the Mac's screens:
+    /// a view in it is laid out and drawn on that scale's pixels, as on a display of that scale (CI's
+    /// runner has a 1x display, the build Macs 2x ones).
+    final class ScaledWindow: NSWindow {
+        private let scale: CGFloat
+
+        init(scale: Double) {
+            self.scale = scale
+            super.init(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 200), styleMask: .borderless, backing: .buffered, defer: true)
+        }
+
+        override var backingScaleFactor: CGFloat {
+            scale
+        }
+    }
+
     /// A layer drawn on `ground` over its bottom point's row `row` (the card's top edge under the
     /// strip), at `scale` pixels a point, `shift` points in from the left, read from its top; with
     /// `within`, cut to that span of points from the left, as the title bar cuts the strip.
@@ -334,10 +350,177 @@ import Testing
                 "the look change did not repaint the tab's shape in place")
     }
 
+    /// The count's dot is for a tab that needs you out of sight: at the least window, the count shown
+    /// and the tab that needs you in view, the count has no dot, either way.
+    @Test func theCountHasNoDotForATabThatNeedsYouInView() throws {
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            let strip = TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+            strip.userInterfaceLayoutDirection = direction
+            strip.frame = NSRect(x: 0, y: 0, width: Double(ShellApp.leastFrame.width) - 86, height: ShellApp.titleRow)
+            var items = TitleBarAndMarkTests.items(4)
+            items[0].mark = .needsYou
+            strip.show(items, selected: TabID(1))
+            strip.layoutSubtreeIfNeeded()
+            let row = strip.row
+            #expect(!strip.count.isHidden && row.first == 0 && row.shown < items.count, "\(direction.rawValue): the needs-you tab is not in view beside a shown count: \(row.first) + \(row.shown)")
+            #expect(!strip.needsYouHidden && !strip.count.attributedTitle.containsAttachments, "\(direction.rawValue): the count has a dot for a tab in view")
+        }
+    }
+
+    /// The count's needs-you dot comes before its number, never in its place: with the dot, one digit
+    /// to three, the count's box holds the dot, the number and the chevron whole, either way.
+    @Test func theCountKeepsItsNumberBesideItsDot() throws {
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            for tabs in [4, 100] {
+                let strip = TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+                strip.userInterfaceLayoutDirection = direction
+                strip.frame = NSRect(x: 0, y: 0, width: Double(ShellApp.leastFrame.width) - 86, height: ShellApp.titleRow)
+                var items = TitleBarAndMarkTests.items(tabs)
+                items[tabs - 1].mark = .needsYou
+                strip.show(items, selected: TabID(1))
+                strip.layoutSubtreeIfNeeded()
+                let title = strip.count.attributedTitle
+                #expect(strip.needsYouHidden && title.containsAttachments && title.string.hasSuffix(String(tabs)), "\(direction.rawValue), \(tabs) tabs: the count is not its dot and number")
+                #expect(strip.count.intrinsicContentSize.width <= strip.count.frame.width,
+                        "\(direction.rawValue), \(tabs) tabs: the count's dot, number and chevron need \(strip.count.intrinsicContentSize.width) pt, its box is \(strip.count.frame.width) pt")
+            }
+        }
+    }
+
+    /// T7: with no tab that needs you out of sight the count's box is 40 pt and the tabs keep the
+    /// strip less a 48 pt count, as before the dot; while one is, the box is 55 pt for the dot and
+    /// three digits, and the tabs give up those 15 pt; that tab chosen and scrolled into view takes
+    /// the dot and the 15 pt away again. At the least window and CI's 1024 pt one, both directions.
+    @Test func theCountIsWiderOnlyForItsDot() throws {
+        let mono = try LabelFont(directory: LookTests.fonts)
+        for (window, tabs) in [(Double(ShellApp.leastFrame.width), 4), (1024, 12)] {
+            for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+                let strip = TabStrip(look: .light, mono: mono), label = "\(window) pt, \(direction == .rightToLeft ? "right to left" : "left to right")"
+                strip.userInterfaceLayoutDirection = direction
+                strip.frame = NSRect(x: 0, y: 0, width: window - 86, height: ShellApp.titleRow)
+                var items = TitleBarAndMarkTests.items(tabs)
+                strip.show(items, selected: TabID(1))
+                strip.layoutSubtreeIfNeeded()
+                let plain = Double(window - 86) - strip.leading - TabRow.addSide - TabRow.stretch - 2 * TabRow.gap - 48
+                #expect(!strip.needsYouHidden && strip.count.frame.width == 40 && strip.row.room == plain, "\(label): with no dot the count is \(strip.count.frame.width) pt, the tabs' room \(strip.row.room) pt, not \(plain)")
+                items[tabs - 1].mark = .needsYou
+                strip.show(items, selected: TabID(1))
+                strip.layoutSubtreeIfNeeded()
+                #expect(strip.needsYouHidden && strip.count.frame.width == 55 && strip.row.room == plain - 15, "\(label): with the dot the count is \(strip.count.frame.width) pt, the tabs' room \(strip.row.room) pt")
+                strip.show(items, selected: TabID(tabs))
+                strip.layoutSubtreeIfNeeded()
+                #expect(strip.tabs[tabs - 1].isHidden == false && !strip.needsYouHidden && strip.count.frame.width == 40 && strip.row.room == plain,
+                        "\(label): the tab that needs you in view, the count is \(strip.count.frame.width) pt, the tabs' room \(strip.row.room) pt")
+            }
+        }
+    }
+
+    /// A hidden tab starting or ceasing to need you never slides the selected tab out of view. In
+    /// CI's 1024 pt window (the strip from x 72, its first tab 78 pt in) an edge holds six tabs
+    /// beside the plain count and five beside the dot's, so the wider count, from where the strip
+    /// stood, would put the sixth under the fade: the strip brings the selected tab back as for a
+    /// width change. Eight tabs: the sixth selected at the start and the seventh or eighth needing
+    /// you, the third selected at the end and the first needing you, then the dot going away; both
+    /// directions.
+    @Test func aTabStartingToNeedYouKeepsTheSelectedTabInView() throws {
+        let mono = try LabelFont(directory: LookTests.fonts), start = 72.0
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            for (selected, from, needing) in [(5, 0, 6), (5, 0, 7), (2, 7, 0)] {
+                let strip = TabStrip(look: .light, mono: mono)
+                let label = "\(direction == .rightToLeft ? "right to left" : "left to right"), tab \(selected) selected from \(from), tab \(needing) needing you"
+                strip.userInterfaceLayoutDirection = direction
+                strip.frame = NSRect(x: 0, y: 0, width: 1024 - start, height: ShellApp.titleRow)
+                strip.leading = Rail.width + ShellApp.cardMargin + ShellApp.tabsIn - start
+                var items = TitleBarAndMarkTests.items(8)
+                for chosen in [from, selected] {
+                    strip.show(items, selected: items[chosen].id)
+                    strip.layoutSubtreeIfNeeded()
+                }
+                let before = TitleBarAndMarkTests.visible(strip)
+                #expect(before.count == 6 && before.contains(selected), "\(label): before the mark \(before) show")
+                items[needing].mark = .needsYou
+                strip.show(items, selected: items[selected].id)
+                strip.layoutSubtreeIfNeeded()
+                let marked = TitleBarAndMarkTests.visible(strip)
+                #expect(strip.needsYouHidden && marked.contains(selected), "\(label): with the dot \(marked) show, the dot \(strip.needsYouHidden)")
+                items[needing].mark = .none
+                strip.show(items, selected: items[selected].id)
+                strip.layoutSubtreeIfNeeded()
+                let after = TitleBarAndMarkTests.visible(strip)
+                #expect(!strip.needsYouHidden && after.contains(selected), "\(label): the dot gone, \(after) show, the dot \(strip.needsYouHidden)")
+            }
+        }
+    }
+
+    /// T7: the needs-you dot stands 6 pt before the count's number, as the page draws it, drawn and
+    /// measured: on the count in a window of 1 and of 2 pixels a point, drawn offscreen at 4 pixels
+    /// a point, from the dot's core (its error ink, whole) to the number's nearest ink is 6 pt and
+    /// the digit's own side bearing, within half a point, and the dot is on the number's leading
+    /// side; both looks, both directions, two and three digits.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
+    func theCountsDotStandsSixPointsBeforeItsNumber(_ named: (String, Look), _ scale: Double) throws {
+        let (name, look) = named, mono = try LabelFont(directory: LookTests.fonts), window = ScaledWindow(scale: scale)
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            for tabs in [24, 100] {
+                let strip = TabStrip(look: look, mono: mono), rightToLeft = direction == .rightToLeft
+                strip.userInterfaceLayoutDirection = direction
+                strip.frame = NSRect(x: 0, y: 0, width: Double(ShellApp.leastFrame.width) - 86, height: ShellApp.titleRow)
+                window.contentView?.addSubview(strip)
+                defer { strip.removeFromSuperview() }
+                var items = TitleBarAndMarkTests.items(tabs)
+                items[tabs - 1].mark = .needsYou
+                strip.show(items, selected: TabID(1))
+                strip.layoutSubtreeIfNeeded()
+                let label = "\(name), \(scale)x, \(rightToLeft ? "right to left" : "left to right"), \(tabs) tabs"
+                let (core, grey) = try Self.countInk(strip.count, number: look.textSecondary)
+                let dot = try #require(core.first.flatMap { first in core.last.map { first ... $0 } }, "\(label): no dot drawn")
+                let number = rightToLeft ? grey.last { $0 < dot.lowerBound } : grey.first { $0 > dot.upperBound }
+                let drawn = try #require(number, "\(label): no number drawn after the dot")
+                #expect(rightToLeft ? !grey.contains { $0 > dot.upperBound } : !grey.contains { $0 < dot.lowerBound }, "\(label): ink stands before the dot")
+                let gap = rightToLeft ? (dot.lowerBound - drawn - 1) / Self.countScale : (drawn - dot.upperBound - 1) / Self.countScale
+                let digit = String(rightToLeft ? String(tabs).last! : String(tabs).first!), wanted = 6 + Self.bearing(of: digit, mono.font(Look.Step.micro.points), trailing: rightToLeft)
+                #expect(abs(gap - wanted) <= 0.5, "\(label): the dot's core is \(gap) pt from the number's ink, not 6 pt and the digit's \(wanted - 6) pt bearing")
+            }
+        }
+    }
+
+    static let countScale = 4.0
+
+    /// The count drawn offscreen at ``countScale`` pixels a point: the columns that hold the dot's
+    /// core (an opaque pixel of the error ink, red over green), and those that hold grey ink (a
+    /// pixel nine tenths as opaque as the `number`'s ink or more, its channels even: the number and
+    /// the chevron). The dot's halo is neither. The bar is the ink's own: the dark look's number is
+    /// 78 % opaque, and macOS 26 lays it on 95 % where macOS 15 leaves it at 78.
+    static func countInk(_ count: NSView, number: Tint) throws -> (core: [Double], grey: [Double]) {
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(Double(count.bounds.width) * countScale), pixelsHigh: Int(Double(count.bounds.height) * countScale),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        bitmap.size = count.bounds.size
+        count.cacheDisplay(in: count.bounds, to: bitmap)
+        var core: [Double] = [], grey: [Double] = []
+        for x in 0 ..< bitmap.pixelsWide {
+            let pixels = (0 ..< bitmap.pixelsHigh).compactMap { bitmap.colorAt(x: x, y: $0)?.usingColorSpace(.sRGB) }
+            if pixels.contains(where: { $0.alphaComponent > 0.9 && $0.redComponent - $0.greenComponent > 0.25 }) { core.append(Double(x)) }
+            if pixels.contains(where: { $0.alphaComponent >= 0.9 * number.alpha && abs($0.redComponent - $0.greenComponent) < 0.08 && abs($0.greenComponent - $0.blueComponent) < 0.08 }) { grey.append(Double(x)) }
+        }
+        return (core, grey)
+    }
+
+    /// The room `character` leaves in its advance before its ink in `font`, or after it when
+    /// `trailing`.
+    static func bearing(of character: String, _ font: CTFont, trailing: Bool) -> Double {
+        var glyph = CGGlyph(), character = character.utf16.first!
+        CTFontGetGlyphsForCharacters(font, &character, &glyph, 1)
+        let box = CTFontGetBoundingRectsForGlyphs(font, .horizontal, &glyph, nil, 1)
+        let advance = CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, nil, 1)
+        return trailing ? advance - Double(box.maxX) : Double(box.minX)
+    }
+
     /// The least window keeps its squeezed tabs, fade and count: the lane stops at a fading edge and
     /// reaches a foot past one that does not; the fades stop a hairline above the band's foot, so the
-    /// card's edge runs under them; the count, + and a needs-you dot on a fade stand in the band's
-    /// middle; a tab dragged and let go is placed by its middle, either way.
+    /// card's edge runs under them; the count, with a needs-you dot before its number, and + stand in
+    /// the band's middle; a tab dragged and let go is placed by its middle, either way.
     @Test func theLeastWindowKeepsItsSqueezedTabsFadeAndCount() throws {
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let strip = TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
@@ -351,12 +534,14 @@ import Testing
             #expect(row.width == TabRow.narrowest && row.scrolls && !strip.count.isHidden && !strip.fades.after.isHidden, "\(direction.rawValue): the least window does not squeeze, fade and count")
             #expect(abs(Double(strip.lane.frame.width) - (row.room + TabButton.foot)) < 0.5, "\(direction.rawValue): the lane is \(strip.lane.frame.width) pt, not the room and the leading foot")
             #expect(abs(Double(strip.fades.after.frame.maxY) - (ShellApp.titleRow - Look.hairline)) < 0.5, "\(direction.rawValue): the fade covers the card's edge")
-            #expect(strip.dotsOnTheFades.after && abs(Double(strip.fadeDots.after.frame.midY) - middle) < 0.5, "\(direction.rawValue): the needs-you dot is not on the fade in the band's middle")
+            #expect(strip.needsYouHidden && strip.count.attributedTitle.containsAttachments && strip.count.attributedTitle.string.hasSuffix("4"), "\(direction.rawValue): the count has no needs-you dot before it")
+            #expect(strip.subviews.allSatisfy { !($0 is StateGlyph) }, "\(direction.rawValue): a needs-you dot stands outside the count")
             #expect(abs(Double(strip.count.frame.midY) - middle) < 0.5 && abs(Double(strip.add.frame.midY) - middle) < 0.5, "\(direction.rawValue): the count or + is not in the band's middle")
             let first = strip.tabs[0]
             #expect(abs(Double(first.frame.height) - TabStrip.band) < 0.5 && abs(Double(first.frame.minY)) < 0.5, "\(direction.rawValue): the tab \(first.frame) does not stand on the band's foot")
             strip.frame = NSRect(x: 0, y: 0, width: 1000, height: ShellApp.titleRow)
             strip.layoutSubtreeIfNeeded()
+            #expect(!strip.needsYouHidden && !strip.count.attributedTitle.containsAttachments, "\(direction.rawValue): every tab in view, the count still has a dot")
             let second = strip.tabs[1]
             var moved: (TabID, Int)?
             strip.onMove = { moved = ($0, $1) }

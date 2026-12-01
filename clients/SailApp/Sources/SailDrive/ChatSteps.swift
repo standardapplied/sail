@@ -155,14 +155,14 @@ extension Driver {
             let all = await waitUntil(step.seconds ?? 10) { Set(marks).isSubset(of: shown()) }
             return (all, "the strip marks \(shown().sorted()), \(marks) wanted")
         }
-        if let most = step.newTabsUntilAFadeDot {
+        if let most = step.newTabsUntilACountDot {
             let strip = shell.thisMac.strip
-            for _ in 0 ..< most where !strip.dotsOnTheFades.before {
+            for _ in 0 ..< most where !strip.needsYouHidden {
                 shell.thisMac.newTab(nil)
                 strip.layoutSubtreeIfNeeded()
             }
-            let shown = await waitUntil(step.seconds ?? 5) { strip.dotsOnTheFades.before }
-            return (shown, shown ? "a dot on the leading fade" : "no dot on the leading fade after \(most) new tabs")
+            let shown = await waitUntil(step.seconds ?? 5) { strip.needsYouHidden && strip.count.attributedTitle.containsAttachments }
+            return (shown, shown ? "a dot on the count" : "no dot on the count after \(most) new tabs")
         }
         if let signIn = await performSignIn(step) {
             return signIn

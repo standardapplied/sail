@@ -50,10 +50,10 @@ public enum LocalWords {
         return ("Remove \(workspace)?", ending + "The folder stays.")
     }
 
-    /// A shell's state on its page: Running, else how it ended ("Exited 0 · 12:07 PM").
+    /// A shell's state on its page: Running, else how it ended (``Said/ended(_:how:locale:timeZone:)``).
     public static func state(ended: String?) -> String {
-        guard let ended, let first = ended.first else { return running }
-        return first.uppercased() + ended.dropFirst()
+        guard let ended, !ended.isEmpty else { return running }
+        return ended
     }
 
     /// A shell's row on `workspace`'s page: its tab's title with the workspace said as Shell ("sail

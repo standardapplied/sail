@@ -18,7 +18,7 @@ import Testing
 
     /// What the strip leaves after `+`, less the count's room while it scrolls.
     static func leftOver(_ row: TabRow, window: Double) -> Double {
-        strip(window) - row.add - TabRow.addSide - (row.scrolls ? TabRow.countSide : 0)
+        strip(window) - row.add - TabRow.addSide - (row.scrolls ? row.countRoom : 0)
     }
 
     @Test(arguments: [480.0, 1180.0])
@@ -106,6 +106,69 @@ import Testing
                 #expect(row.start(of: last + 2) == nil)
             }
         }
+    }
+
+    /// T7: the count's room is 48 pt with no dot and 63 pt only while a tab that needs you is out of
+    /// sight. The row is laid out at 48, and again at 63 only when that row hides the tab; the wider
+    /// count only hides more, so the tab stays out of sight; the row laid out again from its own
+    /// position is itself, so it settles; revealing any tab shows it whole and settles too, the tab
+    /// that needs you anywhere, from every position, at the least window, CI's 1024 pt, 1100 pt
+    /// (where the dot's 15 pt cost a tab between two fades) and 1180 pt.
+    @Test(arguments: [480.0, 1024, 1100, 1180])
+    func theCountWidensForItsDotOnlyWhileATabThatNeedsYouIsOutOfSight(_ window: Double) {
+        let free = Self.strip(window) - TabRow.addSide - TabRow.stretch - 2 * TabRow.gap
+        for tabs in [4, 12, 30] {
+            for needing in 0 ..< tabs {
+                for first in 0 ... tabs {
+                    let plain = Self.row(tabs, first: first, window: window)
+                    let row = TabRow(tabs: tabs, width: Self.strip(window), first: first, needing: [needing])
+                    let name = "\(tabs) tabs in \(window) pt from \(first), tab \(needing) needing you"
+                    #expect(!plain.scrolls || plain.room == free - 48, "\(name): with no dot the tabs' room is \(plain.room) pt, not the strip less a 48 pt count")
+                    #expect(row.needsYouHidden == !plain.shows(needing), "\(name): the dot is \(row.needsYouHidden), the tab shown \(plain.shows(needing)) with no dot")
+                    if row.needsYouHidden {
+                        #expect(row.room == free - 63 && !row.shows(needing), "\(name): the dotted row's room is \(row.room) pt, the tab shown \(row.shows(needing))")
+                    } else {
+                        #expect((row.room, row.first, row.shown, row.inset) == (plain.room, plain.first, plain.shown, plain.inset), "\(name): with no dot the row is not the plain one")
+                    }
+                    #expect(TabRow(tabs: tabs, width: Self.strip(window), first: row.position, needing: [needing]) == row, "\(name): laid out again from \(row.position) the row moves")
+                    for selected in 0 ..< tabs {
+                        let revealed = row.revealing(selected)
+                        #expect(revealed.shows(selected), "\(name): tab \(selected) revealed is not shown, \(revealed.first) + \(revealed.shown)")
+                        #expect(TabRow(tabs: tabs, width: Self.strip(window), first: revealed.position, needing: [needing]) == revealed, "\(name): tab \(selected) revealed, the row moves again")
+                    }
+                }
+            }
+        }
+    }
+
+    /// The strip's rule for a mark: a tab starting or ceasing to need you leaves the row where it
+    /// stood, and only a change of the count's room, as of the width, brings the selected tab back.
+    /// From where any selection left the row, either end, a mark on any tab or one taken away that
+    /// keeps the count's room keeps the selected tab shown, and one that changes it is followed by
+    /// a reveal that shows it: at every strip width from 300 to 1999 pt, with 8, 12 and 30 tabs.
+    @Test func aMarkThatMovesTheCountIsFollowedByARevealAndOneThatDoesNotHidesNothing() {
+        for strip in stride(from: 300.0, through: 1999, by: 1) {
+            for tabs in [8, 12, 30] {
+                for start in [0, tabs] {
+                    for selected in 0 ..< tabs {
+                        let plain = TabRow(tabs: tabs, width: strip, first: start).revealing(selected)
+                        for needing in 0 ..< tabs where !plain.shows(needing) {
+                            let marked = TabRow(tabs: tabs, width: strip, first: plain.position, needing: [needing])
+                            let named = "\(tabs) tabs in \(strip) pt from \(start), tab \(selected) selected, tab \(needing)"
+                            Self.settles(marked, after: plain, selected: selected, named + " needing you")
+                            Self.settles(TabRow(tabs: tabs, width: strip, first: marked.revealing(selected).position), after: marked.revealing(selected), selected: selected, named + " no longer needing you")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `row`, laid out where `before` stood once a mark changed, shows `selected` as it is when the
+    /// count's room is unchanged, and once revealed when the room changed.
+    static func settles(_ row: TabRow, after before: TabRow, selected: Int, _ name: String) {
+        let shown = row.countRoom == before.countRoom ? row : row.revealing(selected)
+        #expect(shown.shows(selected), "\(name): the count's room \(before.countRoom) to \(row.countRoom) pt, tab \(selected) not shown, \(shown.first) + \(shown.shown)")
     }
 
     /// Revealing moves the row the least: a tab past the trailing edge comes in last, one past the

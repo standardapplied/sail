@@ -265,7 +265,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         chipRow.isHidden = screen != .ticket
         chipUnderRow.isHidden = screen != .back
         for each in [chip, chipUnder] {
-            each.show(welcome.host, answers: welcome.answers)
+            each.show(welcome.host)
             each.change.isEnabled = !busy
         }
         heading.attributedStringValue = Self.words(welcome.title, titleFont.font(.display) as NSFont, look.text, lineHeight: 1.1, tracking: -0.012)
@@ -289,7 +289,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         showBanner(welcome.banner)
         said.isHidden = screen != .back || (welcome.said.isEmpty && welcome.cancelled == nil)
         said.attributedStringValue = welcome.cancelled.map { NSAttributedString(string: $0, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.footnote.points), .foregroundColor: NSColor(look.textSecondary)]) }
-            ?? refusalWords(welcome.said, look: look, scale: Double(window?.backingScaleFactor ?? 2))
+            ?? refusalWords(welcome.said, look: look)
         announce(welcome.cancelled.map { [$0] } ?? (said.isHidden ? [] : welcome.said))
         for link in [toTerminals, toSignIn, toEnroll] {
             link.isHidden = link !== self.link
@@ -437,30 +437,21 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
     }
 }
 
-/// A refusal's lines as they stand under what they are about: the sentence in crimson after the
-/// error's 14 pt mark, the rest in the secondary ink.
+/// A refusal's lines as they stand under what they are about: the sentence in crimson, the rest in
+/// the secondary ink.
 @MainActor
-func refusalWords(_ lines: [String], look: Look, scale: Double) -> NSAttributedString {
+func refusalWords(_ lines: [String], look: Look) -> NSAttributedString {
     let words = NSMutableAttributedString(), font = NSFont.systemFont(ofSize: Look.Step.footnote.points)
     for (index, line) in lines.enumerated() {
         let ink = NSColor(index == 0 ? Tint(look.error) : look.textSecondary)
-        if index == 0 {
-            let side = FieldSize.mark
-            let mark = NSTextAttachment()
-            mark.image = MarkImage.image(.error, side: side, ink: Tint(look.error), scale: scale)
-            mark.bounds = NSRect(x: 0, y: (Double(font.capHeight) - side) / 2, width: side, height: side)
-            words.append(NSAttributedString(attachment: mark))
-            words.append(NSAttributedString(string: " "))
-        }
         words.append(NSAttributedString(string: (index == 0 ? "" : "\n") + line, attributes: [.foregroundColor: ink, .font: font]))
     }
     words.addAttribute(.font, value: font, range: NSRange(location: 0, length: words.length))
     return words
 }
 
-/// The control plane reached, as one chip: the cloud, the host in mono, a 6 pt square in its
-/// state's colour (green once it answered, crimson when it did not, quiet before it was asked),
-/// and Change. Mirrored right to left.
+/// The control plane reached, as one chip: the cloud, the host in mono, and Change; a plane that
+/// does not answer is said under the field. Mirrored right to left.
 @MainActor
 package final class PlaneChip: NSView {
     var look: Look {
@@ -471,10 +462,8 @@ package final class PlaneChip: NSView {
     /// The chip's pieces, its words `Look.Space.s` in from either end.
     let row = WordLine(inset: Look.Space.s)
     private let cloud = NSImageView()
-    private let host = NSTextField(labelWithString: "")
-    private let square = NSView()
+    let host = NSTextField(labelWithString: "")
     private let mono: LabelFont
-    private(set) var answers: Bool?
 
     init(look: Look, mono: LabelFont) {
         self.look = look
@@ -484,10 +473,8 @@ package final class PlaneChip: NSView {
         wantsLayer = true
         layer?.cornerRadius = Look.contentRadius
         layer?.borderWidth = Look.hairline
-        square.wantsLayer = true
         row.pieces = [
             WordLine.Piece(cloud, size: NSSize(width: FieldSize.mark, height: FieldSize.mark)), WordLine.Piece(host, gap: Look.Space.s, shrinks: true),
-            WordLine.Piece(square, gap: Look.Space.s, size: NSSize(width: ControlPlaneRow.square, height: ControlPlaneRow.square)),
             WordLine.Piece(change, gap: Look.Space.m),
         ]
         row.translatesAutoresizingMaskIntoConstraints = false
@@ -514,21 +501,11 @@ package final class PlaneChip: NSView {
         host.stringValue
     }
 
-    func show(_ words: String, answers: Bool?) {
+    func show(_ words: String) {
         host.stringValue = words
         row.wordsChanged()
-        self.answers = answers
         setAccessibilityLabel(words)
         paint()
-    }
-
-    /// The square's ink: green once the control plane answered, crimson when it did not.
-    var ink: Tint {
-        switch answers {
-        case true?: Tint(look.success)
-        case false?: Tint(look.error)
-        case nil: look.textTertiary
-        }
     }
 
     override package func viewDidChangeBackingProperties() {
@@ -539,7 +516,6 @@ package final class PlaneChip: NSView {
     private func paint() {
         layer?.backgroundColor = NSColor(look.surface).cgColor
         layer?.borderColor = NSColor(look.separator).cgColor
-        square.layer?.backgroundColor = NSColor(ink).cgColor
         cloud.image = MarkImage.image(.cloud, side: FieldSize.mark, ink: look.textSecondary, scale: Double(window?.backingScaleFactor ?? 2))
         host.font = mono.font(Look.Step.footnote.points, .medium) as NSFont
         host.textColor = NSColor(look.text)
@@ -549,7 +525,7 @@ package final class PlaneChip: NSView {
 }
 
 /// Views in one line laid out by what they draw, mirrored right to left: each piece's words (an
-/// image or a square, its whole frame) stand exactly its `gap` after the words before them, the
+/// image, its whole frame) stand exactly its `gap` after the words before them, the
 /// line centred, at least `inset` in from both ends. AppKit's cells keep room around their words that they
 /// never draw into (a label 2 pt each side, a link's cell more after its words), so a stack of them
 /// spaced the words unevenly; this places the words themselves. A piece that `shrinks` gives up its

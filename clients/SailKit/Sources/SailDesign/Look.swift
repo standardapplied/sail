@@ -226,7 +226,7 @@ public struct Look: Equatable, Sendable {
     /// Content corners, drawn at 6 pt; windows, sheets, menus and system controls keep the
     /// platform's own.
     public static let contentRadius = 6.0
-    /// Pills, keycaps and options: 4 pt keeps a fill concentric inside a 6 pt frame 2 pt in.
+    /// Keycaps and options: 4 pt keeps a fill concentric inside a 6 pt frame 2 pt in.
     public static let innerRadius = 4.0
     /// Small buttons.
     public static let smallRadius = 5.0
@@ -256,13 +256,11 @@ public struct Look: Equatable, Sendable {
         }
     }
 
-    /// Letter spacing, in ems: eyebrows and group heads, pills, the sidebar's smaller pills.
+    /// Letter spacing, in ems: eyebrows and group heads, a card's labels.
     public enum Tracking {
         public static let eyebrow = 0.2
         /// A label in caps inside a surface, such as a card's eyebrow: quieter than a section's.
         public static let label = 0.12
-        public static let pill = 0.08
-        public static let smallPill = 0.06
     }
 
     /// Durations, in seconds: hover, press and caret turns; a spinner's turn; a pulse; how long a

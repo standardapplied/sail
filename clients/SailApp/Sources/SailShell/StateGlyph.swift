@@ -70,9 +70,9 @@ final class StateGlyph: NSView {
         shape.fillColor = paint.fill.map { NSColor($0).cgColor }
         shape.strokeColor = paint.ring.map { NSColor($0).cgColor }
         shape.lineWidth = Self.stroke(side)
-        let reach = side <= 9 ? 2.0 : 3.0
+        let reach = Self.reach(side)
         halo.path = mark == .needsYou ? CGPath(ellipseIn: box.insetBy(dx: -reach, dy: -reach), transform: nil) : nil
-        halo.fillColor = NSColor(Tint(look.error, alpha: 0.22)).cgColor
+        halo.fillColor = NSColor(Self.halo(look)).cgColor
         CATransaction.commit()
         ring.paint(.working(look))
         ring.place(at: CGPoint(x: side / 2, y: side / 2), hidden: mark != .working)
@@ -104,6 +104,27 @@ final class StateGlyph: NSView {
 
     /// The side of the mark in a menu item's slot.
     static let menuSide = 8.0
+
+    /// How far needs-you's halo reaches past a mark `side` wide.
+    static func reach(_ side: Double) -> Double {
+        side <= 9 ? 2 : 3
+    }
+
+    static func halo(_ look: Look) -> Tint {
+        Tint(look.error, alpha: 0.22)
+    }
+
+    /// Needs-you's dot `side` wide in its halo, still, as an image as wide as the halo and `room`
+    /// more on its trailing side, the right one left to right: the strip's count says with it that
+    /// a tab that needs the person is out of sight, `room` before its number.
+    static func needsYou(side: Double, room: Double, rightToLeft: Bool, look: Look) -> NSImage {
+        let reach = Self.reach(side), whole = side + 2 * reach, start = rightToLeft ? room : 0
+        return MarkImage.drawn(NSSize(width: whole + room, height: whole)) {
+            NSColor(halo(look)).setFill()
+            NSBezierPath(ovalIn: NSRect(x: start, y: 0, width: whole, height: whole)).fill()
+            draw(.needsYou, in: NSRect(x: start + reach, y: reach, width: side, height: side), look: look)
+        }
+    }
 
     /// `mark` still, drawn into the current context in `box`, in `look`: a menu item's slot.
     static func draw(_ mark: TabMark, in box: NSRect, look: Look) {

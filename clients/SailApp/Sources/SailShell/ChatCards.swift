@@ -184,7 +184,6 @@ final class CardFoot: Fitted {
 final class RequestCard: CardRow {
     private(set) var request: ChatModel.Request?
     let eyebrow = NSTextField(labelWithString: "")
-    let glyph: StateGlyph
     /// The eyebrow whole, and short where the card is too narrow for it (4o).
     private var eyebrows = (whole: NSAttributedString(), short: NSAttributedString())
     private(set) var refusal: MessageText?
@@ -195,10 +194,7 @@ final class RequestCard: CardRow {
     private var chosen: [ChatDecision: SailButton] = [:]
 
     override init(ink: ChatInk, host: CardHost?) {
-        glyph = StateGlyph(side: 8, look: ink.look)
         super.init(ink: ink, host: host)
-        glyph.mark = .needsYou
-        addSubview(glyph)
         addSubview(eyebrow)
     }
 
@@ -230,7 +226,6 @@ final class RequestCard: CardRow {
         refreshChoices()
         _ = refresh()
         edge(needs: open)
-        glyph.isHidden = !open
         return true
     }
 
@@ -353,11 +348,10 @@ final class RequestCard: CardRow {
 
     /// The eyebrow whole on one line where it fits, else short.
     override func fit(_ width: Double) -> Double {
-        let glyphRoom = glyph.isHidden ? 0 : 16.0, room = max(1, width - 2 * Self.pad - glyphRoom)
+        let room = max(1, width - 2 * Self.pad)
         eyebrow.attributedStringValue = Double(eyebrows.whole.size().width) <= room ? eyebrows.whole : eyebrows.short
         let height = Double(eyebrow.fittingSize.height)
-        eyebrow.frame = NSRect(x: Self.pad + glyphRoom - ChatInk.labelPadding, y: 10, width: room + 2 * ChatInk.labelPadding, height: height)
-        glyph.frame.origin = NSPoint(x: Self.pad, y: 10 + (height - glyph.side) / 2)
+        eyebrow.frame = NSRect(x: Self.pad - ChatInk.labelPadding, y: 10, width: room + 2 * ChatInk.labelPadding, height: height)
         return super.fit(width)
     }
 }

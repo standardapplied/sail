@@ -301,7 +301,7 @@ import Testing
             line.layoutSubtreeIfNeeded()
             return line.button.frame
         }
-        let narrow = button(at: 236), wide = button(at: 600)
+        let narrow = button(at: 222), wide = button(at: 600)
         #expect(narrow.minY >= wide.minY + 12, "narrow, Try Again at \(narrow) is not a row under the words; wide, at \(wide)")
     }
 

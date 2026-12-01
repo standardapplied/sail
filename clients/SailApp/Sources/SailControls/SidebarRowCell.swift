@@ -71,11 +71,11 @@ public final class Tile: NSView {
 /// A sidebar row's content, as the left panel draws it, `indent` in from the row's inset (0 for a
 /// project, 14 for what is under one): the disclosure's 12 pt slot, its chevron open or shut where
 /// the row has one; then what leads it: a project's tile (its icon in place of the initial when it
-/// has one), a workspace's 7 pt state square as its pill's dot, or nothing before quiet words; the
+/// has one), a workspace's 7 pt state square, or nothing before quiet words; the
 /// name: a project's in medium ink (the secondary ink while what the panel shows is stale, as the
 /// design's stale frame draws it), a workspace's in regular ink, cut in its middle with its tooltip
 /// whole, each semibold while chosen or under the pointer; quiet words in 12 pt tertiary ink; and at
-/// the trailing edge, 7 pt apart, the template's small pill when not ready, or its +: one at a time, the row's under the pointer, else the chosen row's,
+/// the trailing edge, 7 pt apart, the template's state in words when not ready, or its +: one at a time, the row's under the pointer, else the chosen row's,
 /// and drawn pressed, shown whatever the pointer does, while what it opened is open (``held``).
 @MainActor
 public final class SidebarRowCell: NSView {
@@ -85,7 +85,7 @@ public final class SidebarRowCell: NSView {
         /// This Mac's workspace's glyph, a bare tile: Home's house, a folder's folder; `quiet`, its
         /// glyph and name in the tertiary ink (its folder gone).
         case glyph(LineIcon, quiet: Bool = false)
-        case state(PillState)
+        case state(RunState)
         /// Nothing: the row is quiet words.
         case words
     }
@@ -100,11 +100,14 @@ public final class SidebarRowCell: NSView {
     }
 
     package let tile: Tile?
-    package let square: PillDot?
+    package let square: StateSquare?
     package let disclosure: Disclosure?
     package let label = NSTextField(labelWithString: "")
-    let pill: Pill?
-    /// Quiet words at its end in place of its +: a workspace of this Mac's that is not found.
+    /// A project's template while not ready, said at its end.
+    private let template: RunState?
+    /// Quiet words at its end, where its + takes their place while shown: a workspace's state other
+    /// than running, or a template's while not ready, crimson when failed; a workspace of this Mac's
+    /// that is not found.
     package let note: NSTextField?
     /// The row's +, shown while it is under the pointer, or chosen while no other row is.
     package let plus: SailButton?
@@ -127,6 +130,7 @@ public final class SidebarRowCell: NSView {
     /// The row offers its +: under the pointer, or chosen while no other row is.
     private var offers = false
     private let name: String
+    private let words: String?
     private var lead: Lead
     private let indent: Double
     package let nameTip: Tooltip?
@@ -134,31 +138,34 @@ public final class SidebarRowCell: NSView {
 
     /// A row of `name`, `lead` before it; `disclosure` its chevron, open or shut, nil for none, which
     /// `onDisclose` presses (nil: a press there chooses the row); `plus` the label of its + (nil for
-    /// none), which runs `onPlus`; `note` quiet words at its end.
+    /// none), which runs `onPlus`; `note` quiet words at its end, as a workspace's state says its own,
+    /// and `template`'s state there in words.
     public init(
-        _ name: String, lead: Lead = .tile(nil), indent: Double = 0, disclosure open: Bool? = nil, template: PillState? = nil, note: String? = nil, plus: String? = nil,
+        _ name: String, lead: Lead = .tile(nil), indent: Double = 0, disclosure open: Bool? = nil, template: RunState? = nil, note: String? = nil, plus: String? = nil,
         look: Look, mono: LabelFont, onDisclose: (@MainActor () -> Void)? = nil, onPlus: @escaping @MainActor () -> Void = {}
     ) {
         self.name = name
+        words = note
         self.lead = lead
         self.indent = indent
         self.look = look
         self.onPlus = onPlus
+        self.template = template
         switch lead {
         case let .tile(icon): tile = Tile(name, icon: icon, look: look, mono: mono)
         case let .glyph(icon, quiet): tile = Tile(name, icon: icon, bare: true, quiet: quiet, look: look, mono: mono)
         case .state, .words: tile = nil
         }
-        self.note = note.map { NSTextField(labelWithAttributedString: Draw.text($0, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary)) }
+        let stated = if case .state = lead { true } else { false }
+        self.note = note != nil || stated || template != nil ? NSTextField(labelWithString: "") : nil
         if case let .state(state) = lead {
-            let square = PillDot()
+            let square = StateSquare()
             square.paint(state, look: look)
             self.square = square
         } else {
             square = nil
         }
         disclosure = open.map { Disclosure(open: $0, look: look, onPress: onDisclose) }
-        pill = template.map { Pill($0, size: .small, look: look, mono: mono) }
         self.plus = plus.map { SailButton(icon: .plus, label: $0, size: .row, look: look, target: nil, action: nil) }
         nameTip = lead.cutInTheMiddle ? Tooltip(name, look: look, mono: nil) : nil
         super.init(frame: .zero)
@@ -173,8 +180,8 @@ public final class SidebarRowCell: NSView {
             nameTip.attach(to: label, saying: name)
         }
         let leading: NSView? = tile.map { $0 as NSView } ?? square
-        let end: NSView? = pill.map { $0 as NSView } ?? self.note ?? self.plus
-        let views: [NSView] = [disclosure, leading, label, end].compactMap { $0 }
+        let ends: [NSView] = [self.note, self.plus].compactMap { $0 }
+        let views: [NSView] = [disclosure, leading, label].compactMap { $0 } + ends
         for view in views {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
@@ -197,12 +204,13 @@ public final class SidebarRowCell: NSView {
         } else {
             constraints.append(label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: start))
         }
-        if let end {
+        for end in ends {
             constraints += [
                 end.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: RowStyle.gap), end.trailingAnchor.constraint(equalTo: trailingAnchor),
                 end.centerYAnchor.constraint(equalTo: centerYAnchor),
             ]
-        } else {
+        }
+        if ends.isEmpty {
             constraints.append(label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor))
         }
         NSLayoutConstraint.activate(constraints)
@@ -214,8 +222,9 @@ public final class SidebarRowCell: NSView {
         nil
     }
 
-    /// A workspace's state square, as the design's `.wsq`.
-    package static let square = 7.0
+    /// A workspace's state square, as the design's `.wsq`, and the room after it where words
+    /// follow it, as in one of this Mac's shells' rows.
+    package static let square = 7.0, squareGap = 6.0
 
     /// The name at full weight: the row is chosen, or under the pointer.
     private var strong = false
@@ -231,7 +240,17 @@ public final class SidebarRowCell: NSView {
     }
 
     private func showPlus() {
-        plus?.isHidden = !offers && !held && asking == nil
+        let shown = offers || held || asking != nil
+        plus?.isHidden = !shown
+        note?.isHidden = said == nil || plus != nil && shown
+    }
+
+    /// The words at its end: a workspace's state other than running, its template's while not
+    /// ready, or the note it was given.
+    private var said: NSAttributedString? {
+        let points = Look.Step.footnote.points
+        if case let .state(state) = lead { return state.words(points, look: look) }
+        return template.flatMap { $0.words(points, look: look) } ?? words.map { Draw.text($0, .systemFont(ofSize: points), look.textTertiary) }
     }
 
     private func repaint() {
@@ -245,9 +264,9 @@ public final class SidebarRowCell: NSView {
             words = Draw.text(name, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary).cut(.byTruncatingTail)
         }
         label.attributedStringValue = words
-        if let note { note.attributedStringValue = Draw.text(note.stringValue, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary) }
+        note?.attributedStringValue = said ?? NSAttributedString()
+        showPlus()
         tile?.look = look
-        pill?.look = look
         plus?.look = look
         disclosure?.look = look
         if case let .state(state) = lead { square?.paint(state, look: look) }
@@ -263,13 +282,13 @@ extension SidebarRowCell.Lead {
 
 extension SidebarRowCell: RenewedRow {
     /// A workspace's row made over as `new`, the same workspace with the same +, draws it: its state
-    /// square, or this Mac's workspace's glyph while it is the same, its + in flight as `new`'s and
+    /// square and words, or this Mac's workspace's glyph while it is the same, its + in flight as `new`'s and
     /// pressed into `new`'s action; whether it is ``held`` its owner tells the row shown. Any other
     /// row, which holds no control a press stays on, or one drawn otherwise in what it does not take
-    /// over (a note, a chevron, a pill, the stale ink), gives way to `new`.
+    /// over (a note, a chevron, a template's words, the stale ink), gives way to `new`.
     package func renew(as new: NSView) -> Bool {
         guard let plus, let new = new as? SidebarRowCell, new.plus?.title == plus.title, new.name == name, new.indent == indent,
-              new.note?.stringValue == note?.stringValue, new.disclosure == nil, disclosure == nil, new.pill == nil, pill == nil, new.stale == stale,
+              new.words == words, new.disclosure == nil, disclosure == nil, new.template == nil, template == nil, new.stale == stale,
               Self.drawnInPlace(from: lead, to: new.lead)
         else { return false }
         lead = new.lead

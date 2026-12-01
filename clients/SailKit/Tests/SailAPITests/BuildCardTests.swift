@@ -161,7 +161,7 @@ import Testing
         guard case let .empty(empty) = page.body else { Issue.record("still \(page.body)"); return }
         #expect(empty.title == "No workspaces in lighthouse yet" && page.canCreate && page.createWhy == nil)
         guard case let .shown(panel, _) = model.screen else { return }
-        #expect(panel.projects.first { $0.name == "lighthouse" }?.mark == nil, "the pill still says the template is not current")
+        #expect(panel.projects.first { $0.name == "lighthouse" }?.mark == nil, "the row still says the template is not current")
         model.templateRead("lighthouse", .success(try Self.status("template-2h-failed")))
         #expect(Self.card(model)?.stage == .failed && Self.mark(model) == .buildFailed)
         model.templateRead("lighthouse", .success(try Self.status("template-2e-building")))

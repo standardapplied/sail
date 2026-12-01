@@ -374,11 +374,6 @@ package final class UserMenuView: NSView {
         mirrored(NSRect(x: Self.padding, y: 14, width: Self.avatar, height: Self.avatar))
     }
 
-    /// Where the control plane's state square is drawn.
-    var planeSquare: NSRect? {
-        sections.plane == nil ? nil : convert(planeRow.squareRect, from: planeRow)
-    }
-
     package override func layout() {
         super.layout()
         let width = Double(bounds.width), at = sections, text = Self.padding + (content.disc == nil ? 0 : Self.avatar + 10)
@@ -430,11 +425,6 @@ package final class UserMenuView: NSView {
     package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         repaint()
-    }
-
-    /// The control plane's square: green connected, the working accent reconnecting, crimson out of reach.
-    var planeInk: Tint? {
-        content.plane == nil ? nil : planeRow.ink
     }
 
     package override func draw(_: NSRect) {

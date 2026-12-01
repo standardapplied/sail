@@ -320,7 +320,7 @@ import Testing
             let request = model.choose(name)
             model.listed(.success(WorkspaceList(project: name, workspaces: [])), request: request, at: Self.at)
             let page = try #require(Self.page(model))
-            #expect(!page.canCreate && page.createWhy == "\(name) has no template yet", "\(name)'s page and its pill disagree")
+            #expect(!page.canCreate && page.createWhy == "\(name) has no template yet", "\(name)'s page and its row disagree")
         }
     }
 

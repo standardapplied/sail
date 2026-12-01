@@ -360,8 +360,8 @@ import Testing
         #expect(bench.localSessions(in: "/home/u/workspace/sail", ended: [:]) == [
             LocalSession(pane: first, title: "sail", ended: nil), LocalSession(pane: again, title: "sail 2", ended: nil),
         ])
-        #expect(bench.localSessions(in: "/home/u", ended: [third: "exited 3 · 11:02"]) == [
-            LocalSession(pane: second, title: "Home", ended: nil), LocalSession(pane: third, title: "Home", ended: "exited 3 · 11:02"),
+        #expect(bench.localSessions(in: "/home/u", ended: [third: "Ended 11:02 · exit 3"]) == [
+            LocalSession(pane: second, title: "Home", ended: nil), LocalSession(pane: third, title: "Home", ended: "Ended 11:02 · exit 3"),
             LocalSession(pane: sibling, title: "Home 2", ended: nil),
         ])
         bench.close(second)
@@ -889,6 +889,8 @@ import Testing
         #expect(bench.mark(of: tab) == .working)
         #expect(bench.mark(of: bench.tabs[0].id) == .none)
         #expect(TabMark.allCases.sorted(by: >) == [.needsYou, .error, .unseenTurn, .working, .ended, .none])
+        #expect(TabMark.allCases.filter(\.drawnInTheStrip) == [.working, .error, .needsYou], "an unseen turn or an ended chat keeps a glyph")
+        #expect(TabMark.allCases.map(\.sign) == [nil, nil, nil, "*", nil, nil], "only an unseen turn signs its title")
         let marks = bench.tabs.dropFirst().map { bench.mark(of: $0.id) }
         #expect(marks == [.none, .working, .needsYou, .none, .error], "\(marks)")
         let kept = Arrangement.Node.split(
