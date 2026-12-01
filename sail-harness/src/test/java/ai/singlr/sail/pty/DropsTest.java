@@ -2097,6 +2097,60 @@ class DropsTest {
         lines.toString());
   }
 
+  /**
+   * A landing cut after it said its last item, before that item's original left {@code gone}, is
+   * answered in place, not saved, saying the original now stands beside the item.
+   */
+  @Test
+  void aLandingCutAfterItsLastNameBeforeItsOriginalLeftGoneSaysWhereTheOriginalIs()
+      throws Exception {
+    Files.writeString(workspace.resolve("b.txt"), "old");
+    var flush = Drops.flush(6);
+    var client = new Client("uday", "", writes(() -> null));
+    client.hang("[ -z \"$aside\" ] || mv", keepThenReplace("a.txt", "b.txt"), false, 3);
+    awaitSeen(DropsTest::readerFlushing, "the drop's reader to wait for the landing's sync");
+    var resume = client.resumed();
+    client.now.addAndGet(Drops.LANDING.toNanos());
+    assertEquals(Drops.LANDING, flush, "a flush of a few bytes is bounded as a landing's quiet");
+    client.later.runNext(Drops.LANDING);
+    var inPlace =
+        new PtyMessage.DropInPlace(
+            FilesRefusal.UNFLUSHED,
+            2,
+            List.of("a.txt", "b.txt"),
+            "The drop is in place (a.txt, b.txt), but the workspace's disk did not finish saving it"
+                + " within 10 s."
+                + beside("b.txt", "b 2.txt"));
+    assertEquals(inPlace, client.answer());
+    assertEquals(inPlace, resume.next());
+    client.assertLetGo();
+    assertEquals("aaa", Files.readString(workspace.resolve("b.txt")));
+    assertEquals("old", Files.readString(workspace.resolve("b 2.txt")));
+  }
+
+  /** A sync that fails is no landing: the items are answered in place, not saved. */
+  @Test
+  void aLandingWhoseSyncFailsIsAnsweredInPlaceButNotSaved() throws Exception {
+    edit.set(
+        script -> script.equals(FileScripts.DROP_LAND) ? script.replace(SYNC, "false") : script);
+    var client = new Client("uday", "", writes(() -> null));
+    client.begin(into(workspace, 1, 1, keep("a.txt")));
+    assertInstanceOf(PtyMessage.DropReady.class, client.next());
+    client.send(sent(file("a.txt", "a"), "a"));
+    client.send(new PtyMessage.DropEnd());
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            FilesRefusal.UNFLUSHED,
+            1,
+            List.of("a.txt"),
+            "The drop is in place (a.txt), but the workspace's disk did not finish saving it within"
+                + " 10 s."),
+        client.answer());
+    awaitNoDrop();
+    assertEquals(List.of("a.txt"), names(workspace));
+    assertEquals(List.of(), stages());
+  }
+
   /** The flush bound: 10 s, then 10 s per GiB landed, at most 5 minutes. */
   @Test
   void aLandingsFlushBoundGrowsWithItsBytesUpToFiveMinutes() {
