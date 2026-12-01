@@ -162,24 +162,28 @@ final class DropLanding implements AutoCloseable {
   }
 
   /**
-   * The answer to a landing ended before it said every name, as it said ({@code cut}), of {@code
-   * tops}, its stage still holding {@code left} of them: in place are the items it said, and the
-   * one it said it was about to take a name for once its stage no longer holds it, as an item is
-   * renamed out of it whole, in the order begun, each under the name it has now; an item none said
-   * a name for is never named or counted in place. When its process outlived its end ({@code held})
-   * or the stage's count is {@link #UNKNOWN}, only those it said are known, and the rest may be in
-   * place: {@link FilesRefusal#UNSURE}. One that put nothing in place is refused, nothing added;
-   * one that put every item in place was cut before its disk saved them; one whose next item found
-   * every name taken says so.
+   * The answer to a landing into {@code folder} ended before it said every name, as it said ({@code
+   * cut}), of {@code tops}, its stage still holding {@code left} of them: in place are the items it
+   * said, and the one it said it was about to take a name for once its stage no longer holds it, as
+   * an item is renamed out of it whole, in the order begun, each under the name it has now; an item
+   * none said a name for is never named or counted in place. When its process outlived its end
+   * ({@code held}), the stage's count is {@link #UNKNOWN}, or the stage lost more items than it
+   * said (a process that outlived its end unheld and went on renaming), only those it said are
+   * known, and the rest may be in place: {@link FilesRefusal#UNSURE}. One that put nothing in place
+   * is refused, nothing added; one that put every item in place was cut before its disk saved them;
+   * one whose next item found every name taken says so.
    */
-  static Drop.Refused partly(Cut cut, List<String> tops, boolean held, int left) {
+  static Drop.Refused partly(Cut cut, List<String> tops, String folder, boolean held, int left) {
     var count = tops.size();
     if (held || left == UNKNOWN) {
-      return unsure(cut.said(), count, held);
+      return unsure(cut.said(), count, folder, held);
     }
     var names = new ArrayList<>(cut.said());
     if (count - left > names.size() && cut.taking() != null) {
       names.add(cut.taking());
+    }
+    if (count - left > names.size()) {
+      return unsure(names, count, folder, false);
     }
     var landed = names.size();
     var why = cut.crowded() && landed < count ? ", as " + crowded(tops.get(landed)) : "";
@@ -203,22 +207,23 @@ final class DropLanding implements AutoCloseable {
   }
 
   /**
-   * The answer to a landing whose items in place are not all known, {@code said} of {@code count}
-   * known: still running ({@code held}), or its stage not counted. Nothing of it is offered to be
-   * sent again, as any of the rest may be in place.
+   * The answer to a landing into {@code folder} whose items in place are not all known, {@code
+   * said} of {@code count} known: still running ({@code held}), or its stage not counted or holding
+   * fewer than it said. Nothing of it is offered to be sent again, as any of the rest may be in
+   * place, so the person is told to look before dropping it again.
    */
-  private static Drop.Refused unsure(List<String> said, int count, boolean held) {
+  private static Drop.Refused unsure(List<String> said, int count, String folder, boolean held) {
+    var yet = held ? " yet" : "";
+    var maybe =
+        held ? "may still be put in place, as its landing has not ended" : "may be in place";
     var known =
         said.isEmpty()
-            ? "None of the drop is known to be in place yet; some of it"
-            : "Part of the drop is in place, at least %d of %d: %s; the rest"
-                .formatted(said.size(), count, named(said));
+            ? "None of the drop is known to be in place%s; some of it %s.".formatted(yet, maybe)
+            : "Part of the drop is in place, at least %d of %d: %s; the rest %s."
+                .formatted(said.size(), count, named(said), maybe);
     return new Drop.Refused(
         FilesRefusal.UNSURE,
-        known
-            + (held
-                ? " may still be put in place, as its landing has not ended."
-                : " may be in place, as the workspace could not be asked."),
+        known + " Look in " + FileNames.shown(folder) + " before dropping any of it again.",
         said);
   }
 

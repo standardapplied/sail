@@ -243,7 +243,7 @@ final class DropStage {
     var left = held ? DropLanding.UNKNOWN : left();
     letGo();
     settled = held;
-    throw DropLanding.partly(cut, tops, held, left);
+    throw DropLanding.partly(cut, tops, folder, held, left);
   }
 
   /**

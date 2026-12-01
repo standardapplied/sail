@@ -20,7 +20,6 @@ import static ai.singlr.sail.pty.DropFrames.into;
 import static ai.singlr.sail.pty.DropFrames.savingWrites;
 import static ai.singlr.sail.pty.DropFrames.sent;
 import static ai.singlr.sail.pty.DropFrames.writes;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -466,14 +465,8 @@ class DropLandingTest {
             List.of("a.txt"),
             "The drop is in place (a.txt), but its landing was cut before the workspace's disk"
                 + " saved it."),
-        assertDoesNotThrow(
-                () ->
-                    DropLanding.partly(
-                        new DropLanding.Cut(List.of("a.txt"), null, true),
-                        List.of("a.txt"),
-                        false,
-                        0),
-                "a count that says every item is in place never names an item after the last")
+        DropLanding.partly(
+                new DropLanding.Cut(List.of("a.txt"), null, true), List.of("a.txt"), "/w", false, 0)
             .frame());
     assertEquals(
         new PtyMessage.FilesRefused(
@@ -482,7 +475,34 @@ class DropLandingTest {
             "The drop could not be put in place, as x.txt and the 9,999 names beside it are all"
                 + " taken; nothing was added."),
         DropLanding.partly(
-                new DropLanding.Cut(List.of(), "x 10000.txt", true), List.of("x.txt"), false, 1)
+                new DropLanding.Cut(List.of(), "x 10000.txt", true),
+                List.of("x.txt"),
+                "/w",
+                false,
+                1)
+            .frame());
+  }
+
+  /**
+   * A landing whose stage holds fewer items than it said it put in place (its run outlived its end
+   * unheld and went on renaming) is answered unsure, never as the rest not added: an item it never
+   * said may be in place, so none is offered to be sent again.
+   */
+  @Test
+  void aStageThatLostMoreItemsThanItsLandingSaidIsAnsweredUnsure() {
+    assertEquals(
+        new PtyMessage.DropInPlace(
+            FilesRefusal.UNSURE,
+            2,
+            List.of("a.txt", "b 2.txt"),
+            "Part of the drop is in place, at least 2 of 4: a.txt, b 2.txt; the rest may be in"
+                + " place. Look in /w before dropping any of it again."),
+        DropLanding.partly(
+                new DropLanding.Cut(List.of("a.txt"), "b 2.txt", false),
+                List.of("a.txt", "b.txt", "c.txt", "e"),
+                "/w",
+                false,
+                0)
             .frame());
   }
 
@@ -511,7 +531,15 @@ class DropLandingTest {
   @Test
   void anItemItsStageDoesNotHoldIsNeverSaidInPlace() throws Exception {
     assertLandingEdited(
-        "there \"$name\" || exit 1", "rm -f -- \"$name\"; there \"$name\" || exit 1");
+        "there \"$name\" || exit 1",
+        "rm -f -- \"$name\"; there \"$name\" || exit 1",
+        new PtyMessage.DropInPlace(
+            FilesRefusal.UNSURE,
+            0,
+            List.of(),
+            "None of the drop is known to be in place; some of it may be in place. Look in "
+                + bench.workspace
+                + " before dropping any of it again."));
   }
 
   /**
@@ -519,6 +547,15 @@ class DropLandingTest {
    * added, nothing in the workspace, and no stage.
    */
   private void assertLandingEdited(String step, String into) throws Exception {
+    assertLandingEdited(
+        step,
+        into,
+        new PtyMessage.FilesRefused(
+            0, FilesRefusal.FAILED, "The drop could not be put in place; nothing was added."));
+  }
+
+  /** As above, answered {@code answer}. */
+  private void assertLandingEdited(String step, String into, PtyMessage answer) throws Exception {
     bench.edit.set(
         script -> script.equals(FileScripts.DROP_LAND) ? script.replace(step, into) : script);
     var client = bench.client("uday", "");
@@ -526,10 +563,7 @@ class DropLandingTest {
     assertInstanceOf(PtyMessage.DropReady.class, client.next());
     client.send(sent(file("a.txt", "a"), "a"));
     client.send(new PtyMessage.DropEnd());
-    assertEquals(
-        new PtyMessage.FilesRefused(
-            0, FilesRefusal.FAILED, "The drop could not be put in place; nothing was added."),
-        client.answer());
+    assertEquals(answer, client.answer());
     bench.awaitNoDrop();
     assertEquals(List.of(), bench.names(bench.workspace));
     assertEquals(List.of(), bench.stages());
@@ -662,7 +696,9 @@ class DropLandingTest {
               1,
               List.of("a.txt"),
               "Part of the drop is in place, at least 1 of 2: a.txt; the rest may still be put in"
-                  + " place, as its landing has not ended.");
+                  + " place, as its landing has not ended. Look in "
+                  + bench.workspace
+                  + " before dropping any of it again.");
       assertEquals(refused, client.answer());
       assertEquals(refused, resume.next());
       var kept =
@@ -767,8 +803,10 @@ class DropLandingTest {
             FilesRefusal.UNSURE,
             1,
             List.of("a.txt"),
-            "Part of the drop is in place, at least 1 of 2: a.txt; the rest may be in place, as the"
-                + " workspace could not be asked."),
+            "Part of the drop is in place, at least 1 of 2: a.txt; the rest may be in place. Look"
+                + " in "
+                + bench.workspace
+                + " before dropping any of it again."),
         client.answer());
     bench.awaitNoDrop();
     assertEquals(List.of("a.txt", "b.txt"), bench.names(bench.workspace));
@@ -787,10 +825,11 @@ class DropLandingTest {
             0,
             List.of(),
             "None of the drop is known to be in place yet; some of it may still be put in place, as"
-                + " its landing has not ended."),
+                + " its landing has not ended. Look in /w before dropping any of it again."),
         DropLanding.partly(
                 new DropLanding.Cut(List.of(), "a.txt", false),
                 List.of("a.txt", "b.txt"),
+                "/w",
                 true,
                 DropLanding.UNKNOWN)
             .frame());
