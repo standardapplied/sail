@@ -24,4 +24,10 @@ public struct TitleFont {
     public func font(_ step: Look.Step) -> CTFont {
         CTFontCreateWithFontDescriptor(descriptor, step.points, nil)
     }
+
+    /// At `step`, leaning `slant` degrees: the app ships no italic face of it.
+    public func font(_ step: Look.Step, slant: Double) -> CTFont {
+        var lean = CGAffineTransform(a: 1, b: 0, c: tan(slant * .pi / 180), d: 1, tx: 0, ty: 0)
+        return CTFontCreateWithFontDescriptor(descriptor, step.points, &lean)
+    }
 }

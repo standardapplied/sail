@@ -198,3 +198,11 @@ extension NSAttributedString {
         return fits < 0 ? NSAttributedString() : keeping(fits)
     }
 }
+
+public extension Look {
+    /// The look the appearance names, contrasted while the Mac's Increase Contrast is on.
+    static func of(_ appearance: NSAppearance, contrast: Bool = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast) -> Look {
+        let look: Look = appearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? .light : .dark
+        return contrast ? look.contrasted() : look
+    }
+}

@@ -1011,8 +1011,8 @@ package final class HeadCell: NSView {
     package let leading: Double
     /// How far before its trailing edge a sidebar's rows end, where its action ends; nil in a list.
     package let trailing: Double?
-    /// Its words whole, on hover while they are cut.
-    package let tooltip: Tooltip
+    /// Its words whole, said on hover while they are cut.
+    private let whole: String
 
     package init(_ title: String, count: Int?, icon: LineIcon?, at inset: (leading: Double, trailing: Double?), look: Look, mono: LabelFont, hairline: Bool, action: NSView? = nil, cut: NSLineBreakMode = .byTruncatingMiddle) {
         precondition(inset.trailing == nil ? action == nil : count == nil, "a list's head holds no action and a sidebar's no count")
@@ -1025,13 +1025,12 @@ package final class HeadCell: NSView {
         self.count = Draw.text(count.map { "\($0)" } ?? "", font, Tint(look.textTertiary.rgb, alpha: look.textTertiary.alpha * 0.8), tracking: Look.Tracking.eyebrow)
         self.hairline = hairline
         self.cut = cut
-        tooltip = Tooltip(title, look: look, mono: nil)
+        whole = title
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
         setAccessibilityLabel(count.map { "\(title), \($0)" } ?? title)
         if let action { addSubview(action) }
-        tooltip.attach(to: self, saying: title)
     }
 
     @available(*, unavailable)
@@ -1045,7 +1044,7 @@ package final class HeadCell: NSView {
 
     override package func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        tooltip.isOn = fitted.length < title.length
+        tip = fitted.length < title.length ? whole : nil
     }
 
     private var words: Double {
@@ -1222,10 +1221,8 @@ final class RowCell: NSView {
         noteTip?.hide(warming: false)
         noteTip = nil
         if let note, let words = item.note {
-            let tip = Tooltip(words, look: look, mono: nil)
-            tip.onlyWhenCut = true
-            tip.attach(to: note, saying: words)
-            noteTip = tip
+            note.tipWhenCut(words)
+            noteTip = note.tooltip
         }
         actions.set(([note, item.accessory].compactMap { $0 } as [NSView]) + buttons + [more].compactMap { $0 }, note: note)
         gap = buttons.isEmpty && more == nil && note == nil ? 0 : 8

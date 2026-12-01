@@ -77,42 +77,57 @@ class CiRulesTest {
           }
       }
       """;
-  private static final String HELD = "ci/rules: held: ellipsis lists.\n";
-  private static final String HELD_WITH_ENTRY = "ci/rules: held: ellipsis lists changes.\n";
+  private static final String HELD = "ci/rules: held: ellipsis lists tooltips.\n";
+  private static final String HELD_WITH_ENTRY =
+      "ci/rules: held: ellipsis lists tooltips changes.\n";
   private static final Map<String, String> SAY =
-      Map.of(
-          "comments",
-          "No inline comments: a documentation comment (/// or /** */) says a non-obvious why;"
-              + " otherwise rename or extract.",
-          "sleeps",
-          "A Swift test waits for the event it needs, never for time: no Task.sleep, Thread.sleep,"
-              + " usleep, nanosleep or sleep.",
-          "ellipsis",
-          "A menu item's or a button's label names its action, with no \"…\" or \"...\"; progress"
-              + " text keeps its ellipsis.",
-          "tokens",
-          "A view takes its colours, fonts, spacing, radii and edge widths from the design system:"
-              + " Look (clients/SailKit/Sources/SailDesign/Look.swift) and the fonts of"
-              + " clients/SailApp/Sources/SailLook/, never a literal.",
-          "components",
-          "A view outside clients/SailApp/Sources/SailControls/ neither makes nor subclasses an"
-              + " AppKit button, editable field, alert, panel or sheet: it uses SailButton,"
-              + " SailTextField or Sheet.",
-          "lists",
-          "A list is a SailList and its rows are SailList's: a view outside"
-              + " clients/SailApp/Sources/SailControls/ neither makes nor subclasses an AppKit"
-              + " table, outline, collection, row or cell view.",
-          "function-lines",
-          "A function is at most 80 code lines (lines that are not blank and not only a comment):"
-              + " split it.",
-          "parameters",
-          "A func or subscript takes at most 6 parameters (an init takes its type's stored"
-              + " properties): pass a value that groups them.",
-          "nesting",
-          "A function's body nests at most 4 blocks deep: extract the inner ones.",
-          "file-lines",
-          "A file is at most 800 code lines (lines that are not blank and not only a comment):"
-              + " split it.");
+      Map.ofEntries(
+          Map.entry(
+              "comments",
+              "No inline comments: a documentation comment (/// or /** */) says a non-obvious why;"
+                  + " otherwise rename or extract."),
+          Map.entry(
+              "sleeps",
+              "A Swift test waits for the event it needs, never for time: no Task.sleep, Thread.sleep,"
+                  + " usleep, nanosleep or sleep."),
+          Map.entry(
+              "ellipsis",
+              "A menu item's or a button's label names its action, with no \"…\" or \"...\"; progress"
+                  + " text keeps its ellipsis."),
+          Map.entry(
+              "tokens",
+              "A view takes its colours, fonts, spacing, radii and edge widths from the design system:"
+                  + " Look (clients/SailKit/Sources/SailDesign/Look.swift) and the fonts of"
+                  + " clients/SailApp/Sources/SailLook/, never a literal."),
+          Map.entry(
+              "components",
+              "A view outside clients/SailApp/Sources/SailControls/ neither makes nor subclasses an"
+                  + " AppKit button, editable field, alert, panel or sheet: it uses SailButton,"
+                  + " SailTextField or Sheet."),
+          Map.entry(
+              "lists",
+              "A list is a SailList and its rows are SailList's: a view outside"
+                  + " clients/SailApp/Sources/SailControls/ neither makes nor subclasses an AppKit"
+                  + " table, outline, collection, row or cell view."),
+          Map.entry(
+              "tooltips",
+              "A view says what it is on hover with the app's tooltip (view.tip,"
+                  + " clients/SailApp/Sources/SailControls/Tooltip.swift), never AppKit's toolTip; only a"
+                  + " menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."),
+          Map.entry(
+              "function-lines",
+              "A function is at most 80 code lines (lines that are not blank and not only a comment):"
+                  + " split it."),
+          Map.entry(
+              "parameters",
+              "A func or subscript takes at most 6 parameters (an init takes its type's stored"
+                  + " properties): pass a value that groups them."),
+          Map.entry(
+              "nesting", "A function's body nests at most 4 blocks deep: extract the inner ones."),
+          Map.entry(
+              "file-lines",
+              "A file is at most 800 code lines (lines that are not blank and not only a comment):"
+                  + " split it."));
 
   @TempDir Path repo;
 
@@ -384,6 +399,22 @@ class CiRulesTest {
             final class Holder: NSView {
                 let table: NSTableView? = nil
             }
+            """),
+        Arguments.of(
+            "tooltips",
+            PANE,
+            """
+            view.toolTip = "Up One Level"
+            attributes[.toolTip] = url.absoluteString
+            toolTip = title
+            view.addToolTip(rect, owner: self, userData: nil)
+            """,
+            List.of("1: toolTip", "2: toolTip", "3: toolTip", "4: addToolTip"),
+            """
+            view.tip = "Up One Level"
+            item.toolTip = command.reason
+            let said = "toolTip"
+            /// AppKit's toolTip is never used.
             """),
         Arguments.of(
             "function-lines",
@@ -752,6 +783,7 @@ class CiRulesTest {
             Stream.of(
                     "ellipsis (on)",
                     "lists (on)",
+                    "tooltips (on)",
                     "changes (on)",
                     "comments (not yet on)",
                     "sleeps (not yet on)",

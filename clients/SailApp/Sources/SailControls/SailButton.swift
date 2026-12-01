@@ -12,27 +12,16 @@ import SailLook
 @MainActor
 public final class SailButton: NSButton {
     public var look: Look {
-        didSet {
-            tooltip?.look = look
-            repaint()
-        }
+        didSet { repaint() }
     }
 
-    /// An icon-only button's tooltip, saying its label; any button's, saying ``why``.
-    public private(set) var tooltip: Tooltip?
-
     /// Why it is off, said by its tooltip on hover and to VoiceOver, so a disabled button is never
-    /// mute; an icon-only button says it in place of its label, without its shortcut. Nil: as before.
+    /// mute; an icon-only button says it in place of its label, without its shortcut. Nil: as before,
+    /// an icon-only button's tooltip saying its label.
     public var why: String? {
         didSet {
             guard why != oldValue else { return }
-            if tooltip == nil, let why {
-                let tooltip = Tooltip(why, look: look, mono: nil)
-                tooltip.attach(to: self, saying: why)
-                self.tooltip = tooltip
-            }
-            tooltip?.text = why ?? (iconOnly ? title : "")
-            tooltip?.isOn = iconOnly || why != nil
+            tip = why ?? (iconOnly ? title : nil)
             retell()
         }
     }
@@ -83,9 +72,7 @@ public final class SailButton: NSButton {
         iconOnly = true
         super.init(frame: .zero)
         prepare(label, target: target, action: action)
-        let tooltip = Tooltip(label, look: look, mono: nil)
-        tooltip.attach(to: self, saying: label)
-        self.tooltip = tooltip
+        tip = label
     }
 
     @available(*, unavailable)
@@ -203,7 +190,7 @@ public final class SailButton: NSButton {
             needsDisplay = true
             setAccessibilityLabel(title)
             NSAccessibility.post(element: self, notification: .titleChanged)
-            if iconOnly, why == nil { tooltip?.text = title }
+            if iconOnly, why == nil, tooltip != nil { tip = title }
         }
     }
 
@@ -389,13 +376,6 @@ public final class SailButton: NSButton {
     override public func hitTest(_ point: NSPoint) -> NSView? {
         guard let superview, box.contains(convert(point, from: superview)) else { return nil }
         return super.hitTest(point)
-    }
-
-    /// A click puts the tooltip away: AppKit sends the tooltip, a tracking area's owner, only enter
-    /// and exit, and the click goes to the button.
-    override public func mouseDown(with event: NSEvent) {
-        tooltip?.hide()
-        super.mouseDown(with: event)
     }
 
     /// In a panel floating over the window, which never takes the keys (the New Session panel),
