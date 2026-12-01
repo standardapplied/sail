@@ -15,9 +15,11 @@ import Synchronization
 /// `mode_set`, and refuses one while a turn is open. Seeded from `chat-items*.json` goldens;
 /// every item it logs starts as the server's own of its type, in `chat/items.json`. It answers a
 /// workspace's agents asked with their sign-ins as a golden says them (``agents(as:)``), what a
-/// chat reads of its harness's sign-in. Any other route is unreachable through it.
+/// chat reads of its harness's sign-in, and lists a person's sessions once told to
+/// (``lists(_:owner:failing:)``) from the server's recorded listings, held when told (``holdListings()``). Any other route is unreachable through it.
 public final class ChatDesk: Transport, Sendable {
     private struct Chat {
+        var workspace = "dock"
         var items: [(seq: Int64, json: Data)] = []
         var ended = false
         var turnOpen = false
@@ -39,6 +41,20 @@ public final class ChatDesk: Transport, Sendable {
         var opened = 0
         var refusing: [Call: String] = [:]
         var agents = "workspace-agents-dock-signed-in"
+        var listed: Listed?
+        var heldListings: [Int: CheckedContinuation<Void, Never>] = [:]
+        var cancelledListings: Set<Int> = []
+        var listingsInFlight = 0, mostListings = 0, nextListing = 0
+    }
+
+    /// What it lists as the server lists a person's sessions (``lists(_:owner:failing:)``).
+    private struct Listed {
+        let workspaces: [String]
+        let owner: String
+        let failing: Set<String>
+        var holding = false
+        var heedsCancel = true
+        var held: Set<String>?
     }
 
     /// A call the app makes of a chat, which a test can have refused once.
@@ -163,6 +179,51 @@ public final class ChatDesk: Transport, Sendable {
         state.withLock { $0.refusing[call] = name }
     }
 
+    /// From now on it lists project harbor, its `workspaces`, each running and `owner`'s, and in
+    /// each the chats opened there (a seeded chat's is dock) as live chats of `owner`'s; the sessions
+    /// of those in `failing` cannot be listed.
+    public func lists(_ workspaces: [String], owner: String = "uday", failing: Set<String> = []) {
+        state.withLock { $0.listed = Listed(workspaces: workspaces, owner: owner, failing: failing) }
+    }
+
+    /// From now on each sessions listing is held, as a control plane that does not answer, until
+    /// ``answerListings()`` or, where it `heedsCancel`, its caller cancels it: one that does not, as
+    /// a request whose connection takes a while to give up, stays in flight cancelled. Given
+    /// `names`, only the sessions listings of the workspaces named are held, and the workspaces
+    /// listing of a project named (harbor) too.
+    public func holdListings(heedsCancel: Bool = true, of names: Set<String>? = nil) {
+        state.withLock { state in
+            state.listed?.holding = true
+            state.listed?.heedsCancel = heedsCancel
+            state.listed?.held = names
+        }
+    }
+
+    /// How many listings it holds now.
+    public var heldListings: Int {
+        state.withLock { $0.heldListings.count }
+    }
+
+    /// Answers each listing it holds, and from now on holds none.
+    public func answerListings() {
+        state.withLock { state in
+            state.listed?.holding = false
+            defer { state.heldListings = [:] }
+            return Array(state.heldListings.values)
+        }.forEach { $0.resume() }
+    }
+
+    /// Whether it lists a person's sessions now (``lists(_:owner:failing:)``).
+    public var listsSessions: Bool {
+        state.withLock { $0.listed != nil }
+    }
+
+    /// How many listings a sweep asks (the projects, harbor's workspaces, a workspace's sessions) are
+    /// in flight now, and the most ever at once.
+    public var listingsInFlight: (now: Int, most: Int) {
+        state.withLock { ($0.listingsInFlight, $0.mostListings) }
+    }
+
     /// The chats it holds, by session, in the order they were opened or seeded.
     public var chats: [String] {
         state.withLock { Array($0.chats.keys).sorted() }
@@ -197,10 +258,11 @@ public final class ChatDesk: Transport, Sendable {
     public func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
         state.withLock { $0.requests.append(request) }
         if state.withLock({ $0.signedOut }) { return Self.signedOut }
-        if request.method == .get, request.path.hasSuffix("/agents?sign_ins=true") { return Self.recorded(state.withLock { $0.agents }) }
+        if request.method == .get, request.path.hasSuffix("/agents?sign_ins=true") || request.path.hasSuffix("/agents") { return Self.recorded(state.withLock { $0.agents }) }
+        if request.method == .get, listing(request.path) != nil { return try await listed(request.path) }
         let route = try Route(request)
         if let call = route.call, let refusal = state.withLock({ $0.refusing.removeValue(forKey: call) }) { return Self.recorded(refusal) }
-        if case .open = route.what { return opened() }
+        if case .open = route.what { return opened(in: request.path.split(separator: "/").map(String.init)[4]) }
         guard state.withLock({ $0.chats[route.session] != nil }) else { return Self.notFound }
         switch (request.method, route.what) {
         case let (.get, .read(after)): return try await read(route.session, after: after).get()
@@ -215,12 +277,12 @@ public final class ChatDesk: Transport, Sendable {
         }
     }
 
-    /// A new chat, as the server opens one: a session of its own, holding no item yet.
-    private func opened() -> HTTPResponse {
+    /// A new chat in `workspace`, as the server opens one: a session of its own, holding no item yet.
+    private func opened(in workspace: String) -> HTTPResponse {
         let session = state.withLock { state in
             state.opened += 1
             let session = String(format: "00000000-0000-7000-8000-%012d", 100 + state.opened)
-            state.chats[session] = Chat()
+            state.chats[session] = Chat(workspace: workspace)
             return session
         }
         return Self.ok(["schema_version": 1, "session": session], status: 201)
@@ -381,6 +443,84 @@ public final class ChatDesk: Transport, Sendable {
     /// golden's chat, whichever is asked).
     private static var notFound: HTTPResponse {
         recorded("refusal-chat-not-found")
+    }
+
+    /// The listing at `path`, counted in flight until it answers; held while told
+    /// (``holdListings(heedsCancel:of:)``).
+    private func listed(_ path: String) async throws(SailError) -> HTTPResponse {
+        let held = state.withLock { (state: inout State) -> Bool? in
+            state.listingsInFlight += 1
+            state.mostListings = max(state.mostListings, state.listingsInFlight)
+            guard let listed = state.listed, listed.holding else { return nil }
+            let named = path.split(separator: "/").dropLast().last.flatMap { listed.held?.contains(String($0)) }
+            return path.hasSuffix("/sessions") && named != false || path.hasSuffix("/workspaces") && named == true ? listed.heedsCancel : nil
+        }
+        defer { state.withLock { $0.listingsInFlight -= 1 } }
+        if let heedsCancel = held { try await holdListing(heedsCancel: heedsCancel) }
+        return listing(path) ?? Self.notFound
+    }
+
+    /// A listing held until answered or, where it `heedsCancel`, cancelled; cancelled, refused as
+    /// one that did not arrive.
+    private func holdListing(heedsCancel: Bool) async throws(SailError) {
+        let id = state.withLock { state in
+            state.nextListing += 1
+            return state.nextListing
+        }
+        if heedsCancel { await heldUntilCancelled(id) } else { await withCheckedContinuation { waiter in state.withLock { $0.heldListings[id] = waiter } } }
+        if Task.isCancelled { throw .unreachable("the listing was cancelled") }
+    }
+
+    private func heldUntilCancelled(_ id: Int) async {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { waiter in
+                let gone = state.withLock { state in
+                    if !state.cancelledListings.contains(id) { state.heldListings[id] = waiter }
+                    return state.cancelledListings.contains(id)
+                }
+                if gone { waiter.resume() }
+            }
+        } onCancel: {
+            state.withLock { state in
+                state.cancelledListings.insert(id)
+                return state.heldListings.removeValue(forKey: id)
+            }?.resume()
+        }
+    }
+
+    /// The projects listing, harbor's workspaces, or one's sessions, as ``lists(_:owner:failing:)``
+    /// says them, each the server's recorded answer with only its names changed; nil for any other
+    /// path, or before it says any.
+    private func listing(_ path: String) -> HTTPResponse? {
+        let (listed, chats) = state.withLock { ($0.listed, $0.chats) }
+        guard let listed else { return nil }
+        let parts = path.split(separator: "/").map(String.init)
+        if parts == ["v1", "projects"] { return Self.recorded("projects") }
+        guard parts.count >= 4, parts[0 ... 3] == ["v1", "projects", "harbor", "workspaces"] else { return nil }
+        if parts.count == 4 {
+            return Self.renamed("workspaces", "workspaces") { rows in
+                let owned = rows.first { $0["owner"] != nil } ?? [:]
+                return rows.filter { $0["owner"] == nil } + listed.workspaces.map { name in
+                    owned.merging(["name": name, "instance": "harbor-\(name)", "owner": listed.owner] as [String: Any]) { $1 }
+                }
+            }
+        }
+        guard parts.count == 6, parts[5] == "sessions" else { return nil }
+        guard !listed.failing.contains(parts[4]) else { return Self.recorded("refusal-not-found-workspace") }
+        return Self.renamed("workspace-sessions-chats", "sessions") { rows in
+            let live = rows.first { $0["live"] as? Bool == true && $0["state"] as? String == "idle" } ?? [:]
+            return chats.filter { $0.value.workspace == parts[4] && !$0.value.ended }.keys.sorted().map { session in
+                live.merging(["name": session, "opener": listed.owner] as [String: Any]) { $1 }
+            }
+        }
+    }
+
+    /// The golden `name`'s answer, the rows under `key` made anew by `rows` from its own.
+    private static func renamed(_ name: String, _ key: String, _ rows: ([[String: Any]]) -> [[String: Any]]) -> HTTPResponse? {
+        guard var body = try? Goldens.object("http/\(name).json")["response"].flatMap({ ($0 as? [String: Any])?["body"] as? [String: Any] }),
+              let own = body[key] as? [[String: Any]] else { return recorded(name) }
+        body[key] = rows(own)
+        return ok(body)
     }
 
     private static func recorded(_ name: String) -> HTTPResponse {

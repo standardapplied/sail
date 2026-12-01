@@ -78,7 +78,7 @@ public final class TabStrip: NSView {
     init(look: Look, mono: LabelFont) {
         self.look = look
         self.mono = mono
-        add = RingedButton(symbol: "plus", tip: "New Tab", look: look)
+        add = RingedButton(symbol: "plus", tip: "New Session", look: look)
         count = RingedButton(symbol: "chevron.down", tip: "All Tabs", look: look)
         super.init(frame: NSRect(x: 0, y: 0, width: 600, height: ShellApp.titleRow))
         wantsLayer = true

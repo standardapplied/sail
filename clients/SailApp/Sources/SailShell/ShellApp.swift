@@ -199,10 +199,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         away(!window.isVisible)
     }
 
-    /// The window off screen or back: a workspace's files are followed, and a template being built
-    /// read and its time ticking, only while it is on screen.
+    /// The window off screen or back: a workspace's files are followed, the sessions swept, and a
+    /// template being built read and its time ticking, only while it is on screen.
     private func away(_ away: Bool) {
-        thisMac.connectFiles(away: away)
+        thisMac.away(away)
         workspaces.away = away
     }
 
@@ -336,8 +336,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// go with them. Signed out, the welcome shows this Mac's screen; a person's sign-in opens
     /// Workspaces.
     private func standing(_ signedIn: SignedIn?, byAPerson: Bool) {
+        let person = WorkspacesModel.Person(signedIn)
         workspaces.client = flow.client()
-        workspaces.person = WorkspacesModel.Person(signedIn)
+        workspaces.person = person
+        takePreference(defaults.string(forKey: Self.chosenKey(person, Self.preferenceKind)).flatMap(FormPreference.init(rawValue:)))
+        readPreference(of: person)
         thisMac.standingChanged()
         if signedIn == nil {
             workspaces.signedOut()
@@ -349,6 +352,36 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             select(shown)
         }
     }
+
+    /// How `person`, signed in now, works, as the server says it: where Sessions lands them and what
+    /// ⌘T and the strip's + open, kept on this Mac as the last known; until it lands, and when it
+    /// fails, the last known is used. A late answer for someone else is dropped.
+    private func readPreference(of person: WorkspacesModel.Person) {
+        guard let client = flow.client(), !person.handle.isEmpty else { return }
+        readingPreference = Task { [weak self] in
+            guard case let .known(form)? = try? await client.send(.preferences).sessionForm else { return }
+            self?.known(form, for: person)
+        }
+    }
+
+    /// How the person signed in now works, as last known on this Mac: Sessions' landing, ⌘T, the
+    /// strip's + and what New session offers all go by it; nil, never known.
+    private func takePreference(_ form: FormPreference?) {
+        thisMac.preference = form
+        workspaces.preference = form ?? .terminal
+    }
+
+    /// `person` works as `form`, as the server said it just now (a read, or a choice in Account):
+    /// kept on this Mac as their last known and taken at once, unless someone else signed in since.
+    private func known(_ form: FormPreference, for person: WorkspacesModel.Person) {
+        guard workspaces.person == person else { return }
+        defaults.set(form.rawValue, forKey: Self.chosenKey(person, Self.preferenceKind))
+        takePreference(form)
+    }
+
+    static let preferenceKind = "sail.preference"
+    /// The read of How you work under way, or the last.
+    package private(set) var readingPreference: Task<Void, Never>?
 
     /// A check found no one, or could not say who: the wait at launch ends. A session it found
     /// ended takes the person to the welcome that says so, from whichever section they were in.
@@ -644,6 +677,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         thisMac.chatReader = { [weak self] in self?.flow.reader() }
         thisMac.controlPlane = { [weak self] in self?.workspaces.person.controlPlane ?? "" }
         thisMac.onSignIn = { [weak self] in self?.select(.workspaces) }
+        thisMac.onWorkspaces = { [weak self] in self?.select(.workspaces) }
+        thisMac.memory = { [weak self] in self?.workspaces.memory ?? ModeMemory() }
+        thisMac.onNewSession = { [weak self] place, anchor in
+            guard let self else { return }
+            workspaces.newSession(in: place, from: anchor, page: thisMac)
+        }
         thisMac.startWorkspace = { [weak self] project, name in
             guard let client = self?.flow.client() else { return SignIn.signedOut.lines }
             do throws(SailError) {
@@ -656,6 +695,11 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         workspaces.onSignIn = { [weak self] in self?.select(.account) }
+        workspaces.onPreference = { [weak self] form in self.map { $0.known(form, for: $0.workspaces.person) } }
+        account.onPreference = { [weak self] form in self.map { $0.known(form, for: $0.workspaces.person) } }
+        account.onSignedOut = { [weak self] leaving in
+            self?.defaults.removeObject(forKey: Self.chosenKey(WorkspacesModel.Person(leaving), Self.preferenceKind))
+        }
         thisMac.onRunnerTabs = { [weak self] project, name in self?.workspaces.recount(project: project, name: name) }
         thisMac.locals.onChange = { [weak self] in
             self?.thisMac.localsChanged()

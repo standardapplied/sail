@@ -288,7 +288,8 @@ public struct WorkspacesModel: Sendable {
         /// Its ⋯ menu: on the person's own row that opens, New Session, after the harness they started
         /// last.
         public let menu: [Entry]
-        /// How many of the person's terminal sessions run in it, on their own running workspace.
+        /// How many of the person's sessions are live in it, terminals and chats, on their own
+        /// running workspace.
         public let sessions: Int
 
         /// What the row says of its sessions beside its state: nothing for none.
@@ -576,7 +577,7 @@ public struct WorkspacesModel: Sendable {
     /// shown, or one older than the newest asked, is dropped.
     public mutating func sessionsListed(_ listing: RunnerSessions, project: String, workspace: String, request: Int) {
         guard project == chosen, sessionsAsked[workspace] == request else { return }
-        sessions[workspace] = listing.live(for: person.handle).count
+        sessions[workspace] = listing.live(for: person.handle).count + listing.liveChats(for: person.handle).count
     }
 
     public mutating func chooseRow(_ name: String?) {

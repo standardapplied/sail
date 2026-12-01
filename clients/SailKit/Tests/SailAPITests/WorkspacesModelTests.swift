@@ -181,6 +181,20 @@ import Testing
         #expect(Self.table(model)?.yours.allSatisfy { $0.sessions == 0 } != false, "a new choice forgets the counts")
     }
 
+    /// A workspace's count is every live session of the person's in it, terminals and chats: one
+    /// terminal and one live chat say "2 sessions"; an ended chat or someone else's counts nothing.
+    @Test func aWorkspacesCountIncludesThePersonsLiveChats() {
+        let agent = RunnerAgent(harness: "claude-code", display: "Claude Code", mode: "default", login: "inside")
+        func chat(_ name: String, live: Bool = true, opener: String = "uday") -> ChatRow {
+            ChatRow(name: name, live: live, state: .known(.idle), opener: opener, agent: agent, createdAt: Self.at)
+        }
+        let terminal = RunnerSession(name: "app-a", live: true, attached: 0, writer: "", opener: "uday", command: [], createdAt: Self.at, endedReason: nil)
+        var model = Self.listed(Self.uday)
+        let listing = RunnerSessions(sessions: [terminal], chats: [chat("chat-a"), chat("chat-b", live: false), chat("chat-c", opener: "ana")])
+        model.sessionsListed(listing, project: "harbor", workspace: "dock", request: model.askingSessions(of: "dock"))
+        #expect(Self.table(model)?.yours.first { $0.name == "dock" }?.sessionsSaid == "2 sessions")
+    }
+
     /// Of two counts asked of one workspace, an older answer arriving last never replaces the newer.
     @Test func anOlderCountNeverReplacesANewerOne() {
         func session(_ name: String) -> RunnerSession {

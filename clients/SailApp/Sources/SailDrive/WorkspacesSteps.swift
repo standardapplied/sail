@@ -686,9 +686,9 @@ extension Driver {
         if let name = step.open {
             pane.project.list.choose(name)
             guard pane.project.list.chosen == name, let enter = Keys.named("enter", modifiers: []) else { return (false, "no row \(name)") }
-            shell.window.makeFirstResponder(pane.project.list)
+            let took = shell.window.makeFirstResponder(pane.project.list)
             send(enter)
-            return (shell.rail.selected == .sessions, "the rail shows \(shell.rail.selected?.rawValue ?? "nothing"); \(arrangementSaid)")
+            return (shell.rail.selected == .sessions, "the rail shows \(shell.rail.selected?.rawValue ?? "nothing"); the list \(took ? "took" : "did not take") the keys; \(arrangementSaid)")
         }
         if let shown = step.skeletons {
             let visible = { Self.found(Skeleton.self, in: pane).filter { !$0.isHiddenOrHasHiddenAncestor } }

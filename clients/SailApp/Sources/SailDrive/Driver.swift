@@ -367,6 +367,9 @@ final class Driver {
         if let chat = await performChat(step) {
             return chat
         }
+        if let sessions = await performSessions(step) {
+            return sessions
+        }
         if let target = step.pointerOver {
             return await pointer(over: target, within: step.seconds ?? 5)
         }

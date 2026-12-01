@@ -112,6 +112,7 @@ final class ChatPane: NSView, CardHost {
         composer.onSkills = { [weak self] in self?.askSkills() }
         composer.onKey = { [weak self] key in self?.skillsKey(key) ?? false }
         composer.mode.onChoose = { [weak self] mode in self?.setMode(mode) }
+        composer.mode.onRetry = { [conversation] in Task { await conversation.readModes() } }
         skills.onPick = { [weak self] command in self?.pick(command) }
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
         scrim.layer?.backgroundColor = NSColor(ink.look.canvas).withAlphaComponent(TerminalPane.dimming).cgColor
@@ -136,10 +137,11 @@ final class ChatPane: NSView, CardHost {
     }
 
     /// Follows the chat from the last seq it took, a new chat once it opens, and reads what its
-    /// workspace says of its harness's sign-in.
+    /// workspace says of its harness's sign-in and, for a chat New session did not open, its modes.
     func follow() {
         conversation.follow(readers)
         Task { [conversation] in await conversation.readSignIn() }
+        Task { [conversation] in await conversation.readModes() }
     }
 
     /// Reads no more and draws no more: the pane is gone, and what its conversation hears after is
@@ -224,14 +226,16 @@ final class ChatPane: NSView, CardHost {
         ticker = timer
     }
 
-    /// The bar's line, a new chat's in the words and order it keeps once open; its state's once
-    /// open.
+    /// The bar's line: a new chat's its workspace on the menu that moves it, then its project and
+    /// harness (1d); once open, its harness, workspace, project and start, and its state's.
     private func showBarWords() {
         let workspace = conversation.place.names
-        let place = ChatWords.place(harness: conversation.agent.display, workspace: workspace.name, project: workspace.project, started: conversation.model.rows.first?.at)
         let words = conversation.chat == nil
-            ? BarWords(place: place)
-            : BarWords(place: place, state: conversation.stateWord, mark: ChatStateMark.mark(conversation.model.state))
+            ? BarWords(place: "\(workspace.project) · \(conversation.agent.display)", workspace: workspace.name)
+            : BarWords(
+                place: ChatWords.place(harness: conversation.agent.display, workspace: workspace.name, project: workspace.project, started: conversation.model.rows.first?.at),
+                state: conversation.stateWord, mark: ChatStateMark.mark(conversation.model.state)
+            )
         guard words != barWords else { return }
         barWords = words
         onBarWords()
@@ -326,7 +330,7 @@ final class ChatPane: NSView, CardHost {
         let queued = model.queued.map(\.text) + model.sending.filter(\.queued).map(\.text)
         let offers = conversation.composer
         composer.show(offers, placeholder: conversation.placeholder, skills: model.session != nil, answering: !model.held.isEmpty, queued: queued, line: line(), ended: ended)
-        composer.mode.show(conversation.modes, mode: conversation.mode, changes: offers.changesMode)
+        composer.mode.show(conversation.modes, mode: conversation.mode, changes: offers.changesMode, unread: conversation.modesUnread)
         listSkills()
     }
 

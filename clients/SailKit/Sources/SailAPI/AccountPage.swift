@@ -267,10 +267,13 @@ public enum AccountPage {
             refused = []
         }
 
-        /// A load's answer, asked when ``saves`` stood at `asked`.
-        public mutating func loaded(_ answer: Result<Preferences, SailError>, asked: Int, at place: String) {
-            guard asked == saves, saving == nil else { return }
+        /// A load's answer, asked when ``saves`` stood at `asked`: false, dropped, when a save was
+        /// asked since or is under way.
+        @discardableResult
+        public mutating func loaded(_ answer: Result<Preferences, SailError>, asked: Int, at place: String) -> Bool {
+            guard asked == saves, saving == nil else { return false }
             answered.take(answer, at: place)
+            return true
         }
     }
 }

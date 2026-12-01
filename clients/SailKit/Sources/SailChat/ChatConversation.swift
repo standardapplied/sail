@@ -38,10 +38,16 @@ public final class ChatConversation {
     private var posting = false
     /// The end asked of the server, which a second close waits for rather than asking again.
     private var ending: Task<SailError?, Never>?
-    /// Why the last change of mode was not taken, until the next is asked or a message sent.
-    private var modeRefusal: String?
+    /// Why the last change asked between turns was not taken (a mode, or a new chat's workspace),
+    /// until the next is asked or a message sent.
+    private var refusal: String?
     /// The mode a new chat opens in, chosen before its first message.
     private var opensIn: String?
+    /// The modes its workspace's agents read listed for its harness (``readModes()``): nil until
+    /// the server answered, none included.
+    private var listedModes: [AgentMode]?
+    /// Whether the last read of its workspace's agents for its modes failed: the composer says so.
+    public private(set) var modesUnread = false
     private let client: @MainActor () -> SailClient?
     /// The window's sign-ins, nil where none is asked; taken only by a chat whose agent signs in
     /// inside its workspace: a chat on the person's key never reads one or waits for one.
@@ -118,8 +124,8 @@ public final class ChatConversation {
             if entry.maybeSent { return .maybeSent(entry.reason.description) }
             return entry.id == restored ? .refused(entry.reason.description) : .notSent(text: entry.text, reason: entry.reason.description)
         }
-        let mode = modeRefusal.map { [Notice.refused($0)] } ?? []
-        return unsent + mode + (model.trouble.map { [.reconnecting($0.description)] } ?? [])
+        let refused = refusal.map { [Notice.refused($0)] } ?? []
+        return unsent + refused + (model.trouble.map { [.reconnecting($0.description)] } ?? [])
     }
 
     /// The draft once the unsent messages are taken into account: the words of a refused send put
@@ -278,7 +284,7 @@ public final class ChatConversation {
     /// for the sign-in comes back to wait in the draft.
     public func send(_ text: String, following readers: ChatReaders) async -> String? {
         guard !text.allSatisfy(\.isWhitespace), chat != nil || !opening else { return text }
-        modeRefusal = nil
+        refusal = nil
         switch redirect {
         case let .deny(id)?: return await answer(id, with: .deny(text)) ? nil : text
         case let .own(id, question)?: return await answer(id, with: .answer([question: ChatAnswer.Given(own: text)])) ? nil : text
@@ -396,14 +402,37 @@ public final class ChatConversation {
         }
     }
 
-    /// The chat's modes, as New session offered them.
+    /// The chat's modes, as New session offered them; for a chat New session did not open here
+    /// (adopted, opened elsewhere), as its workspace's agents read lists them (``readModes()``).
     public var modes: [AgentMode] {
-        agent.chatModes ?? []
+        agent.chatModes ?? listedModes ?? []
+    }
+
+    /// A chat New session did not open here reads its workspace's agents, as New session does, for
+    /// the modes its harness chats in, until the server answered; a read that fails leaves it none
+    /// and ``modesUnread``.
+    public func readModes() async {
+        guard agent.chatModes == nil, listedModes == nil, case let .workspace(project, name) = place, let client = client() else { return }
+        do throws(SailError) {
+            let agents = try await client.send(.agents(workspace: name, project: project))
+            listedModes = agents.offered.first { $0.harness == agent.harness }?.chat?.modes ?? []
+            modesUnread = false
+        } catch {
+            modesUnread = true
+        }
+        onChange()
     }
 
     /// The mode in force: the log's, else the one it opens or opened in.
     public var mode: String {
         model.mode ?? opensIn ?? agent.mode
+    }
+
+    /// A new chat's move to another workspace was not taken, for the reason `words` say: said above
+    /// the composer until the next change is asked or a message sent.
+    public func moveRefused(_ words: String) {
+        refusal = words
+        onChange()
     }
 
     /// Puts the chat in `mode` between turns; the log says once it is so. Why not, when the server
@@ -414,11 +443,11 @@ public final class ChatConversation {
             return onChange()
         }
         guard let chat, model.composer.changesMode, let client = client() else { return }
-        modeRefusal = nil
+        refusal = nil
         do throws(SailError) {
             _ = try await client.send(.setMode(mode, chat: chat))
         } catch {
-            modeRefusal = ChatWords.refusal(error)
+            refusal = ChatWords.refusal(error)
         }
         onChange()
     }

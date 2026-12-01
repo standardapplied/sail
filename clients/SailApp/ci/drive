@@ -8,7 +8,8 @@
 # path, with a client attached to one of its sessions, and the app is opened once more for
 # Tests/Drive/third.json; then, with no host, once more for Tests/Drive/shots.json: the window as
 # the screen shows it; then the same way once more for Tests/Drive/workspaces.json, every
-# control-plane call answered from the goldens;
+# control-plane call answered from the goldens, and for Tests/Drive/sessions.json, a Chat person's
+# first Sessions and the sessions a sweep adopts, on the goldens too;
 # then, with keyboard navigation on, for Tests/Drive/kit.json, the controls' gallery, left to right
 # and once more right to left (kit-rtl).
 # Each run's texts, images and report land in OUT; what it prints, and the servers' logs, beside
@@ -40,7 +41,7 @@ set -euo pipefail
 
 [[ $# -eq 2 ]] || { echo "usage: ci/drive DRIVE_APP OUT" >&2; exit 2; }
 readonly app=$1 out=$2
-readonly every_run="first second third shots workspaces kit kit-rtl"
+readonly every_run="first second third shots workspaces sessions kit kit-rtl"
 readonly chosen_runs=${SAIL_DRIVE_RUNS:-$every_run}
 # What SAIL_DRIVE_RUNS chose of RUN: "all" its steps, its prefixes, or nothing when it does not run.
 chosen() {
@@ -418,7 +419,7 @@ for run in $every_run; do
       | script -q /dev/null "$other/sail" session attach held --socket "$socket" > /dev/null 2>&1 &)
     perl -e 'alarm shift; exec @ARGV' 30 bash -c 'until "$1" session ls --socket "$2" --json | grep -Eq "\"attached\" *: *1"; do :; done' _ "$other/sail" "$socket"
   fi
-  if [[ $run == shots || $run == workspaces ]]; then
+  if [[ $run == shots || $run == workspaces || $run == sessions ]]; then
     echo "ci/drive: a fresh start for the $run: no host"
     end_hosts
   fi
@@ -428,7 +429,7 @@ for run in $every_run; do
   fi
   echo "ci/drive: $run"
   goldens=off
-  [[ $run == workspaces ]] && goldens=on
+  [[ $run == workspaces || $run == sessions ]] && goldens=on
   script=$run directions=() choosing=()
   [[ $steps == all ]] || choosing=(--steps "$steps")
   if [[ $run == kit* ]]; then

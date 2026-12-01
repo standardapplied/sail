@@ -27,10 +27,15 @@ import Testing
         return (bench, window, local, runner)
     }
 
-    /// What `desk` was asked of a chat: every request but the workspace's agents with its sign-ins,
-    /// which a chat pane reads for its harness's sign-in.
+    /// What `desk` was asked of a chat: every request but the sweep's listings of projects,
+    /// workspaces and their sessions, and the workspace's agents with its sign-ins, which a chat pane
+    /// reads for its harness's sign-in.
     static func chatCalls(_ desk: ChatDesk) -> [HTTPRequest] {
-        desk.requests.filter { !$0.path.hasSuffix("/agents?sign_ins=true") }
+        desk.requests.filter { request in
+            let parts = request.path.split(separator: "/")
+            let swept = request.method == .get && parts.starts(with: ["v1", "projects"]) && (parts.count == 2 || parts.count == 4 && parts[3] == "workspaces" || parts.count == 6 && parts[5] == "sessions")
+            return !swept && !request.path.hasSuffix("/agents?sign_ins=true")
+        }
     }
 
     static func chat(_ bench: WorkbenchView) -> ChatPane? {

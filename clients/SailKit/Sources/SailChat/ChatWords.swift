@@ -32,6 +32,8 @@ public enum ChatWords {
     public static let signIn = "Sign In"
     public static let openSignInPage = "Open Sign-In Page"
     public static let tryAgain = "Try Again"
+    /// The composer's mode control where the chat's modes could not be read.
+    public static let modesUnread = "Couldn’t read the modes"
     public static let cancel = "Cancel"
 
     /// A note row's one line.

@@ -508,6 +508,17 @@ import Testing
         #expect(abs(room - 12) <= 1.5 && Double(files.minX) - cutFolder.upperBound >= 12 - 0.5, "\(name): the cut folder's name has room to \(room) pt before Files, and ends \(Double(files.minX) - cutFolder.upperBound) pt before it")
     }
 
+    /// A new chat's workspace on the bar is cut at its end where the room is short, and only then
+    /// has a tooltip, saying it whole.
+    @Test func aCutWorkspaceNameHasItsTooltipAndAWholeOneNone() throws {
+        let long = "the-longest-workspace-name-in-the-harbor"
+        let room = Double(ShellApp.leastFrame.width) - Rail.width
+        let cut = try Self.bar(BarWords(place: "harbor · Claude Code", workspace: long), width: room)
+        #expect(cut.workspace.isCut && cut.workspaceTip.shows && cut.workspaceTip.text == long, "the cut name: cut \(cut.workspace.isCut), tooltip \(cut.workspaceTip.shows) “\(cut.workspaceTip.text)”")
+        let whole = try Self.bar(BarWords(place: "harbor · Claude Code", workspace: "dock"), width: room)
+        #expect(!whole.workspace.isCut && !whole.workspaceTip.shows, "the whole name: cut \(whole.workspace.isCut), tooltip \(whole.workspaceTip.shows)")
+    }
+
     /// A bar `width` wide saying `words`, laid out in `direction`.
     static func bar(_ words: BarWords, width: Double, look: Look = .light, direction: NSUserInterfaceLayoutDirection = .leftToRight) throws -> WorkbenchBar {
         let bar = WorkbenchBar(ink: ChatInk(look: look, mono: try LabelFont(directory: LookTests.fonts)))
@@ -882,8 +893,8 @@ import Testing
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
         Self.settle(view)
-        let bar = try Self.bar(view.barWords, width: 900), labels = bar.subviews.compactMap { $0 as? NSTextField }
-        #expect(labels.count == 3 && labels.contains { $0 === bar.place } && labels.contains { $0 === bar.state } && labels.contains { $0 === bar.root }, "the bar's words: \(labels.map(\.stringValue))")
+        let bar = try Self.bar(view.barWords, width: 900), labels = bar.subviews.compactMap { $0 as? NSTextField }.filter { $0 !== bar.inWords }
+        #expect(bar.inWords.isHidden && labels.count == 3 && labels.contains { $0 === bar.place } && labels.contains { $0 === bar.state } && labels.contains { $0 === bar.root }, "the bar's words: \(labels.map(\.stringValue))")
         #expect(bar.place.stringValue.hasPrefix("Claude Code · dock · harbor · started ") && !bar.subviews.contains { $0 is HarnessChip })
         let ink = try #require(try Self.ink(in: bar, bar.place.frame), "the line draws no ink")
         #expect(abs(ink.lowerBound - 16) <= 0.5, "the line's ink starts at \(ink.lowerBound)")
@@ -897,7 +908,7 @@ import Testing
         let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
         #expect(!view.empty.isHidden && view.rows.isHidden, "\(name)")
         #expect(view.empty.title.stringValue == "Start a conversation in dock")
-        #expect(view.barWords == BarWords(place: "Claude Code · dock · harbor"), "the bar says \(view.barWords)")
+        #expect(view.barWords == BarWords(place: "harbor · Claude Code", workspace: "dock"), "the bar says \(view.barWords)")
         #expect(!view.empty.chip.isHidden, "the empty chat's own chip went")
         #expect(view.composer.placeholder.stringValue == "Ask Claude Code to change, explain or build something in harbor")
     }
