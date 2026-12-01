@@ -756,16 +756,27 @@ class DropsTest {
 
   /**
    * A drop's ready line splits its first byte on the drop's clock: the stage's run until it said
-   * ready, and the person's decision asked alongside it.
+   * ready, and the person's decision asked alongside it. The clock moves on only once the ask read
+   * its end, the one read of the clock while the stage waits to say ready.
    */
   @Test
   void aDropsReadyLineTimesItsStageAndItsDecisionOnItsClock() throws Exception {
     var now = new AtomicLong(Duration.ofHours(1).toNanos());
-    drops = drops(Drops.RESUMABLE, now::get);
+    var asked = new CountDownLatch(1);
+    var decided = new CountDownLatch(1);
+    drops =
+        drops(
+            Drops.RESUMABLE,
+            () -> {
+              var time = now.get();
+              if (asked.getCount() == 0) {
+                decided.countDown();
+              }
+              return time;
+            });
     var ready = dir.resolve("ready");
     mkfifo(ready);
     edit.set(script -> script.replace(STAGED, "read -r _ < '" + ready + "'; " + STAGED));
-    var asked = new CountDownLatch(1);
     var client =
         new Client(
             "uday",
@@ -777,7 +788,7 @@ class DropsTest {
                   return null;
                 }));
     client.begin(into(workspace, 1, 0, keep("a")));
-    await(asked, "the person's decision to be asked");
+    await(decided, "the ask to read the end of the person's decision");
     now.addAndGet(Duration.ofMillis(300).toNanos());
     Files.writeString(ready, "go\n");
     assertInstanceOf(PtyMessage.DropReady.class, client.next());
