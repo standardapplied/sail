@@ -33,23 +33,40 @@ public struct AccountRefusal: Error, Equatable, Sendable {
     }
 
     public let reason: Reason
-    public let sentence: String
-    public let remedy: String?
     public let server: Refusal?
     public let system: String?
+    private let address: String
+    private let host: String
+    private let given: String?
+    /// The server's refusal as sent, which the words of `.refused` are made of even though
+    /// ``server`` does not repeat it.
+    private let told: Refusal?
 
-    /// Every line to show, in order, each once: the server's action only where it names no command.
-    public var lines: [String] {
+    /// The sentence, said on `device`.
+    public func sentence(on device: Device) -> String {
+        Self.words(reason, address: address, host: host, server: told, on: device).0
+    }
+
+    /// What to do, said on `device`; nil where nothing is.
+    public func remedy(on device: Device) -> String? {
+        given ?? Self.words(reason, address: address, host: host, server: told, on: device).1
+    }
+
+    /// Every line to show on `device`, in order, each once: the server's action only where it names
+    /// no command.
+    public func lines(on device: Device) -> [String] {
         var seen: Set<String> = []
-        return [sentence, remedy, server?.message, server.flatMap { Said.fix($0.remedy, otherwise: $0.action) }, system].compactMap { $0 }
+        return [sentence(on: device), remedy(on: device), server?.message, server.flatMap { Said.fix($0.remedy, otherwise: $0.action) }, system]
+            .compactMap { $0 }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     package init(_ reason: Reason, at plane: ControlPlane? = nil, server: Refusal? = nil, system: String? = nil, remedy: String? = nil) {
-        let (sentence, said) = Self.words(reason, address: plane?.description ?? "The control plane", host: plane?.named ?? "this control plane", server: server)
         self.reason = reason
-        self.sentence = sentence
-        self.remedy = remedy ?? said
+        self.address = plane?.description ?? "The control plane"
+        self.host = plane?.named ?? "this control plane"
+        self.given = remedy
+        self.told = server
         self.server = reason == .refused ? nil : server
         self.system = system
     }
@@ -100,7 +117,7 @@ public struct AccountRefusal: Error, Equatable, Sendable {
     /// admin docs' and the server log's, never this screen's.
     private static let askToSetUp = "Ask your admin to set up passkeys for Sail on this control plane."
 
-    private static func words(_ reason: Reason, address: String, host: String, server: Refusal?) -> (String, String?) {
+    private static func words(_ reason: Reason, address: String, host: String, server: Refusal?, on device: Device) -> (String, String?) {
         let sails = Account.relyingParty
         switch reason {
         case .notAnAddress:
@@ -113,7 +130,7 @@ public struct AccountRefusal: Error, Equatable, Sendable {
                 "Plain http:// is for an IP address in 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, ::1 or fc00::/7, on a network that encrypts."
             )
         case .unreachable:
-            return ("Sail cannot reach \(address).", "Check that this Mac is on its network and the address is right.")
+            return ("Sail cannot reach \(address).", "Check that \(device.this) is on its network and the address is right.")
         case .passkeysNotConfigured:
             return ("\(address) does not take passkeys yet.", askToSetUp)
         case let .foreignRelyingParty(party):
@@ -125,13 +142,13 @@ public struct AccountRefusal: Error, Equatable, Sendable {
         case .notAccepted:
             return ("\(address) did not accept that passkey.", "Pick the passkey you enrolled there, or enroll one.")
         case .alreadyHeld:
-            return ("This Mac already holds your passkey for \(address).", "Sign in with it.")
+            return ("\(device.thisAtStart) already holds your passkey for \(address).", "Sign in with it.")
         case .associationNotConfirmed:
-            return ("macOS could not confirm that Sail may use passkeys for \(sails).", "Try again later; if it stays, tell the Sail team.")
+            return ("\(device.system) could not confirm that Sail may use passkeys for \(sails).", "Try again later; if it stays, tell the Sail team.")
         case .cannotCreate:
-            return ("This Mac cannot make passkeys right now.", "Turn on iCloud Keychain in System Settings.")
+            return ("\(device.thisAtStart) cannot make passkeys right now.", "Turn on iCloud Keychain in \(device.settings).")
         case let .cancelled(signingIn):
-            return ("Cancelled.", signingIn ? "If this Mac holds no passkey for \(host), enroll with a ticket from your admin." : nil)
+            return ("Cancelled.", signingIn ? "If \(device.this) holds no passkey for \(host), enroll with a ticket from your admin." : nil)
         case let .keychain(verb, status):
             return ("Sail could not \(verb) your sign-in in the Keychain: \(status).", nil)
         case .ended:
@@ -145,7 +162,7 @@ public struct AccountRefusal: Error, Equatable, Sendable {
         case .redirected:
             return ("\(address) answered with a redirect; Sail does not follow one.", "Type the control plane's own address.")
         case .authenticatorFailed:
-            return ("macOS did not finish the passkey request.", nil)
+            return ("\(device.system) did not finish the passkey request.", nil)
         }
     }
 }

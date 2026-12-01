@@ -87,11 +87,11 @@ final class HTTPListener: Sendable {
         }
         let address = try ControlPlane(address: "http://127.0.0.1:\(redirecting.port)")
         let vault = MemoryVault().holding(PasskeySession(sessionToken: "sess_redirect_probe", fde: "uday", expiresAt: .distantFuture), at: address)
-        let account = Account(authenticator: ToldPasskey(), vault: vault)
+        let account = Account(authenticator: ToldPasskey(), vault: vault, on: .mac)
         let enrolling = await refusal { () async throws(AccountRefusal) in try await account.enroll(ticket: aTicket, at: address) }
         let signedIn = try await account.current(at: address)
         #expect(enrolling?.reason == .redirected)
-        #expect(enrolling?.sentence == "http://127.0.0.1:\(redirecting.port) answered with a redirect; Sail does not follow one.")
+        #expect(enrolling?.sentence(on: .mac) == "http://127.0.0.1:\(redirecting.port) answered with a redirect; Sail does not follow one.")
         guard case let .failure(refused) = signedIn?.whoami else {
             Issue.record("whoami answered across the redirect")
             return

@@ -1,10 +1,11 @@
+#if LOCAL_HOST
 import Foundation
 
 /// What a person reads of This Mac and its workspaces: the panel's group and rows, a workspace's
 /// page, its tabs, and the question that removes one.
 public enum LocalWords {
     /// What the group is headed by when this Mac says no name.
-    public static let thisMac = "This Mac"
+    public static let thisMac = Device.mac.thisAtStart
     public static let home = "Home"
     /// The head's + and its File menu item.
     public static let addWorkspace = "Add Workspace"
@@ -82,5 +83,6 @@ public enum LocalWords {
     }
 
     /// What Files says when a local file would be made, renamed, moved or deleted: a later step.
-    public static let onlyReads = "Sail only reads files on this Mac."
+    public static let onlyReads = "Sail only reads files on \(Device.mac.this)."
 }
+#endif

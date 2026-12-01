@@ -5540,11 +5540,36 @@ no pairing is removed through the gateway as before, and no key file is touched.
 ## Native clients
 
 `clients/SailKit` is the Swift package the native apps share: portable, Foundation only, built and
-tested on Linux and macOS by the `Clients` workflow (`.github/workflows/clients.yml`). Its HTTP
+tested on Linux, macOS and iOS by the `Clients` workflow (`.github/workflows/clients.yml`). Its HTTP
 client (`SailAPI`), event stream (`SailEvents`) and frame codec (`SailTerminalWire`) read shapes the
 server's own tests write (`ClientGoldensTest`). Its terminal core is two targets: `SailVT`, the
 screen of one session, and `SailTerminal`, the session client, with the `sail-term-probe` CLI that
 drives them with no window.
+
+It builds for macOS, Linux and iOS 26 (device and simulator, arm64): the `SailKit on iOS` lane
+builds every target for a device and runs every portable suite, the exhaustive ones after the
+rest (`scripts/suites names` them), on the newest iPhone simulator (the VT fixtures prove the
+xcframework's simulator slice); it runs when the kit, the Clients workflow or `ci/changes` change
+(`ci/changes`' `kit`).
+What only a Mac does is left out of an iOS build whole, behind `#if LOCAL_HOST`, which
+`Package.swift` defines for macOS and Linux alone, the same as `os(macOS) || os(Linux)`: Linux
+keeps that code for the kit's tests, and a platform is named, never inferred from `!os(iOS)`, so
+one added later is left out until it is. Behind it, whole files: this Mac's own terminal host and
+starting a process (`LocalHost.swift`, `Spawn.swift`, `HostTakeover.swift`), local workspaces and
+their words (`LocalWorkspaces`, `LocalDisk`, `LocalWords`; the `LocalWorkspace` value a workbench
+names its tabs by stays shared, and on iOS none is made), local files (`LocalFiles`), and the
+tests of each, with the exit tests (an iOS app starts no process); and the probe's `--local` mode,
+its process whole (`LocalHostProcess.swift`) and, within files, its `Run.Host` case, its argument,
+its usage line and its branch. The libproc and Mach reads of other processes the benches make
+(`Mach`) are behind `#if os(macOS)`, libproc being macOS's alone.
+An iPhone has no shells of its own to start or folders to list. `Door.local`, `SessionListing` and
+`Socket`'s unix connect stay callable on iOS: nothing there can name a local host's address. The
+words that name the device ("this Mac", "Touch ID", "macOS", "System Settings", "another Mac")
+come from one place, `Device` in `SailAPI`, which the app passes in (`.mac`, `.iPhone(.faceID)`,
+`.iPad(.touchID)`), as are key glyphs such as ⌘ (`Shortcut`, beside it). What only a Mac has is
+said only on a Mac: its terminals in the Workspaces page's unreachable card and the welcome's Open
+Terminals line (`Device.hasLocalShells`), its lid (`keepGoing`), and its other windows
+(`elsewhere`, `yourOther`).
 
 The screen is libghostty-vt 1.0.1 (MIT, C ABI stable within 1.x). Apple platforms take its
 xcframework through a SwiftPM `binaryTarget` pinned by checksum in `Package.swift`; Linux builds it

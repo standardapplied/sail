@@ -55,12 +55,13 @@ struct Probe {
             session: "probe-" + UUID().uuidString.prefix(8).lowercased(), command: script.command, workingDirectory: "",
             project: "", room: "", size: TerminalSize(columns: Int32(size.columns), rows: Int32(size.rows))
         )
-        var host: LocalHostProcess?
+        var host: (any OwnedHost)?
         defer { host?.stop() }
         var tickets: RecordingTickets?
         let door: Door
         let echoBudget: Double
         switch run.host {
+        #if LOCAL_HOST
         case let .local(socket, binary, folder):
             if let binary {
                 host = LocalHostProcess(binary: binary)
@@ -69,6 +70,7 @@ struct Probe {
             create.workingDirectory = folder
             door = .local(try socket.map { HostAddress.unix(path: $0) } ?? HostAddress.local())
             echoBudget = echoBudgets.local
+        #endif
         case let .runner(api, variable, project, workspace):
             guard let token = ProcessInfo.processInfo.environment[variable], !token.isEmpty else {
                 throw ProbeError("the environment variable \(variable) holds no token")
@@ -177,5 +179,13 @@ final class Capture: Sendable {
 
     func close() throws {
         try file.close()
+    }
+}
+
+struct ProbeError: Error, CustomStringConvertible {
+    let description: String
+
+    init(_ description: String) {
+        self.description = description
     }
 }

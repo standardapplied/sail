@@ -1,3 +1,4 @@
+#if LOCAL_HOST
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)
@@ -294,3 +295,4 @@ import Testing
         #endif
     }
 }
+#endif

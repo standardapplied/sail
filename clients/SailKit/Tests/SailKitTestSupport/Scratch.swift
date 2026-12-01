@@ -1,3 +1,4 @@
+#if LOCAL_HOST
 import Foundation
 import SailAPI
 
@@ -53,3 +54,4 @@ public final class Scratch {
         }
     }
 }
+#endif

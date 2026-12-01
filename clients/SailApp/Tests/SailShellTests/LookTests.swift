@@ -254,7 +254,7 @@ import Testing
         let welcome = shell.welcome
         let address = welcome.addressField, ticket = welcome.ticketField
         let plane = try ControlPlane(address: "https://sail.example.com")
-        for (field, action, screen) in [(address, #selector(WelcomeView.reach(_:)), Welcome(plane: nil, person: nil)), (ticket, #selector(WelcomeView.createPasskey(_:)), Welcome(plane: plane, person: nil))] {
+        for (field, action, screen) in [(address, #selector(WelcomeView.reach(_:)), Welcome(plane: nil, person: nil, on: .mac)), (ticket, #selector(WelcomeView.createPasskey(_:)), Welcome(plane: plane, person: nil, on: .mac))] {
             welcome.show(screen)
             #expect(shell.window.makeFirstResponder(field.field), "\(name): the field took no focus")
             let editor = try #require(field.field.currentEditor() as? NSTextView)

@@ -4,7 +4,7 @@ import SailTerminal
 import SailTerminalWire
 import Synchronization
 
-/// A drop of files and folders from this Mac into a workspace, on a files connection of its own to
+/// A drop of files and folders from this device into a workspace, on a files connection of its own to
 /// the workspace's runner, admitted by a files ticket: its entries and their bytes written back to
 /// back in chunks of ``DropEntry/chunk``, read from disk into one buffer, so TCP alone paces it and
 /// it holds a few chunks however large it is. Each file's SHA-256 goes with it, and the runner lands
@@ -73,6 +73,7 @@ public final class FileDrop: Sendable {
     private let workspace: String
     private let door: Door
     private let target: Target
+    private let device: Device
     private let walk: DropWalk
     private let timeout: Int
     private let retry: Duration
@@ -86,20 +87,23 @@ public final class FileDrop: Sendable {
         var connection: Connection?
     }
 
-    public convenience init(project: String, workspace: String, door: Door, target: Target, sources: [String], timeout: Int = FilesSession.timeout) {
-        self.init(project: project, workspace: workspace, door: door, target: target, sources: sources, timeout: timeout, retry: .seconds(1)) {
+    public convenience init(
+        project: String, workspace: String, door: Door, target: Target, sources: [String], on device: Device, timeout: Int = FilesSession.timeout
+    ) {
+        self.init(project: project, workspace: workspace, door: door, target: target, sources: sources, on: device, timeout: timeout, retry: .seconds(1)) {
             try await Task.sleep(for: $0)
         }
     }
 
     package init(
-        project: String, workspace: String, door: Door, target: Target, sources: [String], timeout: Int, retry: Duration,
+        project: String, workspace: String, door: Door, target: Target, sources: [String], on device: Device, timeout: Int, retry: Duration,
         sleep: @escaping @Sendable (Duration) async throws -> Void
     ) {
         self.project = project
         self.workspace = workspace
         self.door = door
         self.target = target
+        self.device = device
         walk = DropWalk(sources: sources)
         self.timeout = timeout
         self.retry = retry
@@ -136,7 +140,7 @@ public final class FileDrop: Sendable {
         } catch let clash as DropWalk.Clash {
             return .failed("Two of the dropped items are named \(clash.name), and a folder holds one item of a name, so nothing was added.")
         } catch {
-            return .failed(Self.unreadable(error))
+            return .failed(Self.unreadable(error, on: device))
         }
         guard totals.items > 0 else { return .failed("Nothing here can be dropped: links, and what is neither a file nor a folder, are skipped.") }
         let begin = DropBegin(
@@ -346,7 +350,7 @@ public final class FileDrop: Sendable {
                 return true
             }
         } catch {
-            return .unsendable(Self.unreadable(error))
+            return .unsendable(Self.unreadable(error, on: device))
         }
         if let stop { return stop }
         guard index == totals.items, before == totals.bytes else { return .unsendable(Self.changed) }
@@ -367,7 +371,7 @@ public final class FileDrop: Sendable {
             do throws(DropReader.Refusal) {
                 reader = try DropReader.opened(item)
             } catch {
-                return .unsendable(Self.unreadable(item.entry.path, error))
+                return .unsendable(Self.unreadable(item.entry.path, error, on: device))
             }
             let squeezable = !Self.compressed.contains((item.local as NSString).pathExtension.lowercased())
             var digest = DropSeam.Digest()
@@ -434,18 +438,15 @@ public final class FileDrop: Sendable {
         }
     }
 
-    private static let notHere = "Dropping into a workspace on this Mac comes later; nothing was added."
+    private static let notHere = "Dropping into a workspace on \(Device.mac.this) comes later; nothing was added."
     private static let changed = "The files changed while they were dropped, so nothing was added; drop them again."
     private static let outOfTurn = "The runner answered the drop out of turn, so nothing was added."
 
-    private static func unreadable(_ path: FileName) -> String {
-        "\(path.shown) could not be read on this Mac, so nothing was added."
-    }
-
-    private static func unreadable(_ path: FileName, _ refusal: DropReader.Refusal) -> String {
+    /// What says `path` was refused as `refusal` on `device`.
+    static func unreadable(_ path: FileName, _ refusal: DropReader.Refusal, on device: Device) -> String {
         switch refusal {
-        case .unreadable: unreadable(path)
-        case .notOnThisMac: "\(path.shown) is in iCloud but not on this Mac yet, so nothing was added; download it, then drop again."
+        case .unreadable: "\(path.shown) could not be read on \(device.this), so nothing was added."
+        case .notDownloaded: "\(path.shown) is in iCloud but not on \(device.this) yet, so nothing was added; download it, then drop again."
         case .changed: changedFile(path)
         }
     }
@@ -454,8 +455,9 @@ public final class FileDrop: Sendable {
         "\(path.shown) changed while it was dropped, so nothing was added; drop it again."
     }
 
-    private static func unreadable(_ error: any Error) -> String {
-        (error as? DropWalk.Unreadable).map { unreadable($0.path, $0.refusal) } ?? "The items could not be read on this Mac, so nothing was added."
+    /// What says the walk or a read could not read the items on `device`, by name when it knows one.
+    static func unreadable(_ error: any Error, on device: Device) -> String {
+        (error as? DropWalk.Unreadable).map { unreadable($0.path, $0.refusal, on: device) } ?? "The items could not be read on \(device.this), so nothing was added."
     }
 
     /// What `work` answers, run on a thread of its own, as every blocking exchange with a runner is.

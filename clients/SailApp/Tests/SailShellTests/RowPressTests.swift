@@ -27,7 +27,7 @@ import Testing
         more: [String] = [], counts: [String: Int] = [:], stopped: Set<String> = [], asking: String? = nil, creating: Bool = false, underWay: String? = nil,
         lastStarted: String? = nil
     ) throws -> WorkspacesModel.Page {
-        var model = WorkspacesModel(person: WorkspacesViewTests.uday)
+        var model = WorkspacesModel(person: WorkspacesViewTests.uday, on: .mac)
         model.lastStarted = lastStarted
         let harbor = ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(.ready))
         let request = model.projectsListed(.success(ProjectList(projects: [harbor], total: 1))) ?? 0
@@ -176,7 +176,7 @@ import Testing
     /// and still offers its +; the mouse-up: the + is still the view under the pointer, in the window
     /// and lit, the row says pier is stopped, and the + asks for New Session in pier.
     @Test func aPressOnASidePanelRowsPlusOutlivesItsRowChanging() throws {
-        var model = WorkspacesModel(person: WorkspacesViewTests.uday, chosen: "harbor")
+        var model = WorkspacesModel(person: WorkspacesViewTests.uday, on: .mac, chosen: "harbor")
         let harbor = ProjectSummary(name: "harbor", containerStatus: .known(.running), template: .known(.ready))
         let listed = model.projectsListed(.success(ProjectList(projects: [harbor], total: 1)))
         let rows = ["dock", "pier"].map { WorkspaceRow(name: $0, instance: "harbor-" + $0, state: .known(.running), owner: "uday") }

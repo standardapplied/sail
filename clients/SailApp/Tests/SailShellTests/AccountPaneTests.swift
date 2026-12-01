@@ -175,7 +175,7 @@ func signInExchanges() throws -> [Exchange] {
     ) -> AccountFlow {
         SignInMemory(defaults).reached(reached)
         let account = Account(
-            authenticator: Signs(sheet: sheet, asked: asked), vault: OneSession(fde: fde, lasts: lasts), connect: { _ in transport }, longPoll: { _ in polls }
+            authenticator: Signs(sheet: sheet, asked: asked), vault: OneSession(fde: fde, lasts: lasts), on: .mac, connect: { _ in transport }, longPoll: { _ in polls }
         )
         return AccountFlow(account: account, memory: SignInMemory(defaults), now: now)
     }
@@ -294,7 +294,7 @@ func signInExchanges() throws -> [Exchange] {
     @Test func theAddressIsRememberedOnlyOnceItAnswered() async throws {
         let transport = Held(RecordedServer([try Exchange("health")]), holding: "health")
         let defaults = ReattachTests.defaults()
-        let flow = AccountFlow(account: Account(authenticator: Signs(), vault: OneSession(fde: "uday"), reachWithin: .seconds(Patience.answer)) { _ in transport }, memory: SignInMemory(defaults))
+        let flow = AccountFlow(account: Account(authenticator: Signs(), vault: OneSession(fde: "uday"), on: .mac, reachWithin: .seconds(Patience.answer)) { _ in transport }, memory: SignInMemory(defaults))
         var reached: ControlPlane?
         flow.reach("sail.example.com") { reached = try? $0.get() }
         await transport.arrived(during: flow.underWay)
@@ -302,7 +302,7 @@ func signInExchanges() throws -> [Exchange] {
         transport.release()
         await flow.underWay?.value
         #expect(reached?.description == "https://sail.example.com" && SignInMemory(defaults).plane == reached)
-        let refused = AccountFlow(account: Account(authenticator: Signs(), vault: OneSession(fde: "uday")) { _ in RecordedServer([]) }, memory: SignInMemory(ReattachTests.defaults()))
+        let refused = AccountFlow(account: Account(authenticator: Signs(), vault: OneSession(fde: "uday"), on: .mac) { _ in RecordedServer([]) }, memory: SignInMemory(ReattachTests.defaults()))
         refused.reach("sail.example.com") { _ in }
         await refused.underWay?.value
         #expect(refused.memory.plane == nil, "an address that did not answer was remembered")
@@ -313,7 +313,7 @@ func signInExchanges() throws -> [Exchange] {
     /// nor said: the action taking it is already stopped when it is taken.
     @Test func anAnswerTakenAfterTheStopIsNeitherRememberedNorSaid() async throws {
         let defaults = ReattachTests.defaults()
-        let flow = AccountFlow(account: Account(authenticator: Signs(), vault: OneSession(fde: "uday")) { _ in RecordedServer([]) }, memory: SignInMemory(defaults))
+        let flow = AccountFlow(account: Account(authenticator: Signs(), vault: OneSession(fde: "uday"), on: .mac) { _ in RecordedServer([]) }, memory: SignInMemory(defaults))
         let late = Task { () -> Bool in
             var said = false
             flow.reached(Self.plane) { _ in said = true }
@@ -333,7 +333,7 @@ func signInExchanges() throws -> [Exchange] {
         let defaults = ReattachTests.defaults()
         SignInMemory(defaults).reached(Self.plane)
         for launch in [false, true] {
-            let flow = AccountFlow(account: Account(authenticator: Signs(), vault: UnreadableOnce()) { _ in RecordedServer([]) }, memory: SignInMemory(defaults))
+            let flow = AccountFlow(account: Account(authenticator: Signs(), vault: UnreadableOnce(), on: .mac) { _ in RecordedServer([]) }, memory: SignInMemory(defaults))
             var told: AccountRefusal.Reason?
             flow.onChecked = { answer, _ in if case let .failure(refusal) = answer { told = refusal.reason } }
             if launch {
@@ -354,7 +354,7 @@ func signInExchanges() throws -> [Exchange] {
         let defaults = ReattachTests.defaults()
         SignInMemory(defaults).reached(Self.plane)
         let server = RecordedServer([try Exchange("refusal-invalid-bearer-token")])
-        let flow = AccountFlow(account: Account(authenticator: Signs(), vault: vault) { _ in server }, memory: SignInMemory(defaults), now: { now })
+        let flow = AccountFlow(account: Account(authenticator: Signs(), vault: vault, on: .mac) { _ in server }, memory: SignInMemory(defaults), now: { now })
         var told: (Result<SignedIn?, AccountRefusal>, Date?)?
         flow.onChecked = { told = ($0, $1) }
         await flow.refresh()

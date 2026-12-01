@@ -238,7 +238,7 @@ import Testing
     @Test func aStopRemakesItsRowAlone() throws {
         let row = { (name: String, project: String, state: WorkspaceState, owner: String) in WorkspaceRow(name: name, instance: "\(project)-\(name)", state: .known(state), owner: owner) }
         let at = Date(timeIntervalSince1970: 1_800_000_000)
-        var model = WorkspacesModel(person: WorkspacesViewTests.uday, chosen: "harbor")
+        var model = WorkspacesModel(person: WorkspacesViewTests.uday, on: .mac, chosen: "harbor")
         let ready = ["harbor", "lighthouse"].map { ProjectSummary(name: $0, containerStatus: .known(.running), template: .known(.ready)) }
         let listed = model.projectsListed(.success(ProjectList(projects: ready, total: 2)))
         let harbor = [row("dock", "harbor", .running, "uday"), row("pier", "harbor", .stopped, "uday"), row("quay", "harbor", .running, "ana")]
@@ -267,7 +267,7 @@ import Testing
     /// row still chosen.
     @Test func aStopOnTheChosenRowKeepsTheScroll() throws {
         let row = { (name: String, state: WorkspaceState, owner: String) in WorkspaceRow(name: name, instance: "harbor-\(name)", state: .known(state), owner: owner) }
-        var model = WorkspacesModel(person: WorkspacesViewTests.uday, chosen: "harbor")
+        var model = WorkspacesModel(person: WorkspacesViewTests.uday, on: .mac, chosen: "harbor")
         let ready = ["harbor", "lighthouse", "demo"].map { ProjectSummary(name: $0, containerStatus: .known(.running), template: .known(.ready)) }
         let listed = model.projectsListed(.success(ProjectList(projects: ready, total: 3)))
         let harbor = [row("dock", .running, "uday"), row("pier", .stopped, "uday"), row("quay", .running, "ana")]

@@ -23,7 +23,7 @@ import Testing
 
     /// The model with both projects listed, harbor chosen and listed, and `open` open beside it.
     static func model(open: [String] = []) throws -> WorkspacesModel {
-        var model = WorkspacesModel(person: uday, chosen: "harbor", expanded: open)
+        var model = WorkspacesModel(person: uday, on: .mac, chosen: "harbor", expanded: open)
         let listed = model.projectsListed(.success(two))
         let first = try #require(listed)
         model.listed(harbor(), request: first, at: at)
@@ -129,14 +129,14 @@ import Testing
     /// 4: the projects open are the person's arrangement, kept by the app; the project chosen last
     /// opens too at launch.
     @Test func whichProjectsAreOpenIsRemembered() throws {
-        var model = WorkspacesModel(person: Self.uday, chosen: "harbor", expanded: ["lighthouse"])
+        var model = WorkspacesModel(person: Self.uday, on: .mac, chosen: "harbor", expanded: ["lighthouse"])
         #expect(model.expanded == ["harbor", "lighthouse"])
         model.collapse("harbor")
         #expect(model.expanded == ["lighthouse"])
         _ = model.expand("harbor")
         #expect(model.expanded == ["harbor", "lighthouse"])
-        #expect(WorkspacesModel(person: Self.uday, chosen: "/Users/ud", expanded: ["lighthouse"]).expanded == ["lighthouse"])
-        #expect(WorkspacesModel(person: Self.uday).expanded.isEmpty)
+        #expect(WorkspacesModel(person: Self.uday, on: .mac, chosen: "/Users/ud", expanded: ["lighthouse"]).expanded == ["lighthouse"])
+        #expect(WorkspacesModel(person: Self.uday, on: .mac).expanded.isEmpty)
     }
 
     /// 5: a listing that fails says so under its project, keeping what it listed before and every
@@ -289,14 +289,14 @@ import Testing
     /// 4: a project no longer listed is no longer open, so the arrangement kept holds only projects
     /// that are.
     @Test func aProjectNoLongerListedIsNoLongerOpen() throws {
-        var model = WorkspacesModel(person: Self.uday, chosen: "harbor", expanded: ["gone", "lighthouse"])
+        var model = WorkspacesModel(person: Self.uday, on: .mac, chosen: "harbor", expanded: ["gone", "lighthouse"])
         model.projectsListed(.success(Self.two))
         #expect(model.expanded == ["harbor", "lighthouse"])
     }
 
     /// 4: the listing that chooses a project just created prunes the arrangement too.
     @Test func theListingThatChoosesACreatedProjectPrunesTheOpenOnes() throws {
-        var model = WorkspacesModel(person: Self.uday, chosen: "harbor", expanded: ["gone"])
+        var model = WorkspacesModel(person: Self.uday, on: .mac, chosen: "harbor", expanded: ["gone"])
         model.projectCreated("lighthouse")
         let request = model.projectsListed(.success(Self.two))
         #expect(request.flatMap(model.project(of:)) == "lighthouse" && model.expanded == ["harbor"], "open: \(model.expanded)")

@@ -36,7 +36,7 @@ final class Reached: Sendable {
     static func welcome(
         _ transport: any Transport, defaults: UserDefaults = ReattachTests.defaults(), passkey: Signs = Signs(), reached: Reached = Reached()
     ) throws -> WelcomeView {
-        let account = Account(authenticator: passkey, vault: MemoryVaultOf(), reachWithin: .seconds(Patience.answer)) { plane in
+        let account = Account(authenticator: passkey, vault: MemoryVaultOf(), on: .mac, reachWithin: .seconds(Patience.answer)) { plane in
             reached.note(plane)
             return transport
         }
@@ -158,7 +158,7 @@ final class Reached: Sendable {
         transport.release()
         await welcome.flow.underWay?.value
         #expect(welcome.flow.standing?.fde == "uday", "enrolling stopped before signing in")
-        #expect(SignInMemory(defaults).welcome.title == "Welcome back, Uday")
+        #expect(SignInMemory(defaults).welcome(on: .mac).title == "Welcome back, Uday")
     }
 
     /// A ticket the server refuses leaves the field empty with its placeholder, and the refusal
@@ -256,7 +256,7 @@ final class Reached: Sendable {
         let half = 0.5 / Double(window.backingScaleFactor)
         let space = Double((" " as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: Look.Step.footnote.points)]).width)
         let plane = try ControlPlane(address: "sail.example.com")
-        let screens = [Welcome(plane: nil, person: nil), Welcome(plane: plane, person: nil), Welcome(plane: plane, person: RememberedSignIn(handle: "mara", name: "Mara Quill"))]
+        let screens = [Welcome(plane: nil, person: nil, on: .mac), Welcome(plane: plane, person: nil, on: .mac), Welcome(plane: plane, person: RememberedSignIn(handle: "mara", name: "Mara Quill"), on: .mac)]
         for screen in screens {
             welcome.show(screen)
             for line in [welcome.quietLine, welcome.chip.row, welcome.chipUnder.row] {
@@ -431,7 +431,7 @@ final class Reached: Sendable {
         let (welcome, window) = try Self.shown(RecordedServer([]))
         defer { window.orderOut(nil) }
         for address in ["http://127.0.0.1:7979", "http://127.0.0.1:7980", "http://10.0.0.2:7443", "sail.example.com", "sail.example.com:7443", "box.ts.net"] {
-            welcome.show(Welcome(plane: try ControlPlane(address: address), person: nil))
+            welcome.show(Welcome(plane: try ControlPlane(address: address), person: nil, on: .mac))
             welcome.layoutSubtreeIfNeeded()
             let host = try #require(Self.host(in: welcome.chip))
             let words = Double(host.attributedStringValue.size().width), insets = host.alignmentRectInsets
@@ -441,7 +441,7 @@ final class Reached: Sendable {
                 "\(address): the host is \(host.frame.width) wide for \(words) of words and \(insets.left + insets.right) of insets (its cell asks \(host.cell?.cellSize.width ?? 0), its intrinsic \(host.intrinsicContentSize.width)); the chip is \(welcome.chip.frame.width) for its intrinsic \(welcome.chip.intrinsicContentSize.width), its row \(welcome.chip.row.frame.width); cut \(cut); scale \(window.backingScaleFactor)"
             )
         }
-        welcome.show(Welcome(plane: try ControlPlane(address: "https://" + String(repeating: "h", count: 60) + ".example.com"), person: nil))
+        welcome.show(Welcome(plane: try ControlPlane(address: "https://" + String(repeating: "h", count: 60) + ".example.com"), person: nil, on: .mac))
         welcome.layoutSubtreeIfNeeded()
         let long = try #require(Self.host(in: welcome.chip)), column = welcome.convert(welcome.column.bounds, from: welcome.column)
         #expect(long.lineBreakMode == .byTruncatingMiddle && Double(long.frame.width) < Double(long.attributedStringValue.size().width), "a host longer than the column is not cut")
@@ -463,9 +463,9 @@ final class Reached: Sendable {
         let (welcome, window) = try Self.shown(RecordedServer([]))
         defer { window.orderOut(nil) }
         let plane = try ControlPlane(address: "sail.example.com")
-        for screen in [Welcome(plane: nil, person: nil), Welcome(plane: plane, person: nil), Welcome(plane: plane, person: Self.uday)] {
+        for screen in [Welcome(plane: nil, person: nil, on: .mac), Welcome(plane: plane, person: nil, on: .mac), Welcome(plane: plane, person: Self.uday, on: .mac)] {
             welcome.show(screen)
-            #expect(welcome.primary.title == screen.primary && welcome.link.title == screen.other.link, "\(screen.title): \(welcome.primary.title), \(welcome.link.title)")
+            #expect(welcome.primary.title == screen.primary && welcome.link.title == screen.other?.link, "\(screen.title): \(welcome.primary.title), \(welcome.link.title)")
         }
     }
 
@@ -474,7 +474,7 @@ final class Reached: Sendable {
         let plane = try! ControlPlane(address: "sail.example.com"), mara = RememberedSignIn(handle: "mara", name: "Mara Quill")
         var all: [(String, Welcome)] = []
         func state(_ name: String, _ change: (inout Welcome) -> Void) {
-            var welcome = Welcome(plane: nil, person: nil)
+            var welcome = Welcome(plane: nil, person: nil, on: .mac)
             change(&welcome)
             all.append((name, welcome))
         }

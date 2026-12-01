@@ -9,7 +9,8 @@ import Synchronization
 /// Looks at the thread that made it every ``interval``, from a real-time thread of its own, and
 /// keeps each look (``ThreadLook``: its run state, its CPU time and, while it is runnable, this
 /// process's CPU time and the machine's CPU ticks), the evidence ``MachineShare`` excuses a wait on, until stopped. Only on
-/// Darwin; elsewhere it looks at nothing, so nothing is excused.
+/// macOS, where the drive and the benches measure (libproc, which reads other processes, is
+/// macOS's alone); elsewhere it looks at nothing, so nothing is excused.
 public final class Looker: Sendable {
     /// How often it looks.
     public static let interval = 0.005
@@ -27,7 +28,7 @@ public final class Looker: Sendable {
 
     /// Watches the calling thread, its looks timed by `now`.
     public init(now: @escaping @Sendable () -> Double) {
-        #if canImport(Darwin)
+        #if os(macOS)
         let watched = mach_thread_self()
         let looker = Thread { [self] in
             let me = mach_thread_self()
@@ -67,7 +68,7 @@ public final class Looker: Sendable {
     }
 }
 
-#if canImport(Darwin)
+#if os(macOS)
 /// The Mach calls a look is made of.
 public enum Mach {
     /// A look at `thread` at `time`; nil when `thread_info` fails: a missing look is missing

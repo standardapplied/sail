@@ -1,3 +1,5 @@
+import SailAPI
+
 /// Who holds a runner session's keyboard, as this client reads the host's `WriterChanged`, which
 /// says whether the keyboard is this connection's: two clients of one person, or someone else
 /// taking it in the same moment as Take Keyboard, are each told truly which of them types.
@@ -11,8 +13,12 @@ public struct Keyboard: Equatable, Sendable {
     /// The session's opener, once known: a free keyboard is said only to someone else, since the
     /// opener's typing takes it.
     public var opener: String?
+    /// The device this client runs on, which the words name.
+    private let device: Device
 
-    public init() {}
+    public init(on device: Device) {
+        self.device = device
+    }
 
     /// The host said `writer` holds the keyboard, `yours` when it is this client; `me` is the person
     /// this client is.
@@ -35,11 +41,11 @@ public struct Keyboard: Equatable, Sendable {
     }
 
     /// What the pane says while the keyboard is elsewhere: where it went when this person took it
-    /// (the host tells only that it is them, not which window or Mac), and who has it when someone
+    /// (the host tells only that it is them, not which window or device), and who has it when someone
     /// else did.
     public var said: String? {
         guard let elsewhere else { return free && opener.map { $0 != me } == true ? "No one holds the keyboard." : nil }
-        guard elsewhere != me else { return "Typing here is paused: you took the keyboard in another window or on another Mac." }
+        guard elsewhere != me else { return "Typing here is paused: you took the keyboard \(device.elsewhere)." }
         return "Typing here is paused: the keyboard is with \(elsewhere) now."
     }
 
@@ -47,6 +53,6 @@ public struct Keyboard: Equatable, Sendable {
     /// session going on there: nil while it is here or no one holds it.
     public func stillRunning(_ tab: String) -> String? {
         guard let elsewhere else { return nil }
-        return "\(tab) is still running: the keyboard is with \(elsewhere == me ? "your other window or Mac" : elsewhere)."
+        return "\(tab) is still running: the keyboard is with \(elsewhere == me ? device.yourOther : elsewhere)."
     }
 }

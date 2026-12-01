@@ -426,7 +426,7 @@ public enum NewSessionWords {
     /// fit go whole from the end; a key is never cut.
     public static func hint(_ holder: Holder, modes: Bool, typed: String = "", fits: (String) -> Bool = { _ in true }) -> String {
         guard holder != .none else { return "" }
-        let keys = typed.isEmpty ? (holder == .rows ? ["↑↓ choose"] : []) + (modes ? ["⌘M mode"] : []) : holder == .rows ? ["⌫ widen"] : []
+        let keys = typed.isEmpty ? (holder == .rows ? ["↑↓ choose"] : []) + (modes ? Shortcut.said("m", command: true).map { ["\($0) mode"] } ?? [] : []) : holder == .rows ? ["⌫ widen"] : []
         guard !typed.isEmpty else { return (0 ... keys.count).reversed().map { keys.prefix($0).joined(separator: " · ") }.first(where: fits) ?? "" }
         let cuts = [typed] + (1 ..< typed.count).reversed().map { String(typed.prefix($0)) + "…" }
         let said = cuts.map { (["“\u{2068}\($0)\u{2069}”"] + keys).joined(separator: " · ") }

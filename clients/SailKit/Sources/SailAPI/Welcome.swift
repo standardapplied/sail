@@ -51,9 +51,9 @@ public struct SignInMemory {
         defaults.data(forKey: Self.key(plane)).flatMap { try? JSONDecoder().decode(RememberedSignIn.self, from: $0) }
     }
 
-    /// The screen this Mac opens on, from what it remembers alone.
-    public var welcome: Welcome {
-        Welcome(plane: plane, person: plane.flatMap(signIn(at:)))
+    /// The screen `device` opens on, from what it remembers alone.
+    public func welcome(on device: Device) -> Welcome {
+        Welcome(plane: plane, person: plane.flatMap(signIn(at:)), on: device)
     }
 
     private static func key(_ plane: ControlPlane) -> String {
@@ -126,10 +126,13 @@ public struct Welcome: Equatable, Sendable {
     /// unreachable, nil when not yet asked.
     public private(set) var answers: Bool?
     private var endedOn: Date?
+    /// The device the screens name.
+    public let device: Device
 
-    public init(plane: ControlPlane?, person: RememberedSignIn?) {
+    public init(plane: ControlPlane?, person: RememberedSignIn?, on device: Device) {
         self.plane = plane
         self.person = person
+        self.device = device
         screen = plane == nil ? .address : person == nil ? .ticket : .back
     }
 
@@ -208,14 +211,14 @@ public struct Welcome: Equatable, Sendable {
     public var title: String {
         switch screen {
         case .address: "Welcome to Sail"
-        case .ticket: "Enroll this Mac"
+        case .ticket: "Enroll \(device.this)"
         case .back: person?.firstName.map { "Welcome back, \($0)" } ?? "Welcome back"
         }
     }
 
     public var lede: String {
         switch screen {
-        case .address: "Run Claude Code, Codex and your shells in workspaces that keep going when you close the lid. Start with your team's control plane."
+        case .address: "Run Claude Code, Codex and your shells in workspaces that \(device.keepGoing). Start with your team's control plane."
         case .ticket: "Your admin gives you a one-time ticket. Paste it here and Sail creates your passkey, kept in iCloud Keychain, then signs you in."
         case .back: "Sign in to \(host) with your passkey."
         }
@@ -264,30 +267,40 @@ public struct Welcome: Equatable, Sendable {
 
     public var note: Note? {
         switch stage {
-        case .creating?: Note(created: false, words: "Confirm with Touch ID to create your passkey.")
+        case .creating?: Note(created: false, words: "Confirm with \(device.unlock) to create your passkey.")
         case let .signingAfterEnrolling(handle)?: Note(created: true, words: "Passkey created for @\(handle). Confirm once more to sign in.")
-        case .signingIn?: Note(created: false, words: "Confirm with Touch ID.")
+        case .signingIn?: Note(created: false, words: "Confirm with \(device.unlock).")
         case .connecting?, nil: nil
         }
     }
 
-    /// The quiet line on `screen`, as its link is made with its words.
-    public static func other(_ screen: Screen) -> Other {
+    /// The quiet line's link on `screen`, as its button is made with its words.
+    public static func link(_ screen: Screen) -> String {
         switch screen {
-        case .address: Other(before: "No control plane yet?", link: "Open Terminals", after: "for shells on this Mac.")
-        case .ticket: Other(before: "Already enrolled?", link: primary(.back), after: nil)
-        case .back: Other(before: "New on this Mac?", link: "Enroll with a Ticket", after: nil)
+        case .address: "Open Terminals"
+        case .ticket: primary(.back)
+        case .back: "Enroll with a Ticket"
         }
     }
 
-    public var other: Other {
-        Self.other(screen)
+    /// The quiet line on `screen` on `device`; none under the address but on a device with shells
+    /// of its own, which is all that line offers.
+    public static func other(_ screen: Screen, on device: Device) -> Other? {
+        switch screen {
+        case .address: device.hasLocalShells ? Other(before: "No control plane yet?", link: link(screen), after: "for shells on \(device.this).") : nil
+        case .ticket: Other(before: "Already enrolled?", link: link(screen), after: nil)
+        case .back: Other(before: "New on \(device.this)?", link: link(screen), after: nil)
+        }
+    }
+
+    public var other: Other? {
+        Self.other(screen, on: device)
     }
 
     /// The refusal's sentence and the line under it, its remedy where it has one: what stands under
     /// the field it is about.
     public var said: [String] {
-        Array(refusal?.lines.prefix(2) ?? [])
+        Array(refusal?.lines(on: device).prefix(2) ?? [])
     }
 
     public var banner: String? {

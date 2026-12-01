@@ -38,14 +38,15 @@ public struct Tab: Hashable, Sendable {
 /// or chat. Each operation returns what it opened or closed and leaves the value whole (the spec's
 /// W1).
 public struct Workbench: Hashable, Sendable {
-    /// What a tab is called when nobody named it and its program said nothing.
-    public static let untitled = "This Mac"
+    /// What a tab is called when nobody named it and its program said nothing, which only a tab on
+    /// this Mac can be: a workspace's is called by its place.
+    public static let untitled = Device.mac.thisAtStart
     /// What a chat is called before it has a title.
     public static let newChat = "New chat"
 
     public private(set) var tabs: [Tab] = []
     /// This Mac's workspaces, Home first: a pane of this Mac's is in the one holding the folder its
-    /// shell opened in (``LocalWorkspaces/holder(of:in:)``), and its tab is called by it. Changed
+    /// shell opened in (``LocalWorkspace/holder(of:in:)``), and its tab is called by it. Changed
     /// (a restore's tabs told them, a folder added or removed), each unnamed tab now called anew is
     /// numbered again among the tabs called so, in their order: "sail", "sail 2".
     public var localWorkspaces: [LocalWorkspace] = [] {
@@ -468,7 +469,7 @@ public struct Workbench: Hashable, Sendable {
 
     /// This Mac's workspace `pane` is in; nil for a pane on the runner, or with none listed.
     public func localWorkspace(of pane: Pane) -> LocalWorkspace? {
-        pane.place.onRunner ? nil : LocalWorkspaces.holder(of: pane.place.folder, in: localWorkspaces)
+        pane.place.onRunner ? nil : LocalWorkspace.holder(of: pane.place.folder, in: localWorkspaces)
     }
 
     /// Numbers `tab` by its `focused` pane's workspace, or as ``untitled``: the least number no
