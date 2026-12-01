@@ -385,7 +385,7 @@ final class FilesPanel: NSView {
         rowSets += 1
         rebuilding = true
         let entries = shownEntries(rows, new: new)
-        scroll.keepingScroll { if fresh { list.entries = entries } else { list.apply(entries, changed: changed) } }
+        if fresh { scroll.keepingScroll { list.entries = entries } } else { list.apply(entries, changed: changed) }
         rebuilding = false
         named(focus: focus)
         keepChoice(in: rows, place: place)

@@ -121,26 +121,14 @@ import Testing
     }
 
     /// Minor 1: the open create row is brought into view as it opens, not on every redraw: scrolled
-    /// away from it, a refresh leaves the scroll where the person put it. Each move of the list while
-    /// the row opens is said with the calls that made it: macOS 15 has moved it a row's average height
-    /// (36.6 pt) there, and only its run names which call does.
+    /// away from it, a refresh leaves the scroll where the person put it.
     @Test func anOpenCreateRowDoesNotPullTheListBack() async throws {
         let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
         defer { window.orderOut(nil) }
         view.shown()
         #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
         let scroll = try #require(view.project.listScroll)
-        nonisolated(unsafe) var moves: [String] = []
-        nonisolated(unsafe) let clip = scroll.contentView
-        clip.postsBoundsChangedNotifications = true
-        let watch = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil) { _ in
-            let top = MainActor.assumeIsolated { Double(clip.bounds.minY) }
-            let calls = Thread.callStackSymbols.dropFirst(2).prefix(16).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ") }
-            moves.append("to \(top) pt by " + calls.joined(separator: " < "))
-        }
         view.project.on(.newWorkspace)
-        NotificationCenter.default.removeObserver(watch)
-        print("workspaces: opening the create row moved the list \(moves.count) times\n" + moves.joined(separator: "\n"))
         view.layoutSubtreeIfNeeded()
         #expect(abs(Double(scroll.contentView.bounds.minY)) < 0.5, "the create row opened out of view")
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
@@ -151,11 +139,13 @@ import Testing
     }
 
     /// The create row opened from part way down the list is shown with the Yours head at the list's
-    /// top and its field holding the keys, placed after the field took them: macOS 15 moved the list
-    /// a row's average height (36.6 pt, CI on a43352f16) while the field, in the row just inserted,
-    /// was laid out and given the keys, after a placement made before; that move is made here by
-    /// hand, so every OS sees it.
-    @Test func theCreateRowIsPlacedAfterItsFieldTakesTheKeys() async throws {
+    /// top and its field holding the keys, though the table, placing its rows again after the insert
+    /// from an estimate of their heights, moves the list a row's average height (36.6 pt): in the
+    /// layout pass the insert runs while the list is still scrolled (made here inside the pass,
+    /// ``EstimateMove``, for every OS), and as it is sent to its top (macOS 26 does it here). The
+    /// move in a pass at the list's top, as the field is given the keys (macOS 15, CI on 64d6c4775),
+    /// is made in `RowsTests.whatShowsStaysAcrossAnApply` at rest.
+    @Test func theCreateRowOpensAtTheTopThoughTheTablesLayoutMovesTheList() async throws {
         let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
         defer { window.orderOut(nil) }
         view.shown()
@@ -164,16 +154,155 @@ import Testing
         let scroll = try #require(view.project.listScroll), list = view.project.list
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
         scroll.reflectScrolledClipView(scroll.contentView)
-        window.onFirstResponder = { responder in
-            guard responder === view.project.field.field else { return }
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: 36.6))
-            scroll.reflectScrolledClipView(scroll.contentView)
-        }
-        view.project.on(.newWorkspace)
-        window.onFirstResponder = { _ in }
+        let moved = EstimateMove.around(list) { view.project.on(.newWorkspace) }
         view.layoutSubtreeIfNeeded()
+        #expect(moved, "no layout pass came as the create row opened")
         #expect(view.project.fieldHasKeys, "the field never took the keys: \(String(describing: window.firstResponder))")
         #expect(abs(Double(list.visibleRect.minY) - Double(list.rect(ofRow: 0).minY)) < 0.5, "the create row opened with the list's top at \(list.visibleRect.minY) pt, the Yours head at \(list.rect(ofRow: 0).minY) pt")
+    }
+
+    /// `list` scrolled `down` pt, then `arrive`: the row that was at its top, and how far it moved from
+    /// there; 0, it stayed. A list held at its old offset instead moves it by the rows that came.
+    static func topMoved(_ list: SailList, down: Double, _ arrive: () throws -> Void) throws -> (id: String, by: Double) {
+        let scroll = try #require(list.enclosingScrollView)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: down))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        list.window?.contentView?.layoutSubtreeIfNeeded()
+        #expect(abs(Double(list.visibleRect.minY) - down) < 0.5, "the list did not scroll \(down) pt down: \(list.visibleRect.minY)")
+        let row = list.row(at: NSPoint(x: 1, y: list.visibleRect.minY)), id = try #require(SailList.id(list.entries[row]))
+        let into = Double(list.visibleRect.minY - list.rect(ofRow: row).minY)
+        try arrive()
+        list.window?.contentView?.layoutSubtreeIfNeeded()
+        let now = try #require(list.entries.firstIndex { SailList.id($0) == id }, "\(id) went")
+        return (id, Double(list.visibleRect.minY - list.rect(ofRow: now).minY) - into)
+    }
+
+    /// Another Mac's new workspace arrives above the rows in view: the row at the list's top stays
+    /// where it was, the new one above, out of view.
+    @Test func aWorkspaceArrivingAboveLeavesTheRowAtTheTopInPlace() throws {
+        func page(_ names: [String]) throws -> WorkspacesModel.Page {
+            try #require(WorkspacesViewTests.page(names.map { WorkspaceRow(name: $0, instance: "harbor-" + $0, state: .known(.running), owner: "uday") }))
+        }
+        let names = (1 ... 30).map { String(format: "ws-%02d", $0) }
+        let (project, window) = try WorkspacesViewTests.project(width: 1024 - Rail.width - 4 - LeftPanel.width.standard)
+        defer { window.orderOut(nil) }
+        project.render(try page(names))
+        let top = try Self.topMoved(project.list, down: 300) { project.render(try page(["ws-00"] + names)) }
+        #expect(abs(top.by) < 0.5, "\(top.id), at the list's top, moved \(top.by) pt as ws-00 arrived above it")
+    }
+
+    /// After another Mac's workspace arrives above the rows in view, or after a refresh that brought
+    /// none, the scrolled list keeps the scroll the table makes as it prepares the rows coming into
+    /// view and measures those it placed by their estimate (``EstimateMove``): it holds the rows
+    /// shown in place while the person scrolls by a distance.
+    @Test(arguments: [true, false])
+    func aScrolledListKeepsTheTablesScrollAfterARefresh(_ arrives: Bool) throws {
+        func page(_ names: [String]) throws -> WorkspacesModel.Page {
+            try #require(WorkspacesViewTests.page(names.map { WorkspaceRow(name: $0, instance: "harbor-" + $0, state: .known(.running), owner: "uday") }))
+        }
+        let names = (1 ... 30).map { String(format: "ws-%02d", $0) }
+        let (project, window) = try WorkspacesViewTests.project(width: 1024 - Rail.width - 4 - LeftPanel.width.standard)
+        defer { window.orderOut(nil) }
+        project.render(try page(names))
+        let scroll = try #require(project.list.enclosingScrollView)
+        _ = try Self.topMoved(project.list, down: 300) { project.render(try page(arrives ? ["ws-00"] + names : names)) }
+        let before = scroll.contentView.bounds.minY
+        let moved = EstimateMove.around(project.list, by: 40, in: .prepareContent) {
+            project.list.prepareContent(in: project.list.visibleRect.offsetBy(dx: 0, dy: 40))
+        }
+        #expect(moved, "the table prepared no rows")
+        #expect(abs(scroll.contentView.bounds.minY - before - 40) < 0.5, "the table's 40 pt from \(before) pt left the list at \(scroll.contentView.bounds.minY) pt")
+    }
+
+    /// A refresh leaves the list where the person scrolled it, the chosen row out of view: the
+    /// choice is kept where it stands, not scrolled back to.
+    @Test func aRefreshLeavesTheChosenRowWhereItWasScrolledAway() async throws {
+        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
+        defer { window.orderOut(nil) }
+        view.shown()
+        #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
+        view.layoutSubtreeIfNeeded()
+        let scroll = try #require(view.project.listScroll)
+        view.project.list.choose("ws-01")
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        await view.refresh()
+        view.layoutSubtreeIfNeeded()
+        #expect(view.project.list.chosen == "ws-01", "the refresh lost the choice: \(view.project.list.chosen ?? "nothing")")
+        #expect(abs(Double(scroll.contentView.bounds.minY) - 300) < 0.5, "a refresh scrolled the list to \(scroll.contentView.bounds.minY) pt, back to the chosen row")
+    }
+
+    /// `names` listed as the control plane's projects in `model`.
+    static func listed(_ names: [String], into model: inout WorkspacesModel) {
+        _ = model.projectsListed(.success(ProjectList(projects: names.map { ProjectSummary(name: $0, containerStatus: .known(.running), template: .known(.ready)) }, total: names.count)))
+    }
+
+    /// A side panel showing `count` projects, in a window on screen 400 pt tall, and its model.
+    static func panel(_ count: Int) throws -> (LeftPanel, WorkspacesModel, NSWindow) {
+        var model = WorkspacesModel(person: WorkspacesViewTests.uday, on: .mac)
+        listed((1 ... count).map { String(format: "project-%02d", $0) }, into: &model)
+        let panel = LeftPanel(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = panel
+        window.orderFront(nil)
+        panel.render(model.panel)
+        return (panel, model, window)
+    }
+
+    /// Another project arrives above the side panel's rows in view: the row at its top stays where
+    /// it was.
+    @Test func aProjectArrivingAboveLeavesThePanelsTopRowInPlace() throws {
+        let (panel, first, window) = try Self.panel(30)
+        var model = first
+        defer { window.orderOut(nil) }
+        let top = try Self.topMoved(panel.list, down: 300) {
+            Self.listed(["project-00"] + (1 ... 30).map { String(format: "project-%02d", $0) }, into: &model)
+            panel.render(model.panel)
+        }
+        #expect(abs(top.by) < 0.5, "\(top.id), at the panel's top, moved \(top.by) pt as project-00 arrived above it")
+    }
+
+    /// `scroll` sent to the end of its rows as far as it reaches straight after they came, before the
+    /// window lays it out, as a wheel does (drive step `w21-the-panel-scrolled-part-way`); then the
+    /// window laid out: where it was aimed, where it is, and where the end of its rows now is.
+    static func scrolledToItsEnd(_ scroll: NSScrollView) -> (aimed: Double, at: Double, end: Double) {
+        func end() -> Double { Double(scroll.documentView?.frame.height ?? 0) - Double(scroll.contentSize.height) }
+        let aimed = end()
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: aimed))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        scroll.window?.contentView?.layoutSubtreeIfNeeded()
+        return (aimed, Double(scroll.contentView.bounds.minY), end())
+    }
+
+    /// Projects come to a side panel that showed three, so its rows now run past it: a scroll to
+    /// their end as soon as they came reaches it, the panel's height already the room it has, not
+    /// its three rows'.
+    @Test func thePanelReachesItsNewEndAsSoonAsProjectsCame() throws {
+        let (panel, first, window) = try Self.panel(3)
+        var model = first
+        defer { window.orderOut(nil) }
+        panel.layoutSubtreeIfNeeded()
+        Self.listed((1 ... 20).map { String(format: "project-%02d", $0) }, into: &model)
+        panel.render(model.panel)
+        let end = Self.scrolledToItsEnd(panel.scroll)
+        #expect(end.aimed > 0 && abs(end.at - end.aimed) < 0.5 && abs(end.at - end.end) < 0.5, "a scroll to the panel's end, \(end.aimed) pt as twenty projects came, ended at \(end.at) pt of \(end.end) pt")
+    }
+
+    /// Workspaces come to a list that showed three, so its rows now run past its frame: a scroll to
+    /// their end as soon as they came reaches it, the frame already the room it has, not its three
+    /// rows'; with a banner said over the page in the same answer too, which takes some of the room.
+    @Test(arguments: [false, true])
+    func theListReachesItsNewEndAsSoonAsWorkspacesCame(_ banner: Bool) throws {
+        func page(_ count: Int, refused: String? = nil) throws -> WorkspacesModel.Page {
+            try #require(WorkspacesViewTests.page((1 ... count).map { WorkspaceRow(name: String(format: "ws-%02d", $0), instance: String(format: "harbor-ws-%02d", $0), state: .known(.running), owner: "uday") }, refused: refused))
+        }
+        let (project, window) = try WorkspacesViewTests.project(width: 1024 - Rail.width - 4 - LeftPanel.width.standard)
+        defer { window.orderOut(nil) }
+        project.render(try page(3))
+        project.layoutSubtreeIfNeeded()
+        project.render(try page(30, refused: banner ? "That folder is not a workspace." : nil))
+        let end = Self.scrolledToItsEnd(try #require(project.listScroll))
+        #expect(end.aimed > 0 && abs(end.at - end.aimed) < 0.5 && abs(end.at - end.end) < 0.5, "a scroll to the list's end, \(end.aimed) pt as thirty workspaces came, ended at \(end.at) pt of \(end.end) pt")
     }
 
     /// R2-1: a half-typed name survives the create row being scrolled out of the window and back

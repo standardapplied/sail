@@ -548,6 +548,48 @@ import Testing
         #expect(panel.list.chosen == Self.root + "/b.txt", "a.txt gone with no folder shown, the choice did not move to the row in its place: \(panel.list.chosen ?? "nothing")")
     }
 
+    /// A file arriving above the tree's rows in view leaves the row at its top where it was.
+    @Test func aFileArrivingAboveLeavesTheTreesTopRowInPlace() throws {
+        let names = (10 ..< 50).map { "berth-\($0).json" }
+        let panel = try Self.played(names.map(Self.file))
+        let window = NSWindow(contentRect: panel.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = panel
+        window.orderFront(nil)
+        let top = try WorkspacesScrollTests.topMoved(panel.list, down: 300) {
+            panel.heard(.frame(.filesChanged(paths: [FileName(Self.root)])))
+            panel.heard(.frame(.filesListing(FileListing(id: 2, version: "v2", entries: (["berth-0.json"] + names).map(Self.file), more: false, truncated: false))))
+        }
+        #expect(panel.list.entries.count == names.count + 1, "berth-0.json was not listed: \(panel.list.entries.count) rows")
+        #expect(abs(top.by) < 0.5, "\(top.id), at the tree's top, moved \(top.by) pt as berth-0.json arrived above it")
+    }
+
+    /// A folder scrolled into, its rows filling the view, removed whole (`rm -rf build/`): the gap
+    /// closes where the person was, the row after the folder at the top of the view and the row above
+    /// the folder right above it; no row after it is hidden above the view, and the tree never jumps.
+    @Test func aFolderRemovedWholeFromUnderTheViewClosesTheGap() throws {
+        let files = (0 ..< 40).map { Self.file("a-\($0).txt") }, above = Self.root + "/k"
+        let panel = try Self.played([Self.folder("k"), Self.folder("m")] + files)
+        let window = NSWindow(contentRect: panel.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = panel
+        window.orderFront(nil)
+        panel.toggle(FileName(Self.root + "/m"))
+        panel.heard(.frame(.filesListing(FileListing(id: 2, version: "m1", entries: (0 ..< 60).map { Self.file("b-\($0).txt") }, more: false, truncated: false))))
+        let list = panel.list, scroll = try #require(list.enclosingScrollView), row = try #require(list.entries.firstIndex { SailList.id($0) == above })
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: Double(list.rect(ofRow: row + 4).minY)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let shown = Range(list.rows(in: list.visibleRect)) ?? 0 ..< 0
+        #expect(!shown.isEmpty && shown.allSatisfy { SailList.id(list.entries[$0])?.hasPrefix(Self.root + "/m/") == true }, "the view does not show only m's rows: \(shown.map { SailList.id(list.entries[$0]) ?? "-" })")
+        panel.heard(.frame(.filesChanged(paths: [FileName(Self.root)])))
+        panel.heard(.frame(.filesListing(FileListing(id: 3, version: "v2", entries: [Self.folder("k")] + files, more: false, truncated: false))))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let now = try #require(list.entries.firstIndex { SailList.id($0) == above }), top = list.visibleRect.minY
+        #expect(list.numberOfRows == 41 && SailList.id(list.entries[now + 1]) == Self.root + "/a-0.txt", "m's rows were not removed: \(list.numberOfRows) rows")
+        #expect(abs(Double(list.rect(ofRow: now + 1).minY - top)) < 0.5 && abs(Double(list.rect(ofRow: now).maxY - top)) < 0.5, "a-0 at \(list.rect(ofRow: now + 1).minY - top) pt from the view's top, k ending at \(list.rect(ofRow: now).maxY - top) pt")
+    }
+
     /// Calm: a tick, or a beat with nothing changed, makes no row and draws no line.
     @Test func aTickThatChangesNothingTouchesNoView() throws {
         let panel = try Self.played((0 ..< 40).map { Self.file("berth-\($0).json") })

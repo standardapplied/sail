@@ -191,7 +191,9 @@ package final class LeftPanel: NSView {
     /// before they are listed, skeleton rows in their place, or why none could be with Try Again.
     /// Only rows that changed are made again (a folder added, removed, gone or back included), so a
     /// press on another row's control goes on; the rows are filled afresh only in a new look or with
-    /// the control plane's head changed.
+    /// the control plane's head changed. Its scroll view, as tall as the rows up to the room it has,
+    /// is sized to new rows at once, not at the window's next layout pass, so a scroll before that
+    /// pass reaches their end.
     func render(_ panel: WorkspacesModel.Panel) {
         shown = panel
         let failed = !panel.listed && panel.emptyLine != nil
@@ -218,8 +220,10 @@ package final class LeftPanel: NSView {
             if head {
                 list.entries = entries
             } else {
-                scroll.keepingScroll { list.apply(entries, changed: Set(kinds.filter { id, kind in before[id].map { $0 != kind } ?? false }.keys)) }
+                list.apply(entries, changed: Set(kinds.filter { id, kind in before[id].map { $0 != kind } ?? false }.keys))
             }
+            needsLayout = true
+            layoutSubtreeIfNeeded()
         }
         let chosen = chosenID(panel)
         if list.chosen != chosen {

@@ -313,6 +313,179 @@ import Testing
         #expect(list.chosen == "w0" && near(scroll.contentView.bounds.origin.y, away), "new rows scrolled back to the chosen one")
     }
 
+    /// Thirty rows under a head with a change: a row inserted under the head, or above it, the first
+    /// row removed, the first six (down to the row at the top of the list scrolled 300 pt), every row
+    /// shown at 300 pt with some under them and the first (ws-6 to ws-14, ws-1), with the row above
+    /// them too (ws-5), or with every row above them and the head, the second made taller (gone and
+    /// back whole), or the last five removed; and the rows `apply` names.
+    static func changed(_ change: String) -> (entries: [SailList.Entry], changed: Set<String>) {
+        var ids = (1 ... 30).map { "ws-\($0)" }, changed: Set<String> = []
+        switch change {
+        case "insert", "above": ids.insert("new", at: 0)
+        case "removal": ids.removeFirst()
+        case "gone": ids.removeFirst(6)
+        case "shown gone":
+            ids.removeSubrange(5 ..< 14)
+            ids.removeFirst()
+        case "shown and one above gone":
+            ids.removeSubrange(4 ..< 14)
+            ids.removeFirst()
+        case "shown and all above gone": ids.removeFirst(14)
+        case "end": ids.removeLast(5)
+        case "change": changed = ["ws-2"]
+        default: break
+        }
+        let rows = ids.map { id in SailList.Entry.item(SailList.Item(id: id, name: id, voice: id, content: NSTextField(labelWithString: id), height: changed.contains(id) ? 89 : nil)) }
+        let head = SailList.Entry.head("Yours", count: 30)
+        switch change {
+        case "above": return ([rows[0], head] + rows.dropFirst(), changed)
+        case "shown and all above gone": return (rows, changed)
+        default: return ([head] + rows, changed)
+        }
+    }
+
+    /// What shows stays across an apply, though the table's own layout pass after it moves the list
+    /// by a row's average height, as macOS 15's does (``EstimateMove``): at its top, the list is at
+    /// its top after a row came, went or changed near it, above its first row too; scrolled, the row
+    /// at its top stays where it was, or, gone with the rows above it, the first row shown under it
+    /// that stays; every row shown gone, the next row kept is at the top, the last row above them that
+    /// stays right above it, or, none above stays, the list is at its top; each as far as the rows
+    /// reach (never bare surface above the first row or under the last); and the list sent to its top
+    /// then is at its top (macOS 26's table moves it there
+    /// by its estimate); at its end, rows gone from under it, it shows its rows' end, no bare
+    /// surface. Every row stands where the heights above it put it, a head that came first or went
+    /// from first too.
+    @Test(arguments: [
+        ("insert", 0.0), ("insert", 300), ("above", 0), ("above", 300), ("removal", 0), ("removal", 300), ("gone", 300), ("shown gone", 300), ("shown and one above gone", 320), ("shown and all above gone", 300), ("change", 0), ("change", 300), ("end", .infinity),
+    ])
+    func whatShowsStaysAcrossAnApply(_ change: String, _ scrolled: Double) throws {
+        let (list, scroll, window) = try Self.scrolling(30, height: 200)
+        defer { window.orderOut(nil) }
+        if scrolled.isFinite {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: scrolled))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        } else {
+            list.scrollRowToVisible(list.numberOfRows - 1)
+        }
+        list.layoutSubtreeIfNeeded()
+        let top = list.row(at: NSPoint(x: 1, y: list.visibleRect.minY))
+        func placed(_ rows: Range<Int>) -> [(id: String, at: Double)] {
+            rows.compactMap { row in SailList.id(list.entries[row]).map { (id: $0, at: Double(list.rect(ofRow: row).minY - list.visibleRect.minY)) } }
+        }
+        let shown = placed(top ..< list.rows(in: list.visibleRect).upperBound), overTop = placed(0 ..< top)
+        let (entries, changed) = Self.changed(change)
+        let moved = EstimateMove.around(list) {
+            list.apply(entries, changed: changed)
+            list.layoutSubtreeIfNeeded()
+        }
+        #expect(moved, "no layout pass came after the apply")
+        let clip = scroll.contentView.bounds, rows = list.rect(ofRow: list.numberOfRows - 1).maxY
+        if scrolled == 0 {
+            #expect(abs(list.visibleRect.minY) < 0.5, "\(change): the list at its top was left \(list.visibleRect.minY) pt down")
+        } else if scrolled.isFinite {
+            func stays(_ row: (id: String, at: Double)) -> Bool { list.entries.contains { SailList.id($0) == row.id } }
+            func row(_ id: String) throws -> NSRect { list.rect(ofRow: try #require(list.entries.firstIndex { SailList.id($0) == id })) }
+            #expect(shown.contains(where: stays) == !change.hasPrefix("shown"), "\(change): of the rows shown, \(shown.filter(stays).map(\.id)) stay")
+            #expect((shown.first.map(stays) ?? false) == !change.hasSuffix("gone"), "\(change): the row at the top was \(shown.first?.id ?? "none")")
+            let kept = shown.first(where: stays), above = overTop.last(where: stays)
+            let at = try kept.map { Double(try row($0.id).minY) - $0.at } ?? above.map { Double(try row($0.id).maxY) } ?? 0
+            let aim = min(max(at, 0), Double(rows - clip.height))
+            #expect(abs(Double(list.visibleRect.minY) - aim) < 0.5, "\(change): \(kept.map { "\($0.id), \($0.at) pt from the top, kept there" } ?? above.map { "the row after \($0.id) at the top" } ?? "the list's top") as far as the rows reach at \(aim) pt, scrolled to \(list.visibleRect.minY) pt")
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            list.layoutSubtreeIfNeeded()
+            #expect(abs(list.visibleRect.minY) < 0.5, "\(change): sent to its top, the list was left \(list.visibleRect.minY) pt down")
+        } else {
+            #expect(abs(clip.maxY - rows) < 0.5, "\(change): the list shows to \(clip.maxY) pt, its rows end at \(rows) pt")
+        }
+        var above = 0.0
+        for row in 0 ..< list.numberOfRows {
+            #expect(abs(Double(list.rect(ofRow: row).minY) - above) < 0.5, "\(change): row \(row) at \(list.rect(ofRow: row).minY) pt, its heights above \(above) pt")
+            above += Double(list.tableView(list, heightOfRow: row))
+        }
+    }
+
+    /// The table, preparing the rows coming into view, scrolls the list by what it misjudged of rows it
+    /// placed by their estimate (``EstimateMove``): at its top, the list stays at its top; scrolled, it
+    /// keeps the table's scroll, which holds the rows shown in place; after a row came above what
+    /// shows, and after an apply that changed nothing.
+    @Test(arguments: [("insert", 0.0), ("none", 0), ("insert", 300), ("none", 300)])
+    func theTablesScrollAsItPreparesRowsIsUndoneOnlyAtTheTop(_ change: String, _ scrolled: Double) throws {
+        let (list, scroll, window) = try Self.scrolling(30, height: 200)
+        defer { window.orderOut(nil) }
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: scrolled))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        list.layoutSubtreeIfNeeded()
+        let (entries, changed) = Self.changed(change)
+        list.apply(entries, changed: changed)
+        list.layoutSubtreeIfNeeded()
+        let before = scroll.contentView.bounds.minY
+        let moved = EstimateMove.around(list, by: 40, in: .prepareContent) {
+            list.prepareContent(in: list.visibleRect.offsetBy(dx: 0, dy: 40))
+        }
+        let kept = scrolled == 0 ? 0 : 40.0
+        #expect(moved, "the table prepared no rows")
+        #expect(abs(scroll.contentView.bounds.minY - before - kept) < 0.5, "\(change): the table's 40 pt from \(before) pt left the list at \(scroll.contentView.bounds.minY) pt")
+    }
+
+    /// The first scroll after an apply made a row above what shows again, up or down by 150 pt, lands
+    /// where it was aimed, and a row revealed from above shows whole: nothing of the list's moves a
+    /// scrolled list as the table prepares the rows coming into view. (Measured on the Pro, macOS
+    /// 26: the table scrolls a list there only as it arrives at its top, 37.61 pt here.)
+    @Test(arguments: ["up", "down", "ws-2"])
+    func aScrollAfterARowWasRemadeAboveLandsWhereItWasAimed(_ scrolling: String) throws {
+        let (list, scroll, window) = try Self.scrolling(30, height: 200)
+        defer { window.orderOut(nil) }
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        list.layoutSubtreeIfNeeded()
+        let (entries, changed) = Self.changed("change")
+        list.apply(entries, changed: changed)
+        list.layoutSubtreeIfNeeded()
+        if scrolling == "ws-2" {
+            list.scrollRowToVisible(2)
+            list.layoutSubtreeIfNeeded()
+            let row = list.rect(ofRow: 2), shown = list.visibleRect
+            #expect(row.minY >= shown.minY - 0.5 && row.maxY <= shown.maxY + 0.5, "ws-2 revealed at \(row.minY)-\(row.maxY) pt, the list showing \(shown.minY)-\(shown.maxY) pt")
+        } else {
+            let aimed = Double(list.visibleRect.minY) + (scrolling == "up" ? -150 : 150)
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: aimed))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            list.layoutSubtreeIfNeeded()
+            #expect(abs(Double(list.visibleRect.minY) - aimed) < 0.5, "a scroll \(scrolling) by 150 pt to \(aimed) pt landed at \(list.visibleRect.minY) pt")
+        }
+    }
+
+    /// A scroll down past a row made again out of view, after the list was sent to its top, lands
+    /// where it was aimed: nothing moves the list against the scroll; after the apply that made the
+    /// row, and after a fill afresh then. (On the Air, macOS 27, the table places the rows under the
+    /// remade one again at the scroll to the top, where nothing shows above them.)
+    @Test(arguments: [false, true])
+    func aScrollDownPastAnEstimatedRowLandsWhereItWasAimed(_ filledAfresh: Bool) throws {
+        let (list, scroll, window) = try Self.scrolling(200, height: 200)
+        defer { window.orderOut(nil) }
+        func scrolled(to y: Double) {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            list.layoutSubtreeIfNeeded()
+        }
+        scrolled(to: Double(list.rect(ofRow: 120).minY))
+        let entries = list.entries.map { entry -> SailList.Entry in
+            guard case let .item(item) = entry, item.id == "ws-100" else { return entry }
+            return .item(SailList.Item(id: item.id, name: item.name, voice: item.voice, content: NSTextField(labelWithString: item.id), height: 89))
+        }
+        list.apply(entries, changed: ["ws-100"])
+        list.layoutSubtreeIfNeeded()
+        if filledAfresh {
+            list.entries = entries
+            list.layoutSubtreeIfNeeded()
+        }
+        scrolled(to: 0)
+        let aimed = Double(list.rect(ofRow: 100).minY) - 60
+        scrolled(to: aimed)
+        #expect(abs(Double(list.visibleRect.minY) - aimed) < 0.5, "a scroll down to \(aimed) pt, past ws-100 placed by the estimate, landed at \(list.visibleRect.minY) pt")
+    }
+
     /// `apply` changes only what differs: a new row inserted where it goes, a gone one removed, the
     /// rows left in place kept as the same views unless named changed, and the choice on its row.
     @Test func applyChangesOnlyWhatDiffers() throws {
