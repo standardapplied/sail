@@ -1,1 +1,0 @@
-- **A list stays where you left it when rows change.** A list at its top stays at its top when a row arrives, leaves or changes near it, so a new workspace from another Mac shows instead of leaving the list scrolled a row down. A scrolled list keeps the row at its top in place when rows arrive or leave above it, in workspaces, the side panel and the files tree.

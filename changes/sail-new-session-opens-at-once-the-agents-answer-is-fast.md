@@ -1,2 +1,0 @@
-- **New session answers sooner.** The list of agents a workspace offers is read from that one workspace instead of from the state of every instance on the box.
-- **The API keeps an idle connection ten minutes.** The server used to close a connection after 30 seconds without a request, so a press of + after a short pause opened a new connection first. It now closes one only after ten minutes without a request.
