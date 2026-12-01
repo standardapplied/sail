@@ -458,7 +458,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         sentence.isHidden ? nil : sentence.stringValue
     }
 
-    /// The line a ⌘-click went to, carrying the accent bar; nil for none.
+    /// The line a ⌘-click went to, on its band; nil for none.
     var atLine: Int? {
         numbers.at
     }
@@ -488,7 +488,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     }
 
     /// Goes to `line` (1-based), as a ⌘-click on a terminal path asks: the caret at its start, in
-    /// view, the line carrying the accent bar; once the whole file is in, when it is not yet.
+    /// view, the line on its band; once the whole file is in, when it is not yet.
     func go(toLine line: Int) {
         guard file.whole else {
             pendingLine = line
@@ -879,9 +879,22 @@ final class LineNumbers: NSRulerView {
         didSet { if barred != oldValue { needsDisplay = true } }
     }
 
-    /// The line a ⌘-click went to: a 2 pt accent bar at its leading edge, until the text changes.
+    /// The line a ⌘-click went to, until the text changes: on a band of the chosen tile across the
+    /// gutter and the text, as it says where you are, not where input goes.
     var at: Int? {
-        didSet { if at != oldValue { needsDisplay = true } }
+        didSet {
+            guard at != oldValue else { return }
+            needsDisplay = true
+            editor?.needsDisplay = true
+        }
+    }
+
+    /// The band under the line a ⌘-click went to, in the editor's coordinates and as wide as it;
+    /// nil while that line is not shown. With no such line it walks nothing, as the editor asks on
+    /// every draw, each key typed in a large file among them.
+    var band: NSRect? {
+        guard at != nil, let editor, let scroll = scrollView, let row = rows.first(where: \.at) else { return nil }
+        return NSRect(x: 0, y: row.y + Double(scroll.contentView.bounds.minY), width: Double(editor.bounds.width), height: row.height)
     }
 
     private var starts: [Int] = [0]
@@ -966,13 +979,13 @@ final class LineNumbers: NSRulerView {
         bounds.fill()
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(look.textTertiary)]
         for row in rows {
+            if row.at {
+                NSColor(look.fillChosen).setFill()
+                NSRect(x: 0, y: row.y, width: Double(ruleThickness), height: row.height).fill(using: .sourceOver)
+            }
             if row.barred {
                 NSColor(look.info).setFill()
                 NSRect(x: Double(ruleThickness) - 2, y: row.y, width: 2, height: row.height).fill()
-            }
-            if row.at {
-                NSColor(look.accent).setFill()
-                NSRect(x: 0, y: row.y, width: 2, height: row.height).fill()
             }
             let label = "\(row.number)" as NSString, size = label.size(withAttributes: attributes)
             label.draw(at: NSPoint(x: Double(ruleThickness) - 8 - Double(size.width), y: row.y + 1), withAttributes: attributes)
@@ -984,6 +997,14 @@ final class LineNumbers: NSRulerView {
 @MainActor
 final class PaneTextView: NSTextView {
     var onKeys: @MainActor () -> Void = {}
+
+    /// Its ground, and over it the band of the line a ⌘-click went to.
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard let numbers = enclosingScrollView?.verticalRulerView as? LineNumbers, let band = numbers.band else { return }
+        NSColor(numbers.look.fillChosen).setFill()
+        band.fill(using: .sourceOver)
+    }
 
     override func becomeFirstResponder() -> Bool {
         let taken = super.becomeFirstResponder()

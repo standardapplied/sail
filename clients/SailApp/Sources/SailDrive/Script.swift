@@ -658,7 +658,7 @@ struct Step: Decodable {
     var terminalPrints: String?
     /// ⌘-click on this text where the workspace terminal focused shows it: a path it opens.
     var fileCommandClick: String?
-    /// The file pane went to this line: the caret on it and the accent bar beside it, within `seconds`.
+    /// The file pane went to this line: the caret on it and the line on its band, within `seconds`.
     var fileAtLine: Int?
     /// The files panel's tree shows a row of this name (of this path under the root when it holds a
     /// "/"), within `seconds`.

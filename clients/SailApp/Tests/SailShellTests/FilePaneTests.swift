@@ -660,9 +660,28 @@ import Testing
         #expect(took < .milliseconds(200), "2,000 reads took \(took): something in them walks the file")
     }
 
+    /// The line gone to is on one band of the chosen tile, as wide as the text and on in the gutter,
+    /// drawn the same in both: off the plain surface the lines around it are on, neutral, with no
+    /// accent pixel where the gutter's old bar was.
+    static func theBandSaysTheLine(_ pane: FilePane) throws {
+        let numbers = pane.lineNumbers, editor = pane.editor
+        let shown = numbers.rows.first(where: \.at), drawn = numbers.band
+        let row = try #require(shown)
+        let band = try #require(drawn)
+        #expect(abs(Double(band.width) - Double(editor.bounds.width)) < 0.5 && abs(Double(band.height) - row.height) < 0.5, "the band is \(band), the line's row \(row)")
+        let scale = 2.0, text = try FilesChangeTests.drawn(editor, scale: scale), gutter = try FilesChangeTests.drawn(numbers, scale: scale)
+        let x = Double(editor.bounds.width) - 6
+        let on = try FilesChangeTests.colour(text, x, Double(band.midY), scale), off = try FilesChangeTests.colour(text, x, Double(band.midY) - row.height, scale)
+        let edge = try FilesChangeTests.colour(gutter, 1, row.y + row.height / 2, scale)
+        let neutral = { (colour: [Double]) in (colour.max() ?? 0) - (colour.min() ?? 0) < 0.04 }
+        #expect(FilesChangeTests.apart(on, off) > 0.05 && neutral(on), "the line's band at its end is \(on), the line above \(off)")
+        #expect(FilesChangeTests.apart(edge, on) < 0.03 && neutral(edge), "the gutter's edge on the line is \(edge), the band \(on)")
+    }
+
     /// M17, M18: a ⌘-click on a compiler's line in the workspace's terminal is looked for on the
-    /// workspace and opened in the tab's file pane at its line, the caret there and the line barred
-    /// in the accent, the files panel never shown; a path that is not there, or a folder, is said
+    /// workspace and opened in the tab's file pane at its line, the caret there and the line on a
+    /// band of the chosen tile across the gutter and the text, no accent pixel in the gutter, the
+    /// files panel never shown; a path that is not there, or a folder, is said
     /// in the terminal's own card, and nothing opens; a find from before the person opened a file
     /// never closes or questions it.
     @Test func aCommandClickOnATerminalPathOpensTheFileAtItsLine() async throws {
@@ -686,7 +705,8 @@ import Testing
         bench.layoutSubtreeIfNeeded()
         let line42 = (text as NSString).range(of: "let line42 =").location
         #expect(opened.editor.selectedRange().location == line42, "the caret is at \(opened.editor.selectedRange().location), line 42 at \(line42)")
-        #expect(opened.lineNumbers.rows.contains { $0.number == 42 && $0.at }, "line 42 does not carry the bar: \(opened.lineNumbers.rows.filter(\.at))")
+        #expect(opened.lineNumbers.rows.contains { $0.number == 42 && $0.at }, "line 42 is not on the band: \(opened.lineNumbers.rows.filter(\.at))")
+        try Self.theBandSaysTheLine(opened)
         #expect(opened.caretLine == 42 && opened.atLine == 42)
         opened.editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
         #expect(opened.caretLine == 61, "the caret at the end is on line \(opened.caretLine)")
