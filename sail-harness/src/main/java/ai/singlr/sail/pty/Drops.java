@@ -148,7 +148,7 @@ final class Drops {
             .formatted(
                 TimeUnit.NANOSECONDS.toMillis(drop.split().staging()),
                 TimeUnit.NANOSECONDS.toMillis(drop.split().asking())));
-    serve(transfer, in, place, clock.getAsLong());
+    serve(transfer, in, place, now());
   }
 
   /**
@@ -158,14 +158,14 @@ final class Drops {
    */
   void resume(ReadableByteChannel in, PtyMessage.DropResume m, Place place)
       throws InterruptedException {
-    var started = clock.getAsLong();
+    var started = now();
     try {
       DropStart.permitted(place.connection());
     } catch (Drop.Refused refused) {
       refuse(place, refused);
       return;
     }
-    var permitted = clock.getAsLong();
+    var permitted = now();
     var takingOver = 0L;
     while (true) {
       switch (slots.claim(m.transfer(), place.person(), place.container(), in)) {
@@ -174,15 +174,15 @@ final class Drops {
           return;
         }
         case DropTransfer.Claim.Served served -> {
-          var at = clock.getAsLong();
+          var at = now();
           served.takeOver();
-          takingOver += clock.getAsLong() - at;
+          takingOver += now() - at;
         }
         case DropTransfer.Claim.Resumed resumed -> {
           var drop = resumed.transfer().drop();
           drop.resumed();
           place.reply().accept(drop.position());
-          var ready = clock.getAsLong();
+          var ready = now();
           log.line(
               "drop-resumed",
               place.person(),
@@ -198,6 +198,11 @@ final class Drops {
         }
       }
     }
+  }
+
+  /** The drops' clock now, in nanoseconds. */
+  private long now() {
+    return clock.getAsLong();
   }
 
   /** How many drops the host has under way, waiting ones among them. */
@@ -251,7 +256,7 @@ final class Drops {
       throws Drop.Refused, IOException, InterruptedException {
     drop.checked(place.connection());
     var said = drop.bytes();
-    var at = clock.getAsLong();
+    var at = now();
     while (true) {
       switch (PtyWire.read(in)) {
         case PtyMessage.DropEntry entry -> drop.entry(entry);
@@ -280,12 +285,12 @@ final class Drops {
             throw new Drop.Refused(
                 FilesRefusal.FAILED, "A drop's connection carries drop frames alone.");
       }
-      var now = clock.getAsLong();
-      transfer.moved(now);
-      if (drop.bytes() - said >= PROGRESS_BYTES || now - at >= PROGRESS_EVERY.toNanos()) {
+      var moved = now();
+      transfer.moved(moved);
+      if (drop.bytes() - said >= PROGRESS_BYTES || moved - at >= PROGRESS_EVERY.toNanos()) {
         place.reply().accept(drop.position());
         said = drop.bytes();
-        at = now;
+        at = moved;
       }
     }
   }
@@ -313,7 +318,7 @@ final class Drops {
               .formatted(
                   drop.declared().items(),
                   drop.bytes(),
-                  TimeUnit.NANOSECONDS.toMillis(clock.getAsLong() - started),
+                  TimeUnit.NANOSECONDS.toMillis(now() - started),
                   drop.times(),
                   landing.synced() ? "" : " sync=cut");
       slots.settle(transfer, landed);
