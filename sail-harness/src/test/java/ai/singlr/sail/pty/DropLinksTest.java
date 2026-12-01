@@ -26,7 +26,10 @@ import org.junit.jupiter.api.io.TempDir;
  * A stage lies in the workspace, so a process there can put a link in place of anything a drop's
  * scripts name inside it: staging, landing, counting, removal and sweep each move or delete the
  * link itself, never what it points to outside the workspace's folder. Their scripts run for real
- * against a directory as the workspace's would be.
+ * against a directory as the workspace's would be. What these probes prove is that no script of
+ * the drop follows a link, not that nothing can redirect a drop: a process of the workspace's own
+ * user that plants a link at {@code d/<top>} while {@code tar} unpacks has the drop written where
+ * it points, inside its own container, which is the boundary.
  */
 @EnabledOnOs(OS.LINUX)
 @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)

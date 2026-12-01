@@ -4424,7 +4424,13 @@ ticket for the person's own running workspace. The control plane carries no byte
   (`.gitignore`, `d`, an item): staging makes each anew in the stage it entered by its physical
   path, the landing and the count enter `d/` only when it is that folder itself, the landing
   moves an item that is a link as the link, and the removal and the sweep delete a link as
-  itself. The host logs `drop-landed` with `lock_ms` (how long the landing held the write lock)
+  itself (`DropLinksTest`'s probes). **Bound: the workspace's own user.** The drop's own scripts
+  never follow a link out of a stage, but a process running as the workspace's user while a drop
+  unpacks can redirect what `tar` writes inside its own container: GNU `tar --keep-old-files`
+  unpacks into a folder that exists, a link to one included, so a link planted at `d/<top>` after
+  `ready` has the drop's files written where it points. The container is the boundary: that user
+  owns it and could write there itself, and nothing of the host or another workspace is
+  reachable. The host logs `drop-landed` with `lock_ms` (how long the landing held the write lock)
   and `flush_ms` (its flush after), and a resume `drop-resumed` with `ask_ms`, `claim_ms`,
   `park_wait_ms` (waiting for the connection that served it to let go) and `ready_ms`, counts and
   times only. **Every holder of the write lock is bounded:** a drop's landing by its 10 s quiet
