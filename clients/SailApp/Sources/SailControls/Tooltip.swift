@@ -170,7 +170,8 @@ public final class Tooltip: NSObject {
     /// Where it was last placed, on the anchor's screen.
     package private(set) var placed: TooltipPlacement?
     private var panel: NSPanel?
-    private var restingSince: Double?
+    /// When the rest under way has run its time, by ``clock``.
+    private var due: Double?
 
     /// It shows beside its view rather than under it: a rail item's.
     public var beside = false
@@ -247,7 +248,7 @@ public final class Tooltip: NSObject {
         guard shows else { return }
         Self.take(self)
         if let last = Self.lastHidden, (0 ..< TooltipStyle.warm).contains(Self.clock() - last) { return show() }
-        restingSince = Self.clock()
+        due = Self.clock() + TooltipStyle.delay
         wait(TooltipStyle.delay)
     }
 
@@ -259,8 +260,8 @@ public final class Tooltip: NSObject {
     }
 
     private func rested() {
-        guard let restingSince else { return }
-        let left = TooltipStyle.delay - (Self.clock() - restingSince)
+        guard let due else { return }
+        let left = due - Self.clock()
         guard left <= 0 else { return wait(left) }
         show()
     }
@@ -270,7 +271,7 @@ public final class Tooltip: NSObject {
     public func hide(warming: Bool = true) {
         wake?.invalidate()
         wake = nil
-        restingSince = nil
+        due = nil
         if warming, isShown { Self.lastHidden = Self.clock() }
         if let panel {
             panel.parent?.removeChildWindow(panel)
@@ -294,7 +295,7 @@ public final class Tooltip: NSObject {
         Self.take(self)
         wake?.invalidate()
         wake = nil
-        restingSince = nil
+        due = nil
         chip.text = words ?? ""
         chip.look = Look.of(anchor.effectiveAppearance)
         chip.userInterfaceLayoutDirection = anchor.userInterfaceLayoutDirection

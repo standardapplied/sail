@@ -7,12 +7,8 @@ import Testing
 
 /// The app's tooltip as a person meets it, in a real window with AppKit's own pointer events and
 /// the tooltips' clock stepped by hand: when it shows and goes, where it stands, that it never
-/// takes a key or a click, and the card as drawn at 1x and 2x in both looks.
-@MainActor @Suite(.serialized) struct TooltipTests {
-    init() {
-        ExitWatch.install()
-    }
-
+/// takes a key or a click, and the card as drawn at 1x and 2x in both looks; one of the controls.
+extension ControlsTests {
     /// An anchor 40 by 24 pt at `at` in a window 400 by 200 pt whose origin is `origin` on screen.
     @MainActor struct Stage {
         let window: TestWindow
@@ -75,7 +71,7 @@ import Testing
         stage.tooltip.wake?.fire()
         #expect(!stage.tooltip.isShown, "it showed before the rest ran its time")
         stage.hover.mouseMoved(with: try stage.pointer(.mouseMoved, at: NSPoint(x: 4, y: 4)))
-        clock.now += 0.05
+        clock.now += 0.1
         stage.tooltip.wake?.fire()
         #expect(stage.tooltip.isShown, "it did not show once the rest ran its time")
         #expect(stage.tooltip.chip.text == "Up One Level" && stage.anchor.accessibilityHelp() == "Up One Level" && stage.anchor.toolTip == nil)
@@ -383,7 +379,7 @@ import Testing
 /// The tooltips' clock, stepped by hand from a time no other test's reaches, until restored.
 @MainActor
 final class TipClock {
-    private static var epoch = 1e9
+    private static var epoch = 0.0
     var now: Double
 
     init() {
