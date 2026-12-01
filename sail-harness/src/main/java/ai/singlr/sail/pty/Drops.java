@@ -324,9 +324,6 @@ final class Drops {
       slots.settle(transfer, landed);
       log.line("drop-landed", place.person(), place.container(), counts);
       place.reply().accept(landed);
-      if (!landing.synced()) {
-        drop.cut();
-      }
     } catch (Drop.Refused refused) {
       ended(transfer, drop, place, refused);
     }
