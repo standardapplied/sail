@@ -141,8 +141,8 @@ import Testing
         #expect(
             frames["DropInPlace"]
                 == .dropInPlace(
-                    kind: .partly, landed: 1, names: ["report 2.pdf"],
-                    message: "Only part of the drop was put in place, 1 of 2: report 2.pdf; the rest was not added."
+                    kind: .unsure, landed: 1, names: ["report 2.pdf"],
+                    message: "Part of the drop is in place, at least 1 of 2: report 2.pdf; the rest may still be put in place, as its landing has not ended."
                 ))
         #expect(frames["DropResume"] == .dropResume(transfer: "0123456789abcdef0123456789abcdef"))
         #expect(frames["Err"] == .refused(HostRefusal(
@@ -259,7 +259,7 @@ import Testing
         }
     }
 
-    /// A drop in place is decoded only as the runner sends one: partly or unflushed, at most
+    /// A drop in place is decoded only as the runner sends one: partly, unsure or unflushed, at most
     /// ``Frame/dropNames`` names, never more names than it has in place.
     @Test func aDropInPlaceOfAnotherKindOrMoreNamesThanItHoldsIsMalformed() throws {
         func decoded(_ frame: Frame) throws -> Frame { try FrameCodec.decode(payload: try FrameCodec.encode(frame).dropFirst(4)) }
@@ -280,6 +280,8 @@ import Testing
         }
         let full = Frame.dropInPlace(kind: .unflushed, landed: 5_000, names: Array(most.dropLast()), message: "m")
         #expect(try decoded(full) == full)
+        let unsure = Frame.dropInPlace(kind: .unsure, landed: 0, names: [], message: "m")
+        #expect(try decoded(unsure) == unsure)
     }
 
     @Test func aStringThatIsNotUTF8IsMalformed() throws {
