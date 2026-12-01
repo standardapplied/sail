@@ -7,9 +7,13 @@ set -euo pipefail
 #   curl -fsSL https://raw.githubusercontent.com/standardapplied/sail/main/install.sh | bash
 #   bash install.sh 0.11.2          # install specific version
 #   bash install.sh v0.11.2         # also works with v prefix
+# SAIL_RELEASES, SAIL_INSTALL_DIR and SAIL_FETCH_SECONDS point it at a stand-in release host and
+# directory, and shorten its patience, for its tests.
 
 GITHUB_REPO="standardapplied/sail"
-INSTALL_DIR="/usr/local/bin"
+RELEASES="${SAIL_RELEASES:-https://github.com/${GITHUB_REPO}/releases/download}"
+INSTALL_DIR="${SAIL_INSTALL_DIR:-/usr/local/bin}"
+FETCH_SECONDS="${SAIL_FETCH_SECONDS:-60}"
 BINARY="sail"
 
 # --- Colors (disabled if not a TTY) ---
@@ -25,7 +29,18 @@ fi
 info()  { echo -e "${BOLD}$1${RESET}"; }
 ok()    { echo -e "${GREEN}$1${RESET}"; }
 fail()  { echo -e "${RED}$1${RESET}" >&2; exit 1; }
-fetch() { curl -fsSL --retry 4 --retry-delay 3 "$@"; }
+
+# Downloads $1 into $2, or refuses: with $3 at once when the host has no such file; naming $4 and
+# curl's reason once curl's growing waits (1, 2, 4... s) have spent FETCH_SECONDS on any other
+# failure. Without -f an HTTP error is no curl error, so a 404 is not retried.
+fetch() {
+  local code
+  code=$(curl -sSL --retry 100 --retry-all-errors --retry-max-time "$FETCH_SECONDS" \
+    -w '%{http_code}' -o "$2" "$1" 2> "$WORK/curl.err") \
+    || fail "Could not download $4 from $1: $(tail -n 1 "$WORK/curl.err")"
+  [ "$code" != 404 ] || fail "$3"
+  [ "$code" = 200 ] || fail "Could not download $4 from $1: HTTP $code"
+}
 
 # --- Platform detection ---
 OS="$(uname -s)"
@@ -49,14 +64,18 @@ case "$OS" in
 esac
 
 BINARY_NAME="sail-${PLATFORM}"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
 
 # --- Resolve version ---
 VERSION="${1:-latest}"
 
 if [ "$VERSION" = "latest" ]; then
   info "Fetching latest version..."
-  VERSION=$(fetch "https://api.github.com/repos/${GITHUB_REPO}/releases/latest" 2>/dev/null \
-    | grep '"tag_name"' | head -1 | tr -d '", ' | sed 's/tag_name://' | sed 's/^v//')
+  fetch "https://api.github.com/repos/${GITHUB_REPO}/releases/latest" "$WORK/latest" \
+    "$GITHUB_REPO has no release yet." "the latest version"
+  VERSION=$(grep '"tag_name"' "$WORK/latest" \
+    | head -1 | tr -d '", ' | sed 's/tag_name://' | sed 's/^v//')
   [ -n "$VERSION" ] || fail "Could not determine latest version from GitHub."
 fi
 
@@ -69,21 +88,19 @@ esac
 info "Installing SAIL $TAG ($PLATFORM)..."
 
 # --- Download binary ---
-TMPFILE=$(mktemp)
-trap 'rm -f "$TMPFILE"' EXIT
-
-DOWNLOAD_URL="https://github.com/${GITHUB_REPO}/releases/download/${TAG}/${BINARY_NAME}"
+TMPFILE="$WORK/$BINARY"
+DOWNLOAD_URL="${RELEASES}/${TAG}/${BINARY_NAME}"
 info "Downloading from GitHub Releases..."
-HTTP_CODE=$(fetch -w '%{http_code}' "$DOWNLOAD_URL" -o "$TMPFILE" 2>/dev/null || true)
-[ "$HTTP_CODE" = "200" ] || fail "Download failed (HTTP $HTTP_CODE). Check the version exists: $DOWNLOAD_URL"
+fetch "$DOWNLOAD_URL" "$TMPFILE" \
+  "Release $TAG has no $BINARY_NAME. Check the version exists: $DOWNLOAD_URL" "$BINARY_NAME"
 
 # --- Verify checksum ---
 info "Verifying checksum..."
-CHECKSUM_URL="https://github.com/${GITHUB_REPO}/releases/download/${TAG}/${BINARY_NAME}.sha256"
-EXPECTED=$(fetch "$CHECKSUM_URL" 2>/dev/null | awk '{print $1}' || true)
-if [ -z "$EXPECTED" ]; then
-  fail "Checksum not available for $BINARY_NAME. Refusing to install unverifiable release asset."
-fi
+CHECKSUM_URL="${DOWNLOAD_URL}.sha256"
+fetch "$CHECKSUM_URL" "$WORK/checksum" \
+  "Release $TAG has no checksum for $BINARY_NAME. Refusing to install an unverifiable binary." \
+  "the checksum"
+EXPECTED=$(awk '{print $1}' "$WORK/checksum")
 ACTUAL=$($CHECKSUM_CMD "$TMPFILE" | awk '{print $1}')
 if [ "$EXPECTED" != "$ACTUAL" ]; then
   fail "Checksum mismatch!\n  Expected: $EXPECTED\n  Actual:   $ACTUAL"
