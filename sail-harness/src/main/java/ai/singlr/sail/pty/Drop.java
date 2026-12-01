@@ -9,6 +9,7 @@ import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
@@ -153,14 +154,18 @@ final class Drop {
     return waiting;
   }
 
-  /** How long, in nanoseconds, its landing held the workspace's write lock. */
-  long locked() {
-    return locked;
-  }
-
-  /** How long, in nanoseconds, its landing's flush took once the lock was let go. */
-  long flushing() {
-    return flushing;
+  /**
+   * Its times as a landing's log line says them, in milliseconds: its bytes' inflating and hashing,
+   * the wait for the workspace to take them, the workspace's write lock its landing held and its
+   * flush once that lock was let go.
+   */
+  String times() {
+    return "hash_ms=%d wait_ms=%d lock_ms=%d flush_ms=%d"
+        .formatted(
+            TimeUnit.NANOSECONDS.toMillis(hashing),
+            TimeUnit.NANOSECONDS.toMillis(waiting),
+            TimeUnit.NANOSECONDS.toMillis(locked),
+            TimeUnit.NANOSECONDS.toMillis(flushing));
   }
 
   /**

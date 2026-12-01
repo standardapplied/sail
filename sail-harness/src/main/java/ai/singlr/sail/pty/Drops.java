@@ -309,15 +309,12 @@ final class Drops {
               ? new PtyMessage.DropLanded(landing.names())
               : DropLanding.unflushed(landing.names(), flush, landing.restored()).frame();
       var counts =
-          "items=%d bytes=%d ms=%d hash_ms=%d wait_ms=%d lock_ms=%d flush_ms=%d%s"
+          "items=%d bytes=%d ms=%d %s%s"
               .formatted(
                   drop.declared().items(),
                   drop.bytes(),
                   TimeUnit.NANOSECONDS.toMillis(clock.getAsLong() - started),
-                  TimeUnit.NANOSECONDS.toMillis(drop.hashing()),
-                  TimeUnit.NANOSECONDS.toMillis(drop.waiting()),
-                  TimeUnit.NANOSECONDS.toMillis(drop.locked()),
-                  TimeUnit.NANOSECONDS.toMillis(drop.flushing()),
+                  drop.times(),
                   landing.synced() ? "" : " sync=cut");
       slots.settle(transfer, landed);
       log.line("drop-landed", place.person(), place.container(), counts);
