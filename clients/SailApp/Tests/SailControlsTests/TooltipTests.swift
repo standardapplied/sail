@@ -181,6 +181,32 @@ import Testing
         #expect(!stage.tooltip.isShown && stage.tooltip.wake == nil, "removed \(removed): it stayed")
     }
 
+    /// One that says words whole only while they are cut stays away over words shown whole, and
+    /// shows once they are cut.
+    @Test func aCutOnlyTooltipShowsOnlyOverCutWords() throws {
+        let clock = TipClock()
+        defer { clock.restore() }
+        let stage = try Stage()
+        defer { stage.close() }
+        let label = NSTextField(labelWithString: "dock")
+        label.frame = stage.anchor.frame
+        stage.anchor.superview?.addSubview(label)
+        label.tipWhenCut("dock")
+        let tooltip = try #require(label.tooltip), hover = try #require(tooltip.hover)
+        func enter() throws {
+            hover.mouseEntered(with: try ControlsTests.pointer(.mouseEntered, at: NSPoint(x: 5, y: 5), in: label))
+        }
+        try enter()
+        #expect(tooltip.wake == nil && !tooltip.isShown, "whole words began a rest")
+        hover.mouseExited(with: try ControlsTests.pointer(.mouseExited, at: NSPoint(x: -20, y: -20), in: label))
+        label.stringValue = "a name far longer than its forty points"
+        label.tipWhenCut(label.stringValue)
+        try enter()
+        clock.now += TooltipStyle.delay
+        tooltip.wake?.fire()
+        #expect(tooltip.isShown, "cut words did not show whole")
+    }
+
     /// It never shows over a popover or a panel up over its window, as one the same click opened.
     @Test func itNeverShowsOverAPopover() throws {
         let clock = TipClock()

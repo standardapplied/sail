@@ -84,7 +84,7 @@ public enum TooltipStyle {
     }
 
     public static let radius = 8.0, top = 6.0, bottom = 7.0, horizontal = 11.0, gap = 4.0
-    public static let words = Look.Step.callout, key = Look.Step.micro, hintGap = 10.0
+    public static let words = 13.0, key = 11.0, hintGap = 10.0
     /// How far the serif leans, in degrees: the app ships no italic face of it.
     public static let slant = 12.0
     public static let shadows = [Shadow(y: 1, blur: 2, alpha: 0.08), Shadow(y: 3, blur: 8, alpha: 0.10)]

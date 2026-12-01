@@ -56,13 +56,13 @@ public final class TooltipChip: NSView {
     }
 
     private var words: NSAttributedString {
-        let font = Self.serif.map { $0.font(TooltipStyle.words, slant: TooltipStyle.slant) as NSFont } ?? .systemFont(ofSize: TooltipStyle.words.points)
+        let font = Self.serif.map { $0.font(TooltipStyle.words, slant: TooltipStyle.slant) as NSFont } ?? .systemFont(ofSize: TooltipStyle.words)
         return Draw.text(text, font, TooltipStyle.ink(look))
     }
 
     private var keyWords: NSAttributedString? {
         guard showsHint, let key, let mono else { return nil }
-        return Draw.text(key, mono.font(TooltipStyle.key.points) as NSFont, TooltipStyle.keyInk(look))
+        return Draw.text(key, mono.font(TooltipStyle.key) as NSFont, TooltipStyle.keyInk(look))
     }
 
     /// The card alone, without its shadow's room.
@@ -290,7 +290,7 @@ public final class Tooltip: NSObject {
     /// Placed by ``TooltipPlacement`` against the anchor (or the part of it the pointer is over) on
     /// its screen, in the anchor's look; shown at once by a test, whether or not its words are cut.
     package func show() {
-        guard !(words ?? "").isEmpty, let anchor, !anchor.isHiddenOrHasHiddenAncestor, let window = anchor.window, let screen = window.screen, !Self.popoverIsUp(over: window) else { return }
+        guard !(words ?? "").isEmpty, let anchor, let window = anchor.window, let screen = window.screen, !Self.popoverIsUp(over: window) else { return }
         Self.take(self)
         wake?.invalidate()
         wake = nil
