@@ -67,8 +67,8 @@ import Testing
         #expect(later.until == "Until 26 December 2026, 05:47", "\(later.until ?? "none")")
         let passkeys = try Self.decoded(.passkeys, "passkeys").passkeys
         let noonInUTC = try Self.instant("2026-11-11T12:00:00Z")
-        #expect(AccountPage.passkeyRows(passkeys, now: noonInUTC, clock: Self.clock).first?.detail == "Last used today")
-        let rows = AccountPage.passkeyRows(passkeys, now: noonInUTC, clock: auckland)
+        #expect(AccountPage.passkeyRows(passkeys, now: noonInUTC, clock: Self.clock, on: .mac).first?.detail == "Last used today")
+        let rows = AccountPage.passkeyRows(passkeys, now: noonInUTC, clock: auckland, on: .mac)
         #expect(rows.first?.detail == "Last used 11 November", "\(rows.map(\.detail))")
     }
 
@@ -77,22 +77,23 @@ import Testing
     /// it was added before its first use: never both.
     @Test func aRowPerPasskeyWithThisMacsTagged() throws {
         let passkeys = try Self.decoded(.passkeys, "passkeys").passkeys
-        let sameDay = AccountPage.passkeyRows(passkeys, now: try Self.instant("2026-11-11T18:00:00Z"), clock: Self.clock)
-        #expect(sameDay.map(\.label) == ["Sail for Mac", "Sail for iPhone"] && sameDay.map(\.thisMac) == [true, false])
+        let sameDay = AccountPage.passkeyRows(passkeys, now: try Self.instant("2026-11-11T18:00:00Z"), clock: Self.clock, on: .mac)
+        #expect(sameDay.map(\.label) == ["Sail for Mac", "Sail for iPhone"] && sameDay.map(\.current) == [true, false])
         #expect(sameDay.map(\.detail) == ["Last used today", "Added 11 November"])
         #expect(sameDay.map(\.said) == ["This Mac · last used today", "Added 11 November"])
         #expect(sameDay.map(\.id) == ["Z29sZGVuIGNyZWRlbnRpYWxfaWQgNg", "Z29sZGVuIGNyZWRlbnRpYWxfaWQgMjQ"])
-        let later = AccountPage.passkeyRows(passkeys, now: try Self.instant("2026-11-26T09:00:00Z"), clock: Self.clock)
+        let later = AccountPage.passkeyRows(passkeys, now: try Self.instant("2026-11-26T09:00:00Z"), clock: Self.clock, on: .mac)
         try #require(later.count == 2)
         #expect(later[0].detail == "Last used 11 November" && later[1].detail == "Added 11 November")
-        let nextYear = AccountPage.passkeyRows(passkeys, now: try Self.instant("2027-01-02T09:00:00Z"), clock: Self.clock)
+        let nextYear = AccountPage.passkeyRows(passkeys, now: try Self.instant("2027-01-02T09:00:00Z"), clock: Self.clock, on: .mac)
         #expect(nextYear.map(\.detail) == ["Last used 11 November 2026", "Added 11 November 2026"])
-        #expect(AccountPage.thisMac == "This Mac")
+        let onIPhone = AccountPage.passkeyRows(passkeys, now: try Self.instant("2026-11-11T18:00:00Z"), clock: Self.clock, on: .iPhone(.faceID))
+        #expect(onIPhone.map(\.said) == ["This iPhone · last used today", "Added 11 November"])
     }
 
     /// Removing a passkey asks first, naming it: Remove is the server's to refuse.
     @Test func removingAPasskeyAsksNamingIt() throws {
-        let row = try #require(AccountPage.passkeyRows(try Self.decoded(.passkeys, "passkeys").passkeys, now: .now, clock: Self.clock).last)
+        let row = try #require(AccountPage.passkeyRows(try Self.decoded(.passkeys, "passkeys").passkeys, now: .now, clock: Self.clock, on: .mac).last)
         #expect(row.removing == AccountPage.Question(
             title: "Remove the passkey “Sail for iPhone”?",
             body: "It stops signing you in, and wherever it is signed in now signs out. Your other passkeys keep working."
@@ -253,7 +254,7 @@ import Testing
 
     /// The words the view says beside its groups.
     @Test func theViewsOwnWords() {
-        #expect(AccountPage.unreachable(at: "sail.example.com") == ["Sail cannot reach sail.example.com.", "Check that this Mac is on its network."])
+        #expect(AccountPage.unreachable(at: "sail.example.com", on: .mac) == ["Sail cannot reach sail.example.com.", "Check that this Mac is on its network."])
     }
 
     /// A removal that answers 204 with no bytes is a removal: nothing is read from it.

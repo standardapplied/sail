@@ -79,7 +79,7 @@ func makeAccount(
 ) throws -> (Account, RecordedServer) {
     let server = RecordedServer(exchanges)
     let address = try plane()
-    return (Account(authenticator: passkey, vault: vault) { asked in
+    return (Account(authenticator: passkey, vault: vault, on: .mac) { asked in
         precondition(asked == address, "the account reached \(asked), not \(address)")
         return server
     }, server)
@@ -125,7 +125,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
             _ = try ControlPlane(address: address)
         } catch {
             #expect(error.reason == .addressNotAllowed(host))
-            #expect(error.sentence == "Sail sends plain HTTP only to a private-network address. Use https:// for \(host).")
+            #expect(error.sentence(on: .mac) == "Sail sends plain HTTP only to a private-network address. Use https:// for \(host).")
         }
     }
 
@@ -141,7 +141,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
             Issue.record("\(text) was taken as an address")
         } catch {
             #expect(error.reason == .notAnAddress)
-            #expect(error.lines == [
+            #expect(error.lines(on: .mac) == [
                 "That is not a control plane address.",
                 "Type the address your admin gave you, such as sail.example.com.",
             ])
@@ -269,7 +269,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let calls = RecordedServer([])
         let desk = try ChatDesk("chat-items")
         let account = Account(
-            authenticator: ToldPasskey(), vault: try MemoryVault().holding(held, at: plane()), connect: { _ in calls }, longPoll: { _ in desk }
+            authenticator: ToldPasskey(), vault: try MemoryVault().holding(held, at: plane()), on: .mac, connect: { _ in calls }, longPoll: { _ in desk }
         )
         let told = Told()
         let reader = try #require(try account.reader(at: plane()) { told.tell() })
@@ -296,8 +296,8 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
                         await refusal { () async throws(AccountRefusal) in try await account.signIn(at: try! plane()) }]
         for refused in refusals {
             #expect(refused?.reason == .foreignRelyingParty(party))
-            #expect(refused?.sentence == "\(preview) uses passkeys for \(party); Sail can use them only for sail.standardapplied.com.")
-            #expect(refused?.remedy == "Ask your admin to set up passkeys for Sail on this control plane.")
+            #expect(refused?.sentence(on: .mac) == "\(preview) uses passkeys for \(party); Sail can use them only for sail.standardapplied.com.")
+            #expect(refused?.remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this control plane.")
         }
         #expect(passkey.registrations.isEmpty && passkey.assertions.isEmpty)
     }
@@ -314,7 +314,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
             Issue.record("whoami answered")
             return
         }
-        #expect(refused.reason == .refused && refused.sentence == "Enrollment ticket is invalid or expired.")
+        #expect(refused.reason == .refused && refused.sentence(on: .mac) == "Enrollment ticket is invalid or expired.")
     }
 
     @Test func signedInWithTheControlPlaneUnreachableStaysSignedInAndSaysSo() async throws {
@@ -327,7 +327,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
             Issue.record("whoami answered")
             return
         }
-        #expect(refused.reason == .unreachable && refused.sentence == "Sail cannot reach \(preview).")
+        #expect(refused.reason == .unreachable && refused.sentence(on: .mac) == "Sail cannot reach \(preview).")
     }
 
     /// Only `invalid_bearer_token` and `missing_bearer_token` end a session: every other code the
@@ -361,13 +361,13 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let (account, _) = try makeAccount([], vault: vault)
         let refused = await refusal { () async throws(AccountRefusal) in try await account.current(at: try! plane()) }
         #expect(refused?.reason == .unreadableSignIn)
-        #expect(refused?.lines == ["Your sign-in to \(preview) could not be read from the Keychain.", "Sign in again with your passkey."])
+        #expect(refused?.lines(on: .mac) == ["Your sign-in to \(preview) could not be read from the Keychain.", "Sign in again with your passkey."])
     }
 
     @Test func aVaultThatCannotBeReadSaysItCouldNotRead() async throws {
         let (account, _) = try makeAccount([], vault: MemoryVault(failing: VaultFailure(status: "User interaction is not allowed. (-25308)")))
         let refused = await refusal { () async throws(AccountRefusal) in try await account.current(at: try! plane()) }
-        #expect(refused?.sentence == "Sail could not read your sign-in in the Keychain: User interaction is not allowed. (-25308).")
+        #expect(refused?.sentence(on: .mac) == "Sail could not read your sign-in in the Keychain: User interaction is not allowed. (-25308).")
     }
 
     @Test(arguments: ["refusal-invalid-bearer-token", "refusal-missing-bearer-token"])
@@ -376,8 +376,8 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let (account, _) = try makeAccount([Exchange(golden)], vault: vault)
         let refused = await refusal { () async throws(AccountRefusal) in try await account.current(at: try! plane()) }
         #expect(refused?.reason == .ended)
-        #expect(refused?.sentence == "Your sign-in to \(preview) has ended.")
-        #expect(refused?.remedy == "Sign in again with your passkey.")
+        #expect(refused?.sentence(on: .mac) == "Your sign-in to \(preview) has ended.")
+        #expect(refused?.remedy(on: .mac) == "Sign in again with your passkey.")
         #expect(vault.sessions.isEmpty)
     }
 
@@ -403,7 +403,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
     @Test func row2AControlPlaneThatCannotBeReached() async throws {
         let refused = try await refused([], signingIn: true)
         #expect(refused?.reason == .unreachable)
-        #expect(refused?.lines == [
+        #expect(refused?.lines(on: .mac) == [
             "Sail cannot reach \(preview).", "Check that this Mac is on its network and the address is right.",
             "no golden answers POST /v1/auth/login/start",
         ])
@@ -416,7 +416,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let start = Exchange(method: "POST", path: "/v1/auth/register/start", status: notConfigured.status, body: notConfigured.body)
         let refused = try await refused([start], signingIn: false)
         #expect(refused?.reason == .passkeysNotConfigured)
-        #expect(refused?.lines == [
+        #expect(refused?.lines(on: .mac) == [
             "\(preview) does not take passkeys yet.", "Ask your admin to set up passkeys for Sail on this control plane.",
             "Passkey login is not configured on this server.",
         ])
@@ -425,7 +425,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
     @Test func row5ASpentTicket() async throws {
         let refused = try await refused([Exchange("refusal-forbidden")], signingIn: false)
         #expect(refused?.reason == .ticketRefused)
-        #expect(refused?.lines == [
+        #expect(refused?.lines(on: .mac) == [
             "This ticket is used, expired or not from 100.84.93.13:7443.",
             "A ticket lasts 15 minutes and enrolls one passkey. Ask your admin for a new one.",
             "Enrollment ticket is invalid or expired.",
@@ -435,15 +435,15 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
     @Test func row6AnOriginTheServerDoesNotAcceptSaysToAskAnAdmin() async throws {
         let refused = try await refused([Exchange("passkey-register-start"), Exchange("refusal-invalid-request")], signingIn: false)
         #expect(refused?.reason == .originNotAllowed("https://elsewhere.example"))
-        #expect(refused?.sentence == "\(preview) does not accept passkeys from this app.")
-        #expect(refused?.remedy == "Ask your admin to set up passkeys for Sail on this control plane.")
+        #expect(refused?.sentence(on: .mac) == "\(preview) does not accept passkeys from this app.")
+        #expect(refused?.remedy(on: .mac) == "Ask your admin to set up passkeys for Sail on this control plane.")
         #expect(refused?.server?.message == "Registration origin not allowed: https://elsewhere.example")
     }
 
     @Test func row8APasskeyTheServerDoesNotAccept() async throws {
         let refused = try await refused([Exchange("passkey-login-start"), Exchange("refusal-authentication-failed")], signingIn: true)
         #expect(refused?.reason == .notAccepted)
-        #expect(refused?.lines.prefix(3) == [
+        #expect(refused?.lines(on: .mac).prefix(3) == [
             "\(preview) did not accept that passkey.", "Pick the passkey you enrolled there, or enroll one.", "Passkey authentication failed.",
         ])
     }
@@ -462,13 +462,13 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
     func rows9To12WhatThePasskeySaid(_ failure: PasskeyFailure, _ signingIn: Bool, _ lines: [String]) async throws {
         let exchanges = try [Exchange("passkey-register-start"), Exchange("passkey-login-start")]
         let refused = try await refused(exchanges, passkey: ToldPasskey(failing: failure), signingIn: signingIn)
-        #expect(refused?.lines == lines)
+        #expect(refused?.lines(on: .mac) == lines)
     }
 
     @Test func row13AVaultThatRefusesSaysItsStatusAndKeepsNoSession() async throws {
         let vault = MemoryVault(failing: VaultFailure(status: "errSecMissingEntitlement (-34018)", remedy: "This build is unsigned. Use a signed build."))
         let refused = try await refused([Exchange("passkey-login-start"), Exchange("passkey-login-finish")], vault: vault, signingIn: true)
-        #expect(refused?.lines == [
+        #expect(refused?.lines(on: .mac) == [
             "Sail could not keep your sign-in in the Keychain: errSecMissingEntitlement (-34018).", "This build is unsigned. Use a signed build.",
         ])
     }
@@ -479,9 +479,9 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
         let start = Exchange(method: "POST", path: "/v1/auth/login/start", status: created.status, body: created.body)
         let refused = try await refused([start], signingIn: true)
         #expect(refused?.reason == .refused)
-        #expect(refused?.lines == ["Project 'harbor' has no container on this box."])
+        #expect(refused?.lines(on: .mac) == ["Project 'harbor' has no container on this box."])
         let worded = Exchange(method: "POST", path: "/v1/auth/login/start", status: 409, body: Data(#"{"schema_version": 1, "error": {"code": "conflict", "message": "Busy.", "action": "Try again in a minute."}}"#.utf8))
-        #expect(try await self.refused([worded], signingIn: true)?.lines == ["Busy.", "Try again in a minute."])
+        #expect(try await self.refused([worded], signingIn: true)?.lines(on: .mac) == ["Busy.", "Try again in a minute."])
     }
 
     @Test func noLineOfAnyRefusalHoldsTheTicketOrTheToken() async throws {
@@ -498,7 +498,7 @@ let held = PasskeySession(sessionToken: "sess_golden14", fde: "uday", expiresAt:
             if let refused = try await refused(exchanges, passkey: ToldPasskey(failing: failure), signingIn: false) { all.append(refused) }
         }
         #expect(all.count >= 13)
-        #expect(all.flatMap(\.lines).allSatisfy { !$0.contains(aTicket) && !$0.contains(token) })
+        #expect(all.flatMap { $0.lines(on: .mac) }.allSatisfy { !$0.contains(aTicket) && !$0.contains(token) })
         #expect("\(held)" == "a session for uday until \(held.expiresAt)")
     }
 }

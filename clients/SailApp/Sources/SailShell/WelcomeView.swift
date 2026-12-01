@@ -89,7 +89,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         self.look = look
         titleFont = title
         self.mono = mono
-        welcome = flow.memory.welcome
+        welcome = flow.memory.welcome(on: .mac)
         mark = BrandMark(.still, look: look, mono: mono)
         chip = PlaneChip(look: look, mono: mono)
         chipUnder = PlaneChip(look: look, mono: mono)
@@ -100,9 +100,9 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         create = SailButton(Welcome.primary(.ticket), kind: .primary, size: .large, icon: .fingerprint, look: look, target: nil, action: nil)
         signIn = SailButton(Welcome.primary(.back), kind: .primary, size: .large, icon: .fingerprint, look: look, target: nil, action: nil)
         note = TouchNote(look: look)
-        toTerminals = LinkButton(Welcome.other(.address).link, look: look, target: nil, action: nil)
-        toSignIn = LinkButton(Welcome.other(.ticket).link, look: look, target: nil, action: nil)
-        toEnroll = LinkButton(Welcome.other(.back).link, look: look, target: nil, action: nil)
+        toTerminals = LinkButton(Welcome.link(.address), look: look, target: nil, action: nil)
+        toSignIn = LinkButton(Welcome.link(.ticket), look: look, target: nil, action: nil)
+        toEnroll = LinkButton(Welcome.link(.back), look: look, target: nil, action: nil)
         self.version = NSTextField(labelWithString: Welcome.version(version))
         super.init(frame: .zero)
         compose()
@@ -160,7 +160,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
 
     /// Signed out again: the screen this Mac's memory chooses, the field holding the keys.
     package func reset() {
-        welcome = flow.memory.welcome
+        welcome = flow.memory.welcome(on: .mac)
         render(claim: true)
     }
 
@@ -168,7 +168,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
     /// under the primary there.
     func checked(_ answer: Result<SignedIn?, AccountRefusal>, endedOn: Date?) {
         guard case let .failure(refusal) = answer, flow.standing == nil else { return }
-        welcome = flow.memory.welcome
+        welcome = flow.memory.welcome(on: .mac)
         if let endedOn {
             welcome.ended(on: endedOn)
         } else {
@@ -295,9 +295,9 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
             link.isHidden = link !== self.link
             link.isEnabled = !busy
         }
-        before.stringValue = welcome.other.before
-        after.stringValue = welcome.other.after ?? ""
-        after.isHidden = welcome.other.after == nil
+        before.stringValue = welcome.other?.before ?? ""
+        after.stringValue = welcome.other?.after ?? ""
+        after.isHidden = welcome.other?.after == nil
         quietLine.wordsChanged()
         guard claim, let field, window?.isKeyWindow == true else { return }
         window?.makeFirstResponder(field.field)

@@ -1,4 +1,5 @@
 import Foundation
+import SailAPI
 /// The files panel's one quiet line: said only when the tree is not the workspace's live truth, and
 /// gone once that no longer applies; "Reconnecting." only while the connection truly is; of two at once, the more severe (stopped, then can't reach, then
 /// not live, then listing). Nothing is said for the first 300 ms of a listing, so a fast one never
@@ -122,7 +123,7 @@ public struct FilesLine: Equatable, Sendable {
             let name = tree.shownName(of: unsettled.path)
             self.init(words: unsettled.shownAsOf.map { "\(name) keeps changing; shown as of \(time($0))." } ?? "\(name) keeps changing.", mark: .waiting)
         } else if tree.folders[tree.root]?.entries.isEmpty == true {
-            self.init(words: "\(tree.rootName) is empty.\(treeHoldsKeys && !tree.onThisMac ? " ⌥⌘N makes a file." : "")", mark: .none)
+            self.init(words: "\(tree.rootName) is empty.\(treeHoldsKeys && !tree.onThisMac ? Shortcut.said("n", option: true, command: true).map { " \($0) makes a file." } ?? "" : "")", mark: .none)
         } else if let refused = tree.refusals.filter({ tree.offersSettings($0.value) }).min(by: { $0.key.description < $1.key.description }) {
             self.init(words: refused.value.words, mark: .bad, action: .openSettings)
         } else if !tree.followsAll {

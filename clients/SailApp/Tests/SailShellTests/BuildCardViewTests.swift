@@ -37,7 +37,7 @@ import Testing
     static func card(_ golden: String, project: String = Self.long, step: Int? = nil, person: WorkspacesModel.Person = Self.dana, refused: String? = nil) throws -> WorkspacesModel.BuildCard {
         let exchange = try template(golden, project: project, step: step)
         let status = try Endpoint.template(project: project).decode(HTTPResponse(status: exchange.status, body: exchange.body))
-        var model = WorkspacesModel(person: person)
+        var model = WorkspacesModel(person: person, on: .mac)
         model.projectsListed(.success(ProjectList(projects: [ProjectSummary(name: project, containerStatus: .known(.notCreated), template: status.state)], total: 1)))
         model.listed(.success(WorkspaceList(project: project, workspaces: [])), request: model.choose(project), at: Date(timeIntervalSince1970: 0))
         model.templateRead(project, .success(status))

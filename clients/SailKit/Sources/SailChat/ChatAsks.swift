@@ -143,12 +143,12 @@ extension ChatWords {
 
     /// A request closed, folded into one row in the person's words: what it asked (a question's
     /// answers by their headers; a plan as the plan), then how it was answered and, when not by this
-    /// person on this Mac, by whom; withdrawn; or not answered.
-    public static func folded(_ request: ChatModel.Request, harness: String, person: String?) -> Folded {
+    /// person on this `device`, by whom; withdrawn; or not answered.
+    public static func folded(_ request: ChatModel.Request, harness: String, person: String?, on device: Device) -> Folded {
         let asked = title(request.asked)
         switch request.closed {
         case let .answered(answered)?:
-            let who = answered.by != person ? answered.by : request.elsewhere ? "\(answered.by) on another Mac" : nil
+            let who = answered.by != person ? answered.by : request.elsewhere ? "\(answered.by) on \(device.another)" : nil
             if case let .question(question) = request.asked, answered.decision == .known(.answer) {
                 return Folded(asked: given(answered.answers ?? [], to: question), outcome: who ?? "")
             }

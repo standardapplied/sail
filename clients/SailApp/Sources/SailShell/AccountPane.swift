@@ -177,7 +177,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     }
 
     var passkeyRows: [AccountPage.PasskeyRow] {
-        AccountPage.passkeyRows(passkeys.value ?? [], now: now(), clock: clock)
+        AccountPage.passkeyRows(passkeys.value ?? [], now: now(), clock: clock, on: .mac)
     }
 
     var keyRows: [AccountPage.KeyRow] {
@@ -188,7 +188,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     /// session (out of reach in the view's own words), else why Sign In Again was refused.
     var planeLines: [String] {
         guard case let .failure(refusal)? = flow.standing?.whoami else { return signInLines }
-        return refusal.reason == .unreachable ? AccountPage.unreachable(at: place) : refusal.lines
+        return refusal.reason == .unreachable ? AccountPage.unreachable(at: place, on: .mac) : refusal.lines(on: .mac)
     }
 
     /// Everything the view says now, a line each, as the drive reads it.
@@ -299,7 +299,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     /// for the same person's next sign-in.
     @objc public func signOutHere(_: Any?) {
         let refused = flow.signOut()
-        signOutLines = refused?.lines ?? []
+        signOutLines = refused?.lines(on: .mac) ?? []
         whose = flow.standing.map(Self.whose)
         show()
     }
@@ -322,7 +322,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     @objc func signInAgainNow(_: Any?) {
         signInLines = []
         guard flow.signInAgain(refused: { [weak self] refusal in
-            self?.signInLines = refusal.lines
+            self?.signInLines = refusal.lines(on: .mac)
             self?.show()
         }) else { return }
         let underWay = flow.underWay
@@ -463,7 +463,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             bannerLines = lines
             banner?.removeFromSuperview()
             banner = lines.first.map { first in
-                let again = lines == AccountPage.unreachable(at: place) ? SailButton("Try Again", kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain(_:))) : nil
+                let again = lines == AccountPage.unreachable(at: place, on: .mac) ? SailButton("Try Again", kind: .secondary, size: .small, look: look, target: self, action: #selector(tryAgain(_:))) : nil
                 let rest = lines.dropFirst().joined(separator: " ")
                 let made = Banner(.error, title: first, line: rest.isEmpty ? nil : rest, action: again, look: look)
                 planeFrame.addSubview(made)

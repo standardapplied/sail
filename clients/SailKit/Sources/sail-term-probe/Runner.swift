@@ -3,11 +3,20 @@ import SailTerminal
 import SailVT
 import Synchronization
 
+/// A host the probe owns, which `killHost` kills as a crash would and starts again: this machine's
+/// own (``LocalHostProcess``), named here by what a run does with it, so the runner compiles where
+/// the probe starts no host (an iOS build).
+protocol OwnedHost: Sendable {
+    func start() async throws
+    func crash()
+    func stop()
+}
+
 /// Runs a script's steps against one session in order, stopping at the first that fails.
 struct Runner {
     let session: TerminalSession
     let follower: Follower
-    let host: LocalHostProcess?
+    let host: (any OwnedHost)?
     let echoBudget: Double
     /// How long a step waits, in seconds, when its script names no limit; nil waits for what the
     /// step needs alone, an attach too.
@@ -21,7 +30,7 @@ struct Runner {
     /// A probe's run waits 5 s for what a step needs and 30 s for an attach, those limits timed by
     /// `sleep`, and ``Door/endLimit`` for a close, which the session times itself.
     init(
-        session: TerminalSession, host: LocalHostProcess?, echoBudget: Double, patience: Int? = 5, ending: Duration = Door.endLimit,
+        session: TerminalSession, host: (any OwnedHost)?, echoBudget: Double, patience: Int? = 5, ending: Duration = Door.endLimit,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         progress: @escaping @Sendable (StepResult) -> Void
     ) {

@@ -267,7 +267,7 @@ import Testing
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: LeftPanel.width.standard, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
         window.contentView = panel
-        var model = WorkspacesModel(person: WorkspacesViewTests.ana)
+        var model = WorkspacesModel(person: WorkspacesViewTests.ana, on: .mac)
         let projects = (1 ... 20).map { ProjectSummary(name: "project-\($0)", containerStatus: .known(.running), template: .known(.ready)) }
         _ = model.projectsListed(.success(ProjectList(projects: projects, total: 20)))
         _ = model.choose("project-20")
@@ -292,7 +292,7 @@ import Testing
         defer { window.orderOut(nil) }
         window.contentView = panel
         window.orderFront(nil)
-        var model = WorkspacesModel(person: WorkspacesViewTests.ana)
+        var model = WorkspacesModel(person: WorkspacesViewTests.ana, on: .mac)
         func shown(_ names: [String]) throws -> WorkspacesModel.Panel {
             let projects = names.map { ProjectSummary(name: $0, containerStatus: .known(.running), template: .known(.ready)) }
             _ = model.projectsListed(.success(ProjectList(projects: projects, total: projects.count)))
@@ -336,7 +336,7 @@ import Testing
         defer { window.orderOut(nil) }
         window.contentView = panel
         panel.local = ("Uday’s MacBook Pro", try LocalWorkspacesViewTests.locals().all)
-        panel.render(WorkspacesModel(person: WorkspacesViewTests.uday).panel)
+        panel.render(WorkspacesModel(person: WorkspacesViewTests.uday, on: .mac).panel)
         panel.layoutSubtreeIfNeeded()
         #expect(!panel.scroll.isHidden && panel.list.numberOfRows == 3, "the loading panel shows \(panel.list.numberOfRows) rows")
         let heads = try [0, 2].map { try #require(panel.list.view(atColumn: 0, row: $0, makeIfNecessary: true) as? HeadCell) }
@@ -370,7 +370,7 @@ import Testing
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
             defer { window.orderOut(nil) }
             window.contentView = panel
-            var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "https://\(host)"))
+            var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "https://\(host)"), on: .mac)
             let projects = ["harbor", "dock", "pier"].map { ProjectSummary(name: $0, containerStatus: .known(.running), template: .known(.ready)) }
             _ = model.projectsListed(.success(ProjectList(projects: projects, total: projects.count)))
             panel.render(model.panel)

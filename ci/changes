@@ -2,9 +2,10 @@
 set -euo pipefail
 
 # Which lanes a change can affect, as lines for GITHUB_OUTPUT: clients for the Clients workflow;
-# terminal for CI's native build and terminal end to end; ci for CI's other lanes. EVENT is the
-# GitHub event, BASE the commit the change is measured from (a pull request's base, a push's
-# before), in the repository of the working directory.
+# kit for its iOS lane, which reads SailKit alone (neither the app nor a darwin sail); terminal for
+# CI's native build and terminal end to end; ci for CI's other lanes. EVENT is the GitHub event,
+# BASE the commit the change is measured from (a pull request's base, a push's before), in the
+# repository of the working directory.
 #
 # The client lanes read clients/ (SailApp's one dependency is ../SailKit by path), the Clients
 # workflow, this script, and what the darwin sail they test against and bundle is built from: the
@@ -17,11 +18,13 @@ set -euo pipefail
 readonly CLIENTS='^(clients/|\.github/workflows/clients\.yml$|ci/changes$|pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
 readonly NO_CI_LANE='^(clients/SailApp/|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
 readonly SAILKIT='^clients/SailKit/'
+readonly KIT='^(clients/SailKit/|\.github/workflows/clients\.yml$|ci/changes$)'
 readonly GOLDENS='^clients/SailKit/Tests/Goldens/'
 
 everything() {
   echo "ci/changes: $1; every lane runs." >&2
   echo clients=true
+  echo kit=true
   echo ci=true
   echo terminal=true
   exit 0
@@ -34,11 +37,15 @@ changed=$(git diff --no-renames --name-only "$base" HEAD 2> /dev/null) || everyt
 [[ -n $changed ]] || everything "nothing changed from $base"
 
 clients=false
+kit=false
 ci=false
 terminal=false
 while IFS= read -r path; do
   if [[ $path =~ $CLIENTS ]]; then
     clients=true
+  fi
+  if [[ $path =~ $KIT ]]; then
+    kit=true
   fi
   if [[ $event == push ]]; then
     ci=true
@@ -52,5 +59,6 @@ while IFS= read -r path; do
 done <<< "$changed"
 
 echo "clients=$clients"
+echo "kit=$kit"
 echo "ci=$ci"
 echo "terminal=$terminal"

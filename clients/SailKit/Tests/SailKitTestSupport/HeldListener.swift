@@ -121,12 +121,14 @@ public enum TestSpawn {
         waited.load(ordering: .acquiring)
     }
 
+    #if LOCAL_HOST
     /// ``Spawn/process(_:_:input:output:errors:newSession:)``, under the lock.
     public static func process(
         _ executable: String, _ arguments: [String], input: Spawn.Standard = .null, output: Spawn.Standard = .null, errors: Spawn.Standard = .null
     ) throws(SpawnRefused) -> pid_t {
         try lock.withLock { _ throws(SpawnRefused) in try Spawn.process(executable, arguments, input: input, output: output, errors: errors) }
     }
+    #endif
 
     fileprivate static func close(_ descriptor: Int32) {
         guard lock.withLockIfAvailable({ _ in closeDescriptor(descriptor) }) == nil else { return }

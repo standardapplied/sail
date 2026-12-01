@@ -26,7 +26,7 @@ import Testing
 
     /// `person`'s model with lighthouse listed as `state` and chosen, its workspaces none.
     static func model(_ person: WorkspacesModel.Person = Self.dana, _ state: TemplateState = .building) throws -> WorkspacesModel {
-        var model = WorkspacesModel(person: person)
+        var model = WorkspacesModel(person: person, on: .mac)
         model.timeZone = try #require(TimeZone(identifier: "Asia/Kolkata"))
         let listed = ProjectList(projects: ["harbor", "lighthouse"].map { ProjectSummary(name: $0, containerStatus: .known(.notCreated), template: .known($0 == "harbor" ? .ready : state)) }, total: 2)
         model.projectsListed(.success(listed))

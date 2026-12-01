@@ -112,7 +112,7 @@ actor AnsweringAll: Transport {
     /// The check of who is signed in reads the ended sign-in as the welcome says it.
     @Test func theCheckReadsAnEndedSignInAsEnded() throws {
         let refusal = AccountRefusal(.signIn(.ended), at: try ControlPlane(address: "sail.standardapplied.com"), step: .asking)
-        #expect(refusal.reason == .ended && refusal.lines == ["Your sign-in to https://sail.standardapplied.com has ended.", "Sign in again with your passkey."])
+        #expect(refusal.reason == .ended && refusal.lines(on: .mac) == ["Your sign-in to https://sail.standardapplied.com has ended.", "Sign in again with your passkey."])
     }
 
     /// A list that could not be had for an ended sign-in offers no Try Again anywhere, which cannot
@@ -120,7 +120,7 @@ actor AnsweringAll: Transport {
     /// nor a listing's banner, nor Create Project's agents; for any other failure each does.
     @Test func anEndedSignInOffersNoTryAgain() throws {
         for (error, again) in [(SailError.signIn(.ended), false), (.unreachable("lost"), true)] {
-            var first = WorkspacesModel(person: WorkspacesModelTests.ana)
+            var first = WorkspacesModel(person: WorkspacesModelTests.ana, on: .mac)
             first.projectsListed(.failure(error), request: first.askingProjects())
             guard case let .unreachable(card) = first.screen else {
                 Issue.record("no card: \(first.screen)")

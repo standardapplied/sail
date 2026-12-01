@@ -35,7 +35,7 @@ public final class WorkspacesView: NSView {
                 projectSheet?.withdraw()
                 lastReads?.cancel()
                 reading = (nil, true)
-                model = WorkspacesModel(person: person, chosen: lastChosen(person), expanded: lastExpanded(person))
+                model = WorkspacesModel(person: person, on: .mac, chosen: lastChosen(person), expanded: lastExpanded(person))
                 memory = remembered(person)
                 model.lastStarted = memory.last?.display
                 preference = .terminal
@@ -152,7 +152,7 @@ public final class WorkspacesView: NSView {
     private var triedAt: Date?
     private let titleFont: TitleFont
     private let mono: LabelFont
-    private var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "", admin: false, confirmed: false, controlPlane: ""))
+    private var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "", admin: false, confirmed: false, controlPlane: ""), on: .mac)
     /// Which model an answer was asked by: one asked for someone signed in before is dropped, as its
     /// request numbers start again in the new model.
     private var era = 0

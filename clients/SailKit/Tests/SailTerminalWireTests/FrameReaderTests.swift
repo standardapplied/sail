@@ -5,16 +5,22 @@ import Testing
 @Suite struct FrameReaderTests {
     @Test func fiveHundredSeededChunkingsOfTheHostsFramesReadAsTheSameFramesInOrder() throws {
         let (stream, frames) = try hostStream()
+        var chunkings = 0
         for seed in UInt64(1) ... 500 {
             #expect(try read(chunking(of: stream, seed: seed)) == frames, "seed \(seed)")
+            chunkings += 1
         }
+        print("FrameReaderTests read the host's frames in \(chunkings) of 500 seeded chunkings")
     }
 
     @Test func theHostsFramesCutAtEveryOffsetReadAsTheSameFrames() throws {
         let (stream, frames) = try hostStream()
+        var cuts = 0
         for offset in 0 ... stream.count {
             #expect(try read(cut(stream, at: offset)) == frames, "cut at \(offset)")
+            cuts += 1
         }
+        print("FrameReaderTests cut the host's frames at \(cuts) of \(stream.count + 1) offsets")
     }
 
     @Test func aPartFrameIsHeldUntilTheRestArrives() throws {

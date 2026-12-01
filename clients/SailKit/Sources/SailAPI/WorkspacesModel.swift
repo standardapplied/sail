@@ -366,6 +366,8 @@ public struct WorkspacesModel: Sendable {
 
     /// Who is signed in; a new role or its confirmation keeps what is shown and under way.
     public var person: Person
+    /// The device the page is shown on, which its words name.
+    public let device: Device
     /// The harness the person started last, by its name: their own rows offer to start it again.
     public var lastStarted: String?
     /// The workspace whose agents route is being asked, for its New Session panel, by its project
@@ -428,10 +430,11 @@ public struct WorkspacesModel: Sendable {
         set { if let chosen { creates[chosen] = newValue } }
     }
 
-    /// The model for `person`, the project they chose last (`chosen`) kept chosen while it is listed
-    /// and open with those they left `expanded`.
-    public init(person: Person, chosen: String? = nil, expanded: [String] = []) {
+    /// The model for `person` on `device`, the project they chose last (`chosen`) kept chosen while
+    /// it is listed and open with those they left `expanded`.
+    public init(person: Person, on device: Device, chosen: String? = nil, expanded: [String] = []) {
         self.person = person
+        self.device = device
         let local = chosen.map(Self.isLocal) == true
         chosenLocal = local ? chosen : nil
         self.chosen = local ? nil : chosen
@@ -945,7 +948,8 @@ public struct WorkspacesModel: Sendable {
     }
 
     /// The card when no project could be listed: what is true, in Sail's words with the address and
-    /// not again what its title says, and that this Mac's terminals are untouched.
+    /// not again what its title says, and, on a device with shells of its own, that its terminals
+    /// are untouched.
     private func unreachable(_ error: SailError) -> Empty {
         var unreached = false
         if case .unreachable = error { unreached = true }
@@ -953,7 +957,8 @@ public struct WorkspacesModel: Sendable {
         return Empty(
             title: unreached ? "Sail can’t reach the control plane" : "Sail can’t list your projects",
             body: (unreached && !person.controlPlane.isEmpty ? "\(person.controlPlane) did not answer." : error.said(at: person.controlPlane)) + network
-                + " Your terminals on this Mac keep working; your workspaces come back when the control plane answers.",
+                + (device.hasLocalShells ? " Your terminals on \(device.this) keep working; your workspaces" : " Your workspaces")
+                + " come back when the control plane answers.",
             line: nil, action: error.mayTryAgain ? .checkAgain : nil, missing: false
         )
     }

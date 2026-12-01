@@ -1,3 +1,4 @@
+#if LOCAL_HOST
 #if canImport(Glibc)
 import Glibc
 #elseif canImport(Darwin)
@@ -11,7 +12,7 @@ import Synchronization
 /// `sail _pty-host --local`, run by the probe (or a test) as its child: started, found serving by
 /// the line it says so with, and ended by its pid. Spawned and reaped through POSIX alone, so no
 /// run loop has to turn for it to be seen exiting.
-final class LocalHostProcess: Sendable {
+final class LocalHostProcess: OwnedHost {
     /// How long a host has to say it serves.
     static let startDeadline = 20
 
@@ -120,11 +121,4 @@ final class LocalHostProcess: Sendable {
         close(descriptor)
     }
 }
-
-struct ProbeError: Error, CustomStringConvertible {
-    let description: String
-
-    init(_ description: String) {
-        self.description = description
-    }
-}
+#endif

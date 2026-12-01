@@ -1,21 +1,9 @@
+#if LOCAL_HOST
 import Foundation
 import SailAPI
 import SailTerminal
 import SailTerminalWire
 import Synchronization
-
-/// Where a files panel's tree is read from: a workspace's files connection on the runner
-/// (``FilesSession``), or this Mac's disk (``LocalFiles``). Either says what happens and answers
-/// what the tree asks in the same frames, so one tree and one panel serve both.
-public protocol FilesSource: AnyObject, Sendable {
-    var events: AsyncStream<FilesSession.Event> { get }
-    func start()
-    func send(_ frames: [Frame])
-    func reconnectNow()
-    func close()
-}
-
-extension FilesSession: FilesSource {}
 
 /// A local workspace's files, read straight from this Mac's disk, in the frames a runner's host
 /// answers: a folder listed when the tree asks for it and a file read when the pane opens it, each
@@ -419,3 +407,4 @@ public final class LocalFiles: FilesSource {
         LocalWorkspaces.shown(path.shown, home: home)
     }
 }
+#endif

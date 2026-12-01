@@ -15,7 +15,7 @@ import Testing
     }
 
     static func none(_ person: WorkspacesModel.Person) -> WorkspacesModel {
-        var model = WorkspacesModel(person: person)
+        var model = WorkspacesModel(person: person, on: .mac)
         model.projectsListed(WorkspacesModelTests.answer(.projects, "projects-none"))
         return model
     }
@@ -51,7 +51,7 @@ import Testing
     /// only while This Mac stands where the main area would offer it.
     @Test func thePanelOffersCreateProjectByTheSameRule() throws {
         for (capabilities, offered) in [([Capability.read, .write, .build], true), ([.read, .write, .admin], false), ([.read, .build], false), ([.read], false)] {
-            var model = WorkspacesModel(person: try Self.person(.member, capabilities))
+            var model = WorkspacesModel(person: try Self.person(.member, capabilities), on: .mac)
             #expect(!model.panel.creates, "offered before any project was listed")
             model.chooseLocal("/Users/ud")
             #expect(!model.panel.creates, "offered on This Mac before any project was listed")
