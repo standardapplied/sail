@@ -209,7 +209,7 @@ public final class TerminalPane: NSView {
     /// close it anyway, which leaves the session to run on.
     func showUnended(_ why: [String], endAgain: @escaping @MainActor () -> Void, closeAnyway: @escaping @MainActor () -> Void) {
         banner.show(
-            EndOutcome.mayStillRun("This terminal", why, onThisMac: !place.onRunner) + " Close Anyway leaves it there.", tone: .warning,
+            EndOutcome.mayStillRun(["This terminal"], why, onThisMac: !place.onRunner) + " Close Anyway leaves it there.", tone: .warning,
             button: "End Again", handler: { MainActor.assumeIsolated { endAgain() } }, second: "Close Anyway",
             secondHandler: { MainActor.assumeIsolated { closeAnyway() } }
         )

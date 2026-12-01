@@ -630,6 +630,15 @@ extension Driver {
         if let title = step.localMenuItem {
             return await pick(title, from: pane.local.more)
         }
+        if let asked = step.localRowSays, asked.count == 2 {
+            let path = local(asked[0]), list = pane.panel.list
+            let said = { () -> String? in
+                guard let row = Self.row(path, in: list), let view = list.rowView(atRow: row, makeIfNecessary: false), let cell = Self.found(SidebarRowCell.self, in: view).first else { return nil }
+                return cell.note?.stringValue ?? cell.plus?.busyWord ?? ""
+            }
+            let says = await waitUntil(step.seconds ?? 5) { said() == asked[1] }
+            return (says, "the row of \(path) says \(said().map { "“\($0)”" } ?? "nothing: it is not shown")")
+        }
         if let name = step.macName {
             pane.macName = { name.isEmpty ? LocalWorkspaceView.macName() : name }
             let whole = pane.macName().uppercased(), list = pane.panel.list

@@ -4,6 +4,7 @@ import SailControls
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
+import SailTerminal
 import SailTestPasskey
 import SailWorkbench
 import Testing
@@ -1065,20 +1066,25 @@ import Testing
         row.convert(view.alignmentRect(forFrame: view.frame), from: view.superview)
     }
 
-    /// A workspace's rows at the drive's width (a 1024 pt window) and at the narrowest card, an
-    /// ended one saying its time as en_US does arriving among them, its state wider than theirs:
-    /// every row's words are drawn whole, its state stands at one x (the rows drawn before it made
-    /// again for its column), and the chosen row's words stand the design system's 8 pt clear of
-    /// its actions.
+    /// A workspace's rows at the drive's width (a 1024 pt window) and at the narrowest card, the
+    /// widest ending the app says ("Ended 12:59 PM · exit 255", its own words for the time) arriving
+    /// among running ones: every row's words are drawn whole, the states stand at one x, where they
+    /// stood before the ending (the column is set for it up front), and the chosen row's words stand
+    /// the design system's 8 pt clear of its actions.
     @Test func aWorkspacesRowsAreWholeAndClearOfTheirActions() throws {
-        let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: "Ended 12:07 AM · exit 3")]
+        let noon = Calendar.current.startOfDay(for: Date(timeIntervalSinceReferenceDate: 0)).addingTimeInterval((12 * 60 + 59) * 60)
+        let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: WorkbenchView.said(.ended("exited(255)"), at: noon))]
         let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         for (width, narrow) in [(drive, false), (Self.narrowestCard, true)] {
             let (local, window) = try Self.local(width: width, Self.shells)
             defer { window.orderOut(nil) }
+            let before = try Self.shells.map { try Self.chosen("\($0.pane.value)", in: local.list) }.map { Self.box($0.line.title, in: $0.row) }
             local.render(LocalWorkspaceView.Shown(workspace: Self.sail, terminals: .listed(sessions)))
             local.layoutSubtreeIfNeeded()
             #expect(local.narrow == narrow, "\(width) pt is drawn \(local.narrow ? "narrow" : "wide")")
+            let after = try Self.shells.map { try Self.chosen("\($0.pane.value)", in: local.list) }.map { Self.box($0.line.title, in: $0.row) }
+            #expect(after == before, "\(width) pt: the running rows' names moved from \(before) to \(after) as a shell ended")
+            #expect(local.text.last == "Shell 3 · " + LocalWords.state(ended: sessions.last?.ended), "\(local.text)")
             var states: [NSRect] = []
             for session in sessions {
                 let (line, row, actions) = try Self.chosen("\(session.pane.value)", in: local.list)
@@ -1094,6 +1100,30 @@ import Testing
             let edges = states.map { narrow ? $0.maxX : $0.minX }
             #expect(edges.allSatisfy { near($0, edges[0]) }, "\(width) pt: the states' \(narrow ? "ends" : "starts") are \(edges)")
         }
+    }
+
+    /// An ending in the host's own words, longer than the column set up front, is cut at its end
+    /// inside the column, its square and words starting where every other row's do, and is said in
+    /// full on hover; a whole state has no tooltip.
+    @Test func aLongEndingIsCutInTheStatesColumn() throws {
+        let long = WorkbenchView.said(.hostRestarted, at: Calendar.current.startOfDay(for: Date(timeIntervalSinceReferenceDate: 0)).addingTimeInterval((12 * 60 + 7) * 60))
+        let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: long)]
+        let (local, window) = try Self.local(width: 1024.0 - Rail.width - 4 - LeftPanel.width.standard, sessions)
+        defer { window.orderOut(nil) }
+        let column = LocalWorkspaceView.stateColumn(look: local.look)
+        var starts: [Double] = []
+        for session in sessions {
+            let (line, row, _) = try Self.chosen("\(session.pane.value)", in: local.list)
+            let stated = try #require(line.arrangedSubviews.dropFirst().first, "\(session.title) states nothing")
+            let label = try #require(Self.found(NSTextField.self, in: stated).first)
+            let tip = try #require(line.saidTip)
+            let state = Self.box(stated, in: row)
+            starts.append(state.minX)
+            #expect(state.width <= column + 0.5, "\(session.title)'s state is \(state.width) pt in a \(column) pt column")
+            let cut = session.ended == long
+            #expect(tip.text == LocalWords.state(ended: session.ended) && tip.shows == cut && (label.frame.width < label.intrinsicContentSize.width) == cut, "\(session.title): cut \(label.frame.width) of \(label.intrinsicContentSize.width), tooltip shows \(tip.shows)")
+        }
+        #expect(starts.allSatisfy { abs($0 - starts[0]) < 0.5 }, "the states start at \(starts)")
     }
 
     /// A narrow workspace row's state stands the design system's 8 pt clear of its widest actions,

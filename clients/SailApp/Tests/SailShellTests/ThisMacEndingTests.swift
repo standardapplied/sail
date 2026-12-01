@@ -64,7 +64,7 @@ import Testing
         }
         #expect(pane.unended, "the pane says its session may still be running")
         pane.showUnended(why, endAgain: {}, closeAnyway: {})
-        #expect(pane.status.says == EndOutcome.mayStillRun("This terminal", why, onThisMac: true) + " Close Anyway leaves it there.")
+        #expect(pane.status.says == EndOutcome.mayStillRun(["This terminal"], why, onThisMac: true) + " Close Anyway leaves it there.")
         #expect(pane.status.offers == ["End Again", "Close Anyway"])
     }
 
@@ -161,7 +161,7 @@ import Testing
         #expect(pane.unended)
         #expect(bench.panes[pane.id] === pane && bench.model.panes[pane.id] != nil, "kept in the workbench")
         #expect(bench.focused === pane, "shown, so what it says is seen")
-        #expect(pane.status.says == EndOutcome.mayStillRun("This terminal", [words], onThisMac: true) + " Close Anyway leaves it there.")
+        #expect(pane.status.says == EndOutcome.mayStillRun(["This terminal"], [words], onThisMac: true) + " Close Anyway leaves it there.")
         #expect(door.sessions.contains(pane.name))
         try #require(bench.strip.tabs.count == 2, "the tabs are \(bench.strip.tabs.count)")
         #expect(bench.strip.tabs.map(\.showsUnended) == [false, true], "its tab is marked")
@@ -217,7 +217,7 @@ import Testing
         #expect(await RunnerTabTests.until(10) { pane.status.offers == ["End Again", "Close Anyway"] }, "the pane says \(pane.status.says ?? "nothing")")
         #expect(bench.model.focusedPane?.id == ids[0] && bench.focused !== pane, "the focus stayed where the person put it")
         #expect(bench.strip.tabs.map(\.showsUnended) == [false, false, true], "its tab is marked")
-        #expect(pane.status.says == EndOutcome.mayStillRun("This terminal", [words], onThisMac: true) + " Close Anyway leaves it there.")
+        #expect(pane.status.says == EndOutcome.mayStillRun(["This terminal"], [words], onThisMac: true) + " Close Anyway leaves it there.")
     }
 
     /// Closing a zoomed pane moves the focus to a pane the person sees: the zoom ends as the focus

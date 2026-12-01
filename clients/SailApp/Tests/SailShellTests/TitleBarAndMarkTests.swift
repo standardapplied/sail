@@ -113,6 +113,60 @@ import Testing
         try Self.expectFitted(shell, "back from full screen")
     }
 
+    /// Out of full screen with the window buttons still hidden a turn later, and more: meanwhile the
+    /// card alone places the strip's first tab, `tabsIn` past the card's leading edge, every tab
+    /// shown; on the turn after the buttons are shown the strip is fitted beside them, with no resize.
+    @Test func leavingFullScreenWithTheButtonsBackLateFitsTheStripOnceTheyAre() async throws {
+        let shell = try WorkbenchLookTests.shell(.light)
+        let window = shell.window
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        shell.select(.sessions)
+        shell.thisMac.strip.show(WorkbenchLookTests.items(), selected: TabID(1))
+        shell.placeTheStrip(fullScreen: true)
+        let frame = window.frame
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
+        buttons.forEach { $0.isHidden = true }
+        shell.windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: window))
+        await WorkbenchLookTests.mainQueueTurns()
+        let strip = shell.thisMac.strip
+        strip.layoutSubtreeIfNeeded()
+        let card = try #require(shell.thisMac.superview), first = try #require(strip.tabs.first)
+        let edge = card.convert(card.bounds, to: nil), tab = first.convert(first.bounds, to: nil), placed = strip.convert(strip.bounds, to: nil)
+        let rightToLeft = window.windowTitlebarLayoutDirection == .rightToLeft
+        let wanted = rightToLeft ? Double(edge.maxX) - ShellApp.tabsIn : max(Double(edge.minX) + ShellApp.tabsIn, Double(placed.minX) + TabButton.foot)
+        #expect(strip.tabs.allSatisfy { !$0.isHidden } && abs((rightToLeft ? Double(tab.maxX) : Double(tab.minX)) - wanted) < 0.5,
+                "with the buttons still hidden the first tab \(tab) is not at \(wanted) by the card \(edge): the strip \(placed), its tabs hidden \(strip.tabs.map(\.isHidden))")
+        buttons.forEach { $0.isHidden = false }
+        await WorkbenchLookTests.mainQueueTurns()
+        #expect(window.frame == frame, "the window's frame changed: \(window.frame), was \(frame)")
+        try Self.expectFitted(shell, "the buttons back late")
+    }
+
+    /// The strip waits for the window buttons after full screen only until the window enters full
+    /// screen again or closes.
+    @Test func theWaitForTheButtonsEndsOnFullScreenAndOnClose() async throws {
+        let shell = try WorkbenchLookTests.shell(.light)
+        let window = shell.window
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        shell.select(.sessions)
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
+        defer { buttons.forEach { $0.isHidden = false } }
+        let leave: @MainActor () async throws -> Void = {
+            buttons.forEach { $0.isHidden = true }
+            shell.windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: window))
+            await WorkbenchLookTests.mainQueueTurns()
+            try #require(shell.waitsForTheButtons, "the strip never waited for the buttons")
+        }
+        try await leave()
+        shell.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification, object: window))
+        #expect(!shell.waitsForTheButtons, "entering full screen kept the wait")
+        try await leave()
+        _ = shell.windowShouldClose(window)
+        #expect(!shell.waitsForTheButtons, "closing the window kept the wait")
+    }
+
     /// The strip's frame changed by another hand than the fit's, as AppKit's placing the title
     /// bar's accessory late on the way out of full screen changes it (AppKit allows no one else to
     /// move it): the strip is fitted again where it stands at once, no resize of the window asked.
@@ -130,7 +184,8 @@ import Testing
     }
 
     /// The strip beside the window buttons fitted: to the window's far edge (right to left, a foot
-    /// past its first tab), the first tab shown at its place and + shown in the window.
+    /// past its first tab), the first tab shown at its place, every tab shown and + after the last,
+    /// as the next layout draws them.
     static func expectFitted(_ shell: ShellApp, _ label: String) throws {
         let window = shell.window, strip = shell.thisMac.strip
         strip.layoutSubtreeIfNeeded()
@@ -143,6 +198,8 @@ import Testing
         let first = try #require(strip.tabs.first), tab = first.convert(first.bounds, to: nil), add = strip.add.convert(strip.add.bounds, to: nil)
         #expect(!first.isHidden && abs((rightToLeft ? Double(tab.maxX) : Double(tab.minX)) - wanted) < 0.5, "\(label): the first tab \(tab), hidden \(first.isHidden), not at \(wanted)")
         #expect(!strip.add.isHidden && add.minX >= 0 && add.maxX <= window.frame.width, "\(label): + stands at \(add)")
+        let tabs = strip.tabs.map { $0.convert($0.bounds, to: nil) }, last = try #require(tabs.last)
+        #expect(strip.tabs.allSatisfy { !$0.isHidden } && (rightToLeft ? add.maxX <= last.minX : add.minX >= last.maxX), "\(label): the tabs \(tabs), hidden \(strip.tabs.map(\.isHidden)), + at \(add)")
     }
 
     /// Right to left the strip runs from its right edge, beside the window buttons AppKit puts

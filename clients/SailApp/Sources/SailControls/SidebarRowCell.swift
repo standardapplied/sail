@@ -75,8 +75,10 @@ public final class Tile: NSView {
 /// name: a project's in medium ink (the secondary ink while what the panel shows is stale, as the
 /// design's stale frame draws it), a workspace's in regular ink, cut in its middle with its tooltip
 /// whole, each semibold while chosen or under the pointer; quiet words in 12 pt tertiary ink; and at
-/// the trailing edge, 7 pt apart, the template's state in words when not ready, or its +: one at a time, the row's under the pointer, else the chosen row's,
-/// and drawn pressed, shown whatever the pointer does, while what it opened is open (``held``).
+/// the trailing edge a workspace's state or the template's in words when not ready, or its +, one
+/// at a time; a note it was given (Not found, Removing) stays, 7 pt before the +. The + is the row's
+/// under the pointer, else the chosen row's, and drawn pressed, shown whatever the pointer does,
+/// while what it opened is open (``held``).
 @MainActor
 public final class SidebarRowCell: NSView {
     /// What stands between the disclosure's slot and the name.
@@ -105,9 +107,10 @@ public final class SidebarRowCell: NSView {
     package let label = NSTextField(labelWithString: "")
     /// A project's template while not ready, said at its end.
     private let template: RunState?
-    /// Quiet words at its end, where its + takes their place while shown: a workspace's state other
-    /// than running, or a template's while not ready, crimson when failed; a workspace of this Mac's
-    /// that is not found.
+    /// Quiet words at its end: a workspace's state other than running, or a template's while not
+    /// ready, crimson when failed, where its + takes their place while shown; or the note it was
+    /// given, a workspace of this Mac's that is not found or being removed, before its +, which is
+    /// then in flight.
     package let note: NSTextField?
     /// The row's +, shown while it is under the pointer, or chosen while no other row is.
     package let plus: SailButton?
@@ -138,8 +141,8 @@ public final class SidebarRowCell: NSView {
 
     /// A row of `name`, `lead` before it; `disclosure` its chevron, open or shut, nil for none, which
     /// `onDisclose` presses (nil: a press there chooses the row); `plus` the label of its + (nil for
-    /// none), which runs `onPlus`; `note` quiet words at its end, as a workspace's state says its own,
-    /// and `template`'s state there in words.
+    /// none), which runs `onPlus`; `note` quiet words at its end, before the +, where a workspace's
+    /// state says its own, and `template`'s state there in words.
     public init(
         _ name: String, lead: Lead = .tile(nil), indent: Double = 0, disclosure open: Bool? = nil, template: RunState? = nil, note: String? = nil, plus: String? = nil,
         look: Look, mono: LabelFont, onDisclose: (@MainActor () -> Void)? = nil, onPlus: @escaping @MainActor () -> Void = {}
@@ -204,11 +207,17 @@ public final class SidebarRowCell: NSView {
         } else {
             constraints.append(label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: start))
         }
-        for end in ends {
-            constraints += [
-                end.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: RowStyle.gap), end.trailingAnchor.constraint(equalTo: trailingAnchor),
-                end.centerYAnchor.constraint(equalTo: centerYAnchor),
-            ]
+        if words != nil, let first = ends.first, let last = ends.last {
+            constraints += [first.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: RowStyle.gap), last.trailingAnchor.constraint(equalTo: trailingAnchor)]
+            constraints += zip(ends, ends.dropFirst()).map { $1.leadingAnchor.constraint(equalTo: $0.trailingAnchor, constant: RowStyle.gap) }
+            constraints += ends.map { $0.centerYAnchor.constraint(equalTo: centerYAnchor) }
+        } else {
+            for end in ends {
+                constraints += [
+                    end.leadingAnchor.constraint(greaterThanOrEqualTo: label.trailingAnchor, constant: RowStyle.gap), end.trailingAnchor.constraint(equalTo: trailingAnchor),
+                    end.centerYAnchor.constraint(equalTo: centerYAnchor),
+                ]
+            }
         }
         if ends.isEmpty {
             constraints.append(label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor))
@@ -242,7 +251,7 @@ public final class SidebarRowCell: NSView {
     private func showPlus() {
         let shown = offers || held || asking != nil
         plus?.isHidden = !shown
-        note?.isHidden = said == nil || plus != nil && shown
+        note?.isHidden = said == nil || words == nil && plus != nil && shown
     }
 
     /// The words at its end: a workspace's state other than running, its template's while not
