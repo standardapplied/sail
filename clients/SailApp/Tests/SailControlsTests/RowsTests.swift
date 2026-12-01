@@ -42,8 +42,9 @@ import Testing
     }
 
     /// A list's rows on paper: the head is its eyebrow alone, with no band; the hairline above a row
-    /// is one pixel; the chosen row is not filled, with the keys or without, and is found by its
-    /// 2 × 24 bar; the hovered row stands on the hover fill. At 1x and 2x, both looks.
+    /// is one pixel; the chosen row stands on the chosen tile edge to edge, with the keys or
+    /// without, and holds no accent pixel; the hovered row stands on the lighter hover fill. At 1x
+    /// and 2x, both looks.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func aListsRowsAreTheSheets(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
@@ -56,66 +57,93 @@ import Testing
         let chosen = try Self.row(list, 2)
         for scale in [1.0, 2.0] {
             let bare = ControlsTests.swatch(canvas, [], scale: scale), grey = ControlsTests.swatch(canvas, [NSColor(look.fillPressed)], scale: scale)
-            let accent = ControlsTests.swatch(canvas, [NSColor(Tint(look.accent))], scale: scale)
+            let tile = ControlsTests.swatch(canvas, [NSColor(look.fillChosen)], scale: scale), washed = ControlsTests.swatch(canvas, [NSColor(look.fillHover)], scale: scale)
             let band = backdrop.colour(at: NSPoint(x: 200, y: head.midY), scale: scale)
             #expect(ControlsTests.tells(band, bare, from: grey), "\(name) at \(scale)x: the head has a band, \(band)")
             let line = backdrop.colour(at: NSPoint(x: 200, y: pier.minY + 0.5), scale: scale), under = backdrop.colour(at: NSPoint(x: 200, y: pier.minY + 1.5), scale: scale)
             #expect(ControlsTests.tells(line, ControlsTests.swatch(canvas, [NSColor(look.gridLine)], scale: scale), from: bare) && ControlsTests.tells(under, bare, from: grey),
                     "\(name) at \(scale)x: the hairline \(line), under it \(under)")
-            let idle = ControlsTests.swatch(canvas, [NSColor(look.barIdle)], scale: scale)
             for emphasized in [true, false] {
                 chosen.isEmphasized = emphasized
-                let fill = backdrop.colour(at: NSPoint(x: 200, y: dock.midY), scale: scale), bar = backdrop.colour(at: NSPoint(x: 0.5, y: dock.midY), scale: scale)
-                #expect(ControlsTests.tells(fill, bare, from: grey), "\(name) at \(scale)x, keys \(emphasized): the chosen row is filled, \(fill)")
-                #expect(ControlsTests.tells(bar, emphasized ? accent : idle, from: emphasized ? idle : accent), "\(name), keys \(emphasized): the bar is \(bar)")
-                #expect(chosen.drawnMarks == (emphasized ? [.accentLine] : []), "\(name), keys \(emphasized): the row counts \(chosen.drawnMarks)")
-                let outside = backdrop.colour(at: NSPoint(x: 0.5, y: dock.minY + 1.5 + 13), scale: scale)
-                #expect(ControlsTests.tells(outside, bare, from: accent), "\(name): the bar is longer than 24 pt")
+                for x in [0.5, 200, Double(dock.maxX) - 0.5] {
+                    let fill = backdrop.colour(at: NSPoint(x: x, y: dock.midY), scale: scale)
+                    #expect(ControlsTests.tells(fill, tile, from: washed) && !fill.near(bare), "\(name) at \(scale)x, keys \(emphasized): the chosen row at \(x) pt is \(fill), not its tile")
+                }
+                let accented = try Self.accented(backdrop, in: dock, besides: Self.actions(list, 2), scale: scale)
+                #expect(accented == 0, "\(name) at \(scale)x, keys \(emphasized): \(accented) accent pixels in the chosen row")
+                #expect(chosen.drawnMarks == [.chosenTile], "\(name), keys \(emphasized): the row counts \(chosen.drawnMarks)")
             }
             let rest = try Self.row(list, 1)
             rest.hovered = true
-            let hovered = backdrop.colour(at: NSPoint(x: 200, y: pier.midY), scale: scale), washed = ControlsTests.swatch(canvas, [NSColor(look.fillHover)], scale: scale)
-            #expect(ControlsTests.tells(hovered, washed, from: bare), "\(name) at \(scale)x: the hovered row is not on the hover fill, \(hovered)")
+            let hovered = backdrop.colour(at: NSPoint(x: 200, y: pier.midY), scale: scale)
+            #expect(ControlsTests.tells(hovered, washed, from: tile) && !hovered.near(bare), "\(name) at \(scale)x: the hovered row is not on the hover fill, \(hovered)")
             rest.hovered = false
         }
-        #expect(chosen.paint.bar && chosen.paint.strong, "\(name): the chosen row is not found by its bar and weight")
+        #expect(chosen.paint.chosen && chosen.paint.strong, "\(name): the chosen row is not found by its tile and weight")
     }
 
-    /// The sidebar's rows, as the left panel draws a project: 30 pt with no gap between rows, no fill
-    /// chosen, the hover fill hovered, and the chosen row's bar at the list's own edge, 2 × 14.
-    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func theSidebarsRowsAreTheSheets(_ name: String, _ look: Look) throws {
-        let canvas = NSColor(Tint(look.canvas))
-        let list = try Self.list(.sidebar, look: look, counts: Counts())
-        list.entries = Array(list.entries.dropFirst())
-        let (window, backdrop) = Self.shown(list)
-        defer { window.orderOut(nil) }
-        list.choose("dock")
-        let pier = list.rect(ofRow: 0), dock = list.rect(ofRow: 1)
-        #expect(near(pier.height, 30) && near(dock.minY, pier.maxY))
-        let hovered = try Self.row(list, 0)
-        hovered.hovered = true
-        let chosen = try Self.row(list, 1)
-        chosen.isEmphasized = true
-        let bare = ControlsTests.swatch(canvas, [], scale: 2), grey = ControlsTests.swatch(canvas, [NSColor(look.fillPressed)], scale: 2)
-        for (x, y) in [(6.5, Double(dock.midY)), (100, Double(dock.minY) + 0.5), (100, Double(dock.midY))] {
-            #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: x, y: y), scale: 2), bare, from: grey), "\(name): the chosen row is filled at \(x), \(y)")
+    /// The side panel's rows and the files tree's: the chosen row is a rounded tile in the row's
+    /// box, `margin` in from both sides, its corners rounded, whichever list holds the keys, with no
+    /// accent pixel anywhere in the row; the row under the pointer on the lighter hover fill; the
+    /// same mirrored right to left. At 1x and 2x, both looks.
+    @Test(arguments: [RowStyle.sidebar, .tree], [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func aSidebarsChosenRowIsARoundedTile(_ style: RowStyle, _ direction: NSUserInterfaceLayoutDirection) throws {
+        for look in [Look.light, .dark] {
+            let canvas = NSColor(Tint(look.canvas)), name = "\(look.palette.isDark ? "dark" : "light") \(style.height) pt \(direction == .rightToLeft ? "right to left" : "left to right")"
+            let list = try Self.list(style, look: look, counts: Counts())
+            list.entries = Array(list.entries.dropFirst())
+            list.userInterfaceLayoutDirection = direction
+            let (window, backdrop) = Self.shown(list)
+            defer { window.orderOut(nil) }
+            list.choose("dock")
+            let pier = list.rect(ofRow: 0), dock = list.rect(ofRow: 1), width = Double(list.bounds.width)
+            #expect(near(pier.height, style.height) && near(dock.minY, pier.maxY))
+            let hovered = try Self.row(list, 0), chosen = try Self.row(list, 1)
+            hovered.hovered = true
+            for (scale, emphasized) in [(1.0, true), (2.0, true), (2.0, false)] {
+                chosen.isEmphasized = emphasized
+                let bare = ControlsTests.swatch(canvas, [], scale: scale), tile = ControlsTests.swatch(canvas, [NSColor(look.fillChosen)], scale: scale)
+                let washed = ControlsTests.swatch(canvas, [NSColor(look.fillHover)], scale: scale)
+                for x in [style.margin + 0.5, width / 2, width - style.margin - 0.5] {
+                    let fill = backdrop.colour(at: NSPoint(x: x, y: dock.midY), scale: scale)
+                    #expect(ControlsTests.tells(fill, tile, from: washed) && !fill.near(bare), "\(name) at \(scale)x: the chosen row at \(x) pt is \(fill), not its tile")
+                }
+                for x in [style.margin - 0.5, width - style.margin + 0.5] {
+                    let outside = backdrop.colour(at: NSPoint(x: x, y: dock.midY), scale: scale)
+                    #expect(ControlsTests.tells(outside, bare, from: tile), "\(name) at \(scale)x: the tile reaches \(x) pt, past its \(style.margin) pt margin")
+                }
+                let corner = backdrop.colour(at: NSPoint(x: style.margin + 0.25, y: dock.minY + 0.25), scale: scale)
+                #expect(!corner.near(tile), "\(name) at \(scale)x: the tile's corner is \(corner), not rounded")
+                let accented = try Self.accented(backdrop, in: dock, besides: Self.actions(list, 1), scale: scale)
+                #expect(accented == 0, "\(name) at \(scale)x, keys \(emphasized): \(accented) accent pixels in the chosen row")
+                let pointed = backdrop.colour(at: NSPoint(x: width / 2, y: pier.midY), scale: scale)
+                #expect(ControlsTests.tells(pointed, washed, from: tile) && !pointed.near(bare), "\(name) at \(scale)x: the hovered row is \(pointed), not on the hover fill")
+            }
         }
-        #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 0.5, y: dock.midY), scale: 2), ControlsTests.swatch(canvas, [NSColor(Tint(look.accent))], scale: 2), from: bare))
-        let accent = ControlsTests.swatch(canvas, [NSColor(Tint(look.accent))], scale: 2)
-        #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 0.5, y: dock.minY + 7.5), scale: 2), bare, from: accent), "\(name): the bar is longer than 14 pt")
-        #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 0.5, y: dock.minY + 8.5), scale: 2), accent, from: bare), "\(name): the bar is shorter than 14 pt")
-        let leadingCorner = backdrop.colour(at: NSPoint(x: 0.25, y: dock.minY + 8.25), scale: 2), trailingCorner = backdrop.colour(at: NSPoint(x: 1.75, y: dock.minY + 8.25), scale: 2)
-        #expect(leadingCorner.near(accent) && !trailingCorner.near(accent), "\(name): the bar's corners are \(leadingCorner) and \(trailingCorner), not square at the edge and rounded away from it")
-        #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 100, y: pier.midY), scale: 2), ControlsTests.swatch(canvas, [NSColor(look.fillHover)], scale: 2), from: bare), "\(name): the hovered row is not on the hover fill")
-        chosen.isEmphasized = false
-        let idle = ControlsTests.swatch(canvas, [NSColor(look.barIdle)], scale: 2)
-        #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: 0.5, y: dock.midY), scale: 2), idle, from: accent), "\(name): the bar without the keys is not the quiet ink")
     }
 
-    /// N2: where the card's edge is drawn over the list's leading edge (the left panel, in dark), the
-    /// chosen row's bar starts a hairline in, read at 2x: the edge's point holds no bar, the two
-    /// after it are the bar, its outer end still square; mirrored right to left.
+    /// The pixels in `rect` (points from the top left) drawn in an accent's hue, solid or tinted,
+    /// outside `besides` (a row's actions, whose first is the primary that acts): red well over
+    /// green and blue, which no neutral ink, paper or grey is (the warm paper ink is 5 and 13 over).
+    static func accented(_ backdrop: Backdrop, in rect: NSRect, besides: NSRect, scale: Double) throws -> Int {
+        let image = try #require(backdrop.drawn(scale: scale))
+        var found = 0
+        for x in Int(Double(rect.minX) * scale) ..< Int(Double(rect.maxX) * scale) {
+            for y in Int(Double(rect.minY) * scale) ..< Int(Double(rect.maxY) * scale) {
+                guard !besides.contains(NSPoint(x: Double(x) / scale, y: Double(y) / scale)), let colour = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let red = colour.redComponent * 255
+                if red - colour.greenComponent * 255 >= 12 && red - colour.blueComponent * 255 >= 18 { found += 1 }
+            }
+        }
+        return found
+    }
+
+    /// Row `row`'s actions in the list, with 2 pt round them for a ring.
+    static func actions(_ list: SailList, _ row: Int) throws -> NSRect {
+        let cell = try #require(list.view(atColumn: 0, row: row, makeIfNecessary: true) as? RowCell)
+        return cell.actions.convert(cell.actions.bounds, to: list).insetBy(dx: -2, dy: -2)
+    }
+
     static func plain(_ id: String, _ name: String) -> SailList.Entry {
         .item(SailList.Item(id: id, name: name, voice: name, content: NSTextField(labelWithString: name)))
     }
@@ -210,32 +238,6 @@ import Testing
             return [box.minX, box.minY, box.maxX, box.maxY].contains { abs($0 - $0.rounded()) > 0.001 }
         }
         #expect(off.isEmpty, "off the pixel grid: \(off.map { "\(type(of: $0)) \($0.frame)" })")
-    }
-
-    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
-    func theBarStartsClearOfTheCardsEdge(_ direction: NSUserInterfaceLayoutDirection) throws {
-        let look = Look.dark, canvas = NSColor(Tint(look.canvas))
-        let list = try Self.list(.sidebar, look: look, counts: Counts())
-        list.userInterfaceLayoutDirection = direction
-        list.barInset = Look.hairline
-        let (window, backdrop) = Self.shown(list)
-        defer { window.orderOut(nil) }
-        list.choose("dock")
-        let row = try Self.row(list, 2)
-        row.isEmphasized = true
-        row.userInterfaceLayoutDirection = direction
-        let dock = list.rect(ofRow: 2), width = Double(list.bounds.width)
-        let at = { (x: Double) in direction == .rightToLeft ? width - x : x }
-        let bare = ControlsTests.swatch(canvas, [], scale: 2), accent = ControlsTests.swatch(canvas, [NSColor(Tint(look.accent))], scale: 2)
-        let side = direction == .rightToLeft ? "right to left" : "left to right"
-        for x in [0.25, 0.75] {
-            #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: at(x), y: dock.midY), scale: 2), bare, from: accent), "\(side): the bar is under the card's edge at \(x) pt")
-        }
-        for x in [1.25, 1.75, 2.25, 2.75] {
-            #expect(ControlsTests.tells(backdrop.colour(at: NSPoint(x: at(x), y: dock.midY), scale: 2), accent, from: bare), "\(side): no bar at \(x) pt")
-        }
-        let outer = backdrop.colour(at: NSPoint(x: at(1.25), y: dock.minY + 8.25), scale: 2)
-        #expect(outer.near(accent), "\(side): the bar's outer corner is \(outer), not square")
     }
 
     /// A sidebar row lays a project out as the left panel does: the tile after the disclosure's
@@ -553,7 +555,7 @@ import Testing
             list.userInterfaceLayoutDirection = direction
             let marked = SailList.Item(
                 id: "r0", name: "r0", voice: "r0, refused", content: NSView(), actions: [SailList.Action("Open") {}, SailList.Action("Delete", onRow: false, destructive: true) {}],
-                note: "The workspace's user may not open it.", paint: .refused
+                note: "The workspace's user may not open it.", paint: .still
             )
             let plain = (1 ..< 80).map { SailList.Item(id: "r\($0)", name: "r\($0)", voice: "r\($0)", content: NSView()) }
             list.entries = ([marked] + plain).map { .item($0) }
@@ -575,7 +577,7 @@ import Testing
                 let view = try Self.row(list, index)
                 let reused = try #require(view.view(atColumn: 0) as? RowCell)
                 let voice = "r\(index)"
-                #expect(!view.hovered && !view.paint.bar && view.item?.paint == nil, "\(name) \(direction): row \(index) kept the old row's state")
+                #expect(!view.hovered && !view.paint.chosen && view.item?.paint == nil, "\(name) \(direction): row \(index) kept the old row's state")
                 #expect(reused.actions.views.isEmpty && reused.noteTip == nil, "\(name) \(direction): row \(index) kept the old row's actions or note")
                 #expect(view.accessibilityLabel() == voice && view.accessibilityCustomActions()?.isEmpty != false, "\(name) \(direction): row \(index) says \(view.accessibilityLabel() ?? "nothing")")
                 #expect(view.userInterfaceLayoutDirection == direction && reused.userInterfaceLayoutDirection == direction, "\(name) \(direction): row \(index) is laid out the other way")
@@ -653,9 +655,9 @@ import Testing
         return [
             ("plain", .item(SailList.Item(id: "k", name: "plain", voice: "plain", content: NSTextField(labelWithString: "plain")))),
             ("actions, note, accessory", .item(SailList.Item(id: "k", name: "full", voice: "full, running", content: NSTextField(labelWithString: "full"), actions: actions, note: "about 3 s", accessory: accessory()))),
-            ("refused", .item(SailList.Item(id: "k", name: "refused", voice: "refused", content: NSTextField(labelWithString: "refused"), actions: actions, note: "The workspace's user may not open it.", paint: .refused))),
+            ("refused", .item(SailList.Item(id: "k", name: "refused", voice: "refused", content: NSTextField(labelWithString: "refused"), actions: actions, note: "The workspace's user may not open it.", paint: .still))),
             ("creating", .item(SailList.Item(id: "k", name: "creating", voice: "creating", content: NSTextField(labelWithString: "creating"), note: "about 3 s", paint: .creating, accessory: accessory()))),
-            ("create row", .item(SailList.Item(id: "k", name: "", voice: "A new workspace's name", content: NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 40)), height: 88, paint: .naming, full: true))),
+            ("create row", .item(SailList.Item(id: "k", name: "", voice: "A new workspace's name", content: NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 40)), height: 88, paint: .still, full: true))),
             ("tree", .item(SailList.Item(id: "k", name: "src", voice: "src, folder, expanded", content: NSTextField(labelWithString: "src"), outline: SailList.Outline(level: 2, expanded: true)))),
             ("inert", .item(SailList.Item(id: "k", name: "note", voice: "note", content: NSTextField(labelWithString: "note"), inert: true))),
             ("head", .head("Yours", count: style == .sidebar ? nil : 3)),

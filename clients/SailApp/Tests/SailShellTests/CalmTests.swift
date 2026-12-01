@@ -8,16 +8,15 @@ import SailWorkbench
 import Testing
 
 /// The calm look, counted by token so it cannot erode: terracotta fills only the one primary action
-/// in view and marks where a person acts; no row, tab or rail item is tinted with it; and, paper and
-/// ink, no area is filled grey at rest. The numbers are the approved pages': 4 marks on a plain
-/// Workspaces page, 3 on a terminal page with a split, and 0 pt² of neutral fill on either.
+/// in view and marks where a person acts, never what is chosen; no row, tab or rail item is tinted
+/// with it; and, paper and ink, no area is filled grey at rest but the one tile under a list's chosen row.
 @MainActor @Suite struct CalmTests {
     init() {
         ExitWatch.install()
     }
 
     struct Count: Equatable, CustomStringConvertible {
-        var fill = 0, line = 0, tint = 0, error = 0, inverse = 0
+        var fill = 0, line = 0, tint = 0, error = 0, inverse = 0, chosen = 0
         var neutral = 0.0
 
         init(_ marks: [Mark]) {
@@ -29,6 +28,7 @@ import Testing
                 case .errorFill, .errorInk: error += 1
                 case .inverseFill: inverse += 1
                 case let .neutralFill(area): neutral += area
+                case .chosenTile: chosen += 1
                 }
             }
         }
@@ -38,7 +38,7 @@ import Testing
         }
 
         var description: String {
-            "\(fill) accent fills, \(line) accent lines, \(tint) accent tints, \(error) error marks, \(inverse) turned over to ink, \(neutral) pt² of neutral fill"
+            "\(fill) accent fills, \(line) accent lines, \(tint) accent tints, \(error) error marks, \(inverse) turned over to ink, \(chosen) chosen tiles, \(neutral) pt² of neutral fill"
         }
     }
 
@@ -70,13 +70,6 @@ import Testing
         #expect(signedIn.neutral == AccountPane.disc * AccountPane.disc && signedIn.fill == 0 && signedIn.tint == 0, "signed in: \(signedIn)")
     }
 
-    /// The rail's chosen item: one accent bar on an ink fill.
-    static func rail(_ look: Look) -> Count {
-        let rail = Rail(look: look)
-        rail.show(.workspaces)
-        return Count(rail.drawnMarks)
-    }
-
     /// Every page the project's view can draw, in both looks, wide and narrow: never a tint of the
     /// accent, never two accent fills; a refusal is said in the error ink, never as a tinted row.
     @Test(arguments: [Look.light, .dark])
@@ -96,11 +89,11 @@ import Testing
         }
     }
 
-    /// A1: harbor and dock chosen, the workspaces list holding the keys: the rail's bar, dock's bar
-    /// and Open in the accent, harbor's bar in the quiet ink; and the reverse with the keys in the
-    /// panel. Never more than 4 marks, exactly one list's bar in the accent, no tinted fill.
+    /// A1: harbor and dock chosen, the keys in the workspaces list or in the panel: Open is the
+    /// page's one mark in the accent; each list's chosen row stands on its one chosen tile, the
+    /// page's only grey, whichever list holds the keys; no bar, no tint.
     @Test(arguments: [Look.light, .dark])
-    func thePlainWorkspacesPageHasFourMarks(_ look: Look) async throws {
+    func thePlainWorkspacesPageMarksOnlyOpen(_ look: Look) async throws {
         let (view, window, _) = try await WorkspacesViewTests.listed()
         defer { window.orderOut(nil) }
         view.look = look
@@ -109,22 +102,17 @@ import Testing
         view.layoutSubtreeIfNeeded()
         view.project.list.layoutSubtreeIfNeeded()
         let dock = try #require(view.project.list.row("dock")), harbor = try #require(view.panel.list.row("harbor"))
-        let rail = Self.rail(look)
-        #expect(rail == Count([.accentLine]), "the rail draws \(rail)")
         for listKeys in [true, false] {
             dock.view.isEmphasized = listKeys
             harbor.view.isEmphasized = !listKeys
             let section = Count(marks(in: window))
-            #expect(section == Count([.accentLine, .accentFill]), "keys in the \(listKeys ? "list" : "panel"): the section draws \(section)")
-            #expect(section.accent + rail.accent <= 4 && section.tint + rail.tint == 0)
-            #expect(Count(marks(in: dock.view)).line == (listKeys ? 1 : 0), "dock's bar is in the accent \(listKeys ? "without" : "with") the keys elsewhere")
-            #expect(section.neutral == 0 && rail.neutral == 0, "grey at rest: the section \(section.neutral) pt², the rail \(rail.neutral) pt²")
+            #expect(section == Count([.accentFill, .chosenTile, .chosenTile]), "keys in the \(listKeys ? "list" : "panel"): the section draws \(section)")
         }
-        #expect(dock.paint.bar && dock.paint.strong, "dock, chosen, has no bar or no weight")
+        #expect(dock.paint.chosen && dock.paint.strong, "dock, chosen, is not on its tile or has no weight")
         let line = try #require(Self.found(WorkspaceLine.self, in: dock.view).first)
         #expect(Self.weight(line.title) == .semibold, "dock's name is not at full weight")
         let project = try #require(Self.found(SidebarRowCell.self, in: harbor.view).first)
-        #expect(harbor.paint.bar && Self.weight(project.label) == .semibold && project.tile?.chosen == true, "harbor, chosen, has no bar, no weight or no ink well")
+        #expect(harbor.paint.chosen && Self.weight(project.label) == .semibold && project.tile?.chosen == true, "harbor, chosen, has no tile, no weight or no ink well")
         dock.view.isEmphasized = true
         harbor.view.isEmphasized = false
         #expect(window.makeFirstResponder(view.project.list))
@@ -132,8 +120,9 @@ import Testing
         #expect(open.keyEquivalent == "\r", "the list holding the keys is not said by Open's ⏎")
     }
 
-    /// A5: the real workbench, three tabs and a split attached through a host: the rail's bar, the
-    /// chosen tab's underline, and the cursor of the pane with the keys; every other pane's cursor
+    /// A5: the real workbench, three tabs and a split attached through a host: the cursor of the
+    /// pane with the keys is its one accent mark (the chosen tab and the rail's item are ink on
+    /// their own grounds); every other pane's cursor
     /// is ink, and nothing it draws (cards, scrim, the card's edge) adds a mark or grey. A6: once
     /// that pane's terminal has ended, its cursor is ink too, and its card's Open a New One is the
     /// only accent fill.
@@ -155,10 +144,8 @@ import Testing
         bench.apply()
         let focused = try #require(bench.model.focusedPane.flatMap { bench.panes[$0.id] })
         #expect(window.makeFirstResponder(focused.terminal) && focused.terminal.holdsTheKeys, "the focused pane holds no keys")
-        let rail = Rail(look: look)
-        rail.show(.sessions)
-        let page = Count(marks(in: window)) + Count(marks(in: bench.strip)) + Count(rail.drawnMarks)
-        #expect(page == Count([.accentLine, .accentLine]), "the terminal page draws \(page)")
+        let page = Count(marks(in: window)) + Count(marks(in: bench.strip))
+        #expect(page == Count([.accentLine]), "the terminal page draws \(page)")
         let chosen = try #require(bench.strip.tabs.first { $0.isSelected && !$0.shape.isHidden })
         #expect(chosen.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .semibold), "the chosen tab has no weight")
         focused.terminal.inert = true
@@ -193,6 +180,7 @@ import Testing
     func theCountReadsEveryTokenOfTheAccentAndNoneOfTheChromeAsGround(_ look: Look) {
         #expect(look.marks(fill: Tint(look.chrome), area: 100) == [.neutralFill(100)] && look.marks(fill: Tint(look.chromeWash), area: 100) == [.neutralFill(100)])
         #expect(look.marks(fill: Tint(look.ink), area: 100) == [.inverseFill] && look.marks(fill: Tint(look.ink, alpha: 0.05), area: 100) == [.neutralFill(100)])
+        #expect(look.marks(fill: look.fillChosen, area: 100) == [.chosenTile] && look.marks(fill: look.fillHover, area: 100) == [.neutralFill(100)])
         for accent in [look.accent, look.accentHover, look.accentPressed] {
             #expect(look.marks(line: Tint(accent)) == [.accentLine] && look.marks(fill: Tint(accent), area: 100) == [.accentFill])
         }

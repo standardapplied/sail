@@ -17,6 +17,8 @@ package enum Mark: Equatable, Sendable {
     case inverseFill
     /// A neutral fill and its area in points: grey on paper, which paper and ink draws nowhere at rest.
     case neutralFill(Double)
+    /// The chosen tile under a chosen item: the one grey that says which is chosen.
+    case chosenTile
 }
 
 /// A view that draws marks of its own.
@@ -45,6 +47,7 @@ package extension Look {
         if accents.contains(fill.rgb) { return [fill.alpha >= 1 ? .accentFill : .accentTint] }
         if errors.contains(fill.rgb), fill.alpha >= 1 { return [.errorFill] }
         if fill.rgb == inverse, fill.alpha >= 1 { return [.inverseFill] }
+        if fill == fillChosen { return [.chosenTile] }
         guard area > 0 else { return [] }
         let grounds = [canvas, surface, surfacePop, palette.background] + BannerTone.allCases.map { BannerPaint($0, look: self).fill }
         let colours = [warning, success, info, onAccent, onError, onInk]

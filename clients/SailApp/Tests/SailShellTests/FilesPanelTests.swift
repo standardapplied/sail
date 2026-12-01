@@ -265,10 +265,10 @@ import Testing
     }
 
     /// Files' icon shows the panel on the side it opens: right to left, the mirror image of left to
-    /// right; and the tree's chosen mark stands a hairline clear of the panel's separator.
-    @Test func filesShowsThePanelsSideAndTheMarkClearsTheSeparator() throws {
+    /// right.
+    @Test func filesShowsThePanelsSide() throws {
         let door = try FakeRunnerDoor(person: "uday")
-        let (shell, bench) = try Self.shell(door)
+        let (_, bench) = try Self.shell(door)
         let files = bench.bar.files
         func drawn(_ direction: NSUserInterfaceLayoutDirection) throws -> NSBitmapImageRep {
             files.userInterfaceLayoutDirection = direction
@@ -284,9 +284,6 @@ import Testing
         let unlike = (0 ..< width).flatMap { x in (0 ..< height).map { y in abs(alpha(ltr, x, y) - alpha(rtl, x, y)) } }.max() ?? 0
         let unmirrored = (0 ..< width).flatMap { x in (0 ..< height).map { y in abs(alpha(ltr, x, y) - alpha(rtl, width - 1 - x, y)) } }.max() ?? 1
         #expect(unlike > 0.5 && unmirrored < 0.25, "right to left, Files' icon is not the mirror of left to right's: \(unlike) apart as drawn, \(unmirrored) mirrored")
-        bench.toggleFiles(nil)
-        #expect(Self.panel(bench)?.list.barInset == Look.hairline, "the chosen mark stands on the panel's separator")
-        _ = shell
     }
 
     /// The tree is the workspace's: listed over the door, folders first, and when an entry appears in
@@ -692,7 +689,7 @@ import Testing
         #expect(near(Double(cells[1].disclosure.minX) - Double(cells[0].disclosure.minX), RowStyle.indent), "a level is not 12 pt further in")
         panel.list.choose(Self.root + "/README.md")
         let chosen = try #require(panel.list.row(Self.root + "/README.md"))
-        #expect(chosen.paint.bar, "the chosen row has no bar")
+        #expect(chosen.paint.chosen, "the chosen row is not on its tile")
         #expect(cells[2].strong && !cells[0].strong && !cells[1].strong, "only the chosen name is semibold")
     }
 
