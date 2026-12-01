@@ -506,8 +506,9 @@ class DropLandingTest {
       assertEquals(
           new PtyMessage.FilesRefused(0, FilesRefusal.FAILED, STUCK_LANDING), meanwhile.answer());
       assertTrue(Files.isDirectory(stage), "a drop's sweep keeps the stage the landing works in");
+      var ended = ProcessHandle.of(landing).orElseThrow().onExit();
       Files.writeString(client.gate, "go\n");
-      ProcessHandle.of(landing).orElseThrow().onExit().get(30, TimeUnit.SECONDS);
+      ended.get(30, TimeUnit.SECONDS);
       assertInstanceOf(
           PtyMessage.FilesWritten.class,
           DropFrames.Saving.of(bench.files, CONTAINER, writes, bench.workspace.resolve("d.txt"))

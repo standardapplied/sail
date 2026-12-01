@@ -40,7 +40,7 @@ import Testing
         }
     }
 
-    static func drop(_ door: FakeRunnerDoor, _ sources: [FileDrop.Source], into target: FileDrop.Target = .folder("/home/dev/workspace"), waiting: @escaping @Sendable () -> Void = {}) -> FileDrop {
+    static func drop(_ door: FakeRunnerDoor, _ sources: [String], into target: FileDrop.Target = .folder("/home/dev/workspace"), waiting: @escaping @Sendable () -> Void = {}) -> FileDrop {
         FileDrop(
             project: "harbor", workspace: "dock", door: .runner(FilesSessionTests.Desk(door)), target: target, sources: sources,
             timeout: Patience.answer, retry: .zero
