@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Remedied;
@@ -370,6 +371,12 @@ class FilesHostTest {
     }
   }
 
+  /** The next frame that is not a tick, which the host says within 30 s while a drop runs. */
+  private static PtyMessage dropSaid(SocketChannel channel, String what) {
+    return assertTimeoutPreemptively(
+        Duration.ofSeconds(30), () -> next(channel), "waited 30 s for the host to say " + what);
+  }
+
   private static String said(PtyMessage answer) {
     var refused = (PtyMessage.TicketRefused) answer;
     return refused.kind().wire() + " " + Remedied.message(refused.reason(), refused.remedy());
@@ -480,15 +487,15 @@ class FilesHostTest {
               List.of(
                   new PtyMessage.DropItem("a.txt", PtyMessage.DropClash.KEEP_BOTH),
                   new PtyMessage.DropItem("b.bin", PtyMessage.DropClash.KEEP_BOTH))));
-      assertInstanceOf(PtyMessage.DropReady.class, next(files));
+      assertInstanceOf(PtyMessage.DropReady.class, dropSaid(files, "the drop is ready"));
       PtyWire.write(files, new PtyMessage.DropEntry("a.txt", false, false, 0, 1));
       PtyWire.write(files, new PtyMessage.DropBytes(false, a));
       PtyWire.write(files, new PtyMessage.DropFileEnd(sha256(a)));
       PtyWire.write(files, new PtyMessage.DropEntry("b.bin", false, false, 0, size));
       PtyWire.write(files, new PtyMessage.DropBytes(false, new byte[PtyMessage.DROP_CHUNK]));
-      var answer = next(files);
+      var answer = dropSaid(files, "its answer");
       while (answer instanceof PtyMessage.DropProgress) {
-        answer = next(files);
+        answer = dropSaid(files, "its answer");
       }
       assertEquals(
           new PtyMessage.FilesRefused(
@@ -513,7 +520,7 @@ class FilesHostTest {
               1,
               3,
               List.of(new PtyMessage.DropItem(name, PtyMessage.DropClash.KEEP_BOTH))));
-      var ready = next(files);
+      var ready = dropSaid(files, "the drop is ready");
       if (!(ready instanceof PtyMessage.DropReady)) {
         return ready;
       }
@@ -523,7 +530,7 @@ class FilesHostTest {
       PtyWire.write(files, new PtyMessage.DropFileEnd(sha256(bytes)));
       PtyWire.write(files, new PtyMessage.DropEnd());
       while (true) {
-        var answer = next(files);
+        var answer = dropSaid(files, "its answer");
         if (!(answer instanceof PtyMessage.DropProgress)) {
           return answer;
         }

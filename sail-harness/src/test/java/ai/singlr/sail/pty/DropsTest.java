@@ -347,7 +347,9 @@ class DropsTest {
      * FIFO ({@link #gate}) at its step {@code at} (before its last item's when it has more, in
      * place of the step when it has one), sent by this client; once the host heard every name said
      * before it. {@code outlives}: the wait is a process of its own, which outlives the landing's
-     * end, holding the stage as the landing does; what it is said, its pid.
+     * end, holding the stage as the landing does; what it is said, its pid. The host heard a name
+     * when its landing read the clock under the workspace's write lock, which only a landing reads
+     * there: once as it starts, then once per name.
      */
     long hang(String at, List<DropItem> tops, boolean outlives, int size) throws Exception {
       later = new Later();
@@ -359,13 +361,7 @@ class DropsTest {
               Drops.IDLE,
               () -> {
                 var time = now.get();
-                if (StackWalker.getInstance()
-                    .walk(
-                        frames ->
-                            frames.anyMatch(
-                                frame ->
-                                    frame.getClassName().equals(DropLanding.class.getName())
-                                        && frame.getMethodName().equals("said")))) {
+                if (place.connection().writes().lock().isHeldByCurrentThread()) {
                   heard.release();
                 }
                 return time;
@@ -409,7 +405,7 @@ class DropsTest {
       }
       send(new PtyMessage.DropEnd());
       var said = readFifo(reached, "the landing to reach its hung step");
-      if (!heard.tryAcquire(Math.max(1, tops.size() - 1), 30, TimeUnit.SECONDS)) {
+      if (!heard.tryAcquire(1 + Math.max(1, tops.size() - 1), 30, TimeUnit.SECONDS)) {
         throw new AssertionError("waited 30 s for the host to hear the names said before the hang");
       }
       return Long.parseLong(said);
