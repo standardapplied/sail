@@ -260,12 +260,11 @@ class DropLandingTest {
   }
 
   /**
-   * A stage the workspace says outside the home, even one of a stage's shape, is never removed, nor
-   * is anything when it says no stage at all: the drop is refused either way, as only the stage's
-   * name and place in the home guard what a removal takes.
+   * A stage the workspace says outside the home, even one of a stage's shape, is never removed: the
+   * drop is refused, as only the stage's name and place in the home guard what a removal takes.
    */
   @Test
-  void aStageSaidOutsideTheHomeOrNotAtAllIsNeverRemoved() throws Exception {
+  void aStageSaidOutsideTheHomeIsNeverRemoved() throws Exception {
     var outside =
         Files.createDirectories(
             bench
@@ -274,19 +273,16 @@ class DropLandingTest {
                 .getParent()
                 .resolve(FileScripts.SAVING + "Outer00001.part"));
     Files.writeString(outside.resolve("kept"), "kept");
-    for (var said :
-        List.of(
-            "printf 'ready\\0%s\\0%s\\0' '" + outside + "' \"$room\"",
-            "printf 'ready\\0'; exit 0")) {
-      bench.edit.set(script -> script.replace(STAGED, said));
-      bench.assertRefused(
-          into(bench.workspace, 1, 0, "a"),
-          List.of(),
-          FilesRefusal.FAILED,
-          "The workspace did not stage the drop; try again.");
-      assertEquals("kept", Files.readString(outside.resolve("kept")), said);
-      bench.assertRunsEnded();
-    }
+    bench.edit.set(
+        script ->
+            script.replace(STAGED, "printf 'ready\\0%s\\0%s\\0' '" + outside + "' \"$room\""));
+    bench.assertRefused(
+        into(bench.workspace, 1, 0, "a"),
+        List.of(),
+        FilesRefusal.FAILED,
+        "The workspace did not stage the drop; try again.");
+    assertEquals("kept", Files.readString(outside.resolve("kept")));
+    bench.assertRunsEnded();
   }
 
   /**

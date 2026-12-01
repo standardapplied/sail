@@ -4347,14 +4347,16 @@ ticket for the person's own running workspace. The control plane carries no byte
   `DropReady` (transfer, bytes free); then entries
   depth-first, each `DropEntry`, a file's `DropBytes` (raw, or one whole raw deflate where it pays)
   and its `DropFileEnd` (SHA-256); then `DropEnd` → `DropLanded` (the names each top landed under),
-  `DropInPlace` (frame 72: kind `partly` or `unflushed`, how many tops are in place, the first
-  1,000 of their names, the words; D3; both decoders refuse any other kind, more than 1,000 names
-  and more names than are in place), or `FilesRefused` (nothing was added). The kit tells them
-  apart (`FileDrop.Outcome`: `landed`, `unflushed`, which is landed with a warning and never
+  `DropInPlace` (frame 72: kind `partly`, `unsure` or `unflushed`, how many tops are in place, the
+  first 1,000 of their names, the words; D3; both decoders refuse any other kind, more than 1,000
+  names and more names than are in place), or `FilesRefused` (nothing was added). The kit tells
+  them apart (`FileDrop.Outcome`: `landed`, `unflushed`, which is landed with a warning and never
   offered again, `partly`, which names the items not in place, the only ones a later drop may
-  send again, and `refused`); a drop cancelled while its answer is awaited ends as the runner
-  answered (`FileDropTests`: `aDropInPlaceButNotSavedEndsInPlaceEvenWhenCancelledMeanwhile`,
-  `aDropPartlyInPlaceNamesWhatLandedAndTheRest`, `aDropCancelledWhileItsRefusalIsAwaitedEndsRefused`). `DropProgress` (whole entries held, bytes held of the next) is for the bar
+  send again, `unsure`, at least some in place and any of the rest may be, so nothing is offered
+  again, and `refused`); a drop cancelled while its answer is awaited ends as the runner answered
+  (`FileDropTests`: `aDropInPlaceButNotSavedEndsInPlaceEvenWhenCancelledMeanwhile`,
+  `aDropPartlyInPlaceNamesWhatLandedAndTheRest`, `aDropUnsureOfWhatIsInPlaceOffersNothingToSendAgain`,
+  `aDropCancelledWhileItsRefusalIsAwaitedEndsRefused`). `DropProgress` (whole entries held, bytes held of the next) is for the bar
   alone. No chunk comes before the first answer: the host reads nothing past `DropBegin` until it
   has sent `DropReady` and the stage's run has said whether a save is stuck (D3), so anything sent
   early waits in the socket. Anything else on the
@@ -4368,7 +4370,9 @@ ticket for the person's own running workspace. The control plane carries no byte
   modes 0644/0755, so no link, device or absolute name reaches `tar`. Paths reach scripts on
   standard input alone; argv carries a byte count and a fixed word, and a stage the workspace
   names is used only when it is a stage's shape in the home. `DropsTest`
-  (`theDeclaredLimitsHoldAtTheirEdges`, `aStageTheWorkspaceSaysOutsideItsShapeIsNeverRemoved`).
+  (`theDeclaredLimitsHoldAtTheirEdges`), `DropLandingTest`
+  (`aStageTheWorkspaceSaysOutsideItsShapeIsNeverRemoved`,
+  `aStageSaidOutsideTheHomeIsNeverRemoved`).
 - **D3. Whole or nothing.** A begin is one `incus exec` before `DropReady`: the stage's own run
   sweeps what drops left (D6) and makes the stage, while the person's decision is asked beside it;
   the host logs `drop-ready` with `stage_ms` and `ask_ms`, timed on the drops' clock. Once it said
@@ -4380,11 +4384,14 @@ ticket for the person's own running workspace. The control plane carries no byte
   it, so the drop is refused at once with the bytes free, never after the rest streamed. Each
   file's SHA-256 is checked as it ends. Under the workspace's write lock, the lock still the
   host's, no save stuck and the decision asked again, each top is renamed into place (`mv -nT`,
-  checked by inode), never over a name: **slice 1 never replaces.** An item whose name is taken
-  lands beside it under the keep-both name ("b 2.txt", "b 3.txt", before a file's extension, a
-  folder's name whole; `FileScripts.BESIDE`, whose stem is shortened on a UTF-8 character's
+  landed once its stage no longer holds it), never over a name: **slice 1 never replaces.** An
+  item whose name is taken lands beside it under the keep-both name ("b 2.txt", "b 3.txt", before
+  a file's extension, a folder's name whole, and so a file's whose extension would leave less than
+  four bytes of its stem; `FileScripts.BESIDE`, whose stem is shortened on a UTF-8 character's
   boundary so the name fits 255 bytes), and nothing a drop does can remove or move an entry that
-  was there before it. Replacing arrives with the Files panel drop, in spec
+  was there before it. The one name it cannot make is past the 10,000th (`FileScripts.KEEP_BOTH`):
+  that item is not added, and the answer says so ("x.txt and the 9,999 names beside it are all
+  taken"); a rename that fails with its name free ends the landing, never read as a name taken. Replacing arrives with the Files panel drop, in spec
   `sail-a-drop-that-replaces-never-loses-what-was-there`. The landing's run is ended once it said
   nothing for 10 s while it says its names (`Drops.LANDING`, a save's bound after its go;
   `DropLanding`), each name starting that anew, so a landing hung on a frozen disk always lets go
@@ -4401,15 +4408,20 @@ ticket for the person's own running workspace. The control plane carries no byte
   the stage's `d/` or at its name, and items land in the order begun, so the items in place are
   the first ones begun that the stage no longer holds (`FileScripts.DROP_LEFT` counts them). The
   host counts them under the lock, while the stage's own run still holds the stage, so no sweep
-  can take it first; an item renamed before it said its name is counted in place, named as
-  begun, and is never offered to be sent again. The answer is `DropInPlace` of kind `partly`,
+  can take it first. Before each rename the landing says the name it is about to take, and once
+  the item is in place it says so, so an item cut between its rename and that word is counted in
+  place under the name it really has ("b 2.txt" beside the person's own "b.txt"), never as begun,
+  and is never offered to be sent again; an item no name was said for is never named or counted.
+  The answer is `DropInPlace` of kind `partly`,
   carrying how many items are in place and the first 1,000 of their names as data, in words
   naming at most 5 in 400 chars, the rest counted ("Only part of the drop was put in place, 3 of
   7: a, b, c; the rest was not added."); `unflushed` when every item is in place ("…, but its
-  landing was cut before the workspace's disk saved it."); when its process outlived its end,
-  only the names said are known: "the rest may still be put in place, as its landing has not
-  ended", and so when the workspace does not answer the count. One that put nothing in place is
-  refused, nothing added. Once it said every name it lets go of the write lock, so the folder's
+  landing was cut before the workspace's disk saved it."); when its process outlived its end, or
+  the workspace does not answer the count, only the items said in place are known: kind `unsure`,
+  "Part of the drop is in place, at least 1 of 2: a.txt; the rest may still be put in place, as
+  its landing has not ended." ("None of the drop is known to be in place yet; …" when none was
+  said), and the kit offers none of it again. One that put nothing in place is refused, nothing
+  added. Once it said every name it lets go of the write lock, so the folder's
   filesystem is synced once (`sync -f`) under no lock, bounded by the bytes it landed:
   `Drops.flush`, 10 s plus 10 s per GiB, at most 5 minutes (the fleet measured 6.1 s after 1 GiB).
   **`DropLanded` promises the items are in place under the names it gives and that `sync -f` of
@@ -4426,11 +4438,11 @@ ticket for the person's own running workspace. The control plane carries no byte
   moves an item that is a link as the link, and the removal and the sweep delete a link as
   itself (`DropLinksTest`'s probes). **Bound: the workspace's own user.** The drop's own scripts
   never follow a link out of a stage, but a process running as the workspace's user while a drop
-  unpacks can redirect what `tar` writes inside its own container: GNU `tar --keep-old-files`
-  unpacks into a folder that exists, a link to one included, so a link planted at `d/<top>` after
-  `ready` has the drop's files written where it points. The container is the boundary: that user
-  owns it and could write there itself, and nothing of the host or another workspace is
-  reachable. The host logs `drop-landed` with `lock_ms` (how long the landing held the write lock)
+  unpacks can redirect what `tar` writes: GNU `tar --keep-old-files` unpacks into a folder that
+  exists, a link to one included, so a link planted anywhere under `d/<top>` after `ready` has the
+  drop's files written where it points. Those writes carry only the planting process's own rights:
+  they reach nothing that process could not write itself. Even then nothing that was there is lost:
+  `--keep-old-files` never overwrites a file, and `tar` removes nothing. The host logs `drop-landed` with `lock_ms` (how long the landing held the write lock)
   and `flush_ms` (its flush after), and a resume `drop-resumed` with `ask_ms`, `claim_ms`,
   `park_wait_ms` (waiting for the connection that served it to let go) and `ready_ms`, counts and
   times only. **Every holder of the write lock is bounded:** a drop's landing by its 10 s quiet
@@ -4440,21 +4452,25 @@ ticket for the person's own running workspace. The control plane carries no byte
   patience, so at worst 10 s, 5 s and one probe's 2 minutes; a create, move or remove and a stuck
   save's probe by that patience (each says nothing until it ends); and the decision by its
   lookup's 3 s. Refused, nothing of it is left but what it named in place: its stage, its exec and
-  its slot are gone however its reading ended, a runtime error among them. `DropsTest`
-  (`aTakenNameIsKeptBothBeforeAnExtensionAndWhatWasThereStays`,
+  its slot are gone however its reading ended, a runtime error among them. `DropLandingTest`
+  (`aTakenNameIsKeptBothBeforeAnExtensionAndWhatWasThereStays`, `anOddTakenNameIsKeptBothAsItIs`,
   `aLongTakenNameLandsBesideItShortenedToFitOnACharactersBoundary`,
-  `aLandingThatFindsNoNameStopsAtOnce`,
+  `anItemEveryNameOfWhichIsTakenIsRefusedSayingSo`, `everyNameTakenIsSaidOnlyOfAnItemNotInPlace`,
+  `aRenameThatFailsWithItsNameFreeEndsTheLanding`, `anItemItsStageDoesNotHoldIsNeverSaidInPlace`,
+  `aLandingThatSaysAnItemInPlaceBeforeItsNameNamesNothing`,
   `aLandingLetsGoOfTheWriteLockOnceItSaidEveryNameAndIsAnsweredOnlyOnceTheDiskSynced`,
   `aLandingWhoseSyncOutlastsItsFlushBoundIsAnsweredInPlaceButNotSaved`,
   `aLandingWhoseSyncFailsIsAnsweredInPlaceButNotSaved`,
   `aLandingsFlushBoundGrowsWithItsBytesUpToFiveMinutes`,
   `aLandingHungBeforeItsLastItemIsEndedAtItsBoundAndRefusedNamingWhatIsInPlace`,
-  `aLandingCutBeforeAnyItemAddsNothing`,
+  `aLandingCutBeforeTheRenameItSaidNamesOnlyWhatIsInPlace`, `aLandingCutBeforeAnyItemAddsNothing`,
   `aLandingCutBetweenItsLastItemsRenameAndItsNameCountsThatItemInPlace`,
   `aLandingEndedBetweenAnItemsRenameAndItsNameCountsThatItemInPlace`,
   `aLandingThatOutlivesItsBoundHoldsBackWritesUntilItsProcessEnds`,
-  `aDropsCheckBeforeItsFirstFrameForgetsOnlyTheStuckSaveItAskedAbout`,
-  `aSaveStuckInTheWorkspaceRefusesADropBeforeAnyByte`,
+  `aCutLandingWhoseStageCannotBeCountedSaysTheRestMayBeInPlace`,
+  `aHeldLandingThatSaidNoNameNamesNone`,
+  `aDropsCheckBeforeItsFirstFrameForgetsOnlyTheStuckSaveItAskedAbout`), `DropsTest`
+  (`aSaveStuckInTheWorkspaceRefusesADropBeforeAnyByte`,
   `aDropsReadyLineTimesItsStageAndItsDecisionOnItsClock`,
   `aRuntimeErrorInADropsReadingEndsItAndLeavesNothing`), `DropLinksTest`.
 - **D4. Bounds.** At most 8 drops under way on a host (`DropSlots.UNDER_WAY`) and 2 for one
@@ -4473,11 +4489,11 @@ ticket for the person's own running workspace. The control plane carries no byte
   bytes hashed on a platform thread of its own, at most 8 by the cap, so drops hashing flat out never hold the
   carriers terminals' virtual threads run on. The client's writes on a drop connection have no
   send timeout: a slow disk is backpressure through TCP, and loss is TCP's retransmit bound.
-  `DropsTest` (`aCancelledDropLeavesNothingAndTheHostTakesEightAtOnceAndAPersonTwoParkedOnesAmongThem`,
+  `DropResumeTest` (`aCancelledDropLeavesNothingAndTheHostTakesEightAtOnceAndAPersonTwoParkedOnesAmongThem`,
   `aDropThatMovesNoBytesForTheIdleBoundIsEndedAndLeavesNothing`,
   `aWorkspaceThatStopsReadingAfterTheLastFrameIsCutAtTheIdleBound`,
   `aWorkspaceTakingTheLastBytesSlowlyIsNotCutWhileTheyMove`, `aDropThatKeepsMovingIsNeverCut`,
-  `aResumedDropStartsItsQuietAnew`, `dropsHashingFlatOutLeaveEveryVirtualThreadRunning`),
+  `aResumedDropStartsItsQuietAnew`), `DropsTest` (`dropsHashingFlatOutLeaveEveryVirtualThreadRunning`),
   `FileDropTests` (`aDropCancelledWhileItsAnswerIsAwaitedEndsAtOnceSayingItLanded`), `FilesHostTest`
   (`aDropItsWorkspaceStopsTakingIsRefusedOnItsOwnConnection`), `WorkspaceDropIT` (a real full
   disk).
@@ -4495,15 +4511,16 @@ ticket for the person's own running workspace. The control plane carries no byte
   buffer is made by the first deflated chunk. A host's restart ends every drop under way, as its
   process exits: none is resumable after it (a drop's reading interrupted inside a running host
   would be parked as a lost connection, which the host never does).
-  `DropsTest` (`aResumeTakesOverADropItsOldConnectionStillServes`,
+  `DropResumeTest` (`aResumeTakesOverADropItsOldConnectionStillServes`,
   `aResumeAfterTheDropEndedIsAnsweredAsItEnded`, `anEndedDropKeepsOnlyItsAnswer`),
   `DropSlotsTest` (`settledDropsLeaveTheirAnswersAndNoTransfer`,
   `settlingADropEvictsNoOtherPersonsAnswerNorADropUnderWay`,
   `aKeptAnswerIsForgottenOnceTheWindowPassed`), `FileDropTests`; the fleet's storage group cuts
   one without a FIN (its packets dropped both ways) and resumes it from a new connection.
 - **D6. Nothing left behind.** Terminal and chat drops land under `~/.sail/drops/<session>/`,
-  removed as the session ends. Each stage is recorded, once its run works in it, as a link in
-  `~/.sail/drops/.stages/`; every recorded stage no process works in, however young, is swept from
+  removed as the session ends. Each stage is recorded before it is made, as a link in
+  `~/.sail/drops/.stages/`, its run working in the stage's folder until it works in the stage; every
+  recorded stage no process works in, however young, is swept from
   that one place (never a walk of the home) by each drop's own stage run before it stages, and by
   `FileScripts.DROP_SWEEP` 5 s after the host makes a workspace's lock anew (a restart, a
   workspace stopped mid-drop; `PtySessionHost.SWEEP_AFTER`, at the host's tick, so its exec never
@@ -4512,11 +4529,14 @@ ticket for the person's own running workspace. The control plane carries no byte
   home's shape, or one reached through a link, is dropped and what it names kept; a stage a
   landing still works in is never swept, and a link in a stage is deleted as itself; nothing is
   swept
-  while `~/.sail`, its drops folder or the records' folder is a link. A run killed between making
-  its stage and recording it (a SIGKILL in that instant) leaves an empty stage nothing records or
-  sweeps; the record and the stage are not fsynced, as nothing else of a stage is.
+  while `~/.sail`, its drops folder or the records' folder is a link. A run killed at any step
+  leaves nothing unrecorded: a stage not made yet, or made and still empty, is kept while a process
+  works in its folder (its staging may be about to make or enter it) and swept once none does; the
+  record and the stage are not fsynced, as nothing else of a stage is.
   `DropSweepTest` (`theSweepRemovesWhatDropsLeftThatNothingEnded`,
-  `aSweepRemovesNothingThroughALinkedDropsOrRecordsFolder`), `DropLinksTest`, `FilesHostTest`
+  `aSweepRemovesNothingThroughALinkedDropsOrRecordsFolder`,
+  `aStagingKilledBeforeItEnteredItsStageLeavesNothingASweepMisses`,
+  `aStageNotYetEnteredIsKeptWhileAProcessWorksInItsFolder`), `DropLinksTest`, `FilesHostTest`
   (`aWorkspacesDropsAreSweptOnceSoonAfterItsLockIsMade`), `WorkspaceDropIT` (a real workspace
   stopped mid-drop); the fleet's storage group lands a parked drop whole after another drop's
   begin swept beside its live stage.
