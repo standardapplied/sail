@@ -12,6 +12,7 @@ import static ai.singlr.sail.pty.DropFrames.file;
 import static ai.singlr.sail.pty.DropFrames.folder;
 import static ai.singlr.sail.pty.DropFrames.into;
 import static ai.singlr.sail.pty.DropFrames.keep;
+import static ai.singlr.sail.pty.DropFrames.savingWrites;
 import static ai.singlr.sail.pty.DropFrames.sent;
 import static ai.singlr.sail.pty.DropFrames.sha256;
 import static ai.singlr.sail.pty.DropFrames.writes;
@@ -982,51 +983,6 @@ class DropsTest {
     var temporary = Files.writeString(home.resolve(FileScripts.SAVING + "Stuck00001.part"), "x");
     assertTrue(temporary.toFile().setLastModified(1_700_000_000_000L));
     return temporary;
-  }
-
-  /** Writes whose saves run to their end, and whose lock asks a held process once. */
-  private static FilesConnection.Writes savingWrites() {
-    return new FilesConnection.Writes(
-        new FilesConnection.WorkspaceLock(),
-        ConcurrentHashMap.newKeySet(),
-        () -> null,
-        FilesConnection.AFTER_GO,
-        Duration.ZERO);
-  }
-
-  /** A save under way on a files connection of its own: what it is said. */
-  private record Saving(FilesConnection saver, BlockingQueue<PtyMessage> said) {
-
-    /** Its answer, once it came, its connection then closed: failing after 30 s. */
-    PtyMessage answer() throws InterruptedException {
-      try {
-        while (true) {
-          var message = said.poll(30, TimeUnit.SECONDS);
-          if (message == null) {
-            throw new AssertionError("the save was not answered within 30 s");
-          }
-          if (!(message instanceof PtyMessage.PutAck)) {
-            return message;
-          }
-        }
-      } finally {
-        saver.close();
-      }
-    }
-  }
-
-  /** Saves {@code name}, new, of "mine", in the workspace under {@code writes}. */
-  private Saving saving(FilesConnection.Writes writes, String name) throws InterruptedException {
-    var said = new LinkedBlockingQueue<PtyMessage>();
-    var saver =
-        new FilesConnection(files, CONTAINER, "dock", said::add, () -> null, e -> {}, writes, null);
-    var content = "mine".getBytes(StandardCharsets.UTF_8);
-    saver.write(
-        new PtyMessage.FilesWrite(
-            7, workspace.resolve(name).toString(), PtyMessage.ABSENT, "", content.length));
-    saver.chunk(new PtyMessage.PutChunk(7, 0, content));
-    saver.end(new PtyMessage.PutEnd(7, sha256(content)));
-    return new Saving(saver, said);
   }
 
   /** Whether a process but {@code except} works in {@code folder} or a folder it holds. */
@@ -2062,7 +2018,7 @@ class DropsTest {
     awaitSeen(DropsTest::readerFlushing, "the drop's reader to wait for the landing's sync");
     assertInstanceOf(
         PtyMessage.FilesWritten.class,
-        saving(writes, "c.txt").answer(),
+        DropFrames.Saving.of(files, CONTAINER, writes, workspace.resolve("c.txt")).answer(),
         "a save runs while the disk syncs");
     assertEquals(
         List.of(),
@@ -2179,7 +2135,7 @@ class DropsTest {
     var landing = client.hang("src=$stage/d/$name", List.of(keep("a.txt"), keep("b.txt")), true, 3);
     try {
       var resume = client.resumed();
-      var queued = saving(writes, "c.txt");
+      var queued = DropFrames.Saving.of(files, CONTAINER, writes, workspace.resolve("c.txt"));
       awaitSeen(() -> writes.lock().hasQueuedThreads(), "the save to wait behind the landing");
       client.passBound();
       var refused =
@@ -2206,7 +2162,9 @@ class DropsTest {
       assertTrue(Files.isDirectory(stage), "a drop's sweep keeps the stage the landing works in");
       Files.writeString(client.gate, "go\n");
       ProcessHandle.of(landing).orElseThrow().onExit().get(30, TimeUnit.SECONDS);
-      assertInstanceOf(PtyMessage.FilesWritten.class, saving(writes, "d.txt").answer());
+      assertInstanceOf(
+          PtyMessage.FilesWritten.class,
+          DropFrames.Saving.of(files, CONTAINER, writes, workspace.resolve("d.txt")).answer());
       awaitSeen(() -> !worksIn(stage, -1), "no process to work in the kept stage");
       var next = new Client("uday", "", writes);
       next.begin(into(workspace, 1, 1, keep("e.txt")));

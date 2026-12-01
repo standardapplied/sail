@@ -14,7 +14,10 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.Deflater;
 
@@ -32,6 +35,55 @@ final class DropFrames {
         gate,
         Duration.ZERO,
         Duration.ZERO);
+  }
+
+  /** Writes whose saves run to their end, and whose lock asks a held process once. */
+  static FilesConnection.Writes savingWrites() {
+    return new FilesConnection.Writes(
+        new FilesConnection.WorkspaceLock(),
+        ConcurrentHashMap.newKeySet(),
+        () -> null,
+        FilesConnection.AFTER_GO,
+        Duration.ZERO);
+  }
+
+  /** A save under way on a files connection of its own: what it is said. */
+  record Saving(FilesConnection saver, BlockingQueue<PtyMessage> said) {
+
+    /**
+     * Saves {@code file}, new, of "mine", through {@code files} in {@code container} under {@code
+     * writes}.
+     */
+    static Saving of(FileScripts files, String container, FilesConnection.Writes writes, Path file)
+        throws InterruptedException {
+      var said = new LinkedBlockingQueue<PtyMessage>();
+      var saver =
+          new FilesConnection(
+              files, container, "dock", said::add, () -> null, e -> {}, writes, null);
+      var content = "mine".getBytes(StandardCharsets.UTF_8);
+      saver.write(
+          new PtyMessage.FilesWrite(7, file.toString(), PtyMessage.ABSENT, "", content.length));
+      saver.chunk(new PtyMessage.PutChunk(7, 0, content));
+      saver.end(new PtyMessage.PutEnd(7, sha256(content)));
+      return new Saving(saver, said);
+    }
+
+    /** Its answer, once it came, its connection then closed: failing after 30 s. */
+    PtyMessage answer() throws InterruptedException {
+      try {
+        while (true) {
+          var message = said.poll(30, TimeUnit.SECONDS);
+          if (message == null) {
+            throw new AssertionError("the save was not answered within 30 s");
+          }
+          if (!(message instanceof PtyMessage.PutAck)) {
+            return message;
+          }
+        }
+      } finally {
+        saver.close();
+      }
+    }
   }
 
   /**
