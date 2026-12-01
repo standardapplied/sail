@@ -346,6 +346,12 @@ class DropsTest {
     Later later;
 
     /**
+     * Counted down at the drop's reader's first look at the clock once its landing let go of the
+     * write lock: its flush's start, read before it waits for the sync.
+     */
+    CountDownLatch flushing;
+
+    /**
      * A drop of the files {@code tops}, each of {@code size} bytes of "a", whose landing waits on a
      * FIFO ({@link #gate}) at its step {@code at} (before its last item's when it has more, in
      * place of the step when it has one), sent by this client; once the host heard every name said
@@ -358,6 +364,8 @@ class DropsTest {
       later = new Later();
       now = new AtomicLong(Duration.ofHours(1).toNanos());
       var heard = new Semaphore(0);
+      var landed = new AtomicBoolean();
+      flushing = new CountDownLatch(1);
       drops =
           drops(
               Drops.RESUMABLE,
@@ -366,6 +374,10 @@ class DropsTest {
                 var time = now.get();
                 if (place.connection().writes().lock().isHeldByCurrentThread()) {
                   heard.release();
+                  landed.set(true);
+                } else if (landed.get()
+                    && Thread.currentThread().getName().equals("pty-drop-reader")) {
+                  flushing.countDown();
                 }
                 return time;
               },
@@ -449,6 +461,11 @@ class DropsTest {
           "a landing quiet for less than its bound is looked at again, not ended");
       now.addAndGet(Duration.ofMillis(1).toNanos());
       later.runNext(Duration.ofMillis(1));
+    }
+
+    /** Waits until the landing {@link #hang} hung at its sync started its flush on its clock. */
+    void awaitFlushing() throws InterruptedException {
+      await(flushing, "the drop's reader to start the landing's flush on its clock");
     }
 
     /** A resume of the drop {@link #hang} sent, waiting on it as it lands. */
@@ -1830,8 +1847,8 @@ class DropsTest {
   void aWorkspaceThatStopsReadingAfterTheLastFrameIsCutAtTheIdleBound() throws Exception {
     var later = new Later();
     var idle = Duration.ofMillis(300);
-    var now = new AtomicLong(Duration.ofHours(1).toNanos());
-    drops = drops(Drops.RESUMABLE, idle, now::get, later);
+    var clock = new ReaderClock();
+    drops = drops(Drops.RESUMABLE, idle, clock, later);
     var size = 8L * PtyMessage.DROP_CHUNK;
     edit.set(
         script ->
@@ -1850,10 +1867,11 @@ class DropsTest {
     }
     client.send(new PtyMessage.DropFileEnd(sha256(new byte[(int) size])), new PtyMessage.DropEnd());
     awaitSeen(DropsTest::readerFinishing, "the drop's reader to wait on its stream's end");
+    clock.awaitIntakeBlocked();
     var again = new Client("uday", "");
     again.resume(transfer);
     await(client.closed, "the resume to wait on the drop");
-    now.addAndGet(idle.toNanos());
+    clock.now.addAndGet(idle.toNanos());
     later.runNext(idle);
     var idled =
         new PtyMessage.FilesRefused(
@@ -2056,7 +2074,7 @@ class DropsTest {
     var writes = savingWrites();
     var client = new Client("uday", "", writes);
     client.hang(SYNC, List.of(keep("a.txt")), false, 3);
-    awaitSeen(DropsTest::readerFlushing, "the drop's reader to wait for the landing's sync");
+    client.awaitFlushing();
     assertInstanceOf(
         PtyMessage.FilesWritten.class,
         DropFrames.Saving.of(files, CONTAINER, writes, workspace.resolve("c.txt")).answer(),
@@ -2084,7 +2102,7 @@ class DropsTest {
     assertEquals(Duration.ofSeconds(10).plusNanos(9_765_625), flush);
     var client = new Client("uday", "", writes(() -> null));
     client.hang(SYNC, List.of(keep("a.txt")), false, size);
-    awaitSeen(DropsTest::readerFlushing, "the drop's reader to wait for the landing's sync");
+    client.awaitFlushing();
     var resume = client.resumed();
     client.now.addAndGet(Drops.LANDING.toNanos());
     client.later.runNext(Drops.LANDING);
@@ -2121,7 +2139,7 @@ class DropsTest {
     var flush = Drops.flush(6);
     var client = new Client("uday", "", writes(() -> null));
     client.hang("[ -z \"$aside\" ] || mv", keepThenReplace("a.txt", "b.txt"), false, 3);
-    awaitSeen(DropsTest::readerFlushing, "the drop's reader to wait for the landing's sync");
+    client.awaitFlushing();
     var resume = client.resumed();
     client.now.addAndGet(Drops.LANDING.toNanos());
     assertEquals(Drops.LANDING, flush, "a flush of a few bytes is bounded as a landing's quiet");
@@ -2643,6 +2661,29 @@ class DropsTest {
           "the drop's writer into the workspace to be idle");
     }
 
+    /**
+     * Waits until the drop's writer into the workspace is blocked writing into a workspace that
+     * takes nothing more: every write before it said, with its look at this clock.
+     */
+    void awaitIntakeBlocked() {
+      awaitSeen(
+          () -> {
+            var writer = intake;
+            if (writer == null) {
+              return false;
+            }
+            var stack = writer.getStackTrace();
+            return stack.length > 0
+                && stack[0].isNativeMethod()
+                && Stream.of(stack)
+                    .anyMatch(
+                        frame ->
+                            frame.getClassName().equals(DropIntake.class.getName())
+                                && frame.getMethodName().equals("write"));
+          },
+          "the drop's writer into the workspace to block writing into it");
+    }
+
     void awaitTaken(String what) throws InterruptedException {
       if (!taken.tryAcquire(30, TimeUnit.SECONDS)) {
         throw new AssertionError("waited 30 s for the drop's reader to take " + what);
@@ -2653,11 +2694,6 @@ class DropsTest {
   /** Whether a drop's reader waits for the workspace to take its stream's end. */
   private static boolean readerFinishing() {
     return readerIn(DropIntake.class, "finish");
-  }
-
-  /** Whether a drop's reader waits for its landing's flush. */
-  private static boolean readerFlushing() {
-    return readerIn(DropLanding.class, "flushed");
   }
 
   /** Whether a drop's reader is inside {@code type}'s {@code method}. */
