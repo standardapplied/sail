@@ -6,9 +6,10 @@ import Darwin
 #endif
 import Foundation
 
-/// This Mac's disk as its local workspaces and their files read it, and never write it: paths as
-/// bytes, links resolved by the system or, inside a workspace's folder, step by step through the
-/// folders held open (``Place``), and every failure its `errno`.
+/// This Mac's disk as its local workspaces and their files read and write it: paths as bytes, links
+/// resolved by the system or, inside a workspace's folder, step by step through the folders held
+/// open (``Place``), a write acting on a name in a folder held open (``Spot``), and every failure
+/// its `errno`.
 package enum LocalDisk {
     /// What a path is, as `stat` says it.
     package struct Node: Equatable, Sendable {
@@ -246,6 +247,18 @@ package enum LocalDisk {
             return .success(body(Reading(descriptor: descriptor)))
         }
 
+        /// What is here, by its name in the folder that holds it, as a write takes it.
+        package var spot: Spot {
+            Spot(self, top, name)
+        }
+
+        /// Name `name` in the folder here, as a write takes it; nil for a place that is no folder,
+        /// or a name no file can have.
+        package func spot(_ name: [UInt8]) -> Spot? {
+            guard node.kind == .folder, !name.isEmpty, name != here, name != up, !name.contains(0), !name.contains(slash) else { return nil }
+            return (self.name == [dot] ? top : entered).map { Spot(self, $0, name) }
+        }
+
         private var top: Int32 {
             folders[folders.count - 1]
         }
@@ -318,6 +331,261 @@ package enum LocalDisk {
             }
         }
     }
+
+    /// A name in a folder held open, as a write takes it: never followed, whatever it is, so a link
+    /// is made, moved or removed as itself, and the folder is the one walked to however its path
+    /// changes meanwhile.
+    package struct Spot {
+        /// The place that holds the folder open while this spot is.
+        private let place: Place
+        private let folder: Int32
+        package let name: [UInt8]
+
+        fileprivate init(_ place: Place, _ folder: Int32, _ name: [UInt8]) {
+            self.place = place
+            self.folder = folder
+            self.name = name
+        }
+
+        /// What is here now, a link as itself.
+        package var node: Result<Node, Failure> {
+            at(folder, name)
+        }
+
+        /// Whether Sail may write what is here, by its own permissions.
+        package var writable: Bool {
+            terminated(name) { faccessat(folder, $0, W_OK, AT_EACCESS) == 0 }
+        }
+
+        /// Whether the folder was read and does not list this name as it is spelled: a disk that
+        /// takes it for another (in another case or form) holds the two as one.
+        package var isUnlisted: Bool {
+            names(folder).map { !$0.contains(name) } ?? false
+        }
+
+        /// Whether `other` is a name in this same folder.
+        package func isBeside(_ other: Spot) -> Bool {
+            Node(status(of: folder)).isSame(as: Node(status(of: other.folder)))
+        }
+
+        /// A folder, or an empty file, made here in one call that never takes a name already there
+        /// (`EEXIST`).
+        package func make(folder isFolder: Bool) -> Result<Void, Failure> {
+            let made = terminated(name) { name in
+                isFolder ? mkdirat(folder, name, 0o777) : openat(folder, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o666)
+            }
+            guard made >= 0 else { return .failure(Failure(code: errno)) }
+            if !isFolder { close(made) }
+            return .success(())
+        }
+
+        /// What is here moved to `other`, in one call that never replaces a name there (`EEXIST`):
+        /// a folder never into itself (`EINVAL`), never to another disk (`EXDEV`).
+        package func move(to other: Spot) -> Result<Void, Failure> {
+            terminated(name) { from in
+                terminated(other.name) { to in renamedExclusively(folder, from, other.folder, to) == 0 ? .success(()) : .failure(Failure(code: errno)) }
+            }
+        }
+
+        /// What is here moved to `other` in one call, replacing what is there: a save's temporary
+        /// over its file, or a name over this same file's in another case or form.
+        package func move(over other: Spot) -> Result<Void, Failure> {
+            terminated(name) { from in
+                terminated(other.name) { to in renameat(folder, from, other.folder, to) == 0 ? .success(()) : .failure(Failure(code: errno)) }
+            }
+        }
+
+        /// What is here removed for good, a link as itself, a folder with all it holds on this
+        /// folder's own disk, nothing followed; whatever could not be removed stays.
+        package func remove() {
+            guard case let .success(node) = node else { return }
+            removing(folder, name, node, device: Node(status(of: folder)).device)
+        }
+
+        /// A new temporary file beside this one, holding `bytes` and synced to the disk; nothing is
+        /// left of it when it cannot be made whole. One `replacing` a file is its owner's alone
+        /// from its first byte, as the runner's (`mktemp`), until it takes that file's mode
+        /// (``keeping(_:)``); a new name's has the mode the person's umask gives a new file, its
+        /// last.
+        package func temporary(holding bytes: [UInt8], replacing: Bool) -> Result<Spot, Failure> {
+            let made = Spot(place, folder, temporaryName())
+            let descriptor = terminated(made.name) { openat(folder, $0, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, replacing ? 0o600 : 0o666) }
+            guard descriptor >= 0 else { return .failure(Failure(code: errno)) }
+            defer { close(descriptor) }
+            var written = 0
+            while written < bytes.count {
+                let wrote = bytes[written...].withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
+                guard wrote > 0 || (wrote < 0 && errno == EINTR) else { return made.unmade(Failure(code: wrote < 0 ? errno : EIO)) }
+                written += max(wrote, 0)
+            }
+            guard fsync(descriptor) == 0 else { return made.unmade(Failure(code: errno)) }
+            return .success(made)
+        }
+
+        /// This temporary given what `original`, the file it is to replace, carries beyond its
+        /// bytes: its group where Sail may set it, its mode (``carried(_:inItsGroup:)``), and on a
+        /// Mac its extended attributes (Finder's tags and comments among them), its creation date,
+        /// whether Finder hides it and, last, its access control list, as a Mac's own save keeps
+        /// them. Its modification date stays its own, and a file's owner stays the person saving,
+        /// as on a runner. An attribute, a date or a flag this Mac will not let be copied is left,
+        /// as its own `copyfile` leaves it; the mode or the access list not taken is the failure,
+        /// so new bytes are never more open than the file was.
+        package func keeping(_ original: Spot) -> Result<Void, Failure> {
+            let from = terminated(original.name) { openat(original.folder, $0, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC) }
+            guard from >= 0 else { return .failure(Failure(code: errno)) }
+            defer { close(from) }
+            let to = terminated(name) { openat(folder, $0, O_WRONLY | O_NOFOLLOW | O_CLOEXEC) }
+            guard to >= 0 else { return .failure(Failure(code: errno)) }
+            defer { close(to) }
+            let carried = status(of: from)
+            #if canImport(Darwin)
+            _ = fcopyfile(from, to, nil, copyfile_flags_t(COPYFILE_XATTR))
+            var created = carried.st_birthtimespec
+            var asked = attrlist(bitmapcount: u_short(ATTR_BIT_MAP_COUNT), reserved: 0, commonattr: attrgroup_t(ATTR_CMN_CRTIME), volattr: 0, dirattr: 0, fileattr: 0, forkattr: 0)
+            _ = fsetattrlist(to, &asked, &created, MemoryLayout<timespec>.size, 0)
+            _ = fchflags(to, carried.st_flags & UInt32(UF_HIDDEN))
+            #endif
+            let inItsGroup = fchown(to, uid_t.max, carried.st_gid) == 0
+            guard fchmod(to, LocalDisk.carried(carried.st_mode, inItsGroup: inItsGroup)) == 0 else { return .failure(Failure(code: errno)) }
+            #if canImport(Darwin)
+            guard fcopyfile(from, to, nil, copyfile_flags_t(COPYFILE_ACL)) == 0 else { return .failure(Failure(code: errno)) }
+            #endif
+            return .success(())
+        }
+
+        /// This file, a temporary, removed by its name alone, never as a folder: on a Mac its
+        /// access control list is cleared first, since one taken from a file that denies its
+        /// delete denies the temporary's too.
+        package func discard() {
+            #if canImport(Darwin)
+            let descriptor = terminated(name) { openat(folder, $0, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_NOCTTY | O_CLOEXEC) }
+            if descriptor >= 0 {
+                if Node(status(of: descriptor)).kind == .file, let empty = acl_init(0) {
+                    _ = acl_set_fd_np(descriptor, empty, ACL_TYPE_EXTENDED)
+                    acl_free(UnsafeMutableRawPointer(empty))
+                }
+                close(descriptor)
+            }
+            #endif
+            _ = terminated(name) { unlinkat(folder, $0, 0) }
+        }
+
+        /// This file, a temporary, removed: `failure` said.
+        fileprivate func unmade<T>(_ failure: Failure) -> Result<T, Failure> {
+            discard()
+            return .failure(failure)
+        }
+
+        /// The temporaries in this folder older than `age` seconds removed: Sail's own, left by a
+        /// save that ended before its rename (the app ended mid-way), each a file, never a link.
+        package func sweep(olderThan age: Int64) {
+            let now = Int64(time(nil))
+            for name in names(folder) ?? [] where isTemporary(name) {
+                var found = stat()
+                guard terminated(name, { fstatat(folder, $0, &found, AT_SYMLINK_NOFOLLOW) }) == 0, Node(found).kind == .file, now - Node(found).modifiedNanos / 1_000_000_000 > age else {
+                    continue
+                }
+                _ = terminated(name) { unlinkat(folder, $0, 0) }
+            }
+        }
+
+        /// The folder's names made durable, as Sail's own writes elsewhere make them.
+        package func synced() {
+            fsync(folder)
+        }
+
+        /// The bytes free on this folder's disk.
+        package var free: Int64 {
+            var disk = statvfs()
+            guard fstatvfs(folder, &disk) == 0 else { return 0 }
+            return Int64(disk.f_bavail) * Int64(disk.f_frsize)
+        }
+    }
+
+    /// The name a save's temporary starts with, as the runner's (`FileScripts.SAVING`).
+    package static let saving = Array(".sail-save-".utf8)
+    private static let temporaryEnd = Array(".part".utf8)
+    private static let temporaryLetters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".utf8)
+
+    /// Whether `name` is the exact shape of a save's temporary (`FileScripts.TEMPORARY_SHAPE`):
+    /// the prefix, ten letters or digits, `.part`. Only that shape is hidden and swept, and never
+    /// made as a name; a person's `.sail-save-notes` is theirs.
+    package static func isTemporary(_ name: [UInt8]) -> Bool {
+        name.count == saving.count + 10 + temporaryEnd.count && name.starts(with: saving) && name.suffix(temporaryEnd.count).elementsEqual(temporaryEnd)
+            && name.dropFirst(saving.count).prefix(10).allSatisfy(temporaryLetters.contains)
+    }
+
+    private static func temporaryName() -> [UInt8] {
+        saving + (0 ..< 10).map { _ in temporaryLetters[Int.random(in: temporaryLetters.indices)] } + temporaryEnd
+    }
+
+    /// The levels below the folder it deletes a delete descends: each holds one folder open and
+    /// takes its share of the writer's stack, so a tree deeper than this is left from there down,
+    /// and said so, never crashing the app.
+    static let deepest = 128
+
+    /// The mode new bytes take from the file they replace: its own, less the set-id bits, as any
+    /// write to a file drops them, and less its group's bits when the file's group could not be
+    /// kept, so the group the new file has instead never gains them.
+    static func carried(_ mode: mode_t, inItsGroup: Bool) -> mode_t {
+        mode & (inItsGroup ? 0o1777 : 0o1707)
+    }
+
+    /// `name` in open folder `folder`, which is `node`, removed, nothing followed: a folder's
+    /// entries first, never on another disk than `device`; one gone meanwhile is removed. Each
+    /// level down holds one folder open, so a tree deeper than this app may hold open, or than
+    /// ``deepest`` levels below `depth`, is left in part, and said so.
+    static func removing(_ folder: Int32, _ name: [UInt8], _ node: Node, device: Int64, depth: Int = 0) {
+        guard node.kind == .folder else {
+            _ = terminated(name) { unlinkat(folder, $0, 0) }
+            return
+        }
+        guard node.device == device, depth < deepest else { return }
+        let descriptor = terminated(name) { openat(folder, $0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
+        guard descriptor >= 0 else { return }
+        for entry in names(descriptor) ?? [] {
+            if case let .success(child) = at(descriptor, entry) { removing(descriptor, entry, child, device: device, depth: depth + 1) }
+        }
+        close(descriptor)
+        _ = terminated(name) { unlinkat(folder, $0, AT_REMOVEDIR) }
+    }
+
+    /// The names open folder `folder` holds, `.` and `..` left out; nil when it cannot be read.
+    private static func names(_ folder: Int32) -> [[UInt8]]? {
+        let descriptor = openat(folder, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        guard let listed = fdopendir(descriptor) else {
+            close(descriptor)
+            return nil
+        }
+        defer { closedir(listed) }
+        var names: [[UInt8]] = []
+        while let next = readdir(listed) {
+            let name = withUnsafeBytes(of: &next.pointee.d_name) { Array($0.prefix { $0 != 0 }) }
+            if name != here, name != up { names.append(name) }
+        }
+        return names
+    }
+
+    #if canImport(Darwin)
+    private static func renamedExclusively(_ from: Int32, _ fromName: UnsafePointer<CChar>, _ to: Int32, _ toName: UnsafePointer<CChar>) -> Int32 {
+        renameatx_np(from, fromName, to, toName, UInt32(RENAME_EXCL))
+    }
+    #else
+    private typealias Renaming = @convention(c) (Int32, UnsafePointer<CChar>, Int32, UnsafePointer<CChar>, UInt32) -> Int32
+    /// glibc's `renameat2`, which its Swift module does not declare.
+    private static let renameat2 = dlsym(nil, "renameat2").map { unsafeBitCast($0, to: Renaming.self) }
+    /// `RENAME_NOREPLACE`, from `linux/fs.h`.
+    private static let noReplace: UInt32 = 1
+
+    private static func renamedExclusively(_ from: Int32, _ fromName: UnsafePointer<CChar>, _ to: Int32, _ toName: UnsafePointer<CChar>) -> Int32 {
+        guard let renameat2 else {
+            errno = ENOSYS
+            return -1
+        }
+        return renameat2(from, fromName, to, toName, noReplace)
+    }
+    #endif
 
     private static let slash: UInt8 = 0x2F
     private static let dot: UInt8 = 0x2E

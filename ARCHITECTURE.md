@@ -4287,6 +4287,26 @@ connection's frames.
   (`.sail-save-`), which a save writes beside its target. A lock serialising writes to a workspace
   across its connections would sit on the host beside `PtySessionHost.served`, keyed by instance
   and handed to each `FilesConnection`.
+- **This Mac's workspaces answer the same frames (`LocalFiles`).** A local workspace's panel speaks
+  these frames to SailKit's `LocalFiles`, not to a runner, and nothing in the app tells the two
+  apart: lists, stats, reads, the watch, and the writes by the scripts' rules, each refusal in
+  `FilesConnection.sentence`'s words with the path as the Mac shows it. Every path is walked from
+  the workspace's folder held open (`LocalDisk.Place`), never followed out by a link, and a write
+  acts on one name in its folder (`LocalDisk.Spot`): a create (`mkdirat`, `O_EXCL`), a move and a
+  new save's rename in one call that never replaces a name (`renameatx_np` with `RENAME_EXCL`;
+  a disk that cannot rename without replacing is said and nothing is moved), save for a
+  name renamed to itself in another case on a disk that holds the two as one (the same file, in
+  the same folder, which does not list the new spelling: a plain `renameat`), a save over a file
+  by its temporary of the runner's shape, made beside it, its owner's alone until it takes what
+  the file carries just before it is renamed over it (`Spot.keeping`: its group where Sail may
+  set it, its mode less the set-id bits and, when the group could not be kept, less the group's
+  bits; on a Mac its extended attributes, creation date, Finder's hidden flag and, last, its ACL;
+  the mode or the ACL not taken refuses the save), only while the whole file's digest is the base
+  and it may still be written; a temporary is removed by its name alone, on a Mac its ACL cleared
+  first (`Spot.discard`), so one that took a deny-delete ACL is never left. A delete is for good on
+  its own disk and descends at most `LocalDisk.deepest` (128) folders, each holding one open and
+  a frame of the writer's stack: what lies deeper stays and is said. The app's local
+  writes go one at a time (`LocalFiles.writer`). `FilesChanges` and `FilesDiff` are refused there.
 - **F12. What changed since `HEAD` (`FilesChanges`, `FilesDiff`; `WorkspaceChanges`).** The
   workspace's own `git`, as the dev user, run only through one safe invocation (`FileScripts.GIT`:
   `git_in`, then `safe_git`), so looking runs none of the repository's code: every inherited `GIT_*`

@@ -202,13 +202,14 @@ import Testing
         }
     }
 
-    /// A local tree is only read: its empty folder names no ⌥⌘N, which a runner's names while the
-    /// tree holds the keys.
-    @Test func anEmptyFolderOnThisMacNamesNoNewFile() throws {
+    /// A local tree is made in as a runner's is: its empty folder names ⌥⌘N while the tree holds
+    /// the keys.
+    @Test func anEmptyFolderOnThisMacNamesNewFile() throws {
         var notes = FileTree(folder: "/Users/ud/notes", named: "notes", home: "/Users/ud")
         let id = try #require(FileTreeTests.id(listing: notes.root, in: notes.admitted()))
         _ = notes.receive(.filesListing(FileListing(id: id, version: "v1", entries: [], more: false, truncated: false)), at: 0)
-        #expect(FilesLine(tree: notes, phase: .connected, workspace: "notes", at: 0, treeHoldsKeys: true) { _ in "" } == FilesLine(words: "notes is empty.", mark: .none))
+        #expect(FilesLine(tree: notes, phase: .connected, workspace: "notes", at: 0, treeHoldsKeys: true) { _ in "" } == FilesLine(words: "notes is empty. ⌥⌘N makes a file.", mark: .none))
+        #expect(FilesLine(tree: notes, phase: .connected, workspace: "notes", at: 0, treeHoldsKeys: false) { _ in "" } == FilesLine(words: "notes is empty.", mark: .none))
     }
 
     /// A workspace's folder Sail may open but not search stays refused, beat after beat, until it
@@ -596,25 +597,6 @@ import Testing
         guard case let .filesEntry(1, entry, version) = docs else { Issue.record("\(docs)"); return }
         let src = try LocalDisk.node(Array((sail + "/src").utf8), following: true).get()
         #expect(entry.name == "docs" && entry.kind == .known(.link) && entry.target == .known(.folder) && version == src.version)
-    }
-
-    @Test func whatChangesAFileIsRefusedInOneSentenceAndNothingIsWritten() async throws {
-        let disk = Scratch()
-        let home = disk.folder("home"), sail = disk.folder("home/sail")
-        let readme = disk.file("home/sail/README.md", "# sail")
-        let panel = Panel(sail, home: home)
-        await panel.until { $0.admissions == 1 }
-        let path = FileName(readme)
-        panel.files.send([
-            .filesWrite(id: 5, path: path, base: "absent", seen: "", size: 1), .putChunk(id: 5, offset: 0, bytes: [0x41]), .putEnd(id: 5, sha256: []),
-            .filesCreate(id: 6, path: FileName(sail + "/new"), folder: true), .filesMove(id: 7, from: path, to: FileName(sail + "/moved")),
-            .filesRemove(id: 8, path: path), .filesChanges(id: 9), .filesDiff(id: 10, path: path), .filesList(id: 100, path: FileName(sail)),
-        ])
-        await panel.until { Self.ended(100, in: $0.heard) }
-        for id: Int32 in 5 ... 10 {
-            #expect(Self.answers(id, in: panel.heard) == [.filesRefused(id: id, kind: .known(.failed), message: "Sail only reads files on this Mac.")], "\(id)")
-        }
-        #expect(try String(contentsOfFile: readme, encoding: .utf8) == "# sail" && !FileManager.default.fileExists(atPath: sail + "/new"))
     }
 
     /// A request cancelled before it is answered is never answered, a read stopped mid-way included;
