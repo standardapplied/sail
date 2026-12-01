@@ -36,6 +36,30 @@ import org.junit.jupiter.api.io.TempDir;
 @Timeout(value = 60, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class DropSweepTest {
 
+  /**
+   * A staging's steps in its folder ({@code $1} its stage), made up to step {@code $3}, then one
+   * more once told to on {@code $2/go}, said done on {@code $2/ack}; it then stays until ended.
+   */
+  private static final String STAGING =
+      """
+      step() {
+        case $1 in
+          1) mkdir -m 700 -- "$stage" ;;
+          2) cd -- "$stage" ;;
+          3) : > .gitignore ;;
+          4) mkdir d && cd d ;;
+        esac
+      }
+      stage=$1
+      mkfifo "$2/go" "$2/ack"
+      for ((i = 1; i <= $3; i++)); do step "$i"; done
+      echo ready
+      read -r _ < "$2/go"
+      step $(($3 + 1))
+      echo > "$2/ack"
+      read -r _
+      """;
+
   @TempDir Path dir;
   private Path home;
   private Path workspace;
@@ -146,23 +170,32 @@ class DropSweepTest {
   }
 
   /**
-   * A stage's run killed at any step before it works in its stage leaves nothing a sweep misses:
-   * the stage is recorded before it is made, so the next sweep removes the record, and the stage
-   * once made, empty or holding its {@code .gitignore}.
+   * A stage's run paused at any step before it works in its stage is kept from a sweep, stage and
+   * record; killed there, it leaves nothing a sweep misses: the stage is recorded before it is
+   * made, so the next sweep removes the record, and the stage once made, empty or holding its
+   * {@code .gitignore}.
    */
   @Test
-  void aStagingKilledBeforeItEnteredItsStageLeavesNothingASweepMisses() throws Exception {
+  void aStagingBeforeItEnteredItsStageIsKeptAndKilledLeavesNothingASweepMisses() throws Exception {
     var stages = home.resolve(DropStage.DROPS).resolve(".stages");
     for (var step : List.of("mkdir -m 700", "stage=$made", "mkdir d && cd -P d")) {
       try (var staging =
           files.start(
               FileScriptsTest.CONTAINER,
-              FileScripts.DROP_STAGE.replace(step, "kill -9 $$; " + step),
+              FileScripts.DROP_STAGE.replace(
+                  step, "printf 'paused\\0'; IFS= read -r -d '' _; kill -9 $$; " + step),
               List.of(workspace.toString()),
               true,
               "0",
               "folder",
               "")) {
+        assertEquals("paused", staging.field(), step);
+        var made = names(workspace);
+        sweep(List.of());
+        assertEquals(made, names(workspace), step + ": a sweep keeps its stage");
+        assertEquals(1, names(stages).size(), step + ": a sweep keeps its record");
+        staging.input().write(0);
+        staging.input().flush();
         assertNotEquals(0, staging.status(), step);
       }
       assertEquals(1, names(stages).size(), step + ": the stage is recorded");
@@ -173,26 +206,97 @@ class DropSweepTest {
   }
 
   /**
-   * A recorded stage not made yet, or made and still empty, is kept while a process works in the
-   * folder it is made in, as its staging may be about to make or enter it; once none does, the
-   * sweep removes it and its record.
+   * A recorded stage not made yet, or made and still empty, is kept while its staging, the process
+   * its record names, works in the folder it is made in, as it may be about to make or enter it;
+   * another process working there keeps neither, so a shell sitting in that folder never keeps an
+   * empty stage for its life, and once the staging is gone the sweep removes both and their
+   * records. A stage holding anything was entered first, so its staging in its folder never keeps
+   * it.
    */
   @Test
-  void aStageNotYetEnteredIsKeptWhileAProcessWorksInItsFolder() throws Exception {
+  void aStageNotYetEnteredIsKeptOnlyWhileItsStagingWorksInItsFolder() throws Exception {
     var stages = Files.createDirectories(home.resolve(DropStage.DROPS).resolve(".stages"));
+    var staging = new ProcessBuilder("cat").directory(workspace.toFile()).start();
+    processes.add(staging);
+    var shell = new ProcessBuilder("cat").directory(workspace.toFile()).start();
+    processes.add(shell);
     var unmade = workspace.resolve(FileScripts.SAVING + "Unmade0001.part");
     var empty = Files.createDirectory(workspace.resolve(FileScripts.SAVING + "Empty00001.part"));
-    Files.createSymbolicLink(stages.resolve("Unmade0001.part"), unmade);
-    Files.createSymbolicLink(stages.resolve("Empty00001.part"), empty);
-    var working = new ProcessBuilder("cat").directory(workspace.toFile()).start();
-    processes.add(working);
+    var other = Files.createDirectory(workspace.resolve(FileScripts.SAVING + "Other00001.part"));
+    var full = Files.createDirectory(workspace.resolve(FileScripts.SAVING + "Full000001.part"));
+    Files.writeString(full.resolve(".gitignore"), "*\n");
+    Files.createSymbolicLink(stages.resolve("Unmade0001.part." + staging.pid()), unmade);
+    Files.createSymbolicLink(stages.resolve("Empty00001.part." + staging.pid()), empty);
+    Files.createSymbolicLink(stages.resolve("Other00001.part"), other);
+    Files.createSymbolicLink(stages.resolve("Full000001.part." + staging.pid()), full);
     sweep(List.of());
-    assertEquals(2, names(stages).size(), "both records are kept");
-    assertTrue(Files.isDirectory(empty), "the empty stage is kept");
-    Child.end(working);
+    assertEquals(
+        List.of("Empty00001.part." + staging.pid(), "Unmade0001.part." + staging.pid()),
+        names(stages),
+        "only the records whose staging works in the folder are kept");
+    assertEquals(List.of(empty.getFileName().toString()), names(workspace));
+    Child.end(staging);
     sweep(List.of());
     assertEquals(List.of(), names(workspace));
     assertEquals(List.of(), names(stages));
+  }
+
+  /**
+   * A staging moves forward one step (makes its stage, enters it, writes in it, enters its {@code
+   * d}) while a sweep looks at its record, before each of the sweep's own steps in turn: the sweep
+   * never takes its stage nor drops its record, and once the staging is gone, nothing is left that
+   * the next sweep does not find.
+   */
+  @Test
+  void aSweepNeverTakesAStageWhoseStagingMovesOnWhileItLooks() throws Exception {
+    var stages = Files.createDirectories(home.resolve(DropStage.DROPS).resolve(".stages"));
+    var stage = workspace.resolve(FileScripts.SAVING + "Moving0001.part");
+    for (var step = 0; step < 4; step++) {
+      for (var at = 1; ; at++) {
+        var probe = Files.createDirectory(dir.resolve("probe-" + step + "-" + at));
+        var staging =
+            new ProcessBuilder(
+                    "bash",
+                    "-c",
+                    STAGING,
+                    "staging",
+                    stage.toString(),
+                    probe.toString(),
+                    String.valueOf(step))
+                .directory(workspace.toFile())
+                .start();
+        processes.add(staging);
+        assertEquals("ready", staging.inputReader().readLine());
+        var record =
+            Files.createSymbolicLink(stages.resolve("Moving0001.part." + staging.pid()), stage);
+        var moved = probe.resolve("moved");
+        try (var sweep =
+            files.start(
+                FileScriptsTest.CONTAINER,
+                FileScripts.DROP_SWEEP.replace(
+                    "\nsweep_stages\n",
+                    "\nset -T\ntrap '[ \"$BASHPID\" != \"$$\" ] || [ $((++at)) != %d ] || { echo > %s/go; read -r _ < %s/ack; : > %s; }' DEBUG\nsweep_stages\n"
+                        .formatted(at, probe, probe, moved)),
+                List.of(),
+                false)) {
+          assertEquals(0, sweep.status());
+        }
+        var where = "a staging from step " + step + ", moving on before the sweep's step " + at;
+        assertTrue(Files.isSymbolicLink(record), where + ": its record is kept");
+        assertEquals(
+            step > 0 || Files.exists(moved),
+            Files.isDirectory(stage),
+            where + ": its stage is kept");
+        Child.end(staging);
+        sweep(List.of());
+        assertEquals(List.of(), names(workspace), where);
+        assertEquals(List.of(), names(stages), where);
+        if (!Files.exists(moved)) {
+          assertTrue(at > 1, "the staging moved on before the sweep's first step");
+          break;
+        }
+      }
+    }
   }
 
   private static List<String> names(Path folder) throws IOException {

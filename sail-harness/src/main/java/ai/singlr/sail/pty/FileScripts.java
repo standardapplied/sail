@@ -718,12 +718,18 @@ final class FileScripts {
    * stage from before it is recorded until it landed) and each record whose stage is gone: a record
    * not naming a stage of the shape, in a folder of the home reached through no link, is dropped
    * unread. So what a host's restart or a stopped workspace left is found in one place, never by
-   * walking the home, and swept however young. A stage is recorded before it is made, so a run
-   * killed at any step leaves nothing unrecorded: a stage not yet made, or made and still empty, is
-   * kept while a process works in the folder it is made in (its staging may be about to make or
-   * enter it), and swept once none does. Nothing is swept while {@code ~/.sail}, its drops folder
-   * or the records' folder is a link ({@code unlinked}), so a sweep never follows one out; a stage
-   * is removed with what it holds, a link in it as itself.
+   * walking the home, and swept however young. A stage is recorded, its record named also by its
+   * staging's process, before it is made, so a run killed at any step leaves nothing unrecorded: a
+   * stage not yet made, or made and still empty, is kept while that process works in the folder it
+   * is made in (it may be about to make or enter it), never for another process working there, a
+   * shell sitting in the workspace's root. A stage's state is read once, before the processes'
+   * working folders are, in one look ({@code working}): a staging only moves forward, from its
+   * folder into its stage before the stage holds anything, so a stage read empty is kept while its
+   * staging works in its folder, its stage or under it, and one read holding something while any
+   * process works in it or under it; whatever the staging did between the two reads, the sweep sees
+   * it. Nothing is swept while {@code ~/.sail}, its drops folder or the records' folder is a link
+   * ({@code unlinked}), so a sweep never follows one out; a stage is removed with what it holds, a
+   * link in it as itself.
    */
   static final String STAGES =
       """
@@ -732,10 +738,10 @@ final class FileScripts {
       working() {
         local pattern
         pattern=$(printf '%%s' "$1" | sed 's/[][*?\\\\]/\\\\&/g')
-        [ -n "$(find /proc/[0-9]*/cwd -maxdepth 0 \\( -lname "$pattern" -o -lname "$pattern$2" \\) -print -quit 2>/dev/null)" ]
+        [ -n "$(find /proc/[0-9]*/cwd -maxdepth 0 \\( -lname "$pattern" -o -lname "$pattern/*" -o -path "/proc/$2/cwd" -lname "${pattern%%/*}" \\) -print -quit 2>/dev/null)" ]
       }
       sweep_stages() {
-        local record old
+        local record old staging
         unlinked || return 0
         for record in "$stages"/*; do
           [ -L "$record" ] || continue
@@ -743,13 +749,16 @@ final class FileScripts {
           case ${old##*/} in %2$s) ;; *) rm -f -- "$record"; continue ;; esac
           case $old/ in "$home"/*/) ;; *) rm -f -- "$record"; continue ;; esac
           case /$old/ in */../*|*/./*) rm -f -- "$record"; continue ;; esac
-          if [ -d "$old" ] && [ ! -L "$old" ] && [ "$(realpath -e -- "${old%%/*}" 2>/dev/null)" = "${old%%/*}" ]; then
-            ! working "$old" '/*' || continue
-            [ -n "$(ls -A -- "$old")" ] || ! working "${old%%/*}" || continue
-            rm -rf --one-file-system -- "$old"
-          elif [ ! -e "$old" ] && [ ! -L "$old" ] && working "${old%%/*}"; then
-            continue
-          fi
+          staging=${record##*.}
+          case $staging in *[!0-9]*) staging= ;; esac
+          case $(stat -c %%F -- "$old" 2>/dev/null) in
+            directory)
+              [ "$(realpath -e -- "${old%%/*}" 2>/dev/null)" = "${old%%/*}" ] || { rm -f -- "$record"; continue; }
+              [ -z "$(ls -A -- "$old")" ] || staging=
+              ! working "$old" "$staging" || continue
+              rm -rf --one-file-system -- "$old" ;;
+            '') ! working "$old" "$staging" || continue ;;
+          esac
           rm -f -- "$record"
         done
       }
@@ -807,8 +816,8 @@ final class FileScripts {
           made=$(mktemp -u --suffix=.part -- "$dir/%1$sXXXXXXXXXX" 2>/dev/null) || exit 21
           stage= record=
           trap '[ -z "$stage" ] || rm -rf --one-file-system -- "$stage"; [ -z "$record" ] || rm -f -- "$record"' EXIT
-          { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -s -- "$made" "$stages/${made##*/%1$s}" 2>/dev/null || exit 21
-          record=$stages/${made##*/%1$s}
+          { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -s -- "$made" "$stages/${made##*/%1$s}.$$" 2>/dev/null || exit 21
+          record=$stages/${made##*/%1$s}.$$
           mkdir -m 700 -- "$made" 2>/dev/null || exit 21
           stage=$made
           cd -P -- "$stage" && [ "$PWD" = "$stage" ] || exit 21
