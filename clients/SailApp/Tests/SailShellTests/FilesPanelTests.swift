@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import SailAPI
+@testable import SailAPI
 import SailControls
 import SailFiles
 import SailKitTestSupport
@@ -739,7 +739,8 @@ import Testing
             _ = try width(after: 2000 * outward)
             bench.setFrameSize(NSSize(width: 700, height: 600))
             #expect(near(panel.frame.width, 700 - WorkbenchView.filesBeside) && !panel.floating, "\(direction): in a narrow tab the panel took the terminals' least: \(panel.frame.width)")
-            #expect(near(try width(after: 200 * outward), 700 - WorkbenchView.filesBeside), "\(direction): dragged out in a narrow tab, the panel took the terminals' least")
+            #expect(near(try width(after: 200 * outward), 700 - WorkbenchView.filesBeside) && bench.filesWidth == 700 - WorkbenchView.filesBeside,
+                    "\(direction): dragged out in a narrow tab, the panel took the terminals' least or kept more than it shows: \(bench.filesWidth)")
             _ = shell
         }
         let door = try FakeRunnerDoor(person: "uday")
@@ -765,7 +766,8 @@ import Testing
         func menu(_ path: String) throws -> [String] {
             try #require(try Self.rowMenu(path, in: panel)).items.filter { !$0.isSeparatorItem }.map(\.title)
         }
-        #expect(try menu(src).first == "Open as Root" && !(try menu(Self.root + "/README.md")).contains("Open as Root"), "src offers \(try menu(src))")
+        let folderOffers = try menu(src), fileOffers = try menu(Self.root + "/README.md")
+        #expect(folderOffers.first == "Open as Root" && !fileOffers.contains("Open as Root"), "src offers \(folderOffers), README.md \(fileOffers)")
         panel.newFile(nil)
         #expect(panel.nameRow?.holdsKeys == true)
         played.sent = []
@@ -818,6 +820,31 @@ import Testing
         let other = try #require(Self.panel(bench))
         #expect(other !== panel && other.tree.root == "/home/dev" && bench.bar.folder == "~", "another tab's panel in the workspace starts at \(other.tree.root)")
         _ = shell
+    }
+
+    /// A tree of this Mac's walked up past its workspace's folder reads each folder above through a
+    /// source that reaches it, up to the disk's top, where Up is off.
+    @Test func aTreeOfThisMacsWalksUpPastItsFolderToTheDisksTop() async throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "sail-up-\(UUID().uuidString.prefix(8))").resolvingSymlinksInPath()
+        let folder = home.appending(path: "ws")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("# ws".utf8).write(to: folder.appending(path: "README.md"))
+        defer { try? FileManager.default.removeItem(at: home) }
+        let local = LocalWorkspace(path: folder.path, name: "ws", shownPath: "~/ws", isHome: false, presence: .found)
+        let panel = FilesPanel(local: local, home: home.path, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+        panel.frame = NSRect(x: 0, y: 0, width: FilesPanel.width.standard, height: 600)
+        panel.open()
+        defer { panel.close() }
+        #expect(await RunnerTabTests.until(10) { panel.tree.rows.map(\.name) == ["README.md"] } && panel.tree.rootName == "~/ws", "the folder never came: \(panel.shownLine?.words ?? "")")
+        panel.reroot(try #require(panel.tree.up))
+        #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(home.path) } && panel.tree.rows.map(\.name) == ["ws"] && panel.tree.rootName == "~",
+                "walked up past its folder, the tree is at \(panel.tree.root), saying \(panel.shownLine?.words ?? "nothing")")
+        for _ in 0 ..< 32 {
+            guard let up = panel.tree.up else { break }
+            panel.reroot(up)
+            #expect(await RunnerTabTests.until(10) { panel.tree.root == up }, "the tree never reached \(up): \(panel.shownLine?.words ?? "")")
+        }
+        #expect(panel.tree.root == "/" && panel.tree.up == nil && panel.tree.rows.contains { $0.path == "/Users" || $0.path == "/home" || $0.path == "/private" }, "the walk ended at \(panel.tree.root)")
     }
 
     /// Row `path`'s menu, as a right-click on it opens it.

@@ -411,12 +411,6 @@ import Testing
         panel.nameRow?.onCommit()
         #expect(await RunnerTabTests.until(10) { pane.path == FileName(Self.root + "/lib/tide.ts") }, "the pane did not follow its folder: \(pane.path)")
     }
-}
-
-extension SailList {
-    var firstResponderIsList: Bool {
-        window?.firstResponder === self
-    }
 
     /// The name field of New File, New Folder and Rename is drawn whole (owner, 1 Dec: "creating a
     /// folder or file input box looks cutoff at the bottom"): its box and its focus ring lie inside
@@ -473,5 +467,11 @@ extension SailList {
 
     static func apart(_ one: [Double], _ other: [Double]) -> Double {
         zip(one, other).map { abs($0 - $1) }.reduce(0, +)
+    }
+}
+
+extension SailList {
+    var firstResponderIsList: Bool {
+        window?.firstResponder === self
     }
 }
