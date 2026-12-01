@@ -248,7 +248,7 @@ public final class ShellExecutor implements ShellExec {
    * still its descendants: once it is gone they belong to init and can no longer be found, and they
    * would run on, holding its pipes.
    */
-  private static void destroyWithDescendants(Process process) {
+  static void destroyWithDescendants(Process process) {
     process.descendants().forEach(ProcessHandle::destroyForcibly);
     process.destroyForcibly();
   }
