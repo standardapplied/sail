@@ -1162,6 +1162,7 @@
   {"name": "w-h1-close-asks", "sheet": "Cancel", "asking": "Close this terminal?"},
   {"name": "w-h1-still-there", "doorLists": 1},
   {"name": "w-r7-another-mac-opened-one", "doorHolds": "app-other1"},
+  {"name": "w-r7-a-count-inside-a-press", "menuAsCounted": ["harbor", "dock"]},
   {"name": "w-r7-workspaces", "select": "workspaces"},
   {"name": "w-r7-two-sessions-said", "workspaces": "dock · running · 2 sessions"},
   {"name": "w-r7-two-sessions", "shot": "22-two-sessions"},
