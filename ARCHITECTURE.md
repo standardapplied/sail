@@ -4542,7 +4542,13 @@ ticket for the person's own running workspace. The control plane carries no byte
   staging only moves forward (its folder, then its stage, before the stage holds anything), so
   one read empty is kept while its staging works in its folder, its stage or under it, and one
   read holding anything while any process works in it or under it, whatever the staging did
-  between the two reads. The record and the stage are not fsynced, as nothing else of a stage is.
+  between the two reads; a record whose stage and staging are both gone (every drop landed and
+  removed leaves one) is dropped with no look at all. The staging names its stage with the shell's
+  own `RANDOM` and writes its `.gitignore` with no subshell, so before `ready` it runs only
+  `realpath`, `readlink` and `rm` (for a record a landed drop left), `df`, `ln` and `mkdir` twice,
+  and forks three shells (`aStagingRunsOnlyTheseProgramsAndShellsBeforeItIsReady`): each more is
+  felt in the time to the first byte. The record and the stage are not fsynced, as nothing else of
+  a stage is.
   `DropSweepTest` (`theSweepRemovesWhatDropsLeftThatNothingEnded`,
   `aSweepRemovesNothingThroughALinkedDropsOrRecordsFolder`,
   `aStagingBeforeItEnteredItsStageIsKeptAndKilledLeavesNothingASweepMisses`,

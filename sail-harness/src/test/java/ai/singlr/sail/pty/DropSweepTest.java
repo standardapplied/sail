@@ -299,6 +299,60 @@ class DropSweepTest {
     }
   }
 
+  /**
+   * A drop's staging runs only these programs before it says it is ready, a record of a drop landed
+   * before it still beside it: its folder resolved, that record read and dropped (no look at the
+   * processes' working folders for a stage gone whose staging is gone), the disk asked, its own
+   * stage recorded and made, and the stage's {@code d} made; and forks only the three shells that
+   * read the folder, the record and the disk's room. Each program or shell more is a fork in the
+   * workspace before the drop's first byte.
+   */
+  @Test
+  void aStagingRunsOnlyTheseProgramsAndShellsBeforeItIsReady() throws Exception {
+    var stages = Files.createDirectories(home.resolve(DropStage.DROPS).resolve(".stages"));
+    var ended = new ProcessBuilder("true").start();
+    ended.waitFor();
+    Files.createSymbolicLink(
+        stages.resolve("Landed0001.part." + ended.pid()),
+        workspace.resolve(FileScripts.SAVING + "Landed0001.part"));
+    var ran = dir.resolve("ran");
+    var programs = Files.createDirectory(dir.resolve("programs"));
+    var counted =
+        Files.writeString(
+            dir.resolve("counted"),
+            "#!/bin/bash\nprintf '%%s\\n' \"${0##*/}\" >> '%s'\nexec \"/usr/bin/${0##*/}\" \"$@\"\n"
+                .formatted(ran));
+    assertTrue(counted.toFile().setExecutable(true));
+    try (var names = Files.list(Path.of("/usr/bin"))) {
+      for (var name : names.map(Path::getFileName).toList()) {
+        Files.createSymbolicLink(programs.resolve(name), counted);
+      }
+    }
+    try (var staging =
+        files.start(
+            FileScriptsTest.CONTAINER,
+            "PATH='%s'\nset -T\ntrap 'printf \"shell %%s\\n\" \"$BASHPID\" >> %s' DEBUG\n"
+                    .formatted(programs, ran)
+                + FileScripts.DROP_STAGE.replace(
+                    "printf 'ready",
+                    "trap - DEBUG; PATH=/usr/bin:/bin; echo ready >> '%s'; printf 'ready"
+                        .formatted(ran)),
+            List.of(workspace.toString()),
+            true,
+            "0",
+            "folder",
+            "")) {
+      assertEquals("ready", staging.field());
+      staging.end();
+    }
+    var said = Files.readAllLines(ran);
+    var before = said.subList(0, said.indexOf("ready"));
+    assertEquals(
+        List.of("realpath", "readlink", "rm", "df", "ln", "mkdir", "mkdir"),
+        before.stream().filter(line -> !line.startsWith("shell ")).toList());
+    assertEquals(4, before.stream().filter(line -> line.startsWith("shell ")).distinct().count());
+  }
+
   private static List<String> names(Path folder) throws IOException {
     if (!Files.isDirectory(folder)) {
       return List.of();

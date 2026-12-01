@@ -38,10 +38,10 @@ final class FileScripts {
   static final String SAVING = ".sail-save-";
 
   /**
-   * The exact name of a save's temporary, as a shell glob: the prefix, the ten characters {@code
-   * mktemp} chose, {@code .part}. Only a name of this shape is hidden from a listing and the watch,
-   * and only a regular file of it, the dev user's own, is ever swept: a person's {@code
-   * .sail-save-notes} is seen and kept.
+   * The exact name of a save's temporary, as a shell glob: the prefix, the ten letters or digits
+   * {@code mktemp} (or a drop's staging) chose, {@code .part}. Only a name of this shape is hidden
+   * from a listing and the watch, and only a regular file of it, the dev user's own, is ever swept:
+   * a person's {@code .sail-save-notes} is seen and kept.
    */
   static final String TEMPORARY_SHAPE = SAVING + "[A-Za-z0-9]".repeat(10) + ".part";
 
@@ -727,9 +727,12 @@ final class FileScripts {
    * folder into its stage before the stage holds anything, so a stage read empty is kept while its
    * staging works in its folder, its stage or under it, and one read holding something while any
    * process works in it or under it; whatever the staging did between the two reads, the sweep sees
-   * it. Nothing is swept while {@code ~/.sail}, its drops folder or the records' folder is a link
-   * ({@code unlinked}), so a sweep never follows one out; a stage is removed with what it holds, a
-   * link in it as itself.
+   * it. A record whose stage is gone and whose staging's process is gone too, what every drop
+   * landed and removed leaves, is dropped with no look at all, so a drop's own sweep before it is
+   * ready forks only to read and drop it, as it did before stages were recorded first. Nothing is
+   * swept while {@code ~/.sail}, its drops folder or the records' folder is a link ({@code
+   * unlinked}), so a sweep never follows one out; a stage is removed with what it holds, a link in
+   * it as itself.
    */
   static final String STAGES =
       """
@@ -750,15 +753,15 @@ final class FileScripts {
           case $old/ in "$home"/*/) ;; *) rm -f -- "$record"; continue ;; esac
           case /$old/ in */../*|*/./*) rm -f -- "$record"; continue ;; esac
           staging=${record##*.}
-          case $staging in *[!0-9]*) staging= ;; esac
-          case $(stat -c %%F -- "$old" 2>/dev/null) in
-            directory)
-              [ "$(realpath -e -- "${old%%/*}" 2>/dev/null)" = "${old%%/*}" ] || { rm -f -- "$record"; continue; }
-              [ -z "$(ls -A -- "$old")" ] || staging=
-              ! working "$old" "$staging" || continue
-              rm -rf --one-file-system -- "$old" ;;
-            '') ! working "$old" "$staging" || continue ;;
-          esac
+          case $staging in ''|*[!0-9]*) staging=none ;; esac
+          if [ ! -e "$old" ] && [ ! -L "$old" ]; then
+            [ ! -e "/proc/$staging" ] || ! working "$old" "$staging" || continue
+          elif [ -d "$old" ] && [ ! -L "$old" ]; then
+            [ "$(realpath -e -- "${old%%/*}" 2>/dev/null)" = "${old%%/*}" ] || { rm -f -- "$record"; continue; }
+            [ -z "$(ls -A -- "$old")" ] || staging=none
+            ! working "$old" "$staging" || continue
+            rm -rf --one-file-system -- "$old"
+          fi
           rm -f -- "$record"
         done
       }
@@ -813,7 +816,9 @@ final class FileScripts {
           measure
           [ "${room:-0}" -ge "$size" ] || { printf '%%s\\0' "${room:-0}"; exit 42; }
           cd -P -- "$dir" && [ "$PWD" = "$dir" ] || exit 21
-          made=$(mktemp -u --suffix=.part -- "$dir/%1$sXXXXXXXXXX" 2>/dev/null) || exit 21
+          made=$dir/%1$s letters=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
+          for _ in 1 2 3 4 5 6 7 8 9 10; do made+=${letters:$(((RANDOM << 15 | RANDOM) %% 62)):1}; done
+          made+=.part
           stage= record=
           trap '[ -z "$stage" ] || rm -rf --one-file-system -- "$stage"; [ -z "$record" ] || rm -f -- "$record"' EXIT
           { [ -d "$stages" ] || mkdir -p -- "$stages" 2>/dev/null; } && ln -s -- "$made" "$stages/${made##*/%1$s}.$$" 2>/dev/null || exit 21
@@ -821,7 +826,7 @@ final class FileScripts {
           mkdir -m 700 -- "$made" 2>/dev/null || exit 21
           stage=$made
           cd -P -- "$stage" && [ "$PWD" = "$stage" ] || exit 21
-          ( set -C; printf '*\\n' > .gitignore ) 2>/dev/null && [ -f .gitignore ] && [ ! -L .gitignore ] || exit 21
+          { set -C; printf '*\\n' > .gitignore; } 2>/dev/null && set +C && [ -f .gitignore ] && [ ! -L .gitignore ] || exit 21
           mkdir d && cd -P d && [ "$PWD" = "$stage/d" ] || exit 21
           printf 'ready\\0%%s\\0%%s\\0' "$stage" "$room"
           stuck=
