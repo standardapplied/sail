@@ -127,9 +127,10 @@ public final class SidebarRowCell: NSView {
     /// The row offers its +: under the pointer, or chosen while no other row is.
     private var offers = false
     private let name: String
-    private let lead: Lead
+    private var lead: Lead
+    private let indent: Double
     package let nameTip: Tooltip?
-    private let onPlus: @MainActor () -> Void
+    private var onPlus: @MainActor () -> Void
 
     /// A row of `name`, `lead` before it; `disclosure` its chevron, open or shut, nil for none, which
     /// `onDisclose` presses (nil: a press there chooses the row); `plus` the label of its + (nil for
@@ -140,6 +141,7 @@ public final class SidebarRowCell: NSView {
     ) {
         self.name = name
         self.lead = lead
+        self.indent = indent
         self.look = look
         self.onPlus = onPlus
         switch lead {
@@ -256,6 +258,35 @@ extension SidebarRowCell.Lead {
     /// A workspace's name yields in its middle, as a host does: its two ends tell workspaces apart.
     var cutInTheMiddle: Bool {
         if case .state = self { true } else { false }
+    }
+}
+
+extension SidebarRowCell: RenewedRow {
+    /// A workspace's row made over as `new`, the same workspace with the same +, draws it: its state
+    /// square, or this Mac's workspace's glyph while it is the same, its + in flight as `new`'s and
+    /// pressed into `new`'s action; whether it is ``held`` its owner tells the row shown. Any other
+    /// row, which holds no control a press stays on, or one drawn otherwise in what it does not take
+    /// over (a note, a chevron, a pill, the stale ink), gives way to `new`.
+    package func renew(as new: NSView) -> Bool {
+        guard let plus, let new = new as? SidebarRowCell, new.plus?.title == plus.title, new.name == name, new.indent == indent,
+              new.note?.stringValue == note?.stringValue, new.disclosure == nil, disclosure == nil, new.pill == nil, pill == nil, new.stale == stale,
+              Self.drawnInPlace(from: lead, to: new.lead)
+        else { return false }
+        lead = new.lead
+        onPlus = new.onPlus
+        if asking != new.asking { asking = new.asking }
+        repaint()
+        return true
+    }
+
+    /// Whether a row led by `old` draws `new`'s lead in place: a state square is repainted; a glyph's
+    /// tile, made with the row, only while it shows the same.
+    private static func drawnInPlace(from old: Lead, to new: Lead) -> Bool {
+        switch (old, new) {
+        case (.state, .state): true
+        case let (.glyph(was, wasQuiet), .glyph(now, nowQuiet)): was == now && wasQuiet == nowQuiet
+        default: false
+        }
     }
 }
 

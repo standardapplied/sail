@@ -65,10 +65,15 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         filled = nil
     }
 
-    /// The create row brought into view with the Yours head over it, as it opens or comes back
-    /// refused; not on every redraw while it is open.
+    /// The create row brought into view with the Yours head over it and its field given the keys, as
+    /// it opens or comes back refused; not on every redraw while it is open. The list goes to its top
+    /// before, so the row is in the window for the field to take the keys, and again after: macOS 15
+    /// moves the list by a row's average height as the field, in a row just inserted near its top, is
+    /// laid out and takes the keys, undoing a placement made before.
     func showCreateRow() {
-        list.scrollRowToVisible(0)
+        frameView.scroll?.scrollToTop()
+        focusField()
+        frameView.scroll?.scrollToTop()
     }
     /// The list's scroll view, for the drive.
     package var listScroll: NSScrollView? {
@@ -253,8 +258,9 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     private lazy var loadingRows = SkeletonRows(look: look)
     private lazy var loadingList = PageColumn.framed(loadingRows, height: SkeletonRows.height, look: look)
 
-    /// The name field given the keys with the caret after its name: every create row drawn holds the
-    /// one field, so a redraw while typing takes it out of the window and the keys with it.
+    /// The name field given the keys with the caret after its name: as the create row opens or comes
+    /// back refused, and when a redraw took the row, and the field in it, out of the window (a create
+    /// row made for another taken name, a scroll).
     func focusField() {
         layoutSubtreeIfNeeded()
         guard window?.makeFirstResponder(field.field) == true, let editor = field.field.currentEditor() else { return }
@@ -311,23 +317,60 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         "listed " + (at.map { Ago.said(Date().timeIntervalSince($0)) } ?? "earlier")
     }
 
-    /// The list's entries: Yours (the create row first), then Other people's.
+    /// The table the list last drew, in the look and at the width it drew it.
+    private var drawnTable: (table: WorkspacesModel.Table, look: Look, narrow: Bool)?
+    /// The create row drawn, with the taken name it offers to show and the look it was made for: kept
+    /// while they stay, the name typed or refused drawn by the field it shares, so a press on its
+    /// Create or Cancel, and the field's keys and selection, outlive an answer.
+    private var createRow: (existing: String?, look: Look, row: CreateRow)?
+
+    /// The list's entries: Yours (the create row first), then Other people's. Filled afresh in
+    /// another look or at another width; else only the rows that differ from the table drawn are made
+    /// again (``SailList/apply(_:changed:)``), so an answer (a session count) never takes a row's ⋯
+    /// or + from under a press.
     private func fill(_ table: WorkspacesModel.Table) {
         list.actionsColumn = narrow ? narrowActionsColumn : Self.actionsColumn
         list.returnKeyShown = !narrow
-        let creating = table.creating == nil ? 0 : 1
-        var entries: [SailList.Entry] = [.head("Yours", count: table.yours.count + creating)]
+        let heads = Self.heads(table)
+        var entries: [SailList.Entry] = [.head(heads.yours.title, count: heads.yours.count)]
         if let creating = table.creating {
             entries.append(.item(creatingItem(creating)))
         } else if let create = table.create {
             entries.append(.item(createItem(create)))
         }
         entries += table.yours.map { .item(item($0)) }
-        if !table.others.isEmpty { entries += [.head("Other people's", count: table.others.count)] + table.others.map { .item(item($0)) } }
-        list.entries = entries
+        if !table.others.isEmpty { entries += [.head(heads.others.title, count: heads.others.count)] + table.others.map { .item(item($0)) } }
+        if let before = drawnTable, before.look == look, before.narrow == narrow {
+            list.apply(entries, changed: Self.changed(from: before.table, to: table))
+        } else {
+            list.entries = entries
+        }
+        drawnTable = (table, look, narrow)
         list.choose((table.yours + table.others).first(where: \.chosen)?.name)
         let height = entries.indices.reduce(0.0) { $0 + Double(list.tableView(list, heightOfRow: $1)) }
         frameView.height = height
+    }
+
+    /// The group heads `table` draws, each its title and count: Yours, the create under way among
+    /// them; Other people's, drawn only when some are listed.
+    private static func heads(_ table: WorkspacesModel.Table) -> (yours: (title: String, count: Int), others: (title: String, count: Int)) {
+        (("Yours", table.yours.count + (table.creating == nil ? 0 : 1)), ("Other people's", table.others.count))
+    }
+
+    /// The ids of the rows `new` draws otherwise than `old`: a workspace whose line changed, a head
+    /// whose count did, the create row whose line did and the create under way whose line did. An
+    /// answer that changes neither leaves them alone: the creating row's spinner and progress line go
+    /// on turning, and the field keeps its keys and selection. The create row's height follows its
+    /// line alone: its field's lines are cut, never wrapped, at any width.
+    private static func changed(from old: WorkspacesModel.Table, to new: WorkspacesModel.Table) -> Set<String> {
+        let drawn = Dictionary((old.yours + old.others).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let lines = (new.yours + new.others).filter { line in drawn[line.name].map { $0 != line } ?? false }.map(\.name)
+        let (before, after) = (heads(old), heads(new))
+        let counted = [(before.yours, after.yours), (before.others, after.others)].compactMap { was, now in
+            was.count == now.count ? nil : SailList.id(.head(now.title, count: now.count))
+        }
+        let create = old.create == new.create ? [] : [createID], creating = old.creating == new.creating ? [] : [creatingID]
+        return Set(lines + counted + create + creating)
     }
 
     /// ⌥⌘T on the chosen row, anyone's: the panel says what starts in it, or why nothing does.
@@ -397,7 +440,9 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         field.error = refused ? create.refusal.joined(separator: " ") : nil
         field.help = WorkspacesModel.nameRule
         if field.field.stringValue != create.name { field.field.stringValue = create.name }
-        let row = CreateRow(field: field, existing: create.existing, look: look, mono: mono) { [weak self] act in self?.on(act) }
+        let row = createRow.flatMap { $0.existing == create.existing && $0.look == look ? $0.row : nil }
+            ?? CreateRow(field: field, existing: create.existing, look: look, mono: mono) { [weak self] act in self?.on(act) }
+        createRow = (create.existing, look, row)
         let room = PageColumn.frame(width: Double(bounds.width)).width - 2 - RowStyle.list.leading - RowStyle.list.trailing
         let height = row.height(room: bounds.width > 0 ? room : CreateRow.column + CreateRow.gap + Double(row.buttons.fittingSize.width))
         let paint: RowPaint = refused ? .refused : .naming

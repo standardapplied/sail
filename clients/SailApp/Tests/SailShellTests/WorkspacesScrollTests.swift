@@ -121,21 +121,59 @@ import Testing
     }
 
     /// Minor 1: the open create row is brought into view as it opens, not on every redraw: scrolled
-    /// away from it, a refresh leaves the scroll where the person put it.
+    /// away from it, a refresh leaves the scroll where the person put it. Each move of the list while
+    /// the row opens is said with the calls that made it: macOS 15 has moved it a row's average height
+    /// (36.6 pt) there, and only its run names which call does.
     @Test func anOpenCreateRowDoesNotPullTheListBack() async throws {
         let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
         defer { window.orderOut(nil) }
         view.shown()
         #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
-        view.project.on(.newWorkspace)
-        view.layoutSubtreeIfNeeded()
         let scroll = try #require(view.project.listScroll)
+        nonisolated(unsafe) var moves: [String] = []
+        nonisolated(unsafe) let clip = scroll.contentView
+        clip.postsBoundsChangedNotifications = true
+        let watch = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil) { _ in
+            let top = MainActor.assumeIsolated { Double(clip.bounds.minY) }
+            let calls = Thread.callStackSymbols.dropFirst(2).prefix(16).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ") }
+            moves.append("to \(top) pt by " + calls.joined(separator: " < "))
+        }
+        view.project.on(.newWorkspace)
+        NotificationCenter.default.removeObserver(watch)
+        print("workspaces: opening the create row moved the list \(moves.count) times\n" + moves.joined(separator: "\n"))
+        view.layoutSubtreeIfNeeded()
         #expect(abs(Double(scroll.contentView.bounds.minY)) < 0.5, "the create row opened out of view")
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
         scroll.reflectScrolledClipView(scroll.contentView)
         await view.refresh()
         view.layoutSubtreeIfNeeded()
         #expect(abs(Double(scroll.contentView.bounds.minY) - 300) < 0.5, "a refresh pulled the list to \(scroll.contentView.bounds.minY) pt, back to the create row")
+    }
+
+    /// The create row opened from part way down the list is shown with the Yours head at the list's
+    /// top and its field holding the keys, placed after the field took them: macOS 15 moved the list
+    /// a row's average height (36.6 pt, CI on a43352f16) while the field, in the row just inserted,
+    /// was laid out and given the keys, after a placement made before; that move is made here by
+    /// hand, so every OS sees it.
+    @Test func theCreateRowIsPlacedAfterItsFieldTakesTheKeys() async throws {
+        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
+        defer { window.orderOut(nil) }
+        view.shown()
+        #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
+        view.layoutSubtreeIfNeeded()
+        let scroll = try #require(view.project.listScroll), list = view.project.list
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        window.onFirstResponder = { responder in
+            guard responder === view.project.field.field else { return }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 36.6))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        view.project.on(.newWorkspace)
+        window.onFirstResponder = { _ in }
+        view.layoutSubtreeIfNeeded()
+        #expect(view.project.fieldHasKeys, "the field never took the keys: \(String(describing: window.firstResponder))")
+        #expect(abs(Double(list.visibleRect.minY) - Double(list.rect(ofRow: 0).minY)) < 0.5, "the create row opened with the list's top at \(list.visibleRect.minY) pt, the Yours head at \(list.rect(ofRow: 0).minY) pt")
     }
 
     /// R2-1: a half-typed name survives the create row being scrolled out of the window and back
