@@ -36,8 +36,11 @@ package struct BarShown {
 /// header, in the bar's own colour, so the bar is one surface across and a selected tab standing
 /// over either part opens into the same colour: the panel's separator runs up through the bar, its
 /// root's path at its leading edge, cut in its middle, Up One Level, Files and ⋯ at its end; the
-/// line is cut before it. Files and ⋯ moved under a still pointer (Files 4 pt
-/// as the panel shows or hides) answer the pointer where they now are.
+/// line is cut before it. While a file is open beside the terminals, its header (``FileHeader``)
+/// stands in the bar over the file pane's column, the pane's divider running up through the bar,
+/// so the page has one header row: the line is cut first (at its end, whole on hover), then the
+/// file's folder, its name last, and Close never leaves. Files and ⋯ moved under a still pointer
+/// (Files 4 pt as the panel shows or hides) answer the pointer where they now are.
 @MainActor
 final class WorkbenchBar: NSView {
     static let height = 46.0, leading = 16.0, trailing = 12.0
@@ -65,6 +68,37 @@ final class WorkbenchBar: NSView {
     /// tooltip says it whole, only while its name is cut.
     let workspace: SailButton
     let inWords = NSTextField(labelWithString: "in")
+    /// The open file's header, over its pane's column; nil while no file pane shows.
+    var fileHeader: FileHeader? {
+        didSet {
+            guard fileHeader !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let fileHeader {
+                fileHeader.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+                addSubview(fileHeader)
+            }
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    /// The file pane's column under the bar, in the bar's own coordinates.
+    var fileColumn: FileColumn? {
+        didSet {
+            guard fileColumn != oldValue else { return }
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    /// Where the file pane stands under the bar: from `minX` to `maxX`, and the x of its divider's
+    /// line, none while it covers the terminals.
+    struct FileColumn: Equatable {
+        var minX: Double
+        var maxX: Double
+        var line: Double?
+    }
+
     /// Where the pointer is in the window, when the one holding the bar knows better than the
     /// window server (a test); nil, the window server says.
     var pointer: (@MainActor () -> NSPoint?)?
@@ -197,6 +231,8 @@ final class WorkbenchBar: NSView {
     /// The trailing edge's controls first, ⋯ 12 pt in and Files ``filesGap`` before it; then the
     /// panel's header, Up One Level the same gap before Files and its root's path 15 pt past its
     /// separator and at least 12 pt before Up;
+    /// then the open file's header over its pane's column, 12 pt in from its side, to 12 pt before
+    /// the panel's separator or Files' gap before Files, whichever comes first;
     /// then the line from the leading edge, 16 pt in, as one phrase (1a): where it runs, then the
     /// state's glyph 10 pt after its words and the state's word 6 pt after the glyph. Every gap
     /// is counted from the words' ink, not the labels' padding nor a letter's side bearing, so
@@ -204,8 +240,8 @@ final class WorkbenchBar: NSView {
     /// the state stays whole. Right to left, mirrored.
     override func layout() {
         super.layout()
-        let before = [up.frame, files.frame, more.frame]
-        defer { if [up.frame, files.frame, more.frame] != before { Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer)) } }
+        let before = [up.frame, files.frame, more.frame, fileHeader?.frame ?? .zero]
+        defer { if [up.frame, files.frame, more.frame, fileHeader?.frame ?? .zero] != before { Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer)) } }
         let width = Double(bounds.width), middle = Self.height / 2
         func put(_ view: NSView, _ rect: NSRect) {
             let frame = mirrored(rect)
@@ -228,9 +264,18 @@ final class WorkbenchBar: NSView {
             let upStart = button(up, endingAt: filesStart - gap)
             _ = label(root, inkAt: segment + 15, width: min(Double(root.fittingSize.width), upStart - 12 - segment - 15 + 2 * ChatInk.labelPadding))
         }
+        let trailing = segment.map { $0 - 12 } ?? filesStart - Self.filesGap.closed
+        let column = fileColumn.map { column in
+            let start = mirrored(NSRect(x: column.minX, y: 0, width: column.maxX - column.minX, height: 0))
+            return (start: Double(start.minX), end: Double(start.maxX))
+        }
+        if let fileHeader, let column {
+            let start = max(column.start + 12, Self.leading), end = min(column.end - 12, trailing)
+            put(fileHeader, NSRect(x: start, y: 0, width: max(end - start, 0), height: Self.height - Look.hairline))
+        }
         let glyphWidth = glyph.isHidden ? 0 : glyph.side, stateWidth = state.isHidden ? 0 : Double(state.fittingSize.width)
         let stateRoom = glyphWidth + stateWidth + (glyphWidth > 0 && stateWidth > 0 ? 6 : 0)
-        let end = (segment.map { $0 - 12 } ?? filesStart - 10) - (stateRoom > 0 ? stateRoom + 10 : 0)
+        let end = min(trailing, column.map { $0.start - 15 } ?? trailing) - (stateRoom > 0 ? stateRoom + 10 : 0)
         var lead = Self.leading
         if !workspace.isHidden {
             lead = label(inWords, inkAt: lead, width: Double(inWords.fittingSize.width)) + 4
@@ -272,8 +317,13 @@ final class WorkbenchBar: NSView {
         return (ChatInk.labelPadding + span.0, ChatInk.labelPadding + span.1)
     }
 
-    /// Its hairline along the foot; over the panel, the panel's separator up the bar's full height.
+    /// Its hairline along the foot; over the panel, the panel's separator up the bar's full height,
+    /// and over a file pane beside the terminals, its divider's line.
     override func draw(_: NSRect) {
+        if let line = fileColumn?.line {
+            NSColor(ink.look.separator).setFill()
+            NSRect(x: line, y: 0, width: 1, height: Self.height).fill()
+        }
         if let panel {
             let segment = mirrored(NSRect(x: Double(bounds.width) - panel, y: 0, width: panel, height: Self.height))
             NSColor(ink.look.separator).setFill()
@@ -308,7 +358,7 @@ extension WorkbenchView {
     /// The bar says the selected tab's focused pane, and the files panel's header while it shows.
     func showBar() {
         bar.isHidden = model.tabs.isEmpty
-        guard let tab = model.selectedTab else { return }
+        guard let tab = model.selectedTab else { return showFileHeader(of: nil) }
         if let pane = model.panes[tab.focused], pane.form == .newChat { bar.workspace.menu = workspaceMenu(for: pane) }
         bar.show(barWords(of: tab))
         bar.showFiles(filesCommand, shown: filesPanelShown)
@@ -319,6 +369,21 @@ extension WorkbenchView {
             bar.up.why = files.upOff
         }
         bar.panel = view.flatMap { $0.files == nil ? nil : filesSpan(in: $0).width }
+        showFileHeader(of: tabViews[tab.id])
+    }
+
+    /// The selected tab's open file's header in the bar over its pane's column, while the pane
+    /// shows; its divider's line drawn up through the bar while it stands beside the terminals.
+    private func showFileHeader(of view: TabView?) {
+        guard let view, let pane = view.filePane, !pane.isHidden else {
+            bar.fileHeader = nil
+            bar.fileColumn = nil
+            return
+        }
+        let column = bar.convert(pane.frame, from: view)
+        let line = view.fileDivider.isHidden ? nil : Double(bar.convert(view.fileDivider.frame, from: view).midX) - 0.5
+        bar.fileHeader = pane.header
+        bar.fileColumn = WorkbenchBar.FileColumn(minX: Double(column.minX), maxX: Double(column.maxX), line: line)
     }
 
     /// A chat's own words; a workspace's terminal its agent (if it runs one), workspace and

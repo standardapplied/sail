@@ -745,7 +745,7 @@ import Testing
             #expect(!file.isHidden && near(Double(rtl ? file.frame.minX : file.frame.maxX), Double(edge.frame.midX)), "\(direction): the open file \(file.frame) does not end at the panel's edge \(edge.frame)")
             let over = try pointed()
             #expect(over === edge, "\(direction): with a file open the pointer on the panel's edge is over \(over.map { String(describing: type(of: $0)) } ?? "nothing")")
-            file.onClose()
+            file.onClose(false)
             #expect(near(try width(after: 60 * outward), 296), "\(direction): dragged 60 pt out, the panel is \(panel.frame.width) wide")
             let terminal = try #require(bench.focused).superview?.convert(try #require(bench.focused).frame, to: bench) ?? .zero
             #expect(near(Double(terminal.width), 1180 - 296) && bench.bar.panel == 296 && bench.defaults.double(forKey: WorkbenchView.filesWidthKey) == 296,
@@ -848,27 +848,36 @@ import Testing
         _ = shell
     }
 
-    /// A tree of this Mac's walked up past its workspace's folder reads each folder above through a
-    /// source that reaches it, the tree kept until the folder above is listed. Only folders the
-    /// test made are read: the disk's top is the kit's (LocalFilesTests, FileTreeTests).
-    @Test func aTreeOfThisMacsWalksUpPastItsFolder() async throws {
+    /// A tree of this Mac's never goes above its workspace's folder: at the folder Up One Level is
+    /// off saying so; Open as Root works inside it and Up climbs back to the folder and no further;
+    /// a root asked above it, or at a link in it that leads out, is refused by the source in the
+    /// line, the tree staying; a root kept above it opens at the folder.
+    @Test func aTreeOfThisMacsStaysInsideItsFolder() async throws {
         let scratch = FileManager.default.temporaryDirectory.appending(path: "sail-up-\(UUID().uuidString.prefix(8))").resolvingSymlinksInPath()
-        let home = scratch.appending(path: "home"), folder = home.appending(path: "ws")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let home = scratch.appending(path: "home"), folder = home.appending(path: "ws"), sub = folder.appending(path: "src")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
         try Data("# ws".utf8).write(to: folder.appending(path: "README.md"))
+        try FileManager.default.createSymbolicLink(at: folder.appending(path: "out"), withDestinationURL: home)
         defer { try? FileManager.default.removeItem(at: scratch) }
         let local = LocalWorkspace(path: folder.path, name: "ws", shownPath: "~/ws", isHome: false, presence: .found)
-        let panel = FilesPanel(local: local, home: home.path, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+        let mono = try LabelFont(directory: LookTests.fonts), titles = try TitleFont(directory: LookTests.fonts)
+        let panel = FilesPanel(local: local, home: home.path, look: .light, mono: mono, titleFont: titles)
         panel.frame = NSRect(x: 0, y: 0, width: FilesPanel.width.standard, height: 600)
         panel.open()
         defer { panel.close() }
-        #expect(await RunnerTabTests.until(10) { panel.tree.rows.map(\.name) == ["README.md"] } && panel.tree.rootName == "~/ws", "the folder never came: \(panel.shownLine?.words ?? "")")
+        #expect(await RunnerTabTests.until(10) { Set(panel.tree.rows.map(\.name)) == ["out", "README.md", "src"] } && panel.tree.rootName == "~/ws", "the folder never came: \(panel.shownLine?.words ?? "")")
+        #expect(panel.tree.up == nil && panel.upOff == "At the top of ws.", "at its folder Up is \(panel.upOff ?? "on")")
+        for above in [home.path, scratch.path, "/", folder.appending(path: "out").path] {
+            panel.reroot(FileName(above))
+            #expect(await RunnerTabTests.until(10) { panel.tree.rooting == nil } && panel.tree.root == FileName(folder.path), "rooted at \(above), the tree is at \(panel.tree.root)")
+            #expect(panel.shownLine?.words.hasSuffix("is outside ws, so Sail does not go there.") == true, "\(above) was refused saying \(panel.shownLine?.words ?? "nothing")")
+        }
+        panel.reroot(FileName(sub.path))
+        #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(sub.path) } && panel.tree.up == FileName(folder.path) && panel.upOff == nil, "Open as Root inside the folder: \(panel.tree.root)")
         panel.reroot(try #require(panel.tree.up))
-        #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(home.path) } && panel.tree.rows.map(\.name) == ["ws"] && panel.tree.rootName == "~",
-                "walked up past its folder, the tree is at \(panel.tree.root), saying \(panel.shownLine?.words ?? "nothing")")
-        panel.reroot(try #require(panel.tree.up))
-        #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(scratch.path) } && panel.tree.rows.map(\.name) == ["home"],
-                "walked up again, the tree is at \(panel.tree.root), saying \(panel.shownLine?.words ?? "nothing")")
+        #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(folder.path) } && panel.upOff == "At the top of ws.", "Up from src: \(panel.tree.root)")
+        let kept = FilesPanel(local: local, root: FileName(home.path), home: home.path, look: .light, mono: mono, titleFont: titles)
+        #expect(kept.tree.root == FileName(folder.path) && kept.tree.up == nil, "a root kept above the folder opened at \(kept.tree.root)")
     }
 
     /// Row `path`'s menu, as a right-click on it opens it.
