@@ -163,7 +163,7 @@ import Testing
     /// this Mac, and what is asked is bounded by the workspace's folder, the most its files answer:
     /// a path outside it is said at once, never asked to be refused.
     @Test func aLocalTreeLooksInsideItsOwnFolderAlone() {
-        let tree = FileTree(folder: "/Users/ud/workspace/sail", named: "~/workspace/sail", home: "/Users/ud")
+        let tree = FileTree(folder: "/Users/ud/workspace/sail", home: "/Users/ud")
         var home = TerminalPath.Lookup(path: "~/workspace/sail/notes.txt", cwd: nil, workspace: "sail", in: tree, firstID: 0)
         #expect(home.start() == .ask(.filesStat(id: 1, path: "/Users/ud/workspace/sail/notes.txt")))
         var away = TerminalPath.Lookup(path: "~/.zshrc", cwd: "/Users/ud/workspace/sail", workspace: "sail", in: tree, firstID: 0)
@@ -171,7 +171,7 @@ import Testing
         var relative = TerminalPath.Lookup(path: "src/a.ts", cwd: "/Users/ud/workspace", workspace: "sail", in: tree, firstID: 0)
         #expect(relative.start() == .ask(.filesStat(id: 1, path: "/Users/ud/workspace/sail/src/a.ts")))
         #expect(relative.receive(.filesRefused(id: 1, kind: .known(.notFound), message: "")) == .said("No file at src/a.ts in sail."))
-        let other = FileTree(folder: "/Volumes/Ext/proj", named: "/Volumes/Ext/proj", home: "/Users/ud")
+        let other = FileTree(folder: "/Volumes/Ext/proj", home: "/Users/ud")
         var up = TerminalPath.Lookup(path: "../a.ts", cwd: nil, workspace: "proj", in: other, firstID: 0)
         #expect(up.start() == .said("../a.ts is outside proj, so Sail does not look for it."))
         var inside = TerminalPath.Lookup(path: "a.ts", cwd: "/Volumes/Ext/proj/src", workspace: "proj", in: other, firstID: 0)

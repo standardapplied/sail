@@ -469,7 +469,7 @@ import Testing
         let chat = try #require(Self.chat(bench))
         bench.pressFiles()
         bench.layoutSubtreeIfNeeded()
-        let room = 1276 - FilesPanel.width, pane = chat.convert(chat.bounds, to: bench), composer = chat.convert(chat.composer.frame, to: bench)
+        let room = 1276 - FilesPanel.width.standard, pane = chat.convert(chat.bounds, to: bench), composer = chat.convert(chat.composer.frame, to: bench)
         #expect(bench.filesPanelShown && FilesPanelTests.panel(bench)?.floating == false, "the files are not beside the chat")
         #expect(abs(Double(pane.minX)) < 0.5 && abs(Double(pane.width) - room) < 0.5, "the chat has \(pane), not the \(room) pt the panel leaves")
         #expect(abs(Double(composer.midX) - room / 2) < 0.5 && composer.minX >= 0 && Double(composer.maxX) <= room, "the composer \(composer) is not centred in the \(room) pt room")

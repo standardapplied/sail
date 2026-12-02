@@ -99,7 +99,7 @@ public struct TerminalPath: Equatable, Sendable {
         /// `tree`'s files.
         public init(path: String, cwd: String?, workspace: String, in tree: FileTree, firstID: Int32) {
             asked = path
-            root = tree.root
+            root = tree.folder
             id = firstID
             let top = root.shown, home = tree.home, bound = tree.onThisMac ? top : home
             outside = "\(path) is outside \(tree.onThisMac ? workspace : "the workspace's home"), so Sail does not look for it."

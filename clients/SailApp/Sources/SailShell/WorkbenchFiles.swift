@@ -7,13 +7,16 @@ import SailTerminal
 import SailTerminalWire
 import SailWorkbench
 
-/// A workspace tab's files panel (``FilesPanel``): 236 pt at the tab's trailing edge under the bar,
-/// which heads it, beside its terminals and an open file, or over them in a tab too narrow to give
-/// the terminals their least room beside it.
+/// A workspace tab's files panel (``FilesPanel``): at the tab's trailing edge under the bar, which
+/// heads it, beside its terminals and an open file, or over them in a tab too narrow to give the
+/// terminals their least room beside its least. Its inner edge drags its width, kept on this Mac,
+/// and a double-click there gives it back its own.
 /// ⌃⌘S shows and hides it, remembered per workspace on this Mac. A tab of this Mac's shows its
-/// workspace's folder, read from this Mac's disk.
+/// workspace's folder, read from this Mac's disk. A folder opened as the root, or walked up to,
+/// stays the root of that workspace's panel while the app runs.
 extension WorkbenchView {
     static let filesShownKey = "files.shown"
+    static let filesWidthKey = "files.width"
     /// The least the terminals keep beside the panel; under it the panel floats over them.
     static let filesBeside = 320.0
 
@@ -35,6 +38,26 @@ extension WorkbenchView {
     private var filesShown: Set<String> {
         get { Set(defaults.stringArray(forKey: Self.filesShownKey) ?? []) }
         set { defaults.set(newValue.sorted(), forKey: Self.filesShownKey) }
+    }
+
+    /// The panel's width as last dragged, between its least and most.
+    var filesWidth: Double {
+        get { FilesPanel.clamped(defaults.object(forKey: Self.filesWidthKey) as? Double ?? FilesPanel.width.standard) }
+        set { defaults.set(FilesPanel.clamped(newValue), forKey: Self.filesWidthKey) }
+    }
+
+    /// How wide the panel stands in `view` and whether it floats: beside the terminals as wide as
+    /// kept while they keep their least beside it, else over them as wide as kept up to its own
+    /// width, the tab allowing.
+    func filesSpan(in view: TabView) -> (width: Double, floating: Bool) {
+        let tab = Double(view.bounds.width), room = tab - Self.filesBeside
+        return room < FilesPanel.width.least ? (min(filesWidth, Self.filesFloatingMost(in: tab)), true) : (min(filesWidth, room), false)
+    }
+
+    /// The widest a panel floats in a tab `tab` wide: its own width, so it never covers the whole
+    /// tab's terminals.
+    private static func filesFloatingMost(in tab: Double) -> Double {
+        min(FilesPanel.width.standard, tab)
     }
 
     /// Whether the selected tab's files panel is shown.
@@ -111,6 +134,7 @@ extension WorkbenchView {
         }
         panel.close()
         panel.shadowView.removeFromSuperview()
+        panel.edge.removeFromSuperview()
         panel.removeFromSuperview()
         view.files = nil
         return nil
@@ -138,33 +162,61 @@ extension WorkbenchView {
     /// view's bounds start at the far edge of what stands beside them, so their frames, the
     /// dividers and a drag on them stay in the workbench's own coordinates.
     func placeFiles(of tab: Tab, in view: TabView, trailing: Double = 0) -> CGSize {
-        let size = view.bounds.size, rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = FilesPanel.width
+        let size = view.bounds.size, rightToLeft = userInterfaceLayoutDirection == .rightToLeft, (width, floating) = filesSpan(in: view)
         let shown = workspace(of: tab).map { filesShown.contains($0.key) } ?? false
         guard shown, let panel = view.files else {
             if let panel = view.files, !panel.isHidden {
                 panel.isHidden = true
                 panel.shadowView.isHidden = true
+                panel.edge.isHidden = true
             }
             if Double(view.bounds.origin.x) != (rightToLeft ? -trailing : 0) { view.setBoundsOrigin(NSPoint(x: rightToLeft ? -trailing : 0, y: 0)) }
             return CGSize(width: max(Double(size.width) - trailing, 0), height: Double(size.height))
         }
-        let floating = Double(size.width) < width + Self.filesBeside, beside = floating ? 0 : width
+        let beside = floating ? 0 : width
         panel.floating = floating
         if panel.isHidden { panel.isHidden = false }
+        if panel.edge.isHidden { panel.edge.isHidden = false }
         if panel.shadowView.isHidden == floating { panel.shadowView.isHidden = !floating }
         let shift = rightToLeft ? -(trailing + beside) : 0
         if Double(view.bounds.origin.x) != shift { view.setBoundsOrigin(NSPoint(x: shift, y: 0)) }
         let frame = NSRect(x: rightToLeft ? shift : Double(size.width) - width, y: 0, width: width, height: Double(size.height))
         if panel.frame != frame { panel.frame = frame }
         if panel.shadowView.frame != frame { panel.shadowView.frame = frame }
+        let inner = rightToLeft ? Double(frame.maxX) : Double(frame.minX), strip = NSRect(x: inner - DividerLine.width / 2, y: 0, width: DividerLine.width, height: Double(size.height))
+        if panel.edge.frame != strip { panel.edge.frame = strip }
+        panel.edge.onDrag = { [weak self, weak view] delta in
+            guard let self, let view else { return }
+            dragFiles(by: rightToLeft ? delta : -delta, in: view)
+        }
+        panel.edge.onReset = { [weak self] in
+            self?.filesWidth = FilesPanel.width.standard
+            self?.apply()
+        }
         return CGSize(width: max(Double(size.width) - trailing - beside, 0), height: Double(size.height))
+    }
+
+    /// The panel `delta` wider, as far as its least and most allow and the tab leaves the
+    /// terminals and an open file beside it their least.
+    private func dragFiles(by delta: Double, in view: TabView) {
+        guard let tab = model.tabs.first(where: { tabViews[$0.id] === view }) else { return }
+        let (width, floating) = filesSpan(in: view), whole = Double(view.bounds.width)
+        let file = filePaneGive(of: tab, in: view, panelWidth: filesBesideWidth(of: tab, in: view)) > 0 ? Self.filePaneLeast + DividerLine.width : 0
+        filesWidth = min(width + delta, floating ? Self.filesFloatingMost(in: whole) : whole - Self.filesBeside - file)
+        apply()
     }
 
     /// How wide the files panel stands beside the terminals in `tab`: none when hidden or floating.
     func filesBesideWidth(of tab: Tab, in view: TabView) -> Double {
-        guard let place = workspace(of: tab), filesShown.contains(place.key), view.files != nil,
-              Double(view.bounds.width) >= FilesPanel.width + Self.filesBeside else { return 0 }
-        return FilesPanel.width
+        guard let place = workspace(of: tab), filesShown.contains(place.key), view.files != nil else { return 0 }
+        let (width, floating) = filesSpan(in: view)
+        return floating ? 0 : width
+    }
+
+    /// Up One Level in the panel's head: the selected tab's tree rooted at its root's folder.
+    @objc func filesUp() {
+        guard let tab = model.selectedTab, let panel = tabViews[tab.id]?.files, let up = panel.tree.up else { return }
+        panel.reroot(up)
     }
 
     @discardableResult
@@ -173,10 +225,15 @@ extension WorkbenchView {
         switch place {
         case let .runner(project, name):
             let tickets = signedIn().map { SignedInTickets(for: $0.handle, current: signedIn) }
-            panel = FilesPanel(project: project, workspace: name, tickets: tickets, look: look, mono: labels, titleFont: titles)
+            panel = FilesPanel(project: project, workspace: name, root: filesRoots[place.key], tickets: tickets, look: look, mono: labels, titleFont: titles)
         case let .local(workspace):
-            panel = FilesPanel(local: workspace, home: locals.home, look: look, mono: labels, titleFont: titles)
+            panel = FilesPanel(local: workspace, root: filesRoots[place.key], home: locals.home, look: look, mono: labels, titleFont: titles)
         }
+        panel.onRoot = { [weak self] root in
+            self?.filesRoots[place.key] = root
+            self?.showBar()
+        }
+        panel.onUpOff = { [weak self] in self?.showBar() }
         panel.onStart = { [weak self] project, name in await self?.startWorkspace(project, name) }
         panel.pasteInTerminal = { [weak self, weak view] in
             guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }), let terminal = panes[tab.focused]?.terminal,
@@ -192,9 +249,11 @@ extension WorkbenchView {
             if let view { self?.openFile(path, entry, in: view) }
         }
         panel.isHidden = true
+        panel.edge.isHidden = true
         panel.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         view.addSubview(panel.shadowView)
         view.addSubview(panel)
+        view.addSubview(panel.edge)
         view.files = panel
         return panel
     }
@@ -227,6 +286,8 @@ enum FilesPlace: Equatable {
 /// What the drive reads of the selected tab's files panel: its views, its line and rows, and when
 /// it last heard a listing and a change and drew a row, on the main thread's media clock.
 package struct FilesShown {
+    /// The strip over its inner edge that drags its width.
+    package let edge: NSView
     package let list: SailList
     package let scroll: NSScrollView
     package let button: NSButton
@@ -262,7 +323,7 @@ extension WorkbenchView {
     package var filesOnScreen: FilesShown? {
         guard let tab = model.selectedTab, let panel = tabViews[tab.id]?.files, !panel.isHidden else { return nil }
         return FilesShown(
-            list: panel.list, scroll: panel.scroll, button: panel.line.button, words: panel.shownLine?.words, rows: panel.tree.rows, new: Set(panel.shownNew.map(\.key)),
+            edge: panel.edge, list: panel.list, scroll: panel.scroll, button: panel.line.button, words: panel.shownLine?.words, rows: panel.tree.rows, new: Set(panel.shownNew.map(\.key)),
             listingHeard: panel.listingHeard, changeHeard: panel.changeHeard, openedAt: panel.openedAt, admittedAt: panel.admittedAt, lastDrawn: TreeRowCell.lastDrawn, newDrawn: TreeRowCell.newDrawn,
             draws: TreeRowCell.draws, namesBuilt: TreeRowCell.namesBuilt, drawCPU: TreeRowCell.drawCPU
         )
