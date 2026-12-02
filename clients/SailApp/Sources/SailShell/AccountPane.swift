@@ -20,7 +20,7 @@ import SailWorkbench
 @MainActor
 public final class AccountPane: NSView, NSMenuItemValidation {
     static let groupGap = 28.0, headGap = 8.0, disc = 52.0, row = 56.0, widest = 720.0
-    static let refusalPadding = 9.0, bannerFoot = 12.0, dimmed = 0.45
+    static let refusalPadding = 9.0, bannerFoot = 12.0
 
     /// The harnesses the server lists and the person's logins: what the Keys group is drawn from.
     package struct KeyLists: Equatable, Sendable {
@@ -489,7 +489,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         workRow.removeFromSuperview()
         workRow = AccountRowView(.icon(.layers), title: AccountPage.howYouWork, direction: userInterfaceLayoutDirection, look: look, labels: labels)
         workFrame.addSubview(workRow, positioned: .below, relativeTo: nil)
-        workFrame.alphaValue = howYouWork.answered.dimmed ? Self.dimmed : 1
+        workFrame.alphaValue = howYouWork.answered.dimmed ? Look.dim : 1
         workSaid.attributedStringValue = refusalWords(howYouWork.said, look: look)
         workSaid.isHidden = howYouWork.said.isEmpty
         workChoice.chosen = howYouWork.chosen
@@ -604,7 +604,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
 
     private func showGroup<Value>(_ answered: AccountPage.Answered<Value>, frame: ListFrame, list: SailList, mark: BrandMark, said: NSTextField, extra: String?) {
         mark.isHidden = !answered.waiting
-        frame.alphaValue = answered.dimmed ? Self.dimmed : 1
+        frame.alphaValue = answered.dimmed ? Look.dim : 1
         let failure = answered.failure ?? []
         let told = NSMutableAttributedString(attributedString: refusalWords(failure, look: look))
         if let extra { told.append(words((failure.isEmpty ? "" : "\n") + extra, .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary)) }

@@ -67,22 +67,15 @@ public struct EmptyTilePaint: Equatable, Sendable {
 
 /// How a tooltip looks and when it shows, in one place so its look can change in one place: a
 /// small card on the look's own pop surface (light in light, dark in dark) in a control's corners, a
-/// hairline in the separator, a soft shadow, much deeper in the dark look, where a light one would
-/// not show; 8 pt over and under its line and 11 beside it; the words in the display serif,
+/// hairline in the separator, the raised shadow (`Look.Shadow.raised`); 8 pt over and under its line and 11 beside it; the words in the display serif,
 /// upright, at 13 pt in the text colour, a key after them in mono at 11 pt in the quiet colour,
 /// 10 pt on, the capitals of both centred on the card's middle; 4 pt from its control. It shows
-/// after the pointer rests 0.4 s, at once for another control within 1 s of the last going, fading
-/// in over 0.12 s as it rises 2 pt.
+/// after the pointer rests `Look.Timing.tooltipDelay`, at once for another control within
+/// `tooltipWarm` of the last going, fading in over `fade` as it rises 2 pt.
 public enum TooltipStyle {
     public static let radius = Look.Corner.control, vertical = 8.0, horizontal = 11.0, gap = 4.0
     public static let words = 13.0, key = 11.0, hintGap = 10.0
-    public static let delay = 0.4, warm = 1.0, fade = 0.12, rise = 2.0
-
-    public static func shadows(_ look: Look) -> [PopShadow.Layer] {
-        look.palette.isDark
-            ? [PopShadow.Layer(y: 8, blur: 22, color: Tint(0x000000, alpha: 0.55)), PopShadow.Layer(y: 1, blur: 2, color: Tint(0x000000, alpha: 0.5))]
-            : [PopShadow.Layer(y: 6, blur: 18, color: Tint(0x0E1217, alpha: 0.14)), PopShadow.Layer(y: 1, blur: 2, color: Tint(0x0E1217, alpha: 0.10))]
-    }
+    public static let rise = 2.0
 
     public static func ground(_ look: Look) -> Tint {
         Tint(look.surfacePop)
@@ -145,29 +138,52 @@ public struct TooltipPlacement: Equatable, Sendable {
     }
 }
 
-/// The shadow a layer floating over the content takes (the panel slid over it, popovers, toasts,
-/// sheets): a hairline ring and two soft layers, deeper in the dark look. In-flow surfaces stay flat.
-public enum PopShadow {
-    public struct Layer: Equatable, Sendable {
-        public let y: Double, blur: Double, spread: Double, color: Tint
-
-        public init(y: Double, blur: Double, spread: Double = 0, color: Tint) {
-            self.y = y
-            self.blur = blur
-            self.spread = spread
-            self.color = color
-        }
+/// The conversation's paints that are a tone at a strength of their own and no token of the
+/// contract (clients/DESIGN.md): each stays only until the spec its comment names takes it away,
+/// and nothing is added here.
+public enum ConversationPaint {
+    /// Goes with `sail-app-chosen-is-neutral-everywhere`: a card that needs the person takes a 1 pt `accent` edge.
+    public static func needsEdge(_ look: Look) -> Tint {
+        Tint(look.error, alpha: 0.45)
     }
 
-    public static func layers(_ look: Look) -> [Layer] {
-        look.palette.isDark
-            ? [Layer(y: 0, blur: 0, spread: 1, color: Tint(0x000000, alpha: 0.5)), Layer(y: 6, blur: 14, color: Tint(0x000000, alpha: 0.35)), Layer(y: 18, blur: 44, color: Tint(0x000000, alpha: 0.5))]
-            : [Layer(y: 0, blur: 0, spread: 0.5, color: Tint(0x0E1217, alpha: 0.05)), Layer(y: 4, blur: 10, color: Tint(0x0E1217, alpha: 0.07)), Layer(y: 14, blur: 36, color: Tint(0x0E1217, alpha: 0.14))]
+    /// Goes with `sail-app-chosen-is-neutral-everywhere`: no ring round a card that needs the person.
+    public static func needsRing(_ look: Look) -> Tint {
+        Tint(look.error, alpha: 0.1)
     }
 
-    /// How far past its box the shadow reaches on its longest side: the room a box floating in a
-    /// window of its own keeps around it, so the window's edge never cuts the shadow.
-    public static func reach(_ look: Look) -> Double {
-        layers(look).map { abs($0.y) + $0.blur + $0.spread }.max() ?? 0
+    /// Goes with `sail-app-chosen-is-neutral-everywhere`: the state mark that needs the person is the `accent` with a soft ring.
+    public static func needsHalo(_ look: Look) -> Tint {
+        Tint(look.error, alpha: 0.22)
+    }
+
+    /// Goes with `sail-app-the-conversation-is-set-from-the-system`: a failed card says so in `error` words and is not tinted.
+    public static func failedFill(_ look: Look) -> Tint {
+        Tint(look.surface.blended(toward: look.error, by: 0.05))
+    }
+
+    /// Goes with `sail-app-the-conversation-is-set-from-the-system`: a failed card keeps the card's own hairline.
+    public static func failedEdge(_ look: Look) -> Tint {
+        Tint(look.error, alpha: 0.35)
+    }
+
+    /// Goes with `sail-app-the-conversation-is-set-from-the-system`: one card recipe, with no foot of its own.
+    public static func foot(_ look: Look) -> Tint {
+        Tint(look.surface.blended(toward: look.text.rgb, by: 0.02))
+    }
+
+    /// Goes with `sail-app-chosen-is-neutral-everywhere`: a harness's chip is neutral.
+    public static func chipFill(_ look: Look) -> Tint {
+        Tint(look.accentText, alpha: 0.13)
+    }
+
+    /// Goes with `sail-app-chosen-is-neutral-everywhere`: a harness's chip is neutral.
+    public static func chipEdge(_ look: Look) -> Tint {
+        Tint(look.accentText, alpha: 0.26)
+    }
+
+    /// Goes with `sail-app-chosen-is-neutral-everywhere`: a link is ink on a 1 pt `accent` underline.
+    public static func linkUnderline(_ look: Look) -> Tint {
+        Tint(look.accentText, alpha: 0.35)
     }
 }

@@ -177,9 +177,9 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
             applied = fill(table)
             if filled != page.name { frameView.scroll?.scrollToTop() }
             filled = page.name
-            frameView.alphaValue = page.stale ? 0.55 : 1
+            frameView.alphaValue = page.stale ? Look.dim : 1
             skeleton.count.attributedStringValue = micro(page.stale ? Self.listed(page.listedAt) : "")
-            ages = page.stale ? Timer.scheduledTimer(withTimeInterval: Self.ageTick, repeats: true) { [weak self] _ in
+            ages = page.stale ? Timer.scheduledTimer(withTimeInterval: Look.Timing.ages, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.retellAge() }
             } : nil
             views += [frameView, PageColumn.spacer(PageColumn.footGap), skeleton.foot]
@@ -307,9 +307,6 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         ])
         centred = state
     }
-
-    /// How often "listed … ago" is said again while the list is stale.
-    static let ageTick = 15.0
 
     /// Says again how long ago the stale list was listed; stopped by the next redraw.
     private var ages: Timer? {

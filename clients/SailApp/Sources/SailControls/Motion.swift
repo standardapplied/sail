@@ -24,9 +24,9 @@ public final class Motion {
         }
     }
 
-    /// `layer` pulsing between full and a quarter opacity every 1.2 s, `begin` seconds after its
+    /// `layer` pulsing between full and dimmed every 1.2 s, `begin` seconds after its
     /// fellows, or still at full while motion is reduced or `on` is false.
-    package static func pulse(_ layer: CALayer?, _ on: Bool, low: Double = 0.25, begin: Double = 0) {
+    package static func pulse(_ layer: CALayer?, _ on: Bool, begin: Double = 0) {
         guard on, !shared.reduced else {
             layer?.removeAnimation(forKey: pulseKey)
             return
@@ -34,7 +34,7 @@ public final class Motion {
         guard layer?.animation(forKey: pulseKey) == nil else { return }
         let pulse = CABasicAnimation(keyPath: "opacity")
         pulse.fromValue = 1
-        pulse.toValue = low
+        pulse.toValue = Look.dim
         pulse.duration = Look.Timing.pulse / 2
         pulse.autoreverses = true
         pulse.repeatCount = .infinity

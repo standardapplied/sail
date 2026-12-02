@@ -22,7 +22,7 @@ import Testing
         #expect(tab.close.isHidden && tab.drawnInk.fill == nil && tab.label.textColor == NSColor(look.textSecondary))
         Hover.put(over: tab, true)
         #expect(!tab.close.isHidden, "the pointer over the tab did not show its ×")
-        #expect(tab.drawnInk.fill == nil && tab.shapeInk.fill == Tint(look.chrome.blended(toward: look.canvas, by: 0.5)) && tab.shapeInk.edge == nil && tab.label.textColor == NSColor(look.textSecondary),
+        #expect(tab.drawnInk.fill == nil && tab.shapeInk.fill == look.fillHover && tab.shapeInk.edge == nil && tab.label.textColor == NSColor(look.textSecondary),
                 "a hovered tab is not its shape at half strength, or took an ink")
         Hover.put(over: tab, false)
         #expect(tab.close.isHidden)

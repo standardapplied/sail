@@ -719,9 +719,6 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     }
 
     static let rowType = NSPasteboard.PasteboardType("sh.standardapplied.sail.row")
-    /// A dragged row's opacity while it is dragged, as the mockup's `.drag`.
-    static let dragged = 0.45
-
     public func tableView(_: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
         guard moves != nil, let item = item(at: row), !item.inert else { return nil }
         let writer = NSPasteboardItem()
@@ -730,7 +727,7 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     }
 
     public func tableView(_: NSTableView, draggingSession _: NSDraggingSession, willBeginAt _: NSPoint, forRowIndexes rows: IndexSet) {
-        rows.forEach { rowView(atRow: $0, makeIfNecessary: false)?.alphaValue = Self.dragged }
+        rows.forEach { rowView(atRow: $0, makeIfNecessary: false)?.alphaValue = Look.dim }
     }
 
     public func tableView(_: NSTableView, draggingSession _: NSDraggingSession, endedAt _: NSPoint, operation _: NSDragOperation) {
@@ -970,7 +967,7 @@ package final class HeadCell: NSView {
         ink = look.textTertiary
         let font = mono.font(Look.Step.caption.points) as NSFont
         self.title = Draw.text(title, font, look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true)
-        self.count = Draw.text(count.map { "\($0)" } ?? "", font, Tint(look.textTertiary.rgb, alpha: look.textTertiary.alpha * 0.8), tracking: Look.Tracking.eyebrow)
+        self.count = Draw.text(count.map { "\($0)" } ?? "", font, look.textTertiary, tracking: Look.Tracking.eyebrow)
         self.hairline = hairline
         self.cut = cut
         whole = title
@@ -1297,7 +1294,7 @@ final class RowCell: NSView {
             return
         }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = Look.Timing.hover
+            context.duration = Look.Timing.fade
             self.actions.animator().alphaValue = alpha
         } completionHandler: { [weak self] in
             MainActor.assumeIsolated {
@@ -1520,7 +1517,7 @@ package final class MenuOpener: NSObject {
 /// Held at 94 % while motion is reduced.
 @MainActor
 final class ProgressLine: NSView, Marked {
-    static let height = 2.0, reach = 0.94, seconds = 3.0
+    static let height = 2.0, reach = 0.94
 
     let bar = CALayer()
     /// The working ink, as every wait (``SpinnerInk/working(_:)``).
@@ -1577,7 +1574,7 @@ final class ProgressLine: NSView, Marked {
         let grow = CABasicAnimation(keyPath: "bounds.size.width")
         grow.fromValue = 0
         grow.toValue = Double(bounds.width) * Self.reach
-        grow.duration = Self.seconds
+        grow.duration = Look.Timing.progress
         grow.repeatCount = .infinity
         grow.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.6, 0.3, 1)
         bar.add(grow, forKey: "grow")

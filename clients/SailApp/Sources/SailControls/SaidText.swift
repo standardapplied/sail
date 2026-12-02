@@ -10,9 +10,9 @@ public enum InlineCode {
     /// The wash's room before and after the code's glyphs.
     public static let padding = 4.0
 
-    /// Code among words in `font`: in `mono` where there is one, on the look's pressed fill.
+    /// Code among words in `font`: in `mono` where there is one, on the look's hover fill.
     public static func attributes(_ font: NSFont, mono: LabelFont?, look: Look) -> [NSAttributedString.Key: Any] {
-        [.font: mono.map { $0.font(Double(font.pointSize) - 1.5, .regular) as NSFont } ?? font, wash: NSColor(look.fillPressed)]
+        [.font: mono.map { $0.font(Double(font.pointSize) - 1.5, .regular) as NSFont } ?? font, wash: NSColor(look.fillHover)]
     }
 
     /// Room after the character at `index`, as before code and after its last character.
@@ -173,7 +173,7 @@ public final class SaidText: NSView {
         pasteboard.setString(command, forType: .string)
         copyControl.icon = .check
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: .seconds(Look.Timing.said))
             self?.copyControl.icon = .copy
         }
     }

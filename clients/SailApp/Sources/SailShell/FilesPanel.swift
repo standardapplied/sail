@@ -20,10 +20,6 @@ final class FilesPanel: NSView {
         min(max(width, Self.width.least), Self.width.most)
     }
 
-    /// How long after a moment time alone changes the screen the panel looks again, so the moment
-    /// has passed (``FilesLine/nextChange(tree:phase:at:)``).
-    static let past = 0.01
-
     let project: String
     let workspace: String
     /// The workspace it was made for, whose files it shows.
@@ -74,7 +70,7 @@ final class FilesPanel: NSView {
     package let list: SailList
     package let scroll: QuietScrollView
     package let line: FilesLineView
-    private let castShadow: PopShadowView
+    private let castShadow: ShadowView
     /// Where the tree is read from, made at each open: the workspace's files on the runner, or its
     /// folder on this Mac.
     var source: @MainActor () -> any FilesSource
@@ -173,7 +169,7 @@ final class FilesPanel: NSView {
         list = SailList(rowStyle: .tree, look: look, mono: mono)
         scroll = QuietScrollView(look: look)
         line = FilesLineView(look: look)
-        castShadow = PopShadowView(look: look)
+        castShadow = ShadowView(.floating, look: look)
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width.standard, height: 400))
         castShadow.isHidden = true
         scroll.documentView = list
@@ -431,7 +427,7 @@ final class FilesPanel: NSView {
         guard said != shownLine else { return }
         shownLine = said
         line.show(said, starting: starting)
-        scroll.alphaValue = said?.dims == true ? Self.dimmed : 1
+        scroll.alphaValue = said?.dims == true ? Look.dim : 1
         needsLayout = true
     }
 
@@ -462,13 +458,10 @@ final class FilesPanel: NSView {
         wake?.invalidate()
         wake = nil
         guard session != nil, let next = FilesLine.nextChange(tree: tree, phase: phase, at: now) else { return }
-        wake = Timer.scheduledTimer(withTimeInterval: max(next - now, 0) + Self.past, repeats: false) { [weak self] _ in
+        wake = Timer.scheduledTimer(withTimeInterval: max(next - now, 0) + Look.Timing.past, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
     }
-
-    /// The stale tree's opacity, as the mockup's `.pt.stale .tree`.
-    static let dimmed = 0.55
 
     static func timeOfDay(_ at: Double, now: Double) -> String {
         Date().addingTimeInterval(at - now).formatted(date: .omitted, time: .shortened)

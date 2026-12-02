@@ -688,7 +688,7 @@ actor Desk: Transport {
         await desk.answer("GET /v1/passkeys", status: 502)
         pane.load()
         await pane.loading?.value
-        #expect(pane.passkeyFrame.alphaValue == AccountPane.dimmed && pane.keyFrame.alphaValue == 1 && pane.planeFrame.alphaValue == 1)
+        #expect(pane.passkeyFrame.alphaValue == Look.dim && pane.keyFrame.alphaValue == 1 && pane.planeFrame.alphaValue == 1)
         #expect(Self.names(pane.passkeyList).count == 2 && pane.text.contains("The control plane at 127.0.0.1:7979 answered with an error (502)."), "\(pane.text)")
         try await desk.answer("passkeys")
         pane.load()

@@ -77,9 +77,10 @@ class CiRulesTest {
           }
       }
       """;
-  private static final String HELD = "ci/rules: held: ellipsis lists tooltips corners.\n";
+  private static final String HELD =
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips corners changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -96,7 +97,7 @@ class CiRulesTest {
                   + " text keeps its ellipsis."),
           Map.entry(
               "tokens",
-              "A view takes its colours, fonts, spacing, radii and edge widths from the design system:"
+              "A view takes its fonts, spacing, radii and edge widths from the design system:"
                   + " Look (clients/SailKit/Sources/SailDesign/Look.swift) and the fonts of"
                   + " clients/SailApp/Sources/SailLook/, never a literal."),
           Map.entry(
@@ -120,6 +121,24 @@ class CiRulesTest {
                   + " (clients/SailKit/Sources/SailDesign/Look.swift, the contract in"
                   + " clients/DESIGN.md): never a number, and no arithmetic on one but an offset"
                   + " added or taken."),
+          Map.entry(
+              "colours",
+              "A view takes its colours from the design system (Look and the paints of"
+                  + " clients/SailKit/Sources/SailDesign/, the contract in clients/DESIGN.md): never"
+                  + " a colour made from numbers, a system colour, .white or .black, nor an alpha or"
+                  + " a blend factor written as a number (Look.dim, Look.scrim)."),
+          Map.entry(
+              "depth",
+              "A shadow is Look.Shadow.raised or .floating, drawn by"
+                  + " clients/SailApp/Sources/SailControls/ShadowView.swift: no shadowOpacity,"
+                  + " shadowRadius, shadowOffset, shadowColor, shadowPath, setShadow, NSShadow or"
+                  + " hasShadow = true anywhere else."),
+          Map.entry(
+              "motion",
+              "A duration is a step of Look.Timing"
+                  + " (clients/SailKit/Sources/SailDesign/Look.swift), never a number: what a"
+                  + " duration, a delay, an interval, a period, a count of seconds, an asyncAfter"
+                  + " deadline or a sleep is given."),
           Map.entry(
               "function-lines",
               "A function is at most 80 code lines (lines that are not blank and not only a comment):"
@@ -331,26 +350,153 @@ class CiRulesTest {
             "tokens",
             PANE,
             """
-            let ink = NSColor(red: 1, green: 0, blue: 0, alpha: 1), shade = Tint(0x0A0E11)
             stack.spacing = 6
             layer.cornerRadius = 3
             label.font = NSFont.systemFont(ofSize: 12)
             box.contentViewMargins = NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 0)
             """,
             List.of(
-                "1: NSColor(red:",
-                "1: Tint(0x0A0E11",
-                "2: spacing = 6",
-                "3: cornerRadius = 3",
-                "4: NSFont.systemFont(ofSize: 12",
-                "5: NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 0)"),
+                "1: spacing = 6",
+                "2: cornerRadius = 3",
+                "3: NSFont.systemFont(ofSize: 12",
+                "4: NSEdgeInsets(top: 0, left: 8, bottom: 0, right: 0)"),
             """
-            let ink = NSColor(look.text), none = NSColor.clear
             stack.spacing = Look.Space.s
             layer.cornerRadius = 0
             label.font = NSFont.systemFont(ofSize: Look.Step.body.points)
             box.contentViewMargins = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
             let said = "NSColor(red: 1) spacing = 6"
+            """),
+        Arguments.of(
+            "colours",
+            PANE,
+            """
+            let ink = NSColor(red: 1, green: 0, blue: 0, alpha: 1), shade = Tint(0x0A0E11)
+            label.textColor = NSColor.secondaryLabelColor
+            mask.backgroundColor = .black
+            box.alphaValue = pending ? 0.6 : 1
+            let wash = look.surface.blended(toward: look.text.rgb, by: 0.05)
+            let edge = Tint(look.error, alpha: 0.45), count = Tint(ink, alpha: ink.alpha * 0.8)
+            scrim.layer?.backgroundColor = NSColor(look.canvas).withAlphaComponent(0.3).cgColor
+            layer.opacity = 0.5
+            static let dimmed = 0.55, alpha: Double = 0.25
+            label.textColor = .labelColor; mark.fillColor = .systemBlue
+            layer.backgroundColor = CGColor.black
+            let named = NSColor(named: "Brand"), literal = #colorLiteral(red: 1, green: 0, blue: 0, alpha: 1)
+            let made = RGB(red: 255, green: 0, blue: 0)
+            let mixed = color.blended(withFraction: 0.5, of: other)
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.4)
+            let tone = ground.blended(toward: mix(from, to), by: 0.4)
+            let words = enabled ? ink : NSColor.disabledControlTextColor
+            let grey = [NSColor.unemphasizedSelectedContentBackgroundColor, .unemphasizedSelectedTextBackgroundColor].contains(color)
+            """,
+            List.of(
+                "1: NSColor(red:",
+                "1: Tint(0x0A0E11",
+                "2: NSColor.secondaryLabelColor",
+                "3: .black",
+                "4: alphaValue pending ? 0.6 : 1",
+                "5: by 0.05",
+                "6: alpha 0.45",
+                "6: alpha ink.alpha * 0.8",
+                "7: withAlphaComponent 0.3",
+                "8: opacity 0.5",
+                "9: dimmed 0.55",
+                "9: alpha Double = 0.25",
+                "10: .labelColor",
+                "10: .systemBlue",
+                "11: CGColor.black",
+                "12: NSColor(named:",
+                "12: #colorLiteral",
+                "13: RGB(red: 2",
+                "14: withFraction 0.5",
+                "15: fraction 0.4",
+                "16: by 0.4",
+                "17: NSColor.disabledControlTextColor",
+                "18: NSColor.unemphasizedSelectedContentBackgroundColor",
+                "18: .unemphasizedSelectedTextBackgroundColor"),
+            """
+            let ink = NSColor(look.text), none = NSColor.clear
+            box.alphaValue = pending ? Look.dim : 1
+            actions.alphaValue = shown ? 1 : 0
+            let clear = NSColor(chrome).withAlphaComponent(0), wash = Look.unfocused(look.canvas)
+            let wash = look.surface.blended(toward: look.text.rgb, by: look.fillHover.alpha)
+            let attributes: [NSAttributedString.Key: Any] = [.foregroundColor: ink, .backgroundColor: wash]
+            layer?.borderColor = ink; label.textColor = ink; label.font = .systemFont(ofSize: size)
+            box.layer?.shadowOpacity = 0.3
+            let made = RGB(red: mix(red, other.red), green: green, blue: blue)
+            let steps = stride(from: 0, to: 1, by: 0.25), moved = start.advanced(by: 0.5)
+            let said = "alpha: 0.5 NSColor.white"
+            """),
+        Arguments.of(
+            "depth",
+            PANE,
+            """
+            box.layer?.shadowOpacity = 0.06
+            box.layer?.shadowRadius = 9
+            box.layer?.shadowOffset = CGSize(width: 0, height: -6)
+            let shadow = NSShadow()
+            context.setShadow(offset: .zero, blur: 4, color: nil)
+            let cast = NSShadow.init()
+            layer.shadowColor = ink; layer.shadowPath = path
+            panel.hasShadow = true
+            """,
+            List.of(
+                "1: shadowOpacity",
+                "2: shadowRadius",
+                "3: shadowOffset",
+                "4: NSShadow",
+                "5: setShadow(",
+                "6: NSShadow",
+                "7: shadowColor",
+                "7: shadowPath",
+                "8: hasShadow = true"),
+            """
+            let raised = ShadowView(.raised, look: look)
+            panel.hasShadow = false
+            let room = Look.Shadow.floating.reach
+            let said = "shadowOpacity"
+            """),
+        Arguments.of(
+            "motion",
+            PANE,
+            """
+            motion.duration = 0.18
+            let wake = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in }
+            let ticks = Timer(timeInterval: 1, repeats: true) { _ in }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+            NSAnimationContext.runAnimationGroup { $0.duration = fast ? 0.1 : 0.2 }
+            static let seconds = 0.18, tooltipDelay: TimeInterval = 0.4
+            static func turn(period: Double = 0.9) {}
+            try? await Task.sleep(for: .seconds(1.5))
+            perform(#selector(go), with: nil, afterDelay: 0.3)
+            CATransaction.setAnimationDuration(0.2)
+            fade.duration = Look.Timing.fade + 5
+            """,
+            List.of(
+                "1: duration 0.18",
+                "2: withTimeInterval 0.5",
+                "3: timeInterval 1",
+                "4: asyncAfter(deadline .now() + 0.3",
+                "5: duration fast ? 0.1 : 0.2 }",
+                "6: seconds 0.18",
+                "6: tooltipDelay TimeInterval = 0.4",
+                "7: period Double = 0.9",
+                "8: sleep(for .seconds(1.5)",
+                "9: afterDelay 0.3",
+                "10: setAnimationDuration 0.2",
+                "11: duration Look.Timing.fade + 5"),
+            """
+            motion.duration = Look.Timing.slide
+            pulse.duration = Look.Timing.pulse / 2
+            let wake = Timer.scheduledTimer(withTimeInterval: max(next - now, 0) + Look.Timing.past, repeats: false) { _ in }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Look.Timing.keep, execute: work)
+            let reached = try await door.answer(deadline: .now + .seconds(300))
+            turn.duration = period
+            try? await Task.sleep(for: .seconds(Look.Timing.said))
+            let wait: Duration = .seconds(Look.Timing.told), until = sent.addingTimeInterval(60)
+            static func turn(period: Double = Look.Timing.turn) {}
+            let said = "duration = 2"
             """),
         Arguments.of(
             "components",
@@ -546,6 +692,36 @@ class CiRulesTest {
   }
 
   @Test
+  void whatAppKitDrawsItselfAndTheTwoShadowsAreNamedOnlyByTheFilesThatDrawThem() throws Exception {
+    var systems =
+        "let words = enabled ? ink : NSColor.disabledControlTextColor\n"
+            + "let grey = [NSColor.unemphasizedSelectedContentBackgroundColor,"
+            + " .unemphasizedSelectedTextBackgroundColor].contains(color)\n";
+    write("clients/SailApp/Sources/SailControls/SailList.swift", systems);
+    write(
+        "clients/SailApp/Sources/SailControls/Drawing.swift",
+        systems + "let ink = NSColor.labelColor\n");
+    write("clients/SailApp/Sources/SailControls/ShadowView.swift", "cast.shadowOpacity = 1\n");
+    write("clients/SailApp/Sources/SailControls/Tooltip.swift", systems);
+
+    var refused = sh("ci/rules", "run", "colours", "depth");
+
+    assertEquals(1, refused.exit(), refused.err());
+    assertEquals(
+        List.of(
+            "Drawing.swift:3: colours: NSColor.labelColor",
+            "Tooltip.swift:1: colours: NSColor.disabledControlTextColor",
+            "Tooltip.swift:2: colours: NSColor.unemphasizedSelectedContentBackgroundColor",
+            "Tooltip.swift:2: colours: .unemphasizedSelectedTextBackgroundColor"),
+        refused
+            .out()
+            .lines()
+            .map(line -> line.replace("clients/SailApp/Sources/SailControls/", ""))
+            .map(line -> line.replace(": " + SAY.get("colours"), ""))
+            .toList());
+  }
+
+  @Test
   void theDesignSystemMayHoldLiteralsAndTheControlsMakeThePrimitives() throws Exception {
     write("clients/SailKit/Sources/SailDesign/Look.swift", "let canvas = RGB(0x0A0E11)\n");
     write("clients/SailKit/Sources/SailVT/Palette.swift", "let ink = RGB(0xF6F1E9)\n");
@@ -562,7 +738,7 @@ class CiRulesTest {
         "clients/SailApp/Sources/SailDrive/Steps.swift",
         "let gap = NSStackView(); gap.spacing = 40; let a = NSAlert()\n");
 
-    var held = sh("ci/rules", "run", "tokens", "components", "lists");
+    var held = sh("ci/rules", "run", "tokens", "colours", "components", "lists");
 
     assertEquals(0, held.exit(), held.out() + held.err());
   }
@@ -839,6 +1015,9 @@ class CiRulesTest {
                     "lists (on)",
                     "tooltips (on)",
                     "corners (on)",
+                    "colours (on)",
+                    "depth (on)",
+                    "motion (on)",
                     "changes (on)",
                     "comments (not yet on)",
                     "sleeps (not yet on)",
@@ -885,7 +1064,7 @@ class CiRulesTest {
     write(TEST, "@Test func waits() async throws { try await Task.sleep(for: .seconds(1)) }\n");
     write(
         KIT,
-        "// a note\nlet ink = NSColor(white: 0, alpha: 1)\nlet alert = NSAlert()\n"
+        "// a note\nstack.spacing = 6\nlet alert = NSAlert()\n"
             + MANY
             + DEEP
             + function("long", 79, "")

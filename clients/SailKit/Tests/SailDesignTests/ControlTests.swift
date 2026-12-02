@@ -156,7 +156,7 @@ import Testing
         #expect([ButtonSize.mark, ButtonSize.markGap, ButtonSize.hintGap, ButtonSize.icon] == [14, 6, 8, 15])
         #expect(ButtonSize.hintOpacity == 0.7)
         #expect(Look.Tracking.eyebrow == 0.2 && Look.Tracking.label == 0.12)
-        #expect(Look.Timing.hover == 0.12 && Look.Timing.turn == 0.7 && Look.Timing.pulse == 1.2 && Look.Timing.skeletonDelay == 0.15)
+        #expect(Look.Timing.turn == 0.7 && Look.Timing.pulse == 1.2 && Look.Timing.skeletonDelay == 0.15)
         for look in [Look.light, Look.dark] {
             #expect(ButtonPaint(.destructive, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: Tint(look.onError, alpha: 0.35), arc: Tint(look.onError)))
         }

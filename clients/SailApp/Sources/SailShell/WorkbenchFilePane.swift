@@ -314,12 +314,11 @@ extension WorkbenchView {
 }
 
 /// A file pane's slide: in from the files panel's side as it opens, out toward it as it closes,
-/// in ``seconds`` easing out, clipped to the pane's own place so it never passes over the panel;
+/// in `Look.Timing.slide` easing out, clipped to the pane's own place so it never passes over the panel;
 /// its header in the bar fades with it. ``finish()`` puts it at its end at once: when the motion
 /// ends (its completion), or when another open or close comes first.
 @MainActor
 final class FileSlide {
-    static let seconds = 0.18
     private static let key = "slide"
     let opening: Bool
     private weak var pane: FilePane?
@@ -340,9 +339,9 @@ final class FileSlide {
     /// to left), under a mask held where the pane stands.
     func start(rightToLeft: Bool) {
         guard let pane, let layer = pane.layer, let header = pane.header.layer else { return finish() }
-        let distance = Double(pane.bounds.width) * (rightToLeft ? -1 : 1), mask = CALayer()
+        let distance = Double(pane.bounds.width) * (rightToLeft ? -1 : 1), mask = CAShapeLayer()
         mask.frame = layer.bounds
-        mask.backgroundColor = NSColor.black.cgColor
+        mask.path = CGPath(rect: layer.bounds, transform: nil)
         layer.mask = mask
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in MainActor.assumeIsolated { self?.finish() } }
@@ -366,7 +365,7 @@ final class FileSlide {
         let motion = CABasicAnimation(keyPath: path)
         motion.fromValue = opening ? hidden : shown
         motion.toValue = opening ? shown : hidden
-        motion.duration = Self.seconds
+        motion.duration = Look.Timing.slide
         motion.timingFunction = CAMediaTimingFunction(name: .easeOut)
         motion.fillMode = .both
         motion.isRemovedOnCompletion = false

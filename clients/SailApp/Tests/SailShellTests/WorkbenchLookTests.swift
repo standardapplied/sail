@@ -55,7 +55,7 @@ import Testing
         #expect(other.label.textColor == NSColor(look.textSecondary))
         #expect(selected.close.isHidden && other.close.isHidden, "\(name): a close button shows without the pointer on its tab")
         Hover.put(over: other, true)
-        #expect(other.shapeInk.fill == Tint(look.chrome.blended(toward: look.canvas, by: 0.5)) && !other.shape.isHidden && other.label.textColor == NSColor(look.textSecondary),
+        #expect(other.shapeInk.fill == look.fillHover && !other.shape.isHidden && other.label.textColor == NSColor(look.textSecondary),
                 "\(name): a hovered tab is not its shape at half strength")
         #expect(!other.close.isHidden)
         for button in [selected.close, other.close, strip.add] {

@@ -47,10 +47,10 @@ public final class Skeleton: NSView {
     private func show() {
         guard window != nil else { return }
         alphaValue = 1
-        Motion.pulse(layer, true, low: 0.45)
+        Motion.pulse(layer, true)
     }
 
     @objc private func motionChanged() {
-        Motion.pulse(layer, window != nil && alphaValue == 1, low: 0.45)
+        Motion.pulse(layer, window != nil && alphaValue == 1)
     }
 }

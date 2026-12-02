@@ -11,7 +11,7 @@ import SailTerminalWire
 /// changed or went underneath; then the text, or the sentence saying why there is none.
 @MainActor
 final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
-    static let lineHeight = 30.0, points = 12.0, barFor = 10.0, updatedFor = 3.0
+    static let lineHeight = 30.0, points = 12.0
 
     /// Its model, read and acted on only here: outside the pane what it holds is asked by the
     /// accessors below, whether it is unsaved only through ``unsaved``, which decides an edit no
@@ -672,9 +672,9 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         editor.setSelectedRange(NSRange(location: min(selection.location, length), length: min(selection.length, max(length - selection.location, 0))))
         show(line: top)
         if !old.isEmpty {
-            barred = (Self.differing(old, text).other, clock() + Self.barFor)
+            barred = (Self.differing(old, text).other, clock() + Look.Timing.changed)
             updatedAt = clock()
-            for after in [Self.updatedFor, Self.barFor] {
+            for after in [Look.Timing.updated, Look.Timing.changed] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in
                     MainActor.assumeIsolated { self?.show() }
                 }
@@ -755,7 +755,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             header.unsaved = unsaved
             onUnsaved(unsaved)
         }
-        header.statusWords = file.clean && updatedAt.map { clock() - $0 < Self.updatedFor } == true ? "Updated just now" : ""
+        header.statusWords = file.clean && updatedAt.map { clock() - $0 < Look.Timing.updated } == true ? "Updated just now" : ""
         sayNote()
         compare.isHidden = file.note != .changed || said != nil
         discard.isHidden = !(file.note == .changed || file.note == .deletedWhileTyped) || said != nil
@@ -767,7 +767,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         sentence.isHidden = sentenceWords == nil
         copyPath.isHidden = sentenceWords == nil
         scroll.isHidden = sentenceWords != nil
-        scroll.alphaValue = file.note == .deleted ? 0.5 : 1
+        scroll.alphaValue = file.note == .deleted ? Look.dim : 1
         numbers.barred = barred.flatMap { clock() < $0.until ? $0.lines : nil } ?? IndexSet()
         if let theirs = file.theirs { readTime(of: theirs) }
         if watched != shownWatch {

@@ -10,7 +10,7 @@ import SailLook
 /// Drawn from the model's rows appended and changed since it last drew. At the bottom it stays
 /// pinned to the newest line; scrolled up it stays where the person is, the first row in sight
 /// held in place while rows above it are measured, and Jump to Latest floats over its foot, raised
-/// on the pop shadow (4b). The open tool call the working line speaks for waits there until it
+/// on the raised shadow (4b). The open tool call the working line speaks for waits there until it
 /// closes (1a); rows pass under a fade at its top. What it moves under a still pointer, its own
 /// scrolls and rows that grow, come or go, answers the pointer where it now is.
 @MainActor
@@ -25,7 +25,7 @@ final class ConversationView: NSView {
     let document = FlippedView()
     let jump: SailButton
     private(set) var working: WorkingLine
-    let raised: PopShadowView
+    let raised: ShadowView
     let fade: TopFade
     private var ink: ChatInk
     private var rows: [ChatModel.Row] = []
@@ -61,7 +61,7 @@ final class ConversationView: NSView {
         scroll = QuietScrollView(look: ink.look)
         jump = SailButton("Jump to Latest", kind: .secondary, size: .small, icon: .down, look: ink.look, target: nil, action: nil)
         working = WorkingLine(ink: ink)
-        raised = PopShadowView(look: ink.look)
+        raised = ShadowView(.raised, look: ink.look)
         raised.radius = ButtonSize.small.radius
         fade = TopFade(ink.look)
         super.init(frame: .zero)

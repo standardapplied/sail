@@ -23,12 +23,9 @@ public final class TerminalPane: NSView {
         case resume
     }
 
-    /// How much of the terminal background lies over a pane that is not focused (Ghostty's
-    /// unfocused split opacity of 0.7).
-    public static let dimming = 0.3
     /// How long an end goes unsaid: a host that answers within it closes the pane as at once, as
     /// Ghostty's close does; one slower says the pane is ending.
-    public static let endingSaidAfter = Duration.milliseconds(200)
+    public static let endingSaidAfter = Duration.seconds(Look.Timing.endingSaid)
 
     public let id: PaneID
     public let name: String
@@ -246,7 +243,7 @@ public final class TerminalPane: NSView {
         if latencyTimer == nil {
             latency.isHidden = false
             updateLatency()
-            latencyTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            latencyTimer = Timer.scheduledTimer(withTimeInterval: Look.Timing.latency, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updateLatency() }
             }
         } else {
@@ -308,7 +305,7 @@ public final class TerminalPane: NSView {
         let telling = tellings, wait = toldWait
         say(sentence)
         Task { [weak self] in
-            await wait(.seconds(10))
+            await wait(.seconds(Look.Timing.told))
             guard let self, tellings == telling, banner.shown == sentence else { return }
             banner.hide()
         }
@@ -491,7 +488,7 @@ public final class TerminalPane: NSView {
 
     private func paint() {
         layer?.backgroundColor = NSColor(look.palette.background).cgColor
-        scrim.layer?.backgroundColor = NSColor(look.palette.background).withAlphaComponent(Self.dimming).cgColor
+        scrim.layer?.backgroundColor = NSColor(Look.unfocused(look.palette.background)).cgColor
         terminal.recolour(look.palette)
         banner.look = look
         latency.textColor = NSColor(look.textSecondary)

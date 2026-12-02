@@ -155,8 +155,8 @@ public final class WorkspacesView: NSView {
     package private(set) var lookPaints = 0
 
     package let panel: LeftPanel
-    /// The pop shadow the panel casts while it is slid over the content; none beside it.
-    let panelShadow: PopShadowView
+    /// The floating shadow the panel casts while it is slid over the content; none beside it.
+    let panelShadow: ShadowView
     package let project: ProjectView
     /// The page of the workspace of this Mac's chosen, in the project's place.
     package let local: LocalWorkspaceView
@@ -217,7 +217,7 @@ public final class WorkspacesView: NSView {
         titleFont = title
         self.mono = mono
         panel = LeftPanel(look: look, mono: mono)
-        panelShadow = PopShadowView(look: look)
+        panelShadow = ShadowView(.floating, look: look)
         panelShadow.isHidden = true
         project = ProjectView(look: look, mono: mono, titleFont: title)
         local = LocalWorkspaceView(look: look, mono: mono, titleFont: title)

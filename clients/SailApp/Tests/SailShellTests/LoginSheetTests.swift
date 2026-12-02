@@ -259,6 +259,7 @@ import Testing
         let underSheet = CalmTests.Count(marks(in: window))
         #expect(underSheet.fill == 1 && underSheet.tint == 0 && underSheet.neutral == 0, "the window with the sheet up draws \(underSheet): one primary on screen, the sheet's Store")
         #expect(panel.view.primary?.kind == .secondary && panel.view.veiled, "the panel behind the sheet keeps its primary or is not under the sheet's veil")
+        #expect(panel.view.subviews.last { $0 is Veil }?.layer?.backgroundColor == NSColor(Look.light.scrim).cgColor, "the panel under the sheet does not fall back with its window: its veil is not the scrim")
         #expect(panel.view.primary?.namesKey == false && !panel.view.words.contains { $0.contains("↑↓") || $0.contains("⌘M") }, "the panel under the sheet names keys the sheet takes: \(panel.view.words)")
         #expect(WorkspacesViewTests.footSays(view.project).isEmpty, "the Workspaces foot under the sheet names keys the sheet takes: \(WorkspacesViewTests.footSays(view.project))")
         Self.paste(into: sheet)

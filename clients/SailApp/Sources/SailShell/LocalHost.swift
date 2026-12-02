@@ -20,6 +20,8 @@ public final class LocalHost: Sendable {
     public static let startDeadline = Duration.seconds(15)
     /// How long another copy's host is given to exit once asked to stop, and again once killed.
     static let endDeadline = Duration.seconds(10)
+    /// How long between two looks at whether a host being started answers.
+    static let startPoll = Duration.milliseconds(100)
 
     public static let closingAnother = "Your terminals from another copy of Sail are closing: this build is starting its own terminal host."
     public static let startedElsewhere = "Another program started this Mac's terminal host while Sail was starting its own. Close it, then try again."
@@ -134,7 +136,7 @@ public final class LocalHost: Sendable {
                 if await answers(), !serves(copy) { throw .host(Self.startedElsewhere) }
                 throw .host("this Mac's terminal host stopped as it started\(said)")
             }
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(for: Self.startPoll)
         }
         throw .host("the bundled terminal host did not answer at \(address) within \(Self.startDeadline)\(said)")
     }

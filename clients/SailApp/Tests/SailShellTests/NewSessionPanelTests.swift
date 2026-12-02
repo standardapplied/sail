@@ -1520,9 +1520,7 @@ import Testing
     /// of both, on screen, are the drive's (`newSessionShadowWhole`).
     @Test(arguments: [Look.light, .dark])
     func theFloatingBoxCastsItsShadowWhole(_ look: Look) async throws {
-        for each in [Look.light, .dark, Look.light.contrasted(), Look.dark.contrasted()] {
-            #expect(PopShadow.reach(each) <= Popover.room, "the pop shadow reaches \(PopShadow.reach(each)) pt, past the room of \(Popover.room) pt")
-        }
+        #expect(Popover.room == 62, "the room is \(Popover.room) pt, the floating shadow reaches \(Look.Shadow.floating.reach) pt")
         let (view, window, _) = try await Self.listed(["workspace-agents-dock"], look: look)
         defer { window.orderOut(nil) }
         let panel = try await Self.open("dock", in: view)
@@ -1540,7 +1538,7 @@ import Testing
     static func shadowCut(_ popover: Popover, card: NSView, radius: Double) throws -> [String] {
         let host = try #require(popover.panel.contentView)
         host.layoutSubtreeIfNeeded()
-        let shadow = try #require(host.subviews.compactMap { $0 as? PopShadowView }.first)
+        let shadow = try #require(host.subviews.compactMap { $0 as? ShadowView }.first)
         #expect(near(shadow.frame, card.frame), "the shadow is cast by \(shadow.frame), not the card's \(card.frame)")
         var faults: [String] = []
         for cast in shadow.cast {

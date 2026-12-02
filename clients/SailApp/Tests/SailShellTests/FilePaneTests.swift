@@ -599,6 +599,15 @@ import Testing
         #expect(await RunnerTabTests.until(10) { door.file(Self.path) == Array("mine one\n".utf8) && !pane.unsaved }, "Keep Mine did not write the pane's text")
     }
 
+    /// A file deleted on the workspace with nothing typed says so over its last words, dimmed.
+    @Test func aFileDeletedOnTheWorkspaceIsDimmed() async throws {
+        let (door, _, _, _, pane) = try await Self.opened(Array("one\n".utf8))
+        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable } && pane.scroll.alphaValue == 1)
+        door.removeFile(Self.path)
+        #expect(await RunnerTabTests.until(10) { pane.noteWords == "tide.ts was deleted on the workspace." }, "said: \(pane.noteWords ?? "nothing")")
+        #expect(abs(Double(pane.scroll.alphaValue) - Look.dim) < 0.001, "a deleted file's words are drawn at \(pane.scroll.alphaValue)")
+    }
+
     /// M29: a save refused for a full disk says so in the host's words; the dot stays.
     @Test func aSaveRefusedIsSaidAndTheDotStays() async throws {
         let (door, _, _, panel, pane) = try await Self.opened(Array("one\n".utf8))

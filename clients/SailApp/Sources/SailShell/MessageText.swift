@@ -77,7 +77,7 @@ struct ChatInk {
                 attributes[.link] = url
                 attributes[.foregroundColor] = NSColor(look.accentText)
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
-                attributes[.underlineColor] = NSColor(Tint(look.accentText, alpha: 0.35))
+                attributes[.underlineColor] = NSColor(ConversationPaint.linkUnderline(look))
             }
             out.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attributes))
             if intent.contains(.code), plain == nil { InlineCode.pad(out, at: out.length - 1) }

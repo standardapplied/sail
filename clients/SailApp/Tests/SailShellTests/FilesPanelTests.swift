@@ -608,7 +608,7 @@ import Testing
         #expect(panel.line.isHidden, "\(name): a live tree has a line")
         now = 2.5
         panel.refresh()
-        #expect(panel.shownLine?.words.hasPrefix("Not live since ") == true && panel.scroll.alphaValue < 1, "\(name): \(panel.shownLine?.words ?? "no line")")
+        #expect(panel.shownLine?.words.hasPrefix("Not live since ") == true && panel.scroll.alphaValue == Look.dim, "\(name): \(panel.shownLine?.words ?? "no line")")
         panel.heard(.frame(.filesTick))
         #expect(panel.line.isHidden && panel.scroll.alphaValue == 1, "\(name): the tick did not make it live again")
         panel.heard(.phase(.unreachable("refused")))
