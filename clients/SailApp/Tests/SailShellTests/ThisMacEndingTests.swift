@@ -380,9 +380,10 @@ import Testing
         #expect(asked.model.tabs.count == 1, "New Shell opened \(asked.model.tabs.count) shells")
     }
 
-    /// A workspace's Open and a New Session's Start show Terminals for their own tab: after This
-    /// Mac's page restored none, that showing, Terminals' first, opens no shell beside it; Start's
-    /// tab opens at once, Open's once the runner lists the workspace's sessions.
+    /// A workspace's Open and a New Session's Start show Terminals for their own tab, once it is
+    /// selected: after This Mac's page restored none, that showing, Terminals' first, opens no shell
+    /// beside it; Start's tab opens and shows at once, Open's once the runner lists the workspace's
+    /// sessions, Terminals not shown before.
     @Test func openAndStartShowTerminalsForTheirTabAlone() async throws {
         let (door, other, runner) = (try FakeRunnerDoor(thisMac: true), try FakeRunnerDoor(thisMac: true), try FakeRunnerDoor(person: "uday"))
         defer {
@@ -402,8 +403,8 @@ import Testing
             try #require(await RunnerTabTests.until(10) { bench.restored }, "the restore never ended")
             if act == "Start" { bench.startSession(nil, project: "harbor", name: "dock") } else { bench.openWorkspace(project: "harbor", name: "dock") }
             let titles = { bench.model.tabs.map { bench.model.title(of: $0.id) } }
-            #expect(showings == 1 && titles() == (act == "Start" ? ["harbor · dock"] : []), "\(act): shown \(showings) times, the tabs are \(titles())")
-            #expect(await RunnerTabTests.until(10) { titles() == ["harbor · dock"] }, "\(act): the tabs are \(titles())")
+            #expect(act == "Start" ? showings == 1 && titles() == ["harbor · dock"] : showings == 0 && titles() == [], "\(act): shown \(showings) times, the tabs are \(titles())")
+            #expect(await RunnerTabTests.until(10) { titles() == ["harbor · dock"] && showings == 1 }, "\(act): shown \(showings) times, the tabs are \(titles())")
         }
     }
 

@@ -25,6 +25,9 @@ public final class WorkbenchView: NSView {
     var onTitle: @MainActor (String) -> Void = { _ in }
     /// Asked to show Terminals, for a command given while it is not shown.
     var onShow: @MainActor () -> Void = {}
+    /// The tab Sessions shows, at each showing and each laying out while shown: what a test reads to
+    /// find no frame drawn with another tab than the one asked.
+    package var showing: @MainActor (TabID?) -> Void = { _ in }
     /// Who is signed in now and where they ask tickets, nil while no one is: a tab in a workspace
     /// asks it at every ticket (``SignedInTickets``), so it never holds a sign-in of its own.
     var signedIn: @MainActor @Sendable () -> (handle: String, tickets: any TicketSource)? = { nil }
@@ -85,6 +88,9 @@ public final class WorkbenchView: NSView {
     /// The terminals were shown, or asked to show for a tab about to open in them: a restore that
     /// leaves no tab then opens one, and a later first showing opens none.
     private var shownOnce = false
+    /// Terminals asked to show for a tab not selected yet: shown once it is (``showAsked()``), so no
+    /// frame shows the tab that was in front before, however long the tab waits on a listing.
+    private var showWhenSelected = false
     private var pendingKeep: DispatchWorkItem?
     private var kept: Data?
     static let keepDelay = 0.3
@@ -252,8 +258,10 @@ public final class WorkbenchView: NSView {
     }
 
     /// The first showing restores what lives, or, a local page having restored none, opens a
-    /// shell as a first showing always did; every showing gives the focused pane the keys.
+    /// shell as a first showing always did; every showing gives the focused pane the keys and
+    /// leaves no ask to show waiting (``showForATab()``).
     func shown() {
+        showWhenSelected = false
         if let focused { window?.makeFirstResponder(focused.terminal) }
         model.focusedPane.flatMap { chats[$0.id] }?.focusField()
         sweepWhenStale()
@@ -262,10 +270,39 @@ public final class WorkbenchView: NSView {
         restoreOnce()
     }
 
-    /// The terminals shown for a tab about to open in them, so their first showing opens no other.
-    func showForATab() {
+    /// The terminals to show for a tab about to open in them, once it is selected
+    /// (``showAsked()``), so their first showing opens no other; the restore it may wait on begun.
+    /// False, nothing asked, while an earlier ask waits for its tab: Workspaces keeps the keys until
+    /// that tab lands, so a second Return or press there would open a second tab.
+    func showForATab() -> Bool {
+        guard !showWhenSelected else { return false }
         shownOnce = true
+        showWhenSelected = true
+        restoreOnce()
+        return true
+    }
+
+    /// The ask to show ended with no tab to show, so the next is taken.
+    func dropAsk() {
+        showWhenSelected = false
+    }
+
+    /// The tab asked for (``showForATab()``) selected, or the card said in its place: the terminals
+    /// shown now, in the same turn, never before.
+    func showAsked() {
+        guard showWhenSelected else { return }
+        showWhenSelected = false
         onShow()
+    }
+
+    override public func viewDidUnhide() {
+        super.viewDidUnhide()
+        showing(model.selected)
+    }
+
+    override public func layout() {
+        super.layout()
+        if !isHiddenOrHasHiddenAncestor { showing(model.selected) }
     }
 
     /// What lives restored, once, whether or not the terminals are shown: the local pages list
@@ -300,7 +337,7 @@ public final class WorkbenchView: NSView {
     /// A shell in a new tab in this Mac's folder `path`, shown: New Shell on a workspace's page or
     /// row. Asked before the first restore, it opens once that is done.
     func openShell(in path: String) {
-        showForATab()
+        guard showForATab() else { return }
         guard arranged else { return pending.append({ [weak self] in self?.openTab(in: .thisMac(folder: path)) }) }
         openTab(in: .thisMac(folder: path))
     }
@@ -439,6 +476,7 @@ public final class WorkbenchView: NSView {
     /// places for that person, their sessions running on; that person signed in again, they come
     /// back attached; anyone else signed in, they are dropped.
     func standingChanged() {
+        showWhenSelected = false
         readers.signedIn(chatReader())
         guard arranged else { return }
         let person = signedIn()?.handle
@@ -885,7 +923,7 @@ public final class WorkbenchView: NSView {
     /// each of the person's live sessions there that no tab holds, newest first, or a tab with a new
     /// one when there are none (or they cannot be listed); before the first restore, once it is done.
     func openWorkspace(project: String, name: String) {
-        showForATab()
+        guard showForATab() else { return }
         openInWorkspace(project: project, name: name)
     }
 
@@ -912,6 +950,7 @@ public final class WorkbenchView: NSView {
         guard let newest = made.last(where: { model.panes[$0] != nil }) ?? model.newestHeld(in: listed, for: person) else { return openTab(in: place) }
         model.focus(newest)
         apply()
+        showAsked()
     }
 
     /// A new tab of a new session at `place`. One of this Mac's asked for while its terminals are
@@ -928,6 +967,7 @@ public final class WorkbenchView: NSView {
 
     private func openNewTab(in place: Place, agent: AgentStart?) {
         open(model.newTab(session: place.newSessionName, place: place, agent: agent), points: points)
+        showAsked()
     }
 
     /// A new runner tab with a new session in workspace `name` of `project`, whatever its tabs
@@ -935,7 +975,7 @@ public final class WorkbenchView: NSView {
     /// harness and workspace, or a shell when it is nil, shown for it. Asked before the first restore
     /// (the section never shown yet), it opens once that is done, for the person who asked alone.
     func startSession(_ agent: AgentStart?, project: String, name: String) {
-        showForATab()
+        guard showForATab() else { return }
         startInWorkspace(agent, project: project, name: name)
     }
 
@@ -954,7 +994,7 @@ public final class WorkbenchView: NSView {
     /// ⌘T: a tab like the one in front (``openLikeFront()``), shown; asked before the first
     /// restore, once it is done, beside what it restores.
     @objc public func newTab(_: Any?) {
-        showForATab()
+        guard showForATab() else { return }
         guard arranged else { return pending.append({ [weak self] in self?.openLikeFront() }) }
         openLikeFront()
     }

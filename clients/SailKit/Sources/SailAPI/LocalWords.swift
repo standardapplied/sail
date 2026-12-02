@@ -7,6 +7,8 @@ public enum LocalWords {
     /// What the group is headed by when this Mac says no name.
     public static let thisMac = Device.mac.thisAtStart
     public static let home = "Home"
+    /// Where Home's page says it is, its folder whole in the lede's tooltip and in Copy Path.
+    public static let homeFolder = "Your home folder"
     /// The head's + and its File menu item.
     public static let addWorkspace = "Add Workspace"
     /// The folder chooser's button.
@@ -63,6 +65,11 @@ public enum LocalWords {
         let numbered = workspace + " "
         guard title.hasPrefix(numbered), Int(title.dropFirst(numbered.count)) != nil else { return title }
         return shell + " " + title.dropFirst(numbered.count)
+    }
+
+    /// Where `workspace`'s page says its folder is: Home's in words, any other's as shown.
+    public static func place(_ workspace: LocalWorkspace) -> String {
+        workspace.isHome ? homeFolder : workspace.shownPath
     }
 
     /// A local tab's bar: its workspace and that workspace's folder ("sail · ~/workspace/sail").

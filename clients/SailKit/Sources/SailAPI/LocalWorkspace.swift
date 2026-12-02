@@ -28,7 +28,7 @@ public struct LocalWorkspace: Hashable, Sendable {
     /// Its name as the panel says it: Home for `~`, else the folder's name as Finder shows it, with
     /// as many of its parents before it as tell it from another of that name ("work/app").
     public let name: String
-    /// Its folder as a person reads it, under the home as `~` ("~/workspace/sail").
+    /// Its folder as a person reads it, under the home from it ("~/workspace/sail"), else whole.
     public let shownPath: String
     public let isHome: Bool
     public let presence: Presence

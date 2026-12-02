@@ -623,9 +623,14 @@ extension Driver {
         if let asked = step.addWorkspace {
             let folder = local(asked)
             pane.chooseFolder = { _, _, answer in answer(folder) }
-            guard await click(pane.panel.addWorkspace, at: NSPoint(x: pane.panel.addWorkspace.bounds.midX, y: pane.panel.addWorkspace.bounds.midY)) else { return (false, "Add Workspace could not be clicked") }
+            guard await clickHeads(pane.panel.addWorkspace) else { return (false, "Add Workspace could not be clicked") }
             let chosen = await waitUntil(step.seconds ?? 10) { pane.panel.list.chosen == folder && pane.local.workspaceName != nil }
             return (chosen, "chosen: \(pane.panel.list.chosen ?? "none"); this Mac's: \(pane.locals.all.map(\.name)); the pane says: " + pane.text.replacingOccurrences(of: "\n", with: " | "))
+        }
+        if let title = step.headPlus {
+            guard let plus = [pane.panel.addWorkspace, pane.panel.createProject].first(where: { $0.title == title }) else { return (false, "no head's + is titled \(title)") }
+            let clicked = await clickHeads(plus)
+            return (clicked, clicked ? "clicked \(title)" : "\(title) could not be clicked: \(plus.window == nil ? "its head is not listed" : "it did not show under the pointer")")
         }
         if let title = step.localMenuItem {
             return await pick(title, from: pane.local.more)
@@ -697,7 +702,8 @@ extension Driver {
             guard pane.project.list.chosen == name, let enter = Keys.named("enter", modifiers: []) else { return (false, "no row \(name)") }
             let took = shell.window.makeFirstResponder(pane.project.list)
             send(enter)
-            return (shell.rail.selected == .sessions, "the rail shows \(shell.rail.selected?.rawValue ?? "nothing"); the list \(took ? "took" : "did not take") the keys; \(arrangementSaid)")
+            let landed = await waitUntil(step.seconds ?? 5) { shell.rail.selected == .sessions }
+            return (landed, "the rail shows \(shell.rail.selected?.rawValue ?? "nothing"); the list \(took ? "took" : "did not take") the keys; \(arrangementSaid)")
         }
         if let shown = step.skeletons {
             let visible = { Self.found(Skeleton.self, in: pane).filter { !$0.isHiddenOrHasHiddenAncestor } }
@@ -799,6 +805,7 @@ extension Driver {
         }
         if let asked = step.panelPlus, asked.hasPrefix("~") {
             let folder = local(asked), bench = shell.thisMac
+            list.point(at: folder)
             guard cell(folder)?.plus != nil else { return (false, "\(asked) shows no +; this Mac's: \(pane.locals.all.map(\.name))") }
             let tabs = bench.model.tabs.count
             let clicked = await clickWhenReached { cell(folder)?.plus.map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }
@@ -810,6 +817,7 @@ extension Driver {
         }
         if let id = step.panelPlus {
             let parts = id.split(separator: "/").map(String.init)
+            list.point(at: id)
             guard parts.count == 2, panel.plus(parts[0], parts[1]) != nil else { return (false, "\(id) shows no +; the panel's rows: \(rows())") }
             let clicked = await clickWhenReached { panel.plus(parts[0], parts[1]).map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }
             guard clicked else { return (false, "\(id)'s + could not be clicked") }
@@ -1381,7 +1389,15 @@ extension Driver {
         return (true, "scrolled \(view.contentView.bounds.minY) of \(room) pt, \(routed ? "through the window" : "handed to the scroll view: AppKit gave the wheel no window")")
     }
 
-    /// Clicks the shown button titled `title` in `pane` as a person does.
+    /// Clicks `plus`, a head's + in the left panel, as a person does: the pointer over its head
+    /// first, where alone it shows, and off it after.
+    private func clickHeads(_ plus: SailButton) async -> Bool {
+        let head = plus.superview?.superview
+        head.map { Hover.put(over: $0, true) }
+        defer { head.map { Hover.put(over: $0, false) } }
+        return await click(plus, at: NSPoint(x: plus.bounds.midX, y: plus.bounds.midY))
+    }
+
     /// Clicks, as a person does, the button titled `title` shown in the window's content.
     private func clickButton(_ title: String) async -> (Bool, String) {
         guard let content = shell.window.contentView else { return (false, "the window has no content") }

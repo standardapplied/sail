@@ -342,7 +342,7 @@ import Testing
         #expect(bench.barWords(of: tab).place == "sail · ~/sail" && bench.model.panes[tab.focused]?.place == .thisMac(folder: path))
         bench.openShell(in: "/")
         let home = try #require(bench.model.selectedTab)
-        #expect(Self.titles(bench) == ["sail", "sail 2", "Home"] && bench.barWords(of: home).place == "Home · ~")
+        #expect(Self.titles(bench) == ["sail", "sail 2", "Home"] && bench.barWords(of: home).place == "Home · \(bench.locals.home)")
         #expect(await RunnerTabTests.until(10) { door.sessions.count == 3 }, "\(door.sessions)")
     }
 

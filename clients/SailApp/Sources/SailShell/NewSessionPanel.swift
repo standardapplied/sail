@@ -847,7 +847,13 @@ package final class NewSessionView: NSView {
         addSubview(label)
     }
 
-    /// A small pop-up titled `title`, of `menu`, at `x` and `y` within `room`, named `name` to
+    /// A line's control, the Form segments or a pop-up, at `x` and `y`, spanning its column's `room`
+    /// to the box's trailing padding whatever its words.
+    static func spanning(x: Double, y: Double, room: Double) -> NSRect {
+        NSRect(x: x, y: y, width: room, height: ButtonSize.small.height)
+    }
+
+    /// A small pop-up titled `title`, of `menu`, at `x` and `y` spanning `room`, named `name` to
     /// VoiceOver with its title as its value; with no menu, shown off.
     private func popUp(_ title: String, menu: NSMenu?, name: String, x: Double, y: Double, room: Double) -> SailButton {
         let button = SailButton(title, kind: .secondary, size: .small, popUp: menu != nil, look: look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
@@ -856,8 +862,7 @@ package final class NewSessionView: NSView {
         button.setAccessibilityLabel(name)
         button.setAccessibilityValue(title)
         button.userInterfaceLayoutDirection = direction
-        let box = NSRect(x: x, y: y, width: min(Double(button.intrinsicContentSize.width), room), height: ButtonSize.small.height)
-        button.frame = mirrored(box.insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom))
+        button.frame = mirrored(Self.spanning(x: x, y: y, room: room).insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom))
         addSubview(button)
         return button
     }
@@ -895,7 +900,7 @@ package final class NewSessionView: NSView {
         placeLabel(NewSessionWords.form, x: x, y: y)
         let segments = Segments(NewSessionWords.formsShown(forms), chosen: form, step: .micro, height: ButtonSize.small.height, look: look) { NewSessionWords.formWord($0) }
         segments.userInterfaceLayoutDirection = direction
-        segments.frame = mirrored(NSRect(x: after, y: y, width: min(Double(segments.fittingSize.width), room), height: ButtonSize.small.height))
+        segments.frame = mirrored(Self.spanning(x: after, y: y, room: room))
         segments.onChoose = { [weak self] form in self?.on(.form(form)) }
         addSubview(segments)
         formSwitch = segments
