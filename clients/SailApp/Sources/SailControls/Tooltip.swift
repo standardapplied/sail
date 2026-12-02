@@ -56,20 +56,34 @@ public final class TooltipChip: NSView {
         needsDisplay = true
     }
 
+    private var wordsFont: NSFont {
+        Self.serif.map { $0.font(TooltipStyle.words) as NSFont } ?? .systemFont(ofSize: TooltipStyle.words)
+    }
+
+    private var keyFont: NSFont? {
+        guard showsHint, key != nil, let mono else { return nil }
+        return mono.font(TooltipStyle.key) as NSFont
+    }
+
     private var words: NSAttributedString {
-        let font = Self.serif.map { $0.font(TooltipStyle.words, slant: TooltipStyle.slant) as NSFont } ?? .systemFont(ofSize: TooltipStyle.words)
-        return Draw.text(text, font, TooltipStyle.ink(look))
+        Draw.text(text, wordsFont, TooltipStyle.ink(look))
     }
 
     private var keyWords: NSAttributedString? {
-        guard showsHint, let key, let mono else { return nil }
-        return Draw.text(key, mono.font(TooltipStyle.key) as NSFont, TooltipStyle.keyInk(look))
+        guard let key, let keyFont else { return nil }
+        return Draw.text(key, keyFont, TooltipStyle.keyInk(look))
     }
 
     /// The card alone, without its shadow's room.
     var chip: NSSize {
         let said = words.size(), key = keyWords.map { Double($0.size().width) + TooltipStyle.hintGap } ?? 0
-        return NSSize(width: ceil(Double(said.width) + key) + 2 * TooltipStyle.horizontal, height: ceil(Double(said.height)) + TooltipStyle.top + TooltipStyle.bottom)
+        return NSSize(width: ceil(Double(said.width) + key) + 2 * TooltipStyle.horizontal, height: ceil(Double(said.height)) + 2 * TooltipStyle.vertical)
+    }
+
+    /// The baseline that centres `font`'s capitals on `box`'s middle: a line box's middle sits
+    /// lower than its capitals', so centring the box would leave the words riding high.
+    private static func baseline(_ font: NSFont, in box: NSRect) -> Double {
+        Double(box.midY) - Double(font.capHeight) / 2
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -94,14 +108,11 @@ public final class TooltipChip: NSView {
             NSGraphicsContext.restoreGraphicsState()
         }
         Draw.box(box, radius: TooltipStyle.radius, fill: nil, edge: TooltipStyle.edge(look))
-        let words = words, size = words.size(), line = Double(box.minY) + TooltipStyle.bottom
-        words.draw(at: reading(NSRect(x: Double(box.minX) + TooltipStyle.horizontal, y: line, width: Double(size.width), height: Double(size.height)), in: box).origin)
-        guard let keyWords else { return }
-        let keySize = keyWords.size()
-        keyWords.draw(at: reading(NSRect(
-            x: Double(box.minX) + TooltipStyle.horizontal + Double(size.width) + TooltipStyle.hintGap, y: (line + (Double(size.height) - Double(keySize.height)) / 2).rounded(),
-            width: Double(keySize.width), height: Double(keySize.height)
-        ), in: box).origin)
+        let words = words, width = Double(words.size().width), start = Double(box.minX) + TooltipStyle.horizontal
+        words.draw(with: reading(NSRect(x: start, y: Self.baseline(wordsFont, in: box), width: width, height: 0), in: box), options: [])
+        guard let keyWords, let keyFont else { return }
+        let keyStart = start + width + TooltipStyle.hintGap
+        keyWords.draw(with: reading(NSRect(x: keyStart, y: Self.baseline(keyFont, in: box), width: Double(keyWords.size().width), height: 0), in: box), options: [])
     }
 
     /// `rect` as it stands in `box` in the reading direction: right to left the key leads the words.

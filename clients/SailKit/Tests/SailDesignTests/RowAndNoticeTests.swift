@@ -125,8 +125,8 @@ import Testing
     /// The tooltip's look, value for value: the card on each look's own pop surface, its hairline,
     /// words and key in that look's inks; its timing.
     @Test func theTooltipIsItsStyle() {
-        #expect([TooltipStyle.radius, TooltipStyle.top, TooltipStyle.bottom, TooltipStyle.horizontal, TooltipStyle.gap] == [8, 6, 7, 11, 4])
-        #expect([TooltipStyle.words, TooltipStyle.key, TooltipStyle.hintGap, TooltipStyle.slant] == [13, 11, 10, 12])
+        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap] == [8, 8, 11, 4])
+        #expect([TooltipStyle.words, TooltipStyle.key, TooltipStyle.hintGap] == [13, 11, 10])
         #expect(TooltipStyle.shadows == [TooltipStyle.Shadow(y: 1, blur: 2, alpha: 0.08), TooltipStyle.Shadow(y: 3, blur: 8, alpha: 0.10)])
         #expect([TooltipStyle.delay, TooltipStyle.warm, TooltipStyle.fade, TooltipStyle.rise] == [0.4, 1, 0.12, 2])
         for look in [Look.light, .dark] {

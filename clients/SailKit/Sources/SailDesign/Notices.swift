@@ -67,9 +67,10 @@ public struct EmptyTilePaint: Equatable, Sendable {
 
 /// How a tooltip looks and when it shows, in one place so its look can change in one place: a
 /// small card on the look's own pop surface (light in light, dark in dark) in 8 pt corners, a
-/// hairline in the separator, a soft low shadow, 6 pt over its words, 7 under and 11 beside them;
-/// the words in the display serif, italic, at 13 pt in the text colour, a key after them in mono at
-/// 11 pt in the quiet colour, 10 pt on; 4 pt from its control. It shows after the pointer rests
+/// hairline in the separator, a soft low shadow, 8 pt over and under its line and 11 beside it;
+/// the words in the display serif, upright, at 13 pt in the text colour, a key after them in mono at
+/// 11 pt in the quiet colour, 10 pt on, the capitals of both centred on the card's middle; 4 pt from
+/// its control. It shows after the pointer rests
 /// 0.4 s, at once for another control within 1 s of the last going, fading in over 0.12 s as it
 /// rises 2 pt.
 public enum TooltipStyle {
@@ -83,10 +84,8 @@ public enum TooltipStyle {
         }
     }
 
-    public static let radius = 8.0, top = 6.0, bottom = 7.0, horizontal = 11.0, gap = 4.0
+    public static let radius = 8.0, vertical = 8.0, horizontal = 11.0, gap = 4.0
     public static let words = 13.0, key = 11.0, hintGap = 10.0
-    /// How far the serif leans, in degrees: the app ships no italic face of it.
-    public static let slant = 12.0
     public static let shadows = [Shadow(y: 1, blur: 2, alpha: 0.08), Shadow(y: 3, blur: 8, alpha: 0.10)]
     public static let delay = 0.4, warm = 1.0, fade = 0.12, rise = 2.0
 

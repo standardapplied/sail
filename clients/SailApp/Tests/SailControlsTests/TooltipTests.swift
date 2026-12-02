@@ -356,6 +356,32 @@ extension ControlsTests {
         #expect(past.near(ControlsTests.swatch(canvas, [], scale: scale)), "\(name.0) \(scale)x: \(past) past the shadow's room")
     }
 
+    /// The words' capitals, and the key's beside them, stand on the card's middle: as much card over
+    /// their ink as under it, within half a pixel, at 1x and 2x in both looks, with a key and without.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0], [nil, "R"] as [String?])
+    func theWordsStandMidCard(_ name: (String, Look), _ scale: Double, _ hint: String?) throws {
+        let look = name.1, was = TooltipChip.serif
+        TooltipChip.serif = try TitleFont(directory: ControlsTests.fonts)
+        defer { TooltipChip.serif = was }
+        let chip = TooltipChip("HELIX", hint: hint, look: look, mono: try ControlsTests.mono())
+        let image = try #require(Backdrop(NSColor(Tint(look.canvas)), holding: chip).drawn(scale: scale))
+        let ground = try #require(NSColor(TooltipStyle.ground(look)).usingColorSpace(.sRGB))
+        let top = TooltipChip.room * scale, bottom = (TooltipChip.room + Double(chip.chip.height)) * scale
+        let columns = Int((TooltipChip.room + 2) * scale) ..< Int((TooltipChip.room + Double(chip.chip.width) - 2) * scale)
+        let rows = Int(top) + Int(2 * scale) ..< Int(bottom) - Int(2 * scale)
+        func away(_ x: Int, _ y: Int) -> Double {
+            guard let found = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return 0 }
+            return abs(found.redComponent - ground.redComponent) + abs(found.greenComponent - ground.greenComponent) + abs(found.blueComponent - ground.blueComponent)
+        }
+        let strongest = columns.map { x in rows.map { away(x, $0) }.max() ?? 0 }, inked = strongest.max() ?? 0
+        let covered = rows.map { y in
+            zip(columns, strongest).filter { $0.1 > inked / 2 }.map { min(1, away($0.0, y) / $0.1) }.max() ?? 0
+        }
+        let first = try #require(covered.firstIndex { $0 > 0.1 }), last = try #require(covered.lastIndex { $0 > 0.1 })
+        let over = Double(rows.lowerBound + first) + 1 - covered[first] - top, under = bottom - Double(rows.lowerBound + last) - covered[last]
+        #expect(abs(over - under) <= 0.5, "\(name.0) \(scale)x key \(hint ?? "none"): \(over) px over the ink, \(under) under")
+    }
+
     /// The key trails the words, and leads them right to left: the words' ink starts where it
     /// would without a key at the reading side.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
