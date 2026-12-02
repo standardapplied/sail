@@ -13,17 +13,9 @@ public protocol FilesSource: AnyObject, Sendable {
     func send(_ frames: [Frame])
     func reconnectNow()
     func close()
-    /// Whether it may be asked for `path` at all: a tree rooted past it needs a source that does.
-    func reaches(_ path: FileName) -> Bool
 }
 
-extension FilesSession: FilesSource {
-    /// Every path: the runner's host is the authority, and refuses one above the workspace's home
-    /// in words the tree says.
-    public func reaches(_: FileName) -> Bool {
-        true
-    }
-}
+extension FilesSession: FilesSource {}
 
 /// A workspace's files connection: through the runner's terminal door with a files ticket, kept up
 /// through drops on the same reconnect waits a terminal rides (``ReconnectWaits``). It says what

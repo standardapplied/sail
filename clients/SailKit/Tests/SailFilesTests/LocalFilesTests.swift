@@ -126,15 +126,13 @@ import Testing
         #expect(panel.names.contains("  This link leads nowhere."))
     }
 
-    /// A source whose folder is the disk's top (a tree walked up to it): it reaches every path,
-    /// lists the top, takes a folder deep in it as the root and makes a file there; one whose
-    /// folder is the workspace's reaches nothing above it.
+    /// A source whose folder is the disk's top (a workspace opened there): it lists the top, takes
+    /// a folder deep in it as the root and makes a file there.
     @Test func aSourceAtTheDisksTopListsItAndMakesDeepInIt() async throws {
         let disk = Scratch()
         let home = disk.folder("home"), sail = disk.folder("home/workspace/sail")
         disk.file("home/workspace/sail/README.md")
         let panel = Panel("/", home: home)
-        #expect(panel.files.reaches(FileName(sail)) && panel.files.reaches("/") && !Panel(sail, home: home).files.reaches(FileName(home)))
         await panel.until { $0.tree.rootKnown }
         #expect(panel.tree.folders["/"] != nil && panel.tree.rows.allSatisfy { $0.path.isUnder("/") && !$0.path.shown.hasPrefix("//") }, "\(panel.tree.rows.map(\.path))")
         panel.files.send(panel.tree.reroot(FileName(sail)))
@@ -320,6 +318,28 @@ import Testing
         #expect(direct == .filesRefused(id: 7, kind: .known(.outsideHome), message: "\(elsewhere) is outside ~/sail, so Sail does not go there."))
         let around = panel.files.listing(8, FileName(sail + "/../../elsewhere"))
         guard case .filesRefused(8, .known(.outsideHome), _) = around else { Issue.record("\(around)"); return }
+    }
+
+    /// A tree of this Mac's asked to be rooted above its workspace's folder, beside it, or at a link
+    /// in it that leads out, is refused by the source in words, and stays where it was: nothing out
+    /// there is listed, whatever asked (Up, Open as Root, a kept root, a typed path).
+    @Test func noRootOutsideTheWorkspacesFolderIsTaken() async throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), sail = disk.folder("home/sail"), elsewhere = disk.folder("elsewhere")
+        disk.folder("home/sailboat")
+        disk.file("home/sail/README.md")
+        disk.file("elsewhere/secret")
+        disk.link("home/sail/out", to: elsewhere)
+        disk.link("home/sail/up", to: "..")
+        let panel = Panel(sail, home: home)
+        await panel.until { $0.tree.rootKnown }
+        for asked in [home, "/", home + "/sailboat", elsewhere, sail + "/out", sail + "/up", sail + "/../elsewhere"] {
+            panel.files.send(panel.tree.reroot(FileName(asked)))
+            await panel.until { $0.tree.rooting == nil }
+            #expect(panel.tree.root == FileName(sail) && Set(panel.names) == ["out", "README.md", "up"], "rooting at \(asked) left the tree at \(panel.tree.root): \(panel.names)")
+            #expect(panel.tree.refusedRoot?.contains("outside ~/sail") == true, "rooting at \(asked) was refused for \(panel.tree.refusedRoot ?? "nothing")")
+        }
+        #expect(panel.heard.filter { if case .filesListing = $0 { true } else { false } }.count == 1, "a folder outside was listed: \(panel.heard)")
     }
 
     /// A link in the home leading inside a folder macOS asks about (a cloud drive's, inside the

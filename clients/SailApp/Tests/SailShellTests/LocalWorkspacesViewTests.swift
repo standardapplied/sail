@@ -1073,6 +1073,25 @@ import Testing
         #expect(pane.noteWords == "big.log is still loading. Nothing was saved.", "⌘S said \(pane.statusWords) \(pane.noteWords ?? "")")
     }
 
+    /// Files for a local tab start at its workspace's folder, where the head's Up One Level is off
+    /// saying so, and a press of it climbs nothing.
+    @Test func filesForALocalTabCannotGoAboveItsFolder() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await Self.shell(door, folders: ["sail"])
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, sail = bench.locals.home + "/sail"
+        shell.select(.sessions)
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { Self.titles(bench).last == "sail" }, "\(Self.titles(bench))")
+        bench.toggleFiles(nil)
+        let panel = try #require(FilesPanelTests.panel(bench)), up = bench.bar.up
+        #expect(await RunnerTabTests.until(10) { panel.tree.rootKnown && up.why == "At the top of sail." }, "at its folder Up is off for \(up.why ?? "nothing")")
+        #expect(!up.isEnabled && !up.isHidden && bench.bar.folder == "~/sail", "at its folder Up is \(up.isEnabled ? "on" : "off"), the head says \(bench.bar.folder)")
+        #expect(NSApp.sendAction(try #require(up.action), to: up.target, from: up), "Up's press reached nothing")
+        #expect(panel.tree.rooting == nil && panel.tree.root == FileName(sail), "a press of Up asked for \(panel.tree.rooting?.description ?? "nothing")")
+    }
+
     /// Files for a local tab whose folder this Mac's privacy keeps Sail out of says so on its line,
     /// with Open Settings.
     @Test func filesForALocalTabSayWhenSailMayNotReadWithOpenSettings() async throws {
@@ -1087,7 +1106,7 @@ import Testing
         bench.toggleFiles(nil)
         let panel = try #require(FilesPanelTests.panel(bench))
         panel.close()
-        panel.source = { _ in PrivacyRefused() }
+        panel.source = { PrivacyRefused() }
         panel.open()
         let said = await RunnerTabTests.until(10) { panel.shownLine?.words == "Sail may not read Documents." && !panel.line.button.isHidden }
         #expect(said && panel.line.button.title == "Open Settings" && panel.tree.onThisMac, "the line says \(panel.shownLine?.words ?? "nothing"), its button \(panel.line.button.title)")
@@ -1627,9 +1646,5 @@ final class PrivacyRefused: FilesSource {
 
     func close() {
         sink.finish()
-    }
-
-    func reaches(_: FileName) -> Bool {
-        true
     }
 }
