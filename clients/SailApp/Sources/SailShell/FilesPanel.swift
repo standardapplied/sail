@@ -583,15 +583,12 @@ final class FilesPanel: NSView {
     override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
         didSet {
             guard userInterfaceLayoutDirection != oldValue else { return }
-            let held = nameRow?.holdsKeys == true
+            let chosen = nameRow?.chosen
             for view in [list, scroll, line] as [NSView] {
                 view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             }
             line.show(shownLine, starting: starting)
-            shownRevision = nil
-            shownRows = []
-            refresh()
-            if held { named(focus: true) }
+            drawRowsAgain(chosen: chosen)
         }
     }
 
@@ -604,7 +601,7 @@ final class FilesPanel: NSView {
     // MARK: Drawing
 
     private func relook() {
-        let held = nameRow?.holdsKeys == true
+        let chosen = nameRow?.chosen
         list.look = look
         scroll.look = look
         line.look = look
@@ -612,14 +609,20 @@ final class FilesPanel: NSView {
         nameRow?.field.look = look
         question?.look = look
         shownLine = nil
-        drawRowsAgain(held: held)
+        drawRowsAgain(chosen: chosen)
         needsDisplay = true
     }
 
-    /// Every row made again, the name field given back the keys when it `held` them: asked before
-    /// anything that may take them from it, as a change of look does.
-    private func drawRowsAgain(held: Bool) {
-        defer { if held { named(focus: true) } }
+    /// Every row made again, the name field given back the keys with what of its name was `chosen`
+    /// when it held them, so the next key goes where it would have: asked before anything that may
+    /// take them from it, as a change of look does.
+    private func drawRowsAgain(chosen: NSRange?) {
+        defer {
+            if chosen != nil {
+                named(focus: true)
+                nameRow?.chosen = chosen
+            }
+        }
         shownRevision = nil
         shownRows = []
         refresh()
@@ -645,7 +648,7 @@ final class FilesPanel: NSView {
         let width = Double(bounds.width)
         guard width != measuredWidth else { return }
         measuredWidth = width
-        if naming != nil || shownRows.contains(where: { $0.kind == .note }) { drawRowsAgain(held: nameRow?.holdsKeys == true) }
+        if naming != nil || shownRows.contains(where: { $0.kind == .note }) { drawRowsAgain(chosen: nameRow?.chosen) }
     }
 
     override func layout() {

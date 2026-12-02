@@ -36,6 +36,15 @@ public enum KeyHolder {
     }
 }
 
+extension NSText {
+    /// `range` chosen, cut to the text it holds now: one kept from before the text got shorter
+    /// chooses what is left of it, never past its end, which AppKit raises on.
+    public func choose(_ range: NSRange) {
+        let count = string.utf16.count
+        selectedRange = NSRange(location: min(range.location, count), length: min(range.length, max(count - range.location, 0)))
+    }
+}
+
 extension NSTextView {
     /// Selected text drawn as the look's: the text's ink on the accent's tint, never the system's
     /// blue, and on its quiet form where AppKit would draw its grey.

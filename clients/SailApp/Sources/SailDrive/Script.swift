@@ -619,6 +619,8 @@ struct Step: Decodable {
     var filesName: String?
     /// The open name field says this under it ("" nothing), within `seconds`.
     var filesNameSays: String?
+    /// A click as a person makes it in the open name field, which must then hold the keys.
+    var filesNameClick: Bool?
     /// `[row, folder]`: the row dropped into the folder's row ("" the root), as a drag drops it.
     var filesDropInto: [String]?
     /// The pointer held over the files panel's row of this name, through changes of look and

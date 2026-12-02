@@ -590,6 +590,12 @@ extension Driver {
             let said = await waitForState(step.seconds ?? 10) { self.workbench.filesNameSays == words }
             return (said, "the name field says \(workbench.filesNameSays ?? "nothing: none is open")")
         }
+        if step.filesNameClick == true {
+            guard let box = workbench.filesNameBox else { return (false, "no name field is open") }
+            guard await click(box, at: NSPoint(x: box.bounds.midX, y: box.bounds.midY)) else { return (false, "the click was not made") }
+            let held = await waitForState(step.seconds ?? 2) { self.workbench.filesNameHoldsKeys }
+            return (held, "the name field clicked; \(whereKeysGo)")
+        }
         if let drop = step.filesDropInto, drop.count == 2 {
             return (workbench.filesDrop([drop[0]], into: drop[1]), "\(drop[0]) dropped into \(drop[1].isEmpty ? "the root" : drop[1])")
         }

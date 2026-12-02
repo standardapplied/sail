@@ -476,6 +476,31 @@ import Testing
         #expect(chat.holdsKeys, "Files took the keys from the composer")
     }
 
+    /// A name half typed in the files beside a chat, the look changed from the user menu, and the
+    /// workbench drawn again meanwhile, as any news of a session draws it: that gives the chat the
+    /// keys, so the menu hands none back to the box as it closes. A click in the box puts the caret
+    /// there and typing goes on.
+    @Test func aNameBeingTypedBesideAChatSurvivesAChangeOfLook() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        bench.toggleFiles(NSMenuItem())
+        let panel = try #require(FilesPanelTests.panel(bench))
+        panel.newFolder(nil)
+        try FilesChangeTests.keys("pi", in: panel)
+        let menu = try FilesChangeTests.menu(from: bench, look: bench.look)
+        bench.look = .dark
+        menu.look = .dark
+        bench.apply()
+        bench.layoutSubtreeIfNeeded()
+        menu.close()
+        #expect(panel.naming != nil && panel.nameRow?.text == "pi" && panel.nameRow?.holdsKeys == false, "the look took the name being typed, or the box kept the keys: \(panel.nameRow?.text ?? "no box")")
+        try FilesChangeTests.click(try #require(panel.nameRow).field.field)
+        try FilesChangeTests.keys("er", in: panel)
+        #expect(panel.nameRow?.text == "pier" && panel.nameRow?.holdsKeys == true, "the box holds \(panel.nameRow?.text ?? "nothing") after a click and two keys")
+    }
+
     /// At the least window the files float over the chat, its Send under them; Files, View ▸ Hide
     /// Files and Escape in the tree each put them away, the composer holding the keys again.
     @Test func filesOverAChatAtTheLeastWindowGoAwayEveryWay() async throws {

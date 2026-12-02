@@ -136,7 +136,7 @@ package final class Popover: NSObject {
         let back = button ?? Self.still(restore, in: window) ?? fallback()
         window.makeFirstResponder(back)
         if button == nil, back === restore, let selection, let editor = (back as? NSTextField)?.currentEditor() {
-            editor.selectedRange = NSRange(location: min(selection.location, editor.string.utf16.count), length: min(selection.length, max(editor.string.utf16.count - selection.location, 0)))
+            editor.choose(selection)
         }
     }
 

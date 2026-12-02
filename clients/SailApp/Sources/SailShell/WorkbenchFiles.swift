@@ -357,6 +357,11 @@ extension WorkbenchView {
         shownFiles?.nameRow?.holdsKeys == true
     }
 
+    /// The open name field's box, where a person clicks to type in it; nil with no field open.
+    package var filesNameBox: NSView? {
+        shownFiles?.nameRow?.field.field
+    }
+
     /// Row `name`'s action `title`, run as its menu item runs it; false with no such row or action,
     /// or one that cannot be done now.
     package func filesAct(_ title: String, on name: String) -> Bool {
