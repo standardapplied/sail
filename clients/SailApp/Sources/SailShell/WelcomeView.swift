@@ -471,7 +471,7 @@ package final class PlaneChip: NSView {
         change = LinkButton(Welcome.changeLink, look: look, target: nil, action: nil)
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Look.contentRadius
+        layer?.cornerRadius = Look.Corner.control
         layer?.borderWidth = Look.hairline
         row.pieces = [
             WordLine.Piece(cloud, size: NSSize(width: FieldSize.mark, height: FieldSize.mark)), WordLine.Piece(host, gap: Look.Space.s, shrinks: true),
@@ -643,7 +643,7 @@ final class TouchNote: NSView {
         self.look = look
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Look.contentRadius
+        layer?.cornerRadius = Look.Corner.panel
         layer?.borderWidth = Look.hairline
         let row = NSStackView(views: [icon, words])
         row.orientation = .horizontal

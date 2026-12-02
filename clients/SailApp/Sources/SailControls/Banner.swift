@@ -130,7 +130,7 @@ public final class Banner: NSView {
 
     override public func draw(_: NSRect) {
         let paint = BannerPaint(tone, look: look)
-        Draw.box(bounds, radius: Look.contentRadius, fill: Tint(paint.fill), edge: paint.edge)
+        Draw.box(bounds, radius: Look.Corner.panel, fill: Tint(paint.fill), edge: paint.edge)
         Draw.icon(tone.icon, in: reading(NSRect(x: Self.padding.leading, y: Self.padding.top + 1, width: Self.mark, height: Self.mark)), ink: paint.mark)
     }
 }

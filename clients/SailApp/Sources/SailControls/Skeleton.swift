@@ -1,7 +1,7 @@
 import AppKit
 import SailLook
 
-/// A bar standing in for text not yet listed: the hover fill in 3 pt corners, shown only after
+/// A bar standing in for text not yet listed: the hover fill in a mark's corners, shown only after
 /// 150 ms so a fast answer never flashes one, then pulsing every 1.2 s, held still while motion is
 /// reduced.
 @MainActor
@@ -33,7 +33,7 @@ public final class Skeleton: NSView {
 
     override public func draw(_: NSRect) {
         NSColor(look.fillHover).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 3, yRadius: 3).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.mark, yRadius: Look.Corner.mark).fill()
     }
 
     override public func viewDidMoveToWindow() {

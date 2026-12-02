@@ -33,11 +33,11 @@ final class SkillsList: NSView {
     init(ink: ChatInk) {
         self.ink = ink
         raised = PopShadowView(look: ink.look)
-        raised.radius = 8
+        raised.radius = Look.Corner.panel
         scroll = QuietScrollView(look: ink.look)
         super.init(frame: .zero)
         box.wantsLayer = true
-        box.layer?.cornerRadius = 8
+        box.layer?.cornerRadius = Look.Corner.panel
         box.layer?.borderWidth = Look.hairline
         box.layer?.borderColor = NSColor(ink.look.separatorStrong).cgColor
         box.layer?.backgroundColor = NSColor(ink.look.surfacePop).cgColor
@@ -86,7 +86,7 @@ final class SkillsList: NSView {
             }
             let row = FlippedView()
             row.wantsLayer = true
-            row.layer?.cornerRadius = 5
+            row.layer?.cornerRadius = Look.Corner.control
             let label = NSTextField(labelWithString: "")
             label.lineBreakMode = .byTruncatingTail
             row.addSubview(label)

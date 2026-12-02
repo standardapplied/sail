@@ -533,7 +533,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     init(id: TabID, look: Look) {
         self.id = id
         self.look = look
-        close = RingedButton(symbol: "xmark", tip: "Close Tab", look: look)
+        close = RingedButton(symbol: "xmark", tip: "Close Tab", look: look, corner: Look.Corner.mark)
         glyph = StateGlyph(side: 9, look: look)
         super.init(frame: .zero)
         wantsLayer = true
@@ -541,7 +541,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
             part.actions = Dictionary(uniqueKeysWithValues: ["path", "fillColor", "strokeColor", "hidden", "bounds", "position"].map { ($0, NSNull()) })
         }
         pill.actions = Dictionary(uniqueKeysWithValues: ["backgroundColor", "borderColor", "hidden", "bounds", "position"].map { ($0, NSNull()) })
-        pill.cornerRadius = Look.contentRadius
+        pill.cornerRadius = Look.Corner.control
         pill.borderWidth = Look.hairline
         for (index, part) in [shape, outline, pill].enumerated() {
             layer?.insertSublayer(part, at: UInt32(index))
@@ -602,7 +602,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
 
     /// How far the tab's shape reaches past each side of its frame: its foot, a quarter circle of
     /// the content radius curving out into the card's top edge.
-    package static let foot = Look.contentRadius
+    package static let foot = Look.Corner.control
 
     /// AppKit's subrole for a tab (`NSAccessibilityTabButtonSubrole`, `AXTabButton`).
     public static let tabButton = NSAccessibility.Subrole(rawValue: "AXTabButton")
@@ -820,7 +820,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     /// so no part of the line falls over the chrome. Closed, along the foot's line and down under
     /// the tab to its bottom.
     static func outline(width: Double, height: Double, base: Double, inset: Double, closed: Bool) -> CGPath {
-        let foot = Self.foot, top = Look.contentRadius, feet = base + foot, path = CGMutablePath()
+        let foot = Self.foot, top = Look.Corner.control, feet = base + foot, path = CGMutablePath()
         path.move(to: CGPoint(x: -foot, y: base - inset))
         path.addArc(center: CGPoint(x: -foot, y: feet), radius: foot + inset, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
         path.addArc(center: CGPoint(x: top, y: height - top), radius: top - inset, startAngle: .pi, endAngle: .pi / 2, clockwise: true)
@@ -842,8 +842,9 @@ public final class RingedButton: PointerButton {
     private let symbol: String
     private var look: Look
 
-    /// A button showing the strip symbol `symbol`, coloured for `look`.
-    init(symbol: String, tip: String, look: Look) {
+    /// A button showing the strip symbol `symbol`, coloured for `look`, its wash in `corner`: a
+    /// mark's for a tab's 16 pt close button, which a control's would make a disc.
+    init(symbol: String, tip: String, look: Look, corner: Double = Look.Corner.control) {
         self.symbol = symbol
         self.look = look
         super.init(frame: .zero)
@@ -853,7 +854,7 @@ public final class RingedButton: PointerButton {
         focusRingType = .none
         self.tip = tip
         wantsLayer = true
-        layer?.cornerRadius = Look.contentRadius / 2
+        layer?.cornerRadius = corner
     }
 
     @available(*, unavailable)

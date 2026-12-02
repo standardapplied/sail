@@ -2,7 +2,7 @@ import AppKit
 import SailLook
 
 /// A card over what it is about (a terminal), saying where things stand and what to do about it:
-/// drawn as a banner is (`BannerPaint`, in content corners, its edge, its 16 pt mark), information on
+/// drawn as a banner is (`BannerPaint`, in a panel's corners, its edge, its 16 pt mark), information on
 /// the quiet surface and a warning or an error in its tone; its words in callout ink, a primary
 /// action and at most one secondary beside it, the primary answering Return while it shows unless
 /// Return belongs to what the card is over. At most 420 pt wide, padded as a banner, its mark
@@ -64,7 +64,7 @@ public final class Card: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
-        layer?.cornerRadius = Look.contentRadius
+        layer?.cornerRadius = Look.Corner.panel
         layer?.borderWidth = 1
         mark.wantsLayer = true
         mark.layer?.mask = markShape

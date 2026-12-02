@@ -953,7 +953,7 @@ final class AccountRowView: NSView {
     }
 
     override func draw(_: NSRect) {
-        let box = tileBox, shape = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.contentRadius - 0.5, yRadius: Look.contentRadius - 0.5)
+        let box = tileBox, shape = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.Corner.control - 0.5, yRadius: Look.Corner.control - 0.5)
         NSColor(look.canvas).setFill()
         shape.fill()
         NSColor(look.separatorStrong).setStroke()

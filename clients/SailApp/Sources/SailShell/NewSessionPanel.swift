@@ -108,7 +108,7 @@ package final class NewSessionPanel: NSObject {
     init(look: Look, mono: LabelFont) {
         self.look = look
         view = NewSessionView(look: look, mono: mono)
-        popover = Popover(view, keys: keys, look: look, radius: NewSessionView.radius)
+        popover = Popover(view, keys: keys, look: look)
         super.init()
         keys.owner = self
         keys.onKeys = { [weak self] in self?.redraw() }
@@ -489,7 +489,7 @@ final class NewSessionKeys: NSView {
     }
 }
 
-/// The panel's box, on the popover's surface with a strong hairline edge and 8 pt corners: its
+/// The panel's box, on the popover's surface with a strong hairline edge and a panel's corners: its
 /// title, the stopped workspace's line, the kinds as equal rows, the chosen harness's options under
 /// its name, a key just stored said in Sign in's place, and the foot with the keys and the primary; or,
 /// where nothing starts for the person, why, and one button. The rows scroll where the box would
@@ -498,7 +498,7 @@ final class NewSessionKeys: NSView {
 /// so no layout pass changes what it shows; mirrored right to left.
 @MainActor
 package final class NewSessionView: NSView {
-    static let radius = 8.0, padding = 14.0, row = 46.0, rowGap = 2.0, listInset = 6.0, gap = 10.0, about = 17.0, labelWidth = 62.0
+    static let padding = 14.0, row = 46.0, rowGap = 2.0, listInset = 6.0, gap = 10.0, about = 17.0, labelWidth = 62.0
 
     /// What it shows: the route's harnesses and the Shell, or why no agent starts and whether the
     /// workspace still opens as a shell for the person.
@@ -684,7 +684,7 @@ package final class NewSessionView: NSView {
         let veil = Veil(frame: NSRect(x: 0, y: 0, width: boxWidth, height: height))
         veil.wantsLayer = true
         veil.layer?.backgroundColor = NSColor(Self.veil(look)).cgColor
-        veil.layer?.cornerRadius = Self.radius
+        veil.layer?.cornerRadius = Look.Corner.panel
         addSubview(veil)
         return veil
     }
@@ -1058,7 +1058,7 @@ package final class NewSessionView: NSView {
 
     package override func draw(_: NSRect) {
         let box = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let shape = NSBezierPath(roundedRect: box, xRadius: Self.radius - 0.5, yRadius: Self.radius - 0.5)
+        let shape = NSBezierPath(roundedRect: box, xRadius: Look.Corner.panel - 0.5, yRadius: Look.Corner.panel - 0.5)
         NSColor(look.surfacePop).setFill()
         shape.fill()
         NSColor(look.separator).setFill()
@@ -1189,11 +1189,11 @@ package final class NewSessionRow: NSView {
 
     package override func draw(_: NSRect) {
         for fill in [fill, press].compactMap(\.self) {
-            Draw.box(bounds, radius: Look.smallRadius, fill: fill, edge: nil)
+            Draw.box(bounds, radius: Look.Corner.control, fill: fill, edge: nil)
         }
         let ink = off ? look.textTertiary : well.ink
         let box = mirrored(NSRect(x: Self.inset, y: (Double(bounds.height) - Self.tile) / 2, width: Self.tile, height: Self.tile))
-        Draw.box(box, radius: Look.contentRadius, fill: well.fill, edge: well.edge)
+        Draw.box(box, radius: Look.Corner.control, fill: well.fill, edge: well.edge)
         switch tile {
         case let .monogram(letters):
             let text = Draw.text(letters, mono.font(Look.Step.micro.points, .semibold) as NSFont, ink), size = text.size()

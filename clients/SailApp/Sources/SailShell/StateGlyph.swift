@@ -96,7 +96,7 @@ final class StateGlyph: NSView {
         let stroke = Self.stroke(Double(box.width))
         switch mark {
         case .none: return nil
-        case .ended: return CGPath(roundedRect: box, cornerWidth: 2, cornerHeight: 2, transform: nil)
+        case .ended: return CGPath(roundedRect: box, cornerWidth: Look.Corner.stateMark, cornerHeight: Look.Corner.stateMark, transform: nil)
         case .error, .working: return CGPath(ellipseIn: box.insetBy(dx: stroke / 2, dy: stroke / 2), transform: nil)
         case .needsYou, .unseenTurn: return CGPath(ellipseIn: box, transform: nil)
         }

@@ -2,7 +2,7 @@ import AppKit
 import SailControls
 import SailLook
 
-/// The list's frame: the surface in 6 pt corners with a hairline. It holds a view at `height`, or
+/// The list's frame: the surface in a panel's corners with a hairline. It holds a view at `height`, or
 /// placed by its own constraints with none. Holding the list, it scrolls it with the quiet
 /// scroller: never taller than the rows, it gives way below that to the card's foot, under the
 /// column's own priority and so never holding the window.
@@ -97,7 +97,7 @@ final class ListFrame: NSView {
     }
 
     override func draw(_: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.contentRadius - 0.5, yRadius: Look.contentRadius - 0.5)
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.Corner.panel - 0.5, yRadius: Look.Corner.panel - 0.5)
         NSColor(Tint(look.surface)).setFill()
         shape.fill()
         NSColor(look.separator).setStroke()

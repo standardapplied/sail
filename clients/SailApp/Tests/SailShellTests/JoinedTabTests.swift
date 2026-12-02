@@ -120,7 +120,7 @@ import Testing
         let card = NSView(frame: NSRect(x: direction == .rightToLeft ? ShellApp.cardMargin : side, y: ShellApp.cardMargin, width: width - side - ShellApp.cardMargin, height: height - ShellApp.bandHeight - ShellApp.cardMargin))
         card.wantsLayer = true
         card.layer?.backgroundColor = NSColor(look.canvas).cgColor
-        card.layer?.cornerRadius = Look.contentRadius
+        card.layer?.cornerRadius = Look.Corner.control
         host.addSubview(card)
         CardEdge(look: look).place(around: card, in: host)
         let strip = TabStrip(look: look, mono: try LabelFont(directory: LookTests.fonts))

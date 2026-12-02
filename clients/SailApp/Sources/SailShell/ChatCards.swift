@@ -35,10 +35,10 @@ class CardRow: RowView {
         self.host = host
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Look.contentRadius
+        layer?.cornerRadius = Look.Corner.surface
         layer?.borderWidth = Look.hairline
         layer?.masksToBounds = false
-        ring.cornerRadius = Look.contentRadius + 3
+        ring.cornerRadius = Look.Corner.surface + 3
         ring.borderWidth = 3
         layer?.addSublayer(ring)
         foot.look = ink.look
@@ -409,7 +409,7 @@ final class ChoiceRow: Fitted {
         field = label == nil ? Self.ownWords(ink) : nil
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Look.contentRadius
+        layer?.cornerRadius = Look.Corner.control
         for text in [name, self.about].compactMap(\.self) {
             text.isSelectable = false
             addSubview(text)
@@ -502,8 +502,8 @@ final class ChoiceRow: Fitted {
     /// Its mark: a ring, filled in the accent with a dot when chosen; a box, filled with a check.
     override func draw(_: NSRect) {
         let box = NSRect(x: Self.pad.x, y: Self.pad.y + 2.5, width: Self.mark, height: Self.mark)
-        guard !multiple else { return Draw.checkBox(box, checked: chosen, radius: 3.5, look: ink.look) }
-        Draw.box(box, radius: Self.mark / 2, fill: chosen ? Tint(ink.look.accent) : nil, edge: chosen ? nil : ink.look.separatorStrong)
+        guard !multiple else { return Draw.checkBox(box, checked: chosen, radius: Look.Corner.mark, look: ink.look) }
+        Draw.box(box, radius: Look.Corner.full(Self.mark), fill: chosen ? Tint(ink.look.accent) : nil, edge: chosen ? nil : ink.look.separatorStrong)
         guard chosen else { return }
         NSColor(ink.look.onAccent).setFill()
         NSBezierPath(ovalIn: box.insetBy(dx: 4.5, dy: 4.5)).fill()
@@ -612,7 +612,7 @@ final class DetailBox: Fitted {
         text = MessageText(NSAttributedString(string: lines, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: 1.5)]))
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Look.smallRadius
+        layer?.cornerRadius = Look.Corner.panel
         layer?.borderWidth = Look.hairline
         layer?.borderColor = NSColor(ink.look.separator).cgColor
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor

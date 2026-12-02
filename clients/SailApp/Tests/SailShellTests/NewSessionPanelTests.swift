@@ -1526,11 +1526,11 @@ import Testing
         let (view, window, _) = try await Self.listed(["workspace-agents-dock"], look: look)
         defer { window.orderOut(nil) }
         let panel = try await Self.open("dock", in: view)
-        var faults = try Self.shadowCut(panel.popover, card: panel.view, radius: NewSessionView.radius).map { "the New Session panel: \($0)" }
+        var faults = try Self.shadowCut(panel.popover, card: panel.view, radius: Look.Corner.panel).map { "the New Session panel: \($0)" }
         let shell = try UserMenuTests.shell(look)
         defer { shell.window.orderOut(nil) }
         try UserMenuTests.open(shell, UserMenuTests.uday)
-        faults += try Self.shadowCut(shell.userMenu.popover, card: shell.userMenu.view, radius: Look.contentRadius).map { "the user menu: \($0)" }
+        faults += try Self.shadowCut(shell.userMenu.popover, card: shell.userMenu.view, radius: Look.Corner.panel).map { "the user menu: \($0)" }
         shell.userMenu.close()
         #expect(faults.isEmpty, "\(faults.joined(separator: "\n"))")
     }

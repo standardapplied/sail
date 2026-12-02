@@ -76,7 +76,7 @@ public final class Rail: NSView {
             button.translatesAutoresizingMaskIntoConstraints = false
             let wash = NSView()
             wash.wantsLayer = true
-            wash.layer?.cornerRadius = Look.contentRadius
+            wash.layer?.cornerRadius = Look.Corner.control
             wash.translatesAutoresizingMaskIntoConstraints = false
             addSubview(wash, positioned: .below, relativeTo: nil)
             washes[item] = wash

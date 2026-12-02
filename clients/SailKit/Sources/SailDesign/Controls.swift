@@ -49,11 +49,11 @@ public struct ButtonSize: Equatable, Sendable {
     public let label: Double
     public let radius: Double
 
-    public static let small = ButtonSize(height: 26, padding: 10, label: 12, radius: Look.smallRadius)
-    public static let regular = ButtonSize(height: 32, padding: 14, label: 13, radius: Look.contentRadius)
-    public static let large = ButtonSize(height: 36, padding: 18, label: 14, radius: Look.contentRadius)
+    public static let small = ButtonSize(height: 26, padding: 10, label: 12, radius: Look.Corner.control)
+    public static let regular = ButtonSize(height: 32, padding: 14, label: 13, radius: Look.Corner.control)
+    public static let large = ButtonSize(height: 36, padding: 18, label: 14, radius: Look.Corner.control)
     /// A tree row's ⋯: 20 pt inside its 24 pt row, as the mockup's `.act`.
-    public static let row = ButtonSize(height: 20, padding: 4, label: 12, radius: 4)
+    public static let row = ButtonSize(height: 20, padding: 4, label: 12, radius: Look.Corner.mark)
 
     /// A leading icon or the spinner, and the gaps after them and before a shortcut hint.
     public static let mark = 14.0, markGap = 6.0, hintGap = 8.0
@@ -69,6 +69,11 @@ public struct ButtonSize: Equatable, Sendable {
     /// padding inside the 1 pt edge on each side.
     public func width(label: Double, mark: Bool, hint: Double?) -> Double {
         2 * (padding + Look.hairline) + label + (mark ? Self.mark + Self.markGap : 0) + (hint.map { Self.hintGap + $0 } ?? 0)
+    }
+
+    /// This size in `radius` corners: a button near the edge of a rounder box (`Look.Corner.inside`).
+    public func rounded(_ radius: Double) -> ButtonSize {
+        ButtonSize(height: height, padding: padding, label: label, radius: radius)
     }
 }
 
@@ -318,7 +323,7 @@ public enum TextLine {
 /// 12 pt overlay track inset 4 pt top and bottom, drawing nothing of its own; a 6 pt thumb in
 /// 3 pt corners, 3 pt from the edge, in the look's text at 35 %, and 55 % hovered or dragged.
 public enum ScrollerStyle {
-    public static let track = 12.0, thumb = 6.0, radius = 3.0, edge = 3.0, inset = 4.0
+    public static let track = 12.0, thumb = 6.0, radius = Look.Corner.full(thumb), edge = 3.0, inset = 4.0
     public static let rest = 0.35, active = 0.55
 
     /// The thumb's ink in `look`, hovered or dragged (`active`) or at rest.

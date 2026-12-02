@@ -1,0 +1,155 @@
+# The Sail Mac app's design system
+
+The approved page: https://claude.ai/artifact/9VHt7jEi8UbDDBYpE7jfj8
+
+The rules every screen of the Sail Mac app is built from. A screen is assembled from the components here and the tokens here, and adds nothing of its own: no colour, corner, size, spacing, font or control. When something looks wrong, find the rule that is missing or broken, fix the rule, and every screen follows.
+
+## Principles
+
+1. **Paper and ink.** Content sits on `surface` in three strengths of ink. Structure is hairlines and mono eyebrows, not filled areas. Nothing is filled at rest except the one primary action and a person's own message.
+2. **The accent means activity.** `accent` marks where your input goes, the one action to take, and work under way. It never marks where you are.
+3. **Neutral means place.** What is chosen, here or on, is `fill-chosen` and full ink. One mark for selection, everywhere.
+4. **One of each.** One button, one field, one row, one floating box, one sheet, one divider. If two things do the same job they are the same component.
+5. **Scales, not numbers.** Every corner, gap, height and type size is a step of a scale. A value that is not a step is a defect.
+6. **Every control has every state.** Rest, hover, pressed, keys, disabled, and busy where it can be.
+
+## Colour
+
+**Grounds.** `chrome` is the window around the content card (title band, tabs, rail). `surface` is the card and everything in it. `surface-pop` is anything that floats. `canvas` is a well set into a surface (code, the terminal's backdrop). Chrome and card are never the same colour.
+
+**Ink.** `text` for what you read and what is chosen. `text-secondary` for detail and unchosen icons. `text-tertiary` for eyebrows, placeholders, counts. Three strengths, no others.
+
+**Lines.** `separator` for every rule and divider. `separator-strong` for the edge of something you act on or that floats. `grid-line` only between rows of data.
+
+**Neutral fills.** `fill-hover` under the pointer. `fill-chosen` where you are. `fill-pressed` while pressed. Never at rest.
+
+**The accent's one rule.** Use `accent` for exactly these, and nothing else:
+
+| Means | Where |
+|---|---|
+| Your input goes here | a focused field's 1 pt edge; the caret; selected text on `text-selection` |
+| This is the action to take | the primary button; Send; a card or a state mark that needs you |
+| Something is working | spinner, progress line and bar, a state square while it changes |
+| This leads somewhere | a link's 1 pt underline (the words stay ink) |
+
+Never use the accent for a selected row, tab, rail item, option or menu item, for a check box that is on, for decoration, or for a status.
+
+**Status.** `error` is wrong, refused or destroys. `warning` is paused or incomplete. `success` is done. `info` is new. A status colours a mark or a word, never a row or a box.
+
+**Dimmed** is one strength, `dim` 0.45: disabled, stale, pending, dragged.
+
+## Corners
+
+| Step | Value | Takes it |
+|---|---|---|
+| `corner-mark` | 4 | a mark in a line: keycap, check box, inline code, 20 pt icon button, skeleton |
+| `corner-control` | 6 | what you press or type in, and its tile: button, field, segments, row tile, chip, letter tile, tooltip, tab |
+| `corner-panel` | 10 | a box in or over a page: banner, card, code block, list frame, popover, picker, sheet, empty-state tile |
+| `corner-surface` | 16 | the conversation's shapes: chat box, a person's message, a chat card |
+| `corner-full` | half the height | discs and capsules |
+
+A thing keeps its own step wherever it sits. One exception, for a control within 8 pt of a rounder box's edge: its corner is the box's corner less the inset, never less than its own step (Send in the chat box: 16 − 8 = 8).
+
+## Spacing and size
+
+Layout spacing is the 4-point scale and nothing else: `space-xs` 4, `space-s` 8, `space-m` 12, `space-l` 16, `space-xl` 20, `space-xxl` 24, `space-x3l` 32. Each token's note says what it is for.
+
+Heights belong to components: controls 20 / 28 / 32 / 36, rows 24 / 28 / 52, a header bar 44, tiles 20 / 28. A screen sets widths of its own columns and nothing else.
+
+## Type
+
+Three faces. **Newsreader** for titles (`display`, `page-title`, `title`, `heading`). **SF Pro** for the interface (`body`, `label`, `label-strong`, `small`, `micro`). **JetBrains Mono** for `eyebrow`, `code` and `key`.
+
+Set text by style name, never by size. Weights are regular, medium (links, serif titles) and semibold (chosen, primary, titles in a line). No size between the steps.
+
+## Depth
+
+Three levels. Flat: a hairline. `shadow-raised`: the chat box, a tooltip, a card over a pane. `shadow-floating`: a popover, a picker, a sheet, a panel over content.
+
+## Motion
+
+Hover and press repaint at once. A fade is 0.12 s; a slide is 0.18 s; a spinner turns in 0.7 s; a pulse is 1.2 s; a tooltip waits 0.4 s; a skeleton waits 0.15 s; "Copied" holds 1.5 s. Durations come from `Look.Timing`. Reduced motion stills everything that moves by itself.
+
+## Focus
+
+A field with the keys takes a 1 pt `accent` edge and no halo. A button with the keys takes the `focus-halo` ring. The chat box stays quiet: its caret is the mark. A row or menu item under the keys is `fill-chosen`.
+
+## Words
+
+Buttons and menu items are plain verbs in title case with no ellipsis: "Create Workspace", "Open as Root", "Sign Out". Say "Create", never "Make". Name a place in words: "Your home folder", never a bare `~`. Errors say what is wrong and what to do: "A name has no spaces. Try dock-two." Short and plain; no exclamation, no emoji.
+
+## Icons
+
+The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the text beside them. SF Symbols appear only in the menu bar and system menus.
+
+## Which to use where
+
+| You need to | Use | Not |
+|---|---|---|
+| Offer the view's main action | Button, primary (one per view) | two primaries; an accent outline |
+| Offer any other action | Button, secondary; quiet in a bar | a hand-drawn clickable view |
+| Offer an action as an icon | IconButton with a Tooltip | an SF Symbol button; a ring of its own |
+| Go somewhere, or reveal more | Link | accent-coloured words |
+| Take a line of text | TextField | a raw text field |
+| Rename something in place | TextField, row size, inside its row | a field the screen builds |
+| Write to an agent | ChatBox | |
+| Choose 2 to 4 values, all visible | Segments | radio buttons in a row |
+| Choose one value from a list | a pop-up Button that opens a Picker | a system pop-up menu; a custom list |
+| Tick several, or answer a question | option rows with Checks | a row with an accent edge |
+| Run a command on a thing | its ⋯ or a right-click: a system menu from the one builder | a custom-drawn menu |
+| Show a list of things to pick | Rows: tree 24, side 28, two-line 52 | a row height of your own |
+| Show what is chosen | `fill-chosen` + semibold, by the row | a bar, a tint, an accent check |
+| Float something over the page | Popover | a panel with its own corner and shadow |
+| Ask a question, or take a short form | Sheet | a system alert; a window of your own |
+| Say something while the page still works | Banner | a tinted box |
+| Stop a pane until something is done | Card over the scrim | |
+| Say there is nothing here | EmptyState | a lone label |
+| Name an icon-only control | Tooltip | the system's tooltip |
+| Show a key | Keycap alone; a key hint after a label | a box drawn by hand |
+| Show a state | the state mark beside its word | a coloured row |
+| Show work under way | Spinner, progress line; Skeleton while loading | a second progress recipe |
+| Separate two things | Divider | a 1 pt rect drawn in `draw` |
+| Label a section or a field | the `eyebrow` style | uppercasing and tracking by hand |
+| Head a panel or pane | Header bar, 44 | a bar height of your own |
+| Head a page | Page head | a head of your own (Account does today) |
+
+### What is deliberately the platform's
+
+The menu bar, right-click and ⋯ menus, the open-folder panel, window controls and full screen stay macOS's own. System menus take the app's accent from the asset catalog; a person's own accent choice in System Settings still wins, as it should.
+
+## What enforces it
+
+A rule nobody checks decays. Each rule below is a check in `ci/rules` or a test, run on every push, and fails the build with the file and line.
+
+### Source rules (a screen may not write these)
+
+| Rule | Fails on, outside `SailDesign` and the kit |
+|---|---|
+| `colours` | any colour literal or system colour: `NSColor(`, `RGB(0x`, `Tint(0x`, `.white`, `.black`, an alpha or blend factor written as a number |
+| `accent` | the words `accent`, `focusHalo`, `textSelection` in a screen file. Only kit components paint the accent, so its rule lives in one place |
+| `corners` | any corner that is not `Look.Corner.*`: `cornerRadius`, `xRadius`, `radius:`, a `static let … radius`, in every spelling (number, `CGFloat(n)`, ternary) |
+| `type` | `systemFont(ofSize:`, `codeFont(n)`, `NSFont(name:`, `points: n`, with or without the leading dot. Text is set by `TextStyle` only |
+| `spacing` | a numeric constant named gap, padding, inset, margin, spacing, top, bottom, leading, trailing, side, above, below or under that is not `Look.Space.*` |
+| `sizes` | a numeric height for a row, bar, control or tile declared in a screen |
+| `depth` | `shadowOpacity`, `shadowRadius`, `shadowOffset`, `NSShadow(`: shadows are `Look.Shadow.raised` or `.floating` |
+| `motion` | a duration written as a number: `duration =`, `withTimeInterval:`, `asyncAfter` in a view |
+| `lines` | `borderWidth`, `lineWidth` or a filled 1 pt rect in `draw`: use `Divider` or the component's own edge |
+| `components` | `NSButton`, `NSTextField` as an input, `NSPopUpButton`, `NSSegmentedControl`, `NSAlert`, `NSPanel`, `NSWindow` as a sheet, `beginSheet(`, `NSMenu(` and `NSMenuItem(` outside the one menu builder, `NSScrollView` outside the quiet one |
+| `clicks` | an `NSView` in a screen that overrides `mouseDown` or `mouseUp`: a click target is a kit control |
+| `icons` | `systemSymbolName` or `SymbolInk` outside the menu builder |
+| `lists`, `tooltips`, `ellipsis` | already on: raw table views, the system tooltip, "…" in a label |
+
+`tokens` (51 findings today) and `components` (14 findings) already exist in `ci/rules` and are switched off. The audit turns each rule on as its findings reach zero; a rule that is on never goes off.
+
+### Tests of behaviour
+
+- **Tokens are the table.** Every colour, corner, space, size and type style equals this page's value in both looks (extends `TokenTests`).
+- **Contrast.** Text is 4.5:1 on each ground its note names; a label on a fill is 3:1; in both looks.
+- **Nothing is filled at rest** but the primary action and a person's message.
+- **Every control has every state.** For each kit control the test draws rest, hover, pressed, keys and disabled and requires each to differ from rest in the way the rule says.
+- **The accent count.** On every screen the drive walks, each accent-coloured pixel run belongs to a kit component that may paint it. This replaces the per-page counts of `CalmTests`, which see only some pages.
+- **Nothing is written during layout.** A view's `layout()` may set frames of its own subviews and nothing else; a test lays each screen out twice and requires the second pass to dirty nothing.
+
+### The living gallery
+
+The drive's kit sheet draws every component here in every state, in both looks, from the real Swift controls, on every build. A test fails if a kit component has no specimen on the sheet. Those frames are the truth; this page is the contract they are checked against.

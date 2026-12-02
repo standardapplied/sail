@@ -37,7 +37,7 @@ final class CardEdge {
 
     /// Lays the parts over `card`'s edge in `root`, above the card.
     func place(around card: NSView, in root: NSView) {
-        let reach = Look.contentRadius
+        let reach = Look.Corner.control
         for part in parts {
             part.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(part, positioned: .above, relativeTo: card)

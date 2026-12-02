@@ -66,7 +66,7 @@ public struct EmptyTilePaint: Equatable, Sendable {
 }
 
 /// How a tooltip looks and when it shows, in one place so its look can change in one place: a
-/// small card on the look's own pop surface (light in light, dark in dark) in 8 pt corners, a
+/// small card on the look's own pop surface (light in light, dark in dark) in a control's corners, a
 /// hairline in the separator, a soft shadow, much deeper in the dark look, where a light one would
 /// not show; 8 pt over and under its line and 11 beside it; the words in the display serif,
 /// upright, at 13 pt in the text colour, a key after them in mono at 11 pt in the quiet colour,
@@ -74,7 +74,7 @@ public struct EmptyTilePaint: Equatable, Sendable {
 /// after the pointer rests 0.4 s, at once for another control within 1 s of the last going, fading
 /// in over 0.12 s as it rises 2 pt.
 public enum TooltipStyle {
-    public static let radius = 8.0, vertical = 8.0, horizontal = 11.0, gap = 4.0
+    public static let radius = Look.Corner.control, vertical = 8.0, horizontal = 11.0, gap = 4.0
     public static let words = 13.0, key = 11.0, hintGap = 10.0
     public static let delay = 0.4, warm = 1.0, fade = 0.12, rise = 2.0
 

@@ -9,11 +9,11 @@ import Testing
 /// Rows, tiles, banners, empty tiles and where a tooltip goes, as the component sheet draws them.
 @Suite struct RowAndNoticeTests {
     /// The files tree's row, as the files mockup's third pass draws it: 24 pt, 6 pt in from both
-    /// sides with 5 pt corners, its content 4 pt in and 12 pt further each level, 9 pt from its
+    /// sides in a control's corners, its content 4 pt in and 12 pt further each level, 9 pt from its
     /// trailing end (its ⋯ under the bar's).
     @Test func theTreeRowIsTheFilesMockups() {
         let tree = RowStyle.tree
-        #expect([tree.height, tree.head, tree.margin, tree.leading, tree.trailing, tree.radius] == [24, 24, 6, 4, 9, 5] && !tree.hairline)
+        #expect([tree.height, tree.head, tree.margin, tree.leading, tree.trailing, tree.radius] == [24, 24, 6, 4, 9, 6] && !tree.hairline)
         #expect(RowStyle.indent == 12)
     }
 
@@ -46,7 +46,7 @@ import Testing
 
     @Test func theTwoRowStylesAreTheSheets() {
         let sidebar = RowStyle.sidebar, list = RowStyle.list
-        #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius] == [30, 6, 6, 5])
+        #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius] == [30, 6, 6, 6])
         #expect(list.head == 34 && sidebar.head == 30 && Look.Tracking.eyebrow == 0.2)
         #expect(sidebar.trailing == 6 && RowStyle.disclosure == 12 && RowStyle.gap == 7)
         #expect([list.height, list.margin, list.leading, list.trailing, list.radius] == [52, 0, 20, 12, 0])
@@ -60,7 +60,7 @@ import Testing
         let tile = TilePaint(look: look), chosen = TilePaint(look: look, chosen: true)
         #expect(tile.fill == nil && tile.ring == look.separatorStrong && tile.ink == look.textSecondary, "\(name)")
         #expect(chosen.fill == nil && chosen.ring == look.text && chosen.ink == look.text, "\(name): the chosen well")
-        #expect([TilePaint.side, TilePaint.points, TilePaint.radius] == [20, 11, 4])
+        #expect([TilePaint.side, TilePaint.points, TilePaint.radius] == [20, 11, 6])
     }
 
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
@@ -115,7 +115,7 @@ import Testing
     /// The tooltip's look, value for value: the card on each look's own pop surface, its hairline,
     /// its shadow, much deeper in the dark look, words and key in that look's inks; its timing.
     @Test func theTooltipIsItsStyle() {
-        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap] == [8, 8, 11, 4])
+        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap] == [6, 8, 11, 4])
         #expect([TooltipStyle.words, TooltipStyle.key, TooltipStyle.hintGap] == [13, 11, 10])
         #expect([TooltipStyle.delay, TooltipStyle.warm, TooltipStyle.fade, TooltipStyle.rise] == [0.4, 1, 0.12, 2])
         for look in [Look.light, .dark] {

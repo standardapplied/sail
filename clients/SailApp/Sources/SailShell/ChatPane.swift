@@ -468,7 +468,7 @@ final class HarnessChip: NSView {
 
     override func draw(_: NSRect) {
         let hue = ink.look.accentText
-        Draw.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius: 5, fill: Tint(hue, alpha: 0.13), edge: Tint(hue, alpha: 0.26))
+        Draw.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius: Look.Corner.control, fill: Tint(hue, alpha: 0.13), edge: Tint(hue, alpha: 0.26))
         let size = label.size()
         label.draw(at: NSPoint(x: (Double(bounds.width) - Double(size.width)) / 2, y: (Double(bounds.height) - Double(size.height)) / 2))
     }

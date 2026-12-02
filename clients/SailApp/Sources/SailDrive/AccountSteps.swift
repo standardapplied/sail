@@ -619,7 +619,7 @@ extension Driver {
         let scale = Double(image.pixelsWide) / Double(window.frame.width), height = Double(window.frame.height)
         let frame = tab.convert(tab.bounds, to: nil), edge = card.convert(card.bounds, to: nil), foot = TabButton.foot, past = 6.0
         let top = Int(((height - Double(frame.minY) - Look.hairline) * scale).rounded()), rows = top ..< max(top + 1, Int(((height - Double(frame.minY)) * scale).rounded()))
-        let straight = (Double(edge.minX) + Look.contentRadius + 1) ... (Double(edge.maxX) - Look.contentRadius - 1)
+        let straight = (Double(edge.minX) + Look.Corner.control + 1) ... (Double(edge.maxX) - Look.Corner.control - 1)
         let canvas = Self.channels(Self.hex(look.canvas)), chrome = Self.channels(Self.hex(look.chrome)), line = look.cardEdge.map { Self.channels(Self.hex(look.canvas.blended(toward: $0.rgb, by: $0.alpha))) }
         let skip = image.bitmapFormat.contains(.alphaFirst) ? 1 : 0, most = (1 << image.bitsPerSample) - 1
         func pixel(_ column: Int, _ row: Int) -> [Int]? {

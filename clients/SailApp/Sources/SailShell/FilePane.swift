@@ -842,6 +842,7 @@ final class FileHeader: NSView {
     let status = NSTextField(labelWithString: "")
     let close: SailButton
     let showTerminal: SailButton
+    private static let dotSide = 6.0
 
     var look: Look {
         didSet { if look != oldValue { paint() } }
@@ -885,7 +886,7 @@ final class FileHeader: NSView {
         folder.lineBreakMode = .byTruncatingHead
         name.lineBreakMode = .byTruncatingMiddle
         dot.wantsLayer = true
-        dot.layer?.cornerRadius = 3
+        dot.layer?.cornerRadius = Look.Corner.full(Self.dotSide)
         dot.isHidden = true
         dot.setAccessibilityElement(true)
         dot.setAccessibilityLabel("Unsaved")
@@ -942,7 +943,7 @@ final class FileHeader: NSView {
         let folderWidth = min(Double(folderSize.width), max(room - Double(nameSize.width) - 14, 0))
         folder.frame = centred(folderSize, at: 0, width: folderWidth)
         name.frame = centred(nameSize, at: folderWidth, width: max(min(Double(nameSize.width), room - folderWidth - 14), 0))
-        dot.frame = NSRect(x: Double(name.frame.maxX) + 6, y: middle - 3, width: 6, height: 6)
+        dot.frame = NSRect(x: Double(name.frame.maxX) + 6, y: middle - Self.dotSide / 2, width: Self.dotSide, height: Self.dotSide)
         status.frame = centred(status.intrinsicContentSize, at: Double(dot.frame.maxX) + 8, width: max(end - Double(dot.frame.maxX) - 16, 0))
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         for label in [folder, name, status] { label.alignment = rightToLeft ? .right : .left }

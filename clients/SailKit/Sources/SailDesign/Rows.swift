@@ -17,9 +17,9 @@ public struct RowStyle: Equatable, Sendable {
     public let radius: Double
     public let hairline: Bool
 
-    public static let sidebar = RowStyle(height: 30, head: 30, margin: 6, leading: 6, trailing: 6, radius: Look.smallRadius, hairline: false)
+    public static let sidebar = RowStyle(height: 30, head: 30, margin: 6, leading: 6, trailing: 6, radius: Look.Corner.control, hairline: false)
     public static let list = RowStyle(height: 52, head: 34, margin: 0, leading: 20, trailing: 12, radius: 0, hairline: true)
-    public static let tree = RowStyle(height: 24, head: 24, margin: 6, leading: 4, trailing: 9, radius: Look.smallRadius, hairline: false)
+    public static let tree = RowStyle(height: 24, head: 24, margin: 6, leading: 4, trailing: 9, radius: Look.Corner.control, hairline: false)
     /// How much further in a tree's row is for each folder it is in: the disclosure's own slot.
     public static let indent = 12.0
     public static let disclosure = 12.0, gap = 7.0
@@ -82,11 +82,11 @@ public struct RowPaint: Equatable, Sendable {
     public static let creating = Self(chosen: false, strong: false, actions: true, progress: true)
 }
 
-/// A project's tile, 20 pt square in 4 pt corners: the look's `well` for every project, an outline
+/// A project's tile, 20 pt square in a control's corners: the look's `well` for every project, an outline
 /// and a quiet letter, and `wellChosen` for the chosen project's. No project has a hue of its own
 /// (the owner, 19 Nov 2026).
 public struct TilePaint: Equatable, Sendable {
-    public static let side = 20.0, points = 11.0, icon = 12.0, radius = Look.innerRadius
+    public static let side = 20.0, points = 11.0, icon = 12.0, radius = Look.Corner.control
 
     public let ink: Tint
     public let fill: Tint?

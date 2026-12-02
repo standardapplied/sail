@@ -18,7 +18,7 @@ final class ModeMenu: NSObject {
 
     init(ink: ChatInk) {
         self.ink = ink
-        button = SailButton("", kind: .quiet, size: .small, popUp: true, look: ink.look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
+        button = SailButton("", kind: .quiet, size: ComposerView.control, popUp: true, look: ink.look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
         super.init()
     }
 

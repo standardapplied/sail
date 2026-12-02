@@ -46,7 +46,7 @@ import Testing
         selected.layoutSubtreeIfNeeded()
         #expect(strip.isFlipped && !selected.isFlipped, "\(name): the tab's own y no longer runs up from its foot")
         let width = Double(selected.bounds.width), drawn = try #require(selected.shape.path?.boundingBoxOfPath)
-        #expect(width > 2 * Look.contentRadius, "\(name): the tab was not laid out (\(width) pt wide)")
+        #expect(width > 2 * Look.Corner.control, "\(name): the tab was not laid out (\(width) pt wide)")
         #expect(abs(Double(drawn.minX) + TabButton.foot) <= 0.5 && abs(Double(drawn.maxX) - width - TabButton.foot) <= 0.5 && abs(Double(drawn.minY)) <= 0.5 && abs(Double(drawn.maxY) - Double(selected.bounds.height)) <= 0.5,
                 "\(name): the selected shape \(drawn) is not the tab's frame and a 6 pt foot each side, down to its foot")
         #expect(selected.drawnMarks.allSatisfy { if case .neutralFill = $0 { return true } else { return false } } && other.drawnMarks.isEmpty,
@@ -177,7 +177,7 @@ import Testing
                     #expect(abs(Double(tab.minY) - (Double(root.bounds.height) - band)) < 0.5 && abs(Double(tab.height) - TabStrip.tall(in: band)) < 0.5,
                             "\(name): the first tab \(tab) is not 2 pt under the top, standing on the \(band) pt row's foot")
                 }
-                #expect(card.layer.map { Double($0.cornerRadius) } == Look.contentRadius && card.layer?.masksToBounds == true, "\(name): the pane is not a card with 6 pt corners")
+                #expect(card.layer.map { Double($0.cornerRadius) } == Look.Corner.control && card.layer?.masksToBounds == true, "\(name): the pane is not a card with 6 pt corners")
                 #expect(abs(Double(card.frame.minX - shell.rail.frame.maxX) - ShellApp.cardMargin) < 0.5 && abs(Double(root.bounds.maxX - card.frame.maxX) - ShellApp.cardMargin) < 0.5
                     && abs(Double(card.frame.minY) - ShellApp.cardMargin) < 0.5, "\(name): the card's chrome margin is not 2 pt: \(card.frame)")
                 let row = strip.convert(strip.bounds, to: nil)
