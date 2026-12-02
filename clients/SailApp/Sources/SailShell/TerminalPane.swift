@@ -95,7 +95,7 @@ public final class TerminalPane: NSView {
 
     init(
         _ pane: Pane, start: Start, host: LocalHost, runner: (any TicketSource)?, person: String, fonts: TerminalFonts, points: Double,
-        look: Look
+        mono: LabelFont? = nil, look: Look
     ) throws(ShellError) {
         id = pane.id
         name = pane.session
@@ -117,7 +117,7 @@ public final class TerminalPane: NSView {
         } catch {
             throw .resources("the terminal cannot start: \(error)")
         }
-        banner = Card(look: look)
+        banner = Card(look: look, mono: mono)
         super.init(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
         compose()
     }
@@ -280,17 +280,19 @@ public final class TerminalPane: NSView {
         latency.isHidden ? nil : latency.stringValue
     }
 
-    /// Try Again on a parked pane: the host made to serve, saying what that did (another copy's
-    /// terminals closing), then the session reconnected; what stops it is said with Try Again again.
+    /// Try Again on a parked pane, and at once on one that this Mac's host of another version
+    /// refused: the host made to serve, saying what that did (another copy's terminals closing),
+    /// then the session reconnected, or opened again where it ended; what stops it is said, as this
+    /// Mac's workspace pages say it, with Try Again again.
     private func tryAgain() async {
         do {
             try await host.ensureServing { [weak self] sentence in await self?.say(sentence) }
         } catch {
-            return banner.show(Said.sentence("\(error)"), tone: .error, button: "Try Again") { [weak self] in
+            return banner.show(Said.sentence("\(error)"), command: error.command, tone: .error, button: "Try Again") { [weak self] in
                 Task { await self?.tryAgain() }
             }
         }
-        session?.reconnectNow()
+        if case .ended = session?.state.phase { openAgain() } else { session?.reconnectNow() }
     }
 
     private func say(_ sentence: String) {
@@ -338,6 +340,8 @@ public final class TerminalPane: NSView {
             }
         case let .phase(.ended(end)) where place.onRunner:
             showEnded(end)
+        case let .phase(.ended(.refused(refusal))) where refusal.code == HostRefusal.otherVersion:
+            Task { await tryAgain() }
         case let .phase(.ended(end)) where end != .closed:
             banner.show(end.said.joined(separator: " "), tone: .warning)
         default:
