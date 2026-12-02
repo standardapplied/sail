@@ -8,9 +8,14 @@ set -euo pipefail
 #   bash install.sh 0.11.2          # install specific version
 #   bash install.sh v0.11.2         # also works with v prefix
 
-GITHUB_REPO="standardapplied/sail"
-INSTALL_DIR="/usr/local/bin"
-BINARY="sail"
+readonly GITHUB_REPO="standardapplied/sail"
+readonly RELEASES="https://github.com/${GITHUB_REPO}/releases/download"
+readonly INSTALL_DIR="/usr/local/bin"
+readonly FETCH_SECONDS=60
+readonly STALL_SECONDS=15
+readonly CONNECT_SECONDS=10
+readonly VERSION_PATTERN='^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+readonly BINARY="sail"
 
 # --- Colors (disabled if not a TTY) ---
 if [ -t 1 ]; then
@@ -25,7 +30,21 @@ fi
 info()  { echo -e "${BOLD}$1${RESET}"; }
 ok()    { echo -e "${GREEN}$1${RESET}"; }
 fail()  { echo -e "${RED}$1${RESET}" >&2; exit 1; }
-fetch() { curl -fsSL --retry 4 --retry-delay 3 "$@"; }
+
+# In a UTF-8 locale bash's [0-9] also matches other scripts' digits.
+is_version() { local LC_ALL=C; [[ $1 =~ $VERSION_PATTERN ]]; }
+
+# Without -f an HTTP error is no curl error, so a 404 is refused at once, not retried.
+# No --max-time: it would cut an honest slow download of the 64 MB binary.
+fetch() {
+  local url=$1 out=$2 missing=$3 what=$4 code
+  code=$(curl -sSL --connect-timeout "$CONNECT_SECONDS" --speed-limit 1 \
+    --speed-time "$STALL_SECONDS" --retry 100 --retry-all-errors --retry-max-time "$FETCH_SECONDS" \
+    -w '%{http_code}' -o "$out" "$url" 2> "$WORK/curl.err") \
+    || fail "Could not download $what from $url: $(tail -n 1 "$WORK/curl.err")"
+  [ "$code" != 404 ] || fail "$missing"
+  [ "$code" = 200 ] || fail "Could not download $what from $url: HTTP $code"
+}
 
 # --- Platform detection ---
 OS="$(uname -s)"
@@ -49,16 +68,21 @@ case "$OS" in
 esac
 
 BINARY_NAME="sail-${PLATFORM}"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
 
 # --- Resolve version ---
-VERSION="${1:-latest}"
+VERSION="${1-latest}"
 
 if [ "$VERSION" = "latest" ]; then
   info "Fetching latest version..."
-  VERSION=$(fetch "https://api.github.com/repos/${GITHUB_REPO}/releases/latest" 2>/dev/null \
-    | grep '"tag_name"' | head -1 | tr -d '", ' | sed 's/tag_name://' | sed 's/^v//')
+  fetch "https://api.github.com/repos/${GITHUB_REPO}/releases/latest" "$WORK/latest" \
+    "$GITHUB_REPO has no release yet." "the latest version"
+  VERSION=$(grep '"tag_name"' "$WORK/latest" \
+    | head -1 | tr -d '", ' | sed 's/tag_name://' | sed 's/^v//')
   [ -n "$VERSION" ] || fail "Could not determine latest version from GitHub."
 fi
+is_version "$VERSION" || fail "Not a Sail version: \"${VERSION//[^[:alnum:].-]/?}\""
 
 # Normalize: strip leading 'v' for display, add for URL
 case "$VERSION" in
@@ -69,21 +93,21 @@ esac
 info "Installing SAIL $TAG ($PLATFORM)..."
 
 # --- Download binary ---
-TMPFILE=$(mktemp)
-trap 'rm -f "$TMPFILE"' EXIT
-
-DOWNLOAD_URL="https://github.com/${GITHUB_REPO}/releases/download/${TAG}/${BINARY_NAME}"
+TMPFILE="$WORK/$BINARY"
+DOWNLOAD_URL="${RELEASES}/${TAG}/${BINARY_NAME}"
 info "Downloading from GitHub Releases..."
-HTTP_CODE=$(fetch -w '%{http_code}' "$DOWNLOAD_URL" -o "$TMPFILE" 2>/dev/null || true)
-[ "$HTTP_CODE" = "200" ] || fail "Download failed (HTTP $HTTP_CODE). Check the version exists: $DOWNLOAD_URL"
+fetch "$DOWNLOAD_URL" "$TMPFILE" \
+  "Release $TAG has no $BINARY_NAME. Check the version exists: $DOWNLOAD_URL" "$BINARY_NAME"
 
 # --- Verify checksum ---
 info "Verifying checksum..."
-CHECKSUM_URL="https://github.com/${GITHUB_REPO}/releases/download/${TAG}/${BINARY_NAME}.sha256"
-EXPECTED=$(fetch "$CHECKSUM_URL" 2>/dev/null | awk '{print $1}' || true)
-if [ -z "$EXPECTED" ]; then
-  fail "Checksum not available for $BINARY_NAME. Refusing to install unverifiable release asset."
-fi
+CHECKSUM_URL="${DOWNLOAD_URL}.sha256"
+UNVERIFIABLE="Refusing to install an unverifiable binary."
+fetch "$CHECKSUM_URL" "$WORK/checksum" \
+  "Release $TAG has no checksum for $BINARY_NAME at $CHECKSUM_URL. $UNVERIFIABLE" "the checksum"
+EXPECTED=$(awk 'NR == 1 { print $1; exit }' "$WORK/checksum")
+printf '%s\n' "$EXPECTED" | grep -Eq '^[0-9a-f]{64}$' \
+  || fail "The checksum at $CHECKSUM_URL is not a SHA-256. $UNVERIFIABLE"
 ACTUAL=$($CHECKSUM_CMD "$TMPFILE" | awk '{print $1}')
 if [ "$EXPECTED" != "$ACTUAL" ]; then
   fail "Checksum mismatch!\n  Expected: $EXPECTED\n  Actual:   $ACTUAL"
