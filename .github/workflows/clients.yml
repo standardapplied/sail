@@ -511,7 +511,7 @@ jobs:
           [[ $again == 3 ]] || { echo "a second ci/drive on this account did not start (exit $again)" >&2; exit 1; }
 
       - name: Sign the shipped app with Developer ID
-        if: env.SIGNING == 'on'
+        if: ${{ !cancelled() && env.SIGNING == 'on' }}
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -523,11 +523,11 @@ jobs:
         run: ci/sign "$RUNNER_TEMP/app/Sail.app"
 
       - name: Sign the unsigned build ad hoc (no signing secrets)
-        if: env.SIGNING == 'off'
+        if: ${{ !cancelled() && env.SIGNING == 'off' }}
         run: ci/sign "$RUNNER_TEMP/app/Sail.app"
 
       - name: Notarize and staple
-        if: env.SIGNING == 'on'
+        if: ${{ !cancelled() && env.SIGNING == 'on' }}
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -544,6 +544,7 @@ jobs:
       # passkey in the shipped binary, no entitlements on the bundled sail, the bundled sail running
       # from inside it, and the app launching and staying up.
       - name: Check the bundle (every build)
+        if: ${{ !cancelled() }}
         run: |
           app="$RUNNER_TEMP/app/Sail.app"
           test "$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")" = Sail
@@ -581,7 +582,7 @@ jobs:
       # Checked only when signed: skipped, not passed, on an unsigned build. The entitlements are
       # printed as codesign shows them; the profile never is, only its expiry.
       - name: Check Developer ID, the profile, the entitlements, the stapled notarization and Gatekeeper (signed builds only)
-        if: env.SIGNING == 'on'
+        if: ${{ !cancelled() && env.SIGNING == 'on' }}
         run: |
           app="$RUNNER_TEMP/app/Sail.app"
           claims="$RUNNER_TEMP/signed.entitlements"
@@ -620,6 +621,7 @@ jobs:
       # Reported, failing nothing: whether the association file and Apple's CDN copy name the app.
       # The team id is matched, never printed.
       - name: The association file and Apple's CDN copy (reported only)
+        if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
           app="$RUNNER_TEMP/app/Sail.app"
@@ -640,7 +642,7 @@ jobs:
           done | tee "$RUNNER_TEMP/drive-out/aasa.txt"
 
       - name: Zip the unsigned build
-        if: env.SIGNING == 'off'
+        if: ${{ !cancelled() && env.SIGNING == 'off' }}
         run: |
           mkdir -p "$RUNNER_TEMP/shipped"
           ditto -c -k --keepParent "$RUNNER_TEMP/app/Sail.app" "$RUNNER_TEMP/shipped/${SHIPPED/#Sail-/Sail-unsigned-}.zip"
@@ -649,6 +651,7 @@ jobs:
       # one unzip gives Sail.app with its signature, stapled ticket, symlinks and modes; the
       # artifact is named for the file.
       - name: Leave the app, one zip
+        if: ${{ !cancelled() }}
         id: shipped
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -663,6 +666,7 @@ jobs:
       # download-artifact's own listing that the id was not there. The bytes must be the zip the
       # job notarized: their SHA-256 is both the upload's digest and the shipped file's.
       - name: The download, as the artifact service hands it out
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ steps.shipped.outputs.artifact-id }}
@@ -697,6 +701,7 @@ jobs:
       # executables executable, its symlinks those of the built app, its signature whole and, when
       # signed, its stapled ticket valid and Gatekeeper's answer "Notarized Developer ID".
       - name: Check the download as Finder unpacks it (every build)
+        if: ${{ !cancelled() }}
         run: |
           shopt -s nullglob
           downloaded=("$RUNNER_TEMP"/download/*)
