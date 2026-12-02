@@ -443,7 +443,7 @@ import Testing
         _ = (shell, door)
         bench.toggleFiles(nil)
         let panel = try #require(FilesPanelTests.panel(bench))
-        #expect(await RunnerTabTests.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed its root")
+        try #require(await RunnerTabTests.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed its root")
         let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
         return (bench, panel, view, FilesPanelTests.root + "/a.ts")
     }
