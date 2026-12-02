@@ -290,7 +290,7 @@ import Testing
         said.enumerateAttribute(.link, in: NSRange(location: 0, length: said.length)) { value, _, _ in
             if let url = value as? URL { links.append(url.absoluteString) }
         }
-        let text = MessageText(said)
+        let text = MessageText(said, look: .light)
         _ = text.fit(600)
         let layout = try #require(text.layoutManager), container = try #require(text.textContainer)
         let tips = ["docs", "mail", "file", "app"].map { word -> String? in

@@ -203,3 +203,10 @@ import Testing
         try Self.check("a banner", look, banner, text: text) { _ in text.takeKeys() }
     }
 }
+
+extension [Double] {
+    /// Within 3 of `other` in every channel: a colour drawn and read back.
+    func near(_ other: [Double]) -> Bool {
+        count == other.count && zip(self, other).allSatisfy { abs($0 - $1) <= 3 }
+    }
+}
