@@ -330,7 +330,8 @@ extension WorkbenchView {
         let view = filesPanelShown ? tabViews[tab.id] : nil
         if let files = view?.files {
             bar.folder = files.tree.rootName
-            bar.up.isEnabled = files.tree.up != nil
+            bar.up.isEnabled = files.upOff == nil
+            bar.up.why = files.upOff
         }
         bar.panel = view.flatMap { $0.files == nil ? nil : filesSpan(in: $0).width }
     }

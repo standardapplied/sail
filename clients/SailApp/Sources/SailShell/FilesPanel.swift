@@ -36,6 +36,8 @@ final class FilesPanel: NSView {
     var onDismiss: @MainActor () -> Void = {}
     /// The tree has a new root, opened by the person.
     var onRoot: @MainActor (FileName) -> Void = { _ in }
+    /// Why Up One Level is off changed (``upOff``): the bar's head says it again.
+    var onUpOff: @MainActor () -> Void = {}
     /// The strip over its inner edge that drags its width, in its superview beside it.
     let edge = DividerLine(between: "the terminals and the files", lined: false)
     /// Starts the workspace, answering nil once started or what refused it.
@@ -80,6 +82,8 @@ final class FilesPanel: NSView {
     private let freshTree: (FileName?, Double) -> FileTree
     /// The root the rows were last drawn from.
     private var shownRoot: FileName
+    /// Why Up One Level was last said to be off.
+    private var shownUpOff: String?
     private let mono: LabelFont
     /// Seconds on the panel's own clock: monotonic, and a test's to move.
     package var clock: @MainActor () -> Double
@@ -385,6 +389,10 @@ final class FilesPanel: NSView {
     /// changed: a tick that changes nothing touches no view. An action's refusal is the person's own
     /// and goes ahead of the tree's standing line, behind only what the connection says while down.
     package func refresh() {
+        if upOff != shownUpOff {
+            shownUpOff = upOff
+            onUpOff()
+        }
         if tree.root != shownRoot { return rooted() }
         let now = clock()
         sayLine(at: now)
@@ -626,19 +634,23 @@ final class FilesPanel: NSView {
     private var measuredWidth = FilesPanel.width.standard
 
     /// Rows whose height their width decides (a note's words, the name field's sentence) measured
-    /// again once the panel's width has changed; outside a layout pass, as rows set inside one
+    /// again once the panel's width has changed, however it changed (its edge dragged, the window,
+    /// the left panel, full screen); after the pass that set it, as rows set inside a layout pass
     /// would ask AppKit for another pass from inside it.
-    func measureRows() {
+    override func setFrameSize(_ size: NSSize) {
+        let resized = size.width != frame.width
+        super.setFrameSize(size)
+        guard resized else { return }
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.measureRows() }
+        }
+    }
+
+    private func measureRows() {
         let width = Double(bounds.width)
         guard width != measuredWidth else { return }
         measuredWidth = width
         if naming != nil || shownRows.contains(where: { $0.kind == .note }) { drawRowsAgain() }
-    }
-
-    /// The window resized it: its rows measured at the width it ends at.
-    override func viewDidEndLiveResize() {
-        super.viewDidEndLiveResize()
-        measureRows()
     }
 
     override func layout() {
@@ -1047,6 +1059,14 @@ extension FilesPanel {
     }
 
     // MARK: The root
+
+    /// Why Up One Level is off, nil while it is on: the connection not had, in the line's words,
+    /// or the root asked for at the top, the workspace's home or this Mac's disk.
+    var upOff: String? {
+        guard admitted else { return FilesLine.state(of: phase, workspace: workspace) ?? "Connecting to \(workspace)'s files." }
+        guard tree.up == nil else { return nil }
+        return tree.onThisMac ? "At the top of this Mac." : "At the top of \(workspace)."
+    }
 
     /// Open as Root and Up One Level: `path` asked to be the root, the tree as it is until it is
     /// listed (``FileTree/reroot(_:)``), refused in the line. A tree of this Mac's walked up past

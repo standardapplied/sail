@@ -67,7 +67,7 @@ extension WorkbenchView {
             self.compare(pane, theirs: theirs, again: again)
         }
         panel.filePane = pane
-        view.addSubview(pane)
+        view.addSubview(pane, positioned: .below, relativeTo: panel.edge)
         view.filePane = pane
         connectFiles()
         pane.open()

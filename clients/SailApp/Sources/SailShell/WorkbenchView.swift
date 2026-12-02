@@ -506,9 +506,12 @@ public final class WorkbenchView: NSView {
         keepSoon()
     }
 
+    /// Every tab laid out at the new size, and the bar's header as wide as the files panel now
+    /// stands: the window resized, zoomed or full screen changes it with no drag.
     override public func setFrameSize(_ size: NSSize) {
         super.setFrameSize(size)
         model.tabs.forEach { tab in tabViews[tab.id].map { layout(tab, in: $0) } }
+        showBar()
     }
 
     /// The focused pane as last drawn, and how many times the focus moved since the workbench was

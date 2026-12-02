@@ -47,10 +47,17 @@ extension WorkbenchView {
     }
 
     /// How wide the panel stands in `view` and whether it floats: beside the terminals as wide as
-    /// kept while they keep their least beside it, else over them as wide as kept, the tab allowing.
+    /// kept while they keep their least beside it, else over them as wide as kept up to its own
+    /// width, the tab allowing.
     func filesSpan(in view: TabView) -> (width: Double, floating: Bool) {
         let tab = Double(view.bounds.width), room = tab - Self.filesBeside
-        return room < FilesPanel.width.least ? (min(filesWidth, tab), true) : (min(filesWidth, room), false)
+        return room < FilesPanel.width.least ? (min(filesWidth, Self.filesFloatingMost(in: tab)), true) : (min(filesWidth, room), false)
+    }
+
+    /// The widest a panel floats in a tab `tab` wide: its own width, so it never covers the whole
+    /// tab's terminals.
+    private static func filesFloatingMost(in tab: Double) -> Double {
+        min(FilesPanel.width.standard, tab)
     }
 
     /// Whether the selected tab's files panel is shown.
@@ -182,10 +189,9 @@ extension WorkbenchView {
             guard let self, let view else { return }
             dragFiles(by: rightToLeft ? delta : -delta, in: view)
         }
-        panel.edge.onReset = { [weak self, weak panel] in
+        panel.edge.onReset = { [weak self] in
             self?.filesWidth = FilesPanel.width.standard
             self?.apply()
-            panel?.measureRows()
         }
         return CGSize(width: max(Double(size.width) - trailing - beside, 0), height: Double(size.height))
     }
@@ -196,9 +202,8 @@ extension WorkbenchView {
         guard let tab = model.tabs.first(where: { tabViews[$0.id] === view }) else { return }
         let (width, floating) = filesSpan(in: view), whole = Double(view.bounds.width)
         let file = filePaneGive(of: tab, in: view, panelWidth: filesBesideWidth(of: tab, in: view)) > 0 ? Self.filePaneLeast + DividerLine.width : 0
-        filesWidth = min(width + delta, floating ? whole : whole - Self.filesBeside - file)
+        filesWidth = min(width + delta, floating ? Self.filesFloatingMost(in: whole) : whole - Self.filesBeside - file)
         apply()
-        view.files?.measureRows()
     }
 
     /// How wide the files panel stands beside the terminals in `tab`: none when hidden or floating.
@@ -228,6 +233,7 @@ extension WorkbenchView {
             self?.filesRoots[place.key] = root
             self?.showBar()
         }
+        panel.onUpOff = { [weak self] in self?.showBar() }
         panel.onStart = { [weak self] project, name in await self?.startWorkspace(project, name) }
         panel.pasteInTerminal = { [weak self, weak view] in
             guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }), let terminal = panes[tab.focused]?.terminal,
