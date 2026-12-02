@@ -213,12 +213,6 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         }
     }
 
-    /// How far in from the list's leading edge the chosen row's bar starts: a hairline where the
-    /// card's own edge is drawn over that edge (the panel at the card's leading edge, in dark), so
-    /// the edge does not cover the bar's outer point.
-    public var barInset = 0.0 {
-        didSet { if barInset != oldValue { needsDisplay = true; enumerateAvailableRowViews { row, _ in row.needsDisplay = true } } }
-    }
     public var onChoose: @MainActor (String?) -> Void = { _ in }
     /// A key the list's owner takes before the list does (a tree's → and ←): true, taken.
     package var onKey: (@MainActor (NSEvent) -> Bool)?
@@ -510,7 +504,7 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     }
 
     /// The row drawing item `id`, and how it is drawn: for the calm tests, which find the chosen row
-    /// by its bar and its weight.
+    /// by its tile and its weight.
     package func row(_ id: String) -> (view: NSTableRowView, paint: RowPaint)? {
         guard let index = entries.indices.first(where: { item(at: $0)?.id == id }),
               let row = rowView(atRow: index, makeIfNecessary: true) as? SailRowView
@@ -775,9 +769,9 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     }
 }
 
-/// A row as the look draws it (`RowPaint`): the hover fill under the pointer (none on a row that
-/// cannot be chosen), the accent bar at the list's leading edge and the hairline above a list's
-/// row; its actions shown while it is hovered or chosen. VoiceOver reads its words and offers its
+/// A row as the look draws it (`RowPaint`): the chosen tile, or the hover fill under the pointer
+/// (neither on a row that cannot be chosen), and the hairline above a list's row; its actions shown
+/// while it is hovered or chosen. VoiceOver reads its words and offers its
 /// actions.
 @MainActor
 final class SailRowView: NSTableRowView {
@@ -873,23 +867,13 @@ final class SailRowView: NSTableRowView {
     }
 
     var paint: RowPaint {
-        item?.paint ?? RowPaint(RowState(chosen: isSelected, emphasized: isEmphasized, hovered: hovered))
-    }
-
-    /// The chosen row's bar, which says which row is chosen: in the accent while its list holds the
-    /// keys, in the quiet ink while another does.
-    var barInk: Tint {
-        paint.barInk(look)
+        item?.paint ?? RowPaint(RowState(chosen: isSelected, hovered: hovered))
     }
 
     /// The table sets a row's state on every layout pass; only a change touches the row, or each
     /// pass would ask for another.
     override var isSelected: Bool {
         didSet { if isSelected != oldValue { refresh() } }
-    }
-
-    override var isEmphasized: Bool {
-        didSet { if isEmphasized != oldValue { refresh() } }
     }
 
     override var interiorBackgroundStyle: NSView.BackgroundStyle {
@@ -947,29 +931,9 @@ final class SailRowView: NSTableRowView {
             NSColor(item == nil ? look.separator : look.gridLine).setFill()
             NSBezierPath(rect: NSRect(x: 0, y: 0, width: Double(bounds.width), height: 1)).fill()
         }
-        guard let item else { return }
-        let paint = self.paint
-        if !item.inert, let fill = paint.fill(look) {
-            let box = content.insetBy(dx: rowStyle.margin, dy: 0)
-            NSColor(fill).setFill()
-            NSBezierPath(roundedRect: box, xRadius: rowStyle.radius, yRadius: rowStyle.radius).fill()
-        }
-        guard paint.bar else { return }
-        let ink = barInk, rightToLeft = userInterfaceLayoutDirection == .rightToLeft, half = RowStyle.barWidth / 2
-        let top = Double(content.minY) + (min(Double(content.height), rowStyle.height) - rowStyle.bar) / 2
-        let inset = (superview as? SailList)?.barInset ?? 0
-        let bar = NSRect(x: rightToLeft ? Double(bounds.width) - RowStyle.barWidth - inset : inset, y: top, width: RowStyle.barWidth, height: rowStyle.bar)
-        // The bar is a rounded rect and a square half at the edge, overlapping: drawn opaque in one
-        // layer, then laid down once at the ink's strength, so a translucent ink is not doubled there.
-        let context = NSGraphicsContext.current?.cgContext
-        context?.saveGState()
-        context?.setAlpha(ink.alpha)
-        context?.beginTransparencyLayer(auxiliaryInfo: nil)
-        NSColor(Tint(ink.rgb)).setFill()
-        NSBezierPath(roundedRect: bar, xRadius: half, yRadius: half).fill()
-        NSBezierPath(rect: NSRect(x: rightToLeft ? Double(bar.maxX) - half : Double(bar.minX), y: Double(bar.minY), width: half, height: Double(bar.height))).fill()
-        context?.endTransparencyLayer()
-        context?.restoreGState()
+        guard let item, !item.inert, let fill = paint.fill(look) else { return }
+        NSColor(fill).setFill()
+        NSBezierPath(roundedRect: content.insetBy(dx: rowStyle.margin, dy: 0), xRadius: rowStyle.radius, yRadius: rowStyle.radius).fill()
     }
 
     override func drawSelection(in _: NSRect) {}
@@ -1011,8 +975,12 @@ package final class HeadCell: NSView {
     package let leading: Double
     /// How far before its trailing edge a sidebar's rows end, where its action ends; nil in a list.
     package let trailing: Double?
-    /// Its words whole, on hover while they are cut.
-    package let tooltip: Tooltip
+    /// Its words whole, said on hover while they are cut.
+    private let whole: String
+    /// The views it holds, its action among them; its tooltip's hover is none of them.
+    private var held: [NSView] {
+        subviews.filter { !($0 is Hover) }
+    }
 
     package init(_ title: String, count: Int?, icon: LineIcon?, at inset: (leading: Double, trailing: Double?), look: Look, mono: LabelFont, hairline: Bool, action: NSView? = nil, cut: NSLineBreakMode = .byTruncatingMiddle) {
         precondition(inset.trailing == nil ? action == nil : count == nil, "a list's head holds no action and a sidebar's no count")
@@ -1025,13 +993,12 @@ package final class HeadCell: NSView {
         self.count = Draw.text(count.map { "\($0)" } ?? "", font, Tint(look.textTertiary.rgb, alpha: look.textTertiary.alpha * 0.8), tracking: Look.Tracking.eyebrow)
         self.hairline = hairline
         self.cut = cut
-        tooltip = Tooltip(title, look: look, mono: nil)
+        whole = title
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
         setAccessibilityLabel(count.map { "\(title), \($0)" } ?? title)
         if let action { addSubview(action) }
-        tooltip.attach(to: self, saying: title)
     }
 
     @available(*, unavailable)
@@ -1045,7 +1012,7 @@ package final class HeadCell: NSView {
 
     override package func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        tooltip.isOn = fitted.length < title.length
+        tip = fitted.length < title.length ? whole : nil
     }
 
     private var words: Double {
@@ -1054,7 +1021,7 @@ package final class HeadCell: NSView {
 
     /// Its action placed at its rows' actions' end, at the width it is given.
     override package func resizeSubviews(withOldSize _: NSSize) {
-        guard let action = subviews.first, let trailing else { return }
+        guard let action = held.first, let trailing else { return }
         let size = action.intrinsicContentSize, top = hairline ? 1.0 : 0
         let x = userInterfaceLayoutDirection == .rightToLeft ? trailing : Double(bounds.width) - trailing - Double(size.width)
         action.frame = action.frame(forAlignmentRect: NSRect(x: x, y: top + (Double(bounds.height) - top - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height)))
@@ -1065,7 +1032,7 @@ package final class HeadCell: NSView {
     package var fitted: NSAttributedString {
         guard let trailing else { return title }
         let width = Double(bounds.width), rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        let end = subviews.map { rightToLeft ? width - Double($0.frame.maxX) : Double($0.frame.minX) }.reduce(width - trailing, min)
+        let end = held.map { rightToLeft ? width - Double($0.frame.maxX) : Double($0.frame.minX) }.reduce(width - trailing, min)
         return title.cut(to: end - Self.countGap - words, cut)
     }
 
@@ -1222,10 +1189,8 @@ final class RowCell: NSView {
         noteTip?.hide(warming: false)
         noteTip = nil
         if let note, let words = item.note {
-            let tip = Tooltip(words, look: look, mono: nil)
-            tip.onlyWhenCut = true
-            tip.attach(to: note, saying: words)
-            noteTip = tip
+            note.tipWhenCut(words)
+            noteTip = note.tooltip
         }
         actions.set(([note, item.accessory].compactMap { $0 } as [NSView]) + buttons + [more].compactMap { $0 }, note: note)
         gap = buttons.isEmpty && more == nil && note == nil ? 0 : 8
@@ -1619,12 +1584,11 @@ final class ProgressLine: NSView, Marked {
 extension SailRowView: Marked {
     package var drawnMarks: [Mark] {
         let fill = item?.inert == false ? paint.fill(look) : nil
-        return look.marks(fill: fill, area: Double(bounds.width * bounds.height)) + (paint.bar ? look.marks(line: barInk) : [])
+        return look.marks(fill: fill, area: Double(bounds.width * bounds.height))
     }
 }
 
-/// A row's content that marks it chosen without a fill, as paper and ink does: its name at full
-/// weight while `strong` (chosen or under the pointer), its own chosen mark, and its hover action
+/// A row's content that marks it chosen on its row's tile: its name at full weight while `strong` (chosen or under the pointer), its own chosen mark, and its hover action
 /// while it `offers` one: under the pointer, or chosen while no other row is.
 @MainActor package protocol MarkedRow: AnyObject {
     /// It has a hover action: under the pointer, it takes the chosen row's place.

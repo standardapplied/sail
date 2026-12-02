@@ -62,7 +62,7 @@ import Testing
         init(_ folder: String, home: String, limit: Int = LocalFiles.limit, readCap: Int64 = OpenFile.limit) {
             let beats = beats
             files = LocalFiles(folder: folder, named: LocalWorkspaces.shown(folder, home: home), home: home, limit: limit, readCap: readCap) { _ in await beats.sleep() }
-            tree = FileTree(folder: FileName(folder), named: LocalWorkspaces.shown(folder, home: home), home: home)
+            tree = FileTree(folder: FileName(folder), home: home)
             events = files.events.makeAsyncIterator()
             files.start()
         }
@@ -126,6 +126,25 @@ import Testing
         #expect(panel.names.contains("  This link leads nowhere."))
     }
 
+    /// A source whose folder is the disk's top (a tree walked up to it): it reaches every path,
+    /// lists the top, takes a folder deep in it as the root and makes a file there; one whose
+    /// folder is the workspace's reaches nothing above it.
+    @Test func aSourceAtTheDisksTopListsItAndMakesDeepInIt() async throws {
+        let disk = Scratch()
+        let home = disk.folder("home"), sail = disk.folder("home/workspace/sail")
+        disk.file("home/workspace/sail/README.md")
+        let panel = Panel("/", home: home)
+        #expect(panel.files.reaches(FileName(sail)) && panel.files.reaches("/") && !Panel(sail, home: home).files.reaches(FileName(home)))
+        await panel.until { $0.tree.rootKnown }
+        #expect(panel.tree.folders["/"] != nil && panel.tree.rows.allSatisfy { $0.path.isUnder("/") && !$0.path.shown.hasPrefix("//") }, "\(panel.tree.rows.map(\.path))")
+        panel.files.send(panel.tree.reroot(FileName(sail)))
+        await panel.until { $0.tree.root == FileName(sail) }
+        #expect(panel.names == ["README.md"], "\(panel.names)")
+        panel.files.send([.filesCreate(id: 900, path: FileName(sail + "/notes.md"), folder: false)])
+        await panel.until { $0.heard.contains(.filesDone(id: 900)) }
+        #expect(try LocalDisk.node(Array((sail + "/notes.md").utf8), following: false).get().kind == .file)
+    }
+
     @Test func aLargeFolderListsAsManyAsItsLimitAndSaysSo() async {
         let disk = Scratch()
         let home = disk.folder("home"), big = disk.folder("home/big")
@@ -185,12 +204,12 @@ import Testing
     /// folder and from a refused folder's note; a refusal for any other reason offers nothing.
     @Test func aRefusalOnThisMacOffersSettingsOnlyForItsPrivacy() throws {
         for (kind, offers) in [(FileRefusal.notPermitted, true), (.failed, false)] {
-            var papers = FileTree(folder: "/Users/ud/Documents/papers", named: "~/Documents/papers", home: "/Users/ud")
+            var papers = FileTree(folder: "/Users/ud/Documents/papers", home: "/Users/ud")
             let id = try #require(FileTreeTests.id(listing: papers.root, in: papers.admitted()))
             _ = papers.receive(.filesRefused(id: id, kind: .known(kind), message: "Sail may not read Documents."), at: 0)
             #expect(FilesLine(tree: papers, phase: .connected, workspace: "papers", at: 0, treeHoldsKeys: false) { _ in "" }
                 == FilesLine(words: "Sail may not read Documents.", mark: .bad, action: offers ? .openSettings : nil), "\(kind)")
-            var home = FileTree(folder: "/Users/ud", named: "~", home: "/Users/ud")
+            var home = FileTree(folder: "/Users/ud", home: "/Users/ud")
             let listed = try #require(FileTreeTests.id(listing: home.root, in: home.admitted()))
             _ = home.receive(.filesListing(FileListing(id: listed, version: "v1", entries: [FileTreeTests.folder("Documents")], more: false, truncated: false)), at: 0)
             let opened = try #require(FileTreeTests.id(listing: "/Users/ud/Documents", in: home.expand("/Users/ud/Documents")))
@@ -205,11 +224,11 @@ import Testing
     /// A local tree is made in as a runner's is: its empty folder names ⌥⌘N while the tree holds
     /// the keys.
     @Test func anEmptyFolderOnThisMacNamesNewFile() throws {
-        var notes = FileTree(folder: "/Users/ud/notes", named: "notes", home: "/Users/ud")
+        var notes = FileTree(folder: "/Users/ud/notes", home: "/Users/ud")
         let id = try #require(FileTreeTests.id(listing: notes.root, in: notes.admitted()))
         _ = notes.receive(.filesListing(FileListing(id: id, version: "v1", entries: [], more: false, truncated: false)), at: 0)
-        #expect(FilesLine(tree: notes, phase: .connected, workspace: "notes", at: 0, treeHoldsKeys: true) { _ in "" } == FilesLine(words: "notes is empty. ⌥⌘N makes a file.", mark: .none))
-        #expect(FilesLine(tree: notes, phase: .connected, workspace: "notes", at: 0, treeHoldsKeys: false) { _ in "" } == FilesLine(words: "notes is empty.", mark: .none))
+        #expect(FilesLine(tree: notes, phase: .connected, workspace: "notes", at: 0, treeHoldsKeys: true) { _ in "" } == FilesLine(words: "~/notes is empty. ⌥⌘N makes a file.", mark: .none))
+        #expect(FilesLine(tree: notes, phase: .connected, workspace: "notes", at: 0, treeHoldsKeys: false) { _ in "" } == FilesLine(words: "~/notes is empty.", mark: .none))
     }
 
     /// A workspace's folder Sail may open but not search stays refused, beat after beat, until it

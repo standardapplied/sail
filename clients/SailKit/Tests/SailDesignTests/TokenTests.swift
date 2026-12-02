@@ -61,7 +61,7 @@ import Testing
 
     /// The chrome is the look's own ink over its canvas, never a colour of its own: 4 % of the ink in
     /// light (#EFF1F3 exactly: the owner's light chrome of 1 Dec, a step off the card as his frame's
-    /// #F4F4F4 is off its white), 7 % in dark (about the design's #1B1F23), and the rail's chosen
+    /// #F4F4F4 is off its white), 7 % in dark (about the design's #1B1F23), and the tab count's
     /// wash twice that; mixed here by hand, so a token set by value fails, and so does a change of
     /// the ink or the canvas the chrome does not follow.
     @Test(arguments: [("light", Look.light, 0.04), ("dark", Look.dark, 0.07), ("light contrasted", Look.light.contrasted(), 0.04), ("dark contrasted", Look.dark.contrasted(), 0.07)])
@@ -81,29 +81,43 @@ import Testing
 
     /// Paper and ink in the tokens, on the ink's grey chrome: the chrome's text reads at 14:1 and more; the
     /// only neutral fills are the pressed one, the loading placeholders and the Account view's header
-    /// disc; the wells and a person's initial beside a handle are outlines and ink, never filled, and
-    /// the rail's chosen item stands on the chrome's wash alone; the card has an outline only in
-    /// dark; the accent's only tints are the focus halo and selected text; errors are crimson, at
+    /// disc; the wells and a person's initial beside a handle are outlines and ink, never filled;
+    /// the card has an outline only in dark; the accent's only tints are the focus halo and selected text; errors are crimson, at
     /// least 20 degrees of hue from the accent.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark), ("light contrasted", Look.light.contrasted()), ("dark contrasted", Look.dark.contrasted())])
     func paperAndInkFillNothingAtRest(_ name: String, _ look: Look) {
         #expect(Self.contrast(look.text.rgb, look.chrome) >= 14, "\(name): text on the chrome is \(Self.contrast(look.text.rgb, look.chrome)):1")
-        #expect(look.railChosen.fill == Tint(look.chromeWash) && look.chrome != look.canvas, "\(name): the rail's chosen item is not on the chrome's wash")
+        #expect(look.chrome != look.canvas, "\(name): the chrome is the canvas")
         #expect(look.cardEdge == (look.palette.isDark ? look.separator : nil), "\(name): the card's outline is \(String(describing: look.cardEdge))")
         for (token, tint) in [("fillPressed", look.fillPressed), ("fillHover", look.fillHover)] {
             #expect(tint.rgb == look.ink && tint.alpha < 0.12, "\(name) \(token) is \(Self.said(tint))")
         }
-        for (role, mark) in [("railChosen", look.railChosen), ("well", look.well), ("wellChosen", look.wellChosen), ("avatar", look.avatar)] {
-            #expect(mark.fill == nil || role == "railChosen", "\(name): \(role) is filled")
+        for (role, mark) in [("well", look.well), ("wellChosen", look.wellChosen), ("avatar", look.avatar)] {
+            #expect(mark.fill == nil, "\(name): \(role) is filled")
             let ink = Self.over(mark.ink, look.surface)
             #expect(Self.contrast(ink, look.surface) >= 4.5, "\(name): \(role)'s ink is \(Self.contrast(ink, look.surface)):1")
         }
         #expect(look.wellChosen.edge == look.text && look.well.edge == look.separatorStrong, "\(name): the chosen well is not told apart by its ink outline")
-        #expect(look.barIdle == look.textTertiary, "\(name): a chosen row's bar without the keys is not the tertiary ink")
         let accentTints = [look.textSelection, look.focusHalo].filter { $0.rgb == look.accent }
         #expect(accentTints.count == 2 && look.textSelection.alpha < 1)
         let apart = abs(Self.hue(look.error) - Self.hue(look.accent))
         #expect(min(apart, 360 - apart) >= 20, "\(name) error is \(String(format: "%.1f", min(apart, 360 - apart)))° from the accent")
+    }
+
+    /// The chosen tile is the hover fill's ink at twice its strength, so on every ground a chosen
+    /// thing stands on (the chrome under the rail, the canvas, the panel's surface) the tile is as
+    /// far again over the hover fill as the hover fill is over the ground: at least 1.2:1 off the
+    /// ground and 1.1:1 off hover in light (1.23 and 1.11 on the chrome), 1.3 and 1.15 in dark
+    /// (1.41 and 1.20 on the chrome). It is never the accent.
+    @Test(arguments: [("light", Look.light, 1.2, 1.1), ("dark", Look.dark, 1.3, 1.15), ("light contrasted", Look.light.contrasted(), 1.2, 1.1), ("dark contrasted", Look.dark.contrasted(), 1.3, 1.15)])
+    func theChosenTileIsAStepOverHoverOnEveryGround(_ name: String, _ look: Look, _ offGround: Double, _ offHover: Double) {
+        #expect(look.fillChosen == Tint(look.fillHover.rgb, alpha: 2 * look.fillHover.alpha) && look.fillChosen.rgb != look.accent, "\(name): the tile is \(Self.said(look.fillChosen))")
+        for (groundName, ground) in [("chrome", look.chrome), ("canvas", look.canvas), ("surface", look.surface)] {
+            let tile = Self.over(look.fillChosen, ground), hover = Self.over(look.fillHover, ground)
+            let steps = (tile: Self.contrast(tile, ground), hover: Self.contrast(hover, ground), apart: Self.contrast(tile, hover))
+            #expect(steps.tile >= offGround && steps.apart >= offHover && steps.hover < steps.tile, "\(name) on the \(groundName): the tile is \(steps.tile):1 off it and \(steps.apart):1 off hover, hover \(steps.hover):1")
+            #expect(Self.contrast(Self.over(look.text, tile), tile) >= 4.5, "\(name) on the \(groundName): the chosen name on the tile")
+        }
     }
 
     /// The terminal's selection and idle cursor are fixed, opaque colours from the look: selected

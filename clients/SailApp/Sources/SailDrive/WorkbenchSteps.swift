@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import QuartzCore
+import SailControls
 import SailLook
 import SailShell
 import SailMeasures
@@ -911,7 +912,7 @@ extension Driver {
     /// shown drew a frame in its palette, within 5 s.
     func lookDrawn() async -> Bool {
         await waitUntil(5) {
-            let look = ShellApp.look(of: NSApp.effectiveAppearance), newSession = self.shell.workspaces.newSession
+            let look = Look.of(NSApp.effectiveAppearance), newSession = self.shell.workspaces.newSession
             return self.shell.look == look && (!newSession.isOpen || newSession.look == look) && self.shownTerminals.allSatisfy { pane in
                 pane.terminal.lastFrame.map { $0.colors.background == look.palette.background } ?? true
             }

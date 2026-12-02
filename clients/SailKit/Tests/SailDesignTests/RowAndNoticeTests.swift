@@ -8,59 +8,49 @@ import Testing
 
 /// Rows, tiles, banners, empty tiles and where a tooltip goes, as the component sheet draws them.
 @Suite struct RowAndNoticeTests {
-    /// On paper no row is filled at rest: chosen, it has the bar and its name at full weight; under
-    /// the pointer, its name at full weight and its actions; the create row open has the bar; refused,
-    /// nothing; under way, its progress line.
     /// The files tree's row, as the files mockup's third pass draws it: 24 pt, 6 pt in from both
     /// sides with 5 pt corners, its content 4 pt in and 12 pt further each level, 9 pt from its
-    /// trailing end (its ⋯ under the bar's), the 2 x 14 bar.
+    /// trailing end (its ⋯ under the bar's).
     @Test func theTreeRowIsTheFilesMockups() {
         let tree = RowStyle.tree
-        #expect([tree.height, tree.head, tree.margin, tree.leading, tree.trailing, tree.radius, tree.bar] == [24, 24, 6, 4, 9, 5, 14] && !tree.hairline)
+        #expect([tree.height, tree.head, tree.margin, tree.leading, tree.trailing, tree.radius] == [24, 24, 6, 4, 9, 5] && !tree.hairline)
         #expect(RowStyle.indent == 12)
     }
 
+    /// No row is filled at rest: chosen, it is on the chosen tile with its name at full weight;
+    /// under the pointer, its name at full weight and its actions; the create row open for a name is
+    /// drawn chosen; refused, nothing; under way, its progress line.
     @Test func eachRowStateIsTheSheets() {
         let rest = RowPaint(RowState())
-        #expect(!rest.bar && !rest.strong && !rest.actions && rest.fill(.light) == nil)
+        #expect(!rest.chosen && !rest.strong && !rest.actions && rest.fill(.light) == nil)
         let hovered = RowPaint(RowState(hovered: true))
-        #expect(!hovered.bar && hovered.strong && hovered.actions)
-        for chosen in [RowPaint(RowState(chosen: true)), RowPaint(RowState(chosen: true, emphasized: true, hovered: true))] {
-            #expect(chosen.bar && chosen.strong && chosen.actions, "the chosen row is not found by its bar and its weight")
+        #expect(!hovered.chosen && hovered.strong && hovered.actions)
+        for chosen in [RowPaint(RowState(chosen: true)), RowPaint(RowState(chosen: true, hovered: true))] {
+            #expect(chosen.chosen && chosen.strong && chosen.actions, "the chosen row is not found by its tile and its weight")
         }
-        #expect(RowPaint.naming.bar && !RowPaint.refused.bar && !RowPaint.refused.actions && RowPaint.creating.progress && RowPaint.creating.actions)
+        #expect(RowPaint.naming.chosen && !RowPaint.refused.chosen && !RowPaint.refused.actions && RowPaint.creating.progress && RowPaint.creating.actions)
     }
 
-    /// Only the row under the pointer is filled, with the hover fill (Mast's `--surface-hover`),
-    /// chosen or not; at rest, chosen, or drawn by a paint of its own, none is.
+    /// A chosen row is on the chosen tile, under the pointer or not; one under the pointer alone on
+    /// the hover fill (Mast's `--surface-hover`); at rest, refused or under way, none is filled.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func onlyTheRowUnderThePointerIsFilled(_ name: String, _ look: Look) {
-        for state in [RowState(hovered: true), RowState(chosen: true, emphasized: true, hovered: true)] {
-            #expect(RowPaint(state).fill(look) == look.fillHover, "\(name): \(state) is not filled")
+    func aChosenRowIsOnTheTileAndAHoveredOneOnTheHoverFill(_ name: String, _ look: Look) {
+        #expect(RowPaint(RowState(hovered: true)).fill(look) == look.fillHover, "\(name): the row under the pointer is not on the hover fill")
+        for paint in [RowPaint(RowState(chosen: true)), RowPaint(RowState(chosen: true, hovered: true)), .naming] {
+            #expect(paint.fill(look) == look.fillChosen, "\(name): \(paint) is not on the chosen tile")
         }
-        for paint in [RowPaint(RowState()), RowPaint(RowState(chosen: true, emphasized: true)), .naming, .refused, .creating] {
+        for paint in [RowPaint(RowState()), .refused, .creating] {
             #expect(paint.fill(look) == nil, "\(name): \(paint) is filled")
         }
     }
 
-    /// M1: the chosen row's bar says whether its list holds the keys, as macOS's selection does: in
-    /// the accent while it does, in the quiet `barIdle` while it does not; the create row's bar is
-    /// in the accent, its field holding the keys.
-    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func theBarSaysWhichListHoldsTheKeys(_ name: String, _ look: Look) {
-        let keys = RowPaint(RowState(chosen: true, emphasized: true)), away = RowPaint(RowState(chosen: true))
-        #expect(keys.bar && keys.keys && away.bar && !away.keys, "\(name): the bar does not tell the keys")
-        #expect(keys.barInk(look) == Tint(look.accent) && away.barInk(look) == look.barIdle && look.barIdle.rgb != look.accent, "\(name): \(keys.barInk(look)), \(away.barInk(look))")
-        #expect(RowPaint.naming.keys && RowPaint.naming.barInk(look) == Tint(look.accent))
-    }
-
     @Test func theTwoRowStylesAreTheSheets() {
         let sidebar = RowStyle.sidebar, list = RowStyle.list
-        #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius, sidebar.bar] == [30, 6, 6, 5, 14])
+        #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius] == [30, 6, 6, 5])
         #expect(list.head == 34 && sidebar.head == 30 && Look.Tracking.eyebrow == 0.2)
         #expect(sidebar.trailing == 6 && RowStyle.disclosure == 12 && RowStyle.gap == 7)
-        #expect([list.height, list.margin, list.leading, list.trailing, list.radius, list.bar] == [52, 0, 20, 12, 0, 24])
-        #expect(list.hairline && !sidebar.hairline && RowStyle.barWidth == 2)
+        #expect([list.height, list.margin, list.leading, list.trailing, list.radius] == [52, 0, 20, 12, 0])
+        #expect(list.hairline && !sidebar.hairline)
     }
 
     /// Every project's tile is the same outlined well (the owner, 19 Nov 2026): no fill, the strong
@@ -100,64 +90,70 @@ import Testing
 
     @Test func aTooltipGoesUnderItsAnchorCentred() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 500, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
-        #expect(place.side == .below && place.frame == CGRect(x: 356, y: 467, width: 120, height: 28) && place.arrow == 60)
+        #expect(place.side == .below && place.frame == CGRect(x: 356, y: 468, width: 120, height: 28))
     }
 
     @Test func aTooltipWithNoRoomBelowGoesAbove() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 10, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
-        #expect(place.side == .above && place.frame.minY == 47)
+        #expect(place.side == .above && place.frame.minY == 46)
     }
 
     /// Exactly enough room below the control is room: the chip goes below.
     @Test func exactlyEnoughRoomBelowIsRoom() {
-        let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 33, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
+        let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 32, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
         #expect(place.side == .below && place.frame.minY == 0)
     }
 
-    /// At the screen's edge the chip is kept inside and its arrow still points at the anchor.
-    @Test func aTooltipIsClampedToTheScreenItsArrowOnTheAnchor() {
+    /// At the screen's edge the chip is kept inside.
+    @Test func aTooltipIsClampedToTheScreen() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 975, y: 500, width: 24, height: 24), window: Self.wide, screen: Self.screen, beside: false)
-        #expect(place.frame.maxX == 1000 && place.arrow == 107)
+        #expect(place.frame.maxX == 1000)
         let left = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 0, y: 500, width: 10, height: 24), window: Self.wide, screen: Self.screen, beside: false)
-        #expect(left.frame.minX == 0 && left.arrow == TooltipPlacement.arrowInset)
+        #expect(left.frame.minX == 0)
     }
 
-    /// The keycap tooltip, value for value.
-    @Test func theTooltipIsTheSheets() {
-        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.leading, TooltipStyle.trailing, TooltipStyle.arrow, TooltipStyle.gap] == [6, 5, 9, 8, 8, 5])
-        #expect(TooltipStyle.shadows == [TooltipStyle.Shadow(y: 1, blur: 2, alpha: 0.12), TooltipStyle.Shadow(y: 6, blur: 16, alpha: 0.16)])
-        #expect([TooltipStyle.delay, TooltipStyle.warm, TooltipStyle.hintGap, TooltipStyle.keycapFill, TooltipStyle.keycapText, TooltipStyle.keycapRadius] == [0.6, 1, 8, 0.16, 0.88, 4])
-        #expect(TooltipStyle.keycapPadding.vertical == 2 && TooltipStyle.keycapPadding.horizontal == 5)
+    /// The tooltip's look, value for value: the card on each look's own pop surface, its hairline,
+    /// its shadow, much deeper in the dark look, words and key in that look's inks; its timing.
+    @Test func theTooltipIsItsStyle() {
+        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap] == [8, 8, 11, 4])
+        #expect([TooltipStyle.words, TooltipStyle.key, TooltipStyle.hintGap] == [13, 11, 10])
+        #expect([TooltipStyle.delay, TooltipStyle.warm, TooltipStyle.fade, TooltipStyle.rise] == [0.4, 1, 0.12, 2])
+        for look in [Look.light, .dark] {
+            #expect(TooltipStyle.ground(look) == Tint(look.surfacePop) && TooltipStyle.edge(look) == look.separator)
+            #expect(TooltipStyle.ink(look) == look.text && TooltipStyle.keyInk(look) == look.textTertiary)
+        }
+        #expect(TooltipStyle.shadows(.light) == [PopShadow.Layer(y: 6, blur: 18, color: Tint(0x0E1217, alpha: 0.14)), PopShadow.Layer(y: 1, blur: 2, color: Tint(0x0E1217, alpha: 0.10))])
+        #expect(TooltipStyle.shadows(.dark) == [PopShadow.Layer(y: 8, blur: 22, color: Tint(0x000000, alpha: 0.55)), PopShadow.Layer(y: 1, blur: 2, color: Tint(0x000000, alpha: 0.5))])
     }
 
     @Test func aFoldedTilesTooltipGoesBesideIt() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 70, y: 600, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: true)
-        #expect(place.side == .right && place.frame == CGRect(x: 107, y: 602, width: 120, height: 28) && place.arrow == 14)
+        #expect(place.side == .right && place.frame == CGRect(x: 106, y: 602, width: 120, height: 28))
     }
 
-    /// Right to left a rail item's chip goes to its left, the arrow on the chip's right edge.
+    /// Right to left a rail item's chip goes to its left.
     @Test func aBesideTooltipGoesLeftRightToLeft() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 900, y: 600, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: true, rightToLeft: true)
-        #expect(place.side == .left && place.frame == CGRect(x: 775, y: 602, width: 120, height: 28) && place.arrow == 14)
+        #expect(place.side == .left && place.frame == CGRect(x: 776, y: 602, width: 120, height: 28))
     }
 
-    /// Beside its anchor the chip still stays on the screen, across and up, its arrow on the anchor.
+    /// Beside its anchor the chip still stays on the screen, across and up.
     @Test func aBesideTooltipIsClampedToTheScreen() {
         let across = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 950, y: 400, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: true)
         #expect(across.frame.maxX == 1000 && across.frame.minY == 402)
         let up = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 70, y: 785, width: 20, height: 20), window: Self.wide, screen: Self.screen, beside: true)
-        #expect(up.frame.maxY == 800 && up.frame.minX == 95 && up.arrow == 23)
+        #expect(up.frame.maxY == 800 && up.frame.minX == 94)
         let down = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 70, y: -10, width: 20, height: 20), window: Self.wide, screen: Self.screen, beside: true)
-        #expect(down.frame.minY == 0 && down.arrow == TooltipPlacement.arrowInset / 2)
+        #expect(down.frame.minY == 0)
     }
 
     /// The chip stays 10 pt inside its window, as the design keeps it, before the screen's edge.
     @Test func aTooltipStaysTenPointsInsideItsWindow() {
         let window = CGRect(x: 100, y: 100, width: 600, height: 500)
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 640, y: 400, width: 24, height: 24), window: window, screen: Self.screen, beside: false)
-        #expect(place.frame.maxX == 690 && place.arrow == 82)
+        #expect(place.frame.maxX == 690)
         let left = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 104, y: 400, width: 24, height: 24), window: window, screen: Self.screen, beside: false)
-        #expect(left.frame.minX == 110 && left.arrow == TooltipPlacement.arrowInset)
+        #expect(left.frame.minX == 110)
         #expect(TooltipPlacement.windowInset == 10)
     }
 }

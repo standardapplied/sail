@@ -619,6 +619,12 @@ struct Step: Decodable {
     /// `[row, shot]`: the row's context menu popped up as a right-click shows it, the whole screen
     /// taken in both looks as `window/<shot>`, then the menu closed.
     var filesMenu: [String]?
+    /// The files panel's head says this root (Open as Root), within `seconds`.
+    var filesRoot: String?
+    /// Up One Level in the panel's head clicked; its head then says this root, within `seconds`.
+    var filesUp: String?
+    /// The panel's inner edge dragged this many points outward by the mouse, the panel as much wider.
+    var filesWiden: Double?
     /// The delete question asks this, within `seconds`.
     var filesAsks: String?
     /// The delete question answered by its button of this title, Delete or Cancel.
@@ -699,6 +705,10 @@ struct Step: Decodable {
     var quit: Bool?
     /// The whole screen in both looks, a sheet over the window included, saved as `window/<this>`.
     var shotScreen: String?
+    /// The whole screen in both looks with the tooltip of the window's control saying `tooltipOf` up,
+    /// saved as `window/<this>`.
+    var tooltipShot: String?
+    var tooltipOf: String?
     /// The focused pane's session kept for `listed`.
     var remember: Bool?
     /// The session `remember` kept is listed live by the host, or not, within `seconds`.

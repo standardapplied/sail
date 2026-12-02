@@ -22,11 +22,8 @@ final class WorkspaceLine: NSStackView {
     let stated: NSView?
     /// The owner's column; nil when narrow.
     let whose: NSView?
-    /// The owner's handle in full, on hover (a tracking area does not keep its owner).
+    /// The owner's handle in full, on hover, while cut.
     let ownerTip: Tooltip?
-    /// The name and the line under it in full, on hover, while cut.
-    let titleTip: Tooltip
-    let placeTip: Tooltip
     /// A shell's state in full on hover, while cut; nil for a workspace's words.
     let saidTip: Tooltip?
 
@@ -54,19 +51,17 @@ final class WorkspaceLine: NSStackView {
         place = NSTextField(labelWithAttributedString: NSAttributedString(string: below, attributes: [
             .font: mono.font(Look.Step.micro.points, .regular) as NSFont, .foregroundColor: NSColor(look.textTertiary),
         ]).cut(cut))
-        titleTip = Self.tip(name, look: look)
-        placeTip = Self.tip(below, look: look)
-        let tip = said.map { Self.tip($0, look: look) }
-        saidTip = tip
-        stated = said.map { Self.stated(state, $0, tip: tip, look: look) } ?? state.words(Look.Step.callout.points, look: look).map(NSTextField.init(labelWithAttributedString:))
+        let shell = said.map { Self.stated(state, $0, look: look) }
+        saidTip = shell?.tip
+        stated = shell?.view ?? state.words(Look.Step.callout.points, look: look).map(NSTextField.init(labelWithAttributedString:))
         self.ownerTip = ownerTip
         whose = narrow ? nil : Self.column(column, width: whoseWidth)
         super.init(frame: .zero)
-        for (label, tip) in [(title, titleTip), (place, placeTip)] {
+        for (label, words) in [(title, name), (place, below)] {
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
             label.setContentCompressionResistancePriority(Self.cutShort, for: .horizontal)
-            tip.attach(to: label, saying: label.stringValue)
+            label.tipWhenCut(words)
         }
         place.isHidden = below.isEmpty
         let words = NSStackView(views: [title, place])
@@ -139,11 +134,7 @@ final class WorkspaceLine: NSStackView {
         }
     }
 
-    private static func tip(_ words: String, look: Look) -> Tooltip {
-        let tip = Tooltip(words, look: look, mono: nil)
-        tip.onlyWhenCut = true
-        return tip
-    }
+
 
     /// A column `width` wide holding `view` at its start, never past its end.
     private static func column(_ view: NSView?, width: Double) -> NSView {
@@ -173,18 +164,18 @@ final class WorkspaceLine: NSStackView {
     }
 
     /// A state as the left panel's square says it, with `words` after it ("Running"), cut at their
-    /// end where the column is narrower, in full on `tip`.
-    private static func stated(_ state: RunState, _ words: String, tip: Tooltip?, look: Look) -> NSView {
+    /// end where the column is narrower, in full on its tooltip.
+    private static func stated(_ state: RunState, _ words: String, look: Look) -> (view: NSView, tip: Tooltip?) {
         let square = StateSquare()
         square.paint(state, look: look)
         square.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: SidebarRowCell.square), square.heightAnchor.constraint(equalToConstant: SidebarRowCell.square)])
         let label = stateWords(words, look: look)
-        tip?.attach(to: label, saying: words)
+        label.tipWhenCut(words)
         let row = NSStackView(views: [square, label])
         row.spacing = SidebarRowCell.squareGap
         row.alignment = .centerY
-        return row
+        return (row, label.tooltip)
     }
 
     /// A state's words, secondary, their figures all one width, so every exit and time of as many
@@ -209,7 +200,7 @@ final class WorkspaceLine: NSStackView {
 
     /// The owner's column: a person's initial and handle, cut at its end in the column, in full on
     /// hover; an inactive account or no one in the tertiary ink, with no initial.
-    private static func owner(_ owner: WorkspacesModel.Owner, look: Look) -> (view: NSView, tip: Tooltip) {
+    private static func owner(_ owner: WorkspacesModel.Owner, look: Look) -> (view: NSView, tip: Tooltip?) {
         let person: String? = switch owner {
         case let .person(handle): handle
         case .inactive, .nobody: nil
@@ -220,16 +211,14 @@ final class WorkspaceLine: NSStackView {
         name.lineBreakMode = .byTruncatingTail
         name.maximumNumberOfLines = 1
         name.setContentCompressionResistancePriority(cutShort, for: .horizontal)
-        let tooltip = Tooltip(said(owner), look: look, mono: nil)
-        tooltip.onlyWhenCut = true
-        tooltip.attach(to: name, saying: said(owner))
+        name.tipWhenCut(said(owner))
         var views: [NSView] = person.map { [Initial($0, look: look)] } ?? []
         views.append(name)
         let row = NSStackView(views: views)
         row.spacing = 7
         row.alignment = .centerY
         row.setClippingResistancePriority(.defaultLow, for: .horizontal)
-        return (row, tooltip)
+        return (row, name.tooltip)
     }
 }
 

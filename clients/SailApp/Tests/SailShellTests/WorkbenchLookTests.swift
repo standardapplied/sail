@@ -18,11 +18,11 @@ import Testing
         ExitWatch.install()
     }
 
-    static func shell(_ look: Look) throws -> ShellApp {
+    static func shell(_ look: Look, defaults: UserDefaults? = nil) throws -> ShellApp {
         let folder = FileManager.default.temporaryDirectory.appending(path: "sail-tabs-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let passkey = SoftwarePasskey(file: folder.appending(path: "passkey.json"))
-        return try ShellApp(fonts: LookTests.fonts, helper: nil, look: look, passkeys: { _ in passkey }, defaults: ReattachTests.defaults())
+        return try ShellApp(fonts: LookTests.fonts, helper: nil, look: look, passkeys: { _ in passkey }, defaults: defaults ?? ReattachTests.defaults())
     }
 
     static func items() -> [TabStrip.Item] {
@@ -59,21 +59,21 @@ import Testing
                 "\(name): a hovered tab is not its shape at half strength")
         #expect(!other.close.isHidden)
         for button in [selected.close, other.close, strip.add] {
-            #expect(!button.isBordered, "\(name): \(button.toolTip ?? "") draws the system's bezel")
-            #expect(button.focusRingType == .none, "\(name): \(button.toolTip ?? "") draws the system's focus ring")
-            #expect(button.contentTintColor == nil && button.image?.isTemplate == false, "\(name): \(button.toolTip ?? "") is a tinted template")
+            #expect(!button.isBordered, "\(name): \(button.tip ?? "") draws the system's bezel")
+            #expect(button.focusRingType == .none, "\(name): \(button.tip ?? "") draws the system's focus ring")
+            #expect(button.contentTintColor == nil && button.image?.isTemplate == false, "\(name): \(button.tip ?? "") is a tinted template")
             let symbol = button === strip.add ? "plus" : "xmark"
-            #expect(button.image === TabButton.symbol(symbol, accessibility: button.toolTip ?? "", colour: look.textSecondary), "\(name): \(button.toolTip ?? "") is not textSecondary")
+            #expect(button.image === TabButton.symbol(symbol, accessibility: button.tip ?? "", colour: look.textSecondary), "\(name): \(button.tip ?? "") is not textSecondary")
             #expect(button.keyEquivalent.isEmpty)
-            #expect(button.layer?.borderWidth == 0, "\(name): \(button.toolTip ?? "") is ringed unfocused")
+            #expect(button.layer?.borderWidth == 0, "\(name): \(button.tip ?? "") is ringed unfocused")
             #expect(button.becomeFirstResponder())
-            #expect(button.layer?.borderWidth == 2, "\(name): \(button.toolTip ?? "") shows no keyboard focus")
-            #expect(button.layer?.borderColor == NSColor(look.accent).cgColor, "\(name): \(button.toolTip ?? "")'s focus is not the accent")
+            #expect(button.layer?.borderWidth == 2, "\(name): \(button.tip ?? "") shows no keyboard focus")
+            #expect(button.layer?.borderColor == NSColor(look.accent).cgColor, "\(name): \(button.tip ?? "")'s focus is not the accent")
             #expect(button.resignFirstResponder())
             #expect(button.layer?.borderWidth == 0)
         }
         #expect(selected.label.font == NSFont.systemFont(ofSize: 13, weight: .semibold))
-        #expect(selected.toolTip == "api")
+        #expect(selected.tip == "api")
         #expect(!selected.mouseDownCanMoveWindow && strip.mouseDownCanMoveWindow, "\(name): a tab moves the window, or the strip's empty part does not")
         #expect(strip.accessibilityRole() == .tabGroup)
         #expect(selected.accessibilityRole() == .radioButton)

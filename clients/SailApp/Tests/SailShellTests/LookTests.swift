@@ -114,8 +114,8 @@ import Testing
     /// The Mac's Increase Contrast gives the contrasted look, in either appearance; off, the look itself.
     @MainActor @Test func increaseContrastGivesTheContrastedLook() throws {
         let light = try #require(NSAppearance(named: .aqua)), dark = try #require(NSAppearance(named: .darkAqua))
-        #expect(ShellApp.look(of: light, contrast: true) == Look.light.contrasted() && ShellApp.look(of: dark, contrast: true) == Look.dark.contrasted())
-        #expect(ShellApp.look(of: light, contrast: false) == .light && ShellApp.look(of: dark, contrast: false) == .dark)
+        #expect(Look.of(light, contrast: true) == Look.light.contrasted() && Look.of(dark, contrast: true) == Look.dark.contrasted())
+        #expect(Look.of(light, contrast: false) == .light && Look.of(dark, contrast: false) == .dark)
     }
 
     @Test func noSourceOfTheAppNamesTheSystemAccent() throws {
@@ -224,6 +224,63 @@ import Testing
         return Double(last - first + 1) / scale
     }
 
+    /// The rail's chosen item, each in turn, both looks, both directions, at 1x and 2x: one item,
+    /// on the chosen tile `air` in from both sides, its icon in full ink and the others' quiet; one
+    /// under the pointer on the lighter hover fill, the third bare; the rail holds its tiles and
+    /// buttons and nothing else, and no tile has an accent pixel. Each tile's own layer is drawn on
+    /// the chrome, as a rail outside a shown window composites no subview's layer.
+    @MainActor @Test(arguments: [("dark", Look.dark), ("light", Look.light)])
+    func theRailsChosenItemIsAQuietTile(_ name: String, _ look: Look) throws {
+        func over(_ tint: Tint) -> RGB {
+            tint.rgb.blended(toward: look.chrome, by: 1 - tint.alpha)
+        }
+        func apart(_ one: RGB, _ other: RGB) -> Int {
+            [abs(Int(one.red) - Int(other.red)), abs(Int(one.green) - Int(other.green)), abs(Int(one.blue) - Int(other.blue))].max() ?? 0
+        }
+        let (tile, hover) = (over(look.fillChosen), over(look.fillHover))
+        #expect(apart(tile, look.chrome) >= 2 * apart(hover, look.chrome) - 1 && apart(tile, hover) >= 6, "\(name): the tile \(tile), hover \(hover) and the chrome \(look.chrome) are not a step apart each")
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            let rail = Rail(look: look)
+            rail.userInterfaceLayoutDirection = direction
+            rail.frame = NSRect(x: 0, y: 0, width: rail.width, height: 400)
+            let washes = try Rail.Item.allCases.map { try #require(rail.wash($0)) }
+            #expect(rail.subviews.allSatisfy { view in view is RailButton || washes.contains { $0 === view } }, "\(name): the rail holds \(rail.subviews.map { type(of: $0) })")
+            for item in Rail.Item.allCases {
+                rail.show(item)
+                let other = try #require(Rail.Item.allCases.first { $0 != item }), pointed = try #require(rail.button(other) as? RailButton)
+                Hover.put(over: pointed, true)
+                defer { Hover.put(over: pointed, false) }
+                rail.layoutSubtreeIfNeeded()
+                let filled = Rail.Item.allCases.filter { rail.wash($0)?.layer?.backgroundColor == NSColor(look.fillChosen).cgColor }
+                #expect(rail.selected == item && filled == [item], "\(name) \(item): the chosen tile is under \(filled)")
+                for each in Rail.Item.allCases {
+                    let ink = each == item || each == other ? look.text : look.textSecondary
+                    #expect(rail.button(each)?.image === SymbolInk.image(each.symbol, points: each.points, weight: .regular, colour: ink, accessibility: each.title), "\(name) \(item): \(each)'s icon is not in its ink")
+                }
+                let chosen = try #require(rail.wash(item)).frame
+                #expect(near(chosen.minX, Rail.air) && near(rail.width - Double(chosen.maxX), Rail.air), "\(name) \(item) \(direction): the tile \(chosen) keeps no \(Rail.air) pt of chrome from the rail's sides")
+                for each in Rail.Item.allCases {
+                    let wanted = each == item ? tile : each == other ? hover : look.chrome
+                    let wash = try #require(rail.wash(each)), side = Double(wash.bounds.width)
+                    for scale in [1.0, 2.0] {
+                        let drawn = try JoinedTabTests.Drawn(try #require(wash.layer), size: wash.bounds.size, shift: 0, scale: scale, ground: look.chrome, row: look.chrome)
+                        let middle = drawn.at(side / 2, side / 2), corner = drawn.at(0, 0)
+                        #expect(apart(middle, wanted) <= 2, "\(name) \(item) \(direction) at \(scale)x: \(each)'s tile is \(middle), not \(wanted)")
+                        #expect(each != item || apart(corner, look.chrome) < apart(tile, look.chrome), "\(name) \(item) at \(scale)x: the tile's corner \(corner) is not rounded")
+                        var accented = 0
+                        for x in stride(from: 0.0, to: side, by: 1 / scale) {
+                            for y in stride(from: Look.hairline, to: side, by: 1 / scale) {
+                                let pixel = drawn.at(x, y)
+                                if Int(pixel.red) - Int(pixel.green) >= 12 && Int(pixel.red) - Int(pixel.blue) >= 18 { accented += 1 }
+                            }
+                        }
+                        #expect(accented == 0, "\(name) \(item) at \(scale)x: \(accented) accent pixels in \(each)'s tile")
+                    }
+                }
+            }
+        }
+    }
+
     /// A: the title bar is transparent over a full-size content view, the platform's buttons in
     /// place; under it the rail is clear over the chrome, one flat fill, and the row beside it in the
     /// account's surface, or for "This Mac" in the tabs' `chrome` (the layers' own colours; the drive
@@ -246,14 +303,11 @@ import Testing
         #expect(window.contentLayoutRect.height < content.bounds.height, "\(name): the content view does not reach under the title bar")
         #expect(shell.rail.layer?.backgroundColor == NSColor.clear.cgColor, "\(name): the rail hides the chrome")
         shell.select(.sessions)
-        let chosen = try #require(shell.rail.bar(.sessions))
-        #expect(!chosen.isHidden && chosen.layer?.backgroundColor == NSColor(look.accent).cgColor, "\(name): the rail's chosen item has no accent bar, as a tab's")
-        #expect(shell.rail.drawnMarks == [.accentLine], "\(name): the rail's chosen item draws \(shell.rail.drawnMarks), not one accent bar on ink")
         shell.window.contentView?.layoutSubtreeIfNeeded()
         let wash = try #require(shell.rail.chosenWash)
         let row = Double(content.bounds.height - window.contentLayoutRect.maxY)
         #expect(near(shell.rail.frame.width, row) && near(shell.rail.width, row), "\(name): the rail is \(shell.rail.frame.width) pt wide, the title row \(row) pt tall")
-        #expect(near(wash.size.width, row - 8) && near(wash.size.height, row - 8) && wash.colour == NSColor(Tint(look.chromeWash)).cgColor, "\(name): the rail's chosen wash is \(wash)")
+        #expect(near(wash.size.width, row - 8) && near(wash.size.height, row - 8) && wash.colour == NSColor(look.fillChosen).cgColor, "\(name): the rail's chosen tile is \(wash)")
         let washed = try #require(shell.rail.wash(.sessions)).frame
         #expect(near(washed.minX, 4) && near(row - washed.maxX, 4), "\(name): the chosen wash \(washed) keeps no 4 pt of chrome from the rail's sides")
         for item in Rail.Item.allCases {
@@ -276,8 +330,8 @@ import Testing
         window.styleMask.insert(.fullSizeContentView)
         shell.placeTheStrip(fullScreen: false)
         let sessions = try #require(shell.rail.button(.sessions))
-        #expect(sessions.toolTip == "Sessions" && NSImage(systemSymbolName: "apple.terminal.on.rectangle", accessibilityDescription: nil) != nil, "\(name): the rail's second item is \(sessions.toolTip ?? "")")
-        #expect(sessions.image === SymbolInk.image("apple.terminal.on.rectangle", points: 17, weight: .regular, colour: look.railChosen.ink, accessibility: "Sessions"), "\(name): Sessions is not the stacked terminals")
+        #expect(sessions.tip == "Sessions" && NSImage(systemSymbolName: "apple.terminal.on.rectangle", accessibilityDescription: nil) != nil, "\(name): the rail's second item is \(sessions.tip ?? "")")
+        #expect(sessions.image === SymbolInk.image("apple.terminal.on.rectangle", points: 17, weight: .regular, colour: look.text, accessibility: "Sessions"), "\(name): Sessions is not the stacked terminals")
         let widths = Rail.Item.allCases.compactMap { shell.rail.button($0)?.image.map(Self.inkWidth) }
         let neighbours = [widths.first, widths.last].compactMap(\.self), drawn = widths.count == 3 ? widths[1] : 0
         #expect(drawn <= (neighbours.max() ?? 0) + 0.5 && drawn >= (neighbours.min() ?? 0) - 0.5, "\(name): the rail's icons draw \(widths) pt wide")

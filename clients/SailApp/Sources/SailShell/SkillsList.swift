@@ -4,7 +4,7 @@ import SailControls
 import SailLook
 
 /// The / list (4h): the session's skills, then its other commands, under their eyebrows, the row
-/// chosen in the soft accent fill, the one under the pointer on a row's hover fill, also as the
+/// chosen on a list row's chosen tile, the one under the pointer on its hover fill, also as the
 /// list scrolls under a still pointer; ↑↓ move, ⏎ or a click picks, and past eight rows it scrolls.
 /// It floats over the conversation on the pop surface and shadow; the field keeps the keys.
 @MainActor
@@ -117,7 +117,7 @@ final class SkillsList: NSView {
         onPick(listed[chosen])
     }
 
-    /// Each row's slash and name in ink, the chosen one in the soft accent fill.
+    /// Each row's slash and name in ink.
     private func paintChosen() {
         for (index, row) in rows.enumerated() {
             let said = NSMutableAttributedString(string: "/  ", attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor(ink.look.textTertiary)])
@@ -127,11 +127,12 @@ final class SkillsList: NSView {
         paintFills()
     }
 
-    /// The chosen row in the soft accent fill, the one under the pointer on the hover fill.
+    /// A list row's fills: the chosen row on the chosen tile, the one under the pointer on the hover
+    /// fill.
     private func paintFills() {
         let pointed = pointed
         for (index, row) in rows.enumerated() {
-            let fill = index == chosen ? ink.look.fillSelected : RowPaint(RowState(hovered: index == pointed)).fill(ink.look)
+            let fill = RowPaint(RowState(chosen: index == chosen, hovered: index == pointed)).fill(ink.look)
             row.layer?.backgroundColor = fill.map { NSColor($0).cgColor }
         }
     }

@@ -349,12 +349,13 @@ import Testing
         window.contentView = cell
         window.orderFront(nil)
         let own = try #require(plus.tooltip)
-        try #require(cell.tooltip.shows, "the cut host has no tooltip")
-        cell.tooltip.show()
+        let head = try #require(cell.tooltip)
+        try #require(head.shows, "the cut host has no tooltip")
+        head.show()
         own.show()
-        #expect(own.isShown && !cell.tooltip.isShown, "the + said \(own.isShown), the head \(cell.tooltip.isShown)")
-        cell.tooltip.show()
-        #expect(cell.tooltip.isShown && !own.isShown, "the head said \(cell.tooltip.isShown), the + \(own.isShown)")
+        #expect(own.isShown && !head.isShown, "the + said \(own.isShown), the head \(head.isShown)")
+        head.show()
+        #expect(head.isShown && !own.isShown, "the head said \(head.isShown), the + \(own.isShown)")
         let middle = NSPoint(x: plus.frame.midX, y: plus.frame.midY)
         #expect(cell.hitTest(cell.convert(middle, to: cell.superview)) === plus, "a click on the + lands on \(String(describing: cell.hitTest(cell.convert(middle, to: cell.superview))))")
     }

@@ -406,7 +406,7 @@ import Testing
         let long = try Self.cell("harbor/\(Self.longest)", in: view.panel).cell, dock = try Self.cell("harbor/dock", in: view.panel).cell
         let style = long.label.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
         #expect(style?.lineBreakMode == .byTruncatingMiddle && long.label.frame.maxX <= long.bounds.maxX + 0.5, "the name runs to \(long.label.frame.maxX) in \(long.bounds.width)")
-        #expect(long.nameTip?.text == Self.longest && long.nameTip?.shows == true, "the cut name is not said whole on hover")
-        #expect(dock.nameTip?.shows == false, "dock, whole, says itself again on hover")
+        #expect(long.label.tooltip?.text == Self.longest && long.label.tooltip?.shows == true, "the cut name is not said whole on hover")
+        #expect(dock.label.tooltip?.shows == false, "dock, whole, says itself again on hover")
     }
 }

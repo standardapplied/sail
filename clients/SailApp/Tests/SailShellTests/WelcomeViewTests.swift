@@ -566,7 +566,7 @@ final class Reached: Sendable {
         let buttons = try Rail.Item.allCases.map { try #require(shell.rail.button($0)) }
         #expect(buttons.allSatisfy { !$0.isHidden }, "signed out, an item is off the rail")
         let order = buttons.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
-        #expect(order.map { $0.toolTip ?? "" } == ["Workspaces", "Sessions", "Account"] && order.map { $0.accessibilityLabel() ?? "" } == ["Workspaces", "Sessions", "Account"])
+        #expect(order.map { $0.tip ?? "" } == ["Workspaces", "Sessions", "Account"] && order.map { $0.accessibilityLabel() ?? "" } == ["Workspaces", "Sessions", "Account"])
         #expect(Rail.Item.sessions.rawValue == "sessions")
     }
 

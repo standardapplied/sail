@@ -1,6 +1,7 @@
 import AppKit
 import SailAccount
 import SailAPI
+import SailControls
 import SailLook
 import SailTerminal
 import SailTerminalView
@@ -77,14 +78,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Self.takeRememberedAppearance(from: .standard)
         try self.init(
             fonts: resources.appending(path: "Fonts"), helper: FileManager.default.isExecutableFile(atPath: helper) ? helper : nil,
-            look: Self.look(of: NSApplication.shared.effectiveAppearance), passkeys: passkeys, connect: connect, longPoll: longPoll, vault: vault
+            look: Look.of(NSApplication.shared.effectiveAppearance), passkeys: passkeys, connect: connect, longPoll: longPoll, vault: vault
         )
-    }
-
-    /// The look the appearance names, contrasted while the Mac's Increase Contrast is on.
-    public static func look(of appearance: NSAppearance, contrast: Bool = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast) -> Look {
-        let look: Look = appearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? .light : .dark
-        return contrast ? look.contrasted() : look
     }
 
     init(
@@ -109,6 +104,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } catch {
             throw .resources("the app's fonts cannot be read: \(error)")
         }
+        TooltipChip.serif = title
         if let host {
             thisMac = try WorkbenchView(fonts: fonts, host: host, look: look, defaults: defaults, home: home)
         } else {
@@ -129,12 +125,12 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     public func applicationDidFinishLaunching(_: Notification) {
         NSApp.mainMenu = menu()
         appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] application, _ in
-            MainActor.assumeIsolated { self?.apply(Self.look(of: application.effectiveAppearance)) }
+            MainActor.assumeIsolated { self?.apply(Look.of(application.effectiveAppearance)) }
         }
         contrastWatch = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.apply(Self.look(of: NSApp.effectiveAppearance)) }
+            MainActor.assumeIsolated { self?.apply(Look.of(NSApp.effectiveAppearance)) }
         }
         if let visible = (window.screen ?? NSScreen.main)?.visibleFrame { window.setFrame(Self.fitted(window.frame, in: visible), display: false) }
         window.center()

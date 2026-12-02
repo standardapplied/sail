@@ -562,7 +562,7 @@ import Testing
         view.layoutSubtreeIfNeeded()
         let rows = view.skills.rows, second = view.skills.convert(NSPoint(x: rows[1].bounds.midX, y: rows[1].bounds.midY), from: rows[1])
         Hover.put(over: view.skills, at: second)
-        #expect(view.skills.pointed == 1 && rows[1].layer?.backgroundColor == NSColor(view.look.fillHover).cgColor && rows[0].layer?.backgroundColor == NSColor(view.look.fillSelected).cgColor, "the row under the pointer is not on the hover fill")
+        #expect(view.skills.pointed == 1 && rows[1].layer?.backgroundColor == NSColor(view.look.fillHover).cgColor && rows[0].layer?.backgroundColor == NSColor(view.look.fillChosen).cgColor, "the row under the pointer is not on the hover fill")
         Hover.put(over: view.skills, false)
         _ = view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.moveDown(_:)))
         _ = view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:)))

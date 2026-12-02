@@ -924,12 +924,13 @@ import Testing
         #expect(view.local.text.contains("Shell 2 · Running") && listed.contains(sail) && !listed.contains(notes), "the page says \(view.local.text), the panel lists \(listed)")
     }
 
-    /// The selected tab's files panel shows workspace `name`'s tree at `path`, its header, the
-    /// tree and the bar's words agreeing, within 10 s.
+    /// The selected tab's files panel shows workspace `name`'s tree at `path`, its header saying
+    /// the path, the tree and the bar's words agreeing, within 10 s.
     static func filesAgree(_ bench: WorkbenchView, _ name: String, _ path: String) async -> Bool {
-        await RunnerTabTests.until(10) {
+        let shown = LocalWorkspaces.shown(path, home: bench.locals.home)
+        return await RunnerTabTests.until(10) {
             guard let tab = bench.model.selectedTab, let panel = FilesPanelTests.panel(bench), !panel.isHidden else { return false }
-            return panel.tree.root == FileName(path) && panel.tree.rootName == name && bench.bar.root.stringValue == name && bench.barWords(of: tab).place.hasPrefix(name + " · ")
+            return panel.tree.root == FileName(path) && panel.tree.rootName == shown && bench.bar.root.stringValue == shown && bench.barWords(of: tab).place.hasPrefix(name + " · ")
         }
     }
 
@@ -1086,7 +1087,7 @@ import Testing
         bench.toggleFiles(nil)
         let panel = try #require(FilesPanelTests.panel(bench))
         panel.close()
-        panel.source = { PrivacyRefused() }
+        panel.source = { _ in PrivacyRefused() }
         panel.open()
         let said = await RunnerTabTests.until(10) { panel.shownLine?.words == "Sail may not read Documents." && !panel.line.button.isHidden }
         #expect(said && panel.line.button.title == "Open Settings" && panel.tree.onThisMac, "the line says \(panel.shownLine?.words ?? "nothing"), its button \(panel.line.button.title)")
@@ -1422,19 +1423,19 @@ import Testing
         bench.toggleFiles(nil)
         let panel = try #require(FilesPanelTests.panel(bench), "no files panel for a local tab")
         try #require(await RunnerTabTests.until(10) { panel.tree.folders[panel.tree.root]?.entries.contains { $0.name == "notes.md" } == true }, "the folder was not listed")
-        #expect(!bench.bar.root.isHidden && bench.bar.root.stringValue == "sail" && panel.tree.onThisMac, "the bar names \(bench.bar.root.stringValue)")
+        #expect(!bench.bar.root.isHidden && bench.bar.root.stringValue == "~/sail" && panel.tree.onThisMac, "the bar names \(bench.bar.root.stringValue)")
         #expect(panel.rowActions(FileName(sail + "/notes.md")).map(\.title) == ["New File", "New Folder", "Rename", "Reveal in Terminal", "Delete"] && panel.list.moves != nil)
-        #expect(bench.bar.rootTip.text == "sail" && !bench.bar.rootTip.shows, "a whole name's tooltip shows")
+        #expect(bench.bar.root.tip == "~/sail" && bench.bar.root.tooltip?.shows != true, "a whole path's tooltip shows")
         let long = "a-folder-whose-name-runs-far-past-the-files-panels-header"
         try FileManager.default.createDirectory(atPath: bench.locals.home + "/" + long, withIntermediateDirectories: false)
         try await Self.add([long], to: bench.locals)
         bench.openShell(in: bench.locals.home + "/" + long)
         try #require(await RunnerTabTests.until(10) { Self.titles(bench).last == long }, "\(Self.titles(bench))")
         bench.toggleFiles(nil)
-        try #require(await RunnerTabTests.until(10) { !bench.bar.root.isHidden && bench.bar.root.stringValue == long }, "the bar names \(bench.bar.root.stringValue)")
+        try #require(await RunnerTabTests.until(10) { !bench.bar.root.isHidden && bench.bar.root.stringValue == "~/" + long }, "the bar names \(bench.bar.root.stringValue)")
         bench.bar.layoutSubtreeIfNeeded()
-        #expect(bench.bar.root.frame.width < bench.bar.root.intrinsicContentSize.width && bench.bar.rootTip.text == long && bench.bar.rootTip.shows, "a cut name has no tooltip")
-        #expect(bench.bar.placeTip.text == "\(long) · ~/\(long)" && bench.bar.placeTip.shows == (bench.bar.place.frame.width < bench.bar.place.intrinsicContentSize.width))
+        #expect(bench.bar.root.frame.width < bench.bar.root.intrinsicContentSize.width && bench.bar.root.tip == "~/" + long && bench.bar.root.tooltip?.shows == true, "a cut path has no tooltip")
+        #expect(bench.bar.place.tip == "\(long) · ~/\(long)" && bench.bar.place.tooltip?.shows == (bench.bar.place.frame.width < bench.bar.place.intrinsicContentSize.width))
     }
 
     /// A local workspace's tree makes, renames, moves and deletes on the disk by the File menu's
@@ -1477,7 +1478,7 @@ import Testing
         #expect(question.title.stringValue == "Delete docs and everything in it?" && question.body.stringValue == "This cannot be undone.")
         question.confirm.performClick(nil)
         let deleted = await RunnerTabTests.until(10) { !FileManager.default.fileExists(atPath: sail + "/docs") && panel.tree.rows.isEmpty }
-        #expect(deleted && [nil, "sail is empty.", "sail is empty. ⌥⌘N makes a file."].contains(panel.shownLine?.words), "the delete left \(panel.tree.rows.map(\.name)), said \(panel.shownLine?.words ?? "nothing")")
+        #expect(deleted && [nil, "~/sail is empty.", "~/sail is empty. ⌥⌘N makes a file."].contains(panel.shownLine?.words), "the delete left \(panel.tree.rows.map(\.name)), said \(panel.shownLine?.words ?? "nothing")")
     }
 
     /// New Shell waits for its folder's look, however long macOS's question takes, its button and
@@ -1626,5 +1627,9 @@ final class PrivacyRefused: FilesSource {
 
     func close() {
         sink.finish()
+    }
+
+    func reaches(_: FileName) -> Bool {
+        true
     }
 }

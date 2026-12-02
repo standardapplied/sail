@@ -560,7 +560,7 @@ actor Desk: Transport {
         #expect(!pane.text.contains("Connected"), "Connected said on a connected account: \(pane.text)")
         #expect(pane.disc.drawn == pane.look.headerAvatar && pane.disc.drawn.fill != nil, "the disc is not the page's filled one: \(pane.disc.drawn)")
         #expect(pane.text.hasPrefix("Uday\nuday@example.com\n127.0.0.1:7979\nSigned in · 29 days left\n"), "\(pane.text)")
-        #expect(pane.planeRow.detail.toolTip?.hasPrefix("Until ") == true, "the end's day and time are not the line's tooltip: \(pane.planeRow.detail.toolTip ?? "none")")
+        #expect(pane.planeRow.detail.tip?.hasPrefix("Until ") == true, "the end's day and time are not the line's tooltip: \(pane.planeRow.detail.tip ?? "none")")
     }
 
     /// Sign Out stands at the head's trailing edge, level with the name, where the other pages put

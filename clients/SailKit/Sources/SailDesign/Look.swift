@@ -37,8 +37,8 @@ public struct Tint: Hashable, Sendable {
 /// Mast's; terracotta never means a status or an error. Inside the card the look is paper and
 /// ink, as the website's, on a neutral grey chrome made of that same ink: nothing is filled at rest
 /// but the one primary action; structure is hairlines and mono
-/// eyebrows; a chosen thing is full-weight ink with the terracotta bar. Terracotta marks only where a
-/// person acts (the caret, the cursor with the keys, focus, a link's underline, the chosen bar), and
+/// eyebrows; a chosen thing is full-weight ink on the neutral chosen tile. Terracotta marks only where
+/// a person acts (the caret, the cursor with the keys, focus, a link's underline), never a choice, and
 /// red (crimson) means wrong or destroys. The accent's tint is only under selected text and in the
 /// focus halo.
 public struct Look: Equatable, Sendable {
@@ -101,8 +101,7 @@ public struct Look: Equatable, Sendable {
         canvas.blended(toward: text.rgb, by: chromeInk)
     }
 
-    /// The chrome one step off, under the rail's chosen item alone: the same ink at twice the
-    /// strength.
+    /// The chrome one step off, under the tab strip's count: the same ink at twice the strength.
     public var chromeWash: RGB {
         canvas.blended(toward: text.rgb, by: 2 * chromeInk)
     }
@@ -150,7 +149,15 @@ public struct Look: Equatable, Sendable {
         InkMark(fill: Tint(inverse), ink: Tint(onInverse), edge: nil)
     }
 
-    /// A chosen row and the current option: the accent's soft fill.
+    /// Under a chosen thing (the rail's item, a list's row): the hover fill's ink at twice its
+    /// strength, so the tile stands as far again over hover as hover over its ground, on the chrome
+    /// as on the card; neutral, as the accent marks what acts, never what is chosen.
+    public var fillChosen: Tint {
+        Tint(fillHover.rgb, alpha: 2 * fillHover.alpha)
+    }
+
+    /// A question's chosen answer in the chat (4d): the accent's soft fill under its accent hairline,
+    /// as a checked choice is the person's act.
     public var fillSelected: Tint {
         Tint(accent, alpha: palette.isDark ? 0.16 : 0.12)
     }
@@ -158,18 +165,6 @@ public struct Look: Equatable, Sendable {
     /// The rail's user button while its menu is open: outlined in the secondary ink.
     public var railOpen: InkMark {
         InkMark(fill: nil, ink: text, edge: textSecondary)
-    }
-
-    /// A chosen row's bar while its list does not hold the keys: quiet ink, as macOS draws an
-    /// unemphasized selection; the accent marks only the list that does.
-    public var barIdle: Tint {
-        textTertiary
-    }
-
-    /// The rail's chosen item: the chrome's wash under its icon in full ink; the bar beside it says
-    /// which.
-    public var railChosen: InkMark {
-        InkMark(fill: Tint(chromeWash), ink: text, edge: nil)
     }
 
     /// A project's letter well: an outline in the strong hairline, its letter quiet.
