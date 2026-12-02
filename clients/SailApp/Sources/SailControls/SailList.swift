@@ -1428,9 +1428,10 @@ final class RowActions: NSView {
 /// A row's menu, its actions in order with a separator before each group: a destructive one
 /// (Delete, Remove) in the look's error ink, in the highlight's own text colour while it is
 /// highlighted, where red on the selection reads badly, and in the disabled ink while it cannot
-/// be done, as AppKit greys no title that carries its own colour. The menu is AppKit's, so its highlight is the
-/// system's accent, not the look's; its words are always its action's, set whole each time, since
-/// clearing an attributed title clears the title with it.
+/// be done, as AppKit greys no title that carries its own colour. The menu is AppKit's, so its
+/// highlight is the accent the bundle declares, or the one a person chose in System Settings; its
+/// words are always its action's, set whole each time, since clearing an attributed title clears
+/// the title with it.
 @MainActor
 package final class RowMenu: NSMenu, NSMenuDelegate {
     private let ink: NSColor
@@ -1442,9 +1443,7 @@ package final class RowMenu: NSMenu, NSMenuDelegate {
         for action in actions {
             if action.startsGroup, !items.isEmpty { addItem(.separator()) }
             let run = Run(action)
-            let entry = NSMenuItem(title: action.title, action: #selector(Run.go(_:)), keyEquivalent: action.key)
-            entry.keyEquivalentModifierMask = action.modifiers
-            entry.target = run
+            let entry = NSMenuItem(action.title, key: action.key, modifiers: action.modifiers, action: #selector(Run.go(_:)), target: run)
             entry.representedObject = run
             addItem(entry)
         }
@@ -1500,6 +1499,26 @@ extension NSResponder {
     /// for it throws.
     package func passCancelUp() {
         nextResponder?.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+    }
+}
+
+/// A menu item as the app builds one with words of its own: `title`, `name` (a harness's own word
+/// for it) two spaces after it in `nameFont`, `about` on the line under it, `key` with `modifiers`.
+/// No word carries a colour, so AppKit draws each in the menu's ink and inverts it on the
+/// highlighted row; a fixed colour stays as it is there, grey on the accent.
+package extension NSMenuItem {
+    convenience init(
+        _ title: String, name: String? = nil, nameFont: NSFont? = nil, about: String? = nil, key: String = "", modifiers: NSEvent.ModifierFlags = .command,
+        action: Selector, target: AnyObject
+    ) {
+        self.init(title: title, action: action, keyEquivalent: key)
+        keyEquivalentModifierMask = modifiers
+        self.target = target
+        subtitle = about
+        guard let name else { return }
+        let words = NSMutableAttributedString(string: title + "  ", attributes: [.font: NSFont.menuFont(ofSize: 0)])
+        words.append(NSAttributedString(string: name, attributes: [.font: nameFont ?? NSFont.menuFont(ofSize: 0)]))
+        attributedTitle = words
     }
 }
 

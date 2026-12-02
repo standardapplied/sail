@@ -1281,13 +1281,7 @@ extension Driver {
         var opened = false, way: String?, unreached = false
         let queued = Timer.onMain(after: 0.3) {
             opened = menuShown()
-            for type in [NSEvent.EventType.keyDown, .keyUp] {
-                guard let event = NSEvent.keyEvent(
-                    with: type, location: .zero, modifierFlags: escape.flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
-                    characters: escape.characters, charactersIgnoringModifiers: escape.ignoring, isARepeat: false, keyCode: escape.code
-                ) else { continue }
-                NSApp.postEvent(event, atStart: false)
-            }
+            self.post(escape)
             way = "an Escape posted to the app's event queue"
         }
         let windowServer = Timer.onMain(after: 0.9) {

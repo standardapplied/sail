@@ -33,12 +33,7 @@ final class ModeMenu: NSObject {
         button.title = modes.first { $0.mode == mode }?.label ?? mode
         let menu = NSMenu()
         for each in modes {
-            let item = NSMenuItem(title: each.label, action: #selector(chose(_:)), keyEquivalent: "")
-            let title = NSMutableAttributedString(string: each.label + "  ", attributes: [.font: NSFont.menuFont(ofSize: 13)])
-            title.append(NSAttributedString(string: each.mode, attributes: [.font: ink.codeFont(11), .foregroundColor: NSColor(ink.look.textTertiary)]))
-            item.attributedTitle = title
-            item.subtitle = each.about
-            item.target = self
+            let item = NSMenuItem(each.label, name: each.mode, nameFont: ink.codeFont(11), about: each.about, action: #selector(chose(_:)), target: self)
             item.representedObject = each.mode
             item.state = each.mode == mode ? .on : .off
             menu.addItem(item)

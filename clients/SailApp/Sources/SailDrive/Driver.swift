@@ -1018,6 +1018,18 @@ final class Driver {
         if let key = Keys.typing(character) { send(key) }
     }
 
+    /// `key` pressed and let go through the app's event queue, where a tracking loop, a menu's, takes
+    /// it as it takes a person's.
+    func post(_ key: Keys.Key) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: key.flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+                characters: key.characters, charactersIgnoringModifiers: key.ignoring, isARepeat: false, keyCode: key.code
+            ) else { continue }
+            NSApp.postEvent(event, atStart: false)
+        }
+    }
+
     func send(_ key: Keys.Key) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(

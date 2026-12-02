@@ -865,6 +865,8 @@ import Testing
         let mode = view.composer.mode, menu = try #require(mode.button.menu)
         #expect(menu.items.map(\.subtitle) == Self.modes?.map(\.about) && mode.button.title == "Asks first")
         #expect(menu.items.map { $0.attributedTitle?.string } == ["Asks first  default", "Edits freely  acceptEdits", "Plans first  plan"])
+        let colours = menu.items.compactMap(\.attributedTitle).flatMap { words in (0 ..< words.length).compactMap { words.attribute(.foregroundColor, at: $0, effectiveRange: nil) } }
+        #expect(colours.isEmpty, "a mode's words carry \(colours), which stay as they are on the highlighted row")
         func checked() -> [String]? {
             mode.button.menu?.items.filter { $0.state == .on }.compactMap { $0.representedObject as? String }
         }

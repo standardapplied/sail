@@ -248,13 +248,22 @@ extension Driver {
             return (reached, "the mode menu is \(bench.modeButton?.isEnabled == true ? "offered" : "dimmed")")
         }
         if let name = step.chatModeMenuShot {
-            guard bench.modeButton?.menu != nil else { return (false, "no mode menu in front") }
-            return await inBothLooks(name) { file in
+            guard bench.modeButton?.menu != nil, let down = Keys.named("arrowDown", modifiers: []) else { return (false, "no mode menu in front") }
+            var highlighted: [String] = []
+            let (taken, said) = await inBothLooks(name) { file in
                 guard let button = bench.modeButton, button.window != nil, let menu = button.menu, let shot = Shot.begin(.menu, to: file) else { return }
+                Timer.onMain(after: 0.3) { [self] in
+                    post(down)
+                    post(down)
+                }
+                Timer.onMain(after: 0.8) { highlighted.append(menu.highlightedItem?.title ?? "nothing") }
                 menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
                 MenuOpener.shared.open(button)
                 await shot.taken()
             }
+            let second = bench.modeButton?.menu.flatMap { $0.items.count > 1 ? $0.items[1].title : nil }
+            let held = second != nil && highlighted == [second, second]
+            return (taken && held, said + "; highlighted: " + highlighted.joined(separator: ", "))
         }
         if let name = step.chatSkillsScrolledShot {
             return await inBothLooks(name) { file in
