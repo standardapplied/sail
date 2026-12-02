@@ -377,6 +377,8 @@ import Testing
         let filled = panel.list.fills
         panel.userInterfaceLayoutDirection = .rightToLeft
         #expect(panel.list.fills > filled && panel.naming != nil && panel.nameRow?.holdsKeys == true, "the field lost the keys to a change of direction")
+        panel.look = .light
+        #expect(panel.naming != nil && panel.nameRow?.holdsKeys == true, "the field lost the keys to a change of look")
     }
 
     /// M59, F10 against the door: renaming the open file with unsaved text takes the pane with it,

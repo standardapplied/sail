@@ -610,6 +610,7 @@ final class FilesPanel: NSView {
     // MARK: Drawing
 
     private func relook() {
+        let held = nameRow?.holdsKeys == true
         list.look = look
         scroll.look = look
         line.look = look
@@ -617,13 +618,13 @@ final class FilesPanel: NSView {
         nameRow?.field.look = look
         question?.look = look
         shownLine = nil
-        drawRowsAgain()
+        drawRowsAgain(held: held)
         needsDisplay = true
     }
 
-    /// Every row made again, the name field keeping the keys it held.
-    private func drawRowsAgain() {
-        let held = nameRow?.holdsKeys == true
+    /// Every row made again, the name field given back the keys when it `held` them: asked before
+    /// anything that may take them from it, as a change of look does.
+    private func drawRowsAgain(held: Bool) {
         defer { if held { named(focus: true) } }
         shownRevision = nil
         shownRows = []
@@ -650,7 +651,7 @@ final class FilesPanel: NSView {
         let width = Double(bounds.width)
         guard width != measuredWidth else { return }
         measuredWidth = width
-        if naming != nil || shownRows.contains(where: { $0.kind == .note }) { drawRowsAgain() }
+        if naming != nil || shownRows.contains(where: { $0.kind == .note }) { drawRowsAgain(held: nameRow?.holdsKeys == true) }
     }
 
     override func layout() {
