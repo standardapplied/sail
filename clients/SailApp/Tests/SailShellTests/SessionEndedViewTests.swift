@@ -174,24 +174,28 @@ final class Told: Sendable {
         #expect(told.times == 1)
     }
 
-    /// The projects listing and a Start in a workspace's files find the session ended together, with
-    /// Terminals in front: each says it in Sail's words, who is signed in is asked once, and the
-    /// welcome says the sign-in ended, in front. A call made with that sign-in afterwards asks
-    /// nothing more.
-    @Test func callsFindingTheSessionEndedTogetherShowTheWelcomeOnce() async throws {
+    /// The projects listing and a Start in a workspace's files find the session ended together,
+    /// whichever first, with Terminals in front: each says it in Sail's words, who is signed in is
+    /// asked once, and the welcome says the sign-in ended, in front. A call made with that sign-in
+    /// afterwards asks nothing more. It waits for the sweep Terminals started to end before the
+    /// server's answers change: the sweep lists the projects too, in a task of its own, and one
+    /// still under way could find the end first and have the check answered before it is held.
+    @Test(arguments: [false, true])
+    func callsFindingTheSessionEndedTogetherShowTheWelcomeOnce(_ startFirst: Bool) async throws {
         let desk = try Desk(Self.signingIn)
         let shell = try await Self.signedIn(desk)
         defer { shell.window.orderOut(nil) }
         let client = try #require(shell.workspaces.client)
         shell.select(.sessions)
-        for route in ["GET /v1/projects", "POST /v1/projects/harbor/workspaces/dock/start"] {
-            await desk.answer(try Self.ending(route))
-        }
-        await desk.answer(try Self.ending("GET /v1/whoami", "refusal-invalid-bearer-token"))
+        try #require(await RunnerTabTests.until { shell.thisMac.sweeping != nil }, "Terminals shown swept nothing")
+        await shell.thisMac.sweeping?.value
+        try await Self.endedEverywhere(desk)
         await desk.hold("GET /v1/whoami")
-        await shell.workspaces.refresh()
+        if !startFirst { await shell.workspaces.refresh() }
         let started = await shell.thisMac.startWorkspace("harbor", "dock")
-        #expect(started == ["Your sign-in ended."] && Self.sailsOwn(shell.workspaces.text) && shell.workspaces.text.contains("Your sign-in ended."), "\(shell.workspaces.text)")
+        if startFirst { await shell.workspaces.refresh() }
+        let said = shell.workspaces.text
+        #expect(started == ["Your sign-in ended."] && Self.sailsOwn(said) && said.contains("Your sign-in ended."), "Start said \(started ?? []), the page \(said)")
         let ending = try #require(shell.flow.ending, "who is signed in was not asked")
         await desk.arrived(during: ending)
         await shell.workspaces.refresh()
@@ -205,6 +209,38 @@ final class Told: Sendable {
         let checks = await Self.checks(desk)
         #expect(shell.flow.ending == nil && checks == 2, "a call after the check asked again: \(checks) checks")
         #expect(shell.welcome.text.contains("Your sign-in ended on "), "a call after the check said otherwise: \(shell.welcome.text)")
+    }
+
+    /// The sweep Terminals starts finds the session ended before the projects listing and a Start
+    /// are asked: who is signed in is asked once, the welcome says the sign-in ended, in front, and
+    /// the two, with no one signed in by then, ask the server nothing.
+    @Test func theSweepFindingTheSessionEndedFirstShowsTheWelcomeOnce() async throws {
+        let desk = try Desk(Self.signingIn)
+        let shell = try await Self.signedIn(desk)
+        defer { shell.window.orderOut(nil) }
+        await desk.hold("GET /v1/projects")
+        shell.select(.sessions)
+        try #require(await RunnerTabTests.until { shell.thisMac.sweeping != nil }, "Terminals shown swept nothing")
+        await desk.arrived(during: shell.thisMac.sweeping)
+        try await Self.endedEverywhere(desk)
+        await desk.release()
+        try #require(await RunnerTabTests.until { Self.welcomed(shell) && shell.flow.ending == nil }, "the window shows \(shell.rail.selected?.rawValue ?? "nothing"): \(shell.welcome.text)")
+        let listings = await desk.asked.filter { $0 == "GET /v1/projects" }.count
+        await shell.workspaces.refresh()
+        let started = await shell.thisMac.startWorkspace("harbor", "dock")
+        let asked = await desk.asked
+        #expect(started == SignIn.signedOut.lines && !shell.workspaces.text.contains("Your sign-in ended."), "Start said \(started ?? []), the page \(shell.workspaces.text)")
+        #expect(asked.filter { $0 == "GET /v1/projects" }.count == listings && !asked.contains("POST /v1/projects/harbor/workspaces/dock/start"), "\(asked)")
+        #expect(asked.filter { $0 == "GET /v1/whoami" }.count == 2, "\(asked)")
+        #expect(Self.welcomed(shell) && Self.sailsOwn(shell.welcome.text), "\(shell.welcome.text)")
+    }
+
+    /// From now on the projects listing, dock's Start and who is signed in find the session ended.
+    static func endedEverywhere(_ desk: Desk) async throws {
+        for route in ["GET /v1/projects", "POST /v1/projects/harbor/workspaces/dock/start"] {
+            await desk.answer(try Self.ending(route))
+        }
+        await desk.answer(try Self.ending("GET /v1/whoami", "refusal-invalid-bearer-token"))
     }
 
     static let signingIn = ["whoami", "projects", "workspaces-three", "passkey-login-start", "passkey-login-finish"]
