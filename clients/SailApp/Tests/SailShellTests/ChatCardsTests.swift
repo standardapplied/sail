@@ -549,47 +549,106 @@ import Testing
         view.stopFollowing()
     }
 
-    /// "/" lists the skills, then the commands, as typed; ⏎ puts "/name " in the field; Skills is
-    /// not drawn before the session item, and opens the list whole; Escape closes it.
+    /// "/" lists the skills, then the commands, as typed, in the chat box's picker 4 pt over the
+    /// box, the keys left in the field; ⏎ puts "/name " in the field; nothing is listed before the
+    /// session item; Escape closes it until the draft changes; the foot holds no Skills button.
     @Test func slashListsTheSkillsAndPutsOneInTheField() async throws {
         let desk = try ChatDesk("chat-items-answered", through: 2)
-        let view = try await Self.pane(desk, to: 2)
+        let view = try await Self.pane(desk, to: 2, height: 684)
+        let window = Self.window(holding: view)
+        defer { window.orderOut(nil) }
+        let picker = view.picker, list = picker.list, field = view.composer.field
+        picker.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
+        window.makeFirstResponder(field)
         view.composer.text = "/"
-        #expect(view.skills.isHidden && view.composer.skills.isHidden, "skills before the session item")
+        #expect(!picker.isOpen, "skills before the session item")
         try desk.append("session", to: Self.six, ["skills": ["code-review", "simplify"], "commands": ["code-review", "simplify", "compact"]])
-        #expect(await RunnerTabTests.until { view.conversation.model.session != nil })
+        #expect(await RunnerTabTests.until { picker.isOpen }, "the session's skills were not listed under the / already typed")
         view.layoutSubtreeIfNeeded()
-        #expect(!view.composer.skills.isHidden && !view.skills.isHidden && view.skills.listed.map(\.name) == ["code-review", "simplify", "compact"])
-        #expect(view.composer.skills.held, "Skills is not pressed while its list is open")
+        #expect(list.words == ["SKILLS", "/code-review", "/simplify", "COMMANDS", "/compact"] && picker.anchor === view.composer.box && KeyHolder.isFirst(field) && list.highlighted == 0)
+        let box = picker.popover.frame, chat = window.convertToScreen(view.composer.box.convert(view.composer.box.bounds, to: nil))
+        #expect(near(box.minY, chat.maxY + Picker.gap) && near(box.minX, chat.minX), "the list \(box) does not hang over the chat box \(chat)")
+        let foot = view.composer.box.subviews.compactMap { $0 as? SailButton }.filter { !$0.isHidden }.map(\.title)
+        #expect(foot.first == view.composer.mode.button.title && foot.dropFirst().allSatisfy(["Stop", "Send", "Queue"].contains), "the chat box's foot holds \(foot)")
         view.composer.text = "/re"
-        #expect(view.skills.listed.map(\.name) == ["code-review"])
-        view.composer.field.setMarkedText("べ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-        #expect(!view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:))) && !view.skills.isHidden, "⏎ was taken from the input method by the list")
-        view.composer.field.unmarkText()
+        #expect(list.words == ["SKILLS", "/code-review"])
+        field.setMarkedText("べ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(!view.composer.textView(field, doCommandBy: #selector(NSResponder.insertNewline(_:))) && picker.isOpen, "⏎ was taken from the input method by the list")
+        field.unmarkText()
         view.composer.text = "/re"
-        #expect(view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:))))
-        #expect(view.composer.text == "/code-review " && view.skills.isHidden && view.conversation.model.sending.isEmpty)
-        view.composer.text = "the berths"
-        view.composer.skillsPressed()
-        #expect(!view.skills.isHidden && view.skills.listed.count == 3)
-        view.layoutSubtreeIfNeeded()
-        let rows = view.skills.rows, second = view.skills.convert(NSPoint(x: rows[1].bounds.midX, y: rows[1].bounds.midY), from: rows[1])
-        Hover.put(over: view.skills, at: second)
-        #expect(view.skills.pointed == 1 && rows[1].layer?.backgroundColor == NSColor(view.look.fillHover).cgColor && rows[0].layer?.backgroundColor == NSColor(view.look.fillChosen).cgColor, "the row under the pointer is not on the hover fill")
-        Hover.put(over: view.skills, false)
-        _ = view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.moveDown(_:)))
-        _ = view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.insertNewline(_:)))
-        #expect(view.composer.text == "/simplify the berths")
-        view.composer.skillsPressed()
-        #expect(view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.cancelOperation(_:))) && view.skills.isHidden)
-        #expect(!view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.moveDown(_:))), "the arrows went to a hidden list")
-        view.layoutSubtreeIfNeeded()
-        #expect(!view.composer.skills.held && view.skills.frame.height > 0 && view.skills.hitTest(NSPoint(x: view.skills.frame.midX, y: view.skills.frame.midY)) == nil, "the hidden list takes clicks")
+        #expect(view.composer.textView(field, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        #expect(view.composer.text == "/code-review " && !picker.isOpen && view.conversation.model.sending.isEmpty)
+        view.composer.text = "/"
+        _ = view.composer.textView(field, doCommandBy: #selector(NSResponder.moveDown(_:)))
+        _ = view.composer.textView(field, doCommandBy: #selector(NSResponder.insertTab(_:)))
+        #expect(view.composer.text == "/simplify " && KeyHolder.isFirst(field))
         view.composer.text = "/co"
-        #expect(!view.skills.isHidden)
+        #expect(picker.isOpen && list.words == ["SKILLS", "/code-review", "COMMANDS", "/compact"])
+        #expect(view.composer.textView(field, doCommandBy: #selector(NSResponder.cancelOperation(_:))) && !picker.isOpen && KeyHolder.isFirst(field), "Escape left the list open or took the keys")
+        #expect(!view.composer.textView(field, doCommandBy: #selector(NSResponder.moveDown(_:))), "the arrows went to a closed list")
+        view.drawNow()
+        #expect(!picker.isOpen && view.composer.text == "/co", "the list Escape closed came back with the draft unchanged")
+        view.composer.text = "/com"
+        #expect(picker.isOpen && list.words == ["COMMANDS", "/compact"], "a changed draft did not list again")
+        view.composer.text = "/zz"
+        #expect(!picker.isOpen, "a list of nothing shows")
+        view.composer.text = "/com"
         desk.end(Self.six)
         #expect(await RunnerTabTests.until { view.composer.closed }, "the chat did not end")
-        #expect(view.skills.isHidden, "the list floats over an ended chat")
+        #expect(!picker.isOpen, "the list floats over an ended chat")
+        view.stopFollowing()
+    }
+
+    /// The mode control and "/" open the one picker, one at a time: the modes take it from the /
+    /// list, which stays closed until the draft changes; a draft that names a skill takes it back.
+    /// Escape gives the keys back to the field. A change of look keeps the / list and closes the
+    /// modes; a pane dimmed, hidden or gone closes either.
+    @Test func theModesAndTheSlashListAreOnePickerOneAtATime() async throws {
+        let desk = try ChatDesk("chat-items"), view = try ChatPaneTests.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try #require(view.conversation.model.session != nil, "the chat has no session item")
+        let window = Self.keyWindow(holding: view)
+        defer { window.orderOut(nil) }
+        let picker = view.picker, field = view.composer.field, mode = view.composer.mode
+        picker.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
+        window.makeFirstResponder(field)
+        view.composer.text = "/"
+        try #require(picker.isOpen && picker.anchor === view.composer.box && mode.button.menu == nil)
+        Self.press(mode.button)
+        #expect(picker.isOpen && picker.anchor === mode.button && picker.list.rows.map(\.content.title) == ["Asks first", "Edits freely", "Plans first"], "the modes did not take the picker: \(picker.list.words)")
+        #expect(mode.button.held && !KeyHolder.isFirst(field) && picker.list.highlighted == nil)
+        window.firstResponder?.keyDown(with: try NewSessionPanelTests.key(53, "\u{1B}"))
+        view.drawNow()
+        #expect(!picker.isOpen && !mode.button.held && KeyHolder.isFirst(field) && view.composer.text == "/", "Escape left the modes open, kept the keys or brought the / list back")
+        view.composer.text = "/s"
+        #expect(picker.isOpen && picker.anchor === view.composer.box)
+        Self.press(mode.button)
+        view.composer.text = "/si"
+        #expect(picker.isOpen && picker.anchor === view.composer.box && !mode.button.held && KeyHolder.isFirst(field) && picker.list.words.first == "SKILLS" && picker.list.words.contains("/simplify"), "the / list did not take the picker back: \(picker.list.words)")
+        view.paint(.dark)
+        #expect(picker.isOpen && picker.anchor === view.composer.box && picker.look == .dark && picker.list.rows.allSatisfy { $0.look == .dark }, "a change of look lost the / list")
+        #expect(KeyHolder.isFirst(view.composer.field) && view.composer.text == "/si")
+        Self.press(view.composer.mode.button)
+        try #require(picker.anchor === view.composer.mode.button)
+        view.paint(.light)
+        #expect(!picker.isOpen && KeyHolder.isFirst(view.composer.field) && !view.composer.mode.button.held, "a change of look left the modes open or lost the keys")
+        view.composer.text = "/"
+        try #require(picker.isOpen)
+        view.isDimmed = true
+        #expect(!picker.isOpen, "the list floats over a pane another took the keys from")
+        view.isDimmed = false
+        view.composer.text = "/s"
+        try #require(picker.isOpen)
+        view.isHidden = true
+        #expect(!picker.isOpen, "the list floats over a hidden pane")
+        view.isHidden = false
+        view.drawNow()
+        #expect(!picker.isOpen)
+        view.composer.text = "/c"
+        try #require(picker.isOpen)
+        window.contentView = NSView()
+        #expect(!picker.isOpen, "the list floats where its pane was")
         view.stopFollowing()
     }
 
@@ -604,7 +663,8 @@ import Testing
         window.contentView = view
         window.orderFront(nil)
         defer { window.orderOut(nil) }
-        let field = view.composer.field
+        let field = view.composer.field, picker = view.picker
+        picker.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
         window.makeFirstResponder(field)
         func typed(_ words: String) {
             view.composer.text = words
@@ -612,14 +672,14 @@ import Testing
             view.layoutSubtreeIfNeeded()
         }
         typed("/re")
-        #expect(!view.skills.isHidden && view.skills.listed.map(\.name) == ["code-review"], "the list is \(view.skills.listed.map(\.name))")
+        #expect(picker.isOpen && picker.list.words == ["SKILLS", "/code-review"], "the list is \(picker.list.words)")
         field.keyDown(with: try NewSessionPanelTests.key(36, "\r", .shift))
         #expect(view.composer.text == "/re\n", "⇧⏎ over the list made \(view.composer.text.debugDescription)")
         #expect(view.conversation.model.sending.isEmpty && !desk.requests.contains { $0.path.hasSuffix("/messages") }, "⇧⏎ over the list sent")
         typed("/re")
-        #expect(!view.skills.isHidden)
+        #expect(picker.isOpen)
         field.keyDown(with: try NewSessionPanelTests.key(36, "\r"))
-        #expect(view.composer.text == "/code-review " && view.skills.isHidden && view.conversation.model.sending.isEmpty, "⏎ over the list made \(view.composer.text.debugDescription)")
+        #expect(view.composer.text == "/code-review " && !picker.isOpen && view.conversation.model.sending.isEmpty, "⏎ over the list made \(view.composer.text.debugDescription)")
         view.stopFollowing()
     }
 
@@ -630,6 +690,20 @@ import Testing
         window.orderFront(nil)
         view.layoutSubtreeIfNeeded()
         return window
+    }
+
+    /// `view` in a window that says it is key, as the person's front window is.
+    static func keyWindow(holding view: ChatPane) -> KeyWindow {
+        let window = KeyWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        view.layoutSubtreeIfNeeded()
+        return window
+    }
+
+    /// `button` pressed, as a click, Space or Return presses it.
+    static func press(_ button: NSButton) {
+        button.sendAction(button.action, to: button.target)
     }
 
     /// The pointer come onto `view` at `point`, as AppKit tells its ``Hover``.
@@ -716,30 +790,6 @@ import Testing
         view.stopFollowing()
     }
 
-    /// The / list lights the row under a still pointer as ↓ scrolls it past its last row in sight,
-    /// and not the row that was there: down to the last row, whose move is the last to scroll.
-    @Test func theSlashListLightsTheRowUnderAStillPointerAsItScrolls() async throws {
-        let desk = try ChatDesk("chat-items-answered", through: 2)
-        try desk.append("session", to: Self.six, ["skills": ["code-review", "simplify"], "commands": ["code-review", "simplify", "compact", "context", "cost", "doctor", "effort", "init", "memory", "model", "review"]])
-        let view = try await Self.pane(desk, to: 3, height: 684)
-        let window = Self.window(holding: view)
-        defer { window.orderOut(nil) }
-        view.composer.text = "/"
-        view.layoutSubtreeIfNeeded()
-        let list = view.skills, rows = list.rows
-        try #require(rows.count == 11 && !list.isHidden)
-        let at = list.convert(NSPoint(x: rows[2].bounds.midX, y: rows[2].bounds.midY), from: rows[2])
-        try Self.enter(list, at: at)
-        try #require(list.pointed == 2)
-        for _ in 1 ..< rows.count {
-            _ = view.composer.textView(view.composer.field, doCommandBy: #selector(NSResponder.moveDown(_:)))
-        }
-        let under = try #require(rows.firstIndex { $0.convert($0.bounds, to: list).contains(at) }, "no row under the pointer")
-        try #require(under != 2 && under != list.chosen, "the list did not scroll a row under the pointer: \(under)")
-        #expect(rows[under].layer?.backgroundColor == NSColor(view.look.fillHover).cgColor && rows[2].layer?.backgroundColor == nil, "the hover stayed on the row that scrolled away")
-        view.stopFollowing()
-    }
-
     /// A choice the pointer rests on goes dark as the / list floats up over it, and lights again
     /// as the list goes: the pointer never moved.
     @Test func theSlashListOverAChoiceUnderAStillPointerPutsItOut() async throws {
@@ -750,16 +800,17 @@ import Testing
         let window = Self.window(holding: view)
         defer { window.orderOut(nil) }
         let choice = try #require(Self.cards(view).first?.choices.last), resting = NSPoint(x: 20, y: choice.bounds.midY), at = choice.convert(resting, to: nil)
+        view.picker.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
         view.rows.pointer = { at }
         try Self.enter(choice, at: resting)
         try #require(choice.fill == view.look.fillHover, "the choice did not light under the pointer")
         view.composer.text = "/"
         view.layoutSubtreeIfNeeded()
-        try #require(!view.skills.isHidden && view.skills.frame.contains(view.convert(at, from: nil)), "the / list does not cover the choice: \(view.skills.frame)")
+        try #require(view.picker.isOpen && view.picker.popover.frame.contains(window.convertPoint(toScreen: at)), "the / list does not cover the choice: \(view.picker.popover.frame)")
         #expect(choice.fill == nil, "the choice under the / list kept its hover")
         view.composer.text = ""
         view.layoutSubtreeIfNeeded()
-        try #require(view.skills.isHidden, "the / list stayed")
+        try #require(!view.picker.isOpen, "the / list stayed")
         #expect(choice.fill == view.look.fillHover, "the choice the / list left under the pointer stayed dark")
         view.stopFollowing()
     }

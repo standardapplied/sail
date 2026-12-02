@@ -251,39 +251,48 @@ extension Driver {
             return (posted, "\(last()?.route ?? "nothing") posted \(last()?.body.map { String(decoding: $0, as: UTF8.self) } ?? "nothing")")
         }
         if let label = step.chatMode {
-            guard let menu = bench.modeButton?.menu, let index = menu.items.firstIndex(where: { $0.title.hasPrefix(label + "  ") }) else { return (false, "the mode menu offers no \(label)") }
-            menu.performActionForItem(at: index)
-            return (true, "chose \(label)")
+            guard let picker = bench.chatPicker, await openModes(), let row = picker.list.rows.first(where: { $0.content.title == label }) else {
+                return (false, "the modes offer no \(label): \(bench.chatPicker?.list.words ?? [])")
+            }
+            let clicked = await click(row, at: NSPoint(x: row.bounds.midX, y: row.bounds.midY))
+            let shut = await waitUntil(2) { !picker.isOpen }
+            return (clicked && shut && bench.chatHoldsKeys, "\(clicked ? "clicked" : "could not click") \(label); the modes are \(shut ? "closed" : "open"); \(whereKeysGo)")
         }
         if let dimmed = step.chatModeDimmed {
             let reached = await waitUntil(step.seconds ?? 10) { bench.modeButton?.isEnabled == !dimmed }
-            return (reached, "the mode menu is \(bench.modeButton?.isEnabled == true ? "offered" : "dimmed")")
+            return (reached, "the mode control is \(bench.modeButton?.isEnabled == true ? "offered" : "dimmed")")
         }
         if let name = step.chatModeMenuShot {
-            guard bench.modeButton?.menu != nil, let down = Keys.named("arrowDown", modifiers: []) else { return (false, "no mode menu in front") }
-            var highlighted: [String] = []
+            var walked: [Bool] = [], seen: [String] = []
             let (taken, said) = await inBothLooks(name) { file in
-                guard let button = bench.modeButton, button.window != nil, let menu = button.menu, let shot = Shot.begin(.menu, to: file) else { return }
-                Timer.onMain(after: 0.3) { [self] in
-                    post(down)
-                    post(down)
-                }
-                Timer.onMain(after: 0.8) { highlighted.append(menu.highlightedItem?.title ?? "nothing") }
-                menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
-                MenuOpener.shared.open(button)
-                await shot.taken()
-            }
-            let second = bench.modeButton?.menu.flatMap { $0.items.count > 1 ? $0.items[1].title : nil }
-            let held = second != nil && highlighted == [second, second]
-            return (taken && held, said + "; highlighted: " + highlighted.joined(separator: ", "))
-        }
-        if let name = step.chatSkillsScrolledShot {
-            return await inBothLooks(name) { file in
-                guard bench.pointSkills(resting: true) else { return }
+                guard let picker = bench.chatPicker, await self.openModes() else { return }
+                self.press("arrowDown", [])
+                self.press("arrowDown", [])
                 await self.drawnAndCommitted()
                 await self.capture(.window(self.shell.window.windowNumber), to: file)
-                _ = bench.pointSkills(resting: false)
+                let list = picker.list, second = list.rows.count > 1 && list.highlighted == 1
+                self.press("escape", [])
+                walked.append(second && !picker.isOpen && bench.chatHoldsKeys)
+                seen.append("\(list.highlighted.map { list.rows[$0].content.title } ?? "nothing") highlighted of \(list.words), then \(picker.isOpen ? "open" : "closed") with \(self.whereKeysGo)")
             }
+            return (taken && walked == [true, true], said + "; " + seen.joined(separator: " | "))
+        }
+        if let name = step.chatSkillsScrolledShot {
+            var walked: [Bool] = [], seen: [String] = []
+            let (taken, said) = await inBothLooks(name) { file in
+                guard let picker = bench.chatPicker, picker.isOpen else { return }
+                let list = picker.list
+                for _ in 1 ..< list.rows.count {
+                    self.press("arrowDown", [])
+                }
+                await self.drawnAndCommitted()
+                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                let last = list.rows.count - 1, inSight = list.rows.last.map { list.scroll.documentVisibleRect.contains($0.frame) } == true
+                walked.append(list.highlighted == last && inSight && bench.chatHoldsKeys)
+                seen.append("row \(list.highlighted.map { "\($0)" } ?? "none") of \(list.rows.count) highlighted, \(inSight ? "in sight" : "out of sight"), the list scrolled \(Int(list.scroll.documentVisibleRect.minY)) pt; \(self.whereKeysGo)")
+                self.press("arrowDown", [])
+            }
+            return (taken && walked == [true, true], said + "; " + seen.joined(separator: " | "))
         }
         if let words = step.chatDraft {
             let held = bench.setChatDraft(words)
@@ -309,5 +318,12 @@ extension Driver {
         let selected = text.selectedRange()
         let whole = selected == NSRange(location: start, length: words.length - start) && shell.window.firstResponder === text
         return (whole, "selected \(words.substring(with: selected).debugDescription) at \(selected), wanted from \(start); \(whereKeysGo)")
+    }
+
+    /// The chat in front's modes opened by a real click on its mode control: true once they show.
+    private func openModes() async -> Bool {
+        let bench = shell.thisMac
+        guard let button = bench.modeButton, let picker = bench.chatPicker, await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return false }
+        return await waitUntil(2) { picker.isOpen && picker.anchor === button }
     }
 }

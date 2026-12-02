@@ -653,7 +653,7 @@ import Testing
         return least
     }
 
-    /// The foot's first tool, the mode menu, starts its words where the field's start: their first
+    /// The foot's one control at its start, the mode control, starts its words where the field's start: their first
     /// ink at 1x and 2x in both looks, within half a pixel; right to left it ends them at the
     /// column's other edge.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
@@ -661,7 +661,7 @@ import Testing
         let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
         Self.settle(view)
         let composer = view.composer, mode = composer.mode.button
-        #expect(composer.skills.isHidden && !mode.isHidden && mode.title.hasPrefix("A"), "\(name): the foot starts with \(composer.skills.isHidden ? mode.title : "Skills")")
+        #expect(!mode.isHidden && mode.title.hasPrefix("A"), "\(name): the foot starts with \(mode.title)")
         composer.text = mode.title
         let column = composer.convert(composer.fieldScroll.frame, from: composer.box), tool = composer.convert(mode.frame, from: composer.box)
         for scale in [1.0, 2.0] {
@@ -713,7 +713,7 @@ import Testing
         composer.text = "Run the tests"
         #expect(place() == empty, "\(name): Send moved once there was something to send")
         #expect(send.isEnabled && send.kind == .primary && send.paint.fill == Tint(look.accent) && send.paint.label == Tint(look.onAccent), "\(name): Send is not the accent with its ink: \(send.paint)")
-        composer.show(view.conversation.composer, placeholder: "", skills: false, answering: true, queued: [], line: nil, ended: nil)
+        composer.show(view.conversation.composer, placeholder: "", answering: true, queued: [], line: nil, ended: nil)
         #expect(place() == empty && send.kind == .secondary, "\(name): while a card waits Send is \(send.kind) at \(place())")
     }
 
@@ -732,13 +732,13 @@ import Testing
         let box = { view.convert(composer.box.frame, from: composer.box.superview) }
         let working = Double(box().minY - view.convert(view.rows.working.words.frame, from: view.rows.working).maxY)
         view.stopFollowing()
-        composer.show(offered, placeholder: "", skills: false, answering: false, queued: [], line: ("Reconnecting", Look.light.textTertiary, nil), ended: nil)
+        composer.show(offered, placeholder: "", answering: false, queued: [], line: ("Reconnecting", Look.light.textTertiary, nil), ended: nil)
         Self.settle(view)
         let notice = Double(box().minY - view.convert(composer.notice.frame, from: composer).maxY)
         #expect(abs(notice - working) <= 1, "the line ends \(notice) pt above the box, the working line \(working) pt")
         let start = try #require(try Self.ink(in: composer, composer.notice.frame))
         #expect(composer.notice.alignment != .center && abs(start.lowerBound - Double(composer.box.frame.minX)) <= 1, "the line's words start at \(start.lowerBound), the box at \(composer.box.frame.minX)")
-        composer.show(offered, placeholder: "", skills: false, answering: false, queued: [], line: nil, ended: ChatWords.ended)
+        composer.show(offered, placeholder: "", answering: false, queued: [], line: nil, ended: ChatWords.ended)
         Self.settle(view)
         let column = composer.box.frame, words = composer.notice.frame
         #expect(abs(words.midX - column.midX) < 0.5 && words.minY >= 12)
@@ -862,38 +862,55 @@ import Testing
         view.stopFollowing()
     }
 
-    /// The mode menu (4g) says the mode in force in the person's words and offers the chat's own
-    /// modes, each with what it does and the harness's name for it, the one in force checked; a
-    /// choice puts the chat in it and the log's word shows; mid-turn it is dimmed, saying why. Skills
-    /// and the mode keep clear of the controls, each dropped whole where it does not fit.
+    /// The mode control (4g) says the mode in force in the person's words and opens the chat box's
+    /// picker over itself, never a system menu: the chat's own modes, each with the harness's name
+    /// for it and what it does, the one in force checked; a choice puts the chat in it, closes the
+    /// picker and leaves the keys in the field; pressed again it closes; a mode that changes under
+    /// the open modes closes them; mid-turn it is dimmed, saying why, its modes gone. The mode keeps clear of the controls, dropped whole where it
+    /// does not fit.
     @Test func theModeMenuChangesTheModeBetweenTurns() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
-        let mode = view.composer.mode, menu = try #require(mode.button.menu)
-        #expect(menu.items.map(\.subtitle) == Self.modes?.map(\.about) && mode.button.title == "Asks first")
-        #expect(menu.items.map { $0.attributedTitle?.string } == ["Asks first  default", "Edits freely  acceptEdits", "Plans first  plan"])
-        let colours = menu.items.compactMap(\.attributedTitle).flatMap { words in (0 ..< words.length).compactMap { words.attribute(.foregroundColor, at: $0, effectiveRange: nil) } }
-        #expect(colours.isEmpty, "a mode's words carry \(colours), which stay as they are on the highlighted row")
-        func checked() -> [String]? {
-            mode.button.menu?.items.filter { $0.state == .on }.compactMap { $0.representedObject as? String }
-        }
-        #expect(checked() == ["default"] && mode.button.isEnabled && mode.button.why == nil)
-        mode.chose(menu.items[2])
+        let window = ChatCardsTests.keyWindow(holding: view)
+        defer { window.orderOut(nil) }
+        let mode = view.composer.mode, picker = view.picker, field = view.composer.field, modes = try #require(Self.modes)
+        picker.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
+        window.makeFirstResponder(field)
+        #expect(mode.button.title == "Asks first" && mode.button.menu == nil && mode.button.isEnabled && mode.button.why == nil)
+        ChatCardsTests.press(mode.button)
+        #expect(picker.isOpen && picker.anchor === mode.button && mode.button.held, "the mode control opened no picker")
+        let wanted = modes.map { MenuRow.Content($0.label, detail: $0.mode, about: $0.about, current: $0.mode == "default") }
+        #expect(picker.list.rows.map(\.content) == wanted && wanted.map(\.title) == ["Asks first", "Edits freely", "Plans first"], "the modes say \(picker.list.rows.map(\.content))")
+        let opener = window.convertToScreen(mode.button.convert(mode.button.alignmentRect(forFrame: mode.button.bounds), to: nil))
+        #expect(near(picker.popover.frame.minY, opener.maxY + Picker.gap) && near(picker.popover.frame.minX, opener.minX), "the modes \(picker.popover.frame) do not hang over the control \(opener)")
+        try ChatCardsTests.click(picker.list.rows[2], at: NSPoint(x: 5, y: 5))
+        #expect(!picker.isOpen && !mode.button.held && KeyHolder.isFirst(field), "a choice left the modes open or the keys elsewhere")
         #expect(await RunnerTabTests.until { mode.button.title == "Plans first" }, "the mode chosen is not said: \(mode.button.title)")
         #expect(desk.requests.last { $0.method == .put }.flatMap { $0.body.map { String(decoding: $0, as: UTF8.self) } } == #"{"mode":"plan"}"#)
-        #expect(checked() == ["plan"])
+        #expect(mode.items.map(\.row.current) == [false, false, true])
         try desk.append("refused", to: Self.five, ["id": "mode-\(view.conversation.model.last)", "words": "That mode is not one this chat has."])
-        #expect(await RunnerTabTests.until { mode.button.title == "Asks first" }, "the menu says a mode the harness refused: \(mode.button.title)")
-        #expect(checked() == ["default"])
+        #expect(await RunnerTabTests.until { mode.button.title == "Asks first" }, "the control says a mode the harness refused: \(mode.button.title)")
+        #expect(mode.items.map(\.row.current) == [true, false, false])
+        ChatCardsTests.press(mode.button)
+        try #require(picker.isOpen)
+        ChatCardsTests.press(mode.button)
+        #expect(!picker.isOpen && KeyHolder.isFirst(field), "the control pressed again left its modes open")
+        ChatCardsTests.press(mode.button)
+        try #require(picker.isOpen)
+        try desk.append("mode_changed", to: Self.five, ["mode": "acceptEdits"])
+        #expect(await RunnerTabTests.until { mode.button.title == "Edits freely" }, "the mode changed under the modes is not said: \(mode.button.title)")
+        #expect(!picker.isOpen && KeyHolder.isFirst(field), "the modes stayed open over a mode that changed under them")
+        ChatCardsTests.press(mode.button)
+        try #require(picker.isOpen && picker.list.rows.map(\.content.current) == [false, true, false])
         try desk.append("text", to: Self.five)
         #expect(await RunnerTabTests.until { !mode.button.isEnabled })
-        #expect(mode.button.why == ChatWords.modeWaits)
+        #expect(mode.button.why == ChatWords.modeWaits && !picker.isOpen && KeyHolder.isFirst(field), "the modes stayed open over a turn")
         view.stopFollowing()
         for width in [160.0, 240.0, 480.0] {
             let composer = try Self.pane(desk, chat: nil, size: NSSize(width: width, height: 500)).composer
             let controls = ([composer.send, composer.stop] as [NSView]).filter { !$0.isHidden }.map { Double($0.frame.minX) }.min() ?? .infinity
-            let tools = [composer.skills, composer.mode.button].filter { !$0.isHidden }.map { $0.alignmentRect(forFrame: $0.frame) }
+            let tools = [composer.mode.button].filter { !$0.isHidden }.map { $0.alignmentRect(forFrame: $0.frame) }
             #expect(tools.allSatisfy { Double($0.maxX) <= controls }, "a tool is under a control at \(width) pt: \(tools)")
             let hint = composer.placeholder, whole = Double(hint.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: hint.frame.width, height: 1000)).height ?? 0)
             #expect(whole <= Double(hint.frame.height) + 0.5, "the placeholder is cut at \(width) pt: \(whole) pt of words in \(hint.frame.height)")

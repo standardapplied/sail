@@ -10,8 +10,8 @@ import SailLook
 /// the system's accent: 260 pt, its leading edge on the button's, its foot 8 pt above it, on the
 /// popover's surface and shadow.
 /// Opened by the pointer it highlights nothing, as a Mac menu does; opened by the keys or VoiceOver
-/// its first item. The item under the keys or the pointer, the avatar and the chosen Appearance are
-/// turned over to ink. The window keeps the keys: while it is open a key catcher there, which
+/// its first item. The item under the keys or the pointer sits on the neutral chosen fill; the
+/// avatar and the chosen Appearance are turned over to ink. The window keeps the keys: while it is open a key catcher there, which
 /// VoiceOver reads as the menu, takes ↑ ↓ Tab ← → Return and Escape, and the keys go back where
 /// they were when it closes (to the button, when it was opened by anything but the pointer), or,
 /// when that view has left the window, to the shown pane's own. It closes on Escape, a click
@@ -176,7 +176,7 @@ final class MenuKeys: NSView {
 /// edge and a panel's corners, a hairline between its sections.
 @MainActor
 package final class UserMenuView: NSView {
-    static let row = 28.0, appearanceRow = 36.0, padding = 16.0, sectionPad = 4.0, avatar = 32.0
+    static let row = MenuRow.height, appearanceRow = 36.0, padding = 16.0, sectionPad = 4.0, avatar = 32.0
 
     var look: Look {
         didSet { repaint() }
@@ -246,11 +246,16 @@ package final class UserMenuView: NSView {
         }
     }
 
+    /// Where Sign Out is among the items, when it is offered.
+    private var signOut: Int? {
+        content.items.firstIndex(of: .signOut)
+    }
+
     /// The rows the keys stop at, top to bottom: the items above Appearance, Appearance (index
     /// `items.count`), then Sign Out under it.
     private var stops: [Int] {
-        let above = items.indices.filter { items[$0].item != .signOut }
-        return above + [items.count] + items.indices.filter { items[$0].item == .signOut }
+        let last = signOut
+        return items.indices.filter { $0 != last } + [items.count] + (last.map { [$0] } ?? [])
     }
 
     /// Says `content` with `appearance` chosen: `fresh`, just opened, its first item highlighted when
@@ -262,26 +267,25 @@ package final class UserMenuView: NSView {
             return
         }
         waiting = nil
-        let before = highlighted.flatMap { items.indices.contains($0) ? items[$0].item : nil }, onAppearance = highlighted == items.count
+        let before = highlighted.flatMap { self.content.items.indices.contains($0) ? self.content.items[$0] : nil }, onAppearance = highlighted == items.count
         self.content = content
         self.chosenLook = appearance
         items.forEach { $0.removeFromSuperview() }
         items = content.items.map { item in
-            let row = MenuRow(item, look: look, mono: mono)
+            let row = MenuRow(MenuRow.Content(item.rawValue, key: item.key), look: look, mono: mono)
             row.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             row.onChoose = { [weak self] in self?.onChoose(item) }
-            row.onHover = { [weak self, weak row] in
-                guard let self, let row, let index = items.firstIndex(where: { $0 === row }) else { return }
-                highlight(index)
-            }
             row.onRelease = { [weak self] in
                 guard let self, let waiting else { return }
                 show(waiting.content, appearance: waiting.appearance, fresh: false, highlightingFirst: false)
             }
-            row.onLeave = { [weak self, weak row] in
+            row.followPointer(over: { [weak self, weak row] in
+                guard let self, let row, let index = items.firstIndex(where: { $0 === row }) else { return }
+                highlight(index)
+            }, off: { [weak self, weak row] in
                 guard let self, let row, items.firstIndex(where: { $0 === row }) == highlighted else { return }
                 highlight(nil)
-            }
+            })
             addSubview(row)
             return row
         }
@@ -289,7 +293,7 @@ package final class UserMenuView: NSView {
         if fresh {
             highlight(highlightingFirst ? stops.first : nil)
         } else {
-            highlight(onAppearance ? items.count : before.flatMap { item in items.firstIndex { $0.item == item } })
+            highlight(onAppearance ? items.count : before.flatMap { content.items.firstIndex(of: $0) })
         }
         repaint()
         needsLayout = true
@@ -338,7 +342,7 @@ package final class UserMenuView: NSView {
 
     func chooseHighlighted() {
         guard let highlighted, items.indices.contains(highlighted) else { return }
-        onChoose(items[highlighted].item)
+        onChoose(content.items[highlighted])
     }
 
     // MARK: Drawing and layout
@@ -375,7 +379,7 @@ package final class UserMenuView: NSView {
         name.frame = mirrored(NSRect(x: text, y: alone ? 14 + (Self.avatar - 17) / 2 : 14, width: width - text - Self.padding, height: 17))
         detail.frame = mirrored(NSRect(x: text, y: 31, width: width - text - Self.padding, height: 15))
         var y = at.items + Self.sectionPad
-        for row in items where row.item != .signOut {
+        for (index, row) in items.enumerated() where index != signOut {
             row.frame = NSRect(x: 6, y: y, width: width - 12, height: Self.row)
             y += Self.row
         }
@@ -383,8 +387,8 @@ package final class UserMenuView: NSView {
         let segTop = at.appearance + Self.sectionPad + (Self.appearanceRow - Double(seg.height)) / 2
         segments.frame = mirrored(NSRect(x: width - 16 - Double(seg.width), y: segTop, width: Double(seg.width), height: Double(seg.height)))
         appearanceLabel.frame = mirrored(NSRect(x: 16, y: at.appearance + Self.sectionPad + 10, width: width - 32 - Double(seg.width) - 8, height: 16))
-        if let signOut = at.signOut, let row = items.first(where: { $0.item == .signOut }) {
-            row.frame = NSRect(x: 6, y: signOut + Self.sectionPad, width: width - 12, height: Self.row)
+        if let top = at.signOut, let signOut {
+            items[signOut].frame = NSRect(x: 6, y: top + Self.sectionPad, width: width - 12, height: Self.row)
         }
         detail.isHidden = content.detail == nil
     }
@@ -403,7 +407,7 @@ package final class UserMenuView: NSView {
         let micro = mono.font(Look.Step.micro.points, .regular) as NSFont
         name.attributedStringValue = line(content.name, .systemFont(ofSize: Look.Step.body.points, weight: .semibold), look.text)
         detail.attributedStringValue = line(content.detail ?? "", micro, look.textTertiary)
-        appearanceLabel.attributedStringValue = line("Appearance", .systemFont(ofSize: Look.Step.body.points), look.text)
+        appearanceLabel.attributedStringValue = line("Appearance", .systemFont(ofSize: Look.Step.callout.points), look.text)
         items.forEach { $0.look = look }
         segments.look = look
         needsLayout = true
@@ -472,119 +476,6 @@ extension UserMenuView: Marked {
     package var drawnMarks: [Mark] {
         if case .initial? = content.disc { return look.marks(fill: look.menuAvatar.fill, area: .pi * Self.avatar * Self.avatar / 4) }
         return []
-    }
-}
-
-/// One item of the menu: its title, ⌘ and its key at its end when it has one; turned over to ink
-/// under the keys or the pointer.
-@MainActor
-package final class MenuRow: NSView {
-    package let item: UserMenuContent.Item
-    var look: Look {
-        didSet { needsDisplay = true }
-    }
-
-    var highlighted = false {
-        didSet { if highlighted != oldValue { needsDisplay = true } }
-    }
-
-    var onChoose: @MainActor () -> Void = {}
-    var onHover: @MainActor () -> Void = {}
-    var onLeave: @MainActor () -> Void = {}
-    /// Told when a press on it ends, chosen or not.
-    var onRelease: @MainActor () -> Void = {}
-    /// The mouse-downs and mouse-ups it took, for the drive to say where a click went.
-    package private(set) var downs = 0, ups = 0
-    /// Pressed: a mouse-down taken and its mouse-up not yet.
-    private(set) var pressed = false
-    private let mono: LabelFont
-    private var hover: Hover?
-
-    init(_ item: UserMenuContent.Item, look: Look, mono: LabelFont) {
-        self.item = item
-        self.look = look
-        self.mono = mono
-        super.init(frame: .zero)
-        hover = Hover(over: self) { [weak self] in
-            guard let self else { return }
-            hover?.inside == true ? onHover() : onLeave()
-        }
-        setAccessibilityElement(true)
-        setAccessibilityRole(.menuItem)
-        setAccessibilityLabel(item.rawValue)
-        setAccessibilityEnabled(true)
-    }
-
-    @available(*, unavailable)
-    package required init?(coder: NSCoder) {
-        nil
-    }
-
-    package override var isFlipped: Bool {
-        true
-    }
-
-    /// The highlight's fill and the words' ink: turned over while highlighted.
-    var drawn: (fill: Tint?, ink: Tint) {
-        highlighted ? (look.menuHighlight.fill, look.menuHighlight.ink) : (nil, look.text)
-    }
-
-    package override func draw(_: NSRect) {
-        let ink = drawn
-        if let fill = ink.fill {
-            NSColor(fill).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.control, yRadius: Look.Corner.control).fill()
-        }
-        let title = NSAttributedString(string: item.rawValue, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.body.points), .foregroundColor: NSColor(ink.ink)])
-        let size = title.size()
-        let leading = 10.0
-        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        title.draw(at: NSPoint(x: rightToLeft ? Double(bounds.width) - leading - Double(size.width) : leading, y: (Double(bounds.height) - Double(size.height)) / 2))
-        guard let key = item.key else { return }
-        let cap = NSAttributedString(string: "⌘" + key, attributes: [
-            .font: mono.font(10, .regular) as NSFont, .foregroundColor: NSColor(highlighted ? look.onInverseSecondary : look.textSecondary),
-        ])
-        let capSize = cap.size()
-        let box = NSRect(x: rightToLeft ? leading : Double(bounds.width) - leading - Double(capSize.width) - 8, y: (Double(bounds.height) - 16) / 2, width: Double(capSize.width) + 8, height: 16)
-        NSColor(highlighted ? look.onInverseEdge : look.separatorStrong).setStroke()
-        let edge = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.Corner.mark, yRadius: Look.Corner.mark)
-        edge.lineWidth = 1
-        edge.stroke()
-        cap.draw(at: NSPoint(x: box.minX + 4, y: box.midY - capSize.height / 2))
-    }
-
-    /// A click chooses it.
-    package override func mouseUp(with event: NSEvent) {
-        ups += 1
-        pressed = false
-        defer { onRelease() }
-        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        onChoose()
-    }
-
-    package override func mouseDown(with _: NSEvent) {
-        downs += 1
-        pressed = true
-    }
-
-    /// The press is dropped: the menu closed under it.
-    func cancelPress() {
-        pressed = false
-    }
-
-    package override func acceptsFirstMouse(for _: NSEvent?) -> Bool {
-        true
-    }
-
-    package override func accessibilityPerformPress() -> Bool {
-        onChoose()
-        return true
-    }
-}
-
-extension MenuRow: Marked {
-    package var drawnMarks: [Mark] {
-        look.marks(fill: drawn.fill, area: Double(bounds.width * bounds.height))
     }
 }
 

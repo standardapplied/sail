@@ -517,7 +517,7 @@ import Testing
     }
 
     /// "/" lists the session's skills, then its other commands, as the person types; nothing before
-    /// the session item; a name chosen goes in place of what was typed, or before the words.
+    /// the session item.
     @Test func slashListsTheSkillsThenTheCommands() async throws {
         let desk = try ChatDesk("chat-items-answered", through: 3)
         let (watched, _) = Self.following(desk)
@@ -531,7 +531,6 @@ import Testing
         #expect(watched.conversation.named("REVIEW").map(\.name) == ["code-review", "security-review"])
         watched.conversation.stopFollowing()
         #expect(ChatWords.slash("/co") == "co" && ChatWords.slash("/") == "" && ChatWords.slash("/code-review x") == nil && ChatWords.slash("hi") == nil)
-        #expect(ChatWords.naming("code-review", in: "/co") == "/code-review " && ChatWords.naming("simplify", in: "the berths") == "/simplify the berths")
     }
 
     @Test func aFailedTurnSaysWhatCameOfItsLogin() {

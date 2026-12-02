@@ -7,8 +7,8 @@ import SailLook
 /// page in the quiet field's hairline (`FieldPaint.quiet`) with round corners and a soft shadow,
 /// never the accent's edge or a halo, focused or not (the caret keeps the accent); a field that
 /// grows to eight lines and then scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method
-/// is composing); along its foot Skills and the mode menu at the start, their words starting where
-/// the field's do, each shown only where it fits whole, and at the end Send, an arrow up: the one
+/// is composing); along its foot the mode control at the start, its words starting where the
+/// field's do, shown only where it fits whole, and at the end Send, an arrow up: the one
 /// primary while there is something to send, neutral and dimmed while there is not, Queue while a
 /// turn is open, secondary while a card waits, whose button is then the one primary; Stop (⌘.), a
 /// neutral square of Send's size, before it while a turn is open, turning once asked; mirrored
@@ -31,7 +31,6 @@ final class ComposerView: NSView {
     let placeholder = Words.wrapping()
     let send: SailButton
     let stop: SailButton
-    let skills: SailButton
     let mode: ModeMenu
     /// The line above it: a refusal, a message that may have been sent, Reconnecting; or, ended,
     /// what stands in its place.
@@ -50,7 +49,6 @@ final class ComposerView: NSView {
     var onSend: @MainActor (String) -> Void = { _ in }
     var onStop: @MainActor () -> Void = {}
     var onDraft: @MainActor (String) -> Void = { _ in }
-    var onSkills: @MainActor () -> Void = {}
     /// A key the field's ⏎, arrows or Escape would act on, offered first to what floats over the
     /// composer: true when that took it.
     var onKey: @MainActor (Selector) -> Bool = { _ in false }
@@ -60,7 +58,6 @@ final class ComposerView: NSView {
         field = ComposerField()
         send = SailButton(icon: .up, label: "Send", kind: .primary, size: Self.control, look: ink.look, target: nil, action: nil)
         stop = SailButton(icon: .stop, label: "Stop", kind: .secondary, size: Self.control, look: ink.look, target: nil, action: nil)
-        skills = SailButton("Skills", kind: .quiet, size: Self.control, icon: .slash, look: ink.look, target: nil, action: nil)
         mode = ModeMenu(ink: ink)
         super.init(frame: .zero)
         box.wantsLayer = true
@@ -90,11 +87,9 @@ final class ComposerView: NSView {
         send.hint("⏎", through: field, mono: ink.mono)
         stop.target = self
         stop.action = #selector(stopPressed)
-        skills.target = self
-        skills.action = #selector(skillsPressed)
         addSubview(notice)
         addSubview(box)
-        for view in [fieldScroll, placeholder, skills, mode.button, stop, send] as [NSView] {
+        for view in [fieldScroll, placeholder, mode.button, stop, send] as [NSView] {
             box.addSubview(view)
         }
     }
@@ -121,11 +116,11 @@ final class ComposerView: NSView {
         }
     }
 
-    /// What it offers now, from `composer`; `placeholder` what its words do; Skills while `skills`;
-    /// whether a card is `answering`; `queued` the messages waiting above it; `line` what is said
-    /// above it; `ended` the words in its place once the chat ended or is gone. The mode menu is
+    /// What it offers now, from `composer`; `placeholder` what its words do; whether a card is
+    /// `answering`; `queued` the messages waiting above it; `line` what is said
+    /// above it; `ended` the words in its place once the chat ended or is gone. The mode control is
     /// shown on its own (``mode``).
-    func show(_ composer: Composer, placeholder words: String, skills offered: Bool, answering: Bool, queued: [String], line: (words: String, tone: Tint, tip: String?)?, ended: String?) {
+    func show(_ composer: Composer, placeholder words: String, answering: Bool, queued: [String], line: (words: String, tone: Tint, tip: String?)?, ended: String?) {
         closed = ended != nil
         box.isHidden = closed
         let verb = composer.verb
@@ -144,7 +139,6 @@ final class ComposerView: NSView {
         if placeholder.stringValue != words {
             placeholder.attributedStringValue = NSAttributedString(string: words, attributes: [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.textTertiary), .paragraphStyle: Self.lines(ink)])
         }
-        skillsOffered = offered
         showChips(queued)
         if let ended {
             notice.attributedStringValue = Draw.text(ended, ink.mono.font(Look.Step.caption.points) as NSFont, ink.look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true)
@@ -207,8 +201,8 @@ final class ComposerView: NSView {
         return y + boxHeight + Self.foot
     }
 
-    /// The foot's buttons, Send at the end and the tools from the start, the first tool's words where
-    /// the field's start: a small quiet button's words sit its padding inside its edge.
+    /// The foot's buttons, Send at the end and the mode control at the start, its words where the
+    /// field's start: a small quiet button's words sit its padding inside its edge.
     private func layoutBar(width: Double, top: Double) {
         let middle = top + Self.bar + Look.hairline - Self.edge - ButtonSize.small.height / 2
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
@@ -222,18 +216,10 @@ final class ComposerView: NSView {
             place(button, at: trailing)
             trailing -= 6
         }
-        var leading = Self.inset.x - ButtonSize.small.padding - Look.hairline
-        for (tool, offered) in [(skills, skillsOffered), (mode.button, mode.shows)] {
-            let size = tool.intrinsicContentSize
-            tool.isHidden = !offered || leading + Double(size.width) > trailing - 8
-            guard !tool.isHidden else { continue }
-            place(tool, at: leading)
-            leading += Double(size.width) + 2
-        }
+        let leading = Self.inset.x - ButtonSize.small.padding - Look.hairline
+        mode.button.isHidden = !mode.shows || leading + Double(mode.button.intrinsicContentSize.width) > trailing - 8
+        if !mode.button.isHidden { place(mode.button, at: leading) }
     }
-
-    /// Skills is offered: the chat's session item came, naming them.
-    private var skillsOffered = false
 
     @objc func sendPressed() {
         guard send.isEnabled else { return }
@@ -243,10 +229,6 @@ final class ComposerView: NSView {
 
     @objc func stopPressed() {
         onStop()
-    }
-
-    @objc func skillsPressed() {
-        onSkills()
     }
 
     func textChanged() {

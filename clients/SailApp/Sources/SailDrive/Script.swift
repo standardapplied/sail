@@ -901,17 +901,17 @@ struct Step: Decodable {
     var chatPress: String?
     /// The last call the chat server took that is not a read had this JSON body, within `seconds`.
     var chatPosted: String?
-    /// The chat in front's mode of this label chosen from its composer's mode menu.
+    /// The chat in front's mode of this label chosen by real clicks: its mode control, then its row.
     var chatMode: String?
     /// The chat in front's mode menu is dimmed (true) or offered (false), within `seconds`.
     var chatModeDimmed: Bool?
-    /// The chat in front's mode menu shot open over it, the whole screen, in both looks, its second
-    /// row highlighted by two ↓ as a person's keys move it; its button taken anew in each, since a
-    /// change of look makes the composer again.
+    /// The chat in front's modes shot open over its mode control in both looks: opened by a real
+    /// click on the control, its second row highlighted by two ↓, then closed by Escape, the keys
+    /// back in the composer's field; opened anew in each look, since a change of look closes them.
     var chatModeMenuShot: String?
-    /// The chat in front's / list shot in both looks with the pointer resting on a row while ↓
-    /// moves the list past its last row in sight; the list taken anew in each look, as a change of
-    /// look makes it again.
+    /// The chat in front's / list shot in both looks with ↓ pressed down to its last row, which is
+    /// highlighted and in sight, the keys still in the composer's field; one more ↓ goes round to
+    /// its first row.
     var chatSkillsScrolledShot: String?
     /// The pointer resting on the middle of the chat in front's Jump to Latest over a choice, read
     /// by every control in the conversation as a click there reaches it: the pill lit, the choice

@@ -129,7 +129,7 @@ extension WorkbenchView {
     /// The chat in front's words, every label and text of it and of the bar over it: what the
     /// drive reads.
     package var chatWords: [String] {
-        frontChat.map { Self.words(in: bar) + Self.words(in: $0) } ?? []
+        frontChat.map { Self.words(in: bar) + Self.words(in: $0) + ($0.picker.isOpen ? $0.picker.list.words : []) } ?? []
     }
 
     private var frontChat: ChatPane? {
@@ -164,9 +164,14 @@ extension WorkbenchView {
         frontChat.map(\.rows.jump).flatMap { $0.isHidden ? nil : $0 }
     }
 
-    /// The chat in front's mode menu, as its button.
+    /// The chat in front's mode control, as its button.
     package var modeButton: NSButton? {
         frontChat?.composer.mode.button
+    }
+
+    /// The chat in front's picker: its / list or its modes.
+    package var chatPicker: Picker? {
+        frontChat?.picker
     }
 
     /// Whether the chat in front's composer holds the keys.
@@ -212,24 +217,6 @@ extension WorkbenchView {
         guard let chat = frontChat else { return false }
         chat.rows.scroll.contentView.scroll(to: .zero)
         chat.rows.scroll.reflectScrolledClipView(chat.rows.scroll.contentView)
-        return true
-    }
-
-    /// The pointer resting on the third row of the chat in front's / list while ↓ moves the list
-    /// past its last row in sight; not `resting`, the pointer off and the list back at its first
-    /// row: false with no list showing.
-    package func pointSkills(resting: Bool) -> Bool {
-        guard let skills = frontChat?.skills, !skills.isHidden, skills.rows.count > 2 else { return false }
-        guard resting else {
-            Hover.put(over: skills, false)
-            skills.move(-skills.listed.count)
-            return true
-        }
-        let row = skills.rows[2]
-        Hover.put(over: skills, at: skills.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), from: row))
-        for _ in skills.listed {
-            skills.move(1)
-        }
         return true
     }
 }

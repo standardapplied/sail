@@ -60,20 +60,20 @@ import Testing
         let box = composer.box.bounds, send = composer.send.alignmentRect(forFrame: composer.send.frame)
         let side = direction == .leftToRight ? box.maxX - send.maxX : send.minX - box.minX
         #expect(Double(side) == ComposerView.edge && Double(box.maxY - send.maxY) == ComposerView.edge, "Send's box \(send) is not \(ComposerView.edge) pt inside the corner of \(box)")
-        for button in [composer.send, composer.stop, composer.skills, composer.mode.button] {
+        for button in [composer.send, composer.stop, composer.mode.button] {
             #expect(button.size.radius == Look.Corner.surface - ComposerView.edge, "a foot button rounds at \(button.size.radius)")
         }
     }
 
     /// A chat card is the conversation's; a code block, a detail box, the card over a pane and the
-    /// skills list are boxes in or over a page; a choice in a card keeps a control's corner there.
+    /// picker's list are boxes in or over a page; a choice in a card keeps a control's corner there.
     @Test func eachBoxTakesItsStepWhereverItSits() throws {
         let ink = try Self.ink(.light)
         #expect(Self.corner(FailedCard(ink: ink, host: nil)) == Look.Corner.surface)
         #expect(Self.corner(CodeBlock(language: "swift", text: "let a = 1", ink: ink)) == Look.Corner.panel)
         #expect(Self.corner(DetailBox("ls -la", ink: ink)) == Look.Corner.panel)
         #expect(Self.corner(Card(look: .light)) == Look.Corner.panel)
-        #expect(Self.corner(SkillsList(ink: ink).box) == Look.Corner.panel)
+        #expect(Self.corner(Picker(look: .light, mono: ink.mono).list) == Look.Corner.panel)
         #expect(Self.corner(ChoiceRow(label: "One", about: nil, multiple: false, ink: ink)) == Look.Corner.control)
     }
 

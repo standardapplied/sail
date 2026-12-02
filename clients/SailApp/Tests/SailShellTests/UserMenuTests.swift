@@ -74,7 +74,7 @@ import Testing
 
     static func highlighted(_ view: UserMenuView) -> String {
         guard let index = view.highlighted else { return "nothing" }
-        return index == view.items.count ? "Appearance" : view.items[index].item.rawValue
+        return index == view.items.count ? "Appearance" : view.items[index].content.title
     }
 
     /// At every window size and in either direction the menu is 260 pt wide, its leading edge on the
@@ -104,7 +104,7 @@ import Testing
                 #expect(near(menu.frame.width, UserMenu.width) && menu.userInterfaceLayoutDirection == direction, "\(said): the box is laid out \(menu.frame)")
                 // Each opening makes its rows anew; a click must find them laid out at once, the
                 // first opening (which draws the panel at once) or any later one.
-                let unlaid = menu.items.filter { !near($0.frame.height, UserMenuView.row) }.map(\.item.rawValue)
+                let unlaid = menu.items.filter { !near($0.frame.height, UserMenuView.row) }.map(\.content.title)
                 #expect(unlaid.isEmpty, "\(said): \(unlaid) not laid out as the menu opens")
                 shell.userMenu.close()
                 #expect(!shell.userMenu.popover.panel.isVisible && shell.window.childWindows?.contains(shell.userMenu.popover.panel) != true, "\(said): still shown closed")
@@ -116,7 +116,7 @@ import Testing
     static func rows(_ view: UserMenuView) -> [String] {
         view.layoutSubtreeIfNeeded()
         let words = WorkspacesViewTests.found(NSTextField.self, in: view).filter { !$0.isHiddenOrHasHiddenAncestor }.map { (view.convert($0.bounds, from: $0).minY, $0.stringValue) }
-        return (words + view.items.map { ($0.frame.minY, $0.item.rawValue) }).sorted { $0.0 < $1.0 }.map(\.1)
+        return (words + view.items.map { ($0.frame.minY, $0.content.title) }).sorted { $0.0 < $1.0 }.map(\.1)
     }
 
     /// The mockup's measures: identity 14 pt in with a 32 pt disc and the name in 13 semibold over
@@ -130,9 +130,9 @@ import Testing
         defer { shell.window.orderOut(nil) }
         try Self.open(shell)
         let view = shell.userMenu.view
-        #expect(view.items.map(\.item) == [.account, .signOut] && view.items.allSatisfy { near($0.frame.height, UserMenuView.row) && near($0.frame.minX, 6) })
+        #expect(view.items.map(\.content.title) == ["Account", "Sign Out"] && view.items.allSatisfy { near($0.frame.height, UserMenuView.row) && near($0.frame.minX, 6) })
         #expect(near(view.avatarDisc.width, 32) && near(view.avatarDisc.minX, 16))
-        let signOut = try #require(view.items.last), account = try #require(view.items.first { $0.item == .account })
+        let signOut = try #require(view.items.last), account = try #require(view.items.first { $0.content.title == "Account" })
         #expect(signOut.frame.minY - account.frame.maxY > UserMenuView.appearanceRow, "Sign Out is not in a section apart: \(signOut.frame) after \(account.frame)")
         let signedIn = ["Uday Chandra", "@uday · Admin", "Account", "Appearance", "Sign Out"]
         let states: [(String, UserMenuContent, [String], Double)] = [
@@ -219,9 +219,9 @@ import Testing
         NotificationCenter.default.post(name: shell.userMenu.popover.keysLeft, object: shell.window)
         #expect(!shell.userMenu.isOpen, "the window giving up the keys left it open")
         try Self.open(shell)
-        let account = try #require(view.items.first { $0.item == .account })
+        let account = try #require(view.items.first { $0.content.title == "Account" })
         Hover.put(over: account, true)
-        #expect(account.highlighted && account.drawn.fill == shell.look.menuHighlight.fill, "pointing at Account did not highlight it")
+        #expect(account.highlighted && account.fill == shell.look.fillChosen, "pointing at Account did not highlight it")
         let dark = view.segments.rects[1]
         view.segments.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: dark.midX, y: dark.midY), in: view.segments))
         view.segments.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: dark.midX, y: dark.midY), in: view.segments))
@@ -242,7 +242,7 @@ import Testing
         var signIn = try #require(view.items.first)
         signIn.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: signIn.bounds.midX, y: signIn.bounds.midY), in: signIn))
         shell.userMenu.update(Self.uday, appearance: .auto)
-        #expect(view.items.map(\.item) == [.signIn] && view.items.first === signIn, "the pressed Sign In was taken: \(view.items.map(\.item))")
+        #expect(view.items.map(\.content.title) == ["Sign In"] && view.items.first === signIn, "the pressed Sign In was taken: \(view.items.map(\.content.title))")
         signIn.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: signIn.bounds.midX, y: signIn.bounds.midY), in: signIn))
         #expect(!shell.userMenu.isOpen && shell.rail.selected == .workspaces, "the click on Sign In did not open Workspaces")
         try Self.open(shell, .signedOut)
@@ -250,7 +250,7 @@ import Testing
         signIn.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: signIn.bounds.midX, y: signIn.bounds.midY), in: signIn))
         shell.userMenu.update(Self.uday, appearance: .auto)
         signIn.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: -10, y: -10), in: signIn))
-        #expect(shell.userMenu.isOpen && view.items.map(\.item) == [.account, .signOut], "let go outside, the menu says \(view.items.map(\.item))")
+        #expect(shell.userMenu.isOpen && view.items.map(\.content.title) == ["Account", "Sign Out"], "let go outside, the menu says \(view.items.map(\.content.title))")
         #expect(near(shell.userMenu.box.height, view.fittingSize.height) && view.items.allSatisfy { near($0.frame.height, UserMenuView.row) }, "the box was not sized again")
         shell.userMenu.close()
     }
@@ -313,7 +313,7 @@ import Testing
         try Self.open(shell)
         let view = shell.userMenu.view
         #expect(view.accessibilityRole() == .menu && view.accessibilityLabel() == "Account")
-        #expect(view.items.allSatisfy { $0.accessibilityRole() == .menuItem && $0.accessibilityLabel() == $0.item.rawValue && $0.isAccessibilityEnabled() })
+        #expect(view.items.allSatisfy { $0.accessibilityRole() == .menuItem && $0.accessibilityLabel() == $0.content.title && $0.isAccessibilityEnabled() })
         let segments = view.segments
         #expect(segments.accessibilityRole() == .radioGroup && segments.accessibilityLabel() == "Appearance")
         let said = segments.buttons.map { "\($0.accessibilityLabel() ?? "?")=\($0.accessibilityValue() as? Int ?? -1)" }
@@ -325,7 +325,7 @@ import Testing
         #expect((keys.accessibilityChildren() as? [NSView])?.count == view.items.count + 1, "the menu's children are not its items and Appearance")
         #expect(view.items.allSatisfy { !$0.isAccessibilitySelected() } && keys.accessibilityFocusedUIElement as? MenuKeys === keys, "opened by the pointer, something is selected")
         try Self.press(Self.down, in: shell)
-        let account = try #require(view.items.first { $0.item == .account })
+        let account = try #require(view.items.first { $0.content.title == "Account" })
         #expect(account.isAccessibilitySelected() && keys.accessibilityFocusedUIElement as? MenuRow === account, "the highlight is not the selected, focused element")
         try Self.press(Self.down, in: shell)
         #expect(!account.isAccessibilitySelected() && segments.isAccessibilitySelected() && keys.accessibilityFocusedUIElement as? Segments<Appearance> === segments)
@@ -420,7 +420,7 @@ import Testing
         defer { shell.window.orderOut(nil) }
         try Self.open(shell)
         let view = shell.userMenu.view, selected = shell.rail.selected
-        let account = try #require(view.items.first { $0.item == .account })
+        let account = try #require(view.items.first { $0.content.title == "Account" })
         let middle = NSPoint(x: account.bounds.midX, y: account.bounds.midY)
         account.mouseDown(with: try Self.mouse(.leftMouseDown, at: middle, in: account))
         try Self.press(Self.escape, in: shell)
@@ -442,8 +442,8 @@ import Testing
     }
 
     /// Open over the window, the menu adds no accent and no grey: its marks are the avatar and the
-    /// chosen Appearance turned over to ink, 2 opened by the pointer, and the highlighted item too, 3,
-    /// by the keys; the window's count is the same as before plus those. Its Appearance track is an
+    /// chosen Appearance turned over to ink, 2, and, opened by the keys, the highlighted item on the
+    /// neutral chosen tile; the window's count is the same as before plus those. Its Appearance track is an
     /// outline: a fill there, even in the paper's tone, would be counted grey.
     @Test(arguments: [Look.light, .dark])
     func theMenuIsCalm(_ look: Look) throws {
@@ -451,21 +451,21 @@ import Testing
         defer { shell.window.orderOut(nil) }
         shell.window.displayIfNeeded()
         let before = CalmTests.Count(marks(in: shell.window))
-        for (withKeys, turned) in [(false, 2), (true, 3)] {
+        for (withKeys, highlighted) in [(false, 0), (true, 1)] {
             try Self.open(shell, withKeys: withKeys)
             let menu = CalmTests.Count(marks(in: shell.userMenu.view)), whole = CalmTests.Count(marks(in: shell.window))
             let said = "\(withKeys ? "by the keys" : "by the pointer"): the menu \(menu); the window \(whole), before \(before)"
-            #expect(menu.accent == 0 && menu.neutral == 0 && menu.error == 0 && menu.inverse == turned, "\(said)")
-            #expect(whole.accent == before.accent && whole.neutral == before.neutral && whole.inverse == before.inverse + turned, "\(said)")
+            #expect(menu.accent == 0 && menu.neutral == 0 && menu.error == 0 && menu.inverse == 2 && menu.chosen == highlighted, "\(said)")
+            #expect(whole.accent == before.accent && whole.neutral == before.neutral && whole.inverse == before.inverse + 2 && whole.chosen == before.chosen + highlighted, "\(said)")
             shell.userMenu.close()
         }
         #expect(shell.userMenu.view.segments.trackFill == nil && look.marks(fill: Tint(look.canvas), area: 100, inControl: true) == [.neutralFill(100)])
     }
 
-    /// The turned-over marks are drawn in ink and paper, read from the menu's own pixels at 2x: the
-    /// highlighted item's middle is `inverse`, its title `onInverse`; the chosen segment's middle too.
+    /// The menu's marks read from its own pixels at 2x: the highlighted item is on the neutral
+    /// chosen fill, never turned over to ink; the chosen segment's middle is `inverse`.
     @Test(arguments: [Look.light, .dark])
-    func theTurnedOverMarksAreInkByPixels(_ look: Look) throws {
+    func theHighlightIsNeutralAndTheChosenAppearanceInkByPixels(_ look: Look) throws {
         let shell = try Self.shell(look)
         defer { shell.window.orderOut(nil) }
         try Self.open(shell, withKeys: true)
@@ -483,19 +483,23 @@ import Testing
         }
         // The window's colour space is the screen's, so a token is read back as it is drawn there:
         // a swatch of it filled into a bitmap of the same view, read the same way.
-        func near(_ drawn: [Double], _ rgb: RGB) -> Bool {
+        func near(_ drawn: [Double], _ rgb: RGB, under fill: Tint? = nil) -> Bool {
             guard let swatch = view.bitmapImageRepForCachingDisplay(in: NSRect(x: 0, y: 0, width: 4, height: 4)), let context = NSGraphicsContext(bitmapImageRep: swatch) else { return false }
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = context
             NSColor(Tint(rgb)).setFill()
             NSRect(x: 0, y: 0, width: 4, height: 4).fill()
+            if let fill {
+                NSColor(fill).setFill()
+                NSBezierPath(rect: NSRect(x: 0, y: 0, width: 4, height: 4)).fill()
+            }
             NSGraphicsContext.restoreGraphicsState()
             let reference = channels(swatch.colorAt(x: 1, y: 1))
             return drawn.count == 3 && reference.count == 3 && zip(drawn, reference).allSatisfy { abs($0 - $1) <= 3 }
         }
         let account = try #require(view.items.first)
         let corner = view.convert(NSPoint(x: account.bounds.maxX - 4, y: account.bounds.midY), from: account)
-        #expect(near(colour(corner), look.inverse), "the highlighted Account is \(colour(corner)) at \(corner)")
+        #expect(near(colour(corner), look.surfacePop, under: look.fillChosen) && !near(colour(corner), look.surfacePop) && !near(colour(corner), look.inverse), "the highlighted Account is \(colour(corner)) at \(corner)")
         let chosen = view.segments.rects[2]
         let middle = view.convert(NSPoint(x: chosen.minX + 2, y: chosen.midY), from: view.segments)
         #expect(near(colour(middle), look.inverse), "the chosen Auto is \(colour(middle))")
