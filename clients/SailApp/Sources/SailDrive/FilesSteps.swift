@@ -580,6 +580,9 @@ extension Driver {
         if let act = step.filesAct, act.count == 2 {
             return (workbench.filesAct(act[1], on: act[0]), "\(act[1]) on \(act[0])")
         }
+        if let act = step.filesMenuAct, act.count == 2 {
+            return await filesMenuAct(act[1], on: act[0], within: step.seconds ?? 5)
+        }
         if let name = step.filesName {
             return (workbench.filesName(name), "typed \(name) and ⏎")
         }
@@ -635,6 +638,24 @@ extension Driver {
             return (typed && !broken, "the terminal was typed \(String(decoding: all.suffix(120), as: UTF8.self).debugDescription)")
         }
         return nil
+    }
+
+    /// `title` chosen from row `name`'s ⋯ menu as a person chooses it: a click on the row, a click on
+    /// its ⋯, the item chosen while AppKit tracks the menu; then the name field holds the keys.
+    private func filesMenuAct(_ title: String, on name: String, within seconds: Double) async -> (Bool, String) {
+        guard let (list, id) = workbench.filesRow(named: name), await clickRow(id, in: list) else { return (false, "no row \(name) to click") }
+        let more = { Self.more(id, holding: title, in: list) }
+        guard more() != nil else { return (false, "\(name)'s ⋯ menu has no \(title)") }
+        let tracked = MenuTracked(titled: title) { menu in
+            menu.items.firstIndex { $0.title == title }.map(menu.performActionForItem)
+        }
+        guard await click(on: { more().map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }) else {
+            tracked.abandon()
+            return (false, "\(name)'s ⋯ could not be clicked")
+        }
+        guard await tracked.chosen(within: seconds, by: self) else { return (false, "the click on \(name)'s ⋯ opened no menu") }
+        let held = await waitForState(seconds) { self.workbench.filesNameHoldsKeys }
+        return (held, "chose \(title) from \(name)'s menu; the name field \(held ? "holds" : "never held") the keys")
     }
 
     /// Row `name`'s context menu popped up at its row as a right-click shows it, the whole screen

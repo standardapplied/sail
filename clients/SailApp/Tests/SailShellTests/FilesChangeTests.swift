@@ -131,7 +131,8 @@ import Testing
         #expect(panel.tree.rows.map(\.name) == ["notes.md", "README.md"] && !played.sent.contains { if case .filesRemove = $0 { true } else { false } })
         panel.layoutSubtreeIfNeeded()
         let at = try #require(panel.list.entries.firstIndex { if case let .item(item) = $0 { item.id == panel.naming?.id } else { false } })
-        #expect(Double(panel.list.rect(ofRow: at).height) >= field.height && field.height > RowStyle.tree.height, "the sentence under the field is cut")
+        let height = Double(field.intrinsicContentSize.height)
+        #expect(Double(panel.list.rect(ofRow: at).height) >= height && height > RowStyle.tree.height, "the sentence under the field is cut")
         field.field.field.stringValue = "notes2.md"
         field.onEdit()
         #expect(panel.nameRow?.refusal == nil, "typing again left the refusal")
@@ -150,6 +151,56 @@ import Testing
         panel.renameFile(nil)
         try played.type("README.md")
         #expect(played.changes.isEmpty && panel.naming == nil, "a rename to its own name was sent or left open")
+    }
+
+    /// New File, New Folder and Rename open the name field in a window on screen at the panel's
+    /// least, kept, odd and most widths, and with the panel's edge dragged while the field is open
+    /// (its rows not yet measured again): once the window is laid out, the list reading the row's
+    /// height, as it does inside every layout pass, the panel measuring the row at another width, a
+    /// frame the field already has set again, and the row and the field laid out again each move
+    /// nothing and ask for no pass. A row that sized its field when measured, 1 pt wider than its
+    /// layout did (37.5 after the drag), moved it and asked for another pass.
+    @Test(arguments: [200.0, 236, 333.5, 640])
+    func measuringTheNameFieldsRowAsksForNoLayout(_ width: Double) throws {
+        let played = try Played([Self.folder("src"), Self.file("README.md")], width: width)
+        let panel = played.panel
+        let window = try #require(panel.window)
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        panel.list.choose(Self.root + "/README.md")
+        let opens: [(String, () -> Void)] = [("New File", { panel.newFile(nil) }), ("New Folder", { panel.newFolder(nil) }), ("Rename", { panel.renameFile(nil) })]
+        for (name, open) in opens {
+            for dragged in [width, width == 640 ? 600 : width + 37.5] {
+                open()
+                window.setContentSize(NSSize(width: dragged, height: 600))
+                window.displayIfNeeded()
+                window.layoutIfNeeded()
+                let field = try #require(panel.nameRow, "\(name) opened no field")
+                #expect(Self.dirty(in: window.contentView).isEmpty, "\(name) at \(dragged): laid out, \(Self.dirty(in: window.contentView)) still ask for a pass")
+                let placed = field.field.frame
+                _ = field.intrinsicContentSize
+                #expect(field.field.frame == placed && Self.dirty(in: window.contentView).isEmpty,
+                        "\(name) at \(dragged): measuring its row moved the field from \(placed) to \(field.field.frame) and asks a pass of \(Self.dirty(in: window.contentView))")
+                _ = field.height(in: dragged / 2)
+                #expect(field.field.frame == placed && Self.dirty(in: window.contentView).isEmpty, "\(name) at \(dragged): measuring its row at another width moved the field or asks a pass")
+                field.field.setFrameSize(placed.size)
+                #expect(Self.dirty(in: window.contentView).isEmpty, "\(name) at \(dragged): the size the field already had asks a pass of \(Self.dirty(in: window.contentView))")
+                let text = field.field.field.frame
+                field.layout()
+                field.field.layout()
+                #expect(field.field.frame == placed && field.field.field.frame == text && Self.dirty(in: window.contentView).isEmpty,
+                        "\(name) at \(dragged): laid out again, the row or its field moved, or asks a pass of \(Self.dirty(in: window.contentView))")
+                field.onCancel()
+                window.setContentSize(NSSize(width: width, height: 600))
+                window.displayIfNeeded()
+            }
+        }
+    }
+
+    /// The views under `view` that ask to be laid out again.
+    static func dirty(in view: NSView?) -> [String] {
+        guard let view else { return [] }
+        return (view.needsLayout ? ["\(type(of: view))"] : []) + view.subviews.flatMap { dirty(in: $0) }
     }
 
     /// M21, M22: rows dragged into a folder move by one move each, a row already there stays; a
