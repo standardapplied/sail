@@ -64,6 +64,7 @@ extension Driver {
         WorkbenchView.filesMeasuring = true
         if let done = await performFile(step) { return done }
         if let done = await performChange(step) { return done }
+        if let done = await performDrop(step) { return done }
         let asks = [step.filesFolder, step.filesRefuse, step.filesNew, step.filesClick, step.filesDoubleClick, step.filesChosen, step.filesButton, step.filesShot].contains { $0 != nil }
             || step.filesRows != nil || step.filesSays != nil || step.filesHold != nil || step.filesTicks != nil || step.filesEnd != nil
             || step.filesDrop != nil || step.filesBudgets != nil || step.filesReconnects != nil || step.filesFlood != nil
@@ -633,7 +634,7 @@ extension Driver {
             return (asked, "the question asks \(workbench.filesQuestion ?? "nothing")")
         }
         if let answer = step.filesAnswer {
-            return (workbench.filesAnswer(answer == "Delete"), "answered \(answer)")
+            return (workbench.filesAnswer(answer), "answered \(answer)")
         }
         if let text = step.terminalTyped, let door = GoldenDesk.door {
             guard let terminal = pane else { return (false, "no workspace terminal focused") }

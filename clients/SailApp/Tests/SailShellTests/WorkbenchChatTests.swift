@@ -76,6 +76,31 @@ import Testing
     /// Invariant 7: the tab shows its chat's state at its trailing end and its form by its icon in
     /// the close button's place; the menus list the same; an unseen turn and needs-you set the
     /// title semibold.
+    /// A chat under the strip ends above it, so its box, Send and its mode menu are whole and take
+    /// their clicks, and its transcript's end is clear, until the strip goes and it is whole again.
+    @Test func aChatEndsAboveTheStripSoItsBoxAndSendAreNeverCovered() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab), view = try #require(bench.tabViews[tab.id])
+        bench.layoutSubtreeIfNeeded()
+        let whole = chat.frame
+        let (strip, foot) = try await FilesDropTests.failedDrop(in: bench)
+        #expect(Double(chat.frame.maxY) == foot && chat.frame.minY == whole.minY && Double(whole.maxY) == foot + StatusStrip.height, "the chat stands at \(chat.frame) of \(whole) under a strip at \(foot)")
+        chat.layoutSubtreeIfNeeded()
+        let controls = ([chat.composer.send, chat.composer.mode.button, chat.composer.box] as [NSView]).filter { !$0.isHiddenOrHasHiddenAncestor }
+        #expect(controls.contains(chat.composer.send))
+        for control in controls {
+            let box = bench.convert(control.bounds, from: control)
+            #expect(box.maxY <= strip.minY && box.height > 0, "\(type(of: control)) at \(box) is under the strip at \(strip)")
+            #expect(view.hitTest(NSPoint(x: box.midX, y: box.midY))?.isDescendant(of: control) == true, "a click on \(type(of: control)) reaches \(String(describing: view.hitTest(NSPoint(x: box.midX, y: box.midY))))")
+        }
+        bench.dropClosed()
+        bench.layoutSubtreeIfNeeded()
+        #expect(bench.status.isHidden && chat.frame == whole, "the chat stayed short: \(chat.frame)")
+    }
+
     @Test func theTabSaysItsFormAndItsMark() async throws {
         let desk = try ChatDesk("chat-items")
         let (bench, window, local, runner) = try await Self.bench(desk)

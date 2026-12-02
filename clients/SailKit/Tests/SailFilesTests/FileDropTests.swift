@@ -173,6 +173,25 @@ import Testing
         #expect(door.dropped.filter { $0 == "entry drop/a.bin" }.count == 1)
     }
 
+    @Test func aConnectionLostForTwoMinutesEndsTheDropSayingSo() async throws {
+        let door = try FakeRunnerDoor()
+        let disk = try Disk()
+        door.cutDrop(after: 1)
+        let began = ContinuousClock.now, asked = Mutex(0)
+        let drop = FileDrop(
+            project: "harbor", workspace: "dock", door: .runner(FilesSessionTests.Desk(door)), target: .folder("/home/dev/workspace"),
+            sources: [try disk.file("big.bin", Self.bytes(600 << 10, seed: 5))], on: .mac, timeout: Patience.answer, retry: .zero,
+            now: {
+                asked.withLock { asked in
+                    asked += 1
+                    return asked == 1 ? began : began + FileDrop.resumable
+                }
+            }
+        ) { _ in }
+        #expect(await drop.run() == .lost)
+        #expect(door.dropped.contains("resume") == false)
+    }
+
     @Test func aDropCancelledWhileItWaitsToResumeIsEndedThere() async throws {
         let door = try FakeRunnerDoor()
         let disk = try Disk()

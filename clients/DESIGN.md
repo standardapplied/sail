@@ -54,7 +54,7 @@ A thing keeps its own step wherever it sits. One exception, for a control within
 
 Layout spacing is the 4-point scale and nothing else: `space-xs` 4, `space-s` 8, `space-m` 12, `space-l` 16, `space-xl` 20, `space-xxl` 24, `space-x3l` 32. Each token's note says what it is for.
 
-Heights belong to components: controls 20 / 28 / 32 / 36, rows 24 / 28 / 52, a header bar 44, tiles 20 / 28. A screen sets widths of its own columns and nothing else.
+Heights belong to components: controls 20 / 28 / 32 / 36, rows 24 / 28 / 52, a header bar 44, the status strip 32, tiles 20 / 28. A screen sets widths of its own columns and nothing else.
 
 ## Type
 
@@ -64,7 +64,7 @@ Set text by style name, never by size. Weights are regular, medium (links, serif
 
 ## Depth
 
-Three levels. Flat: a hairline. `shadow-raised`: the chat box, a tooltip, a card over a pane. `shadow-floating`: a popover, a picker, a sheet, a panel over content.
+Three levels. Flat: a hairline. `shadow-raised`: the chat box, a tooltip, a card over a pane, the status strip. `shadow-floating`: a popover, a picker, a sheet, a panel over content.
 
 ## Motion
 
@@ -102,6 +102,7 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 | Float something over the page | Popover | a panel with its own corner and shadow |
 | Ask a question, or take a short form | Sheet | a system alert; a window of your own |
 | Say something while the page still works | Banner | a tinted box |
+| Say how work the person began in a tab is going | StatusStrip, 32, floating over the tab's foot | a bar that resizes a terminal; a banner that stays |
 | Stop a pane until something is done | Card over the scrim | |
 | Say there is nothing here | EmptyState | a lone label |
 | Name an icon-only control | Tooltip | the system's tooltip |
@@ -112,6 +113,18 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 | Label a section or a field | the `eyebrow` style | uppercasing and tracking by hand |
 | Head a panel or pane | Header bar, 44 | a bar height of your own |
 | Head a page | Page head | a head of your own (Account does today) |
+
+### The status strip
+
+`StatusStrip` is one line that floats over the foot of a tab's content, across its width, for work the person began there and that runs on without them (today: files dropped into a workspace). It is a thing over the page: `surface-pop`, a `separator-strong` hairline along its top, `shadow-raised`. A terminal under it is never resized: it keeps its whole frame and is covered at its foot, so a running program is never redrawn by the strip. Everything else under it (a chat, an open file, the Files panel) ends above it while it shows (the tab gives each a shorter frame; what is on screen is the same as an inset), so none of their controls or last rows is covered: the chat box and Send stay whole and clickable. A click on it is its own; a click beside it is the content's. One strip per tab, and it shows only the selected tab's.
+
+| State | Shows | Goes |
+|---|---|---|
+| Under way | words in `text-secondary` ("Copying 3 of 12 to docs · 41 MB of 120 MB"), the progress line on its top edge at the share done, one quiet action: Stop | when the work ends. Work that ends within 0.3 s never shows it |
+| Done | words only ("Copied 12 items to docs") | by itself after 4 s |
+| Went wrong | words in `error` saying what happened and what was or was not added, Try Again where sending again can help, and Close | only when the person closes it or tries again |
+
+Use it for nothing that needs an answer (that is a Sheet), nothing about the whole page (a Banner), and nothing that finished at once (the result is its own word).
 
 ### What is deliberately the platform's
 

@@ -313,6 +313,11 @@ public struct Look: Equatable, Sendable {
         public static let second = 1.0, ages = 15.0, latency = 0.5
         /// How far past its moment a timer wakes, so what it waited for has come.
         public static let past = 0.01
+        /// How long a drag rests over a shut folder before it opens, as Finder's.
+        public static let springLoad = 0.7
+        /// How long a drop runs before the status strip says so, so a quick one never flashes it, and
+        /// how long the strip says it is done: a sentence to read, longer than a word `said`.
+        public static let dropQuiet = 0.3, dropSaid = 4.0
     }
 
     /// The two depths a thing over the page takes, each a stack of soft layers, deeper in the dark

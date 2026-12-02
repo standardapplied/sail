@@ -3,7 +3,8 @@ import SailLook
 
 /// The library's sheet, attached to a window under its title bar: 440 pt on the pop surface, a
 /// Newsreader 18 title and a 13 pt secondary body, padded 22 / 24 / 18 with 14 between, and a
-/// footer under a hairline holding the buttons trailing, 8 pt apart. Esc is Cancel. Return is the
+/// footer under a hairline holding the buttons trailing, 8 pt apart. Esc is Cancel, which a
+/// question names by its own other answer ("Stop") where nothing is cancelled. Return is the
 /// primary, except on a destructive sheet (a destructive or destructive-quiet confirm): its
 /// destructive button comes last and never takes Return, and Cancel is the default, so Return
 /// cancels, as the kit draws Cancel focused. Esc and ⌘. cancel either way. VoiceOver names the
@@ -44,11 +45,11 @@ public final class Sheet: NSObject {
         ])
     }
 
-    public init(title: String, body: String, confirm: String, kind: ButtonKind, look: Look, titleFont: TitleFont) {
+    public init(title: String, body: String, confirm: String, cancel: String = "Cancel", kind: ButtonKind, look: Look, titleFont: TitleFont) {
         let destructive = kind == .destructive || kind == .destructiveQuiet
         self.title = Words.wrapping(title)
         self.body = Words.wrapping(body)
-        cancel = SailButton("Cancel", kind: .secondary, look: look, target: nil, action: nil)
+        self.cancel = SailButton(cancel, kind: .secondary, look: look, target: nil, action: nil)
         self.confirm = SailButton(confirm, kind: kind, look: look, target: nil, action: nil)
         let panel = SheetPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 160), styleMask: [.titled], backing: .buffered, defer: true)
         panel.title = title
@@ -57,16 +58,16 @@ public final class Sheet: NSObject {
         self.look = look
         super.init()
         paint(title: title, body: body)
-        cancel.target = self
-        cancel.action = #selector(cancelled(_:))
-        cancel.isDefault = destructive
-        if !destructive { cancel.keyEquivalent = "\u{1b}" }
+        self.cancel.target = self
+        self.cancel.action = #selector(cancelled(_:))
+        self.cancel.isDefault = destructive
+        if !destructive { self.cancel.keyEquivalent = "\u{1b}" }
         self.confirm.target = self
         self.confirm.action = #selector(confirmed(_:))
         self.confirm.isDefault = !destructive
         panel.cancels = { [weak self] in self?.end(false) }
-        window.contentView = SheetContent(title: self.title, body: self.body, cancel: cancel, confirm: self.confirm, look: look)
-        window.initialFirstResponder = destructive ? cancel : self.confirm
+        window.contentView = SheetContent(title: self.title, body: self.body, cancel: self.cancel, confirm: self.confirm, look: look)
+        window.initialFirstResponder = destructive ? self.cancel : self.confirm
     }
 
     /// Its content laid out at its size, for a gallery that shows it outside a sheet.

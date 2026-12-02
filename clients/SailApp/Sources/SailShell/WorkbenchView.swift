@@ -64,6 +64,13 @@ public final class WorkbenchView: NSView {
     /// The files panels' questions' titles, as every sheet's.
     let titles: TitleFont
     private(set) var tabViews: [TabID: TabView] = [:]
+    /// Each tab's drops, once it took one, and the strip that says the selected tab's, over the tab
+    /// views and under the banner, on the shadow of a thing raised off the page.
+    var tabDrops: [TabID: Drops] = [:]
+    let status: StatusStrip
+    let statusShadow: ShadowView
+    /// How a tab's drops wait: before the strip says a drop runs, and while it says one is done.
+    package var dropWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// The bar over the tabs (``showBar()``).
     private(set) lazy var bar = makeBar()
 
@@ -232,10 +239,16 @@ public final class WorkbenchView: NSView {
         }
         banner = Card(look: look, mono: labels)
         strip = TabStrip(look: look, mono: labels)
+        status = StatusStrip(look: look)
+        statusShadow = ShadowView(.raised, look: look)
         emptyButton = SailButton(EmptyCard.noTerminal.button ?? "", kind: .primary, look: look, target: nil, action: #selector(WorkbenchView.emptyPressed))
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         model.localWorkspaces = locals.all
         compose()
+        status.onAction = { [weak self] in self?.dropActed() }
+        status.onClose = { [weak self] in self?.dropClosed() }
+        addSubview(status, positioned: .below, relativeTo: banner)
+        addSubview(statusShadow, positioned: .below, relativeTo: status)
     }
 
     @available(*, unavailable)
@@ -562,6 +575,7 @@ public final class WorkbenchView: NSView {
             view.removeFromSuperview()
             tabViews[id] = nil
         }
+        endDropsOfClosedTabs()
         model.tabs.forEach { _ = tabView($0.id) }
         prepareFiles()
         connectFiles()
@@ -570,6 +584,7 @@ public final class WorkbenchView: NSView {
             view.isHidden = tab.id != model.selected
             layout(tab, in: view)
         }
+        showDrops()
         panes.values.forEach { $0.begin() }
         if !model.tabs.isEmpty { empty = nil }
         emptyLabel.isHidden = !model.tabs.isEmpty || !arranged || awaitingThisMac
@@ -640,6 +655,7 @@ public final class WorkbenchView: NSView {
     override public func setFrameSize(_ size: NSSize) {
         super.setFrameSize(size)
         model.tabs.forEach { tab in tabViews[tab.id].map { layout(tab, in: $0) } }
+        showDrops()
         showBar()
     }
 
@@ -662,7 +678,7 @@ public final class WorkbenchView: NSView {
             let dimmed = frames.panes.count > 1 && id != tab.focused
             if let chat = chats[id] {
                 chat.isHidden = frames.panes[id] == nil
-                if let frame = frames.panes[id], chat.frame != frame { chat.frame = frame }
+                if let frame = frames.panes[id].map({ clear($0, of: tab.id) }), chat.frame != frame { chat.frame = frame }
                 chat.isDimmed = dimmed
             }
             guard let pane = panes[id] else { continue }
@@ -678,7 +694,7 @@ public final class WorkbenchView: NSView {
         let room = TabView(frame: roomFrame)
         room.onDrag = { [weak self] path, position in self?.drag(path, to: position) }
         room.onDragEnded = { [weak self] in self?.keepSoon() }
-        addSubview(room, positioned: .below, relativeTo: banner)
+        addSubview(room, positioned: .below, relativeTo: statusShadow)
         tabViews[id] = room
         return room
     }
@@ -1399,6 +1415,8 @@ public final class WorkbenchView: NSView {
         emptyButton.look = look
         banner.look = look
         strip.look = look
+        status.look = look
+        statusShadow.look = look
         bar.look = look
         panes.values.forEach { $0.look = look }
         repaintChats()
