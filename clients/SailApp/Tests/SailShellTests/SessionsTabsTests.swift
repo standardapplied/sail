@@ -476,19 +476,32 @@ import Testing
     }
 
     /// Invariant 3: a workspace's agents that cannot be read are said so, in the landing and in a
-    /// move, never as "Nothing chats".
-    @Test func agentsThatCannotBeReadAreNeverSaidAsNothingChats() async throws {
+    /// move, never as "Nothing chats". Said, it stays until Try Again is pressed, whether this Mac's
+    /// shells were listed before it or are listed after: neither a later sweep nor that listing
+    /// reads the agents again. Listed after is the order that took the refusal away; listed before
+    /// never did, and is held here so the test's order is never the machine's.
+    @Test(arguments: [false, true])
+    func agentsThatCannotBeReadAreNeverSaidAsNothingChats(thisMacListedLast: Bool) async throws {
         let desk = try ChatDesk()
         desk.agents(as: "refusal-not-found-workspace")
         let (bench, window, local, runner) = try Self.unshown(desk, .chat, listing: ["dock"])
         defer { window.orderOut(nil); local.stop(); runner.stop() }
+        if thisMacListedLast { local.holdSessionListings() } else { desk.holdListings() }
         bench.shown()
+        if !thisMacListedLast {
+            try #require(await RunnerTabTests.until { bench.thisMacListed }, "this Mac's shells were not listed")
+            desk.answerListings()
+        }
         #expect(await RunnerTabTests.until { if case .unread = bench.emptySaid { true } else { false } }, "said \(bench.emptySaid)")
         await bench.sweeping?.value
         desk.agents(as: "workspace-agents-dock-signed-in")
         bench.sweepSessions()
         await bench.sweeping?.value
-        #expect(bench.emptySaid.button == "Try Again", "the refusal went before Try Again was pressed: \(bench.emptySaid)")
+        if thisMacListedLast {
+            local.releaseSessionListings()
+            try #require(await RunnerTabTests.until { bench.thisMacListed }, "this Mac's shells were not listed")
+        }
+        #expect(bench.emptySaid.button == "Try Again" && bench.landing == nil, "the refusal went before Try Again was pressed: \(bench.emptySaid)")
         bench.emptyPressed()
         #expect(await RunnerTabTests.until { bench.model.focusedPane != nil })
         let id = try #require(bench.model.focusedPane?.id), chat = try #require(bench.chats[id])
@@ -496,6 +509,43 @@ import Testing
         bench.move(id, to: Self.pier)
         #expect(await RunnerTabTests.until { !chat.conversation.notices.isEmpty })
         #expect(!chat.conversation.notices.contains(.refused("Nothing chats in harbor · pier")) && bench.model.panes[id]?.place == Self.dock, "\(chat.conversation.notices)")
+    }
+
+    /// A refusal said while this Mac's kept shell was awaited shows once this Mac is listed and the
+    /// shell did not live: the listing lands no one again, and Sessions is never left blank.
+    @Test func aRefusalSaidWhileThisMacsKeptShellWasAwaitedShowsOnceItIsListed() async throws {
+        let desk = try ChatDesk()
+        desk.agents(as: "refusal-not-found-workspace")
+        var quit = Workbench()
+        _ = quit.newTab(session: "mac-a", place: .thisMac(folder: "/"))
+        let (bench, window, local, runner) = try Self.unshown(desk, .chat, listing: ["dock"], kept: quit.arrangement(runner: "uday", holding: []))
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        local.holdSessionListings()
+        bench.shown()
+        try #require(await RunnerTabTests.until { bench.sweeping != nil }, "nothing was restored")
+        bench.newTab(nil)
+        try #require(await RunnerTabTests.until { if case .unread = bench.emptySaid { true } else { false } }, "said \(bench.emptySaid)")
+        #expect(bench.emptyCard == nil, "the card showed while this Mac's kept shell was awaited")
+        local.releaseSessionListings()
+        try #require(await RunnerTabTests.until { bench.thisMacListed }, "this Mac's shells were not listed")
+        #expect(bench.model.tabs.isEmpty && bench.landing == nil && bench.emptyCard?.button?.title == "Try Again", "Sessions shows \(bench.emptyCard?.words ?? "nothing") over \(bench.model.tabs.count) tabs")
+    }
+
+    /// A landing that ends with no answer, its person no longer a Chat person while their sessions
+    /// were being listed, leaves no "Listing your sessions": the card says what it says with
+    /// nothing open, with its button.
+    @Test func aLandingThatEndsUnansweredLeavesNoListingCard() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try Self.unshown(desk, .chat, listing: ["dock"])
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        desk.holdListings()
+        bench.shown()
+        try #require(await RunnerTabTests.until { bench.restored && desk.listingsInFlight.now == 1 })
+        #expect(bench.emptySaid == .listing && bench.emptyCard?.button == nil, "said \(bench.emptySaid) while dock was listed")
+        bench.preference = .terminal
+        desk.answerListings()
+        await bench.sweeping?.value
+        #expect(bench.landing == nil && bench.emptySaid == .noTerminal && bench.emptyCard?.button != nil, "the card says \(bench.emptyCard?.words ?? "nothing")")
     }
 
     /// Scenario 10 and ruling 4: a Terminal person's first Sessions, or a person's whose way of
