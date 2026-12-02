@@ -1368,7 +1368,7 @@ extension Driver {
         }
         let reached: Bool
         switch state {
-        case "kept": reached = await waitUntil(20) { says(LocalHost.inUse(attached: 1)) && other() }
+        case "kept": reached = await waitUntil(20) { self.workbench.unlisted?.contains(LocalHost.inUse(attached: 1)) == true && self.workbench.bannerSays == nil && other() }
         case "replaced": reached = await waitUntil(30) { says(LocalHost.closingAnother) && ours() }
         default: return (false, "no other-host state \(state)")
         }
@@ -1380,7 +1380,7 @@ extension Driver {
         }
         return (
             reached && hosts.count == 1,
-            "serving: \(serving()); the banner says: \(workbench.bannerSays ?? "nothing"); hosts: \(hosts)"
+            "serving: \(serving()); the banner says: \(workbench.bannerSays ?? "nothing"); this Mac's pages say: \(workbench.unlisted ?? "nothing"); hosts: \(hosts)"
         )
     }
 

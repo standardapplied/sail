@@ -511,8 +511,15 @@ import Testing
         #expect(bench.model.selectedTab.map { bench.model.title(of: $0.id) } == "sail 2")
     }
 
+    /// What the page says of a Remove from Sail of `workspace` that asked nothing, this Mac's
+    /// shells at `path` unlisted: why they are, and that it was not removed.
+    static func notRemoved(_ workspace: String, _ bench: WorkbenchView, _ path: String) throws -> String {
+        LocalWorkspaceView.notRemoved(workspace, why: try #require(bench.terminals(in: path).why).words)
+    }
+
     /// Remove from Sail while this Mac's shells cannot be listed asks nothing, keeps nothing for
-    /// later and says why on the page, whose Try Again lists them; listed, nothing asks by itself.
+    /// later and says why on the page, the reason with it, whose Try Again lists them; listed,
+    /// nothing asks by itself.
     @Test func removeWhileTheShellsCannotBeListedSaysWhyAndAsksNothingLater() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
@@ -521,8 +528,9 @@ import Testing
         let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail"
         door.refuseListing(with: HostRefusal(message: "The host is restarting.", remedy: []))
         view.panel.onChoose(sail)
-        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail) == .unlisted }, "\(bench.terminals(in: sail))")
-        let said = LocalWorkspaceView.notRemoved("sail")
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail).why != nil }, "\(bench.terminals(in: sail))")
+        let said = try Self.notRemoved("sail", bench, sail), why = try #require(bench.terminals(in: sail).why).words
+        #expect(said.hasPrefix(why) && said.hasSuffix("So sail was not removed."), "\(said)")
         try Self.pick("Remove from Sail", in: view.local.more.menu)
         try Self.pick("Remove from Sail", in: view.local.more.menu)
         let row = try PanelTreeTests.cell(sail, in: view.panel).row
@@ -533,7 +541,7 @@ import Testing
         #expect(view.removing == nil && view.text.contains(said), "said \(view.text)")
         door.refuseListing(with: nil)
         try NewSessionPanelTests.press(Driverless.button(LocalWorkspaceView.tryAgain, in: view.local))
-        try #require(await RunnerTabTests.until(10) { bench.restored && bench.terminals(in: sail).rows.count == 2 }, "\(bench.terminals(in: sail))")
+        try #require(await RunnerTabTests.until(10) { bench.thisMacListed && bench.terminals(in: sail).rows.count == 2 }, "\(bench.terminals(in: sail))")
         #expect(view.removing == nil && shell.window.attachedSheet == nil && bench.locals.workspace(sail) != nil, "Remove asked by itself once listed")
         try Self.pick("Remove from Sail", in: view.local.more.menu)
         #expect(view.removing?.body.stringValue == "Its 2 shells end. The folder stays." && !view.text.contains(said))
@@ -553,29 +561,30 @@ import Testing
         view.panel.onChoose(sail)
         try Self.pick("Remove from Sail", in: view.local.more.menu)
         try #require(bench.terminals(in: sail) == .listing, "Remove was pressed with the shells \(bench.terminals(in: sail))")
-        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail) == .unlisted }, "\(bench.terminals(in: sail))")
-        let banners = WorkspacesViewTests.found(Banner.self, in: view.local)
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail).why != nil }, "\(bench.terminals(in: sail))")
+        let banners = WorkspacesViewTests.found(Banner.self, in: view.local), said = try Self.notRemoved("sail", bench, sail)
         #expect(view.removing == nil && shell.window.attachedSheet == nil, "Remove asked with the shells unlisted")
-        #expect(banners.count == 1 && banners.first?.action?.title == LocalWorkspaceView.tryAgain && view.text.contains(LocalWorkspaceView.notRemoved("sail")), "\(banners.count) banners: \(view.text)")
+        #expect(banners.count == 1 && banners.first?.action?.title == LocalWorkspaceView.tryAgain && view.text.contains(said), "\(banners.count) banners: \(view.text)")
         door.refuseListing(with: nil)
         try NewSessionPanelTests.press(try #require(banners.first?.action))
         let listing = WorkspacesViewTests.found(Banner.self, in: view.local)
         #expect(listing.count == 1 && listing.first?.action?.busyWord == LocalWorkspaceView.listing, "\(listing.count) banners while listed again, Try Again \(listing.first?.action?.busyWord ?? "at rest")")
-        try #require(await RunnerTabTests.until(10) { bench.restored && bench.terminals(in: sail).rows.count == 2 }, "\(bench.terminals(in: sail))")
+        try #require(await RunnerTabTests.until(10) { bench.thisMacListed && bench.terminals(in: sail).rows.count == 2 }, "\(bench.terminals(in: sail))")
         #expect(view.removing == nil && shell.window.attachedSheet == nil && bench.locals.workspace(sail) != nil, "Remove asked by itself once listed")
         #expect(WorkspacesViewTests.found(Banner.self, in: view.local).isEmpty, "\(view.text)")
     }
 
     /// Where the person went after pressing Remove on sail's page while this Mac's shells were
-    /// being listed, before that listing failed, and where they press Try Again: Terminals, then
-    /// back on sail's page (the review's case) or in Terminals; or notes' page.
+    /// being listed, before that listing failed, and how the shells are listed again: Sessions, then
+    /// Try Again back on sail's page (the review's case) or ⌘T on Sessions; or notes' page and its
+    /// Try Again.
     enum Unseen: CaseIterable {
-        case tryAgainOnThePage, tryAgainInTerminals, anotherPage
+        case tryAgainOnThePage, commandTOnSessions, anotherPage
     }
 
     /// A Remove waiting on a listing that fails where the person does not see it: nothing is said
-    /// there or later, nothing waits on the listing any more, and Try Again lists the shells and
-    /// asks nothing, the terminals once shown opening their tab as when nothing waited.
+    /// there or later, nothing waits on the listing any more, and the shells listed again by either
+    /// route (Try Again, or a shell asked for) ask nothing, the terminals once shown opening one tab.
     @Test(arguments: Unseen.allCases)
     func aRemoveWhoseListingFailsUnseenAsksNothingAfterTryAgain(_ unseen: Unseen) async throws {
         let door = try FakeRunnerDoor(thisMac: true)
@@ -588,19 +597,20 @@ import Testing
         try Self.pick("Remove from Sail", in: view.local.more.menu)
         try #require(bench.terminals(in: sail) == .listing, "Remove was pressed with the shells \(bench.terminals(in: sail))")
         if unseen == .anotherPage { view.panel.onChoose(bench.locals.home + "/notes") } else { shell.select(.sessions) }
-        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail) == .unlisted }, "\(bench.terminals(in: sail))")
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail).why != nil }, "\(bench.terminals(in: sail))")
         door.refuseListing(with: nil)
-        if unseen == .tryAgainInTerminals {
-            try NewSessionPanelTests.press(Driverless.button(LocalWorkspaceView.tryAgain, in: bench))
-            try #require(await RunnerTabTests.until(10) { bench.restored }, "the shells were never listed again")
-            shell.select(.workspaces)
+        if unseen == .commandTOnSessions {
+            #expect(Driverless.button(LocalWorkspaceView.tryAgain, in: bench) == nil && bench.bannerSays == nil, "Sessions said \(bench.bannerSays ?? "nothing")")
+            bench.newTab(nil)
         } else {
             shell.select(.workspaces)
             let banners = WorkspacesViewTests.found(Banner.self, in: view.local)
-            #expect(banners.count == 1 && !view.text.contains(LocalWorkspaceView.notRemoved("sail")), "said where the person was not: \(view.text)")
+            #expect(banners.count == 1 && !view.text.contains("was not removed."), "said where the person was not: \(view.text)")
             try NewSessionPanelTests.press(try #require(banners.first?.action))
-            try #require(await RunnerTabTests.until(10) { bench.restored }, "the shells were never listed again")
         }
+        try #require(await RunnerTabTests.until(10) { bench.thisMacListed }, "the shells were never listed again")
+        shell.select(.workspaces)
+        #expect(!view.text.contains("was not removed."), "said where the person was not: \(view.text)")
         #expect(view.removing == nil && shell.window.attachedSheet == nil && bench.locals.workspace(sail) != nil, "Remove asked by itself once listed")
         #expect(bench.model.tabs.count == (unseen == .anotherPage ? 0 : 1), "the terminals opened \(bench.model.tabs.count) tabs")
     }
@@ -616,17 +626,17 @@ import Testing
         let bench = shell.thisMac, view = shell.workspaces, home = bench.locals.home
         door.refuseListing(with: HostRefusal(message: "The host is restarting.", remedy: []))
         view.panel.onChoose(home + "/notes")
-        try #require(await RunnerTabTests.until(10) { bench.terminals(in: home + "/notes") == .unlisted }, "\(bench.terminals(in: home + "/notes"))")
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: home + "/notes").why != nil }, "\(bench.terminals(in: home + "/notes"))")
         let click = try #require(NSEvent.mouseEvent(
             with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: shell.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
         ))
         try Self.pick("Remove from Sail", in: try PanelTreeTests.cell(home + "/sail", in: view.panel).row.menu(for: click))
-        let banners = WorkspacesViewTests.found(Banner.self, in: view.local)
-        #expect(view.local.workspaceName == "notes" && view.text.contains(LocalWorkspaceView.notRemoved("sail")), "\(view.text)")
+        let banners = WorkspacesViewTests.found(Banner.self, in: view.local), said = try Self.notRemoved("sail", bench, home + "/sail")
+        #expect(view.local.workspaceName == "notes" && view.text.contains(said), "\(view.text)")
         #expect(banners.count == 1 && banners.first?.action?.title == LocalWorkspaceView.tryAgain, "\(banners.count) banners: \(view.text)")
         door.refuseListing(with: nil)
         try NewSessionPanelTests.press(try #require(banners.first?.action))
-        try #require(await RunnerTabTests.until(10) { bench.restored }, "the shells were never listed again")
+        try #require(await RunnerTabTests.until(10) { bench.thisMacListed }, "the shells were never listed again")
         #expect(view.removing == nil && shell.window.attachedSheet == nil && bench.locals.workspace(home + "/sail") != nil, "Remove asked by itself once listed")
     }
 
@@ -848,23 +858,27 @@ import Testing
     }
 
     /// Why a Remove asked nothing, this Mac's shells unlisted, goes from the page once they are
-    /// listed by any route: Terminals' own Try Again here.
-    @Test func whyARemoveAskedNothingGoesOnceTheShellsAreListedInTerminals() async throws {
+    /// listed again by another route than its Try Again: Sessions offers no Try Again of its own,
+    /// and ⌘T there asks for a shell, which lists them first.
+    @Test func whyARemoveAskedNothingGoesOnceAShellAskedOnSessionsListsThem() async throws {
         let door = try FakeRunnerDoor(thisMac: true)
         defer { door.stop() }
         let shell = try await Self.relaunched(door, folders: ["sail"], shells: ["sail"])
         defer { shell.window.orderOut(nil) }
-        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail", said = LocalWorkspaceView.notRemoved("sail")
+        let bench = shell.thisMac, view = shell.workspaces, sail = bench.locals.home + "/sail"
         door.refuseListing(with: HostRefusal(message: "The host is restarting.", remedy: []))
         view.panel.onChoose(sail)
-        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail) == .unlisted }, "\(bench.terminals(in: sail))")
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail).why != nil }, "\(bench.terminals(in: sail))")
+        let said = try Self.notRemoved("sail", bench, sail)
         try Self.pick("Remove from Sail", in: view.local.more.menu)
         try #require(view.text.contains(said), "\(view.text)")
         door.refuseListing(with: nil)
         shell.select(.sessions)
-        try NewSessionPanelTests.press(Driverless.button(LocalWorkspaceView.tryAgain, in: bench))
-        try #require(await RunnerTabTests.until(10) { bench.restored && bench.terminals(in: sail).rows.count == 1 }, "the shells were never listed again")
+        #expect(Driverless.button(LocalWorkspaceView.tryAgain, in: bench) == nil, "Sessions offers Try Again for this Mac's shells")
+        bench.newTab(nil)
+        try #require(await RunnerTabTests.until(10) { bench.thisMacListed }, "the shells were never listed again")
         shell.select(.workspaces)
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: sail).rows.count == 1 }, "\(bench.terminals(in: sail))")
         #expect(!view.text.contains(said) && WorkspacesViewTests.found(Banner.self, in: view.local).isEmpty, "the listed page says \(view.text)")
     }
 

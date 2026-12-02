@@ -926,13 +926,19 @@ extension ShellApp: NSMenuItemValidation {
 }
 
 public enum ShellError: Error, Equatable, CustomStringConvertible {
-    case host(String)
+    /// This Mac's terminal host failed, and the command that ends it when the words say one.
+    case host(String, command: String? = nil)
     case resources(String)
 
     public var description: String {
         switch self {
-        case let .host(what), let .resources(what): what
+        case let .host(what, _), let .resources(what): what
         }
+    }
+
+    /// The command its words offer to copy; nil when they hold none.
+    public var command: String? {
+        if case let .host(_, command) = self { command } else { nil }
     }
 }
 

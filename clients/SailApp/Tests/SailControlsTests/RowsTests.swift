@@ -1319,7 +1319,7 @@ import Testing
         }
         #expect(boxes[0].maxX <= boxes[1].minX, "\(name): the primary \(boxes[0]) is not before the secondary \(boxes[1])")
         #expect(abs(Double(boxes[0].minY - boxes[1].minY)) < 0.5)
-        let words = try #require(card.subviews.flatMap(\.subviews).first { $0 is NSTextField })
+        let words = try #require(card.subviews.flatMap(\.subviews).first { $0 is SaidText })
         let wordsBox = card.convert(words.alignmentRect(forFrame: words.frame), from: words.superview)
         #expect(wordsBox.minX >= card.markBox.maxX && wordsBox.maxX <= card.bounds.maxX - 10 && wordsBox.maxY <= boxes[0].minY, "\(name): the words at \(wordsBox)")
         #expect(card.markBox.minX >= 12 && card.markBox.maxX <= wordsBox.minX)

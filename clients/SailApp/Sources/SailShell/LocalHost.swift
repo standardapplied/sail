@@ -38,7 +38,8 @@ public final class LocalHost: Sendable {
         "This Mac's terminal host is not answering. End it in Terminal with \(ending(pid)), then try again."
     }
 
-    private static func ending(_ pid: pid_t?) -> String {
+    /// The command that ends it, which the words that say it offer to copy.
+    public static func ending(_ pid: pid_t?) -> String {
         pid.map { "kill \($0)" } ?? #"pkill -f "_pty-host --local""#
     }
 
@@ -100,9 +101,11 @@ public final class LocalHost: Sendable {
         case .none:
             break
         case .otherVersion:
-            throw .host(Self.otherVersion(pid: servingProcess()?.pid))
+            let pid = servingProcess()?.pid
+            throw .host(Self.otherVersion(pid: pid), command: Self.ending(pid))
         case .silent:
-            throw .host(Self.notAnswering(pid: servingProcess()?.pid))
+            let pid = servingProcess()?.pid
+            throw .host(Self.notAnswering(pid: pid), command: Self.ending(pid))
         case .serving:
             guard let copy else {
                 if let copyFailure { await say("This build's terminal host could not be copied (\(copyFailure)), so the one already running is used.") }

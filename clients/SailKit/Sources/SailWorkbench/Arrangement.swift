@@ -43,6 +43,35 @@ public struct Arrangement: Codable, Equatable, Sendable {
         return lastWorkspace
     }
 
+    /// Its tabs of this Mac, each with its place in the strip: what a restore keeps aside until this
+    /// Mac's terminals are listed.
+    public var thisMacTabs: [Placed] {
+        tabs.enumerated().filter { !$0.element.layout.onRunner }.map { Placed(index: $0.offset, tab: $0.element) }
+    }
+
+    /// It with `placed` back at their places, in order of place, each clamped to its end; its
+    /// selected tab stays the same tab.
+    public func placing(_ placed: [Placed]) -> Arrangement {
+        var kept = self
+        for one in placed.sorted(by: { $0.index < $1.index }) {
+            let at = min(one.index, kept.tabs.count)
+            kept.tabs.insert(one.tab, at: at)
+            if let selected = kept.selected, at <= selected { kept.selected = selected + 1 }
+        }
+        return kept
+    }
+
+    /// A kept tab and its place in the strip.
+    public struct Placed: Equatable, Sendable {
+        public var index: Int
+        public var tab: Tab
+
+        public init(index: Int, tab: Tab) {
+            self.index = index
+            self.tab = tab
+        }
+    }
+
     public struct Tab: Codable, Equatable, Sendable {
         public var name: String?
         public var focused: String
@@ -67,7 +96,7 @@ public struct Arrangement: Codable, Equatable, Sendable {
             }
         }
 
-        var onRunner: Bool {
+        public var onRunner: Bool {
             switch self {
             case let .pane(_, place, _, _, _): place.onRunner
             case let .split(_, _, first, _): first.onRunner
@@ -99,15 +128,47 @@ extension Workbench {
     /// the runner tabs a sign-in brings back.
     public mutating func adopt(_ tabs: [Arrangement.Tab]) -> [PaneID] {
         var unheld = Set(tabs.flatMap(\.layout.sessions)).subtracting(panes.values.map(\.session))
+        return adopt(tabs, from: &unheld)
+    }
+
+    /// This Mac's kept tabs `placed` holding only sessions `live` names, each at its kept place
+    /// (clamped to the strip's end), and each live `mac-*` session no pane holds as a last tab in
+    /// `home`: what a listing of this Mac's terminals that answers after the restore brings back.
+    /// The tab kept at place `front` comes to the front when it arrives, else the selected tab stays.
+    /// Answers the panes made.
+    public mutating func adopt(_ placed: [Arrangement.Placed], live: [String], home: String, front: Int? = nil) -> [PaneID] {
+        var chosen = selected
+        var unheld = Set(live).subtracting(panes.values.map(\.session))
+        var made: [PaneID] = []
+        for one in placed.sorted(by: { $0.index < $1.index }) {
+            guard let adopted = adopt(one.tab, from: &unheld) else { continue }
+            moveTab(adopted.tab, to: one.index)
+            if one.index == front { chosen = adopted.tab }
+            made += adopted.leaves
+        }
+        for session in live where session.hasPrefix(Place.thisMacSessions) && unheld.remove(session) != nil {
+            made.append(newTab(session: session, place: .thisMac(folder: home)))
+        }
+        if let chosen { select(chosen) }
+        return made
+    }
+
+    private mutating func adopt(_ tabs: [Arrangement.Tab], from unheld: inout Set<String>) -> [PaneID] {
         var made: [PaneID] = []
         for tab in tabs {
-            guard let layout = adopt(tab.layout, from: &unheld) else { continue }
-            let leaves = layout.leaves
-            let id = adoptTab(layout, focused: leaves.first { panes[$0]?.session == tab.focused } ?? leaves[0])
-            rename(id, to: tab.name ?? "")
-            made += leaves
+            made += adopt(tab, from: &unheld)?.leaves ?? []
         }
         return made
+    }
+
+    /// Kept `tab` as a last tab, holding only sessions in `unheld`, named and focused as kept: the
+    /// tab and its panes, or nil when it holds none.
+    private mutating func adopt(_ tab: Arrangement.Tab, from unheld: inout Set<String>) -> (tab: TabID, leaves: [PaneID])? {
+        guard let layout = adopt(tab.layout, from: &unheld) else { return nil }
+        let leaves = layout.leaves
+        let id = adoptTab(layout, focused: leaves.first { panes[$0]?.session == tab.focused } ?? leaves[0])
+        rename(id, to: tab.name ?? "")
+        return (id, leaves)
     }
 
     /// Each live session of `person` in `listing`, workspace `place`'s, that no pane, no tab of

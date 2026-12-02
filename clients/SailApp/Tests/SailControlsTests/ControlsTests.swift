@@ -885,6 +885,137 @@ import Testing
         #expect(abs(weight(calm) - Double(NSFont.Weight.regular.rawValue)) < 0.01 && weight(titled) > weight(calm) + 0.1, "regular at \(weight(calm)), the title at \(weight(titled))")
     }
 
+    /// `view` in a window shown, `holder` holding the keys, for a click in its words.
+    static func shown(_ view: NSView, beside holder: NSView? = nil) throws -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        let content = try #require(window.contentView)
+        content.addSubview(view)
+        if let holder { content.addSubview(holder) }
+        view.layoutSubtreeIfNeeded()
+        window.orderFront(nil)
+        if let holder { try #require(window.makeFirstResponder(holder)) }
+        return window
+    }
+
+    /// A press in `said`'s words, as its mouse-down takes the keys (AppKit's own tracking of the press
+    /// needs the app's event queue, which only the drive has: a unit test posts no event), dragged
+    /// from the start of its `from` text to the start of its `to` text: the selection a drag makes.
+    static func drag(in said: SaidText, from: String, to: String) throws {
+        let words = said.text.string as NSString, start = words.range(of: from), end = words.range(of: to)
+        try #require(start.location != NSNotFound && end.location != NSNotFound, "the words hold no \(from) or \(to)")
+        said.text.takeKeys()
+        said.text.setSelectedRange(NSRange(location: start.location, length: end.location - start.location))
+    }
+
+    /// What ⌘C copies of `said` in `view` once a press and a drag select from `from` to `to`: the menu's
+    /// Copy, sent to whoever holds the keys.
+    static func copied(_ said: SaidText, in view: NSView, from: String, to: String) throws -> String? {
+        let window = try shown(view)
+        defer { window.orderOut(nil) }
+        said.pasteboard = NSPasteboard(name: NSPasteboard.Name("said-copy-\(UUID())"))
+        try drag(in: said, from: from, to: to)
+        try #require(window.firstResponder === said.text, "a press in the words did not give them the keys")
+        try #require(NSApp.sendAction(#selector(NSText.copy(_:)), to: window.firstResponder, from: nil))
+        return said.pasteboard.string(forType: .string)
+    }
+
+    static let ending = "This Mac's terminal host is not answering. End it in Terminal with kill 42284, then try again."
+
+    /// A banner's words, its line with them, and a card's are selected by a drag and copied with ⌘C
+    /// as text; a sentence given no command offers no Copy.
+    @Test func theWordsOfABannerAndACardCopy() throws {
+        let banner = Banner(.error, title: "Sail could not reach dock.", line: "It is stopped.", look: .light)
+        banner.frame = NSRect(x: 0, y: 0, width: 420, height: 80)
+        #expect(try Self.copied(banner.said, in: banner, from: "could", to: "is stopped") == "could not reach dock.\nIt ")
+        #expect(banner.said.command == nil && banner.said.copyControl.isHidden)
+        let card = Card(look: .light)
+        card.show(Self.ending, command: "kill 42284", tone: .error, button: "Try Again")
+        card.frame = NSRect(x: 0, y: 0, width: Card.width, height: 120)
+        #expect(try Self.copied(card.said, in: card, from: "with", to: "then") == "with kill 42284, " && card.shown == Self.ending)
+    }
+
+    /// The command a banner is given is drawn as code on its wash, the copy icon right after it on
+    /// its line, the banner as tall as its words; a press puts exactly the command on the pasteboard
+    /// and shows it done. Words holding backticks they were not given as a command are drawn as
+    /// written, with no copy icon.
+    @Test func aCommandInABannerIsCodeAndCopiesWithOnePress() throws {
+        let banner = Banner(.error, title: Self.ending, command: "kill 42284", action: SailButton("Try Again", kind: .secondary, size: .small, look: .light, target: nil, action: nil), look: .light)
+        banner.frame = NSRect(x: 0, y: 0, width: 420, height: 120)
+        banner.layoutSubtreeIfNeeded()
+        let said = banner.said, pasteboard = NSPasteboard(name: NSPasteboard.Name("said-command-\(UUID())"))
+        said.pasteboard = pasteboard
+        #expect(said.string == Self.ending && said.command == "kill 42284" && !said.copyControl.isHidden && said.copyControl.icon == .copy)
+        let command = (said.text.string as NSString).range(of: "kill 42284")
+        #expect(said.text.textStorage?.attribute(InlineCode.wash, at: command.location, effectiveRange: nil) != nil && InlineCode.washes(in: said.text).count == 1)
+        let chip = try #require(InlineCode.washes(in: said.text).last?.box), icon = said.copyControl.frame
+        #expect(abs(icon.midY - chip.midY) < 0.5 && icon.minX >= chip.maxX + 2 && icon.minX <= chip.maxX + 2 * SaidText.copyGap, "the icon at \(icon), the chip at \(chip)")
+        #expect(abs(said.frame.height - said.text.fit(Double(said.frame.width))) < 0.5, "the icon took a row of its own: \(said.frame)")
+        said.copyControl.performClick(nil)
+        #expect(pasteboard.string(forType: .string) == "kill 42284" && said.copyControl.icon == .check)
+        let named = Banner(.error, title: "The folder `a` b`c was not found.", look: .light)
+        named.frame = NSRect(x: 0, y: 0, width: 420, height: 120)
+        named.layoutSubtreeIfNeeded()
+        #expect(named.said.string == "The folder `a` b`c was not found." && named.said.command == nil && named.said.copyControl.isHidden && InlineCode.washes(in: named.said.text).isEmpty)
+    }
+
+    /// A view that holds the keys and keeps what is typed to it: a terminal under a card.
+    final class KeyTaker: NSView {
+        var typed = ""
+
+        override var acceptsFirstResponder: Bool {
+            true
+        }
+
+        override func keyDown(with event: NSEvent) {
+            typed += event.characters ?? ""
+        }
+    }
+
+    /// A banner's words take the keys only from a press in them, never from a view giving them up,
+    /// the key-view loop or being asked unclicked; pressed, they give them back to whoever held them
+    /// on Escape, on a key typed (which reaches that holder), on a click elsewhere, and when the
+    /// banner hides or leaves the window.
+    @Test func theWordsOfABannerTakeTheKeysOnlyFromAClickAndGiveThemBack() throws {
+        let banner = Banner(.error, title: Self.ending, command: "kill 42284", look: .light)
+        banner.frame = NSRect(x: 0, y: 0, width: 420, height: 120)
+        let taker = KeyTaker(frame: NSRect(x: 0, y: 150, width: 200, height: 22))
+        let window = try Self.shown(banner, beside: taker)
+        defer { window.orderOut(nil) }
+        let said = banner.said
+        window.makeFirstResponder(nil)
+        window.selectNextKeyView(nil)
+        window.selectNextKeyView(nil)
+        #expect(window.firstResponder !== said.text, "the key-view loop gave the words the keys")
+        window.makeFirstResponder(said.text)
+        #expect(window.firstResponder !== said.text, "the words took the keys unclicked")
+        try #require(window.makeFirstResponder(taker))
+        func pressed() throws {
+            try Self.drag(in: said, from: "with", to: "then")
+            try #require(window.firstResponder === said.text, "a press in the words did not give them the keys")
+        }
+        try pressed()
+        said.text.keyDown(with: try RowsTests.key(53, "\u{1b}"))
+        #expect(window.firstResponder === taker && taker.typed.isEmpty, "Escape left the keys with \(String(describing: window.firstResponder)), typed \(taker.typed)")
+        try pressed()
+        said.text.keyDown(with: try RowsTests.key(0, "a"))
+        #expect(window.firstResponder === taker && taker.typed == "a", "a key typed went to \(String(describing: window.firstResponder)), typed \(taker.typed)")
+        try pressed()
+        let content = try #require(window.contentView)
+        let elsewhere = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: content.convert(NSPoint(x: 400, y: 190), to: nil), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        said.text.clickedElsewhere(elsewhere)
+        #expect(window.firstResponder === taker, "a click elsewhere left the keys with \(String(describing: window.firstResponder))")
+        try pressed()
+        banner.isHidden = true
+        #expect(window.firstResponder === taker, "the banner hid with the keys")
+        banner.isHidden = false
+        try pressed()
+        banner.removeFromSuperview()
+        #expect(window.firstResponder === taker, "the banner left with the keys")
+    }
+
     /// Disabled: the box and its text at 45%, the eyebrow and the help as they were.
     @Test func aDisabledFieldDimsOnlyItsBox() throws {
         let look = Look.light, canvas = NSColor(Tint(look.canvas))

@@ -15,9 +15,6 @@ struct ChatInk {
     /// How far past its frame's edge a label's cell draws its first glyph, and short of its far edge
     /// its last: its padding.
     static let labelPadding = 2.0
-    /// Inline code's wash, drawn by ``MessageText`` around its glyphs, as the `code` rule's 3 pt
-    /// corners on 1 by 4 pt of padding, rather than a line-tall background.
-    static let code = NSAttributedString.Key("SailChatCode"), codePadding = 4.0
 
     var bodyFont: NSFont {
         .systemFont(ofSize: Self.body)
@@ -70,9 +67,8 @@ struct ChatInk {
                 attributes[.font] = codeFont(Double(font.pointSize) - 0.5)
                 attributes[.foregroundColor] = NSColor(plain)
             } else if intent.contains(.code) {
-                attributes[.font] = codeFont(Double(font.pointSize) - 1.5)
-                attributes[Self.code] = NSColor(look.fillPressed)
-                padAfterTheLast(out)
+                attributes.merge(InlineCode.attributes(font, mono: mono, look: look)) { $1 }
+                InlineCode.pad(out, at: out.length - 1)
             } else {
                 attributes[.font] = styled(font, strong: intent.contains(.stronglyEmphasized), emphasis: intent.contains(.emphasized))
             }
@@ -84,21 +80,14 @@ struct ChatInk {
                 attributes[.underlineColor] = NSColor(Tint(look.accentText, alpha: 0.35))
             }
             out.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attributes))
-            if intent.contains(.code), plain == nil { padAfterTheLast(out) }
+            if intent.contains(.code), plain == nil { InlineCode.pad(out, at: out.length - 1) }
         }
-        if out.length > 0, out.attribute(Self.code, at: 0, effectiveRange: nil) != nil {
+        if out.length > 0, out.attribute(InlineCode.wash, at: 0, effectiveRange: nil) != nil {
             let indented = style(font, line: line).mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
-            indented.firstLineHeadIndent = Self.codePadding
+            indented.firstLineHeadIndent = InlineCode.padding
             out.addAttribute(.paragraphStyle, value: indented, range: NSRange(location: 0, length: out.length))
         }
         return out
-    }
-
-    /// Inline code's padding, as room after the character before it and after its own last; at the
-    /// start of the text its first line is indented instead.
-    private func padAfterTheLast(_ out: NSMutableAttributedString) {
-        guard out.length > 0 else { return }
-        out.addAttribute(.kern, value: Self.codePadding, range: NSRange(location: out.length - 1, length: 1))
     }
 
     /// A link the conversation opens: `http`, `https` or `mailto` alone.
@@ -244,33 +233,8 @@ final class MessageText: ArrowTextView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        for (box, wash) in codeWashes {
-            wash.setFill()
-            NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3).fill()
-        }
+        InlineCode.drawWashes(in: self)
         super.draw(dirtyRect)
-    }
-
-    /// Each run of inline code's wash, line by line: its glyphs and their padding, as tall as its
-    /// font and a point more each way, never the line's height.
-    var codeWashes: [(box: NSRect, wash: NSColor)] {
-        guard let storage = textStorage, let layout = layoutManager, let container = textContainer else { return [] }
-        var washes: [(box: NSRect, wash: NSColor)] = []
-        let origin = textContainerOrigin
-        storage.enumerateAttribute(ChatInk.code, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-            guard let wash = value as? NSColor, let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont else { return }
-            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            layout.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, line, _ in
-                let part = NSIntersectionRange(glyphs, line)
-                guard part.length > 0 else { return }
-                let box = layout.boundingRect(forGlyphRange: part, in: container), baseline = Double(fragment.minY) + Double(layout.location(forGlyphAt: part.location).y)
-                washes.append((NSRect(
-                    x: Double(box.minX) - ChatInk.codePadding + Double(origin.x), y: baseline - Double(font.ascender) - 1 + Double(origin.y),
-                    width: Double(box.width) + ChatInk.codePadding, height: Double(font.ascender - font.descender) + 2
-                ), wash))
-            }
-        }
-        return washes
     }
 }
 

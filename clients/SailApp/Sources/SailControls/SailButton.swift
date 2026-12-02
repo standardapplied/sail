@@ -32,7 +32,10 @@ public final class SailButton: NSButton {
     }
     public let size: ButtonSize
     public private(set) var busyWord: String?
-    package let icon: LineIcon?
+    /// Its icon; a copy control shows ``LineIcon/check`` a moment once it has copied.
+    package var icon: LineIcon? {
+        didSet { if icon != oldValue { repaint() } }
+    }
     private let iconOnly: Bool
     private let popUp: Bool
     /// The widest it grows, its label cut at its end to fit; nil, as wide as its label.
