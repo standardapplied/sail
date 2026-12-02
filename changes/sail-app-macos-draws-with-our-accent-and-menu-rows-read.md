@@ -1,0 +1,1 @@
+- **A highlighted menu row reads whole.** In the chat's mode menu the harness's own word for a mode ("acceptEdits") no longer stays grey on the highlighted row: every menu item with words beside or under its title is built one way and carries no colour of its own, so macOS inverts every word with the row.

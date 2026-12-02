@@ -665,6 +665,23 @@ import Testing
         #expect(line.ink == Tint(look.accent) && line.bar.backgroundColor == NSColor(Tint(look.accent)).cgColor, "the line is \(line.ink)")
     }
 
+    /// A menu item with a word beside its title and a line under it says them in no colour of its
+    /// own, so AppKit inverts every word on the highlighted row; the line is the item's subtitle.
+    /// One with a title alone keeps a plain title, its key held with ⌘ unless it says otherwise.
+    @Test func aMenuItemsWordsCarryNoColourOfTheirOwn() throws {
+        let code = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular), opener = MenuOpener.shared
+        let mode = NSMenuItem("Edits freely", name: "acceptEdits", nameFont: code, about: "Edits and deletes files without asking.", action: #selector(MenuOpener.open(_:)), target: opener)
+        let words = try #require(mode.attributedTitle)
+        let colours = (0 ..< words.length).compactMap { words.attribute(.foregroundColor, at: $0, effectiveRange: nil) }
+        #expect(colours.isEmpty, "the item's words carry \(colours), which stay as they are on the highlighted row")
+        #expect(words.string == "Edits freely  acceptEdits" && mode.title == words.string && mode.subtitle == "Edits and deletes files without asking.")
+        #expect(words.attribute(.font, at: words.length - 1, effectiveRange: nil) as? NSFont == code && words.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == NSFont.menuFont(ofSize: 0))
+        #expect(mode.keyEquivalent.isEmpty && mode.target === opener && mode.action == #selector(MenuOpener.open(_:)))
+        let delete = NSMenuItem("Delete", key: "\u{8}", action: #selector(MenuOpener.open(_:)), target: opener)
+        #expect(delete.attributedTitle == nil && delete.title == "Delete" && delete.subtitle == nil && delete.keyEquivalent == "\u{8}" && delete.keyEquivalentModifierMask == .command)
+        #expect(NSMenuItem("Rename", key: "r", modifiers: [.command, .option], action: #selector(MenuOpener.open(_:)), target: opener).keyEquivalentModifierMask == [.command, .option])
+    }
+
     /// A destructive menu item (Delete, Remove) says its words at rest, in the error ink, and
     /// highlighted, in the highlight's own text colour, however often the pointer passes over it.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
