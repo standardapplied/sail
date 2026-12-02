@@ -662,7 +662,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.toolbarStyle = .unifiedCompact
         window.titlebarSeparatorStyle = .none
         content.wantsLayer = true
-        content.layer?.cornerRadius = Look.contentRadius
+        content.layer?.cornerRadius = Look.Corner.control
         content.layer?.masksToBounds = true
         root.wantsLayer = true
         paintChrome()

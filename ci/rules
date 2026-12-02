@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 # a rule switches it on by moving its name from NOT_YET to ON, and its row in AGENTS.md's "Quality
 # gate" with it.
 
-readonly ON="ellipsis lists tooltips"
+readonly ON="ellipsis lists tooltips corners"
 readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 
@@ -157,6 +157,8 @@ BEGIN {
   SAY["components"] = "A view outside " CONTROLS " neither makes nor subclasses an AppKit button, editable field, alert, panel or sheet: it uses SailButton, SailTextField or Sheet."
   SAY["lists"] = "A list is a SailList and its rows are SailList's: a view outside " CONTROLS " neither makes nor subclasses an AppKit table, outline, collection, row or cell view."
   SAY["tooltips"] = "A view says what it is on hover with the app's tooltip (view.tip, " CONTROLS "Tooltip.swift), never AppKit's toolTip; only a menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."
+  SAY["corners"] = "A corner is a step of the one scale, written Look.Corner.* (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md): never a number, and no arithmetic on one but an offset added or taken."
+  GLYPHS = "^clients/(SailKit/Sources/SailDesign/(Look|LineIcon)|SailApp/Sources/SailControls/(BrandMark|Spinner)|SailKit/Sources/SailSurface/BoxDrawing)[.]swift$"
   SAY["function-lines"] = "A function is at most 80 code lines (lines that are not blank and not only a comment): split it."
   SAY["parameters"] = "A func or subscript takes at most 6 parameters (an init takes its type's stored properties): pass a value that groups them."
   SAY["nesting"] = "A function's body nests at most 4 blocks deep: extract the inner ones."
@@ -188,8 +190,9 @@ function start(path) {
   scope_components = on["components"] && outside
   scope_lists = on["lists"] && outside
   scope_tooltips = on["tooltips"] && swift && sources
+  scope_corners = on["corners"] && swift && sources && path !~ GLYPHS
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
-  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_tooltips || scope_sizes
+  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_tooltips || scope_corners || scope_sizes
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
 }
@@ -440,6 +443,38 @@ function tooltips(code,    rest, at) {
   }
 }
 
+# The value given to each name that says corner, radius or rounding (a shadow's and a blur's are
+# not corners), to the end of its argument: a finding when it holds a number other than 0 and is
+# neither a step of Look.Corner, alone or with an offset added or taken, nor a named radius with
+# one (a stroke drawn half its width inside its shape).
+function corners(code,    rest, name, value, flat, c, k, depth, number, numbers) {
+  rest = code
+  while (match(rest, /[A-Za-z0-9_]*([rR]adi(us|i)|[cC]orner|[rR]ounding)[A-Za-z0-9_]*[ \t]*[:=]/)) {
+    name = substr(rest, RSTART, RLENGTH - 1)
+    rest = substr(rest, RSTART + RLENGTH)
+    if (tolower(name) ~ /shadow|blur/ || rest ~ /^=/) continue
+    depth = 0; value = ""
+    for (k = 1; k <= length(rest); k++) {
+      c = substr(rest, k, 1)
+      if (c ~ /[(\[]/) depth++
+      else if (c ~ /[)\]]/ && --depth < 0) break
+      else if (c == ";" || (c == "," && depth == 0)) break
+      value = value c
+    }
+    gsub(/^[ \t]+|[ \t]+$/, "", value)
+    flat = value
+    while (gsub(/[(][^()]*[)]/, "", flat)) ;
+    if (flat ~ /^Look[.]Corner[.][A-Za-z]+([ \t]*[-+].*)?$/ || value ~ /^[A-Za-z_][A-Za-z0-9_.]*[ \t]*[-+][ \t]*[0-9.]+$/) continue
+    numbers = value
+    while (match(numbers, /(^|[^A-Za-z0-9_.$])[0-9][0-9.]*/)) {
+      number = substr(numbers, RSTART, RLENGTH)
+      sub(/^[^0-9]/, "", number)
+      if (number + 0 != 0) { sub(/[ \t]+$/, "", name); finding("corners", FNR, name " " value); break }
+      numbers = substr(numbers, RSTART + RLENGTH)
+    }
+  }
+}
+
 function lists(code, inherits) {
   makes(code, LISTS, "lists")
   subclasses(inherits, LISTS, "lists")
@@ -539,6 +574,7 @@ FNR == 1 {
   if (scope_components) components(code, inherits)
   if (scope_lists) lists(code, inherits)
   if (scope_tooltips) tooltips(code)
+  if (scope_corners) corners(code)
   if (scope_sizes) structure(code)
   if (scope_ellipsis) carry = calls(carry " " code)
 }

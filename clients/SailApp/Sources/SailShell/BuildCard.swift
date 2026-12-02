@@ -317,8 +317,8 @@ final class BuildCard: NSView {
         guard let build else { return }
         let laid = laid(width: Double(bounds.width), now: Date())
         if build.stage != .building { Draw.icon(.error, in: laid.mark, ink: Tint(look.error)) }
-        if let bar = laid.bar { Draw.box(bar, radius: Self.bar / 2, fill: look.fillHover, edge: nil) }
-        if let filled = laid.filled { Draw.box(filled, radius: Self.bar / 2, fill: Tint(build.stage == .failed ? look.error : look.accent), edge: nil) }
+        if let bar = laid.bar { Draw.box(bar, radius: Look.Corner.full(Self.bar), fill: look.fillHover, edge: nil) }
+        if let filled = laid.filled { Draw.box(filled, radius: Look.Corner.full(Self.bar), fill: Tint(build.stage == .failed ? look.error : look.accent), edge: nil) }
         for (mark, rect) in laid.icons {
             let icon = NSRect(x: rect.midX - Self.icon / 2, y: rect.midY - Self.icon / 2, width: Self.icon, height: Self.icon)
             switch mark {
@@ -334,7 +334,7 @@ final class BuildCard: NSView {
         }
         if let box = laid.box {
             let paint = BannerPaint(.error, look: look)
-            Draw.box(box, radius: Look.contentRadius, fill: Tint(paint.fill), edge: paint.edge)
+            Draw.box(box, radius: Look.Corner.panel, fill: Tint(paint.fill), edge: paint.edge)
         }
         for (text, rect) in laid.texts {
             text.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])

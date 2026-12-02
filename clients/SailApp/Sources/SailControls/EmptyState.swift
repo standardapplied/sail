@@ -140,7 +140,7 @@ public final class EmptyState: NSView {
     override public func draw(_: NSRect) {
         let tile = frames(width: Double(bounds.width)).tile
         let paint = EmptyTilePaint(missing: missing, look: look)
-        let shape = NSBezierPath(roundedRect: tile, xRadius: Look.contentRadius, yRadius: Look.contentRadius)
+        let shape = NSBezierPath(roundedRect: tile, xRadius: Look.Corner.panel, yRadius: Look.Corner.panel)
         NSColor(paint.fill).setFill()
         shape.fill()
         NSGraphicsContext.saveGraphicsState()
@@ -157,7 +157,7 @@ public final class EmptyState: NSView {
             at += EmptyTilePaint.grid
         }
         NSGraphicsContext.restoreGraphicsState()
-        Draw.box(tile, radius: Look.contentRadius, fill: nil, edge: paint.edge, dash: paint.dashed ? [3, 2] : [])
+        Draw.box(tile, radius: Look.Corner.panel, fill: nil, edge: paint.edge, dash: paint.dashed ? [3, 2] : [])
         Draw.icon(icon, in: tile.insetBy(dx: (tile.width - Self.iconSide) / 2, dy: (tile.height - Self.iconSide) / 2), ink: paint.ink)
     }
 }

@@ -17,8 +17,10 @@ import SailLook
 @MainActor
 final class ComposerView: NSView {
     static let foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 16.0, top: 14.0, bottom: 4.0), bar = 40.0, least = 40.0
-    /// The box's corners, and the room its foot's controls keep from its sides and its bottom.
-    static let radius = 16.0, edge = 8.0
+    /// The room its foot's controls keep from its sides and its bottom.
+    static let edge = 8.0
+    /// Its foot's buttons: small, so near the box's edge they follow its corner.
+    static let control = ButtonSize.small.rounded(Look.Corner.inside(Look.Corner.surface, inset: edge))
     /// The margin the composer keeps around its box.
     static let room = 3.0
     /// Under the line above the box, as far as the working line's words end above it.
@@ -56,13 +58,13 @@ final class ComposerView: NSView {
     init(ink: ChatInk) {
         self.ink = ink
         field = ComposerField()
-        send = SailButton(icon: .up, label: "Send", kind: .primary, size: .small, look: ink.look, target: nil, action: nil)
-        stop = SailButton(icon: .stop, label: "Stop", kind: .secondary, size: .small, look: ink.look, target: nil, action: nil)
-        skills = SailButton("Skills", kind: .quiet, size: .small, icon: .slash, look: ink.look, target: nil, action: nil)
+        send = SailButton(icon: .up, label: "Send", kind: .primary, size: Self.control, look: ink.look, target: nil, action: nil)
+        stop = SailButton(icon: .stop, label: "Stop", kind: .secondary, size: Self.control, look: ink.look, target: nil, action: nil)
+        skills = SailButton("Skills", kind: .quiet, size: Self.control, icon: .slash, look: ink.look, target: nil, action: nil)
         mode = ModeMenu(ink: ink)
         super.init(frame: .zero)
         box.wantsLayer = true
-        box.layer?.cornerRadius = Self.radius
+        box.layer?.cornerRadius = Look.Corner.surface
         box.layer?.borderWidth = Look.hairline
         box.layer?.borderColor = NSColor(FieldPaint.quiet(look: ink.look)).cgColor
         box.layer?.backgroundColor = NSColor(ink.look.surface).cgColor
@@ -381,7 +383,7 @@ final class QueuedChip: NSView {
 
     override func layout() {
         super.layout()
-        (layer?.sublayers?.first as? CAShapeLayer)?.path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: Look.contentRadius, cornerHeight: Look.contentRadius, transform: nil)
+        (layer?.sublayers?.first as? CAShapeLayer)?.path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: Look.Corner.control, cornerHeight: Look.Corner.control, transform: nil)
         layer?.sublayers?.first?.frame = bounds
         let waitsWidth = Double(waits.fittingSize.width), height = Double(words.fittingSize.height)
         waits.frame = NSRect(x: Double(bounds.width) - 10 - waitsWidth, y: (Self.height - height) / 2, width: waitsWidth, height: height)

@@ -215,13 +215,36 @@ public struct Look: Equatable, Sendable {
         return look.withTerminalInk()
     }
 
-    /// Content corners, drawn at 6 pt; windows, sheets, menus and system controls keep the
+    /// The one scale every rounded corner of the app comes from, by what it rounds, so things of a
+    /// kind round alike wherever they sit; windows, sheets, menus and system controls keep the
     /// platform's own.
-    public static let contentRadius = 6.0
-    /// Keycaps and options: 4 pt keeps a fill concentric inside a 6 pt frame 2 pt in.
-    public static let innerRadius = 4.0
-    /// Small buttons.
-    public static let smallRadius = 5.0
+    public enum Corner {
+        /// A mark in a line: a keycap, a check box, inline code, a 20 pt icon button, a skeleton bar.
+        public static let mark = 4.0
+        /// What is pressed or typed in, and its tile: a button, a field, segments, a row's tile, a
+        /// chip, a letter tile, a tooltip, a tab and the pane it joins.
+        public static let control = 6.0
+        /// A box in or over a page: a banner, a card, a code block, a list's frame, a popover, a
+        /// picker, a sheet's content, an empty state's tile, a detail box.
+        public static let panel = 10.0
+        /// The conversation's shapes alone: the chat box, a person's message, a chat card.
+        public static let surface = 16.0
+        /// A state mark under 12 pt, where a mark's own corner would make a disc of it.
+        public static let stateMark = mark / 2
+        /// How near a rounder box's edge a control follows the box's corner instead of its own.
+        public static let reach = 8.0
+
+        /// A disc or a capsule whose short side is `side`.
+        public static func full(_ side: Double) -> Double {
+            side / 2
+        }
+
+        /// The corner of a control `inset` from the edge of a box rounded at `outer`: within `reach`
+        /// the box's corner less the inset, and never less than the control's `own` step.
+        public static func inside(_ outer: Double, inset: Double, own: Double = control) -> Double {
+            inset <= reach ? max(own, outer - inset) : own
+        }
+    }
     /// The room every control keeps around its box: a button's focus halo draws in it, so no bounds
     /// of its own clip it; a field, which has no halo, keeps the same, so layouts frame every
     /// control alike.

@@ -77,9 +77,9 @@ class CiRulesTest {
           }
       }
       """;
-  private static final String HELD = "ci/rules: held: ellipsis lists tooltips.\n";
+  private static final String HELD = "ci/rules: held: ellipsis lists tooltips corners.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -114,6 +114,12 @@ class CiRulesTest {
               "A view says what it is on hover with the app's tooltip (view.tip,"
                   + " clients/SailApp/Sources/SailControls/Tooltip.swift), never AppKit's toolTip; only a"
                   + " menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."),
+          Map.entry(
+              "corners",
+              "A corner is a step of the one scale, written Look.Corner.*"
+                  + " (clients/SailKit/Sources/SailDesign/Look.swift, the contract in"
+                  + " clients/DESIGN.md): never a number, and no arithmetic on one but an offset"
+                  + " added or taken."),
           Map.entry(
               "function-lines",
               "A function is at most 80 code lines (lines that are not blank and not only a comment):"
@@ -420,6 +426,49 @@ class CiRulesTest {
             item.toolTip = title
             let said = "toolTip"
             /// AppKit's toolTip is never used.
+            """),
+        Arguments.of(
+            "corners",
+            PANE,
+            """
+            static let corner = 7.0
+            static let radius: Double = 7
+            layer.cornerRadius = CGFloat(7)
+            layer.cornerRadius = big ? 12 : 8
+            Draw.box(box, radius: 5, fill: nil, edge: nil)
+            raised.radius = 8
+            layer.cornerRadius = Look.Corner.control / 2
+            let shape = NSBezierPath(roundedRect: box, xRadius: 3, yRadius: side / 2)
+            let radii = (card: 12.0, row: Look.Corner.control)
+            static let gap = 4.0, rounding = 9.0
+            """,
+            List.of(
+                "1: corner 7.0",
+                "2: radius Double = 7",
+                "3: cornerRadius CGFloat(7)",
+                "4: cornerRadius big ? 12 : 8",
+                "5: radius 5",
+                "6: radius 8",
+                "7: cornerRadius Look.Corner.control / 2",
+                "8: xRadius 3",
+                "8: yRadius side / 2",
+                "9: radii (card: 12.0, row: Look.Corner.control)",
+                "10: rounding 9.0"),
+            """
+            static let side = 20.0, radius = Look.Corner.control, gap = 4.0
+            layer.cornerRadius = big ? Look.Corner.panel : Look.Corner.control
+            layer.cornerRadius = 0
+            layer.shadowRadius = 9
+            shadow.shadowBlurRadius = each.blur
+            ring.cornerRadius = Look.Corner.surface + 3
+            let foot = Look.Corner.inside(Look.Corner.surface, inset: 8)
+            dot.cornerRadius = Look.Corner.full(Double(dot.frame.width))
+            let edge = NSBezierPath(roundedRect: box, xRadius: radius - 0.5, yRadius: Look.Corner.control - width / 2)
+            func box(_ box: NSRect, radius: Double, corner: Double = Look.Corner.control) {}
+            if radius == 7 { return }
+            let swatches = steps.map { Swatch(corner: $0.1, look: look) }
+            let said = "cornerRadius = 7"
+            /// A panel's corner is 10 pt: cornerRadius = 10.
             """),
         Arguments.of(
             "function-lines",
@@ -789,6 +838,7 @@ class CiRulesTest {
                     "ellipsis (on)",
                     "lists (on)",
                     "tooltips (on)",
+                    "corners (on)",
                     "changes (on)",
                     "comments (not yet on)",
                     "sleeps (not yet on)",

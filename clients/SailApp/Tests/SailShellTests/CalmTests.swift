@@ -168,7 +168,7 @@ import Testing
         #expect(edge.parts.count == 8 && edge.parts.allSatisfy { $0.isHidden == edge.isHidden }, "the outline's parts disagree on being shown")
         for part in edge.parts {
             let side = (Double(part.frame.width), Double(part.frame.height))
-            #expect(min(side.0, side.1) <= 1 || max(side.0, side.1) <= Look.contentRadius, "a part of the outline is \(part.frame), a large view over the card")
+            #expect(min(side.0, side.1) <= 1 || max(side.0, side.1) <= Look.Corner.control, "a part of the outline is \(part.frame), a large view over the card")
             #expect(part.hitTest(NSPoint(x: part.frame.midX, y: part.frame.midY)) == nil && part.layer?.contents == nil, "a part of the outline takes a click or draws a bitmap")
         }
     }

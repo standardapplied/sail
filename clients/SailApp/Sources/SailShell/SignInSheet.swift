@@ -61,7 +61,7 @@ package final class SignInSheet: NSPanel {
             button.keyEquivalent = ""
         }
         well.wantsLayer = true
-        well.layer?.cornerRadius = Look.contentRadius
+        well.layer?.cornerRadius = Look.Corner.panel
         well.layer?.borderWidth = Look.hairline
         well.layer?.masksToBounds = true
         for view in [heading, line, well, cancel, primary] as [NSView] {

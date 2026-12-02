@@ -53,7 +53,6 @@ final class SaidRow: RowView {
         self.ink = ink
         super.init(frame: .zero)
         box.wantsLayer = true
-        box.layer?.cornerRadius = Look.contentRadius
         box.layer?.borderWidth = Look.hairline
         box.layer?.backgroundColor = NSColor(Tint(ink.look.surface.blended(toward: ink.look.text.rgb, by: 0.05))).cgColor
         box.layer?.borderColor = NSColor(ink.look.separator).cgColor
@@ -77,13 +76,15 @@ final class SaidRow: RowView {
         text.show(NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: ChatInk.said)]))
     }
 
-    /// The card on the trailing side, as wide as its words up to its share of the column.
+    /// The card on the trailing side, as wide as its words up to its share of the column, in the
+    /// chat box's corners.
     override func fit(_ width: Double) -> Double {
         let most = (width * Self.share).rounded(.down) - 2 * Self.padding.x
         let inner = max(1, min(most, text.lineWidth + 1))
         let height = text.fit(inner)
         text.frame.origin = NSPoint(x: Self.padding.x, y: Self.padding.y)
         box.frame = NSRect(x: width - inner - 2 * Self.padding.x, y: 0, width: inner + 2 * Self.padding.x, height: height + 2 * Self.padding.y)
+        box.layer?.cornerRadius = Look.Corner.surface
         return Double(box.frame.height)
     }
 }
@@ -328,7 +329,7 @@ final class WorkingLine: Fitted {
         time.textColor = NSColor(ink.look.textTertiary)
         for (index, dot) in dots.enumerated() {
             dot.frame = CGRect(x: Double(index) * 8, y: 8, width: 5, height: 5)
-            dot.cornerRadius = 2.5
+            dot.cornerRadius = Look.Corner.full(Double(dot.frame.width))
             dot.backgroundColor = NSColor(SpinnerInk.working(ink.look).arc).cgColor
             layer?.addSublayer(dot)
         }

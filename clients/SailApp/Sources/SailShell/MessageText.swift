@@ -414,7 +414,7 @@ final class CodeBlock: Fitted {
         copy = SailButton("Copy", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         super.init(frame: .zero)
         wantsLayer = true
-        layer?.cornerRadius = Look.contentRadius
+        layer?.cornerRadius = Look.Corner.panel
         layer?.borderWidth = Look.hairline
         layer?.backgroundColor = NSColor(ink.look.surface).cgColor
         layer?.borderColor = NSColor(ink.look.separator).cgColor

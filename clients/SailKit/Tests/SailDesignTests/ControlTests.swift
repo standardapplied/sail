@@ -87,7 +87,8 @@ import Testing
 
     @Test func sizesAreTheSheets() {
         let measures = [ButtonSize.small, .regular, .large].map { [$0.height, $0.padding, $0.label, $0.radius] }
-        #expect(measures == [[26, 10, 12, 5], [32, 14, 13, 6], [36, 18, 14, 6]])
+        #expect(measures == [[26, 10, 12, 6], [32, 14, 13, 6], [36, 18, 14, 6]])
+        #expect(ButtonSize.row.radius == Look.Corner.mark && ButtonSize.small.rounded(8).radius == 8 && ButtonSize.small.rounded(8).height == 26)
         #expect(ButtonSize.regular.width(label: 40, mark: false, hint: nil) == 70)
         #expect(ButtonSize.regular.width(label: 40, mark: true, hint: nil) == 90)
         #expect(ButtonSize.small.width(label: 40, mark: false, hint: 7) == 77)
@@ -149,7 +150,7 @@ import Testing
     /// The measures the sheet sets that no other test pins: the field's gap, inset and mark, the halo, the icons, the inner corners, the eyebrow's
     /// tracking, the timings, and the destructive spinner's track.
     @Test func metricsAreTheSheets() {
-        #expect(Look.hairline == 1 && Look.innerRadius == 4 && Look.smallRadius == 5 && Look.controlRoom == 4)
+        #expect(Look.hairline == 1 && Look.controlRoom == 4)
         #expect(Halo.width == 3 && Halo.gapWidth == 1 && Halo.reach == 4)
         #expect([FieldSize.gap, FieldSize.mark, FieldSize.regular.textInset, FieldSize.small.textInset] == [6, 14, 11, 9])
         #expect([ButtonSize.mark, ButtonSize.markGap, ButtonSize.hintGap, ButtonSize.icon] == [14, 6, 8, 15])

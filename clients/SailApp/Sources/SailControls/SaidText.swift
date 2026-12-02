@@ -48,7 +48,7 @@ public enum InlineCode {
     public static func drawWashes(in view: NSTextView) {
         for (box, wash) in washes(in: view) {
             wash.setFill()
-            NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3).fill()
+            NSBezierPath(roundedRect: box, xRadius: Look.Corner.mark, yRadius: Look.Corner.mark).fill()
         }
     }
 }

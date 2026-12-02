@@ -112,9 +112,9 @@ public final class Keycap: NSView {
     override public func draw(_: NSRect) {
         let inner = NSRect(x: 1, y: 1, width: bounds.width - 2, height: bounds.height - 3)
         NSColor(Tint(look.surface)).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: Look.innerRadius, yRadius: Look.innerRadius).fill()
-        let edge = NSBezierPath(roundedRect: bounds, xRadius: Look.innerRadius, yRadius: Look.innerRadius)
-        edge.append(NSBezierPath(roundedRect: inner, xRadius: Look.innerRadius - 1, yRadius: Look.innerRadius - 1))
+        NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.mark, yRadius: Look.Corner.mark).fill()
+        let edge = NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.mark, yRadius: Look.Corner.mark)
+        edge.append(NSBezierPath(roundedRect: inner, xRadius: Look.Corner.mark - 1, yRadius: Look.Corner.mark - 1))
         edge.windingRule = .evenOdd
         NSColor(look.separatorStrong).setFill()
         edge.fill()

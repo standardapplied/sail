@@ -45,13 +45,13 @@ package final class Popover: NSObject {
     private var mouseWatch: Any?
     private var resignWatch: (any NSObjectProtocol)?
 
-    /// Floats `box`, whose corners are `radius`, its keys taken by `keys`.
-    init(_ box: NSView, keys: NSView, look: Look, radius: Double) {
+    /// Floats `box`, in a panel's corners, its keys taken by `keys`.
+    init(_ box: NSView, keys: NSView, look: Look) {
         self.box = box
         self.keys = keys
         self.look = look
         shadow = PopShadowView(look: look)
-        shadow.radius = radius
+        shadow.radius = Look.Corner.panel
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         super.init()
         panel.isOpaque = false

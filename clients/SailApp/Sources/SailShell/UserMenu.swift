@@ -40,7 +40,7 @@ package final class UserMenu: NSObject {
     init(look: Look, mono: LabelFont) {
         self.look = look
         view = UserMenuView(look: look, mono: mono)
-        popover = Popover(view, keys: keys, look: look, radius: Look.contentRadius)
+        popover = Popover(view, keys: keys, look: look)
         super.init()
         popover.onDismiss = { [weak self] in self?.close() }
         keys.owner = self
@@ -173,7 +173,7 @@ final class MenuKeys: NSView {
 }
 
 /// The menu's box: identity, the items, Appearance; drawn on `surfacePop` with a `separatorStrong`
-/// edge and 6 pt corners, a hairline between its sections.
+/// edge and a panel's corners, a hairline between its sections.
 @MainActor
 package final class UserMenuView: NSView {
     static let row = 28.0, appearanceRow = 36.0, padding = 16.0, sectionPad = 4.0, avatar = 32.0
@@ -417,7 +417,7 @@ package final class UserMenuView: NSView {
 
     package override func draw(_: NSRect) {
         let box = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let shape = NSBezierPath(roundedRect: box, xRadius: Look.contentRadius - 0.5, yRadius: Look.contentRadius - 0.5)
+        let shape = NSBezierPath(roundedRect: box, xRadius: Look.Corner.panel - 0.5, yRadius: Look.Corner.panel - 0.5)
         NSColor(look.surfacePop).setFill()
         shape.fill()
         let at = sections, width = Double(bounds.width)
@@ -533,7 +533,7 @@ package final class MenuRow: NSView {
         let ink = drawn
         if let fill = ink.fill {
             NSColor(fill).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: Look.innerRadius, yRadius: Look.innerRadius).fill()
+            NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.control, yRadius: Look.Corner.control).fill()
         }
         let title = NSAttributedString(string: item.rawValue, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.body.points), .foregroundColor: NSColor(ink.ink)])
         let size = title.size()
@@ -547,7 +547,7 @@ package final class MenuRow: NSView {
         let capSize = cap.size()
         let box = NSRect(x: rightToLeft ? leading : Double(bounds.width) - leading - Double(capSize.width) - 8, y: (Double(bounds.height) - 16) / 2, width: Double(capSize.width) + 8, height: 16)
         NSColor(highlighted ? look.onInverseEdge : look.separatorStrong).setStroke()
-        let edge = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3)
+        let edge = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.Corner.mark, yRadius: Look.Corner.mark)
         edge.lineWidth = 1
         edge.stroke()
         cap.draw(at: NSPoint(x: box.minX + 4, y: box.midY - capSize.height / 2))

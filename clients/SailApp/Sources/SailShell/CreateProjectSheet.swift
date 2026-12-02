@@ -496,7 +496,7 @@ final class SheetBody: NSView {
 /// the pressed fill, as a secondary button's.
 @MainActor
 package final class AgentCheck: NSView {
-    static let height = 34.0, box = 14.0, padding = 10.0, boxRadius = 3.0
+    static let height = 34.0, box = 14.0, padding = 10.0
 
     var look: Look {
         didSet { needsDisplay = true }
@@ -545,10 +545,10 @@ package final class AgentCheck: NSView {
 
     package override func draw(_: NSRect) {
         let leftToRight = userInterfaceLayoutDirection != .rightToLeft
-        Draw.box(bounds, radius: Look.contentRadius, fill: paint.fill, edge: paint.edge)
+        Draw.box(bounds, radius: Look.Corner.control, fill: paint.fill, edge: paint.edge)
         let x = leftToRight ? Self.padding : Double(bounds.width) - Self.padding - Self.box
         let box = NSRect(x: x, y: (Double(bounds.height) - Self.box) / 2, width: Self.box, height: Self.box)
-        Draw.checkBox(box, checked: checked, radius: Self.boxRadius, look: look)
+        Draw.checkBox(box, checked: checked, radius: Look.Corner.mark, look: look)
         let words = NSAttributedString(string: label, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(look.text)])
         let size = words.size(), room = Double(bounds.width) - 3 * Self.padding - Self.box
         let textX = leftToRight ? Self.padding * 2 + Self.box : Double(bounds.width) - Self.padding * 2 - Self.box - min(Double(size.width), room)

@@ -319,6 +319,7 @@ final class Kit {
         case "button": buttons()
         case "field": fields()
         case "keycap": keycaps()
+        case "corner": corners()
         case "spinner": spinners()
         case "mark": marks()
         case "row": listRows()
@@ -397,6 +398,12 @@ final class Kit {
         ])
         let states: [RunState] = [.running, .starting, .stopped, .paused, .error, .ended]
         row("States · square and words", states.map { held("state-\(Self.slug($0.label))", stated($0)) })
+    }
+
+    /// Each step of the corner scale on a box of one size, and the disc a full corner makes of it.
+    private func corners() {
+        let steps = [("mark", Look.Corner.mark), ("control", Look.Corner.control), ("panel", Look.Corner.panel), ("surface", Look.Corner.surface), ("full", Look.Corner.full(CornerSwatch.side))]
+        row("Corners · mark 4, control 6, panel 10, surface 16, full", steps.map { held("corner-\($0.0)", CornerSwatch(corner: $0.1, look: look)) }, spacing: 8)
     }
 
     /// `state` as its square and its words say it, as one of this Mac's shells' rows sets them: the
@@ -692,6 +699,32 @@ final class KitSheet: NSView {
     }
 }
 
+/// A box on the pop surface with a hairline, rounded at one step of the corner scale.
+final class CornerSwatch: NSView {
+    static let side = 48.0
+    private let corner: Double
+    private let look: Look
+
+    init(corner: Double, look: Look) {
+        self.corner = corner
+        self.look = look
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: Self.side, height: Self.side)
+    }
+
+    override func draw(_: NSRect) {
+        Draw.box(bounds, radius: corner, fill: Tint(look.surfacePop), edge: look.separatorStrong)
+    }
+}
+
 /// A list's frame holding one row of skeleton bars where a workspace row's name, instance, state
 /// and owner will be, as the loading list draws it.
 final class SkeletonFrame: NSView {
@@ -723,11 +756,11 @@ final class SkeletonFrame: NSView {
 
     override func draw(_: NSRect) {
         NSColor(Tint(look.surface)).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: Look.contentRadius, yRadius: Look.contentRadius).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.panel, yRadius: Look.Corner.panel).fill()
         NSColor(look.gridLine).setFill()
         NSBezierPath(rect: NSRect(x: 1, y: 1, width: bounds.width - 2, height: 1)).fill()
         NSColor(look.separator).setStroke()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.contentRadius - 0.5, yRadius: Look.contentRadius - 0.5).stroke()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.Corner.panel - 0.5, yRadius: Look.Corner.panel - 0.5).stroke()
     }
 }
 
@@ -761,7 +794,7 @@ final class MinilistLine: NSStackView {
     }
 }
 
-/// The design's frame around an empty state: the surface in 6 pt corners with a hairline, 420 wide
+/// The design's frame around an empty state: the surface in a panel's corners with a hairline, 420 wide
 /// inside it and 28 pt above and below.
 final class EmptyFrame: NSView {
     let look: Look
@@ -785,9 +818,9 @@ final class EmptyFrame: NSView {
 
     override func draw(_: NSRect) {
         NSColor(Tint(look.surface)).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: Look.contentRadius, yRadius: Look.contentRadius).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.panel, yRadius: Look.Corner.panel).fill()
         NSColor(look.separator).setStroke()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.contentRadius - 0.5, yRadius: Look.contentRadius - 0.5).stroke()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.Corner.panel - 0.5, yRadius: Look.Corner.panel - 0.5).stroke()
     }
 }
 

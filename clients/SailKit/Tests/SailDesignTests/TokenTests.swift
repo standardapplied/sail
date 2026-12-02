@@ -234,4 +234,14 @@ import Testing
         }
         #expect(Self.contrast(look.onInk, look.ink) >= 4.5)
     }
+
+    /// The contract's corner table: four steps, half a mark's for a state mark, half the short
+    /// side for a disc. A control within 8 pt of a rounder box's edge takes the box's corner less
+    /// its inset and never less than its own step; farther in, or in a box no rounder, its own.
+    @Test func cornersComeFromOneScale() {
+        #expect([Look.Corner.mark, Look.Corner.control, Look.Corner.panel, Look.Corner.surface, Look.Corner.stateMark] == [4, 6, 10, 16, 2])
+        #expect([Look.Corner.full(6), Look.Corner.full(28)] == [3, 14])
+        #expect([Look.Corner.inside(16, inset: 8), Look.Corner.inside(16, inset: 5), Look.Corner.inside(10, inset: 6), Look.Corner.inside(16, inset: 9), Look.Corner.inside(16, inset: 12)] == [8, 11, 6, 6, 6])
+        #expect([Look.Corner.inside(10, inset: 2, own: Look.Corner.mark), Look.Corner.inside(6, inset: 4, own: Look.Corner.mark)] == [8, 4])
+    }
 }

@@ -224,7 +224,7 @@ public final class SailTextField: NSView {
         if let context = NSGraphicsContext.current?.cgContext {
             context.saveGState()
             context.setAlpha(paint.boxOpacity)
-            Draw.box(box, radius: Look.contentRadius, fill: paint.fill, edge: paint.edge)
+            Draw.box(box, radius: Look.Corner.control, fill: paint.fill, edge: paint.edge)
             if let prefixText {
                 let height = Double(prefixText.size().height)
                 prefixText.draw(at: NSPoint(x: Double(box.minX) + size.textInset, y: Double(field.frame.midY) - height / 2))
