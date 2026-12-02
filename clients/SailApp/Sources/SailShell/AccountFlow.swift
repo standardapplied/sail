@@ -76,17 +76,14 @@ public final class AccountFlow {
         }
     }
 
-    /// What the user menu says: who is signed in at which control plane and whether it answers;
-    /// while a check asks and knows no one, that it is checking, never "Not signed in".
+    /// What the user menu says: who is signed in and whether the control plane answers; while a
+    /// check asks at the control plane last reached and knows no one, that it is checking, never
+    /// "Not signed in".
     var menuContent: UserMenuContent {
-        let lastUsed = memory.plane?.named
-        guard let standing else {
-            if checks > 0, let lastUsed { return .checking(at: lastUsed) }
-            return .signedOut(lastUsed: lastUsed)
-        }
+        guard let standing else { return checks > 0 && memory.plane != nil ? .checking : .signedOut }
         let whoami = try? standing.whoami.get()
         let unreachable: Bool = if case let .failure(refusal) = standing.whoami { refusal.reason == .unreachable } else { false }
-        return .signedIn(handle: whoami?.fde ?? standing.fde, address: standing.controlPlane.named, whoami: whoami, unreachable: unreachable, refreshing: checks > 0)
+        return .signedIn(handle: whoami?.fde ?? standing.fde, whoami: whoami, unreachable: unreachable, refreshing: checks > 0)
     }
 
     /// The API as the person signed in, nil when no one is or the vault cannot say. Whichever of its

@@ -22,13 +22,9 @@ import Testing
         ExitWatch.install()
     }
 
-    static let uday = UserMenuContent.signedIn(
-        handle: "uday", address: "main.acme.dev", whoami: Whoami(fde: "uday", displayName: "Uday Chandra", role: .known(.admin), capabilities: []),
-        unreachable: false, refreshing: false
-    )
-    static let long = UserMenuContent.signedIn(
-        handle: String(repeating: "k", count: 63), address: String(repeating: "h", count: 52) + ".acme.dev", whoami: nil, unreachable: true, refreshing: false
-    )
+    static let whoami = Whoami(fde: "uday", displayName: "Uday Chandra", role: .known(.admin), capabilities: [])
+    static let uday = UserMenuContent.signedIn(handle: "uday", whoami: whoami, unreachable: false, refreshing: false)
+    static let long = UserMenuContent.signedIn(handle: String(repeating: "k", count: 63), whoami: nil, unreachable: true, refreshing: false)
     /// The window's sizes: the least, and widths and heights from narrow to wide.
     static let sizes: [NSSize] = [ShellApp.leastFrame, NSSize(width: 720, height: ShellApp.leastFrame.height), NSSize(width: 1024, height: 768), NSSize(width: 1180, height: 800), NSSize(width: 1440, height: 900)]
 
@@ -95,7 +91,7 @@ import Testing
         for size in Self.sizes {
             shell.window.setFrame(NSRect(origin: shell.window.frame.origin, size: size), display: true)
             shell.window.layoutIfNeeded()
-            for content in [Self.uday, .signedOut(lastUsed: nil), Self.long] {
+            for content in [Self.uday, .signedOut, Self.long] {
                 try Self.open(shell, content)
                 let box = shell.userMenu.box, menu = shell.userMenu.view
                 let square = shell.window.convertToScreen(button.convert(button.alignmentRect(forFrame: button.bounds), to: nil))
@@ -116,40 +112,45 @@ import Testing
         }
     }
 
+    /// What the menu shows, top to bottom: its words and its items.
+    static func rows(_ view: UserMenuView) -> [String] {
+        view.layoutSubtreeIfNeeded()
+        let words = WorkspacesViewTests.found(NSTextField.self, in: view).filter { !$0.isHiddenOrHasHiddenAncestor }.map { (view.convert($0.bounds, from: $0).minY, $0.stringValue) }
+        return (words + view.items.map { ($0.frame.minY, $0.item.rawValue) }).sorted { $0.0 < $1.0 }.map(\.1)
+    }
+
     /// The mockup's measures: identity 14 pt in with a 32 pt disc and the name in 13 semibold over
-    /// `@handle · Role` in mono 11; the control plane's line, its word only when not connected; 28 pt
-    /// items 6 pt in; the 36 pt Appearance row; Sign Out in a section of its own. Signed out, only
-    /// "Not signed in", Sign In and Appearance.
+    /// `@handle · Role` in mono 11; 28 pt items 6 pt in; the 36 pt Appearance row; Sign Out in a
+    /// section of its own. In every state exactly the person, then what can be done, and the menu as
+    /// tall as those rows: no control plane's address, whether it answers, is asked again or is out
+    /// of reach, signed out, or while who is signed in is checked.
     @Test(arguments: [Look.light, .dark])
-    func theMenuSaysWhoWhereAndWhat(_ look: Look) throws {
+    func theMenuSaysWhoAndWhatAndNoAddress(_ look: Look) throws {
         let shell = try Self.shell(look)
         defer { shell.window.orderOut(nil) }
         try Self.open(shell)
         let view = shell.userMenu.view
-        let labels = WorkspacesViewTests.found(NSTextField.self, in: view).filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue)
-        #expect(labels == ["Uday Chandra", "@uday · Admin", "main.acme.dev", "Appearance"], "the menu says \(labels)")
         #expect(view.items.map(\.item) == [.account, .signOut] && view.items.allSatisfy { near($0.frame.height, UserMenuView.row) && near($0.frame.minX, 6) })
-        #expect(near(view.avatarDisc.width, 32) && near(view.avatarDisc.minX, 16) && view.planeRow.state.isHidden)
-        for words in ["Reconnecting", "Can’t reach"] {
-            let label = view.planeRow.state
-            let plane: UserMenuContent.Plane = words == "Reconnecting" ? .reconnecting : .unreachable
-            shell.userMenu.update(.signedIn(handle: "uday", address: "main.acme.dev", whoami: nil, unreachable: plane != .connected, refreshing: plane == .reconnecting), appearance: .auto)
-            view.layoutSubtreeIfNeeded()
-            let needs = ceil(Double(label.attributedStringValue.size().width)) + 4
-            #expect(label.stringValue == words && needs <= Double(label.frame.width) + 0.5, "\(words) needs \(needs) pt and has \(label.frame.width): cut")
-        }
-        shell.userMenu.update(Self.uday, appearance: .auto)
-        view.layoutSubtreeIfNeeded()
+        #expect(near(view.avatarDisc.width, 32) && near(view.avatarDisc.minX, 16))
         let signOut = try #require(view.items.last), account = try #require(view.items.first { $0.item == .account })
         #expect(signOut.frame.minY - account.frame.maxY > UserMenuView.appearanceRow, "Sign Out is not in a section apart: \(signOut.frame) after \(account.frame)")
-        shell.userMenu.update(.signedOut(lastUsed: nil), appearance: .auto)
-        view.layoutSubtreeIfNeeded()
-        let out = WorkspacesViewTests.found(NSTextField.self, in: view).filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue)
-        #expect(out == ["Not signed in", "no control plane yet", "Appearance"] && view.items.map(\.item) == [.signIn], "signed out, the menu says \(out)")
+        let signedIn = ["Uday Chandra", "@uday · Admin", "Account", "Appearance", "Sign Out"]
+        let states: [(String, UserMenuContent, [String], Double)] = [
+            ("connected", Self.uday, signedIn, 174),
+            ("reconnecting", .signedIn(handle: "uday", whoami: Self.whoami, unreachable: true, refreshing: true), signedIn, 174),
+            ("out of reach", .signedIn(handle: "uday", whoami: Self.whoami, unreachable: true, refreshing: false), signedIn, 174),
+            ("signed out", .signedOut, ["Not signed in", "Sign In", "Appearance"], 138),
+            ("checking", .checking, ["Checking", "Account", "Appearance"], 124),
+        ]
+        for (state, content, rows, height) in states {
+            shell.userMenu.update(content, appearance: .auto)
+            #expect(Self.rows(view) == rows && near(view.fittingSize.height, height), "\(state): the menu shows \(Self.rows(view)), \(view.fittingSize.height) pt tall")
+            let name = try #require(WorkspacesViewTests.found(NSTextField.self, in: view).first { $0.stringValue == content.name })
+            let top = content.detail == nil && content.disc != nil ? view.avatarDisc.midY - name.frame.height / 2 : view.avatarDisc.minY
+            #expect(near(name.frame.minY, top), "\(state): the name is at \(name.frame) beside the disc at \(view.avatarDisc)")
+        }
+        shell.userMenu.update(.signedOut, appearance: .auto)
         #expect(view.content.disc == .person && near(view.avatarDisc.width, 32), "signed out, no person's disc")
-        shell.userMenu.update(Self.long, appearance: .auto)
-        let state = view.planeRow.state.attributedStringValue
-        #expect(state.string == "Can’t reach" && state.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Tint(look.error)), "out of reach, the line says \(state.string)")
     }
 
     /// Opened by the keys the first item is highlighted, by the pointer none (as a Mac menu); ↓, ↑
@@ -237,14 +238,14 @@ import Testing
         let shell = try Self.shell()
         defer { shell.window.orderOut(nil) }
         let view = shell.userMenu.view
-        try Self.open(shell, .signedOut(lastUsed: nil))
+        try Self.open(shell, .signedOut)
         var signIn = try #require(view.items.first)
         signIn.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: signIn.bounds.midX, y: signIn.bounds.midY), in: signIn))
         shell.userMenu.update(Self.uday, appearance: .auto)
         #expect(view.items.map(\.item) == [.signIn] && view.items.first === signIn, "the pressed Sign In was taken: \(view.items.map(\.item))")
         signIn.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: signIn.bounds.midX, y: signIn.bounds.midY), in: signIn))
         #expect(!shell.userMenu.isOpen && shell.rail.selected == .workspaces, "the click on Sign In did not open Workspaces")
-        try Self.open(shell, .signedOut(lastUsed: nil))
+        try Self.open(shell, .signedOut)
         signIn = try #require(view.items.first)
         signIn.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: signIn.bounds.midX, y: signIn.bounds.midY), in: signIn))
         shell.userMenu.update(Self.uday, appearance: .auto)
@@ -351,9 +352,9 @@ import Testing
     }
 
     /// M1: the control plane's state is true as a check ends and as one starts, with the menu open:
-    /// "Checking" while who is signed in is not yet known, "Can’t reach" once the check found it out
-    /// of reach (not "Reconnecting", still counted under way when it answered), "Reconnecting" while
-    /// a check asks again, then its answer.
+    /// "Checking" while who is signed in is not yet known, out of reach once the check found it so
+    /// (not reconnecting, still counted under way when it answered), reconnecting while a check asks
+    /// again, then its answer; and the menu never names the control plane it asks.
     @Test func theControlPlanesStateIsTrueAsChecksStartAndEnd() async throws {
         let defaults = ReattachTests.defaults()
         defaults.set("http://127.0.0.1:7979", forKey: SignInMemory.addressKey)
@@ -367,14 +368,14 @@ import Testing
         defer { shell.window.orderOut(nil) }
         let view = shell.userMenu.view
         try Self.open(shell, shell.flow.menuContent)
-        #expect(view.content.name == "Not signed in" && view.content.detail == "127.0.0.1:7979")
+        #expect(Self.rows(view) == ["Not signed in", "Sign In", "Appearance"], "signed out, the menu shows \(Self.rows(view))")
         let said = { "the menu \(shell.userMenu.isOpen ? "open" : "closed (its window gave up the keys)") says \(view.content.name), \(view.content.plane.map { "\($0)" } ?? "no state"); the account \(shell.flow.standing == nil ? "knows no one" : "knows uday"), \(shell.flow.checks) checks" }
         let check = Task { await shell.flow.refresh() }
         await transport.arrived(1, during: check)
-        #expect(shell.userMenu.isOpen && view.content.name == "Checking" && view.content.items == [.account], "during the first check \(said())")
+        #expect(shell.userMenu.isOpen && Self.rows(view) == ["Checking", "Account", "Appearance"], "during the first check \(said()): \(Self.rows(view))")
         transport.answer()
         await check.value
-        #expect(shell.userMenu.isOpen && view.content.name == "uday" && view.content.plane == .unreachable, "the check ended: \(said())")
+        #expect(shell.userMenu.isOpen && view.content.plane == .unreachable && Self.rows(view) == ["uday", "@uday", "Account", "Appearance", "Sign Out"], "the check ended: \(said()): \(Self.rows(view))")
         #expect(view.content == shell.flow.menuContent, "the menu and the account disagree: \(view.content) against \(shell.flow.menuContent)")
         let again = Task { await shell.flow.refresh() }
         await transport.arrived(2, during: again)
@@ -502,15 +503,15 @@ import Testing
         #expect(near(colour(paper), look.surfacePop), "the menu's ground is \(colour(paper))")
     }
 
-    /// Nothing the menu shows is out of reach, with the longest handle and control plane, signed
-    /// out, and in either direction: no label cut without an ellipsis, none over another.
+    /// Nothing the menu shows is out of reach, with the longest handle, signed out, and in either
+    /// direction: no label cut without an ellipsis, none over another.
     @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func nothingInTheMenuIsOutOfReach(_ direction: NSUserInterfaceLayoutDirection) throws {
         let shell = try Self.shell()
         defer { shell.window.orderOut(nil) }
         try #require(shell.rail.button(.account)).userInterfaceLayoutDirection = direction
         var faults: [String] = []
-        for content in [Self.uday, Self.long, .signedOut(lastUsed: nil)] {
+        for content in [Self.uday, Self.long, .signedOut] {
             try Self.open(shell, content, withKeys: true)
             faults += WorkspacesReachTests.outOfReach(in: shell.userMenu.view).map { "\(content.name.prefix(12)): \($0)" }
             shell.userMenu.close()
@@ -518,15 +519,16 @@ import Testing
         #expect(faults.isEmpty, "\(faults.count) faults: \(faults.joined(separator: "\n"))")
     }
 
-    /// Right to left the menu is mirrored: the avatar and the control plane's address at its right, the name
-    /// set right, the segments' Light at their right, ← choosing the next Appearance.
+    /// Right to left the menu is mirrored: the avatar and the name at its right, the name set right,
+    /// the segments' Light at their right, ← choosing the next Appearance.
     @Test func rightToLeftTheMenuIsMirrored() throws {
         let shell = try Self.shell()
         defer { shell.window.orderOut(nil) }
         try #require(shell.rail.button(.account)).userInterfaceLayoutDirection = .rightToLeft
         try Self.open(shell, withKeys: true)
         let view = shell.userMenu.view, width = Double(view.bounds.width)
-        #expect(near(view.avatarDisc.maxX, width - 16) && near(view.convert(view.planeRow.address.frame, from: view.planeRow).maxX, width - 16), "the disc is at \(view.avatarDisc)")
+        let name = try #require(WorkspacesViewTests.found(NSTextField.self, in: view).first { $0.stringValue == "Uday Chandra" })
+        #expect(near(view.avatarDisc.maxX, width - 16) && near(name.frame.maxX, width - 16 - UserMenuView.avatar - 10) && name.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil).map { ($0 as? NSParagraphStyle)?.alignment == .right } == true, "the disc is at \(view.avatarDisc), the name at \(name.frame)")
         let rects = view.segments.rects
         try #require(rects.count == 3, "the segments are \(rects)")
         #expect(rects[0].minX > rects[1].minX && rects[1].minX > rects[2].minX, "the segments run \(rects)")

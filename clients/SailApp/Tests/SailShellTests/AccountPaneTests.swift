@@ -1193,7 +1193,15 @@ actor Desk: Transport {
         }
     }
 
-    /// Brought down to the least window, nothing a row says is cut short, the address and the
+    /// An IPv6 control plane is named in brackets, as the kit names it everywhere, so its colons
+    /// are never read as its port's.
+    @Test func anIPv6ControlPlaneIsNamedInBrackets() async throws {
+        let (pane, window) = try await Self.signedIn(try Desk(Self.goldens), lasts: Self.month, at: try ControlPlane(address: "https://[fd00::1]:7443"))
+        defer { window.orderOut(nil) }
+        pane.show()
+        #expect(pane.planeRow.title.stringValue == "[fd00::1]:7443")
+    }
+
     /// sign-in line read whole for the longest host, signed in for long, ending soon or ended, left
     /// to right and right to left: a row's own controls stand under its words where beside them its
     /// title would be cut, its second line wraps, and the row grows to hold it. Each row's words

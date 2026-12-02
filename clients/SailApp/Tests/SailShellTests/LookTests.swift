@@ -63,37 +63,6 @@ import Testing
         }
     }
 
-    /// The control plane's line in the user menu is words alone, in both looks and directions: the
-    /// address from the line's start and no square; nothing more while connected, "Reconnecting" in
-    /// the tertiary ink, "Can’t reach" in crimson, and nothing drawn but the word.
-    @MainActor @Test func theControlPlanesLineIsWordsAlone() throws {
-        let mono = try LabelFont(directory: Self.fonts)
-        for look in [Look.dark, Look.light] {
-            for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
-                let plane = ControlPlaneRow(look: look, mono: mono)
-                plane.userInterfaceLayoutDirection = direction
-                plane.frame = NSRect(x: 0, y: 0, width: 240, height: plane.height)
-                let said: [(UserMenuContent.Plane, String?, Tint?)] = [(.connected, nil, nil), (.reconnecting, "Reconnecting", look.textTertiary), (.unreachable, "Can’t reach", Tint(look.error))]
-                for (state, words, ink) in said {
-                    plane.show(address: "", plane: state)
-                    plane.layoutSubtreeIfNeeded()
-                    let drawn = try ChatPaneTests.ink(in: plane, plane.bounds), word = plane.state
-                    guard let words, let tint = ink else {
-                        #expect(drawn == nil && word.isHidden, "\(state), \(direction): the line draws \(String(describing: drawn))")
-                        continue
-                    }
-                    #expect(!word.isHidden && word.stringValue == words && word.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(tint))
-                    let span = try #require(drawn)
-                    #expect(span.lowerBound >= Double(word.frame.minX) && span.upperBound <= Double(word.frame.maxX), "\(state), \(direction): ink at \(String(describing: drawn)) outside the word's \(word.frame)")
-                }
-                plane.show(address: "main.acme.dev", plane: .connected)
-                plane.layoutSubtreeIfNeeded()
-                let address = plane.address.frame
-                #expect(direction == .leftToRight ? address.minX == 0 : address.maxX == plane.bounds.maxX, "\(direction): the address stands at \(address)")
-            }
-        }
-    }
-
     /// The Files panel's line is its words alone, in both looks: no square before them, quiet or
     /// bad, the words starting where the line's content does.
     @MainActor @Test func theFilesLineIsItsWordsAlone() throws {

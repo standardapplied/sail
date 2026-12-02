@@ -309,16 +309,14 @@ extension Driver {
     }
 
     /// What the user menu shows, as one line: closed, and whether its button has the keys; or open,
-    /// whom and where it says, what is highlighted, the Appearance chosen.
+    /// whom it says, what is highlighted, the Appearance chosen.
     var menuSaid: String {
         let menu = shell.userMenu, view = menu.view
         guard menu.isOpen else { return "closed" + (shell.window.firstResponder === shell.rail.button(.account) ? ", the keys on its button" : "") }
         let content: UserMenuContent = view.content
-        var place = ""
-        if let address = content.address { place = " at " + address + ", " + (content.plane?.said ?? "") }
         var highlighted = "nothing"
         if let index = view.highlighted { highlighted = index == view.items.count ? "Appearance" : view.items[index].item.rawValue }
-        return "open: " + content.name + place + "; " + highlighted + " highlighted; " + view.chosenLook.said + " chosen"
+        return "open: " + content.name + "; " + highlighted + " highlighted; " + view.chosenLook.said + " chosen"
     }
 
     /// The Account pane through the user menu, as a person reaches it: the button, then Account

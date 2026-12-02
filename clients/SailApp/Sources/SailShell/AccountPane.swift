@@ -201,7 +201,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         let content = flow.menuContent
         var lines = [content.name, (try? standing.whoami.get())?.email ?? ""]
         let again: String? = banner?.action.map { $0.busyWord ?? $0.title }
-        lines += [content.address ?? "", ending?.said ?? ""]
+        lines += [place, ending?.said ?? ""]
         lines += planeLines
         lines += again.map { [$0] } ?? []
         lines += passkeyRows.flatMap { row in ["\(row.label) · \(rowDetail(row.id, row.said))"] + (refusals[row.id] ?? []) }
