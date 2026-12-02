@@ -466,7 +466,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
 
     /// The title's status words, empty while there are none.
     var statusWords: String {
-        header.status.stringValue
+        header.statusWords
     }
 
     /// A terminal or the tree took the keys: the file no longer counts as holding them.
@@ -883,6 +883,7 @@ final class FileHeader: NSView {
         folderTip = Tooltip("", look: look, mono: nil)
         nameTip = Tooltip("", look: look, mono: nil)
         super.init(frame: .zero)
+        wantsLayer = true
         folder.lineBreakMode = .byTruncatingHead
         name.lineBreakMode = .byTruncatingMiddle
         dot.wantsLayer = true

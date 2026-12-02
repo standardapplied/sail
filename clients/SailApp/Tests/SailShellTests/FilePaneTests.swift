@@ -348,6 +348,120 @@ import Testing
         #expect(mirrored == folder && header.frame.maxX < bar.place.frame.minX, "right to left, the header at \(header.frame) is not before the line \(bar.place.frame): \(mirrored)")
     }
 
+    /// A file slides in from the files panel's side over the terminals, its header fading in the
+    /// bar, the keys in its text as before; the terminal beside it is laid out once, as the slide
+    /// ends (its completion), so its grid takes one resize. Closed, it slides out, the terminal
+    /// laid out once more as it ends and given the keys at once.
+    @Test func aFileSlidesInAndOutAndTheTerminalIsLaidOutOnceAtTheEnd() async throws {
+        let reduced = Motion.shared.reduced
+        defer { Motion.shared.reduced = reduced }
+        let (bench, panel, view, file) = try await Self.slideReady(motion: true)
+        let terminal = try #require(bench.focused)
+        let resized = Self.frameChanges(of: terminal.terminal)
+        defer { NotificationCenter.default.removeObserver(resized.observer) }
+        let before = terminal.frame
+        #expect(panel.openFile(FileName(file)))
+        let pane = try #require(view.filePane), slide = try #require(view.fileSlide, "no slide as the file opened")
+        bench.layoutSubtreeIfNeeded()
+        #expect(slide.opening && slide.moving && pane.header.layer?.animation(forKey: "slide") != nil && pane.layer?.mask != nil, "the pane does not slide in")
+        #expect(terminal.frame == before && resized.count() == 0 && view.fileDivider.isHidden, "the terminal moved during the slide: \(terminal.frame), \(resized.count()) changes")
+        #expect(Double(pane.frame.maxX) <= view.files.map { Double($0.frame.minX) } ?? .infinity && pane.frame.minX > before.minX && bench.window?.firstResponder === pane.editor, "the pane at \(pane.frame) is not at its place with the keys")
+        slide.finish()
+        bench.layoutSubtreeIfNeeded()
+        #expect(view.fileSlide == nil && pane.layer?.animation(forKey: "slide") == nil && pane.layer?.mask == nil && !view.fileDivider.isHidden, "the slide did not end")
+        #expect(resized.count() == 1 && terminal.frame.maxX <= pane.frame.minX, "the terminal was laid out \(resized.count()) times, at \(terminal.frame)")
+        #expect(bench.filePaneShown?.sliding == false && bench.bar.fileHeader === pane.header && bench.window?.firstResponder === pane.editor, "the slide's end moved the keys")
+        pane.closePressed()
+        let out = try #require(view.fileSlide, "no slide as the file closed")
+        #expect(!out.opening && out.moving && view.filePane === pane && bench.window?.firstResponder === terminal.terminal && resized.count() == 1, "the close did not slide with the keys in the terminal")
+        out.finish()
+        bench.layoutSubtreeIfNeeded()
+        #expect(view.filePane == nil && pane.superview == nil && bench.bar.fileHeader == nil && resized.count() == 2 && terminal.frame.width == before.width, "the close ended at \(terminal.frame) after \(resized.count()) layouts")
+    }
+
+    /// A second open, or a close, during a slide puts it at its end at once and lands cleanly: one
+    /// pane, the last file asked, its header the bar's; closing it mid-slide and opening it again
+    /// leaves no half-open pane.
+    @Test func anOpenOrACloseDuringASlideLandsCleanly() async throws {
+        let reduced = Motion.shared.reduced
+        defer { Motion.shared.reduced = reduced }
+        let (bench, panel, view, file) = try await Self.slideReady(motion: true)
+        let other = FilesPanelTests.root + "/b.ts"
+        #expect(panel.openFile(FileName(file)))
+        let first = try #require(view.filePane), opening = try #require(view.fileSlide)
+        #expect(panel.openFile(FileName(other)))
+        let second = try #require(view.filePane)
+        #expect(second !== first && first.superview == nil && !opening.moving && view.fileSlide?.opening == true, "the second open did not land")
+        #expect(view.subviews.filter { $0 is FilePane } == [second] && bench.bar.fileHeader === second.header && first.layer?.animation(forKey: "slide") == nil, "a half-open pane stayed")
+        second.closePressed()
+        #expect(view.fileSlide?.opening == false && view.filePane === second, "the close during the slide did not slide out")
+        #expect(panel.openFile(FileName(other)))
+        let third = try #require(view.filePane)
+        view.fileSlide?.finish()
+        bench.layoutSubtreeIfNeeded()
+        #expect(third !== second && second.superview == nil && view.subviews.filter { $0 is FilePane } == [third] && !third.isHidden && view.fileSlide == nil, "opening during the close left \(view.subviews.filter { $0 is FilePane })")
+        #expect(third.layer?.animation(forKey: "slide") == nil && third.layer?.mask == nil && bench.bar.fileHeader === third.header && bench.window?.firstResponder === third.editor)
+    }
+
+    /// Under Reduce Motion a file opens and closes at once: no slide, the terminal laid out once
+    /// for each; so too where no one sees the window.
+    @Test func underReduceMotionAFileOpensAndClosesWithoutMotion() async throws {
+        let reduced = Motion.shared.reduced
+        defer { Motion.shared.reduced = reduced }
+        let (bench, panel, view, file) = try await Self.slideReady(motion: false)
+        let terminal = try #require(bench.focused)
+        let resized = Self.frameChanges(of: terminal.terminal)
+        defer { NotificationCenter.default.removeObserver(resized.observer) }
+        #expect(panel.openFile(FileName(file)))
+        let pane = try #require(view.filePane)
+        bench.layoutSubtreeIfNeeded()
+        #expect(view.fileSlide == nil && pane.layer?.animation(forKey: "slide") == nil && !view.fileDivider.isHidden && resized.count() == 1, "the file slid in under Reduce Motion")
+        pane.closePressed()
+        bench.layoutSubtreeIfNeeded()
+        #expect(view.fileSlide == nil && view.filePane == nil && resized.count() == 2, "the file slid out under Reduce Motion")
+        Motion.shared.reduced = false
+        bench.windowSeen = { _ in false }
+        #expect(panel.openFile(FileName(file)))
+        #expect(view.fileSlide == nil && view.filePane != nil, "the file slid in a window no one sees")
+    }
+
+    /// A workbench with two files to open, its window taken as seen and motion as `motion` says:
+    /// the caller puts ``Motion`` back.
+    static func slideReady(motion: Bool) async throws -> (WorkbenchView, FilesPanel, TabView, String) {
+        let door = try FakeRunnerDoor(person: "uday")
+        let entry = { (name: String) in FileEntry(name: FileName(name), kind: .known(.file), target: .known(.none), size: 4, mtimeNanos: 0, mode: 0o100644) }
+        door.setFolder(FilesPanelTests.root, [entry("a.ts"), entry("b.ts")])
+        for name in ["a.ts", "b.ts"] { door.setFile(FilesPanelTests.root + "/" + name, Array("one\n".utf8)) }
+        let (shell, bench) = try FilesPanelTests.shell(door, width: 1180)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        bench.removeFromSuperview()
+        window.contentView = bench
+        windows.append(window)
+        bench.setFrameSize(NSSize(width: 1180, height: 600))
+        bench.windowSeen = { _ in true }
+        Motion.shared.reduced = !motion
+        _ = (shell, door)
+        bench.toggleFiles(nil)
+        let panel = try #require(FilesPanelTests.panel(bench))
+        #expect(await RunnerTabTests.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed its root")
+        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
+        return (bench, panel, view, FilesPanelTests.root + "/a.ts")
+    }
+
+    /// How many times `view`'s frame changed from now on: each a layout its terminal grid follows.
+    static func frameChanges(of view: NSView) -> (observer: NSObjectProtocol, count: @MainActor () -> Int) {
+        let counted = Counted()
+        view.postsFrameChangedNotifications = true
+        let observer = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: nil) { _ in
+            MainActor.assumeIsolated { counted.value += 1 }
+        }
+        return (observer, { counted.value })
+    }
+
+    @MainActor final class Counted {
+        var value = 0
+    }
+
     /// Every view under `view`, deepest last.
     static func descendants(of view: NSView) -> [NSView] {
         view.subviews.flatMap { [$0] + descendants(of: $0) }
