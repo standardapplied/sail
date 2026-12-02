@@ -100,64 +100,70 @@ import Testing
 
     @Test func aTooltipGoesUnderItsAnchorCentred() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 500, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
-        #expect(place.side == .below && place.frame == CGRect(x: 356, y: 467, width: 120, height: 28) && place.arrow == 60)
+        #expect(place.side == .below && place.frame == CGRect(x: 356, y: 468, width: 120, height: 28))
     }
 
     @Test func aTooltipWithNoRoomBelowGoesAbove() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 10, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
-        #expect(place.side == .above && place.frame.minY == 47)
+        #expect(place.side == .above && place.frame.minY == 46)
     }
 
     /// Exactly enough room below the control is room: the chip goes below.
     @Test func exactlyEnoughRoomBelowIsRoom() {
-        let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 33, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
+        let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 400, y: 32, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
         #expect(place.side == .below && place.frame.minY == 0)
     }
 
-    /// At the screen's edge the chip is kept inside and its arrow still points at the anchor.
-    @Test func aTooltipIsClampedToTheScreenItsArrowOnTheAnchor() {
+    /// At the screen's edge the chip is kept inside.
+    @Test func aTooltipIsClampedToTheScreen() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 975, y: 500, width: 24, height: 24), window: Self.wide, screen: Self.screen, beside: false)
-        #expect(place.frame.maxX == 1000 && place.arrow == 107)
+        #expect(place.frame.maxX == 1000)
         let left = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 0, y: 500, width: 10, height: 24), window: Self.wide, screen: Self.screen, beside: false)
-        #expect(left.frame.minX == 0 && left.arrow == TooltipPlacement.arrowInset)
+        #expect(left.frame.minX == 0)
     }
 
-    /// The keycap tooltip, value for value.
-    @Test func theTooltipIsTheSheets() {
-        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.leading, TooltipStyle.trailing, TooltipStyle.arrow, TooltipStyle.gap] == [6, 5, 9, 8, 8, 5])
-        #expect(TooltipStyle.shadows == [TooltipStyle.Shadow(y: 1, blur: 2, alpha: 0.12), TooltipStyle.Shadow(y: 6, blur: 16, alpha: 0.16)])
-        #expect([TooltipStyle.delay, TooltipStyle.warm, TooltipStyle.hintGap, TooltipStyle.keycapFill, TooltipStyle.keycapText, TooltipStyle.keycapRadius] == [0.6, 1, 8, 0.16, 0.88, 4])
-        #expect(TooltipStyle.keycapPadding.vertical == 2 && TooltipStyle.keycapPadding.horizontal == 5)
+    /// The tooltip's look, value for value: the card on each look's own pop surface, its hairline,
+    /// its shadow, much deeper in the dark look, words and key in that look's inks; its timing.
+    @Test func theTooltipIsItsStyle() {
+        #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap] == [8, 8, 11, 4])
+        #expect([TooltipStyle.words, TooltipStyle.key, TooltipStyle.hintGap] == [13, 11, 10])
+        #expect([TooltipStyle.delay, TooltipStyle.warm, TooltipStyle.fade, TooltipStyle.rise] == [0.4, 1, 0.12, 2])
+        for look in [Look.light, .dark] {
+            #expect(TooltipStyle.ground(look) == Tint(look.surfacePop) && TooltipStyle.edge(look) == look.separator)
+            #expect(TooltipStyle.ink(look) == look.text && TooltipStyle.keyInk(look) == look.textTertiary)
+        }
+        #expect(TooltipStyle.shadows(.light) == [PopShadow.Layer(y: 6, blur: 18, color: Tint(0x0E1217, alpha: 0.14)), PopShadow.Layer(y: 1, blur: 2, color: Tint(0x0E1217, alpha: 0.10))])
+        #expect(TooltipStyle.shadows(.dark) == [PopShadow.Layer(y: 8, blur: 22, color: Tint(0x000000, alpha: 0.55)), PopShadow.Layer(y: 1, blur: 2, color: Tint(0x000000, alpha: 0.5))])
     }
 
     @Test func aFoldedTilesTooltipGoesBesideIt() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 70, y: 600, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: true)
-        #expect(place.side == .right && place.frame == CGRect(x: 107, y: 602, width: 120, height: 28) && place.arrow == 14)
+        #expect(place.side == .right && place.frame == CGRect(x: 106, y: 602, width: 120, height: 28))
     }
 
-    /// Right to left a rail item's chip goes to its left, the arrow on the chip's right edge.
+    /// Right to left a rail item's chip goes to its left.
     @Test func aBesideTooltipGoesLeftRightToLeft() {
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 900, y: 600, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: true, rightToLeft: true)
-        #expect(place.side == .left && place.frame == CGRect(x: 775, y: 602, width: 120, height: 28) && place.arrow == 14)
+        #expect(place.side == .left && place.frame == CGRect(x: 776, y: 602, width: 120, height: 28))
     }
 
-    /// Beside its anchor the chip still stays on the screen, across and up, its arrow on the anchor.
+    /// Beside its anchor the chip still stays on the screen, across and up.
     @Test func aBesideTooltipIsClampedToTheScreen() {
         let across = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 950, y: 400, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: true)
         #expect(across.frame.maxX == 1000 && across.frame.minY == 402)
         let up = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 70, y: 785, width: 20, height: 20), window: Self.wide, screen: Self.screen, beside: true)
-        #expect(up.frame.maxY == 800 && up.frame.minX == 95 && up.arrow == 23)
+        #expect(up.frame.maxY == 800 && up.frame.minX == 94)
         let down = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 70, y: -10, width: 20, height: 20), window: Self.wide, screen: Self.screen, beside: true)
-        #expect(down.frame.minY == 0 && down.arrow == TooltipPlacement.arrowInset / 2)
+        #expect(down.frame.minY == 0)
     }
 
     /// The chip stays 10 pt inside its window, as the design keeps it, before the screen's edge.
     @Test func aTooltipStaysTenPointsInsideItsWindow() {
         let window = CGRect(x: 100, y: 100, width: 600, height: 500)
         let place = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 640, y: 400, width: 24, height: 24), window: window, screen: Self.screen, beside: false)
-        #expect(place.frame.maxX == 690 && place.arrow == 82)
+        #expect(place.frame.maxX == 690)
         let left = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 104, y: 400, width: 24, height: 24), window: window, screen: Self.screen, beside: false)
-        #expect(left.frame.minX == 110 && left.arrow == TooltipPlacement.arrowInset)
+        #expect(left.frame.minX == 110)
         #expect(TooltipPlacement.windowInset == 10)
     }
 }

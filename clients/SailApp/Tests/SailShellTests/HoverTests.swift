@@ -36,12 +36,12 @@ import Testing
             button.paint(look)
             #expect(button.layer?.backgroundColor == NSColor.clear.cgColor)
             Hover.put(over: button, true)
-            #expect(button.layer?.backgroundColor == NSColor(look.fillHover).cgColor, "\(button.toolTip ?? "")")
+            #expect(button.layer?.backgroundColor == NSColor(look.fillHover).cgColor, "\(button.tip ?? "")")
             let cell = try #require(button.cell)
             cell.highlight(true, withFrame: button.bounds, in: button)
-            #expect(button.layer?.backgroundColor == NSColor(look.fillPressed).cgColor, "\(button.toolTip ?? ""): a click's press drew no pressed fill")
+            #expect(button.layer?.backgroundColor == NSColor(look.fillPressed).cgColor, "\(button.tip ?? ""): a click's press drew no pressed fill")
             cell.highlight(false, withFrame: button.bounds, in: button)
-            #expect(button.layer?.backgroundColor == NSColor(look.fillHover).cgColor, "\(button.toolTip ?? ""): let go, the press stayed")
+            #expect(button.layer?.backgroundColor == NSColor(look.fillHover).cgColor, "\(button.tip ?? ""): let go, the press stayed")
             Hover.put(over: button, false)
             #expect(button.layer?.backgroundColor == NSColor.clear.cgColor)
         }
@@ -65,7 +65,7 @@ import Testing
             bench.layoutSubtreeIfNeeded()
             for button in [bench.bar.files, bench.bar.more] {
                 bench.look = .light
-                let hover = try #require(Hover.of(button)), name = "\(button.toolTip ?? button.title), files shown \(shown)"
+                let hover = try #require(Hover.of(button)), name = "\(button.tip ?? button.title), files shown \(shown)"
                 func lit(_ look: Look) -> Tint? {
                     button.held ? look.fillPressed : look.fillHover
                 }

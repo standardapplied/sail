@@ -309,7 +309,7 @@ final class Driver {
         guard let view, !view.isHiddenOrHasHiddenAncestor else { return nil }
         let says: Bool = switch view {
         case let tab as TabButton: tab.label.stringValue == target
-        case let button as NSButton: button.title == target || button.toolTip == target
+        case let button as NSButton: button.title == target || button.tip == target
         default: false
         }
         return says ? view : view.subviews.lazy.compactMap { control(saying: target, in: $0) }.first

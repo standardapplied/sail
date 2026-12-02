@@ -136,7 +136,6 @@ public final class SidebarRowCell: NSView {
     private let words: String?
     private var lead: Lead
     private let indent: Double
-    package let nameTip: Tooltip?
     private var onPlus: @MainActor () -> Void
 
     /// A row of `name`, `lead` before it; `disclosure` its chevron, open or shut, nil for none, which
@@ -170,7 +169,6 @@ public final class SidebarRowCell: NSView {
         }
         disclosure = open.map { Disclosure(open: $0, look: look, onPress: onDisclose) }
         self.plus = plus.map { SailButton(icon: .plus, label: $0, size: .row, look: look, target: nil, action: nil) }
-        nameTip = lead.cutInTheMiddle ? Tooltip(name, look: look, mono: nil) : nil
         super.init(frame: .zero)
         self.plus?.target = self
         self.plus?.action = #selector(pressPlus(_:))
@@ -178,10 +176,7 @@ public final class SidebarRowCell: NSView {
         label.lineBreakMode = lead.cutInTheMiddle ? .byTruncatingMiddle : .byTruncatingTail
         label.maximumNumberOfLines = 1
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        if let nameTip {
-            nameTip.onlyWhenCut = true
-            nameTip.attach(to: label, saying: name)
-        }
+        if lead.cutInTheMiddle { label.tipWhenCut(name) }
         let leading: NSView? = tile.map { $0 as NSView } ?? square
         let ends: [NSView] = [self.note, self.plus].compactMap { $0 }
         let views: [NSView] = [disclosure, leading, label].compactMap { $0 } + ends

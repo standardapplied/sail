@@ -169,7 +169,7 @@ final class ToolRow: RowView {
         guard case let .tool(tool) = row.kind else { return false }
         words.stringValue = tool.call.words
         target.stringValue = ChatWords.target(tool.call.detail)
-        toolTip = target.stringValue.isEmpty ? nil : target.stringValue
+        tip = target.stringValue.isEmpty ? nil : target.stringValue
         meta.stringValue = ChatWords.outcome(tool)
         meta.textColor = NSColor(tool.state == .failed ? Tint(ink.look.error) : ink.look.textTertiary)
         mark.image = SymbolInk.image(ChatWords.symbol(tool.call.kind), points: 11, weight: .regular, colour: ink.look.textTertiary, accessibility: tool.call.words)
