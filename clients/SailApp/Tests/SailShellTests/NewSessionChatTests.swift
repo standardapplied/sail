@@ -84,15 +84,15 @@ import Testing
                 func column(_ rect: NSRect) -> (Double, Double) {
                     direction == .rightToLeft ? (width - Double(rect.maxX), width - Double(rect.minX)) : (Double(rect.minX), Double(rect.maxX))
                 }
-                let boxes = [form.frame, mode.frame.insetBy(dx: Look.haloRoom, dy: Look.haloRoom), signIn.frame.insetBy(dx: Look.haloRoom, dy: Look.haloRoom)].map(column)
+                let boxes = [form.frame, mode.frame.insetBy(dx: Look.controlRoom, dy: Look.controlRoom), signIn.frame.insetBy(dx: Look.controlRoom, dy: Look.controlRoom)].map(column)
                 #expect(boxes.allSatisfy { abs($0.0 - start) < 0.5 && abs($0.1 - end) < 0.5 }, "\(at): Form, Mode and Sign in span \(boxes), not \(start) to \(end)")
                 for button in [mode, signIn] {
-                    let (_, words, chevron) = button.arrangement(), inner = button.frame.insetBy(dx: Look.haloRoom, dy: Look.haloRoom), inset = ButtonSize.small.padding + Look.hairline
+                    let (_, words, chevron) = button.arrangement(), inner = button.frame.insetBy(dx: Look.controlRoom, dy: Look.controlRoom), inset = ButtonSize.small.padding + Look.hairline
                     let shown = (column(words.offsetBy(dx: button.frame.minX, dy: 0)), chevron.map { column($0.offsetBy(dx: button.frame.minX, dy: 0)) })
                     #expect(abs(shown.0.0 - column(inner).0 - inset) < 1 && shown.1.map { abs(column(inner).1 - $0.1 - inset) < 1 } == true,
                             "\(at): \(button.title)'s words stand at \(shown.0), its chevron at \(String(describing: shown.1)), in \(column(inner))")
                 }
-                let about = try #require(WorkspacesViewTests.found(NSTextField.self, in: box).first { $0.frame.minY > mode.frame.maxY - Look.haloRoom && $0.frame.maxY < signIn.frame.minY + Look.haloRoom }, "\(at): no words under Mode")
+                let about = try #require(WorkspacesViewTests.found(NSTextField.self, in: box).first { $0.frame.minY > mode.frame.maxY - Look.controlRoom && $0.frame.maxY < signIn.frame.minY + Look.controlRoom }, "\(at): no words under Mode")
                 #expect(abs(column(about.frame).0 - start) < 0.5, "\(at): Mode's words start at \(column(about.frame).0), not the column's \(start)")
             }
         }

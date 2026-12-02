@@ -862,7 +862,7 @@ package final class NewSessionView: NSView {
         button.setAccessibilityLabel(name)
         button.setAccessibilityValue(title)
         button.userInterfaceLayoutDirection = direction
-        button.frame = mirrored(Self.spanning(x: x, y: y, room: room).insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom))
+        button.frame = mirrored(Self.spanning(x: x, y: y, room: room).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom))
         addSubview(button)
         return button
     }
@@ -954,7 +954,7 @@ package final class NewSessionView: NSView {
     /// The foot at `y`: the keys, as `hint` words them for the room the button leaves, at its leading
     /// end, its button, if any, at the trailing; a small button tall either way; where it ends.
     private func foot(_ button: SailButton?, hint: ((Double) -> NSTextField)?, y: Double, width: Double) -> Double {
-        let edge = Look.hairline, size = button?.intrinsicContentSize ?? .zero, room = Look.haloRoom
+        let edge = Look.hairline, size = button?.intrinsicContentSize ?? .zero, room = Look.controlRoom
         let box = NSRect(x: width - edge - 12 - Double(size.width), y: y + 10, width: Double(size.width), height: ButtonSize.small.height)
         if let button {
             button.frame = mirrored(box.insetBy(dx: -room, dy: -room))

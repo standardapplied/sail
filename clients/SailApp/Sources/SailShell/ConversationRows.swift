@@ -301,7 +301,7 @@ final class SignedOutRow: RowView {
         words.frame = NSRect(x: Self.icon + 8, y: middle - Double(wordsSize.height) / 2, width: wordsWidth, height: Double(wordsSize.height))
         let button = signIn.intrinsicContentSize
         signIn.frame = NSRect(x: Self.icon + 8 + wordsWidth + 10, y: middle - Double(button.height) / 2, width: Double(button.width), height: Double(button.height))
-            .insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom)
+            .insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
         return height
     }
 }

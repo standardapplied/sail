@@ -4,10 +4,12 @@ import SailLook
 /// A text field with an optional eyebrow label above it and one line under it, help or an error
 /// with its mark (`FieldPaint`), the error's remedy under that, from the box's edge, in the
 /// secondary ink. The field is a plain `NSTextField` (or `NSSecureTextField`) with its own box,
-/// bezel and ring off, inside a box this view draws, with the halo around the box; the frame keeps
-/// `Look.haloRoom` on every side (the alignment rect is the content), so nothing of its own clips
-/// the halo. The caret and the selection are the look's. VoiceOver reads the eyebrow as the
-/// field's label and the help or the error as its help, and hears a new error.
+/// bezel and ring off, inside a box this view draws, with no halo: focus is the accent's 1 pt edge
+/// inside the box. The frame keeps `Look.controlRoom` on every side (the alignment rect is the content), as
+/// a button's does. Its editor draws no ground of its own (``GroundlessField``). The caret and the
+/// selection are the look's.
+/// VoiceOver reads the eyebrow as the field's label and the help or the error as its help, and
+/// hears a new error.
 @MainActor
 public final class SailTextField: NSView {
     public let field: NSTextField
@@ -79,7 +81,7 @@ public final class SailTextField: NSView {
     private lazy var keysWatch = HolderWatch { [weak self] in self?.keysChanged() }
 
     public init(label: String?, placeholder: String, help: String? = nil, size: FieldSize = .regular, secure: Bool = false, look: Look, mono: LabelFont) {
-        field = secure ? NSSecureTextField() : NSTextField()
+        field = secure ? NSSecureTextField() : GroundlessField()
         self.label = label
         self.placeholder = placeholder
         self.help = help
@@ -120,14 +122,14 @@ public final class SailTextField: NSView {
     }
 
     override public var alignmentRectInsets: NSEdgeInsets {
-        NSEdgeInsets(top: Look.haloRoom, left: Look.haloRoom, bottom: Look.haloRoom, right: Look.haloRoom)
+        NSEdgeInsets(top: Look.controlRoom, left: Look.controlRoom, bottom: Look.controlRoom, right: Look.controlRoom)
     }
 
     /// The eyebrow's line, 10 pt as Mast sets it (line height 1), the gap under it, then the box.
     package var box: NSRect {
-        let top = Look.haloRoom + (label == nil ? 0 : Look.Step.caption.points + FieldSize.gap)
-        let room = max(Double(bounds.width) - 2 * Look.haloRoom, 0), width = min(boxWidth ?? room, room)
-        return NSRect(x: rightToLeft ? Look.haloRoom + room - width : Look.haloRoom, y: top, width: width, height: size.height)
+        let top = Look.controlRoom + (label == nil ? 0 : Look.Step.caption.points + FieldSize.gap)
+        let room = max(Double(bounds.width) - 2 * Look.controlRoom, 0), width = min(boxWidth ?? room, room)
+        return NSRect(x: rightToLeft ? Look.controlRoom + room - width : Look.controlRoom, y: top, width: width, height: size.height)
     }
 
     /// The text cell's own inset before its first glyph, taken off so the text starts at the inset.
@@ -165,13 +167,13 @@ public final class SailTextField: NSView {
     /// Where the line under the box is drawn, from the box's edge, wrapped to the width.
     func lineRect(width: Double) -> NSRect? {
         guard let lineText else { return nil }
-        return Self.rect(lineText, x: Look.haloRoom, y: Double(box.maxY) + FieldSize.gap, room: width - 2 * Look.haloRoom)
+        return Self.rect(lineText, x: Look.controlRoom, y: Double(box.maxY) + FieldSize.gap, room: width - 2 * Look.controlRoom)
     }
 
     /// Where the remedy is drawn: under the error's line, from the box's edge, wrapped to the width.
     func remedyRect(width: Double) -> NSRect? {
         guard let remedyText, let line = lineRect(width: width) else { return nil }
-        return Self.rect(remedyText, x: Look.haloRoom, y: Double(line.maxY), room: width - 2 * Look.haloRoom)
+        return Self.rect(remedyText, x: Look.controlRoom, y: Double(line.maxY), room: width - 2 * Look.controlRoom)
     }
 
     private static func rect(_ text: NSAttributedString, x: Double, y: Double, room: Double) -> NSRect {
@@ -183,7 +185,7 @@ public final class SailTextField: NSView {
     /// Its content's height when its frame is `width` wide: the box, and the lines under it wrapped
     /// to that width. Reads nothing of its frame, so a row can measure it without sizing it.
     public func height(forWidth width: Double) -> Double {
-        Double(remedyRect(width: width)?.maxY ?? lineRect(width: width)?.maxY ?? box.maxY) - Look.haloRoom
+        Double(remedyRect(width: width)?.maxY ?? lineRect(width: width)?.maxY ?? box.maxY) - Look.controlRoom
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -217,9 +219,8 @@ public final class SailTextField: NSView {
         let paint = self.paint
         if let eyebrow {
             let x = rightToLeft ? Double(box.maxX - eyebrow.size().width) : Double(box.minX), points = Look.Step.caption.points
-            Draw.line(eyebrow, x: x, baseline: TextLine.baseline(top: Look.haloRoom, points: points, lineHeight: points))
+            Draw.line(eyebrow, x: x, baseline: TextLine.baseline(top: Look.controlRoom, points: points, lineHeight: points))
         }
-        if let halo = paint.halo { Draw.halo(halo, around: box, radius: Look.contentRadius) }
         if let context = NSGraphicsContext.current?.cgContext {
             context.saveGState()
             context.setAlpha(paint.boxOpacity)
@@ -273,8 +274,22 @@ public final class SailTextField: NSView {
 
 }
 
+/// A field whose editor draws no ground of its own. A list turns on the ground of an editor in one
+/// of its rows, the system's text background (a lighter rectangle over the box's fill in the dark
+/// look, and over the box's bottom edge: the name box "cut off at the bottom", owner, 1 Dec), as
+/// the editor takes the keys and after every other watch of the window's keys is told: so it is
+/// taken off here, once the keys are the editor's. A secure field is never in a list.
+private final class GroundlessField: NSTextField {
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        (currentEditor() as? NSTextView)?.drawsBackground = false
+        return became
+    }
+}
+
 extension SailTextField: Marked {
-    /// Its focus ring and caret while it holds the keys; its error edge and sentence when refused.
+    /// Its caret while it holds the keys, the one accent there; its error edge and sentence when
+    /// refused.
     package var drawnMarks: [Mark] {
         let paint = paint, caret = state.editing && state.enabled ? look.marks(line: Tint(look.accent)) : []
         return look.marks(line: paint.edge) + caret + (error == nil ? [] : [.errorInk])

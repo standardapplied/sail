@@ -98,7 +98,7 @@ final class CreateRow: NSView {
         let lines = max(min(Self.column, room), 1)
         field.boxWidth = max(min(Self.box, room - Self.gap - Double(buttons.fittingSize.width)), 1)
         fieldWidth?.constant = lines
-        field.setFrameSize(NSSize(width: lines + 2 * Look.haloRoom, height: Double(field.frame.height)))
+        field.setFrameSize(NSSize(width: lines + 2 * Look.controlRoom, height: Double(field.frame.height)))
         return (Self.padding + max(Self.least, words)).rounded(.up)
     }
 

@@ -531,7 +531,7 @@ final class Kit {
         let pair = NSStackView(views: [control, chip])
         pair.orientation = beside ? .horizontal : .vertical
         pair.alignment = beside ? .centerY : .centerX
-        pair.spacing = TooltipStyle.gap - 2 * Look.haloRoom
+        pair.spacing = TooltipStyle.gap - 2 * Look.controlRoom
         return pair
     }
 
@@ -592,12 +592,12 @@ final class Kit {
         label.lowercased().replacingOccurrences(of: " ", with: "-")
     }
 
-    /// `view` in a cell 4 pt bigger on every side than its alignment rect: the halo's room.
+    /// `view` in a cell 4 pt bigger on every side than its alignment rect: `Look.controlRoom`.
     private func held(_ name: String, _ view: NSView) -> Specimen {
         let cell = NSView()
         view.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(view)
-        let room = Look.haloRoom
+        let room = Look.controlRoom
         NSLayoutConstraint.activate([
             view.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: room), view.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -room),
             view.topAnchor.constraint(equalTo: cell.topAnchor, constant: room), view.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -room),

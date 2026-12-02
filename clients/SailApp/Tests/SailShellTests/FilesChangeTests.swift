@@ -1,11 +1,12 @@
 import AppKit
 import Foundation
-import SailControls
+@testable import SailControls
 import SailFiles
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
 import SailTerminalWire
+import SailVT
 import Testing
 
 /// Making, renaming, moving and deleting in the tree (M19-M25, M45, M59): each action one request,
@@ -466,9 +467,14 @@ import Testing
     }
 
     /// The name field of New File, New Folder and Rename is drawn whole (owner, 1 Dec: "creating a
-    /// folder or file input box looks cutoff at the bottom"): its box and its focus ring lie inside
-    /// its row on all four sides, and the ring is drawn on each, at 1x and 2x, both looks, both
-    /// directions, in the first row, the last and one between, at the panel's least width.
+    /// folder or file input box looks cutoff at the bottom"): its box lies inside its row on all four
+    /// sides, and its edge is drawn on each, 0.25 pt inside the box: the accent of a field with the
+    /// keys, the same on every side; outside the box nothing is drawn (no halo): the ground half a
+    /// point out on every side, in the row's own margin, and 1.5 pt under it. Inside the box its
+    /// editor draws no ground of its own (a list gives a row's editor the system's text background:
+    /// a lighter rectangle in the dark look): the fill past the text, with the keys, after a key
+    /// typed, and after the window lost and regained key. At 1x and 2x, both looks, both directions,
+    /// in the first row, the last and one between, at the panel's least width.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
     func theNameFieldIsDrawnWholeInItsRow(_ named: (String, Look), _ scale: Double) throws {
         let (name, look) = named
@@ -488,14 +494,33 @@ import Testing
                 let row = try #require(panel.nameRow, "\(label): no field"), field = row.field
                 #expect(Double(panel.bounds.width) == FilesPanel.width.least && row.holdsKeys, "\(label): the field does not hold the keys at the least width")
                 let index = try #require(panel.list.entries.firstIndex { if case let .item(item) = $0 { item.id == panel.naming?.id } else { false } })
-                let box = field.convert(field.box, to: panel), ring = box.insetBy(dx: -Halo.width, dy: -Halo.width)
+                let box = field.convert(field.box, to: panel)
                 let rowRect = panel.list.convert(panel.list.rect(ofRow: index), to: panel), own = row.convert(row.bounds, to: panel)
-                #expect(own.contains(ring) && rowRect.contains(ring), "\(label): the ring \(ring) leaves its row \(own) in the list's \(rowRect)")
+                #expect(own.contains(box) && rowRect.contains(box), "\(label): the box \(box) leaves its row \(own) in the list's \(rowRect)")
                 let drawn = try Self.drawn(panel, scale: scale), ground = try Self.colour(drawn, Double(panel.bounds.midX), Double(panel.bounds.maxY) - 4, scale)
-                let sides = [("top", box.midX, box.minY - 1.5), ("bottom", box.midX, box.maxY + 1.5), ("leading", box.minX - 1.5, box.midY), ("trailing", box.maxX + 1.5, box.midY)]
-                let inks = try sides.map { try Self.colour(drawn, Double($0.1), Double($0.2), scale) }
-                for (side, ink) in zip(sides.map(\.0), inks) {
-                    #expect(Self.apart(ink, ground) > 0.08 && Self.apart(ink, inks[0]) < 0.06, "\(label): the ring's \(side) is \(ink), the ground \(ground), the top \(inks[0])")
+                let inside = [("top", box.midX, box.minY + 0.25), ("bottom", box.midX, box.maxY - 0.25), ("leading", box.minX + 0.25, box.midY), ("trailing", box.maxX - 0.25, box.midY)]
+                let edges = try inside.map { try Self.colour(drawn, Double($0.1), Double($0.2), scale) }
+                let accent = [look.accent.red, look.accent.green, look.accent.blue].map { Double($0) / 255 }
+                for (side, edge) in zip(inside.map(\.0), edges) {
+                    #expect(Self.apart(edge, accent) < 0.035 && Self.apart(edge, edges[0]) < 0.035, "\(label): the edge's \(side) is \(edge), the top \(edges[0]): not the accent \(accent) whole on every side")
+                }
+                let outside = [("over", box.midX, box.minY - 0.5), ("under", box.midX, box.maxY + 0.5), ("leading", box.minX - 0.5, box.midY), ("trailing", box.maxX + 0.5, box.midY), ("1.5 pt under", box.midX, box.maxY + 1.5)]
+                for (side, x, y) in outside {
+                    let found = try Self.colour(drawn, Double(x), Double(y), scale)
+                    #expect(Self.apart(found, ground) < 0.035, "\(label): \(side) the box is \(found), not the ground \(ground): drawn outside the box")
+                }
+                let text = field.convert(field.field.frame, to: panel), fill = field.paint.fill.rgb, window = try #require(panel.window as? KeyWindow)
+                let past = (x: Double(text.maxX) - 2, y: Double(text.midY))
+                let changes: [(String, @MainActor () -> Void)] = [
+                    ("with the keys", {}),
+                    ("after a key typed", { (field.field.currentEditor() as? NSTextView)?.insertText("x", replacementRange: NSRange(location: 0, length: 0)) }),
+                    ("after the window lost key", { window.key = false }),
+                    ("after the window regained key", { window.key = true }),
+                ]
+                for (when, change) in changes {
+                    change()
+                    let found = try Self.colour(try Self.drawn(panel, scale: scale), past.x, past.y, scale)
+                    #expect(Self.apart(found, [fill.red, fill.green, fill.blue].map { Double($0) / 255 }) < 0.035, "\(label) \(when): inside the editor is \(found), not the fill \(fill): the editor draws a ground of its own")
                 }
             }
         }

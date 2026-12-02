@@ -6,8 +6,8 @@ import SailLook
 import Testing
 
 /// Each control as AppKit draws it, at 1x and 2x, against swatches AppKit composes the same way:
-/// fills, edges on pixel boundaries, the halo outside the box, the field's caret and selection,
-/// the state squares; and how each behaves: in flight, focus, VoiceOver, Reduce Motion.
+/// fills, edges on pixel boundaries, a button's halo outside its box, the field's caret and
+/// selection, the state squares; and how each behaves: in flight, focus, VoiceOver, Reduce Motion.
 @MainActor @Suite(.serialized) struct ControlsTests {
     init() {
         ExitWatch.install()
@@ -59,7 +59,7 @@ import Testing
 
     static func sized(_ button: SailButton) -> SailButton {
         let size = button.intrinsicContentSize
-        button.frame = NSRect(x: 0, y: 0, width: size.width + 2 * Look.haloRoom, height: size.height + 2 * Look.haloRoom)
+        button.frame = NSRect(x: 0, y: 0, width: size.width + 2 * Look.controlRoom, height: size.height + 2 * Look.controlRoom)
         return button
     }
 
@@ -253,7 +253,7 @@ import Testing
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
         for (view, x) in [(open, 20.0), (create, 140), (icon, 260), (field, 300)] as [(NSView, Double)] {
             let size = view === field ? NSSize(width: 80, height: 22) : view.intrinsicContentSize
-            view.frame = NSRect(x: x, y: 80, width: Double(size.width) + 2 * Look.haloRoom, height: Double(size.height) + 2 * Look.haloRoom)
+            view.frame = NSRect(x: x, y: 80, width: Double(size.width) + 2 * Look.controlRoom, height: Double(size.height) + 2 * Look.controlRoom)
             holder.addSubview(view)
         }
         let (window, backdrop) = Self.window(holding: holder, on: .white)
@@ -731,56 +731,93 @@ import Testing
     static func field(_ look: Look, size: FieldSize = .regular, secure: Bool = false) throws -> SailTextField {
         let field = SailTextField(label: "Name", placeholder: "name of a new workspace", help: "Lowercase letters, digits and dashes.", size: size, secure: secure, look: look, mono: try mono())
         field.frame = NSRect(x: 0, y: 0, width: 288, height: 100)
-        field.frame.size.height = field.intrinsicContentSize.height + 2 * Look.haloRoom
+        field.frame.size.height = field.intrinsicContentSize.height + 2 * Look.controlRoom
         field.layoutSubtreeIfNeeded()
         return field
     }
 
+    /// A field with the keys, each size, both looks, both directions, at 1x and 2x: a 1 pt edge in
+    /// the accent, on the side away from the caret and along its top, the fill right inside it and
+    /// nothing outside the box, on any side or corner, where a halo would be; the caret and the
+    /// selection the look's. In a window that is not key, or once the keys go, the resting hairline.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func aFieldBeingEditedHasTheAccentEdgeTheHaloAndTheLooksCaret(_ name: String, _ look: Look) throws {
+    func aFieldBeingEditedHasTheAccentsThinEdgeAndNoHalo(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
-        let field = try Self.field(look)
-        let (window, backdrop) = Self.window(holding: field, on: canvas)
-        defer { window.orderOut(nil) }
-        let editing = window.makeFirstResponder(field.field)
-        #expect(editing)
-        let editor = try #require(field.field.currentEditor() as? NSTextView)
-        #expect(field.paint.edge == Tint(look.accent) && field.paint.eyebrow == look.text)
-        #expect(editor.insertionPointColor == NSColor(Tint(look.accent)))
-        #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == NSColor(look.textSelection))
-        let box = field.box
-        for scale in [1.0, 2.0] {
-            let ring = backdrop.colour(at: NSPoint(x: box.minX - 1.5, y: box.midY), scale: scale)
-            let edge = backdrop.colour(at: NSPoint(x: box.minX + 0.5, y: box.midY), scale: scale)
-            let fill = backdrop.colour(at: NSPoint(x: box.minX + 1.5, y: box.midY), scale: scale)
-            let surface = NSColor(Tint(look.surface)), bare = Self.swatch(canvas, [], scale: scale)
-            #expect(Self.tells(ring, Self.swatch(canvas, [NSColor(look.focusHalo)], scale: scale), from: bare), "\(name) at \(scale)x: the halo is \(ring)")
-            #expect(Self.tells(edge, Self.swatch(canvas, [surface, NSColor(Tint(look.accent))], scale: scale), from: Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: scale)),
-                    "\(name) at \(scale)x: the edge is \(edge)")
-            #expect(Self.tells(fill, Self.swatch(canvas, [surface], scale: scale), from: Self.swatch(canvas, [surface, NSColor(look.focusHalo)], scale: scale)), "\(name) at \(scale)x: the fill is \(fill)")
+        for size in [FieldSize.regular, .small, .large, .row] {
+            for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+                let scene = "\(name) \(size.height) pt\(direction == .rightToLeft ? " right to left" : "")"
+                let field = try Self.field(look, size: size)
+                field.userInterfaceLayoutDirection = direction
+                let (window, backdrop) = Self.window(holding: field, on: canvas)
+                defer { window.orderOut(nil) }
+                let editing = window.makeFirstResponder(field.field)
+                #expect(editing)
+                let editor = try #require(field.field.currentEditor() as? NSTextView)
+                #expect(field.paint.edge == Tint(look.accent) && field.paint.eyebrow == look.text, "\(scene): \(field.paint)")
+                #expect(editor.insertionPointColor == NSColor(Tint(look.accent)))
+                #expect(editor.selectedTextAttributes[.backgroundColor] as? NSColor == NSColor(look.textSelection))
+                let box = field.box, fill = NSColor(field.paint.fill), side = direction == .rightToLeft ? box.minX : box.maxX
+                let outward = direction == .rightToLeft ? -1.0 : 1.0, away = side - outward * 0.5
+                func edges(_ scale: Double) -> [[Double]] {
+                    [backdrop.colour(at: NSPoint(x: away, y: box.midY), scale: scale), backdrop.colour(at: NSPoint(x: box.midX, y: box.minY + 0.5), scale: scale)]
+                }
+                for scale in [1.0, 2.0] {
+                    let focused = Self.swatch(canvas, [fill, NSColor(Tint(look.accent))], scale: scale), rest = Self.swatch(canvas, [fill, NSColor(look.separatorStrong)], scale: scale)
+                    for edge in edges(scale) {
+                        #expect(Self.tells(edge, focused, from: rest), "\(scene) at \(scale)x: the edge is \(edge), not \(focused)")
+                    }
+                    let inside = backdrop.colour(at: NSPoint(x: side - outward * 1.5, y: box.midY), scale: scale)
+                    let outside = backdrop.colour(at: NSPoint(x: side + outward * 1.5, y: box.midY), scale: scale)
+                    #expect(Self.tells(inside, Self.swatch(canvas, [fill], scale: scale), from: focused), "\(scene) at \(scale)x: 1.5 pt in is \(inside), not the fill")
+                    #expect(Self.tells(outside, Self.swatch(canvas, [], scale: scale), from: Self.swatch(canvas, [NSColor(look.focusHalo)], scale: scale)), "\(scene) at \(scale)x: 1.5 pt out is \(outside), a halo")
+                    let bare = Self.swatch(canvas, [], scale: scale)
+                    for point in Self.around(box) {
+                        let colour = backdrop.colour(at: point, scale: scale)
+                        #expect(colour.near(bare), "\(scene) at \(scale)x: \(colour) is drawn outside the box at \(point)")
+                    }
+                }
+                let rest = Self.swatch(canvas, [fill, NSColor(look.separatorStrong)], scale: 2)
+                window.key = false
+                #expect(field.paint.edge == look.separatorStrong && edges(2).allSatisfy { $0.near(rest) }, "\(scene): the field shows the keys in a window that is not key")
+                window.key = true
+                let left = window.makeFirstResponder(nil)
+                #expect(left)
+                #expect(field.paint.edge == look.separatorStrong && edges(2).allSatisfy { $0.near(rest) }, "\(scene): the edge stayed strong after the keys went")
+            }
         }
-        window.key = false
-        let away = backdrop.colour(at: NSPoint(x: box.minX - 1.5, y: box.midY), scale: 2)
-        #expect(field.paint.halo == nil && field.paint.edge == look.separatorStrong, "\(name): the field shows the keys in a window that is not key")
-        #expect(Self.tells(away, Self.swatch(canvas, [], scale: 2), from: Self.swatch(canvas, [NSColor(look.focusHalo)], scale: 2)), "\(name): the halo is drawn while the window is not key")
-        window.key = true
-        let left = window.makeFirstResponder(nil)
-        #expect(left)
-        #expect(field.paint.halo == nil && field.paint.edge == look.separatorStrong)
+    }
+
+    /// Points 1.5 and 3.5 pt outside a box, at the middle of each side and past each corner: where
+    /// a halo or a ring drawn outside the box would show.
+    static func around(_ box: NSRect) -> [NSPoint] {
+        let xs: [CGFloat] = [box.minX, box.midX, box.maxX], ys: [CGFloat] = [box.minY, box.midY, box.maxY], directions: [CGFloat] = [-1, 0, 1]
+        var points: [NSPoint] = []
+        for out: CGFloat in [1.5, 3.5] {
+            for (column, dx) in directions.enumerated() {
+                for (line, dy) in directions.enumerated() where dx != 0 || dy != 0 {
+                    points.append(NSPoint(x: xs[column] + dx * out, y: ys[line] + dy * out))
+                }
+            }
+        }
+        return points
     }
 
     /// A control moved to another window watches that window's key changes and no longer the old
-    /// one's: when the window it is in stops being key, it is told (counted) and its halo is gone
-    /// (read from its pixels); a key change of the window it left tells it nothing.
+    /// one's: when the window it is in stops being key, it is told (counted) and its focus is gone
+    /// (read from its pixels: a button's halo, a field's accent edge); a key change of the window it
+    /// left tells it nothing.
     @Test func aControlWatchesOnlyTheWindowItIsIn() throws {
         let look = Look.light, canvas = NSColor(Tint(look.canvas))
         let button = Self.sized(SailButton("Open", kind: .primary, look: look, target: nil, action: nil))
         let field = try Self.field(look)
         let halo = Self.swatch(canvas, [NSColor(look.focusHalo)], scale: 2), bare = Self.swatch(canvas, [], scale: 2)
-        let cases: [(NSView, () -> Int, NSPoint)] = [
-            (button, { button.keyChanges }, NSPoint(x: button.box.minX - 2.5, y: button.box.midY)), (field, { field.keyChanges }, NSPoint(x: field.box.minX - 1.5, y: field.box.midY)),
+        let surface = NSColor(Tint(look.surface))
+        let strong = Self.swatch(canvas, [surface, NSColor(Tint(look.accent))], scale: 2), hairline = Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)
+        let cases: [(NSView, () -> Int, NSPoint, focused: [Double], rest: [Double])] = [
+            (button, { button.keyChanges }, NSPoint(x: button.box.minX - 2.5, y: button.box.midY), halo, bare),
+            (field, { field.keyChanges }, NSPoint(x: field.box.maxX - 0.5, y: field.box.midY), strong, hairline),
         ]
-        for (view, count, at) in cases {
+        for (view, count, at, halo, bare) in cases {
             let (first, _) = Self.window(holding: view, on: canvas)
             let (second, backdrop) = Self.window(holding: NSView(frame: view.frame), on: canvas)
             defer {
@@ -791,14 +828,14 @@ import Testing
             view.setFrameOrigin(.zero)
             let focused = view === field ? second.makeFirstResponder(field.field) : button.becomeFirstResponder()
             #expect(focused)
-            #expect(Self.tells(backdrop.colour(at: at, scale: 2), halo, from: bare), "\(type(of: view)) shows no halo in its key window")
+            #expect(Self.tells(backdrop.colour(at: at, scale: 2), halo, from: bare), "\(type(of: view)) shows no focus in its key window")
             let before = count()
             NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: first)
             #expect(count() == before, "\(type(of: view)) still watches the window it left")
             second.key = false
             NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: second)
             #expect(count() == before + 1, "\(type(of: view)) is not told its window stopped being key")
-            #expect(Self.tells(backdrop.colour(at: at, scale: 2), bare, from: halo), "\(type(of: view)) keeps its halo in a window that is not key")
+            #expect(Self.tells(backdrop.colour(at: at, scale: 2), bare, from: halo), "\(type(of: view)) keeps its focus in a window that is not key")
         }
     }
 
@@ -806,8 +843,8 @@ import Testing
     /// 1 pt higher than Core Text's own ascent would put them.
     @Test func theEyebrowStandsOnTheDesignsBaseline() throws {
         let field = try Self.field(.light)
-        let ink = try #require(Backdrop(NSColor(Tint(Look.light.canvas)), holding: field).ink(in: NSRect(x: 0, y: 0, width: 200, height: Look.haloRoom + 10), darkerThan: 400))
-        let baseline = TextLine.baseline(top: Look.haloRoom, points: 10, lineHeight: 10)
+        let ink = try #require(Backdrop(NSColor(Tint(Look.light.canvas)), holding: field).ink(in: NSRect(x: 0, y: 0, width: 200, height: Look.controlRoom + 10), darkerThan: 400))
+        let baseline = TextLine.baseline(top: Look.controlRoom, points: 10, lineHeight: 10)
         #expect(abs(Double(ink.maxY) - baseline) <= 0.25, "the eyebrow's capitals end at \(ink.maxY), not on the baseline at \(baseline)")
     }
 
@@ -826,13 +863,13 @@ import Testing
     }
 
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func aHoveredFieldsEdgeIsInk(_ name: String, _ look: Look) throws {
+    func aHoveredFieldsEdgeIsTheTertiaryInk(_ name: String, _ look: Look) throws {
         let canvas = NSColor(Tint(look.canvas))
         let field = try Self.field(look)
         Hover.put(over: field, true)
         let edge = Self.colour(field, on: canvas, at: NSPoint(x: field.box.minX + 0.5, y: field.box.midY), scale: 2)
         let surface = NSColor(Tint(look.surface))
-        #expect(Self.tells(edge, Self.swatch(canvas, [surface, NSColor(look.text)], scale: 2), from: Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)),
+        #expect(Self.tells(edge, Self.swatch(canvas, [surface, NSColor(look.textTertiary)], scale: 2), from: Self.swatch(canvas, [surface, NSColor(look.separatorStrong)], scale: 2)),
                 "\(name): the hovered edge is \(edge)")
     }
 
@@ -848,7 +885,7 @@ import Testing
         #expect(field.field.accessibilityHelp() == "Use lowercase letters, digits and dashes, starting with a letter or digit.")
         #expect(field.intrinsicContentSize.height > helped, "the error did not wrap to a second line at 280 pt")
         let line = try #require(field.lineRect(width: Double(field.bounds.width)))
-        #expect(abs(Double(line.minX) - Look.haloRoom) < 0.5)
+        #expect(abs(Double(line.minX) - Look.controlRoom) < 0.5)
         field.error = "   "
         let drawn = Backdrop(.white, holding: field).ink(in: line)
         #expect(drawn == nil, "a mark stands where the sentence goes: \(String(describing: drawn))")
