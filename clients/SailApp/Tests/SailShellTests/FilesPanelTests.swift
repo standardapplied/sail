@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import SailAPI
+@testable import SailAPI
 import SailControls
 import SailFiles
 import SailKitTestSupport
@@ -109,10 +109,10 @@ import Testing
             let tab = try #require(panel.superview)
             let box = tab.convert(panel.frame, to: bench), below = 600 - WorkbenchBar.height
             let rtl = direction == .rightToLeft
-            #expect(near(Double(box.width), FilesPanel.width) && near(Double(box.height), below) && near(Double(box.minY), WorkbenchBar.height), "\(width) \(direction): \(box)")
+            #expect(near(Double(box.width), FilesPanel.width.standard) && near(Double(box.height), below) && near(Double(box.minY), WorkbenchBar.height), "\(width) \(direction): \(box)")
             #expect(near(Double(rtl ? box.minX : box.maxX), rtl ? 0 : width), "\(width) \(direction): not at the trailing edge: \(box)")
             let bar = bench.bar
-            #expect(bar.panel == FilesPanel.width, "\(width) \(direction): the bar does not head the panel")
+            #expect(bar.panel == FilesPanel.width.standard, "\(width) \(direction): the bar does not head the panel")
             for look in [Look.light, .dark] {
                 bench.look = look
                 #expect(bench.bar === bar && bar.look == look, "\(width) \(direction): a change of look made the bar again, or left it in the old look")
@@ -126,11 +126,11 @@ import Testing
             #expect(panel.userInterfaceLayoutDirection == turned && bar.userInterfaceLayoutDirection == turned && bar.more.userInterfaceLayoutDirection == turned,
                     "\(width): turned \(turned), the panel lays out \(panel.userInterfaceLayoutDirection), the bar \(bar.userInterfaceLayoutDirection)")
             bench.userInterfaceLayoutDirection = direction
-            let floating = width < FilesPanel.width + WorkbenchView.filesBeside
+            let floating = width < FilesPanel.width.least + WorkbenchView.filesBeside
             #expect(panel.floating == floating && panel.shadowView.isHidden == !floating, "\(width): floating \(panel.floating)")
             if let pane = bench.focused {
                 let terminal = pane.superview?.convert(pane.frame, to: bench) ?? .zero
-                let room = floating ? width : width - FilesPanel.width
+                let room = floating ? width : width - FilesPanel.width.standard
                 #expect(near(Double(terminal.width), room) && near(Double(terminal.height), below) && near(Double(terminal.minY), WorkbenchBar.height), "\(width) \(direction): the terminals have \(terminal), not \(room) wide under the bar")
                 if !floating {
                     #expect(near(Double(rtl ? terminal.maxX : terminal.minX), rtl ? width : 0) && !terminal.intersects(box.insetBy(dx: 1, dy: 1)), "\(width): the terminals under the panel")
@@ -231,10 +231,11 @@ import Testing
         #expect(near(Double(parts[2].minX - parts[1].maxX), 10) && near(Double(bar.bounds.maxX - parts[2].maxX), 12), "closed, Files is \(parts[2].minX - parts[1].maxX) pt before ⋯, not the bar's 10")
         let workspace = try #require(bench.focused).frame
         try press()
-        #expect(bench.filesPanelShown && Self.panel(bench)?.isHidden == false && bar.panel == FilesPanel.width, "pressed, the files do not show under their header")
+        #expect(bench.filesPanelShown && Self.panel(bench)?.isHidden == false && bar.panel == FilesPanel.width.standard, "pressed, the files do not show under their header")
         let open = bench.barShown.parts
-        try #require(open.count == 3, "open, the drive reads \(open.count) parts")
-        #expect(near(Double(open[2].minX - open[1].maxX), 6) && near(Double(bar.bounds.maxX - open[2].maxX), 12), "open, Files is \(open[2].minX - open[1].maxX) pt before ⋯, not the panel header's 6")
+        try #require(open.count == 4, "open, the drive reads \(open.count) parts: the line, Up One Level, Files and ⋯")
+        #expect(near(Double(open[3].minX - open[2].maxX), 6) && near(Double(open[2].minX - open[1].maxX), 6) && near(Double(bar.bounds.maxX - open[3].maxX), 12),
+                "open, Up is \(open[2].minX - open[1].maxX) pt before Files and Files \(open[3].minX - open[2].maxX) pt before ⋯, not the panel header's 6")
         let tree = try #require(Self.panel(bench)).tree
         #expect(!bar.root.isHidden && bar.root.stringValue == tree.rootName, "the panel's header names \(bar.root.stringValue), its tree \(tree.rootName)")
         agrees("shown")
@@ -394,7 +395,7 @@ import Testing
     /// shows; nothing out of reach in the panel at its width.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theLinesButtonIsTheLibrarysAndCalm(_ name: String, _ look: Look) throws {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: FilesPanel.width, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: FilesPanel.width.standard, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
         for (state, phase) in [("unreachable", FilesSession.Phase.unreachable("refused")), ("stopped", .stopped("Workspace dock of harbor was stopped by ana.")),
                                ("limited", .limited("You have 16 files connections open; close one to open another."))] {
@@ -438,7 +439,7 @@ import Testing
     static func played(_ entries: [FileEntry], look: Look = .light, now: @escaping @MainActor () -> Double = { 0 }) throws -> FilesPanel {
         let mono = try LabelFont(directory: LookTests.fonts)
         let panel = FilesPanel(project: "harbor", workspace: "dock", tickets: nil, look: look, mono: mono, titleFont: try TitleFont(directory: LookTests.fonts), clock: now)
-        panel.frame = NSRect(x: 0, y: 0, width: FilesPanel.width, height: 600)
+        panel.frame = NSRect(x: 0, y: 0, width: FilesPanel.width.standard, height: 600)
         panel.heard(.phase(.connected))
         panel.heard(.admitted)
         panel.heard(.frame(.filesListing(FileListing(id: 1, version: "v1", entries: entries, more: false, truncated: false))))
@@ -628,9 +629,9 @@ import Testing
     /// key; said again each time they come and go.
     @Test func theEmptyLineNamesNewFileOnlyWhileTheTreeHoldsTheKeys() throws {
         let panel = try Self.played([])
-        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: FilesPanel.width + 200, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: FilesPanel.width.standard + 200, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
         defer { window.orderOut(nil) }
-        let other = NSTextField(frame: NSRect(x: FilesPanel.width + 20, y: 20, width: 160, height: 22))
+        let other = NSTextField(frame: NSRect(x: FilesPanel.width.standard + 20, y: 20, width: 160, height: 22))
         window.contentView?.addSubview(panel)
         window.contentView?.addSubview(other)
         let named = "~/workspace is empty. ⌥⌘N makes a file.", plain = "~/workspace is empty."
@@ -660,8 +661,9 @@ import Testing
     }
 
     /// M6: a refusal under its folder is as tall as its words wrapped, and its words fill it: none
-    /// is cut, in either direction.
-    @Test func aRefusalInPlaceIsAsTallAsItsWords() throws {
+    /// is cut, in either direction; the panel made wider by anything (its edge, the window, the left
+    /// panel), the words are measured again in its width and the row is one line's.
+    @Test func aRefusalInPlaceIsAsTallAsItsWords() async throws {
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let panel = try Self.played([Self.folder("build"), Self.file("a.txt")])
             panel.userInterfaceLayoutDirection = direction
@@ -673,6 +675,9 @@ import Testing
             #expect(note.row.kind == .note && row > RowStyle.tree.height, "\(direction): the refusal's row is \(row) pt, one line's")
             #expect(near(Double(note.intrinsicContentSize.height), row), "\(direction): the words are \(note.intrinsicContentSize.height) pt in a \(row) pt row")
             #expect(note.userInterfaceLayoutDirection == direction, "\(direction): the row is not laid out as its panel")
+            panel.setFrameSize(NSSize(width: FilesPanel.width.most, height: 600))
+            #expect(await RunnerTabTests.until { panel.layoutSubtreeIfNeeded(); return near(Double(panel.list.rect(ofRow: 1).height), RowStyle.tree.height) },
+                    "\(direction): at its most the refusal's row is \(panel.list.rect(ofRow: 1).height) pt")
         }
     }
 
@@ -689,5 +694,193 @@ import Testing
         let chosen = try #require(panel.list.row(Self.root + "/README.md"))
         #expect(chosen.paint.bar, "the chosen row has no bar")
         #expect(cells[2].strong && !cells[0].strong && !cells[1].strong, "only the chosen name is semibold")
+    }
+
+    /// A mouse press at `point` in `view`, dragged `by` points across and let go, as many clicks as
+    /// `clicks` says: the view handed each event as AppKit hands it (real clicks through the app are
+    /// the drive's).
+    static func drag(at point: NSPoint, in view: NSView, by: Double, clicks: Int = 1) throws {
+        let at = view.convert(point, to: nil), number = view.window?.windowNumber ?? 0
+        func event(_ type: NSEvent.EventType, _ x: Double) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: Double(at.x) + x, y: Double(at.y)), modifierFlags: [], timestamp: 0, windowNumber: number, context: nil,
+                eventNumber: 0, clickCount: clicks, pressure: type == .leftMouseUp ? 0 : 1
+            ))
+        }
+        view.mouseDown(with: try event(.leftMouseDown, 0))
+        view.mouseDragged(with: try event(.leftMouseDragged, by))
+        view.mouseUp(with: try event(.leftMouseUp, by))
+    }
+
+    /// The owner, 1 Dec: "The folder explorer should be resizable (just like we have in Mast)". The
+    /// panel's inner edge, the strip the window finds under the pointer there, drags it wider and narrower
+    /// between 200 and 640 pt, never taking the terminals' least, the bar's header following; an
+    /// open file beside it never covers the strip; floating over the terminals of a tab too narrow
+    /// for both, it is never wider than its own 236; a double-click there gives back its 236; the
+    /// width is kept, and the next start's panel takes it. Both directions.
+    @Test func thePanelsInnerEdgeDragsItsWidthAndTheNextStartKeepsIt() throws {
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            let rtl = direction == .rightToLeft, outward = rtl ? 1.0 : -1.0
+            let door = try FakeRunnerDoor(person: "uday")
+            let (shell, bench) = try Self.shell(door, width: 1180)
+            let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = bench
+            defer { window.orderOut(nil) }
+            bench.userInterfaceLayoutDirection = direction
+            bench.toggleFiles(nil)
+            let panel = try #require(Self.panel(bench)), edge = panel.edge, middle = NSPoint(x: edge.bounds.midX, y: edge.bounds.midY)
+            func pointed() throws -> NSView? {
+                let frame = try #require(window.contentView?.superview)
+                return frame.hitTest(frame.convert(edge.convert(middle, to: nil), from: nil))
+            }
+            func width(after by: Double, clicks: Int = 1) throws -> Double {
+                #expect(try pointed() === edge, "\(direction): the pointer on the panel's edge is not over the edge's strip")
+                try Self.drag(at: middle, in: edge, by: by, clicks: clicks)
+                bench.layoutSubtreeIfNeeded()
+                return Double(panel.frame.width)
+            }
+            let start = Double(rtl ? panel.frame.maxX : panel.frame.minX)
+            #expect(near(Double(edge.frame.midX), start) && !edge.isHidden, "\(direction): the strip \(edge.frame) is not over the panel's inner edge at \(start)")
+            let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
+            bench.showFile(FileName(Self.root + "/README.md"), Self.file("README.md"), in: view)
+            bench.layoutSubtreeIfNeeded()
+            let file = try #require(view.filePane)
+            #expect(!file.isHidden && near(Double(rtl ? file.frame.minX : file.frame.maxX), Double(edge.frame.midX)), "\(direction): the open file \(file.frame) does not end at the panel's edge \(edge.frame)")
+            let over = try pointed()
+            #expect(over === edge, "\(direction): with a file open the pointer on the panel's edge is over \(over.map { String(describing: type(of: $0)) } ?? "nothing")")
+            file.onClose()
+            #expect(near(try width(after: 60 * outward), 296), "\(direction): dragged 60 pt out, the panel is \(panel.frame.width) wide")
+            let terminal = try #require(bench.focused).superview?.convert(try #require(bench.focused).frame, to: bench) ?? .zero
+            #expect(near(Double(terminal.width), 1180 - 296) && bench.bar.panel == 296 && bench.defaults.double(forKey: WorkbenchView.filesWidthKey) == 296,
+                    "\(direction): the terminals \(terminal.width), the header \(bench.bar.panel ?? 0), kept \(bench.defaults.double(forKey: WorkbenchView.filesWidthKey))")
+            #expect(near(try width(after: 2000 * outward), FilesPanel.width.most), "\(direction): dragged far out, the panel is \(panel.frame.width), not its most")
+            #expect(near(try width(after: -2000 * outward), FilesPanel.width.least), "\(direction): dragged far in, the panel is \(panel.frame.width), not its least")
+            #expect(near(try width(after: 0, clicks: 2), FilesPanel.width.standard), "\(direction): a double-click left it \(panel.frame.width) wide")
+            _ = try width(after: 2000 * outward)
+            bench.setFrameSize(NSSize(width: 700, height: 600))
+            #expect(near(panel.frame.width, 700 - WorkbenchView.filesBeside) && !panel.floating, "\(direction): in a narrow tab the panel took the terminals' least: \(panel.frame.width)")
+            #expect(near(try width(after: 200 * outward), 700 - WorkbenchView.filesBeside) && bench.filesWidth == 700 - WorkbenchView.filesBeside,
+                    "\(direction): dragged out in a narrow tab, the panel took the terminals' least or kept more than it shows: \(bench.filesWidth)")
+            bench.setFrameSize(NSSize(width: 500, height: 600))
+            #expect(panel.floating && near(panel.frame.width, FilesPanel.width.standard) && bench.bar.panel == FilesPanel.width.standard,
+                    "\(direction): floating, the panel is \(panel.frame.width) wide, the header \(bench.bar.panel ?? 0)")
+            #expect(near(try width(after: 200 * outward), FilesPanel.width.standard) && bench.filesWidth == FilesPanel.width.standard,
+                    "\(direction): dragged out floating, the panel is \(panel.frame.width), kept \(bench.filesWidth)")
+            _ = shell
+        }
+        let first = try WorkbenchLookTests.shell(.light)
+        first.thisMac.filesWidth = 300
+        let next = try WorkbenchLookTests.shell(.light, defaults: first.defaults)
+        #expect(next.thisMac.filesWidth == 300, "the next start's panel is \(next.thisMac.filesWidth) pt wide, not as wide as the last")
+    }
+
+    /// The owner, 1 Dec: "Mast also has a way to say 'Open as root' and the ability to go back up one
+    /// level". A folder's menu offers Open as Root first, a file's does not; picked, the folder's
+    /// listing is asked and the tree stays until it comes, then shows that folder alone from its
+    /// top, an open name field closed (one in that very folder too) and the keys back in the tree.
+    /// Up One Level goes back, the folder walked up from chosen. A refused root is said in the line
+    /// and the tree stays where it was; not connected, nothing is asked and that is said.
+    @Test func openAsRootAndUpOneLevelMoveTheRootAndARefusedOneMovesNothing() throws {
+        let played = try FilesChangeTests.Played([Self.folder("src"), Self.folder("locked"), Self.file("README.md")])
+        let panel = played.panel, src = Self.root + "/src", locked = Self.root + "/locked"
+        var roots: [FileName] = []
+        panel.onRoot = { roots.append($0) }
+        func menu(_ path: String) throws -> [String] {
+            try #require(try Self.rowMenu(path, in: panel)).items.filter { !$0.isSeparatorItem }.map(\.title)
+        }
+        let folderOffers = try menu(src), fileOffers = try menu(Self.root + "/README.md")
+        #expect(folderOffers.first == "Open as Root" && !fileOffers.contains("Open as Root"), "src offers \(folderOffers), README.md \(fileOffers)")
+        panel.beginNew(folder: false, at: FileName(src))
+        #expect(panel.nameRow?.holdsKeys == true && panel.naming?.folder == FileName(src))
+        played.sent = []
+        try LocalWorkspacesViewTests.pick("Open as Root", in: try Self.rowMenu(src, in: panel))
+        let asked = try #require(played.sent.compactMap { if case let .filesList(id, path) = $0, path == FileName(src) { id } else { nil } }.first, "Open as Root asked nothing: \(played.sent)")
+        #expect(panel.tree.root == FileName(Self.root) && panel.list.numberOfRows == 4, "the tree moved before the folder was listed")
+        panel.heard(.frame(.filesListing(FileListing(id: asked, version: "s1", entries: [Self.file("tide.ts"), Self.folder("lib")], more: false, truncated: false))))
+        #expect(panel.tree.root == FileName(src) && roots == [FileName(src)] && panel.tree.rows.map(\.name) == ["lib", "tide.ts"], "the tree is not src's: \(panel.tree.rows.map(\.name))")
+        #expect(panel.naming == nil && panel.list.firstResponderIsList && panel.list.numberOfRows == 2, "the name field outlived the root, or the keys did not come back")
+        played.sent = []
+        panel.reroot(try #require(panel.tree.up))
+        let up = try #require(played.sent.compactMap { if case let .filesList(id, path) = $0, path == FileName(Self.root) { id } else { nil } }.first)
+        panel.heard(.frame(.filesListing(FileListing(id: up, version: "v2", entries: [Self.folder("src"), Self.folder("locked"), Self.file("README.md")], more: false, truncated: false))))
+        #expect(panel.tree.root == FileName(Self.root) && panel.list.chosen == src, "up one level, the folder walked up from is not chosen: \(panel.list.chosen ?? "nothing")")
+        let rows = panel.tree.rows
+        played.sent = []
+        try LocalWorkspacesViewTests.pick("Open as Root", in: try Self.rowMenu(locked, in: panel))
+        let refused = try #require(played.sent.compactMap { if case let .filesList(id, _) = $0 { id } else { nil } }.first)
+        panel.heard(.frame(.filesRefused(id: refused, kind: .known(.notPermitted), message: "The workspace's user may not open locked.")))
+        #expect(panel.tree.root == FileName(Self.root) && panel.tree.rows == rows && panel.list.numberOfRows == 3, "a refused root moved the tree")
+        #expect(panel.shownLine?.words == "The workspace's user may not open locked.", "the refusal is not said: \(panel.shownLine?.words ?? "nothing")")
+        panel.heard(.phase(.reconnecting("dropped")))
+        played.sent = []
+        panel.reroot(FileName(src))
+        #expect(played.sent.isEmpty && panel.tree.rooting == nil && panel.refused == "Not connected to dock; nothing was changed.", "away, a root was asked: \(played.sent)")
+        #expect(panel.shownLine?.words.hasSuffix("Reconnecting.") == true && panel.upOff == "Reconnecting to dock's files.",
+                "away, the line says \(panel.shownLine?.words ?? "nothing"), Up is off for \(panel.upOff ?? "nothing")")
+    }
+
+    /// Up One Level in the panel's head walks the tree up to the workspace's home, above which the
+    /// runner's host refuses, and is off there saying so, as it is while the connection is down,
+    /// saying that; the head says the root's path; the root stays the workspace's while the app
+    /// runs: the panel put away and shown again, and another tab's in the same workspace, start
+    /// from it.
+    @Test func upOneLevelWalksUpToTheWorkspacesHomeAndTheRootStaysTheWorkspaces() async throws {
+        let door = try FakeRunnerDoor(person: "uday")
+        door.setFolder(Self.root, [Self.file("README.md")])
+        door.setFolder("/home/dev", [Self.folder("workspace"), Self.file(".profile")])
+        let (shell, bench) = try Self.shell(door)
+        bench.toggleFiles(nil)
+        let panel = try #require(Self.panel(bench)), up = bench.bar.up
+        #expect(await RunnerTabTests.until(10) { panel.list.numberOfRows == 1 }, "the root never came: \(panel.shownLine?.words ?? "")")
+        #expect(bench.bar.folder == "~/workspace" && up.isEnabled && up.why == nil && !up.isHidden, "the head says \(bench.bar.folder), Up \(up.isEnabled ? "on" : "off")")
+        #expect(NSApp.sendAction(try #require(up.action), to: up.target, from: up), "Up's press reached nothing")
+        #expect(await RunnerTabTests.until(10) { panel.tree.root == "/home/dev" }, "Up never rooted the tree at the home: \(panel.shownLine?.words ?? "")")
+        #expect(bench.bar.folder == "~" && !up.isEnabled && panel.list.chosen == Self.root, "at the home the head says \(bench.bar.folder), Up is \(up.isEnabled ? "on" : "off")")
+        #expect(up.why == "At the top of dock.", "at the home Up is off for \(up.why ?? "nothing")")
+        bench.toggleFiles(nil)
+        bench.toggleFiles(nil)
+        #expect(await RunnerTabTests.until(10) { panel.list.numberOfRows == 2 } && panel.tree.root == "/home/dev", "shown again, the panel is at \(panel.tree.root)")
+        let id = bench.model.newTab(session: "uday-dock-2", place: .workspace(project: "harbor", name: "dock"))
+        bench.makeView(try #require(bench.model.panes[id]), start: .attach, points: 15)
+        bench.apply()
+        let other = try #require(Self.panel(bench))
+        #expect(other !== panel && other.tree.root == "/home/dev" && bench.bar.folder == "~", "another tab's panel in the workspace starts at \(other.tree.root)")
+        #expect(await RunnerTabTests.until(10) { other.list.numberOfRows == 2 })
+        other.heard(.phase(.reconnecting("dropped")))
+        #expect(!up.isEnabled && up.why == "Reconnecting to dock's files.", "away, Up is \(up.isEnabled ? "on" : "off") for \(up.why ?? "nothing")")
+        _ = shell
+    }
+
+    /// A tree of this Mac's walked up past its workspace's folder reads each folder above through a
+    /// source that reaches it, the tree kept until the folder above is listed. Only folders the
+    /// test made are read: the disk's top is the kit's (LocalFilesTests, FileTreeTests).
+    @Test func aTreeOfThisMacsWalksUpPastItsFolder() async throws {
+        let scratch = FileManager.default.temporaryDirectory.appending(path: "sail-up-\(UUID().uuidString.prefix(8))").resolvingSymlinksInPath()
+        let home = scratch.appending(path: "home"), folder = home.appending(path: "ws")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("# ws".utf8).write(to: folder.appending(path: "README.md"))
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let local = LocalWorkspace(path: folder.path, name: "ws", shownPath: "~/ws", isHome: false, presence: .found)
+        let panel = FilesPanel(local: local, home: home.path, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+        panel.frame = NSRect(x: 0, y: 0, width: FilesPanel.width.standard, height: 600)
+        panel.open()
+        defer { panel.close() }
+        #expect(await RunnerTabTests.until(10) { panel.tree.rows.map(\.name) == ["README.md"] } && panel.tree.rootName == "~/ws", "the folder never came: \(panel.shownLine?.words ?? "")")
+        panel.reroot(try #require(panel.tree.up))
+        #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(home.path) } && panel.tree.rows.map(\.name) == ["ws"] && panel.tree.rootName == "~",
+                "walked up past its folder, the tree is at \(panel.tree.root), saying \(panel.shownLine?.words ?? "nothing")")
+        panel.reroot(try #require(panel.tree.up))
+        #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(scratch.path) } && panel.tree.rows.map(\.name) == ["home"],
+                "walked up again, the tree is at \(panel.tree.root), saying \(panel.shownLine?.words ?? "nothing")")
+    }
+
+    /// Row `path`'s menu, as a right-click on it opens it.
+    static func rowMenu(_ path: String, in panel: FilesPanel) throws -> NSMenu? {
+        let index = try #require(panel.list.entries.firstIndex { if case let .item(item) = $0 { item.id == path } else { false } }, "no row \(path)")
+        let row = try #require(panel.list.rowView(atRow: index, makeIfNecessary: true))
+        let click = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        return row.menu(for: click)
     }
 }

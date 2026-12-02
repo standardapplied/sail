@@ -18,11 +18,11 @@ import Testing
         ExitWatch.install()
     }
 
-    static func shell(_ look: Look) throws -> ShellApp {
+    static func shell(_ look: Look, defaults: UserDefaults? = nil) throws -> ShellApp {
         let folder = FileManager.default.temporaryDirectory.appending(path: "sail-tabs-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let passkey = SoftwarePasskey(file: folder.appending(path: "passkey.json"))
-        return try ShellApp(fonts: LookTests.fonts, helper: nil, look: look, passkeys: { _ in passkey }, defaults: ReattachTests.defaults())
+        return try ShellApp(fonts: LookTests.fonts, helper: nil, look: look, passkeys: { _ in passkey }, defaults: defaults ?? ReattachTests.defaults())
     }
 
     static func items() -> [TabStrip.Item] {

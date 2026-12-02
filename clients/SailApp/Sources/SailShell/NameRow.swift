@@ -39,9 +39,11 @@ struct Naming: Equatable {
 }
 
 /// The inline name field of New File, New Folder and Rename in its row's own place, as the mockup's
-/// `.renf`: the box where the name starts, 22 pt in the 24 pt row, the name's 13 pt, and a refusal
-/// as its sentence under it. ⏎ commits and Esc cancels; every other key is the field's. VoiceOver
-/// calls the field `voice`.
+/// `.renf`: the box where the name starts, 22 pt, the name's 13 pt, and a refusal as its sentence
+/// under it. Its focus ring stands whole inside the row on every side, so the row is the ring's
+/// width taller on each side of the box than the box (28 pt) while the field shows, and the box
+/// ends the ring's width before the row does. ⏎ commits and Esc cancels; every other key is the
+/// field's. VoiceOver calls the field `voice`.
 @MainActor
 final class NameRow: NSView, NSTextFieldDelegate {
     let field: SailTextField
@@ -88,12 +90,18 @@ final class NameRow: NSView, NSTextFieldDelegate {
         Double(depth) * RowStyle.indent + TreeRowCell.slot + TreeRowCell.gap
     }
 
-    /// Its height: the row's, or the field with its sentence wrapped in the row's width, 1 pt above
-    /// it and 3 below.
+    /// The box's width in a row `width` wide: from where the name starts to the ring's width
+    /// before the row's end.
+    private func boxWidth(in width: Double) -> Double {
+        max(width - start - Halo.width, 0)
+    }
+
+    /// Its height: the box, or the box and its sentence wrapped in the row's width, with the ring's
+    /// width above and below.
     var height: Double {
-        let width = max(room - start, 0) + 2 * Look.haloRoom
+        let width = boxWidth(in: room) + 2 * Look.haloRoom
         if Double(field.frame.width) != width { field.setFrameSize(NSSize(width: width, height: Double(field.frame.height))) }
-        return max(RowStyle.tree.height, Double(field.intrinsicContentSize.height) + (refusal == nil ? 2 : 4))
+        return max(RowStyle.tree.height, Double(field.intrinsicContentSize.height) + 2 * Halo.width)
     }
 
     override var intrinsicContentSize: NSSize {
@@ -114,8 +122,8 @@ final class NameRow: NSView, NSTextFieldDelegate {
 
     override func layout() {
         super.layout()
-        let width = max(Double(bounds.width) - start, 0), x = userInterfaceLayoutDirection == .rightToLeft ? 0 : start
-        field.frame = NSRect(x: x - Look.haloRoom, y: 1 - Look.haloRoom, width: width + 2 * Look.haloRoom, height: Double(field.intrinsicContentSize.height) + 2 * Look.haloRoom)
+        let width = boxWidth(in: Double(bounds.width)), x = userInterfaceLayoutDirection == .rightToLeft ? Halo.width : start
+        field.frame = NSRect(x: x - Look.haloRoom, y: Halo.width - Look.haloRoom, width: width + 2 * Look.haloRoom, height: Double(field.intrinsicContentSize.height) + 2 * Look.haloRoom)
     }
 
     func control(_: NSControl, textView _: NSTextView, doCommandBy selector: Selector) -> Bool {
