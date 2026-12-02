@@ -499,7 +499,7 @@ final class FilesPanel: NSView {
         return SailList.Item(
             id: row.path.key, name: row.name, voice: "\(row.name), \(kind)\(new ? ", new" : "")\(dotted ? ", unsaved" : "")",
             content: TreeRowCell(row, new: new, unsaved: dotted, height: RowStyle.tree.height, direction: direction, look: look) { [weak self] in self?.toggle(row.path) },
-            actions: rowActions(row.path),
+            actions: rowActions(row.path, folder: row.kind == .folder),
             outline: SailList.Outline(level: row.depth, expanded: row.kind == .folder ? row.expanded : nil)
         )
     }
@@ -1019,8 +1019,14 @@ extension FilesPanel {
 
     /// What a row offers on its ⋯ and in its context menu, each the File menu's own with its key.
     func rowActions(_ path: FileName) -> [SailList.Action] {
+        rowActions(path, folder: row(path)?.kind == .folder)
+    }
+
+    /// Row `path`'s actions, Open as Root first on a `folder`: told, not looked up, as every row
+    /// drawn asks, and a lookup each would cost the rows of a 5,000-entry folder squared.
+    private func rowActions(_ path: FileName, folder: Bool) -> [SailList.Action] {
         let reveal = SailList.Action("Reveal in Terminal", onRow: false, enabled: { [weak self] in self?.pasteInTerminal() != nil }) { [weak self] in self?.reveal(from: path) }
-        let root = row(path)?.kind == .folder ? [SailList.Action("Open as Root", onRow: false) { [weak self] in self?.reroot(path) }] : []
+        let root = folder ? [SailList.Action("Open as Root", onRow: false) { [weak self] in self?.reroot(path) }] : []
         return root + [
             SailList.Action("New File", key: "n", modifiers: [.option, .command], onRow: false, startsGroup: !root.isEmpty) { [weak self] in self?.beginNew(folder: false, at: path) },
             SailList.Action("New Folder", key: "n", modifiers: [.shift, .command], onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },

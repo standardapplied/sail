@@ -539,12 +539,13 @@ extension FileName {
 
     /// Whether this path lies somewhere under folder `folder`.
     public func isUnder(_ folder: FileName) -> Bool {
-        bytes.count > folder.slashed.count && bytes.starts(with: folder.slashed)
+        let prefix = folder.slashed
+        return bytes.count > prefix.count && bytes.starts(with: prefix)
     }
 
     /// The folder holding this path; nil for the disk's top, or a path with no folder.
     public var holder: FileName? {
-        guard bytes != [0x2F], let slash = bytes.lastIndex(of: 0x2F) else { return nil }
+        guard bytes.count > 1, let slash = bytes.lastIndex(of: 0x2F) else { return nil }
         return FileName(slash == 0 ? [0x2F] : Array(bytes[..<slash]))
     }
 
@@ -554,9 +555,10 @@ extension FileName {
     }
 
     /// What the path of every entry in this folder starts with: the folder and a slash, which the
-    /// disk's top already is.
+    /// disk's top, the one path that ends in one, already is. Asked for every row drawn, so it
+    /// makes one array and compares no other.
     public var slashed: [UInt8] {
-        bytes == [0x2F] ? bytes : bytes + [0x2F]
+        bytes.last == 0x2F ? bytes : bytes + [0x2F]
     }
 
     /// A row's path with a suffix no file name can hold (a NUL), for the words shown under it.
