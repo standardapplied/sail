@@ -1358,7 +1358,7 @@ public final class WorkbenchView: NSView {
 
     private func compose() {
         wantsLayer = true
-        emptyLabel.font = .systemFont(ofSize: Look.Step.body.points)
+        emptyLabel.font = .interface(.body)
         emptyButton.target = self
         let empty = NSStackView(views: [emptyLabel, emptyButton])
         empty.orientation = .vertical

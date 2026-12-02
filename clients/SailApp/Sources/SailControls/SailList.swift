@@ -965,9 +965,8 @@ package final class HeadCell: NSView {
         trailing = inset.trailing
         self.icon = icon
         ink = look.textTertiary
-        let font = mono.font(Look.Step.caption.points) as NSFont
-        self.title = Draw.text(title, font, look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true)
-        self.count = Draw.text(count.map { "\($0)" } ?? "", font, look.textTertiary, tracking: Look.Tracking.eyebrow)
+        self.title = Draw.eyebrow(title, mono: mono, ink: look.textTertiary)
+        self.count = Draw.eyebrow(count.map { "\($0)" } ?? "", mono: mono, ink: look.textTertiary)
         self.hairline = hairline
         self.cut = cut
         whole = title
@@ -1038,7 +1037,7 @@ package final class HeadCell: NSView {
     }
 
     override package func draw(_: NSRect) {
-        let points = Look.Step.caption.points, top = hairline ? 1.0 : 0
+        let points = TextStyle.eyebrow.size, top = hairline ? 1.0 : 0
         let baseline = TextLine.baseline(top: top + (Double(bounds.height) - top - points) / 2, points: points, lineHeight: points)
         Draw.line(fitted, x: Double(titleFrame.minX), baseline: baseline)
         Draw.line(count, x: Double(countFrame.minX), baseline: baseline)
@@ -1173,7 +1172,7 @@ final class RowCell: NSView {
             }
         }
         let note = item.note.map { words -> NSTextField in
-            let label = NSTextField(labelWithAttributedString: Draw.text(words, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary).cut(.byTruncatingTail))
+            let label = NSTextField(labelWithAttributedString: Draw.text(words, .interface(.small), look.textTertiary).cut(.byTruncatingTail))
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
             return label

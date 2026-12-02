@@ -571,7 +571,7 @@ import Testing
             #expect(room >= 4, "\(name), \(direction): the sign is \(room) pt from the tab's end")
             #expect(tab.sign.alignment == (rightToLeft ? .right : .left), "\(name), \(scale)x, \(direction): the sign sets its asterisk \(tab.sign.alignment.rawValue), not on its side toward the words")
         }
-        let regular = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .regular)
+        let regular = NSFont.interface(.label)
         #expect(tab.glyph.isHidden && !tab.sign.isHidden && tab.sign.stringValue == "*", "\(name): the unseen tab shows \(tab.sign.stringValue), its dot shown \(!tab.glyph.isHidden)")
         #expect(tab.label.font == regular && tab.sign.font == regular, "\(name): the unseen title is \(String(describing: tab.label.font))")
         #expect(tab.label.textColor == NSColor(look.text) && tab.sign.textColor == tab.label.textColor, "\(name): the sign is \(String(describing: tab.sign.textColor))")

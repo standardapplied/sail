@@ -140,7 +140,7 @@ import Testing
 
     @Test(arguments: [Look.light, Look.dark])
     func aChatMessagesSelectionIsTheAccentsTint(_ look: Look) throws {
-        let text = MessageText(NSAttributedString(string: Self.words, attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor(look.text)]), look: look)
+        let text = MessageText(NSAttributedString(string: Self.words, attributes: [.font: NSFont.interface(.body), .foregroundColor: NSColor(look.text)]), look: look)
         text.frame.size = NSSize(width: 360, height: text.fit(360))
         try Self.check("a chat message", look, text, text: text) { $0.makeFirstResponder(text) }
     }
@@ -166,7 +166,7 @@ import Testing
         #expect(Self.isTheLooks(pane.editor, .light), "the file viewer's selection is \(pane.editor.selectedTextAttributes)")
         pane.look = .dark
         #expect(Self.isTheLooks(pane.editor, .dark), "after the look changed, the file viewer's selection is \(pane.editor.selectedTextAttributes)")
-        let sheet = ConflictSheet(name: "tide.ts", theirs: "theirs\n", theirsRead: Date(), yours: "mine\n", deleted: false, look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let sheet = ConflictSheet(name: "tide.ts", theirs: "theirs\n", theirsRead: Date(), yours: "mine\n", deleted: false, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
         #expect([sheet.theirsView, sheet.yoursView].allSatisfy { Self.isTheLooks($0, .light) }, "a conflict's two versions select in \(sheet.theirsView.selectedTextAttributes)")
         sheet.look = .dark
         #expect([sheet.theirsView, sheet.yoursView].allSatisfy { Self.isTheLooks($0, .dark) }, "after the look changed, a conflict's versions select in \(sheet.theirsView.selectedTextAttributes)")

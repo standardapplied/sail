@@ -222,7 +222,7 @@ extension ControlsTests {
         }
     }
 
-    /// The drawing mark's label is the eyebrow (mono micro, capitals, its tracking, `textTertiary`)
+    /// The drawing mark's label is the eyebrow (the `eyebrow` style, capitals, its tracking, `textTertiary`)
     /// 16 pt under the mark, and VoiceOver's status in its own words; with none it is a busy
     /// indicator; still, the image "Sail".
     @Test func theLabelIsTheEyebrowAndWhatVoiceOverSays() throws {
@@ -230,10 +230,10 @@ extension ControlsTests {
         let labelled = BrandMark(.drawing(label: "Asking who is signed in"), look: .light, mono: mono)
         let text = try #require(labelled.labelText)
         let font = try #require(text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
-        #expect(text.string == "ASKING WHO IS SIGNED IN" && font.pointSize == 11 && font.fontName == "JetBrainsMono-Medium")
-        #expect(text.attribute(.kern, at: 0, effectiveRange: nil) as? Double == 0.2 * 11)
+        #expect(text.string == "ASKING WHO IS SIGNED IN" && font.pointSize == 10 && font.fontName == "JetBrainsMono-Medium")
+        #expect(text.attribute(.kern, at: 0, effectiveRange: nil) as? Double == 0.2 * 10)
         #expect(text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textTertiary))
-        #expect(labelled.intrinsicContentSize.height == 44 + 16 + 14 && labelled.intrinsicContentSize.width >= 44)
+        #expect(labelled.intrinsicContentSize.height == 44 + 16 + 13 && labelled.intrinsicContentSize.width >= 44)
         #expect(labelled.accessibilityRole() == .progressIndicator && labelled.accessibilityLabel() == "Asking who is signed in")
         let bare = BrandMark(.drawing(label: nil), side: 28, look: .light, mono: mono)
         #expect(bare.labelText == nil && bare.intrinsicContentSize == NSSize(width: 28, height: 28) && bare.accessibilityLabel() == "Busy")

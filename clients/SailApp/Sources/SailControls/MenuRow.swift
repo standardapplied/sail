@@ -104,19 +104,19 @@ package final class MenuRow: NSView {
     }
 
     private var title: NSAttributedString {
-        words(content.title, .systemFont(ofSize: Look.Step.callout.points), look.text)
+        words(content.title, .interface(.label), look.text)
     }
 
     private var detail: NSAttributedString? {
-        content.detail.map { words($0, mono.font(Look.Step.micro.points, .regular) as NSFont, look.textTertiary) }
+        content.detail.map { words($0, mono.font(.code) as NSFont, look.textTertiary) }
     }
 
     private var about: NSAttributedString? {
-        content.about.map { words($0, .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary) }
+        content.about.map { words($0, .interface(.small), look.textSecondary) }
     }
 
     private var cap: NSAttributedString? {
-        content.key.map { words("⌘" + $0, mono.font(Look.Step.caption.points, .regular) as NSFont, look.textSecondary) }
+        content.key.map { words("⌘" + $0, mono.font(.key) as NSFont, look.textSecondary) }
     }
 
     private static func capWidth(_ cap: NSAttributedString) -> Double {

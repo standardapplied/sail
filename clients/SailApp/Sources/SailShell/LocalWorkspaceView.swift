@@ -317,7 +317,7 @@ package final class LocalWorkspaceView: NSView {
         let action = SailButton(LocalWords.newShell, kind: .primary, icon: .plus, look: look, target: self, action: #selector(openShell(_:)))
         action.shortcut("t", modifiers: .command, mono: mono)
         action.fly(opening ? Self.opening : nil)
-        return EmptyState(icon: .terminal, title: LocalWords.noShells, body: "", actions: [action], look: look, titleFont: titleFont, mono: mono)
+        return EmptyState(icon: .terminal, title: LocalWords.noShells, body: "", actions: [action], look: look, titleFont: titleFont)
     }
 
     /// Its folder gone: Choose Folder and Remove, and Home neither; while it is `removing`, neither,
@@ -333,7 +333,7 @@ package final class LocalWorkspaceView: NSView {
             case .newShell, .openSettings: return nil
             }
         }
-        return EmptyState(icon: .folder, title: LocalWords.folderNotFound, body: removing ? Self.removing : "", actions: actions, look: look, titleFont: titleFont, mono: mono)
+        return EmptyState(icon: .folder, title: LocalWords.folderNotFound, body: removing ? Self.removing : "", actions: actions, look: look, titleFont: titleFont)
     }
 
     /// Try Again on the page's one banner saying its shells could not be listed, in flight while they

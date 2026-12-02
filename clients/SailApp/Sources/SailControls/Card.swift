@@ -132,7 +132,7 @@ public final class Card: NSView {
 
     /// `text` as the card draws it, in callout ink.
     static func words(_ text: String, look: Look) -> NSAttributedString {
-        NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(look.text)])
+        NSAttributedString(string: text, attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor(look.text)])
     }
 
     public func hide() {

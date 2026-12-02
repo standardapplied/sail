@@ -318,8 +318,8 @@ import Testing
             let code = string.range(of: "BerthTest"), glyphs = layout.glyphRange(forCharacterRange: code, actualCharacterRange: nil)
             let wash = try #require(InlineCode.washes(in: text).first?.box, "no wash in “\(markdown)”")
             let start = Double(layout.location(forGlyphAt: glyphs.location).x) + Double(layout.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil).minX)
-            let width = Double(NSAttributedString(string: "BerthTest", attributes: [.font: ink.codeFont(12.5)]).size().width)
-            let font = ink.codeFont(12.5), line = (ChatInk.body * ChatInk.bodyLine).rounded()
+            let width = Double(NSAttributedString(string: "BerthTest", attributes: [.font: ink.codeFont]).size().width)
+            let font = ink.codeFont, line = (ChatInk.body * ChatInk.bodyLine).rounded()
             #expect(abs(start - Double(wash.minX) - InlineCode.padding) < 0.75 && abs(Double(wash.maxX) - start - width - InlineCode.padding) < 0.75, "“\(markdown)”: the wash \(wash) pads the code at \(start)…\(start + width) unevenly")
             #expect(Double(wash.minX) >= -0.5 && abs(Double(wash.height) - Double(font.ascender - font.descender) - 2) < 0.5 && Double(wash.height) < line - 3, "“\(markdown)”: the wash is \(wash.height) pt tall")
             #expect(text.textStorage?.attribute(.backgroundColor, at: code.location, effectiveRange: nil) == nil)
@@ -746,7 +746,7 @@ import Testing
         let column = composer.box.frame, words = composer.notice.frame
         #expect(abs(words.midX - column.midX) < 0.5 && words.minY >= 12)
         let font = composer.notice.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-        #expect(composer.notice.stringValue == "CHAT ENDED" && font.map { Double($0.pointSize) } == Look.Step.caption.points && font?.isFixedPitch == true, "“Chat ended” is not in the eyebrow's type: \(String(describing: font))")
+        #expect(composer.notice.stringValue == "CHAT ENDED" && font.map { Double($0.pointSize) } == TextStyle.eyebrow.size && font?.isFixedPitch == true, "“Chat ended” is not in the eyebrow's type: \(String(describing: font))")
         let letters = try #require(try Self.ink(in: composer, words))
         let rule = try #require(try Self.ink(in: composer, NSRect(x: column.minX, y: words.minY, width: CGFloat(letters.lowerBound) - column.minX, height: words.height)))
         #expect(abs(letters.lowerBound - rule.upperBound - 12) <= 1, "the rule ends \(letters.lowerBound - rule.upperBound) pt before “Chat ended”, not A7's 12")

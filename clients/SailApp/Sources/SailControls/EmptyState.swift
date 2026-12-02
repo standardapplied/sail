@@ -2,7 +2,7 @@ import AppKit
 import SailLook
 
 /// What an empty place says, centred in its frame (`EmptyTilePaint`): a 56 pt tile with an 8 pt grid
-/// and a line icon, a Newsreader title, a body at most 400 pt wide (none when empty), its actions, and an optional mono
+/// and a line icon, a Newsreader title, a body at most 400 pt wide (none when empty), its actions, and an optional quiet
 /// line, after the actions (when it was last tried) or before them (who is asking). Its words are
 /// labels, so VoiceOver reads the title, the body, then the action.
 @MainActor
@@ -20,14 +20,13 @@ public final class EmptyState: NSView {
     private let missing: Bool
     private let lineFirst: Bool
     private let titleFont: TitleFont
-    private let mono: LabelFont
     let title: NSTextField
     let body: NSTextField
     let line: PartsLine?
 
     public init(
         icon: LineIcon, title: String, body: String, actions: [SailButton], line: String? = nil, lineFirst: Bool = false, missing: Bool = false, look: Look,
-        titleFont: TitleFont, mono: LabelFont
+        titleFont: TitleFont
     ) {
         self.icon = icon
         self.missing = missing
@@ -35,7 +34,6 @@ public final class EmptyState: NSView {
         self.actions = actions
         self.look = look
         self.titleFont = titleFont
-        self.mono = mono
         self.title = Words.wrapping(title)
         self.body = Words.wrapping(body)
         self.line = line.map(PartsLine.init)
@@ -62,9 +60,9 @@ public final class EmptyState: NSView {
     }
 
     private func repaint() {
-        title.attributedStringValue = Self.centred(title.stringValue, titleFont.font(.title2) as NSFont, look.text, lineHeight: 1.2, tracking: -0.012)
-        body.attributedStringValue = Self.centred(body.stringValue, .systemFont(ofSize: Look.Step.callout.points), look.textSecondary, lineHeight: 1.5)
-        line?.attributes = Self.centred(" ", mono.font(Look.Step.micro.points, .regular) as NSFont, look.textTertiary, lineHeight: 1.4).attributes(at: 0, effectiveRange: nil)
+        title.attributedStringValue = Self.centred(title.stringValue, titleFont.font(.title) as NSFont, look.text, lineHeight: 1.2, tracking: -0.012)
+        body.attributedStringValue = Self.centred(body.stringValue, .interface(.label), look.textSecondary, lineHeight: 1.5)
+        line?.attributes = Self.centred(" ", .interface(.micro), look.textTertiary, lineHeight: 1.4).attributes(at: 0, effectiveRange: nil)
         actions.forEach { $0.look = look }
         needsDisplay = true
     }

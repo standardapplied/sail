@@ -471,14 +471,14 @@ import Testing
     /// whole; and it yields so to a control the head holds at its end.
     @Test(arguments: [Look.light, .dark], [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
     func aLongHostYieldsToTheHeadsEnd(_ look: Look, _ direction: NSUserInterfaceLayoutDirection) throws {
-        let mono = try LabelFont(directory: LookTests.fonts), font = mono.font(Look.Step.caption.points) as NSFont
+        let mono = try LabelFont(directory: LookTests.fonts), font = mono.font(.key) as NSFont
         try #require(Self.fortyHost.count == 40)
         let cases: [(host: String, width: Double, cut: Bool)] = [
             ("127.0.0.1:7979", LeftPanel.width.standard, false), ("127.0.0.1:7979", LeftPanel.width.least, false),
             (Self.longHost, LeftPanel.width.standard, true), (Self.longHost, LeftPanel.width.least, true), (Self.longHost, LeftPanel.width.most, false),
             (Self.fortyHost, LeftPanel.width.standard, true), (Self.fortyHost, LeftPanel.width.least, true), (Self.fortyHost, LeftPanel.width.most, true),
         ]
-        let glyph = Double(Draw.text("M", font, look.textTertiary, tracking: Look.Tracking.eyebrow).size().width)
+        let glyph = Double(Draw.text("M", font, look.textTertiary, tracking: TextStyle.eyebrow.tracking).size().width)
         let rightToLeft = direction == .rightToLeft, home = try LocalWorkspacesViewTests.locals().all
         for (host, width, cut) in cases {
             let panel = LeftPanel(look: look, mono: mono)
@@ -559,7 +559,7 @@ import Testing
         let rest = try #require(line.arrangedSubviews.last as? NSTextField)
         #expect(Double(rest.frame.width) >= Double(rest.intrinsicContentSize.width) - 0.5, "the words after the link have \(rest.frame.width) of \(rest.intrinsicContentSize.width) pt")
         #expect(Double(show.frame.width) < Double(show.intrinsicContentSize.width) && show.frame.width > 40, "the link is \(show.frame.width) pt of \(show.intrinsicContentSize.width)")
-        #expect(Double(line.frame.height) < 2 * Look.Step.footnote.points, "the show line wraps to \(line.frame.height) pt")
+        #expect(Double(line.frame.height) < 2 * TextStyle.small.size, "the show line wraps to \(line.frame.height) pt")
     }
 
     /// r3-3: an owner whose account is not active fits the owner's 104 pt column, never cut.

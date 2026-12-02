@@ -686,7 +686,7 @@ final class FilesPanel: NSView {
 /// a folder (its refusal, or that it holds more than is shown) is 12 pt `textTertiary`, wrapped.
 @MainActor
 final class TreeRowCell: NSView {
-    static let slot = 12.0, triangle = 11.0, gap = 4.0, fresh = 5.0, dot = 6.0, notePoints = Look.Step.footnote.points
+    static let slot = 12.0, triangle = 11.0, gap = 4.0, fresh = 5.0, dot = 6.0, notePoints = TextStyle.small.size
 
     let row: FileTree.Row
     let new: Bool
@@ -729,7 +729,7 @@ final class TreeRowCell: NSView {
     }
 
     private static func note(_ words: String, ink: Tint) -> NSAttributedString {
-        NSAttributedString(string: words, attributes: [.font: NSFont.systemFont(ofSize: notePoints), .foregroundColor: NSColor(ink)])
+        NSAttributedString(string: words, attributes: [.font: NSFont.interface(.small), .foregroundColor: NSColor(ink)])
     }
 
     /// Where the disclosure is drawn, in its slot after the row's indent.
@@ -755,7 +755,7 @@ final class TreeRowCell: NSView {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         let made = NSDictionary(dictionary: [
-            NSAttributedString.Key.font: NSFont.systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .regular),
+            NSAttributedString.Key.font: NSFont.interface(strong ? .labelStrong : .label),
             NSAttributedString.Key.foregroundColor: NSColor(ink), NSAttributedString.Key.paragraphStyle: style,
         ]) as? [NSAttributedString.Key: Any] ?? [:]
         inked[key] = made
@@ -818,7 +818,7 @@ final class TreeRowCell: NSView {
         if row.kind == .folder { Draw.disclosure(open: row.expanded, in: disclosure, ink: look.textTertiary, rightToLeft: rightToLeft) }
         let name = self.name, freshRoom = (new ? Self.gap + Self.fresh : 0) + (unsaved ? Self.gap + Self.dot : 0)
         let room = max(width - start - freshRoom, 0), drawn = min(Double(name.size().width), room)
-        let points = Look.Step.callout.points
+        let points = TextStyle.label.size
         let baseline = TextLine.baseline(top: (Double(bounds.height) - points) / 2, points: points, lineHeight: points)
         let x = rightToLeft ? width - start - drawn : start
         let font = name.length > 0 ? name.attribute(.font, at: 0, effectiveRange: nil) as? NSFont : nil
@@ -866,7 +866,7 @@ extension TreeRowCell: MarkedRow {
 /// and its action at the trailing end: Try Again, or Start in the accent.
 @MainActor
 final class FilesLineView: NSView {
-    static let top = 6.0, margin = 6.0, inset = 8.0, above = 4.0, below = 6.0, under = 4.0, gap = 8.0, points = Look.Step.footnote.points
+    static let top = 6.0, margin = 6.0, inset = 8.0, above = 4.0, below = 6.0, under = 4.0, gap = 8.0, points = TextStyle.small.size
 
     var look: Look {
         didSet { show(shown, starting: starting) }
@@ -929,7 +929,7 @@ final class FilesLineView: NSView {
         let ink = shown?.mark == .bad ? Tint(look.error) : look.textSecondary
         let style = NSMutableParagraphStyle()
         style.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
-        return NSAttributedString(string: shown?.words ?? "", attributes: [.font: NSFont.systemFont(ofSize: Self.points), .foregroundColor: NSColor(ink), .paragraphStyle: style])
+        return NSAttributedString(string: shown?.words ?? "", attributes: [.font: NSFont.interface(.small), .foregroundColor: NSColor(ink), .paragraphStyle: style])
     }
 
     private var markWidth: Double {

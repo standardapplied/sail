@@ -45,7 +45,6 @@ package final class Segments<Choice: Equatable>: NSView {
     /// Each choice as VoiceOver hears it, a radio button.
     package private(set) var buttons: [NSView] = []
     private let said: (Choice) -> String
-    private let step: Look.Step
     private let height: Double
     private let style: Style
     private var hover: Hover?
@@ -55,12 +54,11 @@ package final class Segments<Choice: Equatable>: NSView {
         didSet { if pressing != oldValue { needsDisplay = true } }
     }
 
-    /// `choices`, `chosen` among them or none, said in `step`'s size, `height` tall, `voice` its
+    /// `choices`, `chosen` among them or none, `height` tall, `voice` its
     /// name to VoiceOver.
-    package init(_ choices: [Choice], chosen: Choice?, step: Look.Step, height: Double, style: Style = .pane, voice: String? = nil, look: Look, said: @escaping (Choice) -> String) {
+    package init(_ choices: [Choice], chosen: Choice?, height: Double, style: Style = .pane, voice: String? = nil, look: Look, said: @escaping (Choice) -> String) {
         self.choices = choices
         self.chosen = chosen
-        self.step = step
         self.height = height
         self.style = style
         self.look = look
@@ -91,7 +89,7 @@ package final class Segments<Choice: Equatable>: NSView {
     }
 
     private var font: NSFont {
-        .systemFont(ofSize: step.points, weight: .medium)
+        .interface(.small.weighted(.medium))
     }
 
     private func width(_ choice: Choice) -> Double {

@@ -161,10 +161,10 @@ final class WorkbenchBar: NSView {
         super.init(frame: .zero)
         workspace.isHidden = true
         wantsLayer = true
-        place.font = .systemFont(ofSize: Look.Step.callout.points)
+        place.font = .interface(.label)
         place.lineBreakMode = .byTruncatingTail
-        state.font = .systemFont(ofSize: Look.Step.footnote.points)
-        root.font = ink.mono.font(Look.Step.micro.points, .medium)
+        state.font = .interface(.small)
+        root.font = ink.mono.font(.code)
         root.lineBreakMode = .byTruncatingMiddle
         root.isHidden = true
         up.isHidden = true

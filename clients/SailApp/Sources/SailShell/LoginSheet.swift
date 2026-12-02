@@ -107,7 +107,7 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
         field.field.setAccessibilityLabel(model.fieldName)
         if let name {
             name.field.stringValue = model.name
-            name.field.font = mono.font(Look.Step.callout.points) as NSFont
+            name.field.font = mono.font(.code) as NSFont
             name.field.delegate = self
             name.field.setAccessibilityLabel(StoreLogin.nameLabel)
             name.boxWidth = Self.nameWidth
@@ -137,7 +137,7 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
             y = layout.place(name, x: x, y: y, width: inner) + Self.gap
         } else {
             hold([field, label], dropping: [name].compactMap(\.self))
-            label.attributedStringValue = layout.text(model.label, Look.Step.footnote, look.textSecondary)
+            label.attributedStringValue = layout.text(model.label, .small, look.textSecondary)
             y = layout.place(label, x: x, y: y, width: inner) + Self.gap
             field.error = if case let .refused(said) = model.stage { said } else { nil }
             field.help = model.help
@@ -145,7 +145,7 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
             y = layout.place(field, x: x, y: y, width: inner) + Self.gap
             if name != nil { y = nameLine(words: true, x: x, y: y, width: inner) - FieldSize.gap + Self.gap }
         }
-        kept.attributedStringValue = layout.text(model.kept, Look.Step.footnote, look.textTertiary, wraps: true)
+        kept.attributedStringValue = layout.text(model.kept, .small, look.textTertiary, wraps: true)
         kept.maximumNumberOfLines = 0
         kept.preferredMaxLayoutWidth = inner
         y = layout.place(kept, x: x, y: y, width: inner) + Self.padding.bottom
@@ -167,7 +167,7 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
             button.frame = layout.mirrored(buttonBox).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
             trailing = Double(buttonBox.minX) - Self.buttonGap
         }
-        storing.attributedStringValue = layout.text(StoreLogin.storing, Look.Step.footnote, look.textSecondary)
+        storing.attributedStringValue = layout.text(StoreLogin.storing, .small, look.textSecondary)
         let storingSize = storing.fittingSize, middle = Double(buttonBox.midY), side = Double(spinner.intrinsicContentSize.width)
         spinner.frame = layout.mirrored(NSRect(x: Self.footer.sides, y: middle - side / 2, width: side, height: side))
         storing.frame = layout.mirrored(NSRect(x: Self.footer.sides + side + Self.buttonGap, y: middle - Double(storingSize.height) / 2, width: Double(storingSize.width), height: Double(storingSize.height)))
@@ -183,10 +183,10 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
     /// "Name" at the leading edge and the names the person has at the trailing; with `words`, the
     /// name itself after "Name" and Change after it. Where the line ends, less the gap to a field.
     private func nameLine(words: Bool, x: Double, y: Double, width: Double) -> Double {
-        nameLabel.attributedStringValue = layout.text(StoreLogin.nameLabel, Look.Step.footnote, look.textSecondary)
-        already.attributedStringValue = layout.text(model.already, Look.Step.footnote, look.textTertiary, trailing: true)
+        nameLabel.attributedStringValue = layout.text(StoreLogin.nameLabel, .small, look.textSecondary)
+        already.attributedStringValue = layout.text(model.already, .small, look.textTertiary, trailing: true)
         nameWords.attributedStringValue = NSAttributedString(string: model.name, attributes: [
-            .font: mono.font(Look.Step.callout.points) as NSFont, .foregroundColor: NSColor(look.text), .paragraphStyle: layout.paragraph(wraps: false),
+            .font: mono.font(.code) as NSFont, .foregroundColor: NSColor(look.text), .paragraphStyle: layout.paragraph(wraps: false),
         ])
         let line = Double(ceil(nameLabel.fittingSize.height)), labelWidth = Double(nameLabel.fittingSize.width)
         nameLabel.frame = layout.mirrored(NSRect(x: x, y: y, width: labelWidth, height: line))

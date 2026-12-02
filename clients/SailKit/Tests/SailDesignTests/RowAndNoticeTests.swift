@@ -47,7 +47,7 @@ import Testing
     @Test func theTwoRowStylesAreTheSheets() {
         let sidebar = RowStyle.sidebar, list = RowStyle.list
         #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius] == [30, 6, 6, 6])
-        #expect(list.head == 34 && sidebar.head == 30 && Look.Tracking.eyebrow == 0.2)
+        #expect(list.head == 34 && sidebar.head == 30)
         #expect(sidebar.trailing == 6 && RowStyle.disclosure == 12 && RowStyle.gap == 7)
         #expect([list.height, list.margin, list.leading, list.trailing, list.radius] == [52, 0, 20, 12, 0])
         #expect(list.hairline && !sidebar.hairline)
@@ -60,7 +60,7 @@ import Testing
         let tile = TilePaint(look: look), chosen = TilePaint(look: look, chosen: true)
         #expect(tile.fill == nil && tile.ring == look.separatorStrong && tile.ink == look.textSecondary, "\(name)")
         #expect(chosen.fill == nil && chosen.ring == look.text && chosen.ink == look.text, "\(name): the chosen well")
-        #expect([TilePaint.side, TilePaint.points, TilePaint.radius] == [20, 11, 6])
+        #expect([TilePaint.side, TilePaint.radius] == [20, 6] && TilePaint.letter == TextStyle.code.weighted(.semibold))
     }
 
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
@@ -116,7 +116,7 @@ import Testing
     /// words and key in that look's inks; its shadow and its timing are the scales' (`TokenTests`).
     @Test func theTooltipIsItsStyle() {
         #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap] == [6, 8, 11, 4])
-        #expect([TooltipStyle.words, TooltipStyle.key, TooltipStyle.hintGap] == [13, 11, 10])
+        #expect(TooltipStyle.words == .label && TooltipStyle.key == .key && TooltipStyle.hintGap == 10)
         #expect(TooltipStyle.rise == 2)
         for look in [Look.light, .dark] {
             #expect(TooltipStyle.ground(look) == Tint(look.surfacePop) && TooltipStyle.edge(look) == look.separator)

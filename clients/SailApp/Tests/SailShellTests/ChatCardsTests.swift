@@ -240,10 +240,11 @@ import Testing
     }
 
     /// The longest Always Allow sentence of the goldens, opened, wraps whole, never cut, at the least
-    /// window and at 380 pt, and the card's buttons stay inside it; its eyebrow is whole at the least
-    /// window, at the label's tracking, and short at 380 pt (4o).
-    @Test(arguments: [416.0, 380]) func theLongestAlwaysSentenceWrapsWhole(width: Double) async throws {
-        #expect(width == 380 || width == Double(ShellApp.leastFrame.width) - Rail.width - 4, "416 pt is no longer the least window's chat")
+    /// window, at 380 pt and at 520 pt, and the card's buttons stay inside it; its eyebrow, the one
+    /// eyebrow style at its own tracking, says who asks and what for at every one of them: on one
+    /// line at 520 pt, on two where one does not hold it, and short only where two do not (4o).
+    @Test(arguments: [520.0, 416, 380]) func theLongestAlwaysSentenceWrapsWhole(width: Double) async throws {
+        #expect(width == 380 || width == 520 || width == Double(ShellApp.leastFrame.width) - Rail.width - 4, "416 pt is no longer the least window's chat")
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 6), to: 6, width: width)
         let card = try #require(Self.cards(view).first)
         let always = try Self.opened(card)
@@ -254,11 +255,15 @@ import Testing
         #expect(layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil).length == (always.string as NSString).length)
         #expect(Double(used.height) <= Double(always.frame.height) + 0.5 && used.width <= always.frame.width + 0.5, "the sentence is cut: \(used) in \(always.frame)")
         #expect(card.bounds.contains(always.frame) && card.foot.buttons.allSatisfy { card.foot.bounds.contains($0.alignmentRect(forFrame: $0.frame)) })
-        let eyebrow = card.eyebrow
-        #expect(Double(eyebrow.attributedStringValue.size().width) <= Double(eyebrow.frame.width), "the eyebrow is cut: \(eyebrow.stringValue) in \(eyebrow.frame.width) pt")
-        let short = width == 380
-        #expect(eyebrow.stringValue == (short ? "NEEDS YOU" : "NEEDS YOU · CLAUDE CODE WANTS TO RUN A COMMAND"), "the eyebrow is not whole where it fits, short where not (4o): \(eyebrow.stringValue) at \(width) pt")
+        let eyebrow = card.eyebrow, whole = "NEEDS YOU · CLAUDE CODE WANTS TO RUN A COMMAND"
+        let line = Double(Draw.eyebrow("M", mono: try LabelFont(directory: LookTests.fonts), ink: Look.light.textTertiary).size().height), lines = width < 520 ? 2.0 : 1
+        let room = NSSize(width: Double(eyebrow.frame.width) - 2 * ChatInk.labelPadding, height: .greatestFiniteMagnitude)
+        let drawn = eyebrow.attributedStringValue.boundingRect(with: room, options: .usesLineFragmentOrigin)
+        #expect(eyebrow.stringValue == whole, "the eyebrow lost words at \(width) pt: \(eyebrow.stringValue)")
+        #expect(abs(Double(drawn.height) - lines * line) <= 0.5 && Double(drawn.height) <= Double(eyebrow.frame.height) && Double(drawn.width) <= Double(room.width) + 0.5, "the eyebrow is not whole on \(lines) lines: \(drawn) in \(eyebrow.frame)")
+        #expect(card.top == 10 + Double(eyebrow.frame.height) + 6 && card.parts.filter { !$0.isHidden }.allSatisfy { Double($0.frame.minY) >= Double(eyebrow.frame.maxY) }, "the card's parts stand under its eyebrow")
         card.frame.size.height = card.fit(140)
+        #expect(eyebrow.stringValue == "NEEDS YOU" && Double(eyebrow.frame.height) == line, "a 140 pt card's eyebrow is not short on one line: \(eyebrow.stringValue)")
         card.foot.layoutSubtreeIfNeeded()
         let boxes = card.foot.buttons.map { $0.alignmentRect(forFrame: $0.frame) }
         #expect(boxes.allSatisfy { card.foot.bounds.contains($0) }, "a button runs out of a 140 pt card: \(boxes) in \(card.foot.bounds)")

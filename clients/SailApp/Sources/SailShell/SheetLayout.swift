@@ -15,16 +15,16 @@ struct SheetLayout {
 
     func titled(_ words: String) -> NSAttributedString {
         let style = paragraph()
-        style.minimumLineHeight = (Look.Step.title3.points * 1.2).rounded()
+        style.minimumLineHeight = (TextStyle.heading.size * 1.2).rounded()
         style.maximumLineHeight = style.minimumLineHeight
         return NSAttributedString(string: words, attributes: [
-            .font: titleFont.font(.title3) as NSFont, .foregroundColor: NSColor(look.text), .paragraphStyle: style, .kern: -0.012 * Look.Step.title3.points,
+            .font: titleFont.font(.heading) as NSFont, .foregroundColor: NSColor(look.text), .paragraphStyle: style, .kern: -0.012 * TextStyle.heading.size,
         ])
     }
 
-    func text(_ words: String, _ step: Look.Step, _ ink: Tint, trailing: Bool = false, wraps: Bool = false) -> NSAttributedString {
+    func text(_ words: String, _ style: NSFont.InterfaceStyle, _ ink: Tint, trailing: Bool = false, wraps: Bool = false) -> NSAttributedString {
         NSAttributedString(string: words, attributes: [
-            .font: NSFont.systemFont(ofSize: step.points), .foregroundColor: NSColor(ink), .paragraphStyle: paragraph(trailing: trailing, wraps: wraps),
+            .font: NSFont.interface(style), .foregroundColor: NSColor(ink), .paragraphStyle: paragraph(trailing: trailing, wraps: wraps),
         ])
     }
 

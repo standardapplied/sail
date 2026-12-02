@@ -17,7 +17,7 @@ final class BuildCard: NSView {
     static let bar = 4.0, barGap = 6.0, row = 30.0, rowGap = 2.0, iconColumn = 18.0, iconGap = 10.0, icon = 15.0, dot = 8.0
     /// The tinted box's insets and type (the page's `.bsaid`), and the least room the line beside Build
     /// Again keeps before it goes under it.
-    static let box = (vertical: 10.0, sides: 12.0, points: 12.5), againGap = 10.0, beside = 160.0, refusalGap = 6.0
+    static let box = (vertical: 10.0, sides: 12.0), againGap = 10.0, beside = 160.0, refusalGap = 6.0
     /// Narrower than this, as at the least window, the card is drawn tighter (rows 24 pt, gaps and its
     /// top and bottom 12 and 16 pt), so a stopped build's Build Again is in view without a scroll.
     static let compact = (below: 420.0, row: 24.0, gap: 12.0, padding: 16.0)
@@ -164,11 +164,11 @@ final class BuildCard: NSView {
         let tight = width < Self.compact.below, gap = tight ? Self.compact.gap : Self.gap, rowHeight = tight ? Self.compact.row : Self.row
         let ends = tight ? Self.compact.padding : Self.padding.top
         var y = ends
-        let elapsed = build.startedAt.map { text(WorkspacesModel.BuildCard.elapsed(from: $0, to: build.endedAt ?? now), mono.font(Look.Step.callout.points) as NSFont, look.textSecondary) }
-        let elapsedWidth = elapsed.map { max(Double(ceil($0.size().width)), Double(ceil(text("00:00", mono.font(Look.Step.callout.points) as NSFont, look.textSecondary).size().width))) }
+        let elapsed = build.startedAt.map { text(WorkspacesModel.BuildCard.elapsed(from: $0, to: build.endedAt ?? now), mono.font(.code) as NSFont, look.textSecondary) }
+        let elapsedWidth = elapsed.map { max(Double(ceil($0.size().width)), Double(ceil(text("00:00", mono.font(.code) as NSFont, look.textSecondary).size().width))) }
         let wordsX = x + Self.markColumn + Self.headGap, wordsRoom = max(room - Self.markColumn - Self.headGap - (elapsedWidth.map { $0 + Self.headGap } ?? 0), 1)
-        let title = text(build.title, CTFontCreateCopyWithAttributes(titleFont.font(.title3), 20, nil, nil) as NSFont, look.text, lineHeight: 1.2, tracking: -0.01)
-        let started = build.started.map { text($0, .systemFont(ofSize: Look.Step.callout.points), look.textSecondary, lineHeight: 1.4) }
+        let title = text(build.title, titleFont.font(.heading) as NSFont, look.text, lineHeight: 1.2, tracking: -0.01)
+        let started = build.started.map { text($0, .interface(.label), look.textSecondary, lineHeight: 1.4) }
         let titleHeight = Self.height(title, wordsRoom), startedHeight = started.map { Self.height($0, wordsRoom) } ?? 0
         let head = max(Self.markColumn, titleHeight + startedHeight)
         laid.mark = NSRect(x: x + (Self.markColumn - Self.mark) / 2, y: y + (head - Self.mark) / 2, width: Self.mark, height: Self.mark)
@@ -186,7 +186,7 @@ final class BuildCard: NSView {
             let filled = room * min(max(build.done, 0), 1)
             if filled > 0 { laid.filled = NSRect(x: x, y: y, width: filled, height: Self.bar) }
             y += Self.bar + Self.barGap
-            let small = mono.font(Look.Step.micro.points, .regular) as NSFont
+            let small = NSFont.interface(.small)
             let said = text(at, small, look.textTertiary), atWidth = Double(ceil(said.size().width))
             let atHeight = Self.height(said, room)
             laid.texts.append((said, NSRect(x: x, y: y, width: min(atWidth, room), height: atHeight)))
@@ -211,7 +211,7 @@ final class BuildCard: NSView {
                 case .coming: look.textTertiary
                 case .done, .running: look.text
                 }
-                let name = text(group.name, .systemFont(ofSize: Look.Step.callout.points), ink, lineHeight: 1.4)
+                let name = text(group.name, .interface(.label), ink, lineHeight: 1.4)
                 let nameHeight = Self.height(name, nameRoom), row = max(rowHeight, nameHeight + 8)
                 laid.texts.append((name, NSRect(x: nameX, y: y + (row - nameHeight) / 2, width: nameRoom, height: nameHeight)))
                 laid.icons.append((group.mark, NSRect(x: x, y: y + (row - Self.iconColumn) / 2, width: Self.iconColumn, height: Self.iconColumn)))
@@ -225,7 +225,7 @@ final class BuildCard: NSView {
             laid.texts.append((said, NSRect(x: x + Self.box.sides, y: y + Self.box.vertical, width: wordsRoom, height: height)))
             y += height + 2 * Self.box.vertical
         }
-        let foot = build.foot.map { text($0, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary, lineHeight: 1.45) }
+        let foot = build.foot.map { text($0, .interface(.small), look.textTertiary, lineHeight: 1.45) }
         if build.buildsAgain {
             y += gap
             let size = again.intrinsicContentSize, button = NSRect(x: x, y: y, width: Double(size.width), height: Double(size.height))
@@ -262,18 +262,18 @@ final class BuildCard: NSView {
 
     /// The server's reason in its bold, then what to do, a line each under it.
     private func reason(_ lines: [String]) -> NSAttributedString {
-        let said = NSMutableAttributedString(attributedString: text(lines[0], .systemFont(ofSize: Self.box.points, weight: .semibold), look.text, lineHeight: 1.45))
+        let said = NSMutableAttributedString(attributedString: text(lines[0], .interface(.small.weighted(.semibold)), look.text, lineHeight: 1.45))
         for line in lines.dropFirst() {
-            said.append(text("\n" + line, .systemFont(ofSize: Self.box.points), look.textSecondary, lineHeight: 1.45, before: 3))
+            said.append(text("\n" + line, .interface(.small), look.textSecondary, lineHeight: 1.45, before: 3))
         }
         return said
     }
 
     /// A refusal as one under a field is said: its sentence in the error's ink, then what to do.
     private func refusal(_ lines: [String]) -> NSAttributedString {
-        let said = NSMutableAttributedString(attributedString: text(lines[0], .systemFont(ofSize: Look.Step.footnote.points), Tint(look.error), lineHeight: 1.45))
+        let said = NSMutableAttributedString(attributedString: text(lines[0], .interface(.small), Tint(look.error), lineHeight: 1.45))
         for line in lines.dropFirst() {
-            said.append(text("\n" + line, .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary, lineHeight: 1.45))
+            said.append(text("\n" + line, .interface(.small), look.textSecondary, lineHeight: 1.45))
         }
         return said
     }

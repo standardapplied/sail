@@ -17,7 +17,7 @@ public enum Confirmation {
         let look: Look = window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua ? .light : .dark
         confirm.bezelColor = NSColor(look.accent)
         confirm.attributedTitle = NSAttributedString(
-            string: action, attributes: [.foregroundColor: NSColor(look.onAccent), .font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)]
+            string: action, attributes: [.foregroundColor: NSColor(look.onAccent), .font: NSFont.interface(.labelStrong)]
         )
         alert.beginSheetModal(for: window) { response in
             MainActor.assumeIsolated {

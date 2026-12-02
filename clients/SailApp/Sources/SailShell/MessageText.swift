@@ -4,28 +4,30 @@ import SailControls
 import SailLook
 
 /// The conversation's type, from the approved chat (4a): SF 14 on 1.6 for the agent's text, its
-/// inline code in mono 12.5 on the hover fill, links in the accent's text ink; headings in three
+/// inline code in `code` on the hover fill, links in the accent's text ink; headings in three
 /// sizes; code blocks in mono 12 on 1.6.
 @MainActor
 struct ChatInk {
     let look: Look
     let mono: LabelFont
 
-    static let body = 14.0, bodyLine = 1.6, said = 1.55, gap = 8.0, listIndent = 20.0
+    static let body = TextStyle.body.size, bodyLine = 1.6, said = 1.55, gap = 8.0, listIndent = 20.0
     /// How far past its frame's edge a label's cell draws its first glyph, and short of its far edge
     /// its last: its padding.
     static let labelPadding = 2.0
 
     var bodyFont: NSFont {
-        .systemFont(ofSize: Self.body)
+        .interface(.body)
     }
 
-    func codeFont(_ points: Double = 12.5) -> NSFont {
-        mono.font(points, .regular) as NSFont
+    var codeFont: NSFont {
+        mono.font(.code) as NSFont
     }
 
-    func heading(_ level: Int) -> NSFont {
-        .systemFont(ofSize: level == 1 ? Look.Step.title3.points : level == 2 ? Look.Step.headline.points : Self.body, weight: .semibold)
+    /// A heading in what the agent says, at any level: the body's size at the weight of a title in
+    /// a line, since the conversation's sizes are `body`, `label`, `small` and `code` alone.
+    var headingFont: NSFont {
+        .interface(.body.weighted(.semibold))
     }
 
     /// Lines `font` tall at `line` times its size.
@@ -64,13 +66,13 @@ struct ChatInk {
             var attributes = base
             let intent = run.inlinePresentationIntent ?? []
             if intent.contains(.code), let plain {
-                attributes[.font] = codeFont(Double(font.pointSize) - 0.5)
+                attributes[.font] = codeFont
                 attributes[.foregroundColor] = NSColor(plain)
             } else if intent.contains(.code) {
                 attributes.merge(InlineCode.attributes(font, mono: mono, look: look)) { $1 }
                 InlineCode.pad(out, at: out.length - 1)
             } else {
-                attributes[.font] = styled(font, strong: intent.contains(.stronglyEmphasized), emphasis: intent.contains(.emphasized))
+                attributes[.font] = font.stressed(strong: intent.contains(.stronglyEmphasized), emphasis: intent.contains(.emphasized))
             }
             if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let url = (run.link ?? run.imageURL).flatMap(Self.opens) {
@@ -93,14 +95,6 @@ struct ChatInk {
     /// A link the conversation opens: `http`, `https` or `mailto` alone.
     static func opens(_ url: URL) -> URL? {
         ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") ? url : nil
-    }
-
-    private func styled(_ font: NSFont, strong: Bool, emphasis: Bool) -> NSFont {
-        var traits: NSFontDescriptor.SymbolicTraits = []
-        if strong { traits.insert(.bold) }
-        if emphasis { traits.insert(.italic) }
-        guard !traits.isEmpty else { return font }
-        return NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(traits)), size: font.pointSize) ?? font
     }
 }
 
@@ -371,7 +365,7 @@ final class Paragraph: Fitted {
             text.show(ink.inline(words, ink.bodyFont, ink: ink.look.text))
         case let .heading(level, words):
             self.level = level
-            text.show(ink.inline(words, ink.heading(level), ink: ink.look.text, line: 1.4))
+            text.show(ink.inline(words, ink.headingFont, ink: ink.look.text, line: 1.4))
         default:
             return false
         }
@@ -420,9 +414,7 @@ final class CodeBlock: Fitted {
         layer?.borderWidth = Look.hairline
         layer?.backgroundColor = NSColor(ink.look.surface).cgColor
         layer?.borderColor = NSColor(ink.look.separator).cgColor
-        title.stringValue = language
-        title.font = ink.codeFont(10.5)
-        title.textColor = NSColor(ink.look.textTertiary)
+        title.attributedStringValue = Draw.eyebrow(language, mono: ink.mono, ink: ink.look.textTertiary)
         copy.target = self
         copy.action = #selector(copyCode)
         text.textContainer?.size = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -466,7 +458,7 @@ final class CodeBlock: Fitted {
     }
 
     private func said(_ code: String) -> NSAttributedString {
-        let font = ink.codeFont(12)
+        let font = ink.codeFont
         return NSAttributedString(string: code, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: Self.line)])
     }
 
@@ -673,7 +665,9 @@ final class TableBlock: Fitted {
         self.table = (table.header, table.alignments)
         grid = TableGrid(ink: ink)
         let head = table.header.map(Self.oneLine).map {
-            NSAttributedString(string: $0.uppercased(), attributes: [.font: ink.codeFont(10), .foregroundColor: NSColor(ink.look.textTertiary), .kern: 1.0, Self.written: $0])
+            let cell = NSMutableAttributedString(attributedString: Draw.eyebrow($0, mono: ink.mono, ink: ink.look.textTertiary))
+            cell.addAttribute(Self.written, value: $0, range: NSRange(location: 0, length: cell.length))
+            return cell
         }
         widths = table.header.map { _ in 0 }
         super.init(frame: .zero)
@@ -716,7 +710,7 @@ final class TableBlock: Fitted {
         var widened = false
         for row in all.dropFirst(from) {
             last = at + tail.length
-            tail.append(line(row.map { ink.inline(Self.oneLine($0), .systemFont(ofSize: 12.5), ink: ink.look.text, line: 1) }, first: false, widened: &widened))
+            tail.append(line(row.map { ink.inline(Self.oneLine($0), .interface(.label), ink: ink.look.text, line: 1) }, first: false, widened: &widened))
         }
         storage.replaceCharacters(in: NSRange(location: at, length: storage.length - at), with: tail)
         rows = all

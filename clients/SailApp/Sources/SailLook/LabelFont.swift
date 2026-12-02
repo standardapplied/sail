@@ -1,35 +1,37 @@
 import CoreText
 import Foundation
+import SailDesign
 
-/// JetBrains Mono as the controls set it: Medium for their labels (eyebrows, keycaps,
-/// shortcut hints), Regular for a mono line of body text, SemiBold for a project tile's initial; read
-/// from the files the app ships and checked to be those faces. Apart from `TerminalFonts`, so a
-/// terminal never needs the controls' faces to open.
+/// JetBrains Mono as the controls set it: Medium for eyebrows, Regular for code and key hints,
+/// SemiBold for a project tile's initial; read from the files the app ships and checked to be those
+/// faces. Apart from `TerminalFonts`, so a terminal never needs the controls' faces to open.
 public struct LabelFont {
-    public enum Weight: String, CaseIterable, Sendable {
-        case regular = "JetBrainsMono-Regular", medium = "JetBrainsMono-Medium", semibold = "JetBrainsMono-SemiBold"
-
-        public var file: String {
-            rawValue + ".ttf"
-        }
-    }
-
-    private let descriptors: [Weight: CTFontDescriptor]
+    private let descriptors: [TextWeight: CTFontDescriptor]
 
     public init(directory: URL) throws(LookError) {
-        var descriptors: [Weight: CTFontDescriptor] = [:]
-        for weight in Weight.allCases {
-            let url = directory.appending(path: weight.file)
+        var descriptors: [TextWeight: CTFontDescriptor] = [:]
+        for weight in TextWeight.allCases {
+            let face = Self.face(weight), url = directory.appending(path: face + ".ttf")
             guard let found = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor], let descriptor = found.first
             else { throw .missing("no font in \(url.path)") }
-            let name = CTFontCopyPostScriptName(CTFontCreateWithFontDescriptor(descriptor, 12, nil)) as String
-            guard name == weight.rawValue else { throw .missing("\(url.path) is \(name), not \(weight.rawValue)") }
+            let name = CTFontCopyPostScriptName(CTFontCreateWithFontDescriptor(descriptor, TextStyle.code.size, nil)) as String
+            guard name == face else { throw .missing("\(url.path) is \(name), not \(face)") }
             descriptors[weight] = descriptor
         }
         self.descriptors = descriptors
     }
 
-    public func font(_ points: Double, _ weight: Weight = .medium) -> CTFont {
-        descriptors[weight].map { CTFontCreateWithFontDescriptor($0, points, nil) } ?? CTFontCreateWithName("Menlo" as CFString, points, nil)
+    /// The PostScript name of the face at `weight`, which its file is named for.
+    public static func face(_ weight: TextWeight) -> String {
+        switch weight {
+        case .regular: "JetBrainsMono-Regular"
+        case .medium: "JetBrainsMono-Medium"
+        case .semibold: "JetBrainsMono-SemiBold"
+        }
+    }
+
+    /// The mono face at one of its own styles' size and weight.
+    public func font(_ style: TextStyle<TextFace.Mono>) -> CTFont {
+        descriptors[style.weight].map { CTFontCreateWithFontDescriptor($0, style.size, nil) } ?? CTFontCreateWithName("Menlo" as CFString, style.size, nil)
     }
 }

@@ -592,7 +592,7 @@ actor Desk: Transport {
         let desk = try Desk(Self.goldens)
         let (pane, window) = try await Self.signedIn(desk, width: ShellApp.leastFrame.width - Rail.width - 4)
         defer { window.orderOut(nil) }
-        let font = NSFont.systemFont(ofSize: Look.Step.footnote.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
+        let font = NSFont.interface(.small), line = Double(NSLayoutManager().defaultLineHeight(for: font))
         let rows = try Self.rows(pane)
         try #require(rows.count == 7, "\(rows.count) rows: \(pane.text)")
         for row in rows {
@@ -1185,7 +1185,7 @@ actor Desk: Transport {
         [(row.title, false), (row.detail, true)].compactMap { pair -> String? in
             let (label, wraps) = pair
             guard !label.stringValue.isEmpty else { return nil }
-            let font = label.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont ?? .systemFont(ofSize: Look.Step.footnote.points)
+            let font = label.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont ?? .interface(.small)
             let plain = NSAttributedString(string: label.stringValue, attributes: [.font: font]), room = Double(label.frame.width) - 4
             let needs = wraps ? Double(ceil(plain.boundingRect(with: NSSize(width: room, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).height)) : Double(ceil(plain.size().width))
             let has = wraps ? Double(label.frame.height) : room

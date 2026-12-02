@@ -89,7 +89,7 @@ package final class SignInSheet: NSPanel {
         let layout = SheetLayout(width: width, direction: .leftToRight, look: look, titleFont: titleFont)
         heading.attributedStringValue = layout.titled(ChatWords.signInTitle(sheet.display))
         var y = layout.place(heading, x: x, y: Self.padding.top, width: inner) + Self.lineGap
-        line.attributedStringValue = layout.text(sheet.signIn.lineSaid ?? "", .footnote, look.textSecondary, wraps: true)
+        line.attributedStringValue = layout.text(sheet.signIn.lineSaid ?? "", .small, look.textSecondary, wraps: true)
         y = layout.place(line, x: x, y: y, width: inner) + Self.gap
         well.frame = NSRect(x: x, y: y, width: inner, height: Self.terminalHeight)
         well.layer?.borderColor = NSColor(look.separator).cgColor

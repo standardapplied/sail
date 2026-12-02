@@ -59,6 +59,40 @@ import Testing
         #expect(mast == (name == "dark" ? Palette.dark : Palette.light), "\(name): the terminal's colours are Mast's")
     }
 
+    /// The design's type table (`tokens.json`), a style a line: its face, size over line height,
+    /// weight, and its letter spacing in ems where it has one.
+    static let type = [
+        "display serif 30/36 500", "page-title serif 26/32 500", "title serif 22/28 500", "heading serif 18/24 500",
+        "body sans 14/22 400", "label sans 13/18 400", "label-strong sans 13/18 600", "small sans 12/16 400", "micro sans 11/14 400",
+        "eyebrow mono 10/14 500 0.2em", "code mono 12/18 400", "key mono 11/14 400",
+    ]
+
+    @Test func everyTypeStyleIsTheTables() {
+        let serif = TextStyle<TextFace.Serif>.named.map { "\($0.name) serif \(Self.said($0.style))" }
+        let sans = TextStyle<TextFace.Sans>.named.map { "\($0.name) sans \(Self.said($0.style))" }
+        let mono = TextStyle<TextFace.Mono>.named.map { "\($0.name) mono \(Self.said($0.style))" }
+        #expect(serif + sans + mono == Self.type, "the type styles are not the design's table")
+    }
+
+    static func said<Face>(_ style: TextStyle<Face>) -> String {
+        let weight = switch style.weight {
+        case .regular: 400
+        case .medium: 500
+        case .semibold: 600
+        }
+        return "\(Int(style.size))/\(Int(style.lineHeight)) \(weight)" + (style.tracking == 0 ? "" : " \(style.tracking)em")
+    }
+
+    /// A style at another weight keeps everything else, and its letter spacing in points is its
+    /// ems of its size.
+    @Test func aStyleChangesItsWeightAlone() {
+        for weight in TextWeight.allCases {
+            let heavier = TextStyle.eyebrow.weighted(weight)
+            #expect(heavier.weight == weight && Self.said(heavier.weighted(.medium)) == Self.said(.eyebrow))
+        }
+        #expect(TextStyle.eyebrow.kern == 2 && TextStyle.label.kern == 0 && TextStyle.label.weighted(.semibold) == .labelStrong)
+    }
+
     /// The chrome is the look's own ink over its canvas, never a colour of its own: 4 % of the ink in
     /// light (#EFF1F3 exactly: the owner's light chrome of 1 Dec, a step off the card as his frame's
     /// #F4F4F4 is off its white), 7 % in dark (about the design's #1B1F23), and the tab count's

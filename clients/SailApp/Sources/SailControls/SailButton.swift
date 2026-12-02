@@ -257,8 +257,8 @@ public final class SailButton: NSButton {
         NSEdgeInsets(top: Look.controlRoom, left: Look.controlRoom, bottom: Look.controlRoom, right: Look.controlRoom)
     }
 
-    private var labelFont: NSFont {
-        .systemFont(ofSize: size.label, weight: paint.bold ? .bold : .semibold)
+    var labelFont: NSFont {
+        .interface(size.label.weighted(paint.strong ? .semibold : .regular))
     }
 
     private var label: NSAttributedString {
@@ -285,7 +285,7 @@ public final class SailButton: NSButton {
     /// with none (its key equivalent taken away) it keeps no room and its label is centred.
     private var hintText: NSAttributedString? {
         guard busyWord == nil, !iconOnly, let words = shortcutWords, let mono else { return nil }
-        return Draw.text(words, mono.font(Look.Step.caption.points) as NSFont, Tint(paint.label.rgb, alpha: paint.label.alpha * ButtonSize.hintOpacity))
+        return Draw.text(words, mono.font(.key) as NSFont, Tint(paint.label.rgb, alpha: paint.label.alpha * ButtonSize.hintOpacity))
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -334,7 +334,7 @@ public final class SailButton: NSButton {
         if !iconOnly { label.draw(in: labelRect) }
         if let hintRect, popUp, busyWord == nil { Draw.icon(.down, in: hintRect, ink: paint.label) }
         if let hintRect, let hintText, namesKey {
-            let points = Look.Step.caption.points, top = Double(box.minY) + (Double(box.height) - TextLine.height(points: points)) / 2
+            let points = TextStyle.key.size, top = Double(box.minY) + (Double(box.height) - TextLine.height(points: points)) / 2
             Draw.line(hintText, x: Double(hintRect.minX), baseline: TextLine.baseline(top: top, points: points))
         }
         context.endTransparencyLayer()

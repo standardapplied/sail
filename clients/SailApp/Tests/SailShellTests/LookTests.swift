@@ -6,6 +6,7 @@ import CoreText
 import SailFiles
 import SailControls
 import SailAPI
+import SailChat
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
@@ -58,7 +59,7 @@ import Testing
         #expect(light >= 3 && light < 3.5, "light onAccent on accent is \(light)")
         for look in [Look.dark, Look.light] {
             let paint = ButtonPaint(.primary, ButtonState(), look: look)
-            #expect(paint.bold, "the accent label is not large text")
+            #expect(paint.strong, "the accent label is not large text")
             #expect(paint.fill == Tint(look.accent) && paint.label == Tint(look.onAccent))
         }
     }
@@ -69,7 +70,7 @@ import Testing
         for look in [Look.dark, Look.light] {
             let files = FilesLineView(look: look)
             files.frame = NSRect(x: 0, y: 0, width: 320, height: 40)
-            let band = NSRect(x: 0, y: 0, width: 320, height: FilesLineView.above + Look.Step.footnote.points * 1.25)
+            let band = NSRect(x: 0, y: 0, width: 320, height: FilesLineView.above + TextStyle.small.size * 1.25)
             for mark in [FilesLine.Mark.none, .bad] {
                 files.show(FilesLine(words: "", mark: mark, dims: true), starting: false)
                 #expect(try ChatPaneTests.ink(in: files, band) == nil, "\(mark): the line draws a mark without words")
@@ -169,8 +170,59 @@ import Testing
             let digest = SHA256.hash(data: try Data(contentsOf: fonts.appending(path: file)))
             #expect(digest.map { String(format: "%02x", $0) }.joined() == pin, "\(file) is not the pinned Newsreader file")
         }
-        let title = try TitleFont(directory: fonts).font(.title2)
+        let title = try TitleFont(directory: fonts).font(.title)
         #expect(CTFontGetSize(title) == 22)
+    }
+
+    /// Each face sets its own styles at their own size and weight, and no other face's: the system's
+    /// face for the interface, with digits of one width where a number changes in place; JetBrains
+    /// Mono in the weight's own file; Newsreader, which has the one weight and, for a tooltip's words
+    /// alone, the label's size. A maker's argument is its face's style by type, so the sizes a face
+    /// can be set at are the ones listed here and a thirteenth does not compile. A spacer's font is
+    /// 1 pt.
+    @Test func eachFaceSetsItsOwnStylesAtTheirSizeAndWeight() throws {
+        let mono = try LabelFont(directory: Self.fonts), title = try TitleFont(directory: Self.fonts)
+        let interface: (TextStyle<TextFace.Sans>) -> NSFont = NSFont.interface, digits: (TextStyle<TextFace.Sans>) -> NSFont = NSFont.digits
+        let code: (TextStyle<TextFace.Mono>) -> CTFont = mono.font, serif: (TextStyle<TextFace.Serif>) -> CTFont = title.font
+        #expect(TextStyle<TextFace.Sans>.named.map { Double(interface($0.style).pointSize) } == [14, 13, 13, 12, 11] && TextStyle<TextFace.Sans>.named.map { Double(digits($0.style).pointSize) } == [14, 13, 13, 12, 11])
+        #expect(TextStyle<TextFace.Serif>.named.map { Double((serif($0.style) as NSFont).pointSize) } == [30, 26, 22, 18] && TextStyle<TextFace.Mono>.named.map { Double((code($0.style) as NSFont).pointSize) } == [10, 12, 11])
+        #expect(TextStyle<TextFace.Serif>.named.allSatisfy { (serif($0.style) as NSFont).familyName == TitleFont.family })
+        #expect(NSFont.interface(.label) == NSFont.systemFont(ofSize: 13, weight: .regular) && NSFont.interface(.labelStrong) == NSFont.systemFont(ofSize: 13, weight: .semibold))
+        #expect(NSFont.interface(.small.weighted(.medium)) == NSFont.systemFont(ofSize: 12, weight: .medium) && NSFont.interface(.body) == NSFont.systemFont(ofSize: 14, weight: .regular))
+        #expect(NSFont.digits(.micro) == NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular) && NSFont.digits(.labelStrong) == NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold))
+        #expect(NSFont.spacer.pointSize == 1)
+        let faces: [(TextStyle<TextFace.Mono>, String, Double)] = [
+            (.code, "JetBrainsMono-Regular", 12), (.key, "JetBrainsMono-Regular", 11), (.eyebrow, "JetBrainsMono-Medium", 10), (TilePaint.letter, "JetBrainsMono-SemiBold", 12),
+        ]
+        for (style, face, points) in faces {
+            let font = mono.font(style) as NSFont
+            #expect(font.fontName == face && Double(font.pointSize) == points && LabelFont.face(style.weight) == face, "\(style) is \(font.fontName) at \(font.pointSize) pt")
+        }
+        let tooltip = title.tooltip as NSFont
+        #expect(tooltip.familyName == TitleFont.family && Double(tooltip.pointSize) == TooltipStyle.words.size, "a tooltip's words are \(tooltip.fontName) at \(tooltip.pointSize) pt")
+    }
+
+    /// Text that was once a size or a weight of its own is a style of the scale: a heading in what
+    /// an agent says, at every level, and a word it stressed are the body's size in semibold, the
+    /// weight of a title in a line; the conflict sheet is headed as every sheet is, in the serif's
+    /// `heading`; and a code block's head is the one eyebrow, in capitals at its letter spacing.
+    @MainActor @Test func aHeadingASheetsTitleAndACodeBlocksHeadAreStylesOfTheScale() throws {
+        let mono = try LabelFont(directory: Self.fonts), titles = try TitleFont(directory: Self.fonts), ink = ChatInk(look: .light, mono: mono)
+        let strong = NSFont.interface(.body.weighted(.semibold))
+        for level in 1 ... 3 {
+            let heading = Paragraph(.heading(level: level, text: "Berths"), ink: ink)
+            #expect(heading.text.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == strong, "a level \(level) heading is not the body in semibold")
+        }
+        let stressed = ink.inline("a **b** *c*", ink.bodyFont, ink: Look.light.text)
+        #expect(stressed.string == "a b c" && stressed.attribute(.font, at: 2, effectiveRange: nil) as? NSFont == strong, "a stressed word is not semibold")
+        let slanted = try #require(stressed.attribute(.font, at: 4, effectiveRange: nil) as? NSFont)
+        #expect(slanted.fontDescriptor.symbolicTraits.contains(.italic) && slanted.pointSize == strong.pointSize)
+        let sheet = ConflictSheet(name: "tide.ts", theirs: "theirs\n", theirsRead: Date(), yours: "mine\n", deleted: false, look: .light, mono: mono, titleFont: titles)
+        #expect(sheet.heading.font?.familyName == TitleFont.family && sheet.heading.font.map { Double($0.pointSize) } == TextStyle.heading.size, "the conflict sheet is headed in \(String(describing: sheet.heading.font))")
+        let head = try #require(CodeBlock(language: "kotlin", text: "val a = 1", ink: ink).subviews.compactMap { $0 as? NSTextField }.first { !$0.stringValue.isEmpty })
+        let said = head.attributedStringValue
+        #expect(head.stringValue == "KOTLIN" && said.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == mono.font(.eyebrow) as NSFont)
+        #expect(said.attribute(.kern, at: 0, effectiveRange: nil) as? Double == TextStyle.eyebrow.kern, "a code block's head is not at the eyebrow's letter spacing")
     }
 
     /// AppKit draws a push button answering Return as the window's default, in the system accent:

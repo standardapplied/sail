@@ -62,7 +62,7 @@ public final class TooltipChip: NSView {
     }
 
     private var wordsFont: NSFont {
-        Self.serif.map { $0.font(TooltipStyle.words) as NSFont } ?? .systemFont(ofSize: TooltipStyle.words)
+        Self.serif.map { $0.tooltip as NSFont } ?? .interface(TooltipStyle.words)
     }
 
     private var keyFont: NSFont? {

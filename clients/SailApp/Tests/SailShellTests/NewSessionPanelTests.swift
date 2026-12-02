@@ -929,7 +929,7 @@ import Testing
         }
         let font = { (row: NewSessionRow) in row.name.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont }
         let named = { (name: String) in panel.view.rows.first { $0.name.stringValue == name } }
-        #expect(font(rows[2]) != font(rows[0]) && font(rows[0]) == .systemFont(ofSize: Look.Step.callout.points, weight: .semibold), "a row not chosen is at full weight")
+        #expect(font(rows[2]) != font(rows[0]) && font(rows[0]) == .interface(.labelStrong), "a row not chosen is at full weight")
         #expect(rows[0].well == look.wellChosen && rows[2].well == look.well && rows[2].well.fill == nil && look.wellChosen.fill == nil)
         let over = try #require(rows[2].window).convertPoint(toScreen: rows[2].convert(NSPoint(x: rows[2].bounds.midX, y: rows[2].bounds.midY), to: nil))
         panel.view.pointer = { panel.popover.panel.convertPoint(fromScreen: over) }

@@ -11,7 +11,7 @@ import SailTerminalWire
 /// changed or went underneath; then the text, or the sentence saying why there is none.
 @MainActor
 final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
-    static let lineHeight = 30.0, points = 12.0
+    static let lineHeight = 30.0
 
     /// Its model, read and acted on only here: outside the pane what it holds is asked by the
     /// accessors below, whether it is unsaved only through ``unsaved``, which decides an edit no
@@ -147,7 +147,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         editor.isAutomaticSpellingCorrectionEnabled = false
         editor.isContinuousSpellCheckingEnabled = false
         editor.smartInsertDeleteEnabled = false
-        editor.font = mono.font(Self.points, .regular) as NSFont
+        editor.font = mono.font(.code) as NSFont
         editor.textContainerInset = NSSize(width: 4, height: 6)
         editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]
@@ -159,7 +159,6 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         scroll.hasVerticalRuler = true
         scroll.rulersVisible = true
         numbers.editor = editor
-        numbers.font = mono.font(11, .regular) as NSFont
         for view in [note, compare, discard, scroll, sentence, copyPath] as [NSView] { addSubview(view) }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -717,7 +716,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     }
 
     private var textAttributes: [NSAttributedString.Key: Any] {
-        [.font: mono.font(Self.points, .regular) as NSFont, .foregroundColor: NSColor(look.text)]
+        [.font: mono.font(.code) as NSFont, .foregroundColor: NSColor(look.text)]
     }
 
     /// The one line: what a save said, ⌘S named in it only while the keys are in the pane
@@ -789,7 +788,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         editor.backgroundColor = NSColor(Tint(look.surface))
         scroll.look = look
         numbers.look = look
-        note.font = .systemFont(ofSize: Look.Step.callout.points)
+        note.font = .interface(.label)
     }
 
     /// A label's words as drawn, measured from them: its intrinsic size lags a change of font.
@@ -920,7 +919,7 @@ final class FileHeader: NSView {
         status.textColor = NSColor(look.textTertiary)
         dot.layer?.backgroundColor = NSColor(look.text).cgColor
         for button in [close, showTerminal] { button.look = look }
-        for label in [folder, name, status] { label.font = .systemFont(ofSize: Look.Step.callout.points) }
+        for label in [folder, name, status] { label.font = .interface(.label) }
         needsLayout = true
     }
 
@@ -960,7 +959,7 @@ final class FileHeader: NSView {
 @MainActor
 final class LineNumbers: NSRulerView {
     weak var editor: NSTextView?
-    var font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    let font = NSFont.digits(.micro)
     var look = Look.light {
         didSet { needsDisplay = true }
     }

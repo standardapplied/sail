@@ -120,7 +120,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         titleFont = title
         self.labels = labels
         scroll = QuietScrollView(look: look)
-        disc = Initial("", side: Self.disc, font: CTFontCreateCopyWithAttributes(title.font(.title1), 24, nil, nil) as NSFont, mark: \.headerAvatar, look: look)
+        disc = Initial("", side: Self.disc, font: title.font(.title) as NSFont, mark: \.headerAvatar, look: look)
         signInAgain = SailButton("Sign In Again", kind: .secondary, size: .small, look: look, target: nil, action: nil)
         signOut = SailButton("Sign Out", kind: .secondary, icon: .out, look: look, target: nil, action: nil)
         passkeyList = SailList(rowStyle: .list, look: look, mono: labels)
@@ -132,7 +132,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         planeRow = AccountRowView(.icon(.cloud), title: "", mono: true, direction: .leftToRight, look: look, labels: labels)
         planeHead = Self.head(AccountPage.controlPlane, look: look, labels: labels)
         workRow = AccountRowView(.icon(.layers), title: AccountPage.howYouWork, direction: .leftToRight, look: look, labels: labels)
-        workChoice = Segments(FormPreference.allCases, chosen: nil, step: .footnote, height: ButtonSize.small.height, look: look, said: AccountPage.form)
+        workChoice = Segments(FormPreference.allCases, chosen: nil, height: ButtonSize.small.height, look: look, said: AccountPage.form)
         super.init(frame: .zero)
         compose()
         show()
@@ -439,9 +439,9 @@ public final class AccountPane: NSView, NSMenuItemValidation {
             if who != nil { load() }
         }
         let content = flow.menuContent
-        heading.attributedStringValue = words(content.name, titleFont.font(.title1) as NSFont, look.text, cut: true)
+        heading.attributedStringValue = words(content.name, titleFont.font(.pageTitle) as NSFont, look.text, cut: true)
         disc.name = content.name
-        email.attributedStringValue = words((try? standing?.whoami.get())?.email ?? "", .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary, cut: true)
+        email.attributedStringValue = words((try? standing?.whoami.get())?.email ?? "", .interface(.small), look.textTertiary, cut: true)
         showPlane(content.plane)
         showWork()
         relist()
@@ -607,7 +607,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         frame.alphaValue = answered.dimmed ? Look.dim : 1
         let failure = answered.failure ?? []
         let told = NSMutableAttributedString(attributedString: refusalWords(failure, look: look))
-        if let extra { told.append(words((failure.isEmpty ? "" : "\n") + extra, .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary)) }
+        if let extra { told.append(words((failure.isEmpty ? "" : "\n") + extra, .interface(.small), look.textSecondary)) }
         said.attributedStringValue = told
         said.isHidden = told.length == 0
     }
@@ -864,14 +864,14 @@ final class AccountRowView: NSView {
         self.mono = mono
         super.init(frame: .zero)
         userInterfaceLayoutDirection = direction
-        let titleFont = mono ? labels.font(Look.Step.callout.points) as NSFont : NSFont.systemFont(ofSize: 13.5, weight: .medium)
+        let titleFont = mono ? labels.font(.code) as NSFont : NSFont.interface(.label.weighted(.medium))
         title.attributedStringValue = Draw.text(words, titleFont, look.text).cut(.byTruncatingTail)
         title.maximumNumberOfLines = 1
         title.lineBreakMode = .byTruncatingTail
         let style = NSMutableParagraphStyle()
         style.alignment = direction == .rightToLeft ? .right : .left
         let ink = warns ? Tint(look.warning) : look.textTertiary
-        detail.attributedStringValue = NSAttributedString(string: said, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.footnote.points), .foregroundColor: NSColor(ink), .paragraphStyle: style])
+        detail.attributedStringValue = NSAttributedString(string: said, attributes: [.font: NSFont.interface(.small), .foregroundColor: NSColor(ink), .paragraphStyle: style])
         [title, detail].forEach(addSubview)
         setAccessibilityElement(false)
     }
@@ -963,7 +963,7 @@ final class AccountRowView: NSView {
         case let .icon(icon):
             Draw.icon(icon, in: box.insetBy(dx: (Self.tile - 15) / 2, dy: (Self.tile - 15) / 2), ink: look.textSecondary)
         case let .letters(letters):
-            let words = NSAttributedString(string: letters, attributes: [.font: labels.font(11, .semibold) as NSFont, .foregroundColor: NSColor(look.textSecondary)])
+            let words = NSAttributedString(string: letters, attributes: [.font: labels.font(TilePaint.letter) as NSFont, .foregroundColor: NSColor(look.textSecondary)])
             let size = words.size()
             words.draw(at: NSPoint(x: Double(box.midX) - Double(size.width) / 2, y: Double(box.midY) - Double(size.height) / 2))
         }

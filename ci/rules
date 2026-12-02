@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 # a rule switches it on by moving its name from NOT_YET to ON, and its row in AGENTS.md's "Quality
 # gate" with it.
 
-readonly ON="ellipsis lists tooltips corners colours depth motion"
+readonly ON="ellipsis lists tooltips corners colours depth motion type"
 readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 
@@ -166,6 +166,9 @@ BEGIN {
   SAY["lists"] = "A list is a SailList and its rows are SailList's: a view outside " CONTROLS " neither makes nor subclasses an AppKit table, outline, collection, row or cell view."
   SAY["tooltips"] = "A view says what it is on hover with the app's tooltip (view.tip, " CONTROLS "Tooltip.swift), never AppKit's toolTip; only a menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."
   SAY["corners"] = "A corner is a step of the one scale, written Look.Corner.* (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md): never a number, and no arithmetic on one but an offset added or taken."
+  SAY["type"] = "Text is set by a style's name, TextStyle.* (clients/SailKit/Sources/SailDesign/TextStyle.swift, the contract in clients/DESIGN.md): never a system font, a font by name or from a descriptor, a Core Text font or a font resized, and never a size written as a number."
+  FACES = "^clients/SailApp/Sources/SailLook/InterfaceFont[.]swift$"
+  MAKERS = "^clients/SailApp/Sources/SailLook/(LabelFont|TitleFont|TerminalFonts)[.]swift$"
   GLYPHS = "^clients/(SailKit/Sources/SailDesign/(Look|LineIcon)|SailApp/Sources/SailControls/(BrandMark|Spinner)|SailKit/Sources/SailSurface/BoxDrawing)[.]swift$"
   SAY["function-lines"] = "A function is at most 80 code lines (lines that are not blank and not only a comment): split it."
   SAY["parameters"] = "A func or subscript takes at most 6 parameters (an init takes its type's stored properties): pass a value that groups them."
@@ -202,8 +205,10 @@ function start(path) {
   scope_lists = on["lists"] && outside
   scope_tooltips = on["tooltips"] && swift && sources
   scope_corners = on["corners"] && swift && sources && path !~ GLYPHS
+  scope_type = on["type"] && swift && sources && path !~ FACES
+  makes_fonts = path ~ MAKERS
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
-  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_sizes
+  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_sizes
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
 }
@@ -542,6 +547,24 @@ function corners(code,    rest, name, value, flat) {
   }
 }
 
+# A font made outside the faces' own makers, which take a style: an AppKit font asked for by a size
+# (the menu's own, at the system's size 0, is the platform's), one by name or from a descriptor, one
+# resized, SwiftUI's system font, a Core Text font made at a size (LabelFont, TitleFont and the
+# terminal's ladder do that, and no one else), codeFont or a face's font given a number; and a size
+# called points, pointSize or ofSize written as a number.
+function type(code,    rest, found, zero) {
+  rest = code
+  while (match(rest, /[A-Za-z]*Font[ \t]*[(][ \t]*ofSize:[ \t]*[^ \t,)]*|[sS]ystemFont[ \t]*[(]|NSFont[ \t]*([.]init)?[ \t]*[(][ \t]*(name|descriptor)[ \t]*:|CTFontCreate(With|Copy|UIFont)[A-Za-z]*[ \t]*[(]|[.]withSize[ \t]*[(]|toSize:|[.]system[ \t]*[(][ \t]*size:|(codeFont|[.]font)[(][ \t]*[0-9][0-9.]*|(points|pointSize|ofSize):[ \t]*[0-9][0-9.]*/)) {
+    found = substr(rest, RSTART, RLENGTH)
+    rest = substr(rest, RSTART + RLENGTH)
+    zero = found ~ /[0-9]$/ && substr(found, match(found, /[0-9][0-9.]*$/)) + 0 == 0
+    if (zero && found !~ /[sS]ystemFont/) continue
+    if (found ~ /^CTFontCreate/ && makes_fonts) continue
+    sub(/[ \t]*[(]$/, "", found)
+    finding("type", FNR, found)
+  }
+}
+
 function lists(code, inherits) {
   makes(code, LISTS, "lists")
   subclasses(inherits, LISTS, "lists")
@@ -645,6 +668,7 @@ FNR == 1 {
   if (scope_colours) colours(code)
   if (scope_depth) shadows(code)
   if (scope_motion) motion(code)
+  if (scope_type) type(code)
   if (scope_sizes) structure(code)
   if (scope_ellipsis) carry = calls(carry " " code)
 }

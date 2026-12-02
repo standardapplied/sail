@@ -33,14 +33,14 @@ public final class Sheet: NSObject {
 
     private func paint(title words: String, body said: String) {
         let lines = NSMutableParagraphStyle()
-        lines.minimumLineHeight = (Look.Step.title3.points * 1.2).rounded()
+        lines.minimumLineHeight = (TextStyle.heading.size * 1.2).rounded()
         lines.maximumLineHeight = lines.minimumLineHeight
         title.attributedStringValue = NSAttributedString(string: words, attributes: [
-            .font: titleFont.font(.title3) as NSFont, .foregroundColor: NSColor(look.text), .paragraphStyle: lines,
-            .kern: -0.012 * Look.Step.title3.points,
+            .font: titleFont.font(.heading) as NSFont, .foregroundColor: NSColor(look.text), .paragraphStyle: lines,
+            .kern: -0.012 * TextStyle.heading.size,
         ])
         body.attributedStringValue = NSAttributedString(string: said, attributes: [
-            .font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(look.textSecondary),
+            .font: NSFont.interface(.label), .foregroundColor: NSColor(look.textSecondary),
         ])
     }
 

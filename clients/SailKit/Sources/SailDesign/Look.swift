@@ -278,24 +278,6 @@ public struct Look: Equatable, Sendable {
         public static let x3l = 32.0
     }
 
-    /// The type steps, in points.
-    public enum Step: Double {
-        case caption = 10, micro = 11, footnote = 12, callout = 13, body = 14, headline = 15, title3 = 18, title2 = 22, title1 = 26
-        /// The welcome's Newsreader title.
-        case display = 30
-
-        public var points: Double {
-            rawValue
-        }
-    }
-
-    /// Letter spacing, in ems: eyebrows and group heads, a card's labels.
-    public enum Tracking {
-        public static let eyebrow = 0.2
-        /// A label in caps inside a surface, such as a card's eyebrow: quieter than a section's.
-        public static let label = 0.12
-    }
-
     /// Durations, in seconds, each by what it times. Hover and press repaint at once and take none.
     public enum Timing {
         /// A thing fading in or out: a row's actions, a tooltip.

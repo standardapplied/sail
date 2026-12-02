@@ -68,13 +68,13 @@ public struct EmptyTilePaint: Equatable, Sendable {
 /// How a tooltip looks and when it shows, in one place so its look can change in one place: a
 /// small card on the look's own pop surface (light in light, dark in dark) in a control's corners, a
 /// hairline in the separator, the raised shadow (`Look.Shadow.raised`); 8 pt over and under its line and 11 beside it; the words in the display serif,
-/// upright, at 13 pt in the text colour, a key after them in mono at 11 pt in the quiet colour,
+/// upright, at the label's size in the text colour, a key after them as a key hint in the quiet colour,
 /// 10 pt on, the capitals of both centred on the card's middle; 4 pt from its control. It shows
 /// after the pointer rests `Look.Timing.tooltipDelay`, at once for another control within
 /// `tooltipWarm` of the last going, fading in over `fade` as it rises 2 pt.
 public enum TooltipStyle {
     public static let radius = Look.Corner.control, vertical = 8.0, horizontal = 11.0, gap = 4.0
-    public static let words = 13.0, key = 11.0, hintGap = 10.0
+    public static let words = TextStyle.label, key = TextStyle.key, hintGap = 10.0
     public static let rise = 2.0
 
     public static func ground(_ look: Look) -> Tint {
