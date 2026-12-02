@@ -484,7 +484,7 @@ import Testing
         let name = String(String(repeating: "~/workspace/the-one-upstairs/", count: 9).prefix(240))
         try #require(name.count == 240)
         let deep = LocalWorkspace(path: "/Users/ud/deep", name: "deep", shownPath: name, isHome: false, presence: .found)
-        let font = NSFont.systemFont(ofSize: Look.Step.callout.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
+        let font = NSFont.interface(.label), line = Double(NSLayoutManager().defaultLineHeight(for: font))
         for width in [1276.0 - Rail.width - 4 - LeftPanel.width.standard, 1024 - Rail.width - 4 - LeftPanel.width.standard, Self.narrowestCard] {
             let (local, shown) = try Self.local(width: width, Self.shells, workspace: deep)
             defer { shown.orderOut(nil) }
@@ -928,7 +928,7 @@ import Testing
         let lines = ["Workspaces", "Home", "Your home folder", "Shell · Running", "Shell 2 · Ended 11:02 · exit 3"]
         #expect(view.text == lines.joined(separator: "\n") && view.project.isHidden && !view.local.isHidden && shown > 0, "\(view.text)")
         let lede = view.local.skeleton.lede, font = lede.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-        #expect(lede.stringValue == "Your home folder" && lede.tip == locals.home && font == NSFont.systemFont(ofSize: Look.Step.callout.points), "Home's lede says \(lede.stringValue) in \(String(describing: font)), its tooltip \(lede.tip ?? "none")")
+        #expect(lede.stringValue == "Your home folder" && lede.tip == locals.home && font == NSFont.interface(.label), "Home's lede says \(lede.stringValue) in \(String(describing: font)), its tooltip \(lede.tip ?? "none")")
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
         view.copied = pasteboard
         try LocalWorkspacesViewTests.pick("Copy Path", in: view.local.more.menu)

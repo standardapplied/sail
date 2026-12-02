@@ -298,7 +298,7 @@ extension WorkbenchView {
     /// whatever the workspace read while it was up; nil `theirs` is a deleted file.
     func compare(_ pane: FilePane, theirs: OpenFile.Theirs?, again: Bool) {
         guard let window else { return }
-        let sheet = ConflictSheet(name: pane.name, theirs: theirs?.text ?? "", theirsRead: pane.theirsRead, yours: pane.editor.string, deleted: theirs == nil, again: again, look: look, mono: labels)
+        let sheet = ConflictSheet(name: pane.name, theirs: theirs?.text ?? "", theirsRead: pane.theirsRead, yours: pane.editor.string, deleted: theirs == nil, again: again, look: look, mono: labels, titleFont: titles)
         sheet.onChoice = { [weak pane, weak window, weak sheet] choice in
             if let sheet { window?.endSheet(sheet) }
             switch choice {

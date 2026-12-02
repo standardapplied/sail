@@ -47,7 +47,7 @@ public final class Tile: NSView {
     }
 
     override public func draw(_: NSRect) {
-        let paint = TilePaint(look: look, chosen: chosen), points = TilePaint.points
+        let paint = TilePaint(look: look, chosen: chosen), points = TilePaint.letter.size
         if bare, let icon {
             let inset = (TilePaint.side - Self.bareIcon) / 2
             return Draw.icon(icon, in: NSRect(x: inset, y: inset, width: Self.bareIcon, height: Self.bareIcon), ink: ink)
@@ -57,7 +57,7 @@ public final class Tile: NSView {
             let inset = (TilePaint.side - TilePaint.icon) / 2
             return Draw.icon(icon, in: NSRect(x: inset, y: inset, width: TilePaint.icon, height: TilePaint.icon), ink: ink)
         }
-        let initial = Draw.text(String(name.prefix(1)).lowercased(), mono.font(points, .semibold) as NSFont, ink)
+        let initial = Draw.text(String(name.prefix(1)).lowercased(), mono.font(TilePaint.letter) as NSFont, ink)
         let top = (TilePaint.side - points) / 2
         Draw.line(initial, x: (TilePaint.side - Double(initial.size().width)) / 2, baseline: TextLine.baseline(top: top, points: points, lineHeight: points))
     }
@@ -252,20 +252,20 @@ public final class SidebarRowCell: NSView {
     /// The words at its end: a workspace's state other than running, its template's while not
     /// ready, or the note it was given.
     private var said: NSAttributedString? {
-        let points = Look.Step.footnote.points
-        if case let .state(state) = lead { return state.words(points, look: look) }
-        return template.flatMap { $0.words(points, look: look) } ?? words.map { Draw.text($0, .systemFont(ofSize: points), look.textTertiary) }
+        let style = TextStyle.small
+        if case let .state(state) = lead { return state.words(style, look: look) }
+        return template.flatMap { $0.words(style, look: look) } ?? words.map { Draw.text($0, .interface(style), look.textTertiary) }
     }
 
     private func repaint() {
         let words: NSAttributedString
         switch lead {
         case .tile, .glyph:
-            words = Draw.text(name, .systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .medium), ink).cut(.byTruncatingTail)
+            words = Draw.text(name, .interface(strong ? .labelStrong : .label.weighted(.medium)), ink).cut(.byTruncatingTail)
         case .state:
-            words = Draw.text(name, .systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .regular), look.text).cut(.byTruncatingMiddle)
+            words = Draw.text(name, .interface(strong ? .labelStrong : .label), look.text).cut(.byTruncatingMiddle)
         case .words:
-            words = Draw.text(name, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary).cut(.byTruncatingTail)
+            words = Draw.text(name, .interface(.small), look.textTertiary).cut(.byTruncatingTail)
         }
         label.attributedStringValue = words
         note?.attributedStringValue = said ?? NSAttributedString()

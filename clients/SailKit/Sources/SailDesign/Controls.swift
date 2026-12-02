@@ -42,18 +42,18 @@ public enum ButtonKind: CaseIterable, Sendable {
     case primary, secondary, quiet, destructive, destructiveQuiet
 }
 
-/// Height, side padding, label size and corners, small to large.
+/// Height, side padding, the label's style and corners, small to large.
 public struct ButtonSize: Equatable, Sendable {
     public let height: Double
     public let padding: Double
-    public let label: Double
+    public let label: TextStyle<TextFace.Sans>
     public let radius: Double
 
-    public static let small = ButtonSize(height: 26, padding: 10, label: 12, radius: Look.Corner.control)
-    public static let regular = ButtonSize(height: 32, padding: 14, label: 13, radius: Look.Corner.control)
-    public static let large = ButtonSize(height: 36, padding: 18, label: 14, radius: Look.Corner.control)
+    public static let small = ButtonSize(height: 26, padding: 10, label: .small, radius: Look.Corner.control)
+    public static let regular = ButtonSize(height: 32, padding: 14, label: .label, radius: Look.Corner.control)
+    public static let large = ButtonSize(height: 36, padding: 18, label: .body, radius: Look.Corner.control)
     /// A tree row's ⋯: 20 pt inside its 24 pt row, as the mockup's `.act`.
-    public static let row = ButtonSize(height: 20, padding: 4, label: 12, radius: Look.Corner.mark)
+    public static let row = ButtonSize(height: 20, padding: 4, label: .small, radius: Look.Corner.mark)
 
     /// A leading icon or the spinner, and the gaps after them and before a shortcut hint.
     public static let mark = 14.0, markGap = 6.0, hintGap = 8.0
@@ -102,7 +102,7 @@ public struct ButtonPaint: Equatable, Sendable {
     public let fill: Tint?
     public let edge: Tint?
     public let label: Tint
-    public let bold: Bool
+    public let strong: Bool
     public let opacity: Double
     public let halo: Halo?
     public let spinner: SpinnerInk
@@ -115,19 +115,19 @@ public struct ButtonPaint: Equatable, Sendable {
         }
         switch kind {
         case .primary:
-            (fill, edge, label, bold) = (by(look.accent, look.accentHover, look.accentPressed), nil, Tint(look.onAccent), true)
+            (fill, edge, label, strong) = (by(look.accent, look.accentHover, look.accentPressed), nil, Tint(look.onAccent), true)
             spinner = SpinnerInk(track: Tint(look.onAccent, alpha: 0.35), arc: Tint(look.onAccent))
         case .destructive:
-            (fill, edge, label, bold) = (by(look.error, look.errorHover, look.errorPressed), nil, Tint(look.onError), true)
+            (fill, edge, label, strong) = (by(look.error, look.errorHover, look.errorPressed), nil, Tint(look.onError), true)
             spinner = SpinnerInk(track: Tint(look.onError, alpha: 0.35), arc: Tint(look.onError))
         case .secondary:
-            (fill, edge, label, bold) = (pressed ? look.fillPressed : Tint(look.surface), hovered ? look.text : look.separatorStrong, look.text, false)
+            (fill, edge, label, strong) = (pressed ? look.fillPressed : Tint(look.surface), hovered ? look.text : look.separatorStrong, look.text, false)
             spinner = .working(look)
         case .quiet:
-            (fill, edge, label, bold) = (pressed ? look.fillPressed : hovered ? look.fillHover : nil, nil, hovered ? look.text : look.textSecondary, false)
+            (fill, edge, label, strong) = (pressed ? look.fillPressed : hovered ? look.fillHover : nil, nil, hovered ? look.text : look.textSecondary, false)
             spinner = .working(look)
         case .destructiveQuiet:
-            (fill, edge, label, bold) = (Tint(look.surface), hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), false)
+            (fill, edge, label, strong) = (Tint(look.surface), hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), false)
             spinner = .working(look)
         }
         opacity = state.enabled ? 1 : Look.dim
@@ -139,14 +139,14 @@ public struct ButtonPaint: Equatable, Sendable {
 public struct FieldSize: Equatable, Sendable {
     public let height: Double
     public let inset: Double
-    public let text: Double
+    public let text: TextStyle<TextFace.Sans>
 
-    public static let regular = FieldSize(height: 32, inset: 10, text: 13)
-    public static let small = FieldSize(height: 28, inset: 8, text: 12)
+    public static let regular = FieldSize(height: 32, inset: 10, text: .label)
+    public static let small = FieldSize(height: 28, inset: 8, text: .small)
     /// The welcome's one field, as tall as a large button.
-    public static let large = FieldSize(height: 36, inset: 10, text: 14)
-    /// A tree row's name field, in the row's own place: 22 pt in its 24 pt row, the name's 13 pt.
-    public static let row = FieldSize(height: 22, inset: 6, text: 13)
+    public static let large = FieldSize(height: 36, inset: 10, text: .body)
+    /// A tree row's name field, in the row's own place: 22 pt in its 24 pt row, the name's own style.
+    public static let row = FieldSize(height: 22, inset: 6, text: .label)
 
     /// The gap between the eyebrow, the box and the line under it.
     public static let gap = 6.0

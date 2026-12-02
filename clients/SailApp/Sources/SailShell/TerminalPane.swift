@@ -468,7 +468,7 @@ public final class TerminalPane: NSView {
         addSubview(scrim)
         banner.translatesAutoresizingMaskIntoConstraints = false
         addSubview(banner)
-        latency.font = .monospacedDigitSystemFont(ofSize: Look.Step.micro.points, weight: .regular)
+        latency.font = .digits(.micro)
         latency.wantsLayer = true
         latency.drawsBackground = true
         paint()

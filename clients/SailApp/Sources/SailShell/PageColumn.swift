@@ -89,11 +89,11 @@ package final class PageColumn: NSView {
     /// starts at one height; narrow, a page saying no line has a head as tall as its title.
     func name(_ name: String, lede said: String, whole: String? = nil, mono: LabelFont? = nil, narrow: Bool, look: Look, titleFont: TitleFont) {
         title.attributedStringValue = NSAttributedString(string: name, attributes: [
-            .font: titleFont.font(.title1) as NSFont, .foregroundColor: NSColor(look.text), .kern: -0.012 * Look.Step.title1.points,
+            .font: titleFont.font(.pageTitle) as NSFont, .foregroundColor: NSColor(look.text), .kern: -0.012 * TextStyle.pageTitle.size,
             .paragraphStyle: Self.cut(.byTruncatingMiddle),
         ])
         title.tip = name
-        lede.attributedStringValue = Self.lede(said, ink: look.textSecondary, font: mono.map { $0.font(Look.Step.callout.points, .regular) as NSFont })
+        lede.attributedStringValue = Self.lede(said, ink: look.textSecondary, font: mono.map { $0.font(.code) as NSFont })
         lede.tip = said.isEmpty ? nil : whole ?? said
         lede.isHidden = said.isEmpty
         room.constant = narrow && said.isEmpty ? 0 : Double(title.intrinsicContentSize.height) + Double(words.spacing) + Self.ledeLine
@@ -106,7 +106,7 @@ package final class PageColumn: NSView {
         style.lineBreakMode = .byTruncatingTail
         if font != nil { style.maximumLineHeight = ledeLine }
         return NSAttributedString(string: said, attributes: [
-            .font: font ?? NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(ink), .paragraphStyle: style,
+            .font: font ?? NSFont.interface(.label), .foregroundColor: NSColor(ink), .paragraphStyle: style,
         ])
     }
 
@@ -128,11 +128,11 @@ package final class PageColumn: NSView {
     }
 
     /// The foot drawn again: the count at the leading edge, `keys` at the trailing edge, each a
-    /// keycap and its words in the foot's mono.
+    /// keycap and its words in `micro`.
     func foot(_ keys: [(key: String, words: String)], look: Look, mono: LabelFont) {
         foot.subviews.forEach { $0.removeFromSuperview() }
         let shown = NSStackView(views: keys.flatMap { key, words in
-            [Keycap(key, look: look, mono: mono), NSTextField(labelWithAttributedString: Self.micro(words, look: look, mono: mono))]
+            [Keycap(key, look: look, mono: mono), NSTextField(labelWithAttributedString: Self.micro(words, look: look))]
         })
         shown.spacing = Self.buttonGap
         shown.setClippingResistancePriority(.defaultLow, for: .horizontal)
@@ -147,9 +147,9 @@ package final class PageColumn: NSView {
         ])
     }
 
-    /// Words in mono 11, tertiary: the foot's.
-    static func micro(_ words: String, look: Look, mono: LabelFont) -> NSAttributedString {
-        NSAttributedString(string: words, attributes: [.font: mono.font(Look.Step.micro.points, .regular) as NSFont, .foregroundColor: NSColor(look.textTertiary)])
+    /// Words in `micro`, tertiary: the foot's.
+    static func micro(_ words: String, look: Look) -> NSAttributedString {
+        NSAttributedString(string: words, attributes: [.font: NSFont.interface(.micro), .foregroundColor: NSColor(look.textTertiary)])
     }
 
     /// A gap `height` tall down the column.

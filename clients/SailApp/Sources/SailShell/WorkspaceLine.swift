@@ -4,7 +4,7 @@ import SailControls
 import SailLook
 
 /// A workspace row's words as the approved list sets them: the name in 14 medium over its instance
-/// in mono 11, in a column that takes what is left; the state in words in a 112 pt column, only when
+/// in `code`, in a column that takes what is left; the state in words in a 112 pt column, only when
 /// it is not running; and a 104 pt
 /// column with someone else's initial and handle, or on the person's own how many of their sessions
 /// run in it ("2 sessions"). Narrow, as under a 720 pt card, it drops the owner's column, says whose
@@ -49,11 +49,11 @@ final class WorkspaceLine: NSStackView {
         Self.made += 1
         title = NSTextField(labelWithAttributedString: Self.name(name, strong: false, look: look))
         place = NSTextField(labelWithAttributedString: NSAttributedString(string: below, attributes: [
-            .font: mono.font(Look.Step.micro.points, .regular) as NSFont, .foregroundColor: NSColor(look.textTertiary),
+            .font: mono.font(.code) as NSFont, .foregroundColor: NSColor(look.textTertiary),
         ]).cut(cut))
         let shell = said.map { Self.stated(state, $0, look: look) }
         saidTip = shell?.tip
-        stated = shell?.view ?? state.words(Look.Step.callout.points, look: look).map(NSTextField.init(labelWithAttributedString:))
+        stated = shell?.view ?? state.words(.label, look: look).map(NSTextField.init(labelWithAttributedString:))
         self.ownerTip = ownerTip
         whose = narrow ? nil : Self.column(column, width: whoseWidth)
         super.init(frame: .zero)
@@ -182,7 +182,7 @@ final class WorkspaceLine: NSStackView {
     /// figures is drawn as wide as the column was set for.
     private static func stateWords(_ words: String, look: Look) -> NSTextField {
         let label = NSTextField(labelWithAttributedString: NSAttributedString(string: words, attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: Look.Step.callout.points, weight: .regular), .foregroundColor: NSColor(look.textSecondary),
+            .font: NSFont.digits(.label), .foregroundColor: NSColor(look.textSecondary),
         ]).cut(.byTruncatingTail))
         label.lineBreakMode = .byTruncatingTail
         label.maximumNumberOfLines = 1
@@ -192,7 +192,7 @@ final class WorkspaceLine: NSStackView {
     /// Words in the owner's column, as a person's handle is set there.
     static func secondary(_ words: String, look: Look) -> NSTextField {
         let label = NSTextField(labelWithAttributedString: NSAttributedString(string: words, attributes: [
-            .font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(look.textSecondary),
+            .font: NSFont.interface(.label), .foregroundColor: NSColor(look.textSecondary),
         ]))
         label.maximumNumberOfLines = 1
         return label
@@ -206,7 +206,7 @@ final class WorkspaceLine: NSStackView {
         case .inactive, .nobody: nil
         }
         let name = NSTextField(labelWithAttributedString: NSAttributedString(string: said(owner), attributes: [
-            .font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(person == nil ? look.textTertiary : look.textSecondary),
+            .font: NSFont.interface(.label), .foregroundColor: NSColor(person == nil ? look.textTertiary : look.textSecondary),
         ]).cut(.byTruncatingTail))
         name.lineBreakMode = .byTruncatingTail
         name.maximumNumberOfLines = 1
@@ -226,17 +226,17 @@ extension WorkspaceLine: MarkedRow {
     /// The name in the body size, at full weight while the row is chosen or under the pointer.
     static func name(_ name: String, strong: Bool, look: Look) -> NSAttributedString {
         NSAttributedString(string: name, attributes: [
-            .font: NSFont.systemFont(ofSize: Look.Step.body.points, weight: strong ? .semibold : .medium), .foregroundColor: NSColor(look.text),
+            .font: NSFont.interface(.body.weighted(strong ? .semibold : .medium)), .foregroundColor: NSColor(look.text),
         ]).cut(.byTruncatingTail)
     }
 
     package func mark(chosen _: Bool, strong: Bool, offers _: Bool) {
-        let weight: NSFont.Weight = strong ? .semibold : .medium
+        let wanted = NSFont.interface(.body.weighted(strong ? .semibold : .medium))
         guard let font = title.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont,
-              font != NSFont.systemFont(ofSize: Look.Step.body.points, weight: weight),
+              font != wanted,
               let ink = title.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
         else { return }
-        title.attributedStringValue = NSAttributedString(string: title.stringValue, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.body.points, weight: weight), .foregroundColor: ink])
+        title.attributedStringValue = NSAttributedString(string: title.stringValue, attributes: [.font: wanted, .foregroundColor: ink])
             .cut(.byTruncatingTail)
     }
 }

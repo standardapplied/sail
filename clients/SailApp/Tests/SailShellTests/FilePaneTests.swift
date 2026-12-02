@@ -143,7 +143,7 @@ import Testing
     /// workspace's text was read.
     @Test func theSheetBarsItsLinesAndSaysWhenTheirsWasRead() throws {
         let read = Date(timeIntervalSince1970: 1_700_000_000)
-        let sheet = ConflictSheet(name: "tide.ts", theirs: "same\ntheirs\n", theirsRead: read, yours: "same\nmine\n", deleted: false, look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let sheet = ConflictSheet(name: "tide.ts", theirs: "same\ntheirs\n", theirsRead: read, yours: "same\nmine\n", deleted: false, look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
         let filled = [sheet.theirsView, sheet.yoursView].contains { view in
             var found = false
             view.textStorage?.enumerateAttribute(.backgroundColor, in: NSRange(location: 0, length: view.textStorage?.length ?? 0)) { value, _, _ in found = found || value != nil }
@@ -1126,12 +1126,12 @@ import Testing
     /// The sheet's three actions stand level: all outlined, Keep Mine in the error ink, none filled,
     /// and ⏎ chooses none.
     @Test func theSheetsActionsAreAllOutlined() throws {
-        let fonts = try LabelFont(directory: LookTests.fonts)
+        let fonts = try LabelFont(directory: LookTests.fonts), titles = try TitleFont(directory: LookTests.fonts)
         for deleted in [false, true] {
-            let sheet = ConflictSheet(name: "tide.ts", theirs: "theirs\n", theirsRead: Date(), yours: "mine\n", deleted: deleted, look: .light, mono: fonts)
+            let sheet = ConflictSheet(name: "tide.ts", theirs: "theirs\n", theirsRead: Date(), yours: "mine\n", deleted: deleted, look: .light, mono: fonts, titleFont: titles)
             #expect(sheet.buttons.map(\.kind) == [.secondary, .secondary, .destructiveQuiet] && sheet.buttons.allSatisfy { $0.keyEquivalent.isEmpty && !$0.isDefault })
         }
-        let again = ConflictSheet(name: "tide.ts", theirs: "B\n", theirsRead: Date(), yours: "mine\n", deleted: false, again: true, look: .light, mono: fonts)
+        let again = ConflictSheet(name: "tide.ts", theirs: "B\n", theirsRead: Date(), yours: "mine\n", deleted: false, again: true, look: .light, mono: fonts, titleFont: titles)
         #expect(again.headingWords == "tide.ts changed again on the workspace")
     }
 

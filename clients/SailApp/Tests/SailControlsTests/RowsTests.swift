@@ -856,7 +856,7 @@ import Testing
             let label = try #require(cell.actions.views.compactMap { $0 as? NSTextField }.first { $0.stringValue == note }, "the note was dropped")
             let frame = cell.convert(label.alignmentRect(forFrame: label.frame), from: label.superview)
             #expect(!label.isHiddenOrHasHiddenAncestor && frame.width > 0 && frame.maxX <= cell.bounds.maxX + 0.5, "the note is at \(frame)")
-            #expect(frame.height < 2 * Look.Step.footnote.points, "the note wraps to \(frame.height) pt")
+            #expect(frame.height < 2 * TextStyle.small.size, "the note wraps to \(frame.height) pt")
             #expect(cell.noteTip?.text == note && cell.noteTip?.shows == cut, "\(column.map { "\($0) pt" } ?? "a free column"): the tip shows \(cell.noteTip?.shows == true)")
         }
     }
@@ -1352,7 +1352,7 @@ import Testing
         let action = SailButton("New Workspace", kind: .primary, size: .small, look: look, target: nil, action: nil)
         let empty = EmptyState(
             icon: .box, title: "No workspaces in harbor yet", body: "A workspace is your own copy of harbor on the runner.", actions: [action], look: look,
-            titleFont: try TitleFont(directory: ControlsTests.fonts), mono: try ControlsTests.mono()
+            titleFont: try TitleFont(directory: ControlsTests.fonts)
         )
         empty.frame = NSRect(x: 0, y: 0, width: 600, height: 300)
         empty.layoutSubtreeIfNeeded()
@@ -1372,7 +1372,7 @@ import Testing
         let empty = EmptyState(
             icon: .box, title: "No project is open to you yet",
             body: "Your sign-in may not create projects on 127.0.0.1. Once one is added, it appears on the left, and you can create your own workspaces in it.", actions: [],
-            line: "signed in as uday · admin · 127.0.0.1", lineFirst: true, look: .light, titleFont: try TitleFont(directory: ControlsTests.fonts), mono: try ControlsTests.mono()
+            line: "signed in as uday · admin · 127.0.0.1", lineFirst: true, look: .light, titleFont: try TitleFont(directory: ControlsTests.fonts)
         )
         for width in [440.0, 404.0, 320.0] {
             empty.frame = NSRect(x: 0, y: 0, width: width, height: 400)

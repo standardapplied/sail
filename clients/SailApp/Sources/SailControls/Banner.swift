@@ -72,13 +72,13 @@ public final class Banner: NSView {
 
     var words: NSAttributedString {
         let words = NSMutableAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: Look.Step.callout.points, weight: bold ? .semibold : .regular), .foregroundColor: NSColor(look.text),
-            .paragraphStyle: Self.lines(1.4, Look.Step.callout.points, rightToLeft: rightToLeft),
+            .font: NSFont.interface(bold ? .labelStrong : .label), .foregroundColor: NSColor(look.text),
+            .paragraphStyle: Self.lines(1.4, TextStyle.label.size, rightToLeft: rightToLeft),
         ])
         if let line {
             words.append(NSAttributedString(string: "\n" + line, attributes: [
-                .font: NSFont.systemFont(ofSize: Look.Step.footnote.points), .foregroundColor: NSColor(look.textSecondary),
-                .paragraphStyle: Self.lines(1.4, Look.Step.footnote.points, before: 2, rightToLeft: rightToLeft),
+                .font: NSFont.interface(.small), .foregroundColor: NSColor(look.textSecondary),
+                .paragraphStyle: Self.lines(1.4, TextStyle.small.size, before: 2, rightToLeft: rightToLeft),
             ]))
         }
         return words

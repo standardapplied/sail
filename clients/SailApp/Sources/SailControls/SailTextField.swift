@@ -94,7 +94,7 @@ public final class SailTextField: NSView {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: size.text)
+        field.font = .interface(size.text)
         field.cell?.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.setAccessibilityLabel(label ?? placeholder)
@@ -127,7 +127,7 @@ public final class SailTextField: NSView {
 
     /// The eyebrow's line, 10 pt as Mast sets it (line height 1), the gap under it, then the box.
     package var box: NSRect {
-        let top = Look.controlRoom + (label == nil ? 0 : Look.Step.caption.points + FieldSize.gap)
+        let top = Look.controlRoom + (label == nil ? 0 : TextStyle.eyebrow.size + FieldSize.gap)
         let room = max(Double(bounds.width) - 2 * Look.controlRoom, 0), width = min(boxWidth ?? room, room)
         return NSRect(x: rightToLeft ? Look.controlRoom + room - width : Look.controlRoom, y: top, width: width, height: size.height)
     }
@@ -136,7 +136,7 @@ public final class SailTextField: NSView {
     static let textPadding = 2.0
 
     private var eyebrow: NSAttributedString? {
-        label.map { Draw.text($0, mono.font(Look.Step.caption.points) as NSFont, paint.eyebrow, tracking: Look.Tracking.eyebrow, upper: true) }
+        label.map { Draw.eyebrow($0, mono: mono, ink: paint.eyebrow) }
     }
 
     /// The help, or the error after its mark.
@@ -150,9 +150,9 @@ public final class SailTextField: NSView {
     }
 
     private func words(_ text: String, _ ink: Tint) -> NSAttributedString {
-        let style = NSMutableParagraphStyle(), font = NSFont.systemFont(ofSize: Look.Step.footnote.points)
+        let style = NSMutableParagraphStyle(), font = NSFont.interface(.small)
         style.alignment = rightToLeft ? .right : .left
-        style.minimumLineHeight = Look.Step.footnote.points * 1.4
+        style.minimumLineHeight = TextStyle.small.size * 1.4
         style.maximumLineHeight = style.minimumLineHeight
         return NSAttributedString(string: text, attributes: [
             .font: font, .paragraphStyle: style, .foregroundColor: NSColor(ink),
@@ -212,13 +212,13 @@ public final class SailTextField: NSView {
     }
 
     private var prefixText: NSAttributedString? {
-        prefix.map { NSAttributedString(string: $0, attributes: [.font: field.font ?? NSFont.systemFont(ofSize: size.text), .foregroundColor: NSColor(look.textTertiary)]) }
+        prefix.map { NSAttributedString(string: $0, attributes: [.font: field.font ?? NSFont.interface(size.text), .foregroundColor: NSColor(look.textTertiary)]) }
     }
 
     override public func draw(_: NSRect) {
         let paint = self.paint
         if let eyebrow {
-            let x = rightToLeft ? Double(box.maxX - eyebrow.size().width) : Double(box.minX), points = Look.Step.caption.points
+            let x = rightToLeft ? Double(box.maxX - eyebrow.size().width) : Double(box.minX), points = TextStyle.eyebrow.size
             Draw.line(eyebrow, x: x, baseline: TextLine.baseline(top: Look.controlRoom, points: points, lineHeight: points))
         }
         if let context = NSGraphicsContext.current?.cgContext {
@@ -250,7 +250,7 @@ public final class SailTextField: NSView {
         style.alignment = rightToLeft ? .right : .left
         style.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
         field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
-            .font: NSFont.systemFont(ofSize: size.text), .foregroundColor: NSColor(look.textTertiary), .paragraphStyle: style,
+            .font: NSFont.interface(size.text), .foregroundColor: NSColor(look.textTertiary), .paragraphStyle: style,
         ])
         if let editor = field.currentEditor() as? NSTextView {
             editor.paintSelection(look)

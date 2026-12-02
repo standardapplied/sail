@@ -147,7 +147,7 @@ import Testing
         let page = Count(marks(in: window)) + Count(marks(in: bench.strip))
         #expect(page == Count([.accentLine]), "the terminal page draws \(page)")
         let chosen = try #require(bench.strip.tabs.first { $0.isSelected && !$0.shape.isHidden })
-        #expect(chosen.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .semibold), "the chosen tab has no weight")
+        #expect(chosen.label.font == NSFont.interface(.labelStrong), "the chosen tab has no weight")
         focused.terminal.inert = true
         let card = Card(look: look)
         card.frame = NSRect(x: 0, y: 0, width: Card.width, height: 80)

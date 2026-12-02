@@ -1276,7 +1276,7 @@ public final class WorkspacesView: NSView {
             actions.insert(first, at: 0)
         }
         let line = triedAt.map { "last tried " + Self.clock.string(from: $0) }
-        let empty = EmptyState(icon: .cloudOff, title: said.title, body: said.body, actions: actions, line: line, look: look, titleFont: titleFont, mono: mono)
+        let empty = EmptyState(icon: .cloudOff, title: said.title, body: said.body, actions: actions, line: line, look: look, titleFont: titleFont)
         empty.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(empty)
         NSLayoutConstraint.activate([

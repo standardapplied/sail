@@ -45,7 +45,7 @@ import Testing
             for (state, wanted) in zip(states, Self.sheet(kind, look)) {
                 let paint = ButtonPaint(kind, state, look: look)
                 #expect(paint.fill == wanted.fill && paint.edge == wanted.edge && paint.label == wanted.label, "\(name) \(kind) \(state): \(paint)")
-                #expect(paint.bold == (kind == .primary || kind == .destructive))
+                #expect(paint.strong == (kind == .primary || kind == .destructive))
                 #expect(paint.opacity == 1 && paint.halo == nil)
             }
         }
@@ -86,8 +86,9 @@ import Testing
     }
 
     @Test func sizesAreTheSheets() {
-        let measures = [ButtonSize.small, .regular, .large].map { [$0.height, $0.padding, $0.label, $0.radius] }
-        #expect(measures == [[26, 10, 12, 6], [32, 14, 13, 6], [36, 18, 14, 6]])
+        let measures = [ButtonSize.small, .regular, .large].map { [$0.height, $0.padding, $0.radius] }
+        #expect(measures == [[26, 10, 6], [32, 14, 6], [36, 18, 6]])
+        #expect([ButtonSize.small, .regular, .large, .row].map(\.label) == [.small, .label, .body, .small])
         #expect(ButtonSize.row.radius == Look.Corner.mark && ButtonSize.small.rounded(8).radius == 8 && ButtonSize.small.rounded(8).height == 26)
         #expect(ButtonSize.regular.width(label: 40, mark: false, hint: nil) == 70)
         #expect(ButtonSize.regular.width(label: 40, mark: true, hint: nil) == 90)
@@ -120,9 +121,10 @@ import Testing
         let disabled = FieldPaint(.regular, FieldState(enabled: false, hovered: true, editing: true), look: look)
         #expect(disabled.boxOpacity == 0.45 && disabled.edge == look.separatorStrong && disabled.eyebrow == look.textTertiary)
         #expect(FieldPaint(.small, FieldState(), look: look).fill == Tint(look.canvas))
-        #expect([FieldSize.regular.height, FieldSize.regular.inset, FieldSize.regular.text] == [32, 10, 13])
-        #expect([FieldSize.small.height, FieldSize.small.inset, FieldSize.small.text] == [28, 8, 12])
-        #expect([FieldSize.large.height, FieldSize.large.inset, FieldSize.large.text] == [36, 10, 14] && Look.Step.display.points == 30)
+        #expect([FieldSize.regular.height, FieldSize.regular.inset] == [32, 10])
+        #expect([FieldSize.small.height, FieldSize.small.inset] == [28, 8])
+        #expect([FieldSize.large.height, FieldSize.large.inset] == [36, 10])
+        #expect([FieldSize.regular, .small, .large, .row].map(\.text) == [.label, .small, .body, .label])
     }
 
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
@@ -155,7 +157,6 @@ import Testing
         #expect([FieldSize.gap, FieldSize.mark, FieldSize.regular.textInset, FieldSize.small.textInset] == [6, 14, 11, 9])
         #expect([ButtonSize.mark, ButtonSize.markGap, ButtonSize.hintGap, ButtonSize.icon] == [14, 6, 8, 15])
         #expect(ButtonSize.hintOpacity == 0.7)
-        #expect(Look.Tracking.eyebrow == 0.2 && Look.Tracking.label == 0.12)
         #expect(Look.Timing.turn == 0.7 && Look.Timing.pulse == 1.2 && Look.Timing.skeletonDelay == 0.15)
         for look in [Look.light, Look.dark] {
             #expect(ButtonPaint(.destructive, ButtonState(busy: true), look: look).spinner == SpinnerInk(track: Tint(look.onError, alpha: 0.35), arc: Tint(look.onError)))

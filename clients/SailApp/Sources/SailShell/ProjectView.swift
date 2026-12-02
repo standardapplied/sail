@@ -507,7 +507,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         if !createsProject { action?.shortcut(empty.action == .newWorkspace ? "n" : "r", modifiers: .command, mono: mono) }
         return EmptyState(
             icon: empty.missing ? .layers : .box, title: empty.title, body: empty.body, actions: action.map { [$0] } ?? [], line: empty.line, lineFirst: !createsProject, missing: empty.missing, look: look,
-            titleFont: titleFont, mono: mono
+            titleFont: titleFont
         )
     }
 
@@ -517,7 +517,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     }
 
     private func micro(_ words: String) -> NSAttributedString {
-        PageColumn.micro(words, look: look, mono: mono)
+        PageColumn.micro(words, look: look)
     }
 
     /// New Workspace, in the head or the empty state.

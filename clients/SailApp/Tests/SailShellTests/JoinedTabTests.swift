@@ -339,7 +339,7 @@ import Testing
         let tab = try #require(strip.tabs.first)
         #expect(!tab.isHidden && tab.isSelected && !tab.shape.isHidden && tab.outline.isHidden, "one tab is not shown joined")
         #expect(tab.layer?.zPosition == 1, "the selected tab does not lie over its neighbours' feet")
-        #expect(tab.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .semibold), "the selected title is not semibold")
+        #expect(tab.label.font == NSFont.interface(.labelStrong), "the selected title is not semibold")
         #expect(tab.shape.fillColor == NSColor(Look.light.canvas).cgColor && tab.shapeInk.edge == nil)
         #expect(abs(Double(tab.pill.frame.minX) - 4) < 0.01 && abs(Double(tab.pill.frame.maxX) - (Double(tab.bounds.width) - 4)) < 0.01, "the rename's pill \(tab.pill.frame) is not 4 pt in from the tab's sides")
         let title = strip.convert(tab.label.frame, from: tab)
@@ -478,7 +478,7 @@ import Testing
                 let drawn = try #require(number, "\(label): no number drawn after the dot")
                 #expect(rightToLeft ? !grey.contains { $0 > dot.upperBound } : !grey.contains { $0 < dot.lowerBound }, "\(label): ink stands before the dot")
                 let gap = rightToLeft ? (dot.lowerBound - drawn - 1) / Self.countScale : (drawn - dot.upperBound - 1) / Self.countScale
-                let digit = String(rightToLeft ? String(tabs).last! : String(tabs).first!), wanted = 6 + Self.bearing(of: digit, mono.font(Look.Step.micro.points), trailing: rightToLeft)
+                let digit = String(rightToLeft ? String(tabs).last! : String(tabs).first!), wanted = 6 + Self.bearing(of: digit, mono.font(.key), trailing: rightToLeft)
                 #expect(abs(gap - wanted) <= 0.5, "\(label): the dot's core is \(gap) pt from the number's ink, not 6 pt and the digit's \(wanted - 6) pt bearing")
             }
         }

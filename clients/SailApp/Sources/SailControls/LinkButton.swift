@@ -11,8 +11,6 @@ public final class LinkButton: NSButton {
         didSet { paint() }
     }
 
-    private let points: Double
-
     /// New words are painted as the link's own.
     override public var title: String {
         didSet { if !painting { paint() } }
@@ -25,9 +23,8 @@ public final class LinkButton: NSButton {
         didSet { paint() }
     }
 
-    public init(_ title: String, points: Double = Look.Step.footnote.points, look: Look, target: AnyObject?, action: Selector?) {
+    public init(_ title: String, look: Look, target: AnyObject?, action: Selector?) {
         self.look = look
-        self.points = points
         super.init(frame: .zero)
         self.title = title
         self.target = target
@@ -56,7 +53,7 @@ public final class LinkButton: NSButton {
     private func paint() {
         painting = true
         defer { painting = false }
-        let font = NSFont.systemFont(ofSize: points, weight: .medium)
+        let font = NSFont.interface(.small.weighted(.medium))
         let cut = NSMutableParagraphStyle()
         cut.lineBreakMode = .byTruncatingTail
         cut.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
@@ -75,7 +72,7 @@ public final class LinkButton: NSButton {
         guard let cell else { return .zero }
         let words = cell.titleRect(forBounds: bounds)
         let drawn = min(Double(attributedTitle.size().width), Double(words.width))
-        let font = NSFont.systemFont(ofSize: points, weight: .medium)
+        let font = NSFont.interface(.small.weighted(.medium))
         let baseline = Double(words.minY) + (Double(words.height) - Double(font.ascender - font.descender)) / 2 + Double(font.ascender)
         let x = userInterfaceLayoutDirection == .rightToLeft ? Double(words.maxX) - drawn : Double(words.minX)
         return NSRect(x: x, y: isFlipped ? baseline + 3 : Double(bounds.height) - baseline - 4, width: drawn, height: 1)

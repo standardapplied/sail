@@ -14,18 +14,21 @@ public struct TitleFont {
         let url = directory.appending(path: Self.file)
         guard let found = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor], let descriptor = found.first
         else { throw .missing("no font in \(url.path)") }
-        let font = CTFontCreateWithFontDescriptor(descriptor, 12, nil)
+        let font = CTFontCreateWithFontDescriptor(descriptor, TextStyle.title.size, nil)
         let family = CTFontCopyFamilyName(font) as String
         let style = CTFontCopyName(font, kCTFontStyleNameKey).map { $0 as String } ?? ""
         guard family == Self.family, style == "Medium" else { throw .missing("\(url.path) is \(family) \(style), not \(Self.family) Medium") }
         self.descriptor = descriptor
     }
 
-    public func font(_ step: Look.Step) -> CTFont {
-        font(step.points)
+    /// The serif at one of its own styles' size: the face has the one weight.
+    public func font(_ style: TextStyle<TextFace.Serif>) -> CTFont {
+        CTFontCreateWithFontDescriptor(descriptor, style.size, nil)
     }
 
-    public func font(_ points: Double) -> CTFont {
-        CTFontCreateWithFontDescriptor(descriptor, points, nil)
+    /// A tooltip's words: the serif at the tooltip's own size, the one place the design sets the
+    /// serif at a size of the interface's.
+    public var tooltip: CTFont {
+        CTFontCreateWithFontDescriptor(descriptor, TooltipStyle.words.size, nil)
     }
 }

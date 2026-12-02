@@ -456,7 +456,7 @@ final class EmptyChat: NSView {
     init(_ harness: String, workspace: (project: String, name: String), ink: ChatInk, titles: TitleFont) {
         chip = HarnessChip(NewSessionWords.monogram(harness), ink: ink)
         super.init(frame: .zero)
-        title.attributedStringValue = ink.centred("Start a conversation in \(workspace.name)", titles.font(.title2) as NSFont, ink.look.text, line: 1.2)
+        title.attributedStringValue = ink.centred("Start a conversation in \(workspace.name)", titles.font(.title) as NSFont, ink.look.text, line: 1.2)
         addSubview(chip)
         addSubview(title)
     }
@@ -506,7 +506,7 @@ final class HarnessChip: NSView {
     }
 
     private var label: NSAttributedString {
-        Draw.text(letters, ink.mono.font(11, .semibold) as NSFont, Tint(ink.look.accentText), tracking: 0.04)
+        Draw.text(letters, ink.mono.font(TilePaint.letter) as NSFont, Tint(ink.look.accentText), tracking: 0.04)
     }
 
     var width: Double {

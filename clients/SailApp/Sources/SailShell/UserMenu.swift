@@ -206,7 +206,7 @@ package final class UserMenuView: NSView {
     init(look: Look, mono: LabelFont) {
         self.look = look
         self.mono = mono
-        segments = Segments(Appearance.allCases, chosen: .auto, step: .micro, height: ButtonSize.small.height, style: .menu, voice: "Appearance", look: look, said: \.said)
+        segments = Segments(Appearance.allCases, chosen: .auto, height: ButtonSize.small.height, style: .menu, voice: "Appearance", look: look, said: \.said)
         super.init(frame: .zero)
         for label in [name, detail] {
             label.lineBreakMode = .byTruncatingTail
@@ -404,10 +404,9 @@ package final class UserMenuView: NSView {
     }
 
     private func repaint() {
-        let micro = mono.font(Look.Step.micro.points, .regular) as NSFont
-        name.attributedStringValue = line(content.name, .systemFont(ofSize: Look.Step.body.points, weight: .semibold), look.text)
-        detail.attributedStringValue = line(content.detail ?? "", micro, look.textTertiary)
-        appearanceLabel.attributedStringValue = line("Appearance", .systemFont(ofSize: Look.Step.callout.points), look.text)
+        name.attributedStringValue = line(content.name, .interface(.body.weighted(.semibold)), look.text)
+        detail.attributedStringValue = line(content.detail ?? "", .interface(.small), look.textTertiary)
+        appearanceLabel.attributedStringValue = line("Appearance", .interface(.label), look.text)
         items.forEach { $0.look = look }
         segments.look = look
         needsLayout = true
@@ -437,7 +436,7 @@ package final class UserMenuView: NSView {
                 NSBezierPath(ovalIn: disc).fill()
             }
             let letter = NSAttributedString(string: initial, attributes: [
-                .font: NSFont.systemFont(ofSize: Look.Step.body.points, weight: .semibold), .foregroundColor: NSColor(mark.ink),
+                .font: NSFont.interface(.body.weighted(.semibold)), .foregroundColor: NSColor(mark.ink),
             ])
             let size = letter.size()
             letter.draw(at: NSPoint(x: disc.midX - size.width / 2, y: disc.midY - size.height / 2))

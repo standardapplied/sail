@@ -47,7 +47,7 @@ enum Bench {
     }
 
     static func run(fonts: URL) throws -> (met: Bool, said: String, figures: [String: Double]) {
-        let renderer = try TerminalRenderer(fonts: TerminalFonts(directory: fonts), points: 15, scale: 2)
+        let renderer = try TerminalRenderer(fonts: TerminalFonts(directory: fonts), points: FontLadder.standard, scale: 2)
         let screen = try Screen(size: grid, scrollbackBytes: 1 << 20, palette: .dark)
         let size = pixels(renderer.metrics)
         var cpu: [Duration] = []
@@ -99,7 +99,7 @@ enum Bench {
     /// A fresh renderer drawing `frame` a frame at a time, as the display does, until every glyph
     /// shows: each frame's CPU time and the bytes put into the atlases.
     private static func fill(_ frame: ScreenFrame, fonts: URL, size: PixelSize) throws -> (frames: [Duration], bytes: Int) {
-        let renderer = try TerminalRenderer(fonts: TerminalFonts(directory: fonts), points: 15, scale: 2)
+        let renderer = try TerminalRenderer(fonts: TerminalFonts(directory: fonts), points: FontLadder.standard, scale: 2)
         let before = renderer.atlasUploadBytes
         var frames: [Duration] = []
         repeat {

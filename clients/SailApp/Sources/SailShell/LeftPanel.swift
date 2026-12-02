@@ -138,7 +138,7 @@ package final class LeftPanel: NSView {
             addSubview(tile)
             addSubview(name)
         }
-        heading.font = .systemFont(ofSize: Look.Step.headline.points, weight: .semibold)
+        heading.font = .interface(.body.weighted(.semibold))
         heading.textColor = NSColor(look.text)
         heading.translatesAutoresizingMaskIntoConstraints = false
         addSubview(heading)
@@ -207,7 +207,7 @@ package final class LeftPanel: NSView {
         tryAgain.isHidden = !panel.tryAgain || panel.chosen.map(WorkspacesModel.isLocal) != true
         emptyLine.isHidden = panel.emptyLine == nil
         emptyLine.attributedStringValue = NSAttributedString(string: panel.emptyLine ?? "", attributes: [
-            .font: NSFont.systemFont(ofSize: Look.Step.footnote.points), .foregroundColor: NSColor(look.textTertiary),
+            .font: NSFont.interface(.small), .foregroundColor: NSColor(look.textTertiary),
         ])
         let was = list.chosen
         drawing = true

@@ -269,7 +269,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
             each.change.isEnabled = !busy
         }
         heading.attributedStringValue = Self.words(welcome.title, titleFont.font(.display) as NSFont, look.text, lineHeight: 1.1, tracking: -0.012)
-        lede.attributedStringValue = Self.words(welcome.lede, .systemFont(ofSize: Look.Step.callout.points), look.textSecondary, lineHeight: 1.5)
+        lede.attributedStringValue = Self.words(welcome.lede, .interface(.label), look.textSecondary, lineHeight: 1.5)
         for (field, shown) in [(addressField, screen == .address), (ticketField, screen == .ticket)] {
             field.isHidden = !shown
             guard shown, let words = welcome.field else { continue }
@@ -288,7 +288,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         note.show(welcome.note)
         showBanner(welcome.banner)
         said.isHidden = screen != .back || (welcome.said.isEmpty && welcome.cancelled == nil)
-        said.attributedStringValue = welcome.cancelled.map { NSAttributedString(string: $0, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.footnote.points), .foregroundColor: NSColor(look.textSecondary)]) }
+        said.attributedStringValue = welcome.cancelled.map { NSAttributedString(string: $0, attributes: [.font: NSFont.interface(.small), .foregroundColor: NSColor(look.textSecondary)]) }
             ?? refusalWords(welcome.said, look: look)
         announce(welcome.cancelled.map { [$0] } ?? (said.isHidden ? [] : welcome.said))
         for link in [toTerminals, toSignIn, toEnroll] {
@@ -358,12 +358,12 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         for link in [toTerminals, toSignIn, toEnroll] {
             link.look = look
         }
-        let words = NSFont.systemFont(ofSize: Look.Step.footnote.points)
+        let words = NSFont.interface(.small)
         for label in [before, after] {
             label.font = words
             label.textColor = NSColor(look.textTertiary)
         }
-        version.font = mono.font(Look.Step.micro.points, .regular) as NSFont
+        version.font = .interface(.micro)
         version.textColor = NSColor(look.textTertiary)
         render()
     }
@@ -408,7 +408,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         for label in [heading, lede, said] {
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        let space = Double((" " as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: Look.Step.footnote.points)]).width)
+        let space = Double((" " as NSString).size(withAttributes: [.font: NSFont.interface(.small)]).width)
         quietLine.pieces = [WordLine.Piece(before)] + [toTerminals, toSignIn, toEnroll, after].map { WordLine.Piece($0, gap: space) }
         column.orientation = .vertical
         column.alignment = .leading
@@ -441,7 +441,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
 /// the secondary ink.
 @MainActor
 func refusalWords(_ lines: [String], look: Look) -> NSAttributedString {
-    let words = NSMutableAttributedString(), font = NSFont.systemFont(ofSize: Look.Step.footnote.points)
+    let words = NSMutableAttributedString(), font = NSFont.interface(.small)
     for (index, line) in lines.enumerated() {
         let ink = NSColor(index == 0 ? Tint(look.error) : look.textSecondary)
         words.append(NSAttributedString(string: (index == 0 ? "" : "\n") + line, attributes: [.foregroundColor: ink, .font: font]))
@@ -517,7 +517,7 @@ package final class PlaneChip: NSView {
         layer?.backgroundColor = NSColor(look.surface).cgColor
         layer?.borderColor = NSColor(look.separator).cgColor
         cloud.image = MarkImage.image(.cloud, side: FieldSize.mark, ink: look.textSecondary, scale: Double(window?.backingScaleFactor ?? 2))
-        host.font = mono.font(Look.Step.footnote.points, .medium) as NSFont
+        host.font = mono.font(.code) as NSFont
         host.textColor = NSColor(look.text)
         change.look = look
         row.wordsChanged()
@@ -655,7 +655,7 @@ final class TouchNote: NSView {
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: leadingAnchor), row.trailingAnchor.constraint(equalTo: trailingAnchor),
             row.topAnchor.constraint(equalTo: topAnchor), row.bottomAnchor.constraint(equalTo: bottomAnchor),
-            icon.widthAnchor.constraint(equalToConstant: Look.Step.title3.points), icon.heightAnchor.constraint(equalToConstant: Look.Step.title3.points),
+            icon.widthAnchor.constraint(equalToConstant: TextStyle.heading.size), icon.heightAnchor.constraint(equalToConstant: TextStyle.heading.size),
         ])
         words.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         setAccessibilityElement(true)
@@ -683,9 +683,9 @@ final class TouchNote: NSView {
     private func paint() {
         layer?.backgroundColor = NSColor(look.surface).cgColor
         layer?.borderColor = NSColor(look.separator).cgColor
-        words.font = .systemFont(ofSize: Look.Step.footnote.points)
+        words.font = .interface(.small)
         words.textColor = NSColor(look.textSecondary)
-        let side = Look.Step.title3.points, scale = Double(window?.backingScaleFactor ?? 2)
+        let side = TextStyle.heading.size, scale = Double(window?.backingScaleFactor ?? 2)
         icon.image = MarkImage.image(shown?.created == true ? .check : .fingerprint, side: side, ink: look.text, scale: scale)
     }
 }

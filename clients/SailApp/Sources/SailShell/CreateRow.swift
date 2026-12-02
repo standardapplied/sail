@@ -118,7 +118,7 @@ final class CreateRow: NSView {
     private static func showLine(_ name: String, look: Look, target: Runs) -> NSStackView {
         let show = LinkButton("Show \(name)", look: look, target: target, action: #selector(Runs.show(_:)))
         let rest = NSTextField(labelWithAttributedString: NSAttributedString(string: "or choose another name.", attributes: [
-            .font: NSFont.systemFont(ofSize: Look.Step.footnote.points), .foregroundColor: NSColor(look.textTertiary),
+            .font: NSFont.interface(.small), .foregroundColor: NSColor(look.textTertiary),
         ]))
         rest.maximumNumberOfLines = 1
         rest.lineBreakMode = .byClipping

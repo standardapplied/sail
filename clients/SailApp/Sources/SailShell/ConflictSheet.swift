@@ -23,7 +23,7 @@ final class ConflictSheet: NSWindow {
     let yoursView = NSTextView(usingTextLayoutManager: true)
     private(set) var buttons: [SailButton] = []
     private let root = NSView()
-    private let heading: NSTextField
+    let heading: NSTextField
     private let detail: NSTextField
     private var heads: [NSTextField] = []
     private var rulers: [LineNumbers] = []
@@ -33,7 +33,7 @@ final class ConflictSheet: NSWindow {
 
     /// `theirsRead`: when the workspace's text was read, said beside it; `again` when Keep Mine met
     /// a newer file than the last sheet showed.
-    init(name: String, theirs: String, theirsRead: Date, yours: String, deleted: Bool, again: Bool = false, look: Look, mono: LabelFont) {
+    init(name: String, theirs: String, theirsRead: Date, yours: String, deleted: Bool, again: Bool = false, look: Look, mono: LabelFont, titleFont: TitleFont) {
         self.look = look
         self.mono = mono
         heading = NSTextField(labelWithString: deleted ? "\(name) was deleted on the workspace" : again ? "\(name) changed again on the workspace" : "\(name) changed on the workspace")
@@ -43,7 +43,7 @@ final class ConflictSheet: NSWindow {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 900, height: 560), styleMask: [.titled], backing: .buffered, defer: true)
         root.wantsLayer = true
         contentView = root
-        heading.font = .systemFont(ofSize: Look.Step.title3.points, weight: .semibold)
+        heading.font = titleFont.font(.heading)
         let lines = FilePane.differing(theirs, yours)
         let read = DateFormatter.localizedString(from: theirsRead, dateStyle: .none, timeStyle: .short)
         let theirsSide = side("Theirs", note: deleted ? "deleted" : "on the workspace, \(read)", text: theirs, in: theirsView, barred: lines.one)
@@ -90,12 +90,12 @@ final class ConflictSheet: NSWindow {
 
     private func side(_ title: String, note: String, text: String, in view: NSTextView, barred: IndexSet) -> NSView {
         let head = NSTextField(labelWithString: "\(title)  \(note)")
-        head.font = .systemFont(ofSize: Look.Step.callout.points, weight: .semibold)
+        head.font = .interface(.labelStrong)
         heads.append(head)
         view.isEditable = false
         view.isRichText = false
         view.drawsBackground = false
-        view.font = mono.font(12, .regular) as NSFont
+        view.font = mono.font(.code) as NSFont
         view.string = text
         view.isHorizontallyResizable = false
         view.autoresizingMask = [.width]
@@ -105,7 +105,6 @@ final class ConflictSheet: NSWindow {
         scroll.drawsBackground = false
         let ruler = LineNumbers(scrollView: scroll, orientation: .verticalRuler)
         ruler.editor = view
-        ruler.font = mono.font(11, .regular) as NSFont
         ruler.barred = barred
         scroll.verticalRulerView = ruler
         scroll.hasVerticalRuler = true

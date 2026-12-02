@@ -320,7 +320,7 @@ private final class PickerRows: NSView {
     override func draw(_: NSRect) {
         let inset = PickerList.padding + MenuRow.leading
         for head in heads {
-            let words = Draw.text(head.words, mono.font(Look.Step.caption.points) as NSFont, look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true), size = words.size()
+            let words = Draw.eyebrow(head.words, mono: mono, ink: look.textTertiary), size = words.size()
             let x = userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - inset - Double(size.width) : inset
             words.draw(at: NSPoint(x: x, y: head.top + PickerList.head - Double(size.height) - 4))
         }

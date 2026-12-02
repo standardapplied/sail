@@ -104,7 +104,7 @@ import Testing
         #expect(gap >= 6.5 && abs(title.midX - tab.bounds.midX) <= 0.5, "the chat's title \(title) is \(gap) pt from its icon (1b's 7 at least), centred in \(tab.bounds)")
         try desk.append("permission", to: ChatPaneTests.five)
         #expect(await RunnerTabTests.until { bench.strip.tabs.last?.mark == .needsYou })
-        #expect(tab.label.font == NSFont.systemFont(ofSize: Look.Step.callout.points, weight: .semibold))
+        #expect(tab.label.font == NSFont.interface(.labelStrong))
         let listed = try #require(bench.tabItems().last)
         #expect(listed.image?.isTemplate == false, "a chat's menu image is a template, so its mark has no colour")
         let bitmap = try #require(listed.image?.representations.first as? NSBitmapImageRep, "a chat's menu image is left to be drawn later")

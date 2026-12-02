@@ -321,6 +321,7 @@ final class Kit {
         case "keycap": keycaps()
         case "corner": corners()
         case "shadow": shadows()
+        case "type": types()
         case "spinner": spinners()
         case "mark": marks()
         case "row": listRows()
@@ -412,6 +413,21 @@ final class Kit {
         row("Corners · mark 4, control 6, panel 10, surface 16, full", steps.map { held("corner-\($0.0)", CornerSwatch(corner: $0.1, look: look)) }, spacing: 8)
     }
 
+    /// Every style of the one type scale, a row a face, each style naming itself in its own face,
+    /// size, weight and letter spacing.
+    private func types() {
+        types("titles", TextStyle<TextFace.Serif>.named) { name, style in Draw.text(name, self.title.font(style) as NSFont, self.look.text) }
+        types("interface", TextStyle<TextFace.Sans>.named) { name, style in Draw.text(name, .interface(style), self.look.text) }
+        types("mono", TextStyle<TextFace.Mono>.named) { name, style in
+            style == .eyebrow ? Draw.eyebrow(name, mono: self.mono, ink: self.look.text) : Draw.text(name, self.mono.font(style) as NSFont, self.look.text)
+        }
+    }
+
+    private func types<Face>(_ caption: String, _ styles: [(name: String, style: TextStyle<Face>)], set: (String, TextStyle<Face>) -> NSAttributedString) {
+        let specimens = styles.map { held("type-\($0.name)", NSTextField(labelWithAttributedString: set($0.name, $0.style))) }
+        row("Type · \(caption) · " + styles.map { "\($0.name) \(Int($0.style.size)) / \(Int($0.style.lineHeight))" }.joined(separator: ", "), specimens, spacing: 12)
+    }
+
     /// `state` as its square and its words say it, as one of this Mac's shells' rows sets them: the
     /// square, and the words after it but while running.
     private func stated(_ state: RunState) -> NSView {
@@ -419,7 +435,7 @@ final class Kit {
         square.paint(state, look: look)
         square.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: SidebarRowCell.square), square.heightAnchor.constraint(equalToConstant: SidebarRowCell.square)])
-        let words = state.words(Look.Step.footnote.points, look: look).map(NSTextField.init(labelWithAttributedString:))
+        let words = state.words(.small, look: look).map(NSTextField.init(labelWithAttributedString:))
         let stated = NSStackView(views: [square] + [words].compactMap { $0 })
         stated.spacing = SidebarRowCell.squareGap
         stated.alignment = .centerY
@@ -567,13 +583,13 @@ final class Kit {
     private func empties() {
         let anatomy = EmptyState(
             icon: .box, title: "No workspaces in harbor yet", body: "A workspace is your own copy of harbor on the runner.",
-            actions: [button("New Workspace", .primary, size: .small)], look: look, titleFont: title, mono: mono
+            actions: [button("New Workspace", .primary, size: .small)], look: look, titleFont: title
         )
         let check = button("Check Again", .secondary)
         check.shortcut("r", modifiers: .command, mono: mono)
         let missing = EmptyState(
             icon: .layers, title: "demo isn’t ready yet", body: "demo has no template yet. An admin builds demo’s template on the runner first; then you can create workspaces here.",
-            actions: [check], line: "signed in as ana · member · main.acme.dev", missing: true, look: look, titleFont: title, mono: mono
+            actions: [check], line: "signed in as ana · member · main.acme.dev", missing: true, look: look, titleFont: title
         )
         row("Anatomy · something missing", [held("empty-anatomy", EmptyFrame(anatomy, look: look)), held("empty-missing", EmptyFrame(missing, look: look))])
     }
@@ -620,9 +636,7 @@ final class Kit {
 
     /// A caption in mono capitals, and the specimens in a row under it.
     private func row(_ caption: String, _ added: [Specimen], showing views: [NSView]? = nil, spacing: Double = 2) {
-        let label = NSTextField(labelWithAttributedString: NSAttributedString(string: caption.uppercased(), attributes: [
-            .font: mono.font(Look.Step.caption.points, .regular) as NSFont, .foregroundColor: NSColor(look.textTertiary), .kern: 0.6,
-        ]))
+        let label = NSTextField(labelWithAttributedString: Draw.eyebrow(caption, mono: mono, ink: look.textTertiary))
         let line = NSStackView(views: views ?? added.map { $0.cell })
         line.spacing = spacing
         line.alignment = .centerY
@@ -808,10 +822,10 @@ final class SkeletonFrame: NSView {
 final class MinilistLine: NSStackView {
     init(_ name: String, state: RunState, look: Look, mono: LabelFont) {
         let title = NSTextField(labelWithAttributedString: NSAttributedString(string: name, attributes: [
-            .font: NSFont.systemFont(ofSize: 14, weight: .medium), .foregroundColor: NSColor(look.text),
+            .font: NSFont.interface(.body.weighted(.medium)), .foregroundColor: NSColor(look.text),
         ]))
         let instance = NSTextField(labelWithAttributedString: NSAttributedString(string: "harbor-\(name)", attributes: [
-            .font: mono.font(Look.Step.micro.points, .regular) as NSFont, .foregroundColor: NSColor(look.textTertiary),
+            .font: mono.font(.code) as NSFont, .foregroundColor: NSColor(look.textTertiary),
         ]))
         let words = NSStackView(views: [title, instance])
         words.orientation = .vertical
@@ -819,7 +833,7 @@ final class MinilistLine: NSStackView {
         words.spacing = 3
         words.widthAnchor.constraint(equalToConstant: 160).isActive = true
         super.init(frame: .zero)
-        setViews([words] + [state.words(Look.Step.callout.points, look: look).map(NSTextField.init(labelWithAttributedString:))].compactMap { $0 }, in: .leading)
+        setViews([words] + [state.words(.label, look: look).map(NSTextField.init(labelWithAttributedString:))].compactMap { $0 }, in: .leading)
         spacing = 0
         alignment = .centerY
         edgeInsets = NSEdgeInsets(top: 0, left: -2, bottom: 0, right: 0)

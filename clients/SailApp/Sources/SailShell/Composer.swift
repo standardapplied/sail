@@ -81,7 +81,7 @@ final class ComposerView: NSView {
         fieldScroll.autohidesScrollers = true
         fieldScroll.scrollerStyle = .overlay
         fieldScroll.drawsBackground = false
-        notice.font = .systemFont(ofSize: Look.Step.footnote.points)
+        notice.font = .interface(.small)
         notice.isHidden = true
         send.target = self
         send.action = #selector(sendPressed)
@@ -143,7 +143,7 @@ final class ComposerView: NSView {
         }
         showChips(queued)
         if let ended {
-            notice.attributedStringValue = Draw.text(ended, ink.mono.font(Look.Step.caption.points) as NSFont, ink.look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true)
+            notice.attributedStringValue = Draw.eyebrow(ended, mono: ink.mono, ink: ink.look.textTertiary)
             notice.tip = nil
         } else {
             notice.stringValue = line?.words ?? ""
@@ -348,10 +348,10 @@ final class QueuedChip: NSView {
         edge.lineWidth = Look.hairline
         layer?.addSublayer(edge)
         words.stringValue = "“\(said.split(whereSeparator: \.isNewline).joined(separator: " "))”"
-        words.font = .systemFont(ofSize: Look.Step.footnote.points)
+        words.font = .interface(.small)
         words.textColor = NSColor(ink.look.textSecondary)
         words.lineBreakMode = .byTruncatingTail
-        waits.font = .systemFont(ofSize: Look.Step.footnote.points)
+        waits.font = .interface(.small)
         waits.textColor = NSColor(ink.look.textTertiary)
         addSubview(words)
         addSubview(waits)

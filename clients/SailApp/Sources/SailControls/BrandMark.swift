@@ -95,11 +95,11 @@ public final class BrandMark: NSView {
     /// What the label says, as drawn: the eyebrow's capitals.
     var labelText: NSAttributedString? {
         guard case let .drawing(label?) = presentation else { return nil }
-        return Draw.text(label, mono.font(Look.Step.micro.points) as NSFont, look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true)
+        return Draw.eyebrow(label, mono: mono, ink: look.textTertiary)
     }
 
     private var labelHeight: Double {
-        let points = Look.Step.micro.points
+        let points = TextStyle.eyebrow.size
         return (TextLine.monoAscent * points).rounded() + (TextLine.monoDescent * points).rounded()
     }
 
@@ -128,7 +128,7 @@ public final class BrandMark: NSView {
     override public func draw(_: NSRect) {
         guard let labelText else { return }
         let ink = CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(labelText), .useGlyphPathBounds)
-        Draw.line(labelText, x: (Double(bounds.width) - Double(ink.width)) / 2 - Double(ink.minX), baseline: TextLine.baseline(top: markSide + Look.Space.l, points: Look.Step.micro.points))
+        Draw.line(labelText, x: (Double(bounds.width) - Double(ink.width)) / 2 - Double(ink.minX), baseline: TextLine.baseline(top: markSide + Look.Space.l, points: TextStyle.eyebrow.size))
     }
 
     override public func viewDidMoveToWindow() {

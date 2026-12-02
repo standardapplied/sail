@@ -313,7 +313,7 @@ public final class TabStrip: NSView {
     /// on its side toward the number, since a button's title does not draw a kern after an
     /// attachment; the title runs in the strip's direction, so the dot leads the number either way.
     private var countTitle: NSAttributedString {
-        let font = mono.font(Look.Step.micro.points) as NSFont
+        let font = mono.font(.key) as NSFont
         let number = NSAttributedString(string: String(tabs.count), attributes: [.font: font, .foregroundColor: NSColor(look.textSecondary)])
         guard needsYouHidden else { return number }
         let image = StateGlyph.needsYou(side: Self.countDot, room: Self.countDotGap - StateGlyph.reach(Self.countDot), rightToLeft: rightToLeft, look: look)
@@ -464,7 +464,7 @@ enum TabIcon {
     }
 
     private static func symbol(_ name: String) -> NSImage {
-        let configuration = NSImage.SymbolConfiguration(pointSize: Look.Step.callout.points, weight: .regular)
+        let configuration = NSImage.SymbolConfiguration(pointSize: TextStyle.label.size, weight: .regular)
         return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration) ?? NSImage()
     }
 
@@ -546,7 +546,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         for (index, part) in [shape, outline, pill].enumerated() {
             layer?.insertSublayer(part, at: UInt32(index))
         }
-        label.font = .systemFont(ofSize: Look.Step.callout.points)
+        label.font = .interface(.label)
         label.lineBreakMode = .byTruncatingMiddle
         label.alignment = .center
         close.target = self
@@ -609,7 +609,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
 
     /// A strip symbol at its size and weight, in `colour` (``SymbolInk``).
     static func symbol(_ name: String, accessibility: String, colour: Tint) -> NSImage {
-        SymbolInk.image(name, points: 11, weight: .medium, colour: colour, accessibility: accessibility)
+        SymbolInk.image(name, points: TextStyle.micro.size, weight: .medium, colour: colour, accessibility: accessibility)
     }
 
     func show(_ item: TabStrip.Item, selected: Bool, look: Look) {
@@ -765,7 +765,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         drawShape()
         let strong = isSelected || mark == .needsYou, loud = strong || mark == .unseenTurn
         label.textColor = NSColor(mark == .ended ? look.textTertiary : loud ? look.text : look.textSecondary)
-        let font = NSFont.systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .regular)
+        let font = NSFont.interface(strong ? .labelStrong : .label)
         if label.font != font { label.font = font }
         sign.stringValue = mark.sign ?? ""
         sign.font = font

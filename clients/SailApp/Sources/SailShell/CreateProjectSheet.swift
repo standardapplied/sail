@@ -96,7 +96,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         name = SailTextField(label: "Name", placeholder: "", help: NewProject.nameHelp, look: look, mono: mono)
         addRepo = LinkButton("Add Repository", look: look, target: nil, action: nil)
         agentsAgain = SailButton("Try Again", kind: .secondary, size: .small, look: look, target: nil, action: nil)
-        sizes = Segments(NewProject.Size.allCases, chosen: .medium, step: .footnote, height: Self.sizesHeight, look: look, said: \.rawValue)
+        sizes = Segments(NewProject.Size.allCases, chosen: .medium, height: Self.sizesHeight, look: look, said: \.rawValue)
         custom = [(NewProject.Part.cores, "Cores"), (.memory, "Memory (GB)"), (.disk, "Disk (GB)")].map { part, label in
             (part: part, field: SailTextField(label: label, placeholder: "", look: look, mono: mono))
         }
@@ -224,7 +224,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
             let remove = SailButton(icon: .close, label: "Remove Repository", kind: .quiet, size: .small, look: look, target: self, action: #selector(removeRepository(_:)))
             for field in [url, path] {
                 field.userInterfaceLayoutDirection = .leftToRight
-                field.field.font = mono.font(Look.Step.callout.points) as NSFont
+                field.field.font = mono.font(.code) as NSFont
                 field.field.delegate = self
             }
             remove.userInterfaceLayoutDirection = direction
@@ -258,7 +258,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         let lines = (checks.count + 1) / 2
         y += Double(lines) * AgentCheck.height + Double(max(lines - 1, 0)) * Self.rowGap + (lines > 0 ? Self.inner : 0)
         let unlisted = model.agentsUnlisted
-        agentsHelp.attributedStringValue = layout.text(unlisted ?? NewProject.agentsHelp, Look.Step.footnote, unlisted == nil ? look.textTertiary : Tint(look.error), wraps: true)
+        agentsHelp.attributedStringValue = layout.text(unlisted ?? NewProject.agentsHelp, .small, unlisted == nil ? look.textTertiary : Tint(look.error), wraps: true)
         y = layout.place(agentsHelp, x: x, y: y, width: width)
         guard unlisted != nil, model.agentsTryAgain else {
             agentsAgain.removeFromSuperview()
@@ -306,7 +306,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
             bottom = max(bottom, layout.place(field, x: x + Double(at) * (third + Self.rowGap), y: y, width: third))
         }
         y = customised ? bottom + Self.inner : y
-        sizeHelp.attributedStringValue = layout.text(model.sizeHelp, Look.Step.footnote, look.textTertiary, wraps: true)
+        sizeHelp.attributedStringValue = layout.text(model.sizeHelp, .small, look.textTertiary, wraps: true)
         return layout.place(sizeHelp, x: x, y: y, width: width)
     }
 
@@ -326,7 +326,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
     private func footer() -> Double {
         let buttons = Double(cancel.intrinsicContentSize.width + create.intrinsicContentSize.width) + Self.buttonGap
         let room = max(sheetWidth - 2 * Self.footer.sides - buttons - Self.footer.sides, 1)
-        footHelp.attributedStringValue = layout.text(NewProject.footHelp, Look.Step.footnote, look.textTertiary, wraps: true)
+        footHelp.attributedStringValue = layout.text(NewProject.footHelp, .small, look.textTertiary, wraps: true)
         let help = SheetLayout.height(footHelp, room), button = Double(create.intrinsicContentSize.height)
         return max(help, button) + 2 * Self.footer.vertical
     }
@@ -471,10 +471,9 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
 
     /// A group's mono eyebrow, set to the leading edge.
     private func eyebrow(_ words: String) -> NSAttributedString {
-        NSAttributedString(string: words.uppercased(), attributes: [
-            .font: mono.font(Look.Step.caption.points) as NSFont, .foregroundColor: NSColor(look.textTertiary), .kern: Look.Tracking.eyebrow * Look.Step.caption.points,
-            .paragraphStyle: layout.paragraph(wraps: false),
-        ])
+        let eyebrow = NSMutableAttributedString(attributedString: Draw.eyebrow(words, mono: mono, ink: look.textTertiary))
+        eyebrow.addAttribute(.paragraphStyle, value: layout.paragraph(wraps: false), range: NSRange(location: 0, length: eyebrow.length))
+        return eyebrow
     }
 
     private var layout: SheetLayout {
@@ -549,7 +548,7 @@ package final class AgentCheck: NSView {
         let x = leftToRight ? Self.padding : Double(bounds.width) - Self.padding - Self.box
         let box = NSRect(x: x, y: (Double(bounds.height) - Self.box) / 2, width: Self.box, height: Self.box)
         Draw.checkBox(box, checked: checked, radius: Look.Corner.mark, look: look)
-        let words = NSAttributedString(string: label, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(look.text)])
+        let words = NSAttributedString(string: label, attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor(look.text)])
         let size = words.size(), room = Double(bounds.width) - 3 * Self.padding - Self.box
         let textX = leftToRight ? Self.padding * 2 + Self.box : Double(bounds.width) - Self.padding * 2 - Self.box - min(Double(size.width), room)
         words.draw(with: NSRect(x: textX, y: (Double(bounds.height) - Double(size.height)) / 2, width: room, height: Double(size.height)), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])

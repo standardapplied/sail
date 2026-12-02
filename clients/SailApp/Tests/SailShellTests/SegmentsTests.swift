@@ -8,7 +8,7 @@ import Testing
 /// is enabled, its words faint while it is not.
 @MainActor @Suite(.serialized, .timeLimit(.minutes(1))) struct SegmentsTests {
     static func segments() -> Segments<String> {
-        let segments = Segments(["Terminal", "Chat"], chosen: "Terminal", step: .micro, height: 22, look: .light) { $0 }
+        let segments = Segments(["Terminal", "Chat"], chosen: "Terminal", height: 22, look: .light) { $0 }
         #expect(segments.fittingSize.height == 22, "before its frame it is \(segments.fittingSize.height) pt tall")
         segments.frame = NSRect(x: 0, y: 0, width: Double(segments.fittingSize.width), height: 22)
         return segments
@@ -23,7 +23,7 @@ import Testing
 
     @Test func eachSegmentIsAsWideAsTheLongestWordAndMirrors() {
         let segments = Self.segments()
-        let widest = ceil(Double(NSAttributedString(string: "Terminal", attributes: [.font: NSFont.systemFont(ofSize: Look.Step.micro.points, weight: .medium)]).size().width))
+        let widest = ceil(Double(NSAttributedString(string: "Terminal", attributes: [.font: NSFont.interface(.small.weighted(.medium))]).size().width))
         #expect(Double(segments.fittingSize.width) == 2 * (widest + 16) + 4)
         let rects = segments.rects
         #expect(rects.count == 2 && rects[0].width == rects[1].width && rects[0].minX == 2 && rects[0].maxX == rects[1].minX)
@@ -81,7 +81,7 @@ import Testing
     /// press lets go; the chosen one keeps its thumb; disabled, none answers.
     @Test(arguments: [Segments<String>.Style.pane, .menu])
     func aSegmentUnderThePointerTurnsOnlyItsWord(_ style: Segments<String>.Style) throws {
-        let look = Look.light, segments = Segments(["Terminal", "Chat"], chosen: "Terminal", step: .micro, height: 22, style: style, look: look) { $0 }
+        let look = Look.light, segments = Segments(["Terminal", "Chat"], chosen: "Terminal", height: 22, style: style, look: look) { $0 }
         segments.frame = NSRect(x: 0, y: 0, width: Double(segments.fittingSize.width), height: 22)
         let window = NSWindow(contentRect: segments.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView?.addSubview(segments)

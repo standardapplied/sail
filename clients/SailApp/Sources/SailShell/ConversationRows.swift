@@ -104,7 +104,7 @@ final class TextRow: RowView {
         self.ink = ink
         blocks = BlockStack(ink: ink)
         super.init(frame: .zero)
-        clipped.font = .systemFont(ofSize: Look.Step.footnote.points)
+        clipped.font = .interface(.small)
         clipped.textColor = NSColor(ink.look.textTertiary)
         clipped.isHidden = true
         addSubview(blocks)
@@ -151,12 +151,12 @@ final class ToolRow: RowView {
     init(ink: ChatInk) {
         self.ink = ink
         super.init(frame: .zero)
-        words.font = .systemFont(ofSize: 12.5, weight: .medium)
+        words.font = .interface(.small.weighted(.medium))
         words.textColor = NSColor(ink.look.text)
-        target.font = ink.codeFont(11.5)
+        target.font = ink.codeFont
         target.textColor = NSColor(ink.look.textSecondary)
         target.lineBreakMode = .byTruncatingTail
-        meta.font = ink.codeFont(11)
+        meta.font = ink.codeFont
         for view in [mark, words, target, meta] as [NSView] {
             addSubview(view)
         }
@@ -174,7 +174,7 @@ final class ToolRow: RowView {
         tip = target.stringValue.isEmpty ? nil : target.stringValue
         meta.stringValue = ChatWords.outcome(tool)
         meta.textColor = NSColor(tool.state == .failed ? Tint(ink.look.error) : ink.look.textTertiary)
-        mark.image = SymbolInk.image(ChatWords.symbol(tool.call.kind), points: 11, weight: .regular, colour: ink.look.textTertiary, accessibility: tool.call.words)
+        mark.image = SymbolInk.image(ChatWords.symbol(tool.call.kind), points: TextStyle.micro.size, weight: .regular, colour: ink.look.textTertiary, accessibility: tool.call.words)
         return true
     }
 
@@ -223,7 +223,7 @@ final class LineRow: RowView {
     }
 
     override func show(_ row: ChatModel.Row) -> Bool {
-        let font = NSFont.systemFont(ofSize: Look.Step.footnote.points), said = NSMutableAttributedString()
+        let font = NSFont.interface(.small), said = NSMutableAttributedString()
         func add(_ words: String, _ tint: Tint) {
             said.append(NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(tint), .paragraphStyle: ink.style(font, line: 1.5)]))
         }
@@ -269,10 +269,10 @@ final class SignedOutRow: RowView {
         self.host = host
         signIn = SailButton(ChatWords.signIn, kind: .secondary, size: .small, look: ink.look, target: nil, action: nil)
         super.init(frame: .zero)
-        words.font = .systemFont(ofSize: Look.Step.footnote.points)
+        words.font = .interface(.small)
         words.textColor = NSColor(ink.look.textSecondary)
         words.stringValue = ChatWords.signedOut(host?.conversation.agent.display ?? "")
-        mark.image = SymbolInk.image("person.crop.circle", points: 12, weight: .regular, colour: ink.look.textTertiary, accessibility: words.stringValue)
+        mark.image = SymbolInk.image("person.crop.circle", points: TextStyle.small.size, weight: .regular, colour: ink.look.textTertiary, accessibility: words.stringValue)
         signIn.target = self
         signIn.action = #selector(pressed)
         for view in [mark, words, signIn] as [NSView] {
@@ -322,12 +322,12 @@ final class WorkingLine: Fitted {
     init(ink: ChatInk) {
         super.init(frame: .zero)
         wantsLayer = true
-        words.font = .systemFont(ofSize: 12.5)
+        words.font = .interface(.small)
         words.textColor = NSColor(ink.look.textSecondary)
-        target.font = ink.codeFont(11.5)
+        target.font = ink.codeFont
         target.textColor = NSColor(ink.look.textSecondary)
         target.lineBreakMode = .byTruncatingTail
-        time.font = ink.codeFont(11)
+        time.font = ink.codeFont
         time.textColor = NSColor(ink.look.textTertiary)
         for (index, dot) in dots.enumerated() {
             dot.frame = CGRect(x: Double(index) * 8, y: 8, width: 5, height: 5)

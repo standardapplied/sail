@@ -12,7 +12,7 @@ public enum InlineCode {
 
     /// Code among words in `font`: in `mono` where there is one, on the look's hover fill.
     public static func attributes(_ font: NSFont, mono: LabelFont?, look: Look) -> [NSAttributedString.Key: Any] {
-        [.font: mono.map { $0.font(Double(font.pointSize) - 1.5, .regular) as NSFont } ?? font, wash: NSColor(look.fillHover)]
+        [.font: mono.map { $0.font(.code) as NSFont } ?? font, wash: NSColor(look.fillHover)]
     }
 
     /// Room after the character at `index`, as before code and after its last character.
@@ -124,9 +124,9 @@ public final class SaidText: NSView {
         let found = command.map { (words.string as NSString).range(of: $0) } ?? NSRange(location: NSNotFound, length: 0)
         self.command = found.location == NSNotFound ? nil : command
         if self.command != nil {
-            let font = words.attribute(.font, at: found.location, effectiveRange: nil) as? NSFont ?? .systemFont(ofSize: Look.Step.callout.points)
+            let font = words.attribute(.font, at: found.location, effectiveRange: nil) as? NSFont ?? .interface(.label)
             var room = words.attributes(at: found.upperBound - 1, effectiveRange: nil)
-            room[.font] = NSFont.systemFont(ofSize: 1)
+            room[.font] = NSFont.spacer
             room[.kern] = 2 * Self.copyGap + Double(copyControl.intrinsicContentSize.width)
             room[Self.room] = true
             marked.insert(NSAttributedString(string: "\u{202F}", attributes: room), at: found.upperBound)

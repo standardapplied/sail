@@ -119,6 +119,19 @@ import Testing
         }
     }
 
+    /// A button's label is its size's style, in semibold where its paint is strong (the primary and
+    /// the destructive) and regular everywhere else: the weights of `label-strong` and `label`.
+    @Test func aButtonsLabelIsItsSizesStyleAtItsPaintsWeight() {
+        func font(_ kind: ButtonKind, _ size: ButtonSize) -> NSFont {
+            SailButton("Open", kind: kind, size: size, look: .light, target: nil, action: nil).labelFont
+        }
+        #expect(font(.primary, .regular) == NSFont.interface(.labelStrong) && font(.destructive, .regular) == NSFont.interface(.labelStrong))
+        for kind in [ButtonKind.secondary, .quiet, .destructiveQuiet] {
+            #expect(font(kind, .regular) == NSFont.interface(.label), "\(kind) is not regular")
+        }
+        #expect(font(.primary, .small) == NSFont.interface(.small.weighted(.semibold)) && font(.secondary, .large) == NSFont.interface(.body))
+    }
+
     /// R2-8: a default that is not primary, a destructive sheet's Cancel, is drawn focused with no
     /// keyboard focus, as Full Keyboard Access off leaves it: the halo shows which button Return
     /// presses. A primary default is not, and neither is any button in a window not key.
@@ -1119,7 +1132,7 @@ import Testing
         let made = { (body: String) in
             EmptyState(
                 icon: .terminal, title: "No shells open", body: body, actions: [SailButton("New Shell", kind: .primary, look: .light, target: nil, action: nil)], look: .light,
-                titleFont: try TitleFont(directory: Self.fonts), mono: try Self.mono()
+                titleFont: try TitleFont(directory: Self.fonts)
             ).frames(width: 600)
         }
         let bare = try made(""), bodied = try made("A line.")

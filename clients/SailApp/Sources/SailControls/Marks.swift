@@ -62,10 +62,10 @@ package final class StateSquare: NSView {
 }
 
 extension RunState {
-    /// The state in the kit's words where a row says it, `points` big, in the system font: crimson
+    /// The state in the kit's words where a row says it, set in `style`: crimson
     /// when failed, else the tertiary ink; nil while running, the ordinary state.
-    package func words(_ points: Double, look: Look) -> NSAttributedString? {
-        said.map { Draw.text($0, .systemFont(ofSize: points), RunPaint(self, look: look).text) }
+    package func words(_ style: NSFont.InterfaceStyle, look: Look) -> NSAttributedString? {
+        said.map { Draw.text($0, .interface(style), RunPaint(self, look: look).text) }
     }
 }
 
@@ -99,7 +99,7 @@ public final class Keycap: NSView {
     }
 
     private var label: NSAttributedString {
-        Draw.text(key, mono.font(Look.Step.caption.points) as NSFont, look.textSecondary)
+        Draw.text(key, mono.font(.key) as NSFont, look.textSecondary)
     }
 
     /// Mast's kbd: 3 by 5 pt padding around a 10 pt line, a 1 pt edge and a 2 pt foot.
@@ -118,7 +118,7 @@ public final class Keycap: NSView {
         edge.windingRule = .evenOdd
         NSColor(look.separatorStrong).setFill()
         edge.fill()
-        let label = self.label, points = Look.Step.caption.points
+        let label = self.label, points = TextStyle.key.size
         Draw.line(label, x: ((bounds.width - label.size().width) / 2).rounded(), baseline: TextLine.baseline(top: Double(inner.minY) + 3, points: points, lineHeight: points))
     }
 }
@@ -143,7 +143,7 @@ public final class Initial: NSView {
     private let mark: KeyPath<Look, InkMark>
 
     public init(
-        _ name: String, side: Double = 20, font: NSFont = .systemFont(ofSize: Look.Step.caption.points, weight: .semibold), mark: KeyPath<Look, InkMark> = \.avatar, look: Look
+        _ name: String, side: Double = 20, font: NSFont = .interface(.micro.weighted(.semibold)), mark: KeyPath<Look, InkMark> = \.avatar, look: Look
     ) {
         self.name = name
         self.look = look

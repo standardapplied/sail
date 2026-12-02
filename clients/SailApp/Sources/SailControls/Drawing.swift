@@ -131,12 +131,15 @@ package enum Draw {
         text.draw(at: NSPoint(x: x, y: TextLine.snapped(baseline, scale: max(scale, 1)) - Double(font?.ascender ?? 0)))
     }
 
-    /// `text` set in `font` and `ink`, letter-spaced `tracking` ems, upper-cased when `upper`.
-    package static func text(_ text: String, _ font: NSFont, _ ink: Tint, tracking: Double = 0, upper: Bool = false) -> NSAttributedString {
-        NSAttributedString(
-            string: upper ? text.uppercased() : text,
-            attributes: [.font: font, .foregroundColor: NSColor(ink), .kern: tracking * Double(font.pointSize)]
-        )
+    /// `text` set in `font` and `ink`, letter-spaced `tracking` ems.
+    package static func text(_ text: String, _ font: NSFont, _ ink: Tint, tracking: Double = 0) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor(ink), .kern: tracking * Double(font.pointSize)])
+    }
+
+    /// `words` as the one eyebrow, a section's or a field's label: in capitals, in the eyebrow's
+    /// face, weight and letter spacing. Every eyebrow is made here, so the three never part.
+    package static func eyebrow(_ words: String, mono: LabelFont, ink: Tint) -> NSAttributedString {
+        text(words.uppercased(), mono.font(.eyebrow) as NSFont, ink, tracking: TextStyle.eyebrow.tracking)
     }
 
     /// A disclosure's chevron filling `rect`: down while open, else pointing along the line, mirrored

@@ -6,6 +6,7 @@
 package ai.singlr.sail;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.engine.Child;
@@ -78,9 +79,9 @@ class CiRulesTest {
       }
       """;
   private static final String HELD =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -139,6 +140,12 @@ class CiRulesTest {
                   + " (clients/SailKit/Sources/SailDesign/Look.swift), never a number: what a"
                   + " duration, a delay, an interval, a period, a count of seconds, an asyncAfter"
                   + " deadline or a sleep is given."),
+          Map.entry(
+              "type",
+              "Text is set by a style's name, TextStyle.*"
+                  + " (clients/SailKit/Sources/SailDesign/TextStyle.swift, the contract in"
+                  + " clients/DESIGN.md): never a system font, a font by name or from a descriptor,"
+                  + " a Core Text font or a font resized, and never a size written as a number."),
           Map.entry(
               "function-lines",
               "A function is at most 80 code lines (lines that are not blank and not only a comment):"
@@ -617,6 +624,71 @@ class CiRulesTest {
             /// A panel's corner is 10 pt: cornerRadius = 10.
             """),
         Arguments.of(
+            "type",
+            PANE,
+            """
+            label.font = .systemFont(ofSize: 13)
+            label.font = NSFont.systemFont(ofSize: side, weight: .semibold)
+            count.font = .monospacedDigitSystemFont(ofSize: size, weight: .regular)
+            title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+            let face = NSFont(name: "Menlo", size: side)
+            target.font = ink.codeFont(11.5)
+            let hint = mono.font(10, .regular) as NSFont
+            mark.image = SymbolInk.image(name, points: 11, weight: .medium)
+            let symbol = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+            let menu = NSFont.menuFont(ofSize: 12)
+            let initial = CTFontCreateCopyWithAttributes(titleFont.font(.title), 24, nil, nil)
+            let odd = CTFontCreateWithFontDescriptor(descriptor, side, nil)
+            let fallback = CTFontCreateWithName("Menlo" as CFString, style.size, nil)
+            let strong = NSFont(descriptor: font.fontDescriptor, size: font.pointSize)
+            let near = font.withSize(12.5)
+            let grown = NSFontManager.shared.convert(font, toSize: 14)
+            let fixed = NSFont.userFixedPitchFont(ofSize: side)
+            let said = NSFont.messageFont(ofSize: Self.points)
+            let made = NSFont.init(name: "Menlo", size: 12)
+            let words = Text("a").font(.system(size: 13))
+            let plain = NSFont.systemFont(ofSize: 0)
+            let split = NSFont.systemFont(
+            """,
+            List.of(
+                "1: systemFont(ofSize: 13",
+                "2: systemFont(ofSize: side",
+                "3: monospacedDigitSystemFont(ofSize: size",
+                "4: boldSystemFont(ofSize: NSFont.systemFontSize",
+                "5: NSFont(name:",
+                "6: codeFont(11.5",
+                "7: .font(10",
+                "8: points: 11",
+                "9: pointSize: 13",
+                "10: menuFont(ofSize: 12",
+                "11: CTFontCreateCopyWithAttributes",
+                "12: CTFontCreateWithFontDescriptor",
+                "13: CTFontCreateWithName",
+                "14: NSFont(descriptor:",
+                "15: .withSize",
+                "16: toSize:",
+                "17: userFixedPitchFont(ofSize: side",
+                "18: messageFont(ofSize: Self.points",
+                "19: NSFont.init(name:",
+                "20: .system(size:",
+                "21: systemFont(ofSize: 0",
+                "22: systemFont"),
+            """
+            label.font = .interface(.label)
+            count.font = .digits(.micro)
+            let hint = mono.font(.key) as NSFont
+            title.font = titleFont.font(.title)
+            target.font = ink.codeFont
+            let menu = NSFont.menuFont(ofSize: 0)
+            terminal = try TerminalView(fonts: fonts, points: points)
+            let baseline = TextLine.baseline(top: 4, points: TextStyle.key.size)
+            if points == 12 { return }
+            let used = CTFontCreateForString(faces.font(style), grapheme as CFString, range)
+            let slanted = font.stressed(strong: false, emphasis: true)
+            let said = "systemFont(ofSize: 13)"
+            /// The label is 13 pt: systemFont(ofSize: 13).
+            """),
+        Arguments.of(
             "function-lines",
             KIT,
             function("long", 79, ""),
@@ -741,6 +813,45 @@ class CiRulesTest {
     var held = sh("ci/rules", "run", "tokens", "colours", "components", "lists");
 
     assertEquals(0, held.exit(), held.out() + held.err());
+  }
+
+  @Test
+  void onlyTheInterfacesFaceMakesAFontByItsSize() throws Exception {
+    write(
+        "clients/SailApp/Sources/SailLook/InterfaceFont.swift",
+        "let font = NSFont.systemFont(ofSize: style.size); let spacer = NSFont.systemFont(ofSize: 1)\n");
+
+    var held = sh("ci/rules", "run", "type");
+
+    assertEquals(0, held.exit(), held.out() + held.err());
+  }
+
+  @Test
+  void theFacesReadFromFilesMakeACoreTextFontAndNothingElse() throws Exception {
+    var made = "let font = CTFontCreateWithFontDescriptor(descriptor, style.size, nil)\n";
+    for (var maker : List.of("LabelFont", "TitleFont", "TerminalFonts")) {
+      write("clients/SailApp/Sources/SailLook/" + maker + ".swift", made);
+    }
+
+    var held = sh("ci/rules", "run", "type");
+
+    assertEquals(0, held.exit(), held.out() + held.err());
+
+    write(
+        "clients/SailApp/Sources/SailLook/LabelFont.swift",
+        made + "let other = NSFont.systemFont(ofSize: 12)\n");
+    write("clients/SailApp/Sources/SailLook/Colours.swift", made);
+
+    var found = sh("ci/rules", "run", "type");
+
+    assertEquals(1, found.exit(), found.out() + found.err());
+    assertTrue(
+        found.out().contains("SailLook/LabelFont.swift:2: type: systemFont(ofSize: 12"),
+        found.out());
+    assertTrue(
+        found.out().contains("SailLook/Colours.swift:1: type: CTFontCreateWithFontDescriptor"),
+        found.out());
+    assertFalse(found.out().contains("LabelFont.swift:1:"), found.out());
   }
 
   @Test
@@ -1018,6 +1129,7 @@ class CiRulesTest {
                     "colours (on)",
                     "depth (on)",
                     "motion (on)",
+                    "type (on)",
                     "changes (on)",
                     "comments (not yet on)",
                     "sleeps (not yet on)",

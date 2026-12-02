@@ -257,7 +257,7 @@ final class Reached: Sendable {
         let (welcome, window) = try Self.shown(RecordedServer([]))
         defer { window.orderOut(nil) }
         let half = 0.5 / Double(window.backingScaleFactor)
-        let space = Double((" " as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: Look.Step.footnote.points)]).width)
+        let space = Double((" " as NSString).size(withAttributes: [.font: NSFont.interface(.small)]).width)
         let plane = try ControlPlane(address: "sail.example.com")
         let screens = [Welcome(plane: nil, person: nil, on: .mac), Welcome(plane: plane, person: nil, on: .mac), Welcome(plane: plane, person: RememberedSignIn(handle: "mara", name: "Mara Quill"), on: .mac)]
         for screen in screens {

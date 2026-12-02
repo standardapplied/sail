@@ -631,8 +631,8 @@ package final class NewSessionView: NSView {
         hairlines = []
         boxWidth = width
         let edge = Look.hairline, inner = width - 2 * (Self.padding + edge)
-        let title = NSMutableAttributedString(attributedString: Self.text(NewSessionWords.title(workspace).lead, .systemFont(ofSize: Look.Step.callout.points, weight: .semibold), look.text, direction: direction))
-        title.append(Self.text(" " + NewSessionWords.title(workspace).place, .systemFont(ofSize: Look.Step.callout.points), look.textTertiary, direction: direction))
+        let title = NSMutableAttributedString(attributedString: Self.text(NewSessionWords.title(workspace).lead, .interface(.labelStrong), look.text, direction: direction))
+        title.append(Self.text(" " + NewSessionWords.title(workspace).place, .interface(.label), look.textTertiary, direction: direction))
         setAccessibilityLabel(title.string)
         var y = edge + 12
         y = place(Self.label(title.cut(.byTruncatingTail)), x: edge + Self.padding, y: y, width: inner) + 10
@@ -661,9 +661,9 @@ package final class NewSessionView: NSView {
         case let .refused(sentence, remedy, shell):
             hairlines.append(y)
             y += 12
-            y = place(Self.wrapping(sentence, .systemFont(ofSize: Look.Step.callout.points), look.text, width: inner, direction: direction), x: edge + Self.padding, y: y, width: inner)
+            y = place(Self.wrapping(sentence, .interface(.label), look.text, width: inner, direction: direction), x: edge + Self.padding, y: y, width: inner)
             if let remedy {
-                y = place(Self.wrapping(remedy, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary, width: inner, direction: direction), x: edge + Self.padding, y: y + 10, width: inner)
+                y = place(Self.wrapping(remedy, .interface(.small), look.textTertiary, width: inner, direction: direction), x: edge + Self.padding, y: y + 10, width: inner)
             }
             y += 12
             said(line, y: &y, width: width)
@@ -750,7 +750,7 @@ package final class NewSessionView: NSView {
         guard case let .harness(harness) = panel.chosen, let offer = panel.offer(harness) else { return top }
         hairlines.append(top)
         let edge = Look.hairline, x = edge + Self.padding, inner = width - 2 * x
-        let eyebrow = Self.label(Draw.text(offer.display, mono.font(Look.Step.caption.points) as NSFont, look.textTertiary, tracking: Look.Tracking.eyebrow, upper: true).cut(.byTruncatingTail))
+        let eyebrow = Self.label(Draw.eyebrow(offer.display, mono: mono, ink: look.textTertiary).cut(.byTruncatingTail))
         var y = place(eyebrow, x: x, y: top + 12, width: min(Double(eyebrow.fittingSize.width), inner)) + Self.gap
         if case let .refused(refusal) = panel.readiness {
             y = place(said(refusal.message, width: inner), x: x, y: y, width: inner)
@@ -827,12 +827,12 @@ package final class NewSessionView: NSView {
     private func help(_ words: String, warns: Bool, x: Double, y: Double, width: Double) -> Double {
         guard warns else { return place(quiet(words, width: width), x: x, y: y, width: width) }
         warned = words
-        let warn = Self.wrapping(words, .systemFont(ofSize: Look.Step.footnote.points), Tint(look.warning), width: width, direction: direction, lineHeight: Self.about)
+        let warn = Self.wrapping(words, .interface(.small), Tint(look.warning), width: width, direction: direction, lineHeight: Self.about)
         return place(warn, x: x, y: y, width: width)
     }
 
     private func lineLabel(_ words: String) -> NSTextField {
-        Self.label(Self.text(words, .systemFont(ofSize: Look.Step.footnote.points), look.textSecondary, direction: direction).cut(.byTruncatingTail))
+        Self.label(Self.text(words, .interface(.small), look.textSecondary, direction: direction).cut(.byTruncatingTail))
     }
 
     /// `words` as a line's label at `x`, centred on a small button's height at `y`.
@@ -869,7 +869,7 @@ package final class NewSessionView: NSView {
         placeLabel(NewSessionWords.mode, x: x, y: y)
         let title = offered.first { $0.mode == mode }?.label ?? mode
         guard offered.count > 1 else {
-            let value = Self.label(Self.text(title, .systemFont(ofSize: ButtonSize.small.label), look.text, direction: direction).cut(.byTruncatingTail)), size = value.fittingSize
+            let value = Self.label(Self.text(title, .interface(ButtonSize.small.label), look.text, direction: direction).cut(.byTruncatingTail)), size = value.fittingSize
             value.frame = mirrored(NSRect(x: after, y: y + (ButtonSize.small.height - Double(size.height)) / 2, width: min(Double(size.width), room), height: Double(size.height)))
             value.setAccessibilityLabel(name)
             value.setAccessibilityValue(title)
@@ -893,7 +893,7 @@ package final class NewSessionView: NSView {
     /// line ends.
     private func formLine(_ forms: [SessionForm], form: SessionForm, x: Double, after: Double, y: Double, room: Double) -> Double {
         placeLabel(NewSessionWords.form, x: x, y: y)
-        let segments = Segments(NewSessionWords.formsShown(forms), chosen: form, step: .micro, height: ButtonSize.small.height, look: look) { NewSessionWords.formWord($0) }
+        let segments = Segments(NewSessionWords.formsShown(forms), chosen: form, height: ButtonSize.small.height, look: look) { NewSessionWords.formWord($0) }
         segments.userInterfaceLayoutDirection = direction
         segments.frame = mirrored(Self.spanning(x: after, y: y, room: room))
         segments.onChoose = { [weak self] form in self?.on(.form(form)) }
@@ -937,13 +937,13 @@ package final class NewSessionView: NSView {
     private func quietLine(_ said: String, failed: Bool = false, y: inout Double, width: Double) {
         let edge = Look.hairline, start = edge + Self.padding, room = width - 2 * start
         hairlines.append(y)
-        let words = Self.wrapping(said, .systemFont(ofSize: Look.Step.footnote.points), failed ? Tint(look.error) : look.textSecondary, width: room, direction: direction)
+        let words = Self.wrapping(said, .interface(.small), failed ? Tint(look.error) : look.textSecondary, width: room, direction: direction)
         y = place(words, x: start, y: y + 7, width: room) + 8
     }
 
     /// The foot's keys, quiet mono, ordered in the box's own direction whatever was typed.
     private func hint(_ words: String) -> NSTextField {
-        Self.label(Self.text(words, mono.font(Look.Step.micro.points, .regular) as NSFont, look.textTertiary, direction: direction, writing: direction == .rightToLeft ? .rightToLeft : .leftToRight).cut(.byTruncatingTail))
+        Self.label(Self.text(words, mono.font(.key) as NSFont, look.textTertiary, direction: direction, writing: direction == .rightToLeft ? .rightToLeft : .leftToRight).cut(.byTruncatingTail))
     }
 
     /// The foot at `y`: the keys, as `hint` words them for the room the button leaves, at its leading
@@ -974,11 +974,11 @@ package final class NewSessionView: NSView {
     }
 
     private func said(_ words: String, failed: Bool = false, width: Double) -> NSTextField {
-        Self.wrapping(words, .systemFont(ofSize: Look.Step.footnote.points), failed ? Tint(look.error) : look.textSecondary, width: width, direction: direction, lineHeight: Self.about)
+        Self.wrapping(words, .interface(.small), failed ? Tint(look.error) : look.textSecondary, width: width, direction: direction, lineHeight: Self.about)
     }
 
     private func quiet(_ words: String, width: Double) -> NSTextField {
-        Self.wrapping(words, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary, width: width, direction: direction, lineHeight: Self.about)
+        Self.wrapping(words, .interface(.small), look.textTertiary, width: width, direction: direction, lineHeight: Self.about)
     }
 
     /// `rect`, laid out left to right in the box, turned about its middle right to left.
@@ -1113,7 +1113,7 @@ package final class NewSessionRow: NSView {
         self.mono = mono
         self.direction = direction
         name = NewSessionView.label(NSAttributedString())
-        line = NewSessionView.label(NewSessionView.text(said, .systemFont(ofSize: Look.Step.footnote.points), look.textTertiary, direction: direction).cut(.byTruncatingTail))
+        line = NewSessionView.label(NewSessionView.text(said, .interface(.small), look.textTertiary, direction: direction).cut(.byTruncatingTail))
         super.init(frame: .zero)
         addSubview(name)
         addSubview(line)
@@ -1149,7 +1149,7 @@ package final class NewSessionRow: NSView {
 
     private func named() {
         let strong = RowPaint(RowState(chosen: chosen, hovered: hovered)).strong
-        name.attributedStringValue = NewSessionView.text(words, .systemFont(ofSize: Look.Step.callout.points, weight: strong ? .semibold : .medium), off ? look.textTertiary : look.text, direction: direction).cut(.byTruncatingTail)
+        name.attributedStringValue = NewSessionView.text(words, .interface(strong ? .labelStrong : .label.weighted(.medium)), off ? look.textTertiary : look.text, direction: direction).cut(.byTruncatingTail)
     }
 
     /// The tile 8 pt in, the name over its line after it, the check's room at the end; mirrored
@@ -1191,7 +1191,7 @@ package final class NewSessionRow: NSView {
         Draw.box(box, radius: Look.Corner.control, fill: well.fill, edge: well.edge)
         switch tile {
         case let .monogram(letters):
-            let text = Draw.text(letters, mono.font(Look.Step.micro.points, .semibold) as NSFont, ink), size = text.size()
+            let text = Draw.text(letters, mono.font(TilePaint.letter) as NSFont, ink), size = text.size()
             text.draw(at: NSPoint(x: Double(box.midX) - Double(size.width) / 2, y: Double(box.midY) - Double(size.height) / 2))
         case let .icon(icon):
             Draw.icon(icon, in: box.insetBy(dx: (Self.tile - Self.check) / 2, dy: (Self.tile - Self.check) / 2), ink: ink)
