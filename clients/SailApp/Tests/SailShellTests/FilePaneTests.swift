@@ -241,19 +241,16 @@ import Testing
     @Test func thePanesTitleMirrorsRightToLeftAndBack() async throws {
         let (_, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
         #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
-        func name() -> NSTextField? {
-            pane.subviews.flatMap { [$0] + $0.subviews }.compactMap { $0 as? NSTextField }.first { $0.stringValue == "tide.ts" }
-        }
+        let header = pane.header
         bench.userInterfaceLayoutDirection = .rightToLeft
         bench.apply()
         bench.layoutSubtreeIfNeeded()
-        let right = try #require(name())
-        #expect(right.frame.minX > pane.bounds.midX && right.alignment == .right, "right to left, the name at \(right.frame) reads from the left")
+        #expect(header.name.frame.minX > header.bounds.midX && header.name.alignment == .right, "right to left, the name at \(header.name.frame) reads from the left")
+        #expect(header.close.frame.maxX < header.name.frame.minX, "right to left, Close at \(header.close.frame) is not before the name")
         bench.userInterfaceLayoutDirection = .leftToRight
         bench.apply()
         bench.layoutSubtreeIfNeeded()
-        let left = try #require(name())
-        #expect(left.frame.maxX < pane.bounds.midX && left.alignment == .left, "back left to right, the name at \(left.frame) stayed mirrored")
+        #expect(header.name.frame.maxX < header.bounds.midX && header.name.alignment == .left, "back left to right, the name at \(header.name.frame) stayed mirrored")
     }
 
     /// Every shown surface as laid out: its kind, its frame in `root`, and a text field's alignment,
@@ -274,14 +271,15 @@ import Testing
         #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
         bench.layoutSubtreeIfNeeded()
         let before = Self.layout(of: bench, in: bench)
-        let chrome = { pane.subviews.flatMap { [$0] + $0.subviews }.filter { !$0.isHidden && ($0 is NSTextField || $0 is SailButton) && $0.frame.minY < FilePane.titleHeight + FilePane.lineHeight } }
-        let leftToRight = chrome().map { ($0, $0.convert($0.bounds, to: pane)) }
+        let chrome = { (pane.subviews + pane.header.subviews).filter { !$0.isHidden && ($0 is NSTextField || $0 is SailButton) && $0.frame.minY < FilePane.lineHeight } }
+        let mirror = { (view: NSView) in view.superview === pane.header ? pane.header : pane }
+        let leftToRight = chrome().map { ($0, $0.convert($0.bounds, to: mirror($0))) }
         bench.userInterfaceLayoutDirection = .rightToLeft
         bench.apply()
         bench.layoutSubtreeIfNeeded()
         for (view, frame) in leftToRight {
-            let mirrored = view.convert(view.bounds, to: pane)
-            #expect(abs(Double(mirrored.minX) - (Double(pane.bounds.width) - Double(frame.maxX))) < 1, "right to left, \(type(of: view)) at \(mirrored) does not mirror \(frame)")
+            let within = mirror(view), mirrored = view.convert(view.bounds, to: within)
+            #expect(abs(Double(mirrored.minX) - (Double(within.bounds.width) - Double(frame.maxX))) < 1, "right to left, \(type(of: view)) at \(mirrored) does not mirror \(frame)")
         }
         bench.userInterfaceLayoutDirection = .leftToRight
         bench.apply()
@@ -289,6 +287,184 @@ import Testing
         let after = Self.layout(of: bench, in: bench)
         let moved = zip(before, after).filter { $0 != $1 }.map { "\($0.0) became \($0.1)" }
         #expect(moved.isEmpty && before.count == after.count, "back left to right, surfaces kept the other direction's layout: \(moved.prefix(8))")
+    }
+
+    /// The open file's header stands in the bar's one row, over the file pane's column and level
+    /// with the files panel's head, the pane's divider running up through the bar; the pane's text
+    /// starts directly under the bar, nothing of a second header in it; Close there closes the file
+    /// and takes the header out of the bar.
+    @Test func theFilesHeaderStandsInTheBarsRowOverItsPane() async throws {
+        let (_, _, bench, _, pane) = try await Self.opened(Array("one\n".utf8))
+        #expect(await RunnerTabTests.until(10) { pane.editor.isEditable })
+        bench.layoutSubtreeIfNeeded()
+        let bar = bench.bar, header = pane.header
+        try #require(header.superview === bar && bar.fileHeader === header, "the header is not in the bar")
+        let inWindow = { (view: NSView) in view.convert(view.bounds, to: nil) }
+        let row = inWindow(bar), head = inWindow(header), column = inWindow(pane), root = inWindow(bar.root)
+        #expect(abs(Double(head.maxY - row.maxY)) < 0.5 && abs(Double(head.height) - (WorkbenchBar.height - Look.hairline)) < 0.5, "the header at \(head) is not the bar's row \(row)")
+        #expect(Double(head.minX) >= Double(column.minX) + 11.5 && Double(head.maxX) <= Double(column.maxX) - 11.5, "the header at \(head) is not in the pane's column \(column)")
+        #expect(abs(Double(inWindow(header.name).midY - root.midY)) < 1, "the file's name at \(inWindow(header.name)) is not level with the files head's \(root)")
+        #expect(abs(Double(column.maxY - row.minY)) < 0.5, "the pane starts at \(column.maxY), not under the bar at \(row.minY)")
+        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] }), line = try #require(bar.fileColumn?.line, "no divider line in the bar")
+        let divider = inWindow(view.fileDivider), drawn = Double(bar.convert(NSPoint(x: line, y: 0), to: nil).x)
+        #expect(drawn > Double(divider.minX) && drawn + 1 < Double(divider.maxX), "the bar's line at \(drawn) is not the divider's \(divider)")
+        let inPane = Self.descendants(of: pane)
+        #expect(!inPane.contains { ($0 as? NSTextField)?.stringValue == "tide.ts" } && !inPane.contains { ($0 as? SailButton)?.title == "Close" || $0 === header.close }, "a second header stands in the pane")
+        #expect(Double(pane.scroll.frame.minY) == 0, "the text starts \(pane.scroll.frame.minY) pt into the pane")
+        #expect(NSApp.sendAction(try #require(header.close.action), to: header.close.target, from: header.close), "Close reached nothing")
+        #expect(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane } == nil && header.superview == nil && bar.fileHeader == nil, "Close left the file or its header")
+    }
+
+    /// The bar's row narrowed: the session's line is cut first, at its end, whole on hover; then
+    /// the file's folder, at its head; the file's name last; Close is whole at every width.
+    @Test func aNarrowRowCutsTheLineThenTheFoldersThenTheName() throws {
+        let bar = WorkbenchBar(ink: ChatInk(look: .light, mono: try LabelFont(directory: LookTests.fonts)))
+        let header = FileHeader(look: .light)
+        header.title(folder: "clients/SailApp/Sources/SailShell/", file: "WorkbenchFilePane.swift", path: "/home/dev/workspace/clients/SailApp/Sources/SailShell/WorkbenchFilePane.swift")
+        bar.show(BarWords(place: "Claude Code · a-workspace-with-a-long-name · a-project-with-a-long-name · started 1:19 PM"))
+        bar.fileHeader = header
+        func laid(width: Double, column: Double) -> (place: Bool, folder: Bool, name: Bool) {
+            bar.frame = NSRect(x: 0, y: 0, width: width, height: WorkbenchBar.height)
+            let start = bar.userInterfaceLayoutDirection == .rightToLeft ? 0 : width - column
+            bar.fileColumn = WorkbenchBar.FileColumn(minX: start, maxX: start + column, line: start == 0 ? column + 2.5 : start - 3.5)
+            bar.layoutSubtreeIfNeeded()
+            header.layoutSubtreeIfNeeded()
+            let close = header.close.alignmentRect(forFrame: header.close.frame)
+            #expect(!header.close.isHidden && close.minX >= 0 && close.maxX <= header.bounds.width + 0.5 && close.width >= header.close.intrinsicContentSize.width - 0.5, "at \(width) with \(column) for the file, Close at \(close) in \(header.bounds)")
+            func cut(_ label: NSTextField) -> Bool { label.isHidden || Double(label.frame.width) < Double(FilePane.measured(label).width) - 0.5 }
+            return (cut(bar.place), cut(header.folder), cut(header.name))
+        }
+        let wide = laid(width: 1600, column: 700)
+        #expect(!wide.place && !wide.folder && !wide.name, "wide, something is cut: \(wide)")
+        let line = laid(width: 1000, column: 600)
+        #expect(line.place && !line.folder && !line.name, "the line is not cut first: \(line)")
+        #expect(bar.place.tip == "Claude Code · a-workspace-with-a-long-name · a-project-with-a-long-name · started 1:19 PM" && bar.place.tooltip?.shows == true, "the cut line does not say itself whole")
+        let folder = laid(width: 800, column: 400)
+        #expect(folder.place && folder.folder && !folder.name, "the folder is not cut before the name: \(folder)")
+        let name = laid(width: 500, column: 160)
+        #expect(name.folder && name.name, "the name is whole in no room: \(name)")
+        bar.userInterfaceLayoutDirection = .rightToLeft
+        let mirrored = laid(width: 800, column: 400)
+        #expect(mirrored == folder && header.frame.maxX < bar.place.frame.minX, "right to left, the header at \(header.frame) is not before the line \(bar.place.frame): \(mirrored)")
+    }
+
+    /// A file slides in from the files panel's side over the terminals, its header fading in the
+    /// bar, the keys in its text as before; the terminal beside it is laid out once, as the slide
+    /// ends (its completion), so its grid takes one resize. Closed, it slides out, the terminal
+    /// laid out once more as it ends and given the keys at once.
+    @Test func aFileSlidesInAndOutAndTheTerminalIsLaidOutOnceAtTheEnd() async throws {
+        let reduced = Motion.shared.reduced
+        defer { Motion.shared.reduced = reduced }
+        let (bench, panel, view, file) = try await Self.slideReady(motion: true)
+        let terminal = try #require(bench.focused)
+        let resized = Self.frameChanges(of: terminal.terminal)
+        defer { NotificationCenter.default.removeObserver(resized.observer) }
+        let before = terminal.frame
+        #expect(panel.openFile(FileName(file)))
+        let pane = try #require(view.filePane), slide = try #require(view.fileSlide, "no slide as the file opened")
+        bench.layoutSubtreeIfNeeded()
+        #expect(slide.opening && slide.moving && pane.header.layer?.animation(forKey: "slide") != nil && pane.layer?.mask != nil, "the pane does not slide in")
+        #expect(terminal.frame == before && resized.count() == 0 && view.fileDivider.isHidden, "the terminal moved during the slide: \(terminal.frame), \(resized.count()) changes")
+        #expect(Double(pane.frame.maxX) <= view.files.map { Double($0.frame.minX) } ?? .infinity && pane.frame.minX > before.minX && bench.window?.firstResponder === pane.editor, "the pane at \(pane.frame) is not at its place with the keys")
+        slide.finish()
+        bench.layoutSubtreeIfNeeded()
+        #expect(view.fileSlide == nil && pane.layer?.animation(forKey: "slide") == nil && pane.layer?.mask == nil && !view.fileDivider.isHidden, "the slide did not end")
+        #expect(resized.count() == 1 && terminal.frame.maxX <= pane.frame.minX, "the terminal was laid out \(resized.count()) times, at \(terminal.frame)")
+        #expect(bench.filePaneShown?.sliding == false && bench.bar.fileHeader === pane.header && bench.window?.firstResponder === pane.editor, "the slide's end moved the keys")
+        pane.closePressed()
+        let out = try #require(view.fileSlide, "no slide as the file closed")
+        #expect(!out.opening && out.moving && view.filePane === pane && bench.window?.firstResponder === terminal.terminal && resized.count() == 1, "the close did not slide with the keys in the terminal")
+        out.finish()
+        bench.layoutSubtreeIfNeeded()
+        #expect(view.filePane == nil && pane.superview == nil && bench.bar.fileHeader == nil && resized.count() == 2 && terminal.frame.width == before.width, "the close ended at \(terminal.frame) after \(resized.count()) layouts")
+    }
+
+    /// A second open, or a close, during a slide puts it at its end at once and lands cleanly: one
+    /// pane, the last file asked, its header the bar's; closing it mid-slide and opening it again
+    /// leaves no half-open pane.
+    @Test func anOpenOrACloseDuringASlideLandsCleanly() async throws {
+        let reduced = Motion.shared.reduced
+        defer { Motion.shared.reduced = reduced }
+        let (bench, panel, view, file) = try await Self.slideReady(motion: true)
+        let other = FilesPanelTests.root + "/b.ts"
+        #expect(panel.openFile(FileName(file)))
+        let first = try #require(view.filePane), opening = try #require(view.fileSlide)
+        #expect(panel.openFile(FileName(other)))
+        let second = try #require(view.filePane)
+        #expect(second !== first && first.superview == nil && !opening.moving && view.fileSlide?.opening == true, "the second open did not land")
+        #expect(view.subviews.filter { $0 is FilePane } == [second] && bench.bar.fileHeader === second.header && first.layer?.animation(forKey: "slide") == nil, "a half-open pane stayed")
+        second.closePressed()
+        #expect(view.fileSlide?.opening == false && view.filePane === second, "the close during the slide did not slide out")
+        #expect(panel.openFile(FileName(other)))
+        let third = try #require(view.filePane)
+        view.fileSlide?.finish()
+        bench.layoutSubtreeIfNeeded()
+        #expect(third !== second && second.superview == nil && view.subviews.filter { $0 is FilePane } == [third] && !third.isHidden && view.fileSlide == nil, "opening during the close left \(view.subviews.filter { $0 is FilePane })")
+        #expect(third.layer?.animation(forKey: "slide") == nil && third.layer?.mask == nil && bench.bar.fileHeader === third.header && bench.window?.firstResponder === third.editor)
+    }
+
+    /// Under Reduce Motion a file opens and closes at once: no slide, the terminal laid out once
+    /// for each; so too where no one sees the window.
+    @Test func underReduceMotionAFileOpensAndClosesWithoutMotion() async throws {
+        let reduced = Motion.shared.reduced
+        defer { Motion.shared.reduced = reduced }
+        let (bench, panel, view, file) = try await Self.slideReady(motion: false)
+        let terminal = try #require(bench.focused)
+        let resized = Self.frameChanges(of: terminal.terminal)
+        defer { NotificationCenter.default.removeObserver(resized.observer) }
+        #expect(panel.openFile(FileName(file)))
+        let pane = try #require(view.filePane)
+        bench.layoutSubtreeIfNeeded()
+        #expect(view.fileSlide == nil && pane.layer?.animation(forKey: "slide") == nil && !view.fileDivider.isHidden && resized.count() == 1, "the file slid in under Reduce Motion")
+        pane.closePressed()
+        bench.layoutSubtreeIfNeeded()
+        #expect(view.fileSlide == nil && view.filePane == nil && resized.count() == 2, "the file slid out under Reduce Motion")
+        Motion.shared.reduced = false
+        bench.windowSeen = { _ in false }
+        #expect(panel.openFile(FileName(file)))
+        #expect(view.fileSlide == nil && view.filePane != nil, "the file slid in a window no one sees")
+    }
+
+    /// A workbench with two files to open, its window taken as seen and motion as `motion` says:
+    /// the caller puts ``Motion`` back.
+    static func slideReady(motion: Bool) async throws -> (WorkbenchView, FilesPanel, TabView, String) {
+        let door = try FakeRunnerDoor(person: "uday")
+        let entry = { (name: String) in FileEntry(name: FileName(name), kind: .known(.file), target: .known(.none), size: 4, mtimeNanos: 0, mode: 0o100644) }
+        door.setFolder(FilesPanelTests.root, [entry("a.ts"), entry("b.ts")])
+        for name in ["a.ts", "b.ts"] { door.setFile(FilesPanelTests.root + "/" + name, Array("one\n".utf8)) }
+        let (shell, bench) = try FilesPanelTests.shell(door, width: 1180)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        bench.removeFromSuperview()
+        window.contentView = bench
+        windows.append(window)
+        bench.setFrameSize(NSSize(width: 1180, height: 600))
+        bench.windowSeen = { _ in true }
+        Motion.shared.reduced = !motion
+        _ = (shell, door)
+        bench.toggleFiles(nil)
+        let panel = try #require(FilesPanelTests.panel(bench))
+        #expect(await RunnerTabTests.until(10) { panel.list.numberOfRows == 2 }, "the tree never listed its root")
+        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
+        return (bench, panel, view, FilesPanelTests.root + "/a.ts")
+    }
+
+    /// How many times `view`'s frame changed from now on: each a layout its terminal grid follows.
+    static func frameChanges(of view: NSView) -> (observer: NSObjectProtocol, count: @MainActor () -> Int) {
+        let counted = Counted()
+        view.postsFrameChangedNotifications = true
+        let observer = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: view, queue: nil) { _ in
+            MainActor.assumeIsolated { counted.value += 1 }
+        }
+        return (observer, { counted.value })
+    }
+
+    @MainActor final class Counted {
+        var value = 0
+    }
+
+    /// Every view under `view`, deepest last.
+    static func descendants(of view: NSView) -> [NSView] {
+        view.subviews.flatMap { [$0] + descendants(of: $0) }
     }
 
     /// The one line's rule holds for the tree's line as for the pane's: narrow, its words keep their

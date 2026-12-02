@@ -261,7 +261,7 @@ extension Driver {
         }
         if let name = step.fileOpen {
             guard workbench.openFile(at: Self.filesPath(name)) else { return (false, "no file row \(name) to open") }
-            let opened = await waitForState(step.seconds ?? 10) { pane() != nil }
+            let opened = await waitForState(step.seconds ?? 10) { pane()?.sliding == false }
             return (opened, "the file pane: \(pane().map { "\($0.text.utf8.count) bytes" } ?? "none")")
         }
         if let text = step.fileShows {

@@ -139,9 +139,11 @@ public struct FileTree: Sendable {
         self.init(folder: folder, root: root, home: home, onThisMac: true, openedAt: opened)
     }
 
+    /// A `root` asked above ``top`` (a root kept, restored or typed) is never had: the folder instead.
     private init(folder: FileName, root: FileName?, home: String, onThisMac: Bool, openedAt opened: Double) {
         self.folder = folder
-        self.root = root ?? folder
+        let top = Self.top(folder: folder, home: home, onThisMac: onThisMac)
+        self.root = root.flatMap { $0 == top || $0.isUnder(top) ? $0 : nil } ?? folder
         self.home = home
         self.onThisMac = onThisMac
         expanded = [self.root]
@@ -156,16 +158,21 @@ public struct FileTree: Sendable {
     }
 
     /// The highest folder the tree may be rooted at: the workspace's home on the runner, whose host
-    /// refuses any path above it; this disk's top on this Mac.
+    /// refuses any path above it; the workspace's own folder on this Mac, whose source reads nothing
+    /// outside it.
     public var top: FileName {
-        onThisMac ? "/" : FileName(home)
+        Self.top(folder: folder, home: home, onThisMac: onThisMac)
+    }
+
+    private static func top(folder: FileName, home: String, onThisMac: Bool) -> FileName {
+        onThisMac ? folder : FileName(home)
     }
 
     /// The folder holding the root asked for, which Up One Level roots the tree at, so two quick
     /// clicks climb two levels; nil at ``top``.
     public var up: FileName? {
         let asked = rooting ?? root
-        return asked == top ? nil : asked.holder
+        return asked.isUnder(top) ? asked.holder : nil
     }
 
     /// The folder asked to be the root, until its listing comes.
@@ -547,11 +554,6 @@ extension FileName {
     public var holder: FileName? {
         guard bytes.count > 1, let slash = bytes.lastIndex(of: 0x2F) else { return nil }
         return FileName(slash == 0 ? [0x2F] : Array(bytes[..<slash]))
-    }
-
-    /// The nearest folder, this one or one above it, that holds `path` or is it.
-    public func nearest(holding path: FileName) -> FileName {
-        sequence(first: self, next: \.holder).first { path == $0 || path.isUnder($0) } ?? "/"
     }
 
     /// What the path of every entry in this folder starts with: the folder and a slash, which the

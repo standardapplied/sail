@@ -75,9 +75,9 @@ final class FilesPanel: NSView {
     package let scroll: QuietScrollView
     package let line: FilesLineView
     private let castShadow: PopShadowView
-    /// Where the tree is read from, made at each open to reach the root asked (nil: the tree's
-    /// own): the workspace's files on the runner, or a folder on this Mac.
-    var source: @MainActor (FileName?) -> any FilesSource
+    /// Where the tree is read from, made at each open: the workspace's files on the runner, or its
+    /// folder on this Mac.
+    var source: @MainActor () -> any FilesSource
     /// A tree as each open starts it, at the panel's seconds then.
     private let freshTree: (FileName?, Double) -> FileTree
     /// The root the rows were last drawn from.
@@ -136,29 +136,26 @@ final class FilesPanel: NSView {
     ) {
         self.init(
             project: project, workspace: workspace, place: .runner(project: project, name: workspace),
-            source: { _ in FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned())) },
+            source: { FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned())) },
             tree: { FileTree(root: $0 ?? root, openedAt: $1) }, look: look, mono: mono, titleFont: titleFont, clock: clock
         )
     }
 
     /// The files of `local`, a workspace of this Mac's, read and changed on this Mac's disk with
     /// `home` the person's by its real path, by the same frames and rules as a runner's: from
-    /// `root` when one was opened as the root, else from its folder, read through the nearest
-    /// folder holding both, so its file pane and a terminal's paths stay in reach.
+    /// `root` when one was opened as the root inside its folder, else from the folder, and never
+    /// above it: its source reads nothing outside the folder.
     convenience init(local: LocalWorkspace, root: FileName? = nil, home: String, look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double = FilesPanel.monotonic) {
         let folder = FileName(local.path)
         self.init(
             project: "", workspace: local.name, place: .local(local),
-            source: { root in
-                let reach = (root ?? folder).nearest(holding: folder)
-                return LocalFiles(folder: reach.shown, named: reach == folder ? local.name : LocalWorkspaces.shown(reach.shown, home: home), home: home)
-            },
+            source: { LocalFiles(folder: local.path, named: local.name, home: home) },
             tree: { FileTree(folder: folder, root: $0 ?? root, home: home, openedAt: $1) }, look: look, mono: mono, titleFont: titleFont, clock: clock
         )
     }
 
     private init(
-        project: String, workspace: String, place: FilesPlace, source: @escaping @MainActor (FileName?) -> any FilesSource, tree: @escaping (FileName?, Double) -> FileTree,
+        project: String, workspace: String, place: FilesPlace, source: @escaping @MainActor () -> any FilesSource, tree: @escaping (FileName?, Double) -> FileTree,
         look: Look, mono: LabelFont, titleFont: TitleFont, clock: @escaping @MainActor () -> Double
     ) {
         self.project = project
@@ -233,7 +230,7 @@ final class FilesPanel: NSView {
     func open() {
         guard session == nil else { return }
         openedAt = CACurrentMediaTime()
-        let session = source(tree.rooting ?? tree.root)
+        let session = source()
         self.session = session
         listening = Task { [weak self] in
             for await event in session.events {
@@ -1072,41 +1069,23 @@ extension FilesPanel {
     // MARK: The root
 
     /// Why Up One Level is off, nil while it is on: the connection not had, in the line's words,
-    /// or the root asked for at the top, the workspace's home or this Mac's disk.
+    /// or the root asked for at the top, the workspace's home on the runner, its folder on this Mac.
     var upOff: String? {
         guard admitted else { return FilesLine.state(of: phase, workspace: workspace) ?? "Connecting to \(workspace)'s files." }
-        guard tree.up == nil else { return nil }
-        return tree.onThisMac ? "At the top of this Mac." : "At the top of \(workspace)."
+        return tree.up == nil ? "At the top of \(workspace)." : nil
     }
 
     /// Open as Root and Up One Level: `path` asked to be the root, the tree as it is until it is
-    /// listed (``FileTree/reroot(_:)``), refused in the line. A tree of this Mac's walked up past
-    /// its source's folder is read through a source that reaches it, the tree kept meanwhile.
+    /// listed (``FileTree/reroot(_:)``); one the source refuses (above a folder of this Mac's) is
+    /// said in the line.
     func reroot(_ path: FileName) {
         acts()
         guard admitted else {
             refused = notConnected
             return refresh()
         }
-        let frames = tree.reroot(path)
-        guard session?.reaches(path) != false else { return reach() }
-        send(frames)
+        send(tree.reroot(path))
         refresh()
-    }
-
-    /// The source let go for one that reaches the root asked, as a connection had again: what
-    /// awaited the old one is given up, a lookup unsaid, and the tree lists what it shows again.
-    private func reach() {
-        listening?.cancel()
-        listening = nil
-        session?.close()
-        session = nil
-        if let given = lookup {
-            lookup = nil
-            given.done(.nothing)
-        }
-        heard(.phase(.connecting))
-        open()
     }
 
     /// The tree has a new root: an open name field closes, and the rows are drawn from its top, the

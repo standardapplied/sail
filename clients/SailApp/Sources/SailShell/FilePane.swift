@@ -6,12 +6,12 @@ import SailTerminalWire
 
 /// A workspace's file, open beside its terminals: typed in at once once whole (no mode), written
 /// only by ⌘S, following the file while clean and never replacing typed text by itself (the spec
-/// `sail-app-reads-a-file-and-opens-it-at-a-line-from-the-terminal`). Its title is the path, the
-/// folder quiet, with a 6 pt dot while unsaved; under it the one line when the file changed or went
-/// underneath; then the text, or the sentence saying why there is none.
+/// `sail-app-reads-a-file-and-opens-it-at-a-line-from-the-terminal`). Its title (``FileHeader``)
+/// stands in the workbench's bar over the pane, so the pane starts with the one line when the file
+/// changed or went underneath; then the text, or the sentence saying why there is none.
 @MainActor
 final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
-    static let titleHeight = 30.0, lineHeight = 30.0, points = 12.0, barFor = 10.0, updatedFor = 3.0
+    static let lineHeight = 30.0, points = 12.0, barFor = 10.0, updatedFor = 3.0
 
     /// Its model, read and acted on only here: outside the pane what it holds is asked by the
     /// accessors below, whether it is unsaved only through ``unsaved``, which decides an edit no
@@ -35,7 +35,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     var onShowTerminal: @MainActor () -> Void = {}
     /// Whether it covers the terminals (a tab too narrow for both): Show Terminal is in its title.
     var covering = false {
-        didSet { if covering != oldValue { showTerminal.isHidden = !covering; needsLayout = true } }
+        didSet { if covering != oldValue { header.covering = covering } }
     }
 
     /// The version the watch is to hold the file at moved.
@@ -53,13 +53,8 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// would stand as a second rule beside the files panel's separator.
     let scroll: QuietScrollView
     private let mono: LabelFont
-    private let titleBar = NSView()
-    private let folderLabel = NSTextField(labelWithString: "")
-    private let nameLabel = NSTextField(labelWithString: "")
-    private let dot = NSView()
-    private let status = NSTextField(labelWithString: "")
-    private let close: SailButton
-    private let showTerminal: SailButton
+    /// Its title, which the workbench sets in its bar over the pane's column.
+    let header: FileHeader
     private let note = NSTextField(labelWithString: "")
     private let compare: SailButton
     private let discard: SailButton
@@ -99,8 +94,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         self.look = look
         self.mono = mono
         editor = PaneTextView(usingTextLayoutManager: true)
-        close = SailButton(icon: .close, label: "Close", size: .small, look: look, target: nil, action: nil)
-        showTerminal = SailButton("Show Terminal", kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        header = FileHeader(look: look)
         compare = SailButton("Compare", kind: .quiet, size: .small, look: look, target: nil, action: nil)
         discard = SailButton("Discard Mine", kind: .quiet, size: .small, look: look, target: nil, action: nil)
         copyPath = SailButton("Copy Path", kind: .secondary, size: .small, look: look, target: nil, action: nil)
@@ -122,25 +116,20 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
 
     /// Mirrored right to left, its title and line laid out again the way they now read.
     override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
-        didSet { if userInterfaceLayoutDirection != oldValue { needsLayout = true } }
+        didSet {
+            guard userInterfaceLayoutDirection != oldValue else { return }
+            header.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            needsLayout = true
+        }
     }
 
     private func build() {
         editor.userInterfaceLayoutDirection = .leftToRight
-        folderLabel.lineBreakMode = .byTruncatingHead
-        nameLabel.lineBreakMode = .byTruncatingMiddle
         title()
-        dot.wantsLayer = true
-        dot.layer?.cornerRadius = 3
-        dot.isHidden = true
-        dot.setAccessibilityElement(true)
-        dot.setAccessibilityLabel("Unsaved")
-        for view in [folderLabel, nameLabel, dot, status, showTerminal, close] as [NSView] { titleBar.addSubview(view) }
-        showTerminal.isHidden = true
-        showTerminal.target = self
-        showTerminal.action = #selector(showTerminalPressed)
-        close.target = self
-        close.action = #selector(closePressed)
+        header.showTerminal.target = self
+        header.showTerminal.action = #selector(showTerminalPressed)
+        header.close.target = self
+        header.close.action = #selector(closePressed)
         compare.target = self
         compare.action = #selector(comparePressed)
         discard.target = self
@@ -171,7 +160,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         scroll.rulersVisible = true
         numbers.editor = editor
         numbers.font = mono.font(11, .regular) as NSFont
-        for view in [titleBar, note, compare, discard, scroll, sentence, copyPath] as [NSView] { addSubview(view) }
+        for view in [note, compare, discard, scroll, sentence, copyPath] as [NSView] { addSubview(view) }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         show()
@@ -180,10 +169,8 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// The title as the file is named now: its folder quiet, its name.
     private func title() {
         let path = file.path.shown, cut = path.lastIndex(of: "/").map { path.index(after: $0) } ?? path.startIndex
-        folderLabel.stringValue = String(path[..<cut]).replacingOccurrences(of: "/home/dev/workspace/", with: "")
-        nameLabel.stringValue = file.name
+        header.title(folder: String(path[..<cut]).replacingOccurrences(of: "/home/dev/workspace/", with: ""), file: file.name, path: path)
         setAccessibilityLabel(file.name)
-        needsLayout = true
     }
 
     /// The person moved or renamed the file in the app (M59): the pane follows it to `path`, its text
@@ -479,7 +466,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
 
     /// The title's status words, empty while there are none.
     var statusWords: String {
-        status.stringValue
+        header.statusWords
     }
 
     /// A terminal or the tree took the keys: the file no longer counts as holding them.
@@ -762,15 +749,11 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             if file.note != .none { said = nil }
         }
         let unsaved = !file.clean
-        if dot.isHidden == unsaved {
-            dot.isHidden = !unsaved
+        if header.unsaved != unsaved {
+            header.unsaved = unsaved
             onUnsaved(unsaved)
         }
-        if file.clean, let at = updatedAt, clock() - at < Self.updatedFor {
-            status.stringValue = "Updated just now"
-        } else {
-            status.stringValue = ""
-        }
+        header.statusWords = file.clean && updatedAt.map { clock() - $0 < Self.updatedFor } == true ? "Updated just now" : ""
         sayNote()
         compare.isHidden = file.note != .changed || said != nil
         discard.isHidden = !(file.note == .changed || file.note == .deletedWhileTyped) || said != nil
@@ -794,23 +777,20 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
 
     private func paint() {
         layer?.backgroundColor = NSColor(Tint(look.surface)).cgColor
-        folderLabel.textColor = NSColor(look.textTertiary)
-        nameLabel.textColor = NSColor(look.text)
-        status.textColor = NSColor(look.textTertiary)
+        header.look = look
         note.textColor = NSColor(look.text)
         sentence.textColor = NSColor(look.text)
-        dot.layer?.backgroundColor = NSColor(look.text).cgColor
-        for button in [close, showTerminal, compare, discard, copyPath] { button.look = look }
+        for button in [compare, discard, copyPath] { button.look = look }
         editor.textColor = NSColor(look.text)
         editor.insertionPointColor = NSColor(look.text)
         editor.backgroundColor = NSColor(Tint(look.surface))
         scroll.look = look
         numbers.look = look
-        for view in [folderLabel, nameLabel, status, note] { view.font = .systemFont(ofSize: Look.Step.callout.points) }
+        note.font = .systemFont(ofSize: Look.Step.callout.points)
     }
 
     /// A label's words as drawn, measured from them: its intrinsic size lags a change of font.
-    private static func measured(_ label: NSTextField) -> NSSize {
+    static func measured(_ label: NSTextField) -> NSSize {
         let size = label.attributedStringValue.size()
         return NSSize(width: label.stringValue.isEmpty ? 0 : (Double(size.width) + 4).rounded(.up), height: (Double(size.height)).rounded(.up))
     }
@@ -818,24 +798,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     override func layout() {
         super.layout()
         let width = Double(bounds.width), height = Double(bounds.height), pad = 12.0
-        titleBar.frame = NSRect(x: 0, y: 0, width: width, height: Self.titleHeight)
-        let closeSize = close.intrinsicContentSize
-        close.frame = NSRect(x: width - pad - Double(closeSize.width), y: (Self.titleHeight - Double(closeSize.height)) / 2, width: Double(closeSize.width), height: Double(closeSize.height))
-        var end = Double(close.frame.minX)
-        if !showTerminal.isHidden {
-            let size = showTerminal.intrinsicContentSize
-            showTerminal.frame = NSRect(x: end - 8 - Double(size.width), y: (Self.titleHeight - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height))
-            end = Double(showTerminal.frame.minX)
-        }
-        let folder = Self.measured(folderLabel), name = Self.measured(nameLabel), room = end - pad - 8
-        let folderWidth = min(Double(folder.width), max(room - Double(name.width) - 14, 0))
-        folderLabel.frame = NSRect(x: pad, y: (Self.titleHeight - Double(folder.height)) / 2, width: folderWidth, height: Double(folder.height))
-        let nameWidth = min(Double(name.width), room - folderWidth - 14)
-        nameLabel.frame = NSRect(x: pad + folderWidth, y: (Self.titleHeight - Double(name.height)) / 2, width: max(nameWidth, 0), height: Double(name.height))
-        dot.frame = NSRect(x: Double(nameLabel.frame.maxX) + 6, y: Self.titleHeight / 2 - 3, width: 6, height: 6)
-        let statusSize = status.intrinsicContentSize
-        status.frame = NSRect(x: Double(dot.frame.maxX) + 8, y: (Self.titleHeight - Double(statusSize.height)) / 2, width: max(end - Double(dot.frame.maxX) - 16, 0), height: Double(statusSize.height))
-        var top = Self.titleHeight
+        var top = 0.0
         if !note.isHidden {
             let buttons = [discard, compare].filter { !$0.isHidden }
             let buttonsWidth = buttons.reduce(0.0) { $0 + Double($1.intrinsicContentSize.width) + 8 }
@@ -852,15 +815,138 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             top += Self.lineHeight
         }
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        for label in [folderLabel, nameLabel, status, note] { label.alignment = rightToLeft ? .right : .left }
+        note.alignment = rightToLeft ? .right : .left
         if rightToLeft {
-            for view in [folderLabel, nameLabel, dot, status, showTerminal, close, note, compare, discard] as [NSView] { view.frame.origin.x = width - view.frame.maxX }
+            for view in [note, compare, discard] as [NSView] { view.frame.origin.x = width - view.frame.maxX }
         }
         scroll.frame = NSRect(x: 0, y: top, width: width, height: max(height - top, 0))
         let sentenceSize = sentence.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(width - 2 * pad, 0), height: .greatestFiniteMagnitude)) ?? .zero
         sentence.frame = NSRect(x: pad, y: top + pad, width: max(width - 2 * pad, 0), height: Double(sentenceSize.height))
         let copySize = copyPath.intrinsicContentSize
         copyPath.frame = NSRect(x: pad, y: Double(sentence.frame.maxY) + 10, width: Double(copySize.width), height: Double(copySize.height))
+    }
+}
+
+/// An open file's title, set in the workbench's bar over its pane's column (``WorkbenchBar``), so
+/// the page has one header row: the file's folder quiet and its name in full ink, a 6 pt dot while
+/// it is unsaved, a word of its state, Show Terminal while the pane covers the terminals, and Close
+/// at its trailing end. Narrow, the folder is cut at its head first, the name in its middle last;
+/// Close never leaves. Either part cut says the whole path on hover.
+@MainActor
+final class FileHeader: NSView {
+    let folder = NSTextField(labelWithString: "")
+    let name = NSTextField(labelWithString: "")
+    let dot = NSView()
+    let status = NSTextField(labelWithString: "")
+    let close: SailButton
+    let showTerminal: SailButton
+
+    var look: Look {
+        didSet { if look != oldValue { paint() } }
+    }
+
+    var unsaved: Bool {
+        get { !dot.isHidden }
+        set {
+            dot.isHidden = !newValue
+            needsLayout = true
+        }
+    }
+
+    var statusWords: String {
+        get { status.stringValue }
+        set { if status.stringValue != newValue { status.stringValue = newValue } }
+    }
+
+    var covering = false {
+        didSet {
+            showTerminal.isHidden = !covering
+            needsLayout = true
+        }
+    }
+
+    override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet {
+            for view in subviews {
+                view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+            }
+            needsLayout = true
+        }
+    }
+
+    init(look: Look) {
+        self.look = look
+        close = SailButton(icon: .close, label: "Close", size: .small, look: look, target: nil, action: nil)
+        showTerminal = SailButton("Show Terminal", kind: .quiet, size: .small, look: look, target: nil, action: nil)
+        super.init(frame: .zero)
+        wantsLayer = true
+        folder.lineBreakMode = .byTruncatingHead
+        name.lineBreakMode = .byTruncatingMiddle
+        dot.wantsLayer = true
+        dot.layer?.cornerRadius = 3
+        dot.isHidden = true
+        dot.setAccessibilityElement(true)
+        dot.setAccessibilityLabel("Unsaved")
+        showTerminal.isHidden = true
+        for view in [folder, name, dot, status, showTerminal, close] as [NSView] { addSubview(view) }
+        paint()
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        nil
+    }
+
+    override var isFlipped: Bool {
+        true
+    }
+
+    /// The file as named now: `folder` quiet before its name `file`, `path` whole on hover.
+    func title(folder words: String, file: String, path: String) {
+        folder.stringValue = words
+        name.stringValue = file
+        folder.tipWhenCut(path)
+        name.tipWhenCut(path)
+        needsLayout = true
+    }
+
+    private func paint() {
+        folder.textColor = NSColor(look.textTertiary)
+        name.textColor = NSColor(look.text)
+        status.textColor = NSColor(look.textTertiary)
+        dot.layer?.backgroundColor = NSColor(look.text).cgColor
+        for button in [close, showTerminal] { button.look = look }
+        for label in [folder, name, status] { label.font = .systemFont(ofSize: Look.Step.callout.points) }
+        needsLayout = true
+    }
+
+    /// Close's box at the trailing edge and Show Terminal 8 pt before it; the folder and the name
+    /// from the leading edge, the folder given what the name leaves, the dot 6 pt after the name and
+    /// the status 8 pt after the dot. Right to left, mirrored.
+    override func layout() {
+        super.layout()
+        let width = Double(bounds.width), middle = Double(bounds.height) / 2
+        func centred(_ size: NSSize, at x: Double, width: Double? = nil) -> NSRect {
+            NSRect(x: x, y: middle - Double(size.height) / 2, width: width ?? Double(size.width), height: Double(size.height))
+        }
+        close.frame = close.frame(forAlignmentRect: centred(close.intrinsicContentSize, at: width - Double(close.intrinsicContentSize.width)))
+        var end = Double(close.alignmentRect(forFrame: close.frame).minX)
+        if !showTerminal.isHidden {
+            let size = showTerminal.intrinsicContentSize
+            showTerminal.frame = showTerminal.frame(forAlignmentRect: centred(size, at: end - 8 - Double(size.width)))
+            end = Double(showTerminal.alignmentRect(forFrame: showTerminal.frame).minX)
+        }
+        let folderSize = FilePane.measured(folder), nameSize = FilePane.measured(name), room = end - 8
+        let folderWidth = min(Double(folderSize.width), max(room - Double(nameSize.width) - 14, 0))
+        folder.frame = centred(folderSize, at: 0, width: folderWidth)
+        name.frame = centred(nameSize, at: folderWidth, width: max(min(Double(nameSize.width), room - folderWidth - 14), 0))
+        dot.frame = NSRect(x: Double(name.frame.maxX) + 6, y: middle - 3, width: 6, height: 6)
+        status.frame = centred(status.intrinsicContentSize, at: Double(dot.frame.maxX) + 8, width: max(end - Double(dot.frame.maxX) - 16, 0))
+        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
+        for label in [folder, name, status] { label.alignment = rightToLeft ? .right : .left }
+        if rightToLeft {
+            for view in subviews { view.frame.origin.x = width - view.frame.maxX }
+        }
     }
 }
 
