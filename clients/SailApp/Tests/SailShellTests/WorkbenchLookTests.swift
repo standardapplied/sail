@@ -110,7 +110,7 @@ import Testing
     /// inset, in the middle and at the end), AppKit's compact band as high as the one full screen
     /// draws, the rail's top edge at the band's bottom, the pane's card beside it, its top edge the
     /// title row's last line, and no view over a window button; the window buttons centred in the
-    /// row, the tabs 33 pt tall standing on the card, the first one 16 pt past the card's leading edge
+    /// row, the tabs 2 pt under its top standing on the card, the first one 16 pt past the card's leading edge
     /// and its foot clear of the buttons, in a window and in full screen. Both panes, both looks.
     @Test(arguments: [("dark", Look.dark), ("light", Look.light)])
     func theBandRunsAcrossTheTopAndTheRailStartsUnderIt(_ name: String, _ look: Look) throws {
@@ -135,7 +135,7 @@ import Testing
                 for x in [40.0, Double(root.bounds.width) / 2, Double(root.bounds.width) - 6] {
                     #expect(isChrome(x, band / 2, look.chrome), "\(name) \(pane) full \(full): the band at x \(x) is not the chrome")
                 }
-                #expect(isChrome(Rail.width / 2, ShellApp.bandHeight + 4, look.chrome) && isChrome(Rail.width / 2, ShellApp.bandHeight - 2, look.chrome),
+                #expect(isChrome(shell.rail.width / 2, ShellApp.bandHeight + 4, look.chrome) && isChrome(shell.rail.width / 2, ShellApp.bandHeight - 2, look.chrome),
                         "\(name) \(pane) full \(full): the band's foot or the rail under it is not the chrome")
                 #expect(isChrome(4, Double(root.bounds.height) - 4, look.chrome), "\(name) \(pane) full \(full): the chrome at the bottom is not the band's one fill")
                 let railTop = Double(root.bounds.height - shell.rail.frame.maxY)
@@ -172,10 +172,10 @@ import Testing
                 if pane == .sessions {
                     let firstTab = try #require(strip.tabs.first)
                     let tab = firstTab.convert(firstTab.bounds, to: nil), past = Double(tab.minX) - cardStart
-                    let wanted = max(cardStart + ShellApp.tabsIn, buttonsEnd + TabButton.foot, Double(strip.convert(NSPoint.zero, to: nil).x))
+                    let wanted = max(cardStart + ShellApp.tabsIn, buttonsEnd + TabButton.foot, Double(strip.convert(NSPoint.zero, to: nil).x) + TabButton.foot)
                     #expect(abs(Double(tab.minX) - wanted) < 0.5, "\(name): the first tab starts \(past) pt past the card's edge, its foot \(Double(tab.minX) - TabButton.foot - buttonsEnd) pt after the buttons")
-                    #expect(abs(Double(tab.minY) - (Double(root.bounds.height) - band)) < 0.5 && abs(Double(tab.height) - TabStrip.band) < 0.5,
-                            "\(name): the first tab \(tab) is not 33 pt standing on the \(band) pt row's foot")
+                    #expect(abs(Double(tab.minY) - (Double(root.bounds.height) - band)) < 0.5 && abs(Double(tab.height) - TabStrip.tall(in: band)) < 0.5,
+                            "\(name): the first tab \(tab) is not 2 pt under the top, standing on the \(band) pt row's foot")
                 }
                 #expect(card.layer.map { Double($0.cornerRadius) } == Look.contentRadius && card.layer?.masksToBounds == true, "\(name): the pane is not a card with 6 pt corners")
                 #expect(abs(Double(card.frame.minX - shell.rail.frame.maxX) - ShellApp.cardMargin) < 0.5 && abs(Double(root.bounds.maxX - card.frame.maxX) - ShellApp.cardMargin) < 0.5

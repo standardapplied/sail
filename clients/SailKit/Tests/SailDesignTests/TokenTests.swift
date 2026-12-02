@@ -29,7 +29,7 @@ import Testing
     }
 
     static let light: [String: String] = [
-        "canvas": "F8FAFC", "surface": "FDFFFF", "surfacePop": "FFFFFF", "chrome": "EAECEE", "chromeWash": "DCDEE1", "text": "0E1217", "textSecondary": "383E43",
+        "canvas": "F8FAFC", "surface": "FDFFFF", "surfacePop": "FFFFFF", "chrome": "EFF1F3", "chromeWash": "E5E7EA", "text": "0E1217", "textSecondary": "383E43",
         "textTertiary": "6D7277", "separator": "0E1217@0.12", "separatorStrong": "0E1217@0.22", "gridLine": "0E1217@0.06", "accent": "FC4926",
         "accentHover": "D73626", "accentPressed": "B92C1E", "onAccent": "FFFFFF", "textSelection": "FC4926@0.20",
         "fillPressed": "0E1217@0.09", "fillHover": "0E1217@0.05", "focusHalo": "FC4926@0.42", "error": "B91C3C",
@@ -59,11 +59,12 @@ import Testing
         #expect(mast == (name == "dark" ? Palette.dark : Palette.light), "\(name): the terminal's colours are Mast's")
     }
 
-    /// The chrome is the look's own ink over its canvas, never a colour of its own: 6 % of the ink in
-    /// light (the design's #EAECEE exactly), 7 % in dark (about its #1B1F23), and the rail's chosen
+    /// The chrome is the look's own ink over its canvas, never a colour of its own: 4 % of the ink in
+    /// light (#EFF1F3 exactly: the owner's light chrome of 1 Dec, a step off the card as his frame's
+    /// #F4F4F4 is off its white), 7 % in dark (about the design's #1B1F23), and the rail's chosen
     /// wash twice that; mixed here by hand, so a token set by value fails, and so does a change of
     /// the ink or the canvas the chrome does not follow.
-    @Test(arguments: [("light", Look.light, 0.06), ("dark", Look.dark, 0.07), ("light contrasted", Look.light.contrasted(), 0.06), ("dark contrasted", Look.dark.contrasted(), 0.07)])
+    @Test(arguments: [("light", Look.light, 0.04), ("dark", Look.dark, 0.07), ("light contrasted", Look.light.contrasted(), 0.04), ("dark contrasted", Look.dark.contrasted(), 0.07)])
     func theChromeIsTheLooksInkOverItsCanvas(_ name: String, _ look: Look, _ ink: Double) {
         func mix(_ strength: Double) -> String {
             let over = [(look.canvas.red, look.text.rgb.red), (look.canvas.green, look.text.rgb.green), (look.canvas.blue, look.text.rgb.blue)]
@@ -71,7 +72,7 @@ import Testing
         }
         #expect(Self.hex(look.chrome) == mix(ink), "\(name): the chrome is \(Self.hex(look.chrome)), not the ink at \(ink) over the canvas, \(mix(ink))")
         #expect(Self.hex(look.chromeWash) == mix(2 * ink), "\(name): the wash is \(Self.hex(look.chromeWash)), not the ink at \(2 * ink) over the canvas, \(mix(2 * ink))")
-        let design = look.palette.isDark ? RGB(0x1B1F23) : RGB(0xEAECEE)
+        let design = look.palette.isDark ? RGB(0x1B1F23) : RGB(0xEFF1F3)
         let off = [abs(Int(look.chrome.red) - Int(design.red)), abs(Int(look.chrome.green) - Int(design.green)), abs(Int(look.chrome.blue) - Int(design.blue))].max() ?? 0
         #expect(off <= (look.palette.isDark ? 3 : 0), "\(name): the chrome \(Self.hex(look.chrome)) is \(off) off the design's \(Self.hex(design))")
         let channels = [look.chrome.red, look.chrome.green, look.chrome.blue].map(Int.init)

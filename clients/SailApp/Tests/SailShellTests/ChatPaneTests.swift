@@ -5,6 +5,7 @@ import SailAPI
 import SailChat
 import SailKitTestSupport
 import SailLook
+import SailVT
 @testable import SailShell
 import SailWorkbench
 import Testing
@@ -512,7 +513,7 @@ import Testing
     /// has a tooltip, saying it whole.
     @Test func aCutWorkspaceNameHasItsTooltipAndAWholeOneNone() throws {
         let long = "the-longest-workspace-name-in-the-harbor"
-        let room = Double(ShellApp.leastFrame.width) - Rail.width
+        let room = Double(ShellApp.leastFrame.width) - ShellApp.titleRow
         let cut = try Self.bar(BarWords(place: "harbor · Claude Code", workspace: long), width: room)
         #expect(cut.workspace.isCut && cut.workspaceTip.shows && cut.workspaceTip.text == long, "the cut name: cut \(cut.workspace.isCut), tooltip \(cut.workspaceTip.shows) “\(cut.workspaceTip.text)”")
         let whole = try Self.bar(BarWords(place: "harbor · Claude Code", workspace: "dock"), width: room)
@@ -529,18 +530,19 @@ import Testing
         return bar
     }
 
-    /// The composer at rest is 4b's 93 pt with its 40 pt field; its placeholder's words start where
-    /// typed words do and sit on their baseline; focused, the house halo is drawn outside its
-    /// accent edge, but not while a card waits, whose ring is then the one ring.
-    @Test func theComposerRestsAtItsHeightAndShowsItsHalo() throws {
-        let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil)
+    /// The composer at rest is 100 pt with its 40 pt field; its placeholder's words start where
+    /// typed words do and sit on their baseline. Its box is the owner's of 1 Dec in both looks, at
+    /// 1x and 2x, focused or not: 16 pt corners, a neutral hairline, no accent edge and no halo.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func theComposerRestsAtItsHeightInANeutralBox(_ name: String, _ look: Look) throws {
+        let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
         let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = view
         window.orderFront(nil)
         defer { window.orderOut(nil) }
         Self.settle(view)
         let composer = view.composer
-        #expect(composer.box.frame.height == 93 && composer.fieldScroll.frame.height == 40, "at rest the box is \(composer.box.frame.height) pt, the field \(composer.fieldScroll.frame.height)")
+        #expect(composer.box.frame.height == 100 && composer.fieldScroll.frame.height == 40, "\(name): at rest the box is \(composer.box.frame.height) pt, the field \(composer.fieldScroll.frame.height)")
         func inkStart() throws -> (x: Int, y: Int) {
             composer.layoutSubtreeIfNeeded()
             let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
@@ -562,22 +564,145 @@ import Testing
         let hinted = try inkStart()
         composer.text = "Ask Claude Code to change, explain or build something in harbor"
         let typed = try inkStart()
-        #expect(hinted.x >= 0 && abs(hinted.x - typed.x) <= 1, "the placeholder starts at \(hinted.x) px, typed words at \(typed.x)")
-        #expect(hinted.y >= 0 && abs(hinted.y - typed.y) <= 1, "the placeholder's words top at \(hinted.y) px, typed words at \(typed.y): not one baseline")
+        #expect(hinted.x >= 0 && abs(hinted.x - typed.x) <= 1, "\(name): the placeholder starts at \(hinted.x) px, typed words at \(typed.x)")
+        #expect(hinted.y >= 0 && abs(hinted.y - typed.y) <= 1, "\(name): the placeholder's words top at \(hinted.y) px, typed words at \(typed.y): not one baseline")
         composer.text = ""
-        window.makeFirstResponder(composer.field)
-        func halo() throws -> NSColor? {
+        func outside() throws -> NSColor? {
             composer.layoutSubtreeIfNeeded()
             let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
             composer.cacheDisplay(in: composer.bounds, to: bitmap)
             let scale = Double(bitmap.pixelsWide) / Double(composer.bounds.width), box = composer.box.frame
             return bitmap.colorAt(x: Int((Double(box.minX) - 1.5) * scale), y: Int(Double(box.midY) * scale))?.usingColorSpace(.sRGB)
         }
-        let focused = try halo()
-        #expect((focused?.alphaComponent ?? 0) > 0.2 && (focused?.redComponent ?? 0) > (focused?.blueComponent ?? 1), "no halo outside the focused composer: \(String(describing: focused))")
+        for focused in [false, true] {
+            window.makeFirstResponder(focused ? composer.field : nil)
+            let beside = try outside()
+            #expect((beside?.alphaComponent ?? 0) < 0.1 || (beside?.redComponent ?? 0) - (beside?.blueComponent ?? 0) < 0.1, "\(name) focused \(focused): a halo outside the composer: \(String(describing: beside))")
+            #expect(composer.box.layer?.borderColor == NSColor(look.separatorStrong).cgColor && composer.box.layer?.cornerRadius == CGFloat(ComposerView.radius) && ComposerView.radius == 16, "\(name) focused \(focused): the box's edge or corners are not the neutral hairline's at 16 pt")
+            let layer = try #require(composer.box.layer), size = composer.box.bounds.size
+            for scale in [1.0, 2.0] {
+                let drawn = try JoinedTabTests.Drawn(layer, size: size, shift: 0, scale: scale, ground: look.canvas, row: look.canvas)
+                let edge = drawn.at(Double(size.width) / 2, 0.25), corner = drawn.at(3, 3)
+                let channels = [Int(edge.red), Int(edge.green), Int(edge.blue)]
+                #expect((channels.max() ?? 0) - (channels.min() ?? 0) <= 10 && edge != look.surface, "\(name) focused \(focused) at \(scale)x: the box's edge is \(edge), not a neutral hairline")
+                #expect(Self.apart(corner, look.canvas) < Self.apart(corner, look.surface), "\(name) focused \(focused) at \(scale)x: 3 pt into the corner is \(corner), the box's, not the page's: its corners are not 16 pt round")
+            }
+        }
+    }
+
+    /// `view` drawn by AppKit at `scale`, on nothing.
+    static func drawn(_ view: NSView, scale: Double) throws -> NSBitmapImageRep {
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * scale), pixelsHigh: Int(view.bounds.height * scale), bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        bitmap.size = view.bounds.size
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return bitmap
+    }
+
+    /// The middle of `button`'s glyph is its label's ink, and 1 pt inside the glyph's box is not:
+    /// a filled glyph, where an outline leaves its middle as its edge does.
+    static func fillsItsMiddle(_ button: SailButton, scale: Double) throws -> Bool {
+        let bitmap = try drawn(button, scale: scale), mark = try #require(button.arrangement().mark)
+        let row = Int(Double(mark.midY) * scale)
+        let middle = channels(bitmap.colorAt(x: Int(Double(mark.midX) * scale), y: row)), side = channels(bitmap.colorAt(x: Int((Double(mark.minX) + 1) * scale), y: row))
+        let inked = zip(middle, channels(NSColor(button.paint.label))).allSatisfy { abs($0 - $1) < 0.1 }
+        return inked && distance(middle, side) > 0.3
+    }
+
+    /// How far apart two colours' channels are, summed.
+    static func distance(_ one: [Double], _ other: [Double]) -> Double {
+        zip(one, other).map { abs($0 - $1) }.reduce(0, +)
+    }
+
+    /// `colour`'s sRGB red, green, blue and alpha; none, clear.
+    static func channels(_ colour: NSColor?) -> [Double] {
+        guard let colour = colour?.usingColorSpace(.sRGB) else { return [0, 0, 0, 0] }
+        return [Double(colour.redComponent), Double(colour.greenComponent), Double(colour.blueComponent), Double(colour.alphaComponent)]
+    }
+
+    /// Where the first ink of `bitmap` (drawn at `scale`) starts in `band`'s rows, from `from` points
+    /// on, in pixels to a fraction: each row's first inked pixel less the share of it its ink
+    /// covers, the least of the rows.
+    static func inkStart(_ bitmap: NSBitmapImageRep, rows band: NSRect, from: Double, scale: Double) -> Double? {
+        func channels(_ x: Int, _ y: Int) -> [Double] {
+            Self.channels(bitmap.colorAt(x: x, y: y))
+        }
+        let start = Int(from * scale), end = Int(Double(band.midX) * scale)
+        var least: Double?
+        for y in Int(Double(band.minY) * scale) ..< Int(Double(band.maxY) * scale) {
+            let ground = channels(start, y)
+            let away: [Double] = (start ..< end).map { distance(channels($0, y), ground) }
+            guard let most = away.max(), most > 0.3, let first = away.firstIndex(where: { $0 > 0.02 }) else { continue }
+            least = min(least ?? .infinity, Double(start + first) + 1 - min(1, away[first] / most))
+        }
+        return least
+    }
+
+    /// The foot's first tool, the mode menu, starts its words where the field's start: their first
+    /// ink at 1x and 2x in both looks, within half a pixel; right to left it ends them at the
+    /// column's other edge.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func theModesWordsStartWhereTheFieldsDo(_ name: String, _ look: Look) throws {
+        let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
+        Self.settle(view)
+        let composer = view.composer, mode = composer.mode.button
+        #expect(composer.skills.isHidden && !mode.isHidden && mode.title.hasPrefix("A"), "\(name): the foot starts with \(composer.skills.isHidden ? mode.title : "Skills")")
+        composer.text = mode.title
+        let column = composer.convert(composer.fieldScroll.frame, from: composer.box), tool = composer.convert(mode.frame, from: composer.box)
+        for scale in [1.0, 2.0] {
+            let bitmap = try Self.drawn(composer, scale: scale), from = Double(column.minX) - 6
+            let words = try #require(Self.inkStart(bitmap, rows: NSRect(x: column.minX, y: column.minY, width: column.width, height: CGFloat(ComposerView.lineHeight)), from: from, scale: scale))
+            let modes = try #require(Self.inkStart(bitmap, rows: tool, from: from, scale: scale))
+            #expect(abs(words - modes) <= 0.5, "\(name) at \(scale)x: the mode's words start at \(modes) px, the field's at \(words) px")
+        }
+        let start = composer.box.convert(mode.arrangement().label, from: mode).minX
+        #expect(abs(Double(start) - ComposerView.inset.x) < 0.25, "\(name): the mode's words start \(start) pt into the box, the field's \(ComposerView.inset.x)")
+        AccountPaneTests.direct(composer)
+        view.needsLayout = true
+        Self.settle(view)
+        let end = composer.box.convert(mode.arrangement().label, from: mode).maxX, edge = Double(composer.box.bounds.width) - ComposerView.inset.x
+        #expect(abs(Double(end) - edge) < 0.25, "\(name) right to left: the mode's words end \(end) pt into the box, the field's column \(edge)")
+        let send = composer.send.alignmentRect(forFrame: composer.send.frame)
+        #expect(abs(Double(send.minX) - ComposerView.edge) < 0.5, "\(name) right to left: Send is at \(send), not \(ComposerView.edge) pt from the box's start")
+    }
+
+    static func apart(_ one: RGB, _ other: RGB) -> Int {
+        let red = abs(Int(one.red) - Int(other.red)), green = abs(Int(one.green) - Int(other.green))
+        return red + green + abs(Int(one.blue) - Int(other.blue))
+    }
+
+    /// Send is an arrow up, 26 pt square at the foot's end in every state: the accent's one fill with
+    /// the arrow in its ink while there is something to send, neutral and dimmed while there is
+    /// not, secondary while a card waits; its tooltip says Send (Queue mid-turn) and ⏎; no key hint
+    /// is in the box.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func sendIsAnArrowUpInOnePlace(_ name: String, _ look: Look) throws {
+        let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, look: look)
+        Self.settle(view)
+        let composer = view.composer, send = composer.send
+        #expect(send.icon == .up && send.tooltip?.text == "Send" && send.shortcutWords == "⏎", "\(name): Send is \(String(describing: send.icon)), saying \(send.tooltip?.text ?? "")")
+        let chip = try #require(send.tooltip?.chip)
+        chip.showsHint = true
+        let keyed = chip.chip.width
+        chip.showsHint = false
+        #expect(keyed > chip.chip.width, "\(name): Send's tooltip does not name ⏎")
+        #expect(!composer.box.subviews.contains { ($0 as? NSTextField)?.stringValue.contains("⏎") == true }, "\(name): a key hint is in the box")
+        func place() -> NSRect {
+            composer.layoutSubtreeIfNeeded()
+            return send.alignmentRect(forFrame: send.frame)
+        }
+        let empty = place()
+        #expect(empty.width == ButtonSize.small.height && empty.height == ButtonSize.small.height, "\(name): Send is \(empty)")
+        #expect(abs(Double(composer.box.bounds.width - empty.maxX) - ComposerView.edge) < 0.5 && abs(Double(composer.box.bounds.height - empty.maxY) - ComposerView.edge) < 0.5, "\(name): Send \(empty) is not \(ComposerView.edge) pt in from the box's end and foot")
+        #expect(!send.isEnabled && send.kind == .secondary && send.paint.opacity < 1, "\(name): with nothing to send Send is \(send.kind), enabled \(send.isEnabled)")
+        composer.text = "Run the tests"
+        #expect(place() == empty, "\(name): Send moved once there was something to send")
+        #expect(send.isEnabled && send.kind == .primary && send.paint.fill == Tint(look.accent) && send.paint.label == Tint(look.onAccent), "\(name): Send is not the accent with its ink: \(send.paint)")
         composer.show(view.conversation.composer, placeholder: "", skills: false, answering: true, queued: [], line: nil, ended: nil)
-        let answering = try halo()
-        #expect((answering?.alphaComponent ?? 0) < 0.1, "the composer's halo rings beside a card's while it waits: \(String(describing: answering))")
+        #expect(place() == empty && send.kind == .secondary, "\(name): while a card waits Send is \(send.kind) at \(place())")
     }
 
     /// The line above the composer starts its words at the box's edge and ends as far above the
@@ -657,14 +782,21 @@ import Testing
     }
 
     /// Invariant 4: Send between turns, Queue and Stop (⌘.) while a turn is open, Stopping once
-    /// asked, and no composer once the chat ended, "Chat ended" in its place.
+    /// asked, and no composer once the chat ended, "Chat ended" in its place. Stop is an icon button
+    /// of Send's size and kind at rest, a filled square in its neutral ink, 6 pt before Send, which
+    /// stays where it was; it turns in place once asked.
     @Test func theComposerOffersWhatTheTurnAllows() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
         Self.settle(view)
-        let composer = view.composer
+        let composer = view.composer, stop = composer.stop
+        func place(_ button: SailButton) -> NSRect {
+            composer.layoutSubtreeIfNeeded()
+            return button.alignmentRect(forFrame: button.frame)
+        }
         #expect(composer.send.title == "Send" && !composer.send.isEnabled && composer.stop.isHidden)
+        let sent = place(composer.send)
         let field = try #require(composer.field.enclosingScrollView)
         #expect(composer.send.superview === field.superview && composer.send.frame.minY >= field.frame.maxY - 1 && composer.mode.button.frame.minY >= field.frame.maxY - 1, "the bar is not under the field (4b): field \(field.frame), Send \(composer.send.frame)")
         composer.text = "Run the tests"
@@ -673,14 +805,23 @@ import Testing
         desk.turnOpen(Self.five, true)
         try desk.append("text", to: Self.five)
         #expect(await RunnerTabTests.until { view.conversation.model.turnOpen })
-        #expect(composer.newLine.stringValue == "⏎ queue", "the hint mid-turn is \(composer.newLine.stringValue)")
-        #expect(composer.send.title == "Queue" && !composer.stop.isHidden && composer.stop.keyEquivalent == "." && composer.stop.keyEquivalentModifierMask == .command)
+        #expect(composer.send.title == "Queue" && composer.send.tooltip?.text == "Queue" && !composer.stop.isHidden && composer.stop.keyEquivalent == "." && composer.stop.keyEquivalentModifierMask == .command)
+        let stopped = place(stop), queued = place(composer.send), side = CGFloat(ButtonSize.small.height), accent = Tint(view.look.accent)
+        #expect(stop.icon == .stop && stop.tooltip?.text == "Stop" && stop.shortcutWords == "⌘.", "Stop is \(String(describing: stop.icon)), saying \(stop.tooltip?.text ?? "") \(stop.shortcutWords ?? "")")
+        #expect(stop.kind == .secondary && stop.paint.fill != accent && stop.paint.label != accent, "Stop is \(stop.kind), not neutral")
+        #expect(stopped.size == NSSize(width: side, height: side) && stopped.minY == queued.minY, "Stop \(stopped) is not Send's size in Send's row: \(queued)")
+        #expect(abs(queued.minX - stopped.maxX - 6) < 0.5 && queued == sent, "Stop ends at \(stopped.maxX), not 6 pt before Send at \(queued), which was at \(sent)")
+        for scale in [1.0, 2.0] {
+            #expect(try Self.fillsItsMiddle(stop, scale: scale), "at \(scale)x Stop's square is not filled in its ink")
+        }
         composer.stopPressed()
         #expect(await RunnerTabTests.until { composer.stop.busyWord == "Stopping" })
+        #expect(place(stop) == stopped && place(composer.send) == sent, "Stopping moved Stop to \(place(stop)) or Send to \(place(composer.send))")
         try desk.append("interrupted", to: Self.five)
         try desk.append("turn_ended", to: Self.five)
         #expect(await RunnerTabTests.until { composer.stop.isHidden })
         #expect(composer.stop.keyEquivalent.isEmpty, "a hidden Stop holds ⌘.")
+        #expect(place(composer.send) == sent, "Send moved to \(place(composer.send)) once the turn ended")
         desk.end(Self.five)
         #expect(await RunnerTabTests.until { composer.closed })
         #expect(composer.notice.stringValue == "CHAT ENDED" && !composer.notice.isHidden)
@@ -737,7 +878,7 @@ import Testing
         view.stopFollowing()
         for width in [160.0, 240.0, 480.0] {
             let composer = try Self.pane(desk, chat: nil, size: NSSize(width: width, height: 500)).composer
-            let controls = ([composer.send, composer.stop, composer.newLine] as [NSView]).filter { !$0.isHidden }.map { Double($0.frame.minX) }.min() ?? .infinity
+            let controls = ([composer.send, composer.stop] as [NSView]).filter { !$0.isHidden }.map { Double($0.frame.minX) }.min() ?? .infinity
             let tools = [composer.skills, composer.mode.button].filter { !$0.isHidden }.map { $0.alignmentRect(forFrame: $0.frame) }
             #expect(tools.allSatisfy { Double($0.maxX) <= controls }, "a tool is under a control at \(width) pt: \(tools)")
             let hint = composer.placeholder, whole = Double(hint.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: hint.frame.width, height: 1000)).height ?? 0)
@@ -746,8 +887,8 @@ import Testing
         #expect(try Self.pane(desk, chat: nil, size: NSSize(width: 160, height: 500)).composer.mode.button.isHidden, "the mode was not dropped whole where it cannot fit")
     }
 
-    /// ⏎ sends and clears the field; ⇧⏎ makes a new line; ⏎ while an input method composes sends
-    /// nothing.
+    /// ⏎ sends and clears the field; ⇧⏎ makes a new line and sends nothing; ⏎ while an input method
+    /// composes sends nothing.
     @Test func returnSendsAndShiftReturnAndMarkedTextDoNot() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         view.follow()
@@ -758,9 +899,19 @@ import Testing
         #expect(!view.composer.textView(field, doCommandBy: #selector(NSResponder.insertNewline(_:))), "⏎ was taken from the input method")
         #expect(!desk.requests.contains { $0.path.hasSuffix("/messages") }, "⏎ sent while an input method was composing")
         field.unmarkText()
+        let window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        window.makeFirstResponder(field)
         view.composer.text = "Which tests cover the berths?"
-        _ = view.composer.textView(field, doCommandBy: #selector(NSResponder.insertNewline(_:)))
-        #expect(view.composer.text.isEmpty)
+        field.setSelectedRange(NSRange(location: (view.composer.text as NSString).length, length: 0))
+        field.keyDown(with: try NewSessionPanelTests.key(36, "\r", .shift))
+        #expect(view.composer.text == "Which tests cover the berths?\n", "⇧⏎ did not make a new line")
+        #expect(!desk.requests.contains { $0.path.hasSuffix("/messages") }, "⇧⏎ sent")
+        view.composer.text = "Which tests cover the berths?"
+        field.keyDown(with: try NewSessionPanelTests.key(36, "\r"))
+        #expect(view.composer.text.isEmpty, "⏎ did not send")
         #expect(await RunnerTabTests.until { view.conversation.model.rows.contains { $0.kind == .said("Which tests cover the berths?") } })
         view.stopFollowing()
     }

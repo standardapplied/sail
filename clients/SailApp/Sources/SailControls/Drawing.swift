@@ -141,7 +141,7 @@ package enum Draw {
         func at(_ point: LineIcon.Point) -> NSPoint {
             NSPoint(x: Double(rect.minX) + point.x * scale, y: down ? Double(rect.minY) + point.y * scale : Double(rect.maxY) - point.y * scale)
         }
-        let strokes = NSBezierPath(), dots = NSBezierPath()
+        let strokes = NSBezierPath(), fills = NSBezierPath()
         for stroke in icon.strokes {
             switch stroke {
             case let .lines(points, closed):
@@ -153,7 +153,11 @@ package enum Draw {
             case let .arc(centre, radius, from, to):
                 strokes.appendArc(withCenter: at(centre), radius: radius * scale, startAngle: down ? from : -from, endAngle: down ? to : -to, clockwise: !down)
             case let .dot(centre, radius):
-                dots.appendOval(in: NSRect(origin: at(LineIcon.Point(centre.x - radius, centre.y - (down ? radius : -radius))), size: NSSize(width: 2 * radius * scale, height: 2 * radius * scale)))
+                fills.appendOval(in: NSRect(origin: at(LineIcon.Point(centre.x - radius, centre.y - (down ? radius : -radius))), size: NSSize(width: 2 * radius * scale, height: 2 * radius * scale)))
+            case let .block(origin, side, corner):
+                let block = NSBezierPath(roundedRect: NSRect(origin: at(LineIcon.Point(origin.x, origin.y + (down ? 0 : side))), size: NSSize(width: side * scale, height: side * scale)), xRadius: corner * scale, yRadius: corner * scale)
+                strokes.append(block)
+                fills.append(block)
             }
         }
         NSColor(ink).set()
@@ -161,7 +165,7 @@ package enum Draw {
         strokes.lineCapStyle = .round
         strokes.lineJoinStyle = .round
         strokes.stroke()
-        dots.fill()
+        fills.fill()
     }
 }
 

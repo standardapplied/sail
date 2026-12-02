@@ -169,9 +169,14 @@ public final class TabStrip: NSView {
         didSet { needsLayout = true }
     }
 
-    /// The band the tabs stand in, from 5 pt under the title row's top down to its foot, the card's
-    /// top edge, where the selected tab joins the card.
-    package static let band = 33.0
+    /// The room the tabs leave over them under the title row's top: they stand from there down to
+    /// its foot, the card's top edge, where the selected tab joins the card.
+    package static let headroom = 2.0
+
+    /// How tall the tabs stand in a title row `height` tall, which AppKit sets in a window.
+    package static func tall(in height: Double) -> Double {
+        max(0, height - headroom)
+    }
 
     package var row: TabRow {
         TabRow(tabs: tabs.count, width: Double(bounds.width) - leading, first: scrolled, needing: tabs.indices.filter { tabs[$0].mark == .needsYou })
@@ -197,7 +202,7 @@ public final class TabStrip: NSView {
             scrolled = row.revealing(selectedIndex).position
             revealing = false
         }
-        let row = self.row, height = Double(bounds.height), tall = min(Self.band, height), middle = height - tall / 2
+        let row = self.row, height = Double(bounds.height), tall = Self.tall(in: height), middle = height - tall / 2
         let reach = (before: row.fadesBefore ? 0 : TabButton.foot, after: row.fadesAfter ? 0 : TabButton.foot), laneWidth = row.room + reach.before + reach.after
         laneReach = reach.before
         lane.frame = CGRect(x: placed(leading - reach.before, width: laneWidth), y: 0, width: laneWidth, height: height)

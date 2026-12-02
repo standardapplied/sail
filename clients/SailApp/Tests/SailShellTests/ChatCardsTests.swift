@@ -89,7 +89,8 @@ import Testing
         #expect(view.composer.placeholder.stringValue == "Or tell Claude Code what to do instead")
         card.pressed(try #require(card.foot.buttons.first { $0.title == "Always Allow" }))
         #expect(await RunnerTabTests.until { Self.cards(view).isEmpty }, "Always Allow with its words closed did not answer")
-        #expect(view.composer.send.kind == .primary, "Send stayed secondary with no card waiting")
+        view.composer.text = "Go on"
+        #expect(view.composer.send.kind == .primary, "Send stayed secondary with words to send and no card waiting")
         view.stopFollowing()
         let redirect = try await Self.pane(try ChatDesk("chat-items-answered", through: 10), to: 10, look: look)
         let plain = try #require(Self.cards(redirect).first)
@@ -241,8 +242,8 @@ import Testing
     /// The longest Always Allow sentence of the goldens, opened, wraps whole, never cut, at the least
     /// window and at 380 pt, and the card's buttons stay inside it; its eyebrow is whole at the least
     /// window, at the label's tracking, and short at 380 pt (4o).
-    @Test(arguments: [416.0, 380]) func theLongestAlwaysSentenceWrapsWhole(width: Double) async throws {
-        #expect(width == 380 || width == Double(ShellApp.leastFrame.width) - Rail.width - 4, "416 pt is no longer the least window's chat")
+    @Test(arguments: [438.0, 380]) func theLongestAlwaysSentenceWrapsWhole(width: Double) async throws {
+        #expect(width == 380 || width == Double(ShellApp.leastFrame.width) - ShellApp.titleRow - 4, "438 pt is no longer the least window's chat")
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 6), to: 6, width: width)
         let card = try #require(Self.cards(view).first)
         let always = try Self.opened(card)
@@ -409,7 +410,7 @@ import Testing
 
     /// Opening what Always Allow keeps on a card followed at the bottom with a row under it, at a
     /// wide window and at the least window's width: the buttons stay in sight, clear of Jump to Latest.
-    @Test(arguments: [900.0, 416]) func whatAlwaysAllowKeepsOpensClearOfJumpToLatestOverARowUnder(width: Double) async throws {
+    @Test(arguments: [900.0, 438]) func whatAlwaysAllowKeepsOpensClearOfJumpToLatestOverARowUnder(width: Double) async throws {
         let desk = try Self.long()
         try desk.append("permission", to: Self.six, Self.keeps)
         try desk.append("message", to: Self.six, ["text": "After it, long enough to take a line or two in the column."])
@@ -576,6 +577,36 @@ import Testing
         desk.end(Self.six)
         #expect(await RunnerTabTests.until { view.composer.closed }, "the chat did not end")
         #expect(view.skills.isHidden, "the list floats over an ended chat")
+        view.stopFollowing()
+    }
+
+    /// With the skills list open, ⇧⏎ (a real key) makes a new line as ⌥⏎ does, picking and sending
+    /// nothing; ⏎ picks.
+    @Test func shiftReturnMakesANewLineOverTheSkillsListAndReturnPicks() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 2)
+        let view = try await Self.pane(desk, to: 2)
+        try desk.append("session", to: Self.six, ["skills": ["code-review", "simplify"], "commands": ["code-review", "simplify", "compact"]])
+        #expect(await RunnerTabTests.until { view.conversation.model.session != nil })
+        let window = KeyWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        let field = view.composer.field
+        window.makeFirstResponder(field)
+        func typed(_ words: String) {
+            view.composer.text = words
+            field.setSelectedRange(NSRange(location: (words as NSString).length, length: 0))
+            view.layoutSubtreeIfNeeded()
+        }
+        typed("/re")
+        #expect(!view.skills.isHidden && view.skills.listed.map(\.name) == ["code-review"], "the list is \(view.skills.listed.map(\.name))")
+        field.keyDown(with: try NewSessionPanelTests.key(36, "\r", .shift))
+        #expect(view.composer.text == "/re\n", "⇧⏎ over the list made \(view.composer.text.debugDescription)")
+        #expect(view.conversation.model.sending.isEmpty && !desk.requests.contains { $0.path.hasSuffix("/messages") }, "⇧⏎ over the list sent")
+        typed("/re")
+        #expect(!view.skills.isHidden)
+        field.keyDown(with: try NewSessionPanelTests.key(36, "\r"))
+        #expect(view.composer.text == "/code-review " && view.skills.isHidden && view.conversation.model.sending.isEmpty, "⏎ over the list made \(view.composer.text.debugDescription)")
         view.stopFollowing()
     }
 

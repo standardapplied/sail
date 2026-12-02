@@ -107,10 +107,11 @@ public struct Look: Equatable, Sendable {
         canvas.blended(toward: text.rgb, by: 2 * chromeInk)
     }
 
-    /// How much of its ink the chrome lays over the canvas: in dark a point more, as the paper ink on
-    /// the near-black canvas needs it to stand the same step off the card.
+    /// How much of its ink the chrome lays over the canvas: in light as little as keeps the card a
+    /// step off it (1.08:1, the owner's frame of 1 Dec at 1.10:1), so the chrome reads light, not
+    /// grey; in dark more, as the paper ink on the near-black canvas needs it to stand off the card.
     public var chromeInk: Double {
-        palette.isDark ? 0.07 : 0.06
+        palette.isDark ? 0.07 : 0.04
     }
 
     /// What is turned over to ink: the text's own ink as a ground, and the paper's warm white on it.

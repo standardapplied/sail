@@ -313,7 +313,7 @@ import Testing
     /// "This…ac 10" at a 24 pt inset.
     @Test func aTabAtItsNarrowestShowsHome12Whole() throws {
         let tab = TabButton(id: TabID(12), look: .light)
-        tab.frame = NSRect(x: 0, y: 0, width: TabRow.narrowest, height: TabStrip.band)
+        tab.frame = NSRect(x: 0, y: 0, width: TabRow.narrowest, height: TabStrip.tall(in: ShellApp.titleRow))
         for selected in [false, true] {
             tab.show(TabStrip.Item(id: TabID(12), title: "Home 12", zoomed: false), selected: selected, look: .light)
             tab.layoutSubtreeIfNeeded()
@@ -503,7 +503,7 @@ import Testing
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let tab = TabButton(id: TabID(1), look: .light)
             tab.userInterfaceLayoutDirection = direction
-            tab.frame = NSRect(x: 0, y: 0, width: width, height: TabStrip.band)
+            tab.frame = NSRect(x: 0, y: 0, width: width, height: TabStrip.tall(in: ShellApp.titleRow))
             var item = TabStrip.Item(id: TabID(1), title: title, zoomed: false)
             item.chat = chat
             tab.show(item, selected: true, look: .light)
@@ -553,7 +553,7 @@ import Testing
             signed.mark = .unseenTurn
             tab.removeFromSuperview()
             tab = TabButton(id: TabID(2), look: look)
-            tab.frame = NSRect(x: 0, y: 0, width: 220, height: TabStrip.band)
+            tab.frame = NSRect(x: 0, y: 0, width: 220, height: TabStrip.tall(in: ShellApp.titleRow))
             tab.userInterfaceLayoutDirection = direction
             window.contentView?.addSubview(tab)
             tab.show(signed, selected: false, look: look)

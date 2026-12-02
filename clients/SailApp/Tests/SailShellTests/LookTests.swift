@@ -251,9 +251,30 @@ import Testing
         #expect(shell.rail.drawnMarks == [.accentLine], "\(name): the rail's chosen item draws \(shell.rail.drawnMarks), not one accent bar on ink")
         shell.window.contentView?.layoutSubtreeIfNeeded()
         let wash = try #require(shell.rail.chosenWash)
-        #expect(near(wash.size.width, Rail.wash) && near(wash.size.height, Rail.wash) && wash.colour == NSColor(Tint(look.chromeWash)).cgColor, "\(name): the rail's chosen wash is \(wash)")
+        let row = Double(content.bounds.height - window.contentLayoutRect.maxY)
+        #expect(near(shell.rail.frame.width, row) && near(shell.rail.width, row), "\(name): the rail is \(shell.rail.frame.width) pt wide, the title row \(row) pt tall")
+        #expect(near(wash.size.width, row - 8) && near(wash.size.height, row - 8) && wash.colour == NSColor(Tint(look.chromeWash)).cgColor, "\(name): the rail's chosen wash is \(wash)")
         let washed = try #require(shell.rail.wash(.sessions)).frame
-        #expect(near(washed.minX, 12) && near(Rail.width - washed.maxX, 12), "\(name): the chosen wash \(washed) keeps no 12 pt of chrome from the rail's sides")
+        #expect(near(washed.minX, 4) && near(row - washed.maxX, 4), "\(name): the chosen wash \(washed) keeps no 4 pt of chrome from the rail's sides")
+        for item in Rail.Item.allCases {
+            let button = try #require(shell.rail.button(item)), wash = try #require(shell.rail.wash(item))
+            #expect(near(button.frame.midX, row / 2) && near(wash.frame.midX, row / 2), "\(name): \(item) is not centred in the rail: \(button.frame), its wash \(wash.frame)")
+        }
+        let kept = row + 10
+        shell.rail.width = kept
+        shell.placeTheStrip(fullScreen: true)
+        content.layoutSubtreeIfNeeded()
+        #expect(near(shell.rail.frame.width, kept), "\(name): full screen took the rail's width \(shell.rail.frame.width) from its row: the page moved")
+        shell.placeTheStrip(fullScreen: false)
+        content.layoutSubtreeIfNeeded()
+        #expect(near(shell.rail.frame.width, row), "\(name): back in the window the rail is \(shell.rail.frame.width) pt, the row \(row)")
+        window.styleMask.remove(.fullSizeContentView)
+        shell.placeTheStrip(fullScreen: false)
+        content.layoutSubtreeIfNeeded()
+        let short = Double(content.bounds.height - window.contentLayoutRect.maxY)
+        #expect(short <= 2 * Rail.air && near(shell.rail.frame.width, row), "\(name): under a \(short) pt title row the rail is \(shell.rail.frame.width) pt, not its last \(row)")
+        window.styleMask.insert(.fullSizeContentView)
+        shell.placeTheStrip(fullScreen: false)
         let sessions = try #require(shell.rail.button(.sessions))
         #expect(sessions.toolTip == "Sessions" && NSImage(systemSymbolName: "apple.terminal.on.rectangle", accessibilityDescription: nil) != nil, "\(name): the rail's second item is \(sessions.toolTip ?? "")")
         #expect(sessions.image === SymbolInk.image("apple.terminal.on.rectangle", points: 17, weight: .regular, colour: look.railChosen.ink, accessibility: "Sessions"), "\(name): Sessions is not the stacked terminals")
