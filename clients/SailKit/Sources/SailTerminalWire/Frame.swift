@@ -501,6 +501,9 @@ public struct HostRefusal: Equatable, Sendable {
     /// acts on, never the words.
     public var code: String
 
+    /// The code of a host that speaks another protocol than this app's: another version of Sail's.
+    public static let otherVersion = "other_version"
+
     public init(message: String, remedy: [RemedyPart], code: String = "") {
         self.message = message
         self.remedy = remedy

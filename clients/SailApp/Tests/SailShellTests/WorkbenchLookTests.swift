@@ -256,6 +256,7 @@ import Testing
         shell.select(.sessions)
         shell.window.orderFront(nil)
         defer { shell.window.orderOut(nil) }
+        try #require(await RunnerTabTests.until(10) { shell.thisMac.restored }, "the restore, which lists this Mac and redraws the strip, never ended")
         let strip = shell.thisMac.strip
         strip.show(Self.items(), selected: TabID(1))
         strip.layoutSubtreeIfNeeded()
@@ -299,6 +300,7 @@ import Testing
         shell.select(.sessions)
         shell.window.orderFront(nil)
         defer { shell.window.orderOut(nil) }
+        try #require(await RunnerTabTests.until(10) { shell.thisMac.restored }, "the restore, which lists this Mac and redraws the strip, never ended")
         let bench = shell.thisMac
         let place = Place.thisMac(folder: "/")
         let panes = ["a", "b", "c", "d", "e"].map { bench.model.newTab(session: "mac-\($0)", place: place) }

@@ -544,7 +544,7 @@ import Testing
         let peer = try await host.accept()
         try peer.send(raw: Array("SAILPTY3".utf8))
         let said = "This app and the terminal host are different versions of Sail, so they cannot talk."
-        try await watch.phase(.ended(.refused(HostRefusal(message: said, remedy: []))))
+        try await watch.phase(.ended(.refused(HostRefusal(message: said, remedy: [], code: HostRefusal.otherVersion))))
     }
 
     /// A peer that wrote another protocol's magic and left before this client's magic arrived is
@@ -580,7 +580,7 @@ import Testing
         try peer.send(raw: Array("SAILPTY3".utf8))
         let said = TerminalSession.otherVersion(at: .runner(TicketDesk(address: host.address)))
         #expect(said == "This app and that runner are different versions of Sail, so they cannot talk. Bring both to the same version, then open it again.")
-        try await watch.phase(.ended(.refused(HostRefusal(message: said, remedy: []))))
+        try await watch.phase(.ended(.refused(HostRefusal(message: said, remedy: [], code: HostRefusal.otherVersion))))
     }
 
     @Test func aHostThatRefusesTheHelloEndsTheSessionInItsWords() async throws {

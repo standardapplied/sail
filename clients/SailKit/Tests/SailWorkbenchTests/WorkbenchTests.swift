@@ -436,6 +436,36 @@ import Testing
         #expect(restored.panes.values.map(\.session) == ["mac-t1"])
     }
 
+    /// This Mac's kept tabs that a late listing brings back keep only what it lists live, each at its
+    /// kept place among the tabs restored before it, so an ordinary start keeps its order; a live shell
+    /// no tab holds opens last in Home; what is held already is never adopted twice; and the kept
+    /// front tab comes to the front only when asked to, else the tab in front stays.
+    @Test func aLateListingBringsBackThisMacsLiveTabsAtTheirKeptPlaces() throws {
+        let dock = Place.workspace(project: "harbor", name: "dock")
+        var quit = Workbench()
+        for (session, place) in [("mac-t1", Self.home), ("run-1", dock), ("mac-t2", Self.home), ("mac-gone", Self.home), ("run-2", dock)] {
+            quit.newTab(session: session, place: place)
+        }
+        let front = try #require(quit.tabs.firstIndex { quit.panes[$0.focused]?.session == "mac-t2" })
+        quit.select(quit.tabs[front].id)
+        let kept = quit.arrangement
+        #expect(kept.thisMacTabs.map(\.index) == [0, 2, 3])
+        let live = ["mac-t1", "mac-t2", "mac-new", "run-1", "run-2"]
+        for asked in [true, false] {
+            var bench = Workbench.restore(kept, live: ["run-1", "run-2"], home: "/home/u")
+            let before = try #require(bench.selectedTab?.focused)
+            let made = bench.adopt(kept.thisMacTabs, live: live, home: "/home/u", front: asked ? kept.selected : nil)
+            #expect(ChatTabTests.sessions(bench) == [["mac-t1"], ["run-1"], ["mac-t2"], ["run-2"], ["mac-new"]])
+            #expect(made.count == 3)
+            let after = try #require(bench.selectedTab?.focused)
+            #expect(bench.panes[after]?.session == (asked ? "mac-t2" : "run-1") && (asked || after == before))
+            #expect(bench.panes.values.first { $0.session == "mac-new" }?.place == .thisMac(folder: "/home/u"))
+            #expect(bench.adopt(kept.thisMacTabs, live: live, home: "/home/u").isEmpty)
+        }
+        let waiting = Workbench.restore(kept, live: ["run-1", "run-2"], home: "/home/u").arrangement.placing(kept.thisMacTabs)
+        #expect(waiting.tabs == kept.tabs && waiting.tabs[waiting.selected ?? -1].focused == "run-1")
+    }
+
     @Test func nothingLiveRestoresNothingAndAnUnknownVersionIsNotTrusted() throws {
         var bench = Self.bench(tabs: 2)
         #expect(Workbench.restore(bench.arrangement, live: [], home: "/").tabs.isEmpty)

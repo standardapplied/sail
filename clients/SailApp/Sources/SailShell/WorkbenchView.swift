@@ -86,13 +86,40 @@ public final class WorkbenchView: NSView {
     private var pendingKeep: DispatchWorkItem?
     private var kept: Data?
     static let keepDelay = 0.3
-    /// The arrangement is the person's from here on: restored, so worth keeping.
-    private(set) var restored = false
-    /// The last restore could not list what lives: the pages of this Mac's workspaces say so.
-    private(set) var unlisted = false
-    /// What lives is listed again after a restore could not list it: the pages still say why, their
-    /// Try Again in flight.
-    private var listingAgain = false
+    /// The kept arrangement restored but for this Mac's tabs, which wait on its terminals' listing:
+    /// the person's from here on, so worth keeping.
+    private(set) var arranged = false
+    /// This Mac's terminals: being listed, listed, or why they could not be, no answer for this
+    /// Mac's shells alone, which the pages of its workspaces say with Try Again (in flight while
+    /// listed again); every other tab and the Sessions page go on.
+    private var listing = Listing.listing
+    enum Listing: Equatable {
+        case listing, listed, unlisted(LocalWorkspaceView.Why), listingAgain(LocalWorkspaceView.Why)
+    }
+    /// The restore done, this Mac's terminals listed or said unlisted.
+    var restored: Bool {
+        arranged && listing != .listing
+    }
+    /// This Mac's terminals listed: restored, and no listing of them failed since.
+    var thisMacListed: Bool {
+        arranged && listing == .listed
+    }
+    /// Why this Mac's terminals could not be listed, nil while nothing failed.
+    package var unlisted: String? {
+        switch listing {
+        case let .unlisted(why), let .listingAgain(why): why.words
+        case .listing, .listed: nil
+        }
+    }
+    /// This Mac's kept tabs, each with its place, until its terminals are listed: kept with the
+    /// arrangement at those places, and brought back there for what the listing that answers names
+    /// live.
+    private var unlistedTabs: [Arrangement.Placed] = []
+    /// The place of the kept tab in front, while it is one of ``unlistedTabs``.
+    private var keptFront: Int?
+    /// The tab in front once the rest was restored: another in front when this Mac's tabs arrive
+    /// was chosen by the person, and stays.
+    private var frontRestored: TabID?
     /// This Mac's workspaces, by folder, removed from Sail while their shells end.
     private(set) var removing: Set<String> = []
     /// Workspaces asked to open, and sessions asked to start, before the first restore, done in turn
@@ -101,6 +128,9 @@ public final class WorkbenchView: NSView {
     /// What waits on the first listing of this Mac's terminals through ``whenListed(_:)``: run
     /// after ``pending`` once it lists them, forgotten when it fails.
     private var listedThen: [@MainActor () -> Void] = []
+    /// Shells of this Mac asked for while its terminals are unlisted, opened once they are listed
+    /// again or that fails too.
+    private var shellsAsked: [@MainActor () -> Void] = []
     /// The control plane signed in to, which with the handle says who asked for a queued start.
     var controlPlane: @MainActor () -> String = { "" }
 
@@ -193,7 +223,7 @@ public final class WorkbenchView: NSView {
         } catch {
             throw .resources("the terminal's fonts cannot be read: \(error)")
         }
-        banner = Card(look: look)
+        banner = Card(look: look, mono: labels)
         strip = TabStrip(look: look, mono: labels)
         emptyButton = SailButton(EmptyCard.noTerminal.button ?? "", kind: .primary, look: look, target: nil, action: #selector(WorkbenchView.emptyPressed))
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
@@ -225,7 +255,7 @@ public final class WorkbenchView: NSView {
         if let focused { window?.makeFirstResponder(focused.terminal) }
         model.focusedPane.flatMap { chats[$0.id] }?.focusField()
         sweepWhenStale()
-        if !shownOnce, restored, model.tabs.isEmpty, held.isEmpty { land(asked: false) }
+        if !shownOnce, arranged, model.tabs.isEmpty, held.isEmpty, !awaitingThisMac { land(asked: false) }
         shownOnce = true
         restoreOnce()
     }
@@ -247,7 +277,17 @@ public final class WorkbenchView: NSView {
     /// The terminals of this Mac's workspace at folder `path` as its page knows them: being listed
     /// until the first restore lists them, unlisted while it could not.
     func terminals(in path: String) -> LocalWorkspaceView.Terminals {
-        restored ? .listed(model.localSessions(in: path, ended: endings)) : unlisted ? .unlisted : listingAgain ? .listingAgain : .listing
+        switch listing {
+        case .listing: .listing
+        case .listed: .listed(model.localSessions(in: path, ended: endings))
+        case let .unlisted(why): .unlisted(why)
+        case let .listingAgain(why): .listingAgain(why)
+        }
+    }
+
+    /// Kept tabs of this Mac's wait on the first listing of its terminals: nothing lands meanwhile.
+    private var awaitingThisMac: Bool {
+        listing == .listing && !unlistedTabs.isEmpty
     }
 
     /// This Mac's workspaces changed: its tabs are called by them as they are now.
@@ -259,7 +299,7 @@ public final class WorkbenchView: NSView {
     /// row. Asked before the first restore, it opens once that is done.
     func openShell(in path: String) {
         showForATab()
-        guard restored else { return pending.append({ [weak self] in self?.openTab(in: .thisMac(folder: path)) }) }
+        guard arranged else { return pending.append({ [weak self] in self?.openTab(in: .thisMac(folder: path)) }) }
         openTab(in: .thisMac(folder: path))
     }
 
@@ -268,23 +308,69 @@ public final class WorkbenchView: NSView {
     /// kept once it does. Remove from Sail counts and ends shells only so.
     @discardableResult
     func whenListed(_ then: @escaping @MainActor () -> Void) -> Bool {
-        guard !restored else {
+        switch listing {
+        case .listed:
             then()
-            return true
+        case .listing:
+            listedThen.append(then)
+            restoreOnce()
+        case .unlisted, .listingAgain:
+            return false
         }
-        guard !unlisted else { return false }
-        listedThen.append(then)
-        restoreOnce()
         return true
     }
 
-    /// Try Again on a listing of this Mac's terminals that failed: listed once more.
+    /// Try Again on a listing of this Mac's terminals that failed: listed once more, as the restore
+    /// lists them; nothing else is asked again.
     func listAgain() {
-        guard unlisted else { return }
-        unlisted = false
-        listingAgain = true
+        guard case let .unlisted(why) = listing else { return }
+        listing = .listingAgain(why)
         onSessions()
-        Task { await restore() }
+        Task { await bringThisMac(landing: false) }
+    }
+
+    /// This Mac's terminals listed and what the listing names live of its kept tabs brought back at
+    /// their places, the kept front tab coming to the front unless the person chose another since
+    /// the rest was restored, with each live shell no tab holds; with no tab open, Sessions once
+    /// shown, the person lands as a restore lands them, after a failed listing too when `landing`.
+    /// The shells asked for meanwhile open after it, answered or not.
+    private func bringThisMac(landing: Bool) async {
+        let live = await listThisMac()
+        if let live {
+            let front = model.selected == frontRestored ? keptFront : nil
+            let made = model.adopt(unlistedTabs, live: live, home: locals.home, front: front)
+            unlistedTabs = []
+            keptFront = nil
+            for id in made {
+                if let pane = model.panes[id], !opened(pane, start: .resume, points: points) { model.close(id) }
+            }
+        }
+        if live != nil || landing {
+            if shownOnce, model.tabs.isEmpty, held.isEmpty, shellsAsked.isEmpty { land(asked: false) } else { apply() }
+            onSessions()
+        }
+        let waiting = live == nil ? [] : listedThen
+        listedThen = []
+        waiting.forEach { $0() }
+        let asked = shellsAsked
+        shellsAsked = []
+        asked.forEach { $0() }
+    }
+
+    /// This Mac's live sessions, its host made to serve first, each wait bounded by the host's own
+    /// (``LocalHost/ensureServing(telling:)``, ``SessionListing/sessions(at:timeout:)``); nil, no
+    /// answer, why kept in ``listing`` for the pages of this Mac's workspaces.
+    private func listThisMac() async -> [String]? {
+        do {
+            try await host.ensureServing { [weak self] sentence in await self?.tell(sentence) }
+            let listed = try await SessionListing.sessions(at: host.address)
+            listing = .listed
+            return listed.filter(\.live).map(\.name)
+        } catch {
+            listing = .unlisted(LocalWorkspaceView.Why(words: Said.sentence("\(error)"), command: (error as? ShellError)?.command))
+            onSessions()
+            return nil
+        }
     }
 
     /// Remove from Sail, confirmed: every terminal opened in this Mac's workspace at folder `path`
@@ -317,44 +403,34 @@ public final class WorkbenchView: NSView {
         change { $0.focus(id) }
     }
 
+    /// The kept arrangement restored but for this Mac's tabs, the sweep started and the person
+    /// landed, then this Mac's terminals listed and its kept tabs brought back at their places: its
+    /// host, however long it takes to answer or fail, never holds up another tab.
     private func restore() async {
-        banner.show("Connecting to this Mac's terminal host")
-        let listed: [SessionInfo]
-        do {
-            try await host.ensureServing { [weak self] sentence in await self?.tell(sentence) }
-            listed = try await SessionListing.sessions(at: host.address)
-        } catch {
-            unlisted = true
-            listingAgain = false
-            listedThen = []
-            onSessions()
-            banner.show(Said.sentence("\(error)"), tone: .error, button: LocalWorkspaceView.tryAgain) { [weak self] in
-                self?.listAgain()
-            }
-            return
-        }
-        unlisted = false
-        listingAgain = false
-        if banner.shown != told { banner.hide() }
         let kept = defaults.data(forKey: Self.arrangementKey).flatMap { try? JSONDecoder().decode(Arrangement.self, from: $0) }
         let person = signedIn()?.handle
-        model = Workbench.restore(kept, live: listed.filter(\.live).map(\.name) + (kept?.runnerSessions(for: person) ?? []), home: locals.home, for: person)
+        model = Workbench.restore(kept, live: kept?.runnerSessions(for: person) ?? [], home: locals.home, for: person)
+        if let kept, kept.version == Arrangement.currentVersion {
+            unlistedTabs = kept.thisMacTabs
+            keptFront = kept.selected.flatMap { front in unlistedTabs.contains { $0.index == front } ? front : nil }
+        }
         model.localWorkspaces = locals.all
         if person == nil, let kept {
             held = kept.runnerTabs
             heldFor = kept.runner
         }
-        restored = true
+        arranged = true
         for pane in model.panes.values.sorted(by: { $0.id < $1.id }) {
             if !opened(pane, start: .resume, points: FontLadder.standard) { model.close(pane.id) }
         }
         model.fit(in: room, minimum: minimum(of: Array(panes.values)), scale: scale)
-        let waiting = pending + listedThen
+        frontRestored = model.selected
+        let waiting = pending
         pending = []
-        listedThen = []
         sweepFor(person)
-        if shownOnce, model.tabs.isEmpty, waiting.isEmpty, held.isEmpty { land(asked: false) } else { apply() }
+        if shownOnce, model.tabs.isEmpty, waiting.isEmpty, held.isEmpty, !awaitingThisMac { land(asked: false) } else { apply() }
         waiting.forEach { $0() }
+        await bringThisMac(landing: true)
     }
 
     /// Who is signed in changed: signed out, the runner tabs leave the window and keep their
@@ -362,7 +438,7 @@ public final class WorkbenchView: NSView {
     /// back attached; anyone else signed in, they are dropped.
     func standingChanged() {
         readers.signedIn(chatReader())
-        guard restored else { return }
+        guard arranged else { return }
         let person = signedIn()?.handle
         model.setPerson(person)
         sweepFor(person)
@@ -457,7 +533,7 @@ public final class WorkbenchView: NSView {
         }
         panes.values.forEach { $0.begin() }
         if !model.tabs.isEmpty { empty = nil }
-        emptyLabel.isHidden = !model.tabs.isEmpty || !restored
+        emptyLabel.isHidden = !model.tabs.isEmpty || !arranged || awaitingThisMac
         emptyButton.isHidden = emptyLabel.isHidden || emptySaid.button == nil
         emptyLabel.stringValue = emptySaid.words
         if let title = emptySaid.button, emptyButton.title != title { emptyButton.title = title }
@@ -574,8 +650,8 @@ public final class WorkbenchView: NSView {
     private func keep() {
         pendingKeep?.cancel()
         pendingKeep = nil
-        let arrangement = model.arrangement(runner: held.isEmpty ? signedIn()?.handle : heldFor, holding: held)
-        guard restored, let data = try? JSONEncoder().encode(arrangement), data != kept else { return }
+        let arrangement = model.arrangement(runner: held.isEmpty ? signedIn()?.handle : heldFor, holding: held).placing(unlistedTabs)
+        guard arranged, let data = try? JSONEncoder().encode(arrangement), data != kept else { return }
         defaults.set(data, forKey: Self.arrangementKey)
         kept = data
     }
@@ -588,7 +664,7 @@ public final class WorkbenchView: NSView {
         let tickets = reached.map { reached in
             kept ? SignedInTickets(for: reached.handle) { reached } : SignedInTickets(for: reached.handle, current: signedIn)
         }
-        return try TerminalPane(pane, start: start, host: host, runner: tickets, person: reached?.handle ?? "", fonts: fonts, points: points, look: look)
+        return try TerminalPane(pane, start: start, host: host, runner: tickets, person: reached?.handle ?? "", fonts: fonts, points: points, mono: labels, look: look)
     }
 
     /// The view for `pane`, added once to its tab's view; nil, said in the banner, when it cannot
@@ -799,7 +875,7 @@ public final class WorkbenchView: NSView {
 
     private func openInWorkspace(project: String, name: String) {
         let place = Place.workspace(project: project, name: name)
-        guard restored else { return pending.append({ [weak self] in self?.openInWorkspace(project: project, name: name) }) }
+        guard arranged else { return pending.append({ [weak self] in self?.openInWorkspace(project: project, name: name) }) }
         guard let reached = signedIn() else { return openTab(in: place) }
         Task { [weak self] in
             let listed = try? await reached.tickets.sessions(in: project, workspace: name)
@@ -822,7 +898,19 @@ public final class WorkbenchView: NSView {
         apply()
     }
 
+    /// A new tab of a new session at `place`. One of this Mac's asked for while its terminals are
+    /// being listed opens once that answers or fails; while they are unlisted it lists them again
+    /// first, as Try Again does, the host made to serve and saying what that did, and opens once
+    /// that answers, or says why it failed again.
     func openTab(in place: Place, agent: AgentStart? = nil) {
+        guard place.onRunner || listing == .listed else {
+            shellsAsked.append { [weak self] in self?.openNewTab(in: place, agent: agent) }
+            return listAgain()
+        }
+        openNewTab(in: place, agent: agent)
+    }
+
+    private func openNewTab(in place: Place, agent: AgentStart?) {
         open(model.newTab(session: place.newSessionName, place: place, agent: agent), points: points)
     }
 
@@ -836,7 +924,7 @@ public final class WorkbenchView: NSView {
     }
 
     private func startInWorkspace(_ agent: AgentStart?, project: String, name: String) {
-        guard restored else {
+        guard arranged else {
             let askedBy = asker
             return pending.append({ [weak self] in
                 guard let self, askedBy == asker else { return }
@@ -851,7 +939,7 @@ public final class WorkbenchView: NSView {
     /// restore, once it is done, beside what it restores.
     @objc public func newTab(_: Any?) {
         showForATab()
-        guard restored else { return pending.append({ [weak self] in self?.openLikeFront() }) }
+        guard arranged else { return pending.append({ [weak self] in self?.openLikeFront() }) }
         openLikeFront()
     }
 

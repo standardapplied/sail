@@ -730,7 +730,7 @@ public final class TerminalSession: Sendable {
     private static func outcome(of error: TerminalError, at door: Door) -> Outcome {
         switch error {
         case let .refused(refusal): .finished(.refused(refusal))
-        case .otherProtocol: .finished(.refused(HostRefusal(message: otherVersion(at: door), remedy: [])))
+        case .otherProtocol: .finished(.refused(HostRefusal(message: otherVersion(at: door), remedy: [], code: HostRefusal.otherVersion)))
         case let .protocolViolation(what): .finished(.protocolViolation(what))
         default: .failed(error)
         }

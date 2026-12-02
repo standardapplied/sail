@@ -97,7 +97,7 @@ import Testing
         defer { window.orderOut(nil) }
         shell.select(.sessions)
         let strip = shell.thisMac.strip
-        strip.show(WorkbenchLookTests.items(), selected: TabID(1))
+        try await Self.twoTabs(shell)
         shell.placeTheStrip()
         let fitted = strip.frame.width
         shell.placeTheStrip(fullScreen: true)
@@ -122,7 +122,7 @@ import Testing
         window.orderFront(nil)
         defer { window.orderOut(nil) }
         shell.select(.sessions)
-        shell.thisMac.strip.show(WorkbenchLookTests.items(), selected: TabID(1))
+        try await Self.twoTabs(shell)
         shell.placeTheStrip(fullScreen: true)
         let frame = window.frame
         let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
@@ -181,6 +181,15 @@ import Testing
         shell.placeTheStrip()
         strip.setFrameSize(NSSize(width: 0, height: strip.frame.height))
         try Self.expectFitted(shell, "its frame changed")
+    }
+
+    /// Two tabs of this Mac's in the strip, put there once the restore is done: a restore whose
+    /// host does not answer opens none and redraws the strip with none.
+    static func twoTabs(_ shell: ShellApp) async throws {
+        let bench = shell.thisMac
+        try #require(await RunnerTabTests.until(10) { bench.restored }, "the restore never ended")
+        for name in ["api", "notes"] { _ = bench.model.newTab(session: "mac-\(name)", place: .thisMac(folder: "/")) }
+        bench.apply()
     }
 
     /// The strip beside the window buttons fitted: to the window's far edge (right to left, a foot

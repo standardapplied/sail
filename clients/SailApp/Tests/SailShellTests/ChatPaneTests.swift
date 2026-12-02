@@ -307,11 +307,11 @@ import Testing
             _ = text.fit(400)
             let layout = try #require(text.layoutManager), container = try #require(text.textContainer), string = text.string as NSString
             let code = string.range(of: "BerthTest"), glyphs = layout.glyphRange(forCharacterRange: code, actualCharacterRange: nil)
-            let wash = try #require(text.codeWashes.first?.box, "no wash in “\(markdown)”")
+            let wash = try #require(InlineCode.washes(in: text).first?.box, "no wash in “\(markdown)”")
             let start = Double(layout.location(forGlyphAt: glyphs.location).x) + Double(layout.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil).minX)
             let width = Double(NSAttributedString(string: "BerthTest", attributes: [.font: ink.codeFont(12.5)]).size().width)
             let font = ink.codeFont(12.5), line = (ChatInk.body * ChatInk.bodyLine).rounded()
-            #expect(abs(start - Double(wash.minX) - ChatInk.codePadding) < 0.75 && abs(Double(wash.maxX) - start - width - ChatInk.codePadding) < 0.75, "“\(markdown)”: the wash \(wash) pads the code at \(start)…\(start + width) unevenly")
+            #expect(abs(start - Double(wash.minX) - InlineCode.padding) < 0.75 && abs(Double(wash.maxX) - start - width - InlineCode.padding) < 0.75, "“\(markdown)”: the wash \(wash) pads the code at \(start)…\(start + width) unevenly")
             #expect(Double(wash.minX) >= -0.5 && abs(Double(wash.height) - Double(font.ascender - font.descender) - 2) < 0.5 && Double(wash.height) < line - 3, "“\(markdown)”: the wash is \(wash.height) pt tall")
             #expect(text.textStorage?.attribute(.backgroundColor, at: code.location, effectiveRange: nil) == nil)
         }

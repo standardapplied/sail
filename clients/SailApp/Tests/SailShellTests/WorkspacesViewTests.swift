@@ -976,7 +976,7 @@ import Testing
         let banners = { Self.found(Banner.self, in: view.local) }, empties = { Self.found(EmptyState.self, in: view.local) }
         #expect(banners().isEmpty && empties().isEmpty && view.local.list.window == nil, "\(view.text)")
         #expect(!view.text.contains(LocalWords.noShells) && !view.text.contains(LocalWorkspaceView.unlisted), "\(view.text)")
-        terminals = .unlisted
+        terminals = .unlisted(.init(words: LocalWorkspaceView.unlisted))
         view.localsChanged()
         #expect(banners().count == 1 && empties().isEmpty && view.text.hasSuffix("\nCouldn’t list this Mac’s shells"), "\(view.text)")
         terminals = .listed([])

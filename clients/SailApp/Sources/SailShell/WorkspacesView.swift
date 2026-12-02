@@ -1066,10 +1066,10 @@ public final class WorkspacesView: NSView {
     /// forgot what waited on that listing, so it asks nothing, ever, wherever the person is; while
     /// the section is shown, it says why, as a Remove pressed then would.
     private func dropTheRemoveUnlisted() {
-        guard let waiting = waitingRemove, terminals(waiting.path) == .unlisted else { return }
+        guard let waiting = waitingRemove, case let .unlisted(why) = terminals(waiting.path) else { return }
         waitingRemove = nil
         guard !isHiddenOrHasHiddenAncestor else { return }
-        tell(.notRemoved(waiting.name))
+        tell(.notRemoved(waiting.name, why: why))
     }
 
     /// The Remove waiting on this Mac's shells asks nothing, ever, nor says why if its listing then
@@ -1147,9 +1147,9 @@ public final class WorkspacesView: NSView {
             guard removeAsks == asked, model.chosenLocal == shown, !isHiddenOrHasHiddenAncestor else { return }
             ask(toRemove: path)
         }
-        guard !listed else { return }
+        guard !listed, let why = terminals(path).why else { return }
         waitingRemove = nil
-        tell(.notRemoved(workspace.name))
+        tell(.notRemoved(workspace.name, why: why))
     }
 
     private func ask(toRemove path: String) {
