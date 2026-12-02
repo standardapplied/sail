@@ -1,8 +1,9 @@
 import Foundation
 
 /// What the user menu says and offers, from what the account knows: who is signed in (the name
-/// the server gives, else the handle), `@handle · Role`, the control plane's address and whether it
-/// answers, and what can be done there. Nothing a person reads names a command or a route.
+/// the server gives, else the handle), `@handle · Role`, whether the control plane answers, and
+/// what can be done there. It never names the control plane: its address is the Account view's.
+/// Nothing a person reads names a command or a route.
 public struct UserMenuContent: Equatable, Sendable {
     /// Whether the control plane answers: as it last answered, reconnecting while it is asked
     /// again after not answering.
@@ -12,14 +13,6 @@ public struct UserMenuContent: Equatable, Sendable {
         /// As it last answered: out of reach, reconnecting while it is asked again; else connected.
         public init(unreachable: Bool, refreshing: Bool) {
             self = unreachable ? (refreshing ? .reconnecting : .unreachable) : .connected
-        }
-
-        public var said: String {
-            switch self {
-            case .connected: "Connected"
-            case .reconnecting: "Reconnecting"
-            case .unreachable: "Can’t reach"
-            }
         }
     }
 
@@ -40,25 +33,20 @@ public struct UserMenuContent: Equatable, Sendable {
 
     public let name: String
     public let disc: Disc?
-    /// `@handle` and the role when someone is signed in, else the address or the last used.
+    /// `@handle` and the role when someone is signed in.
     public let detail: String?
-    public let address: String?
     public let plane: Plane?
     public let items: [Item]
 
-    /// No one signed in: the control plane `lastUsed` here, or "no control plane yet".
-    public static func signedOut(lastUsed: String?) -> Self {
-        Self(name: "Not signed in", disc: .person, detail: lastUsed ?? "no control plane yet", address: nil, plane: nil, items: [.signIn])
-    }
+    /// No one signed in.
+    public static let signedOut = Self(name: "Not signed in", disc: .person, detail: nil, plane: nil, items: [.signIn])
 
-    /// Who is signed in at `address` not yet known: the app is asking.
-    public static func checking(at address: String) -> Self {
-        Self(name: "Checking", disc: nil, detail: address, address: nil, plane: nil, items: [.account])
-    }
+    /// Who is signed in not yet known: the app is asking.
+    public static let checking = Self(name: "Checking", disc: nil, detail: nil, plane: nil, items: [.account])
 
-    /// Signed in as `handle` at `address`; `whoami` as it last answered, `unreachable` when the
-    /// control plane last did not answer, `refreshing` while it is asked again.
-    public static func signedIn(handle: String, address: String, whoami: Whoami?, unreachable: Bool, refreshing: Bool) -> Self {
+    /// Signed in as `handle`; `whoami` as it last answered, `unreachable` when the control plane
+    /// last did not answer, `refreshing` while it is asked again.
+    public static func signedIn(handle: String, whoami: Whoami?, unreachable: Bool, refreshing: Bool) -> Self {
         let name = [whoami?.displayName, whoami?.name].compactMap { $0 }.first { !$0.isEmpty } ?? handle
         let role = whoami.flatMap { whoami -> String? in
             guard case let .known(role) = whoami.role else { return nil }
@@ -67,7 +55,7 @@ public struct UserMenuContent: Equatable, Sendable {
         let plane = Plane(unreachable: unreachable, refreshing: refreshing)
         return Self(
             name: name, disc: name.first.map { .initial(String($0).uppercased()) },
-            detail: "@\(handle)" + (role.map { " · \($0)" } ?? ""), address: address, plane: plane, items: [.account, .signOut]
+            detail: "@\(handle)" + (role.map { " · \($0)" } ?? ""), plane: plane, items: [.account, .signOut]
         )
     }
 }

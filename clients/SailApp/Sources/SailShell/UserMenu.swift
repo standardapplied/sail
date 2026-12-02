@@ -4,10 +4,11 @@ import SailControls
 import SailLook
 
 /// The menu behind the rail's user button (`calm-accent-mockup.html`, in Paper and ink): who is
-/// signed in and the control plane with its state; Account (⌘,), Keys (the Account view at its
-/// keys), Appearance Light / Dark / Auto, and Sign Out apart; signed out, Not signed in, Sign In and
-/// Appearance. It is drawn by us, not an `NSMenu`, whose highlight is the system's accent: 260 pt,
-/// its leading edge on the button's, its foot 8 pt above it, on the popover's surface and shadow.
+/// signed in; Account (⌘,), Keys (the Account view at its keys), Appearance Light / Dark / Auto, and
+/// Sign Out apart; signed out, Not signed in, Sign In and Appearance. It never names the control
+/// plane: its address is the Account view's. It is drawn by us, not an `NSMenu`, whose highlight is
+/// the system's accent: 260 pt, its leading edge on the button's, its foot 8 pt above it, on the
+/// popover's surface and shadow.
 /// Opened by the pointer it highlights nothing, as a Mac menu does; opened by the keys or VoiceOver
 /// its first item. The item under the keys or the pointer, the avatar and the chosen Appearance are
 /// turned over to ink. The window keeps the keys: while it is open a key catcher there, which
@@ -71,7 +72,7 @@ package final class UserMenu: NSObject {
         NSAccessibility.post(element: keys, notification: NSAccessibility.Notification(rawValue: "AXMenuOpened"))
     }
 
-    /// Says `content` while open: who is signed in, or the control plane's state, changed.
+    /// Says `content` while open: who is signed in changed.
     func update(_ content: UserMenuContent, appearance: Appearance) {
         guard isOpen else { return }
         view.show(content, appearance: appearance, fresh: false, highlightingFirst: false)
@@ -171,8 +172,8 @@ final class MenuKeys: NSView {
     }
 }
 
-/// The menu's box: identity, the control plane, the items, Appearance; drawn on `surfacePop` with a
-/// `separatorStrong` edge and 6 pt corners, a hairline between its sections.
+/// The menu's box: identity, the items, Appearance; drawn on `surfacePop` with a `separatorStrong`
+/// edge and 6 pt corners, a hairline between its sections.
 @MainActor
 package final class UserMenuView: NSView {
     static let row = 28.0, appearanceRow = 36.0, padding = 16.0, sectionPad = 4.0, avatar = 32.0
@@ -192,14 +193,12 @@ package final class UserMenuView: NSView {
     /// What it is to say once the item being pressed is let go: an item is never taken from under
     /// a press (at launch, who is signed in is learnt while the menu may be open).
     private var waiting: (content: UserMenuContent, appearance: Appearance)?
-    package private(set) var content = UserMenuContent.signedOut(lastUsed: nil)
+    package private(set) var content = UserMenuContent.signedOut
     package private(set) var chosenLook = Appearance.auto
     package private(set) var items: [MenuRow] = []
     package private(set) var segments: Segments<Appearance>
     private let name = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
-    /// The control plane's line, the Account pane's own.
-    let planeRow: ControlPlaneRow
     private let appearanceLabel = NSTextField(labelWithString: "Appearance")
     /// What the keys move through: the items, then Appearance.
     package private(set) var highlighted: Int?
@@ -208,14 +207,12 @@ package final class UserMenuView: NSView {
         self.look = look
         self.mono = mono
         segments = Segments(Appearance.allCases, chosen: .auto, step: .micro, height: ButtonSize.small.height, style: .menu, voice: "Appearance", look: look, said: \.said)
-        planeRow = ControlPlaneRow(look: look, mono: mono)
         super.init(frame: .zero)
         for label in [name, detail] {
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
             addSubview(label)
         }
-        addSubview(planeRow)
         appearanceLabel.lineBreakMode = .byTruncatingTail
         appearanceLabel.maximumNumberOfLines = 1
         addSubview(appearanceLabel)
@@ -244,7 +241,6 @@ package final class UserMenuView: NSView {
         set {
             userInterfaceLayoutDirection = newValue
             segments.userInterfaceLayoutDirection = newValue
-            planeRow.userInterfaceLayoutDirection = newValue
             items.forEach { $0.userInterfaceLayoutDirection = newValue }
             needsLayout = true
         }
@@ -347,16 +343,14 @@ package final class UserMenuView: NSView {
 
     // MARK: Drawing and layout
 
-    /// Section tops, measured as the mockup does (`.um-id`, `.um-cp`, `.um-sec`).
-    private var sections: (identity: Double, plane: Double?, items: Double, appearance: Double, signOut: Double?, end: Double) {
-        let identity = content.disc == nil ? 14 + 18 + 12 : 14 + Self.avatar + 12
-        let plane: Double? = content.address == nil ? nil : identity
-        let itemsTop = (plane.map { $0 + 33 } ?? identity)
+    /// Section tops, measured as the mockup does (`.um-id`, `.um-sec`).
+    private var sections: (items: Double, appearance: Double, signOut: Double?, end: Double) {
+        let itemsTop = content.disc == nil ? 14 + 18 + 12 : 14 + Self.avatar + 12
         let main = content.items.filter { $0 != .signOut }
         let appearanceTop = itemsTop + Self.sectionPad * 2 + Double(main.count) * Self.row
         let signOut: Double? = content.items.contains(.signOut) ? appearanceTop + Self.sectionPad * 2 + Self.appearanceRow : nil
         let end = (signOut.map { $0 + Self.sectionPad * 2 + Self.row } ?? appearanceTop + Self.sectionPad * 2 + Self.appearanceRow)
-        return (0, plane, itemsTop, appearanceTop, signOut, end)
+        return (itemsTop, appearanceTop, signOut, end)
     }
 
     package override var fittingSize: NSSize {
@@ -377,12 +371,9 @@ package final class UserMenuView: NSView {
     package override func layout() {
         super.layout()
         let width = Double(bounds.width), at = sections, text = Self.padding + (content.disc == nil ? 0 : Self.avatar + 10)
-        name.frame = mirrored(NSRect(x: text, y: 14, width: width - text - Self.padding, height: 17))
+        let alone = content.detail == nil && content.disc != nil
+        name.frame = mirrored(NSRect(x: text, y: alone ? 14 + (Self.avatar - 17) / 2 : 14, width: width - text - Self.padding, height: 17))
         detail.frame = mirrored(NSRect(x: text, y: 31, width: width - text - Self.padding, height: 15))
-        if let plane = at.plane {
-            planeRow.frame = NSRect(x: Self.padding, y: plane + 9, width: width - Self.padding * 2, height: 16)
-            planeRow.layoutSubtreeIfNeeded()
-        }
         var y = at.items + Self.sectionPad
         for row in items where row.item != .signOut {
             row.frame = NSRect(x: 6, y: y, width: width - 12, height: Self.row)
@@ -395,7 +386,6 @@ package final class UserMenuView: NSView {
         if let signOut = at.signOut, let row = items.first(where: { $0.item == .signOut }) {
             row.frame = NSRect(x: 6, y: signOut + Self.sectionPad, width: width - 12, height: Self.row)
         }
-        planeRow.isHidden = at.plane == nil
         detail.isHidden = content.detail == nil
     }
 
@@ -413,8 +403,6 @@ package final class UserMenuView: NSView {
         let micro = mono.font(Look.Step.micro.points, .regular) as NSFont
         name.attributedStringValue = line(content.name, .systemFont(ofSize: Look.Step.body.points, weight: .semibold), look.text)
         detail.attributedStringValue = line(content.detail ?? "", micro, look.textTertiary)
-        planeRow.look = look
-        if let address = content.address, let plane = content.plane { planeRow.show(address: address, plane: plane) }
         appearanceLabel.attributedStringValue = line("Appearance", .systemFont(ofSize: Look.Step.body.points), look.text)
         items.forEach { $0.look = look }
         segments.look = look
@@ -434,7 +422,7 @@ package final class UserMenuView: NSView {
         shape.fill()
         let at = sections, width = Double(bounds.width)
         NSColor(look.separator).setFill()
-        for line in [at.plane, at.items, at.appearance, at.signOut].compactMap({ $0 }) where line > 0 {
+        for line in [at.items, at.appearance, at.signOut].compactMap({ $0 }) {
             NSRect(x: 0, y: line, width: width, height: Look.hairline).fill()
         }
         switch content.disc {
