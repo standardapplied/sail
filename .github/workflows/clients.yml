@@ -540,7 +540,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/shipped"
           ci/notarize "$RUNNER_TEMP/app/Sail.app" "$RUNNER_TEMP/shipped/$SHIPPED.zip"
 
-      # Checked on every build: the bundle's shape, the hardened runtime, no harness and no software
+      # Checked on every build: the bundle's shape, the accent its Info.plist names compiled into its
+      # Assets.car with the components its colour set declares in each look, the hardened runtime, no harness and no software
       # passkey in the shipped binary, no entitlements on the bundled sail, the bundled sail running
       # from inside it, and the app launching and staying up.
       - name: Check the bundle (every build)
@@ -554,6 +555,17 @@ jobs:
           test -f "$app/Contents/Resources/Fonts/Newsreader16pt-Medium.ttf" && test -f "$app/Contents/Resources/Fonts/Newsreader-OFL.txt"
           icon=$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")
           test -s "$app/Contents/Resources/$icon" || { echo "the icon the Info.plist names, $icon, is not in the bundle" >&2; exit 1; }
+          accent=$(plutil -extract NSAccentColorName raw "$app/Contents/Info.plist") || { echo "the Info.plist declares no accent (NSAccentColorName)" >&2; exit 1; }
+          xcrun assetutil --info "$app/Contents/Resources/Assets.car" | python3 -c '
+          import json, sys
+          name = sys.argv[1]
+          declared = [entry["color"]["components"] for entry in json.load(open(f"ci/Assets.xcassets/{name}.colorset/Contents.json"))["colors"]]
+          wanted = sorted([int(parts[channel], 16) for channel in ("red", "green", "blue")] + [round(float(parts["alpha"]) * 255)] for parts in declared)
+          def components(entry):
+              return next(([round(part * 255) for part in value] for value in entry.values() if isinstance(value, list) and len(value) == 4), None)
+          compiled = sorted(components(entry) or [] for entry in json.load(sys.stdin) if entry.get("Name") == name)
+          sys.exit(None if compiled == wanted else f"the accent the Info.plist names, {name}, is {compiled} in the Assets.car of the bundle, and its colour set declares {wanted}")
+          ' "$accent"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -d --verbose=2 "$app" 2>&1 | grep -E 'flags=.*runtime'
           codesign -d --verbose=2 "$app/Contents/Helpers/sail" 2>&1 | grep -E 'flags=.*runtime'
