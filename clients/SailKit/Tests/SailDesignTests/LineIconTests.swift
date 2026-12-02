@@ -12,6 +12,7 @@ import Testing
                 case let .lines(points, _): points
                 case let .circle(centre, radius), let .arc(centre, radius, _, _), let .dot(centre, radius):
                     [LineIcon.Point(centre.x - radius, centre.y - radius), LineIcon.Point(centre.x + radius, centre.y + radius)]
+                case let .block(origin, side, _): [origin, LineIcon.Point(origin.x + side, origin.y + side)]
                 }
                 #expect(points.allSatisfy { (0 ... LineIcon.side).contains($0.x) && (0 ... LineIcon.side).contains($0.y) }, "\(icon) leaves its box")
             }
@@ -52,6 +53,12 @@ import Testing
             let next = ends[(index + 1) % ends.count].0
             #expect(abs(end.1.x - next.x) < 0.01 && abs(end.1.y - next.y) < 0.01, "stroke \(index) ends at \(end.1), the next starts at \(next)")
         }
+    }
+
+    /// Up One Level is Mast's arrow (Lucide's `arrow-up`: `m5 12 7-7 7 7` and `M12 19V5`), the same
+    /// either way round.
+    @Test func upOneLevelIsMastsArrow() {
+        #expect(LineIcon.up.strokes == [Self.line((5, 12), (12, 5), (19, 12)), Self.line((12, 5), (12, 19))] && !LineIcon.up.mirrors)
     }
 
     /// Files' `i-side`: the window, its panel's edge and three ticks; drawn mirrored right to left,
@@ -153,5 +160,11 @@ import Testing
     @Test func theDisclosureIsTheFilesMockups() {
         #expect(LineIcon.right.strokes == [Self.line((9, 6), (15, 12), (9, 18))])
         #expect(LineIcon.down.strokes == [Self.line((6, 9), (12, 15), (18, 9))])
+    }
+
+    /// Stop is the design's `i-stop` (`rect x=7 y=7 width=10 height=10 rx=1.5`), filled; the same
+    /// either way round.
+    @Test func stopIsTheDesignsSquareFilled() {
+        #expect(LineIcon.stop.strokes == [.block(.init(7, 7), side: 10, corner: 1.5)] && !LineIcon.stop.mirrors)
     }
 }

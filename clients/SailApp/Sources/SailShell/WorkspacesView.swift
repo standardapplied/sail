@@ -19,7 +19,7 @@ import SailWorkbench
 public final class WorkspacesView: NSView {
     static let narrow = 720.0, cardWidth = 440.0
     /// Below the window's own size priority: a width the section would like never holds the window
-    /// wider than the person made it (a 750 here held the card at 472 pt, not the least 416).
+    /// wider than the person made it (a 750 here held the card at 472 pt, not the least 438).
     static let yields = NSLayoutConstraint.Priority.defaultLow
 
     var client: SailClient?

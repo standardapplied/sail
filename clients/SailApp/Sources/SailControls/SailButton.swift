@@ -146,6 +146,7 @@ public final class SailButton: NSButton {
         hintKey = key
         keysThrough = holder
         self.mono = mono
+        if let words = shortcutWords { tooltip?.chip.hint(words, mono: mono) }
         watchKeys()
         invalidateIntrinsicContentSize()
         retell()

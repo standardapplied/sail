@@ -3,18 +3,24 @@ import SailChat
 import SailControls
 import SailLook
 
-/// The composer at the conversation's foot (4b, 1d, 4g): a field that grows to eight lines and
-/// then scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method is composing); Send the
-/// one primary, Queue while a turn is open, each secondary and the field without its halo while a
-/// card waits, whose button is then the one primary; Stop (⌘.) while one is, Stopping after;
-/// Skills and the mode menu at its foot's start, each shown only where it fits whole; above it the
-/// queued messages, and one quiet line for what went wrong. Gone once the chat ended, a line in
-/// its place.
+/// The composer at the conversation's foot (4b, 1d, 4g; the owner's box of 1 Dec): a box on the
+/// page in a neutral hairline with round corners and a soft shadow, never the accent's edge or a
+/// halo, focused or not (the caret keeps the accent); a field that grows to eight lines and then
+/// scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method is composing); along its foot
+/// Skills and the mode menu at the start, their words starting where the field's do, each shown
+/// only where it fits whole, and at the end Send, an arrow up: the one primary while there is
+/// something to send, neutral and dimmed while there is not, Queue while a turn is open, secondary
+/// while a card waits, whose button is then the one primary; Stop (⌘.), a neutral square of Send's
+/// size, before it while a turn is open, turning once asked; mirrored right to left. Above it the
+/// queued messages, and one quiet line for what went wrong. Gone once the chat ended, a line in its
+/// place.
 @MainActor
 final class ComposerView: NSView {
-    static let width = 548.0, foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 13.0, top: 11.0, bottom: 4.0), bar = 36.0, least = 40.0
-    /// Room around the box for the focus halo, which the composer draws outside it.
-    static let room = Halo.width
+    static let width = 548.0, foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 16.0, top: 14.0, bottom: 4.0), bar = 40.0, least = 40.0
+    /// The box's corners, and the room its foot's controls keep from its sides and its bottom.
+    static let radius = 16.0, edge = 8.0
+    /// The margin the composer keeps around its box.
+    static let room = 3.0
     /// Under the line above the box, as far as the working line's words end above it.
     static let lineFoot = 13.0
 
@@ -25,7 +31,6 @@ final class ComposerView: NSView {
     let stop: SailButton
     let skills: SailButton
     let mode: ModeMenu
-    let newLine = NSTextField(labelWithString: "⇧⏎ new line")
     /// The line above it: a refusal, a message that may have been sent, Reconnecting; or, ended,
     /// what stands in its place.
     let notice = Words.wrapping(copyable: true)
@@ -35,10 +40,9 @@ final class ComposerView: NSView {
     private var divider: (y: Double, from: Double, to: Double)?
     let box = FlippedView()
     private let ink: ChatInk
-    private var holder: HolderWatch?
     /// Whether it is gone, the chat ended or gone: the line says so in its place.
     private(set) var closed = false
-    /// A card waits on the person: its button is the one primary and its ring the one ring.
+    /// A card waits on the person: its button is the one primary.
     private var answering = false
 
     var onSend: @MainActor (String) -> Void = { _ in }
@@ -52,14 +56,15 @@ final class ComposerView: NSView {
     init(ink: ChatInk) {
         self.ink = ink
         field = ComposerField()
-        send = SailButton("Send", kind: .primary, size: .small, look: ink.look, target: nil, action: nil)
-        stop = SailButton("Stop", kind: .secondary, size: .small, look: ink.look, target: nil, action: nil)
+        send = SailButton(icon: .up, label: "Send", kind: .primary, size: .small, look: ink.look, target: nil, action: nil)
+        stop = SailButton(icon: .stop, label: "Stop", kind: .secondary, size: .small, look: ink.look, target: nil, action: nil)
         skills = SailButton("Skills", kind: .quiet, size: .small, icon: .slash, look: ink.look, target: nil, action: nil)
         mode = ModeMenu(ink: ink)
         super.init(frame: .zero)
         box.wantsLayer = true
-        box.layer?.cornerRadius = 8
+        box.layer?.cornerRadius = Self.radius
         box.layer?.borderWidth = Look.hairline
+        box.layer?.borderColor = NSColor(ink.look.separatorStrong).cgColor
         box.layer?.backgroundColor = NSColor(ink.look.surface).cgColor
         box.layer?.shadowOpacity = 0.06
         box.layer?.shadowRadius = 9
@@ -76,8 +81,6 @@ final class ComposerView: NSView {
         fieldScroll.autohidesScrollers = true
         fieldScroll.scrollerStyle = .overlay
         fieldScroll.drawsBackground = false
-        newLine.font = ink.codeFont(10.5)
-        newLine.textColor = NSColor(ink.look.textTertiary)
         notice.font = .systemFont(ofSize: Look.Step.footnote.points)
         notice.isHidden = true
         send.target = self
@@ -89,11 +92,9 @@ final class ComposerView: NSView {
         skills.action = #selector(skillsPressed)
         addSubview(notice)
         addSubview(box)
-        for view in [fieldScroll, placeholder, skills, mode.button, newLine, stop, send] as [NSView] {
+        for view in [fieldScroll, placeholder, skills, mode.button, stop, send] as [NSView] {
             box.addSubview(view)
         }
-        paintEdge()
-        holder = HolderWatch { [weak self] in self?.keysMoved() }
     }
 
     @available(*, unavailable)
@@ -108,12 +109,6 @@ final class ComposerView: NSView {
 
     override var isFlipped: Bool {
         true
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        holder?.watch(window)
-        keysMoved()
     }
 
     var text: String {
@@ -133,11 +128,9 @@ final class ComposerView: NSView {
         box.isHidden = closed
         let verb = composer.verb
         self.answering = answering
-        send.kind = answering ? .secondary : .primary
         send.title = verb == .queue ? "Queue" : "Send"
-        newLine.stringValue = verb == .queue ? "⏎ queue" : "⇧⏎ new line"
         sendAllowed = verb != nil
-        send.isEnabled = sendAllowed && !text.allSatisfy(\.isWhitespace)
+        offerSend()
         stop.isHidden = composer.stop == nil
         stop.keyEquivalent = composer.stop == .stop ? "." : ""
         stop.keyEquivalentModifierMask = .command
@@ -172,7 +165,7 @@ final class ComposerView: NSView {
     }
 
     /// Its height `width` wide: the line above, its words at the box's edge, the chips, the field
-    /// at its lines (at least 40 pt), the bar; the halo's room around the box. Once the chat
+    /// at its lines (at least 40 pt), the bar; its margin around the box. Once the chat
     /// ended, its line alone in the eyebrow's capitals, set apart as a divider across the column.
     func fit(_ width: Double) -> Double {
         let boxWidth = min(Self.width, max(0, width - 2 * Self.room))
@@ -213,26 +206,27 @@ final class ComposerView: NSView {
         return y + boxHeight + Self.foot
     }
 
+    /// The foot's buttons, Send at the end and the tools from the start, the first tool's words where
+    /// the field's start: a small quiet button's words sit its padding inside its edge.
     private func layoutBar(width: Double, top: Double) {
-        let middle = top + (Self.bar - 6) / 2 + 2
-        var trailing = width - 6
+        let middle = top + Self.bar + Look.hairline - Self.edge - ButtonSize.small.height / 2
+        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
+        func place(_ button: SailButton, at x: Double) {
+            let size = button.intrinsicContentSize, start = rightToLeft ? width - x - Double(size.width) : x
+            button.frame = button.frame(forAlignmentRect: NSRect(x: start, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height)))
+        }
+        var trailing = width - Self.edge
         for button in [send, stop] where !button.isHidden {
-            let size = button.intrinsicContentSize
-            trailing -= Double(size.width)
-            button.frame = button.frame(forAlignmentRect: NSRect(x: trailing, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height)))
+            trailing -= Double(button.intrinsicContentSize.width)
+            place(button, at: trailing)
             trailing -= 6
         }
-        if !newLine.isHidden {
-            let size = newLine.fittingSize
-            trailing -= Double(size.width) + 2
-            newLine.frame = NSRect(x: trailing, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))
-        }
-        var leading = 6.0
+        var leading = Self.inset.x - ButtonSize.small.padding - Look.hairline
         for (tool, offered) in [(skills, skillsOffered), (mode.button, mode.shows)] {
             let size = tool.intrinsicContentSize
             tool.isHidden = !offered || leading + Double(size.width) > trailing - 8
             guard !tool.isHidden else { continue }
-            tool.frame = tool.frame(forAlignmentRect: NSRect(x: leading, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height)))
+            place(tool, at: leading)
             leading += Double(size.width) + 2
         }
     }
@@ -256,7 +250,7 @@ final class ComposerView: NSView {
 
     func textChanged() {
         placeholder.isHidden = !field.string.isEmpty
-        send.isEnabled = sendAllowed && !field.string.allSatisfy(\.isWhitespace)
+        offerSend()
         onDraft(field.string)
         needsLayout = true
         superview?.needsLayout = true
@@ -267,18 +261,11 @@ final class ComposerView: NSView {
     /// Whether the composer's verb lets a message go now.
     var sendAllowed = true
 
-    /// The field holds the keys: the edge in the accent with its halo, and ⇧⏎ said.
-    private func keysMoved() {
-        paintEdge()
-    }
-
-    private func paintEdge() {
-        let focused = KeyHolder.holds(field)
-        box.layer?.borderColor = NSColor(focused ? Tint(ink.look.accent) : ink.look.separatorStrong).cgColor
-        box.layer?.shadowOpacity = focused ? 0 : 0.06
-        newLine.isHidden = !focused
-        needsLayout = true
-        needsDisplay = true
+    /// Send takes a message only when the verb lets one go and the field holds words: then it is the
+    /// accent's one fill in the box, unless a card waits; else it is neutral, dimmed.
+    private func offerSend() {
+        send.isEnabled = sendAllowed && !field.string.allSatisfy(\.isWhitespace)
+        send.kind = send.isEnabled && !answering ? .primary : .secondary
     }
 
     override func layout() {
@@ -286,9 +273,8 @@ final class ComposerView: NSView {
         _ = fit(Double(bounds.width))
     }
 
-    /// The focus halo around the box, as the house fields draw theirs (4b's 3 pt ring), or the
-    /// ended line's rules either side of its words (A7's `.endl`), each a hairline on whole pixels,
-    /// the gap counted from the words, not the label's padding around them.
+    /// The ended line's rules either side of its words (A7's `.endl`), each a hairline on whole
+    /// pixels, the gap counted from the words, not the label's padding around them.
     override func draw(_: NSRect) {
         if let divider {
             NSColor(ink.look.separator).setFill()
@@ -297,8 +283,6 @@ final class ComposerView: NSView {
                 backingAlignedRect(NSRect(x: from, y: y, width: to - from, height: Look.hairline), options: .alignAllEdgesNearest).fill()
             }
         }
-        guard !closed, !answering, KeyHolder.holds(field) else { return }
-        Draw.halo(Halo(ring: ink.look.focusHalo, gap: nil, gapWidth: 0), around: box.frame, radius: 8)
     }
 }
 
@@ -307,16 +291,12 @@ extension ComposerView: NSTextViewDelegate {
         textChanged()
     }
 
-    /// ⏎ sends and ⇧⏎ (or ⌥⏎) makes a new line; nothing sends while an input method composes,
-    /// which takes ⏎ itself.
+    /// ⏎ sends; ⌥⏎, and ⇧⏎ through ``ComposerField``, make a new line; nothing sends while an input
+    /// method composes, which takes ⏎ itself.
     func textView(_ view: NSTextView, doCommandBy command: Selector) -> Bool {
         guard !view.hasMarkedText() else { return false }
         if onKey(command) { return true }
         guard command == #selector(NSResponder.insertNewline(_:)) else { return false }
-        if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
-            view.insertNewlineIgnoringFieldEditor(nil)
-            return true
-        }
         sendPressed()
         return true
     }
@@ -352,6 +332,14 @@ final class ComposerField: ArrowTextView {
 
     override func paste(_ sender: Any?) {
         pasteAsPlainText(sender)
+    }
+
+    /// ⇧⏎ is the same command as ⌥⏎, a new line: AppKit's key bindings give ⇧⏎ the plain ⏎'s
+    /// `insertNewline:`, which sends.
+    override func keyDown(with event: NSEvent) {
+        let shiftReturn = event.modifierFlags.contains(.shift) && [36, 76].contains(event.keyCode)
+        guard shiftReturn, !hasMarkedText() else { return super.keyDown(with: event) }
+        doCommand(by: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)))
     }
 }
 

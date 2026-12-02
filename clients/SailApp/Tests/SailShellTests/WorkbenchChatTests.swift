@@ -98,7 +98,7 @@ import Testing
         #expect(await RunnerTabTests.until { bench.bar.state.stringValue == "Working" }, "the bar says \(bench.bar.state.stringValue)")
         #expect(!chat.barWords.place.isEmpty && bench.bar.place.stringValue == chat.barWords.place && !bench.bar.glyph.isHidden, "the bar says \(bench.bar.place.stringValue), the chat \(chat.barWords.place)")
         #expect(tab.zoomMark.isHidden)
-        tab.setFrameSize(NSSize(width: TabRow.widest, height: TabStrip.band))
+        tab.setFrameSize(NSSize(width: TabRow.widest, height: TabStrip.tall(in: ShellApp.titleRow)))
         tab.layoutSubtreeIfNeeded()
         let title = tab.label.alignmentRect(forFrame: tab.label.frame), gap = Double(title.minX - tab.icon.frame.maxX)
         #expect(gap >= 6.5 && abs(title.midX - tab.bounds.midX) <= 0.5, "the chat's title \(title) is \(gap) pt from its icon (1b's 7 at least), centred in \(tab.bounds)")

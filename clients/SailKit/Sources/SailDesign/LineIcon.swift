@@ -1,5 +1,5 @@
 /// The design's own line icons, as its SVGs draw them: strokes in a 24-unit box, y down, 1.75 wide
-/// with round caps and joins (the ⋯ is three filled dots). Drawn by the app, so every icon a control
+/// with round caps and joins (the ⋯ is three filled dots, Stop a filled square). Drawn by the app, so every icon a control
 /// shows is the design's, not a system symbol.
 public enum LineIcon: String, CaseIterable, Sendable {
     case refresh, hammer, plus, more, info, warning, error, box, layers, cloudOff, close
@@ -18,6 +18,10 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case slash
     /// This Mac's workspaces: Home's, and a folder's.
     case house, folder
+    /// The files panel's Up One Level and the composer's Send.
+    case up
+    /// The composer's Stop: the design's `i-stop`, filled.
+    case stop
     /// A banner's Copy after its command: a sheet over another, as Lucide's `copy` draws it.
     case copy
 
@@ -38,12 +42,14 @@ public enum LineIcon: String, CaseIterable, Sendable {
     }
 
     /// One stroke: a polyline (closed or not), a circle, an arc whose angle grows from `from` to `to`
-    /// degrees (clockwise on screen, y down), or a filled dot.
+    /// degrees (clockwise on screen, y down), a filled dot, or a square from its top left corner with
+    /// round corners, filled and outlined by the line as the design's `rect` would be.
     public enum Stroke: Equatable, Sendable {
         case lines([Point], closed: Bool)
         case circle(Point, radius: Double)
         case arc(Point, radius: Double, from: Double, to: Double)
         case dot(Point, radius: Double)
+        case block(Point, side: Double, corner: Double)
     }
 
     public var strokes: [Stroke] {
@@ -54,6 +60,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .refresh: return [.arc(Point(12, 12), radius: 8.5, from: 0, to: 314.04), line((20.5, 4), (20.5, 8.5), (16, 8.5))]
         case .hammer: return [line((14.5, 4.5), (19.5, 9.5), (17, 12), (12, 7), closed: true), line((12, 7), (4, 15), (7, 18), (15, 10))]
         case .plus: return [line((12, 5), (12, 19)), line((5, 12), (19, 12))]
+        case .up: return [line((5, 12), (12, 5), (19, 12)), line((12, 5), (12, 19))]
         case .close: return [line((7, 7), (17, 17)), line((17, 7), (7, 17))]
         case .box:
             return [
@@ -95,6 +102,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .terminal: return Self.box(3, 4.5, 18, 15, corner: 2.5) + [line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), line((12.5, 15), (16.5, 15))]
         case .panel: return Self.box(3.5, 4.5, 17, 15, corner: 2.5) + [line((14.5, 4.5), (14.5, 19.5)), line((16.6, 8), (18.2, 8)), line((16.6, 10.6), (18.2, 10.6)), line((16.6, 13.2), (18.2, 13.2))]
         case .slash: return [line((15, 4), (9, 20))]
+        case .stop: return [.block(Point(7, 7), side: 10, corner: 1.5)]
         case .house: return [line((4, 11.2), (12, 4.5), (20, 11.2)), line((6.2, 9.5), (6.2, 19.5), (17.8, 19.5), (17.8, 9.5)), line((10.2, 19.5), (10.2, 14.3), (13.8, 14.3), (13.8, 19.5))]
         case .copy:
             return Self.box(9, 9, 11.5, 11.5, corner: 2) + [

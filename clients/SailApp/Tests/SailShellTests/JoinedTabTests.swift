@@ -113,7 +113,7 @@ import Testing
     /// the strip across the title row, its first tab `tabsIn` past the card's leading edge; a click
     /// on a tab chooses it, as the workbench answers one.
     static func scene(_ look: Look, tabs: Int, direction: NSUserInterfaceLayoutDirection) throws -> (host: NSView, strip: TabStrip, card: NSView) {
-        let width = 1000.0, height = 120.0, side = Rail.width + ShellApp.cardMargin
+        let width = 1000.0, height = 120.0, side = ShellApp.titleRow + ShellApp.cardMargin
         let host = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor(look.chrome).cgColor
@@ -163,7 +163,7 @@ import Testing
     /// the page draws it. Dark: the card's hairline traced up its sides, round its top and down its
     /// feet into the card's own hairline, which alone draws the card's top row, one colour through
     /// the feet, never along its opening; nothing in a foot brighter than that hairline, as it would
-    /// be where the outline lay over the chrome. It stands 33 pt tall on the band's foot, the first tab 16 pt
+    /// be where the outline lay over the chrome. It stands 2 pt under the row's top on the band's foot, the first tab 16 pt
     /// past the card's leading edge. Both looks, both directions, 1x and 2x.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
     func theSelectedTabIsJoinedToTheCard(_ named: (String, Look), _ scale: Double) throws {
@@ -175,8 +175,8 @@ import Testing
             root.layoutSubtreeIfNeeded()
             let tab = strip.tabs[1], frame = Self.fromTop(tab, in: root), card = Self.fromTop(cardView, in: root), first = Self.fromTop(strip.tabs[0], in: root)
             #expect(tab.isSelected && !strip.tabs[0].isSelected, "\(label): the click chose no tab")
-            #expect(abs(Double(frame.height) - TabStrip.band) < 0.5 && abs(Double(frame.maxY) - ShellApp.titleRow) < 0.5 && abs(Double(card.minY) - ShellApp.bandHeight) < 0.5,
-                    "\(label): the tab \(frame) does not stand 33 pt tall on the card at \(card.minY)")
+            #expect(abs(Double(frame.height) - 36) < 0.5 && abs(Double(frame.maxY) - ShellApp.titleRow) < 0.5 && abs(Double(card.minY) - ShellApp.bandHeight) < 0.5,
+                    "\(label): the tab \(frame) does not stand 36 pt tall on the card at \(card.minY)")
             let firstIn = direction == .rightToLeft ? Double(card.maxX - first.maxX) : Double(first.minX - card.minX)
             #expect(abs(firstIn - ShellApp.tabsIn) < 0.5, "\(label): the first tab starts \(firstIn) pt past the card's leading edge")
             let drawn = try Self.drawn(tab, scale: scale), width = Double(tab.bounds.width), height = Double(tab.bounds.height), foot = TabButton.foot
@@ -343,7 +343,7 @@ import Testing
         #expect(tab.shape.fillColor == NSColor(Look.light.canvas).cgColor && tab.shapeInk.edge == nil)
         #expect(abs(Double(tab.pill.frame.minX) - 4) < 0.01 && abs(Double(tab.pill.frame.maxX) - (Double(tab.bounds.width) - 4)) < 0.01, "the rename's pill \(tab.pill.frame) is not 4 pt in from the tab's sides")
         let title = strip.convert(tab.label.frame, from: tab)
-        #expect(abs(Double(title.midY) - (ShellApp.titleRow / 2 + 2.5)) < 1, "the title's middle is \(title.midY) pt down, not 2.5 pt under the row's middle")
+        #expect(abs(Double(title.midY) - (ShellApp.titleRow / 2 + 1)) < 1, "the title's middle is \(title.midY) pt down, not 1 pt under the row's middle")
         strip.look = .dark
         let edge = try #require(Look.dark.cardEdge)
         #expect(strip.tabs.first === tab && tab.shape.fillColor == NSColor(Look.dark.canvas).cgColor && tab.outline.fillColor == NSColor(edge).cgColor && !tab.outline.isHidden,
@@ -430,7 +430,7 @@ import Testing
                 let label = "\(direction == .rightToLeft ? "right to left" : "left to right"), tab \(selected) selected from \(from), tab \(needing) needing you"
                 strip.userInterfaceLayoutDirection = direction
                 strip.frame = NSRect(x: 0, y: 0, width: 1024 - start, height: ShellApp.titleRow)
-                strip.leading = Rail.width + ShellApp.cardMargin + ShellApp.tabsIn - start
+                strip.leading = ShellApp.titleRow + ShellApp.cardMargin + ShellApp.tabsIn - start
                 var items = TitleBarAndMarkTests.items(8)
                 for chosen in [from, selected] {
                     strip.show(items, selected: items[chosen].id)
@@ -522,6 +522,20 @@ import Testing
     /// reaches a foot past one that does not; the fades stop a hairline above the band's foot, so the
     /// card's edge runs under them; the count, with a needs-you dot before its number, and + stand in
     /// the band's middle; a tab dragged and let go is placed by its middle, either way.
+    /// The tabs stand 2 pt under the top of whatever row AppKit gives the strip (38 pt on macOS 15,
+    /// 40 on macOS 26) down to its foot, + and the count in their middle.
+    @Test func theTabsStandTwoPointsUnderAnyRowsTop() throws {
+        for row in [38.0, 40.0] {
+            let strip = TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+            strip.frame = NSRect(x: 0, y: 0, width: 600, height: row)
+            strip.show(TitleBarAndMarkTests.items(2), selected: TabID(1))
+            strip.layoutSubtreeIfNeeded()
+            let tab = try #require(strip.tabs.first)
+            #expect(abs(Double(tab.frame.height) - (row - 2)) < 0.5 && abs(Double(tab.frame.minY)) < 0.5, "in a \(row) pt row the tab is \(tab.frame)")
+            #expect(abs(Double(strip.add.frame.midY) - (2 + (row - 2) / 2)) < 0.5, "in a \(row) pt row + is at \(strip.add.frame.midY), not the tabs' middle")
+        }
+    }
+
     @Test func theLeastWindowKeepsItsSqueezedTabsFadeAndCount() throws {
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let strip = TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
@@ -531,7 +545,7 @@ import Testing
             items[3].mark = .needsYou
             strip.show(items, selected: TabID(1))
             strip.layoutSubtreeIfNeeded()
-            let row = strip.row, middle = ShellApp.titleRow - TabStrip.band / 2
+            let row = strip.row, middle = ShellApp.titleRow - TabStrip.tall(in: ShellApp.titleRow) / 2
             #expect(row.width == TabRow.narrowest && row.scrolls && !strip.count.isHidden && !strip.fades.after.isHidden, "\(direction.rawValue): the least window does not squeeze, fade and count")
             #expect(abs(Double(strip.lane.frame.width) - (row.room + TabButton.foot)) < 0.5, "\(direction.rawValue): the lane is \(strip.lane.frame.width) pt, not the room and the leading foot")
             #expect(abs(Double(strip.fades.after.frame.maxY) - (ShellApp.titleRow - Look.hairline)) < 0.5, "\(direction.rawValue): the fade covers the card's edge")
@@ -539,7 +553,7 @@ import Testing
             #expect(strip.subviews.allSatisfy { !($0 is StateGlyph) }, "\(direction.rawValue): a needs-you dot stands outside the count")
             #expect(abs(Double(strip.count.frame.midY) - middle) < 0.5 && abs(Double(strip.add.frame.midY) - middle) < 0.5, "\(direction.rawValue): the count or + is not in the band's middle")
             let first = strip.tabs[0]
-            #expect(abs(Double(first.frame.height) - TabStrip.band) < 0.5 && abs(Double(first.frame.minY)) < 0.5, "\(direction.rawValue): the tab \(first.frame) does not stand on the band's foot")
+            #expect(abs(Double(first.frame.height) - TabStrip.tall(in: ShellApp.titleRow)) < 0.5 && abs(Double(first.frame.minY)) < 0.5, "\(direction.rawValue): the tab \(first.frame) does not stand on the band's foot")
             strip.frame = NSRect(x: 0, y: 0, width: 1000, height: ShellApp.titleRow)
             strip.layoutSubtreeIfNeeded()
             #expect(!strip.needsYouHidden && !strip.count.attributedTitle.containsAttachments, "\(direction.rawValue): every tab in view, the count still has a dot")

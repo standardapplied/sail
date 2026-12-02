@@ -331,8 +331,8 @@ import Testing
 
     /// A long tab name in "is still running" is cut in its middle, so the sentence takes two lines at
     /// most (60 pt): a workspace of the longest name the server allows, and a long rename, in a
-    /// wide window and at the least window's terminals (416 pt: 480 less the rail and its edges).
-    @Test(arguments: [nil, String(repeating: "a renamed tab that goes on and on ", count: 4)], [960.0, 416.0])
+    /// wide window and at the least window's terminals (438 pt: 480 less the rail and its edges).
+    @Test(arguments: [nil, String(repeating: "a renamed tab that goes on and on ", count: 4)], [960.0, 438.0])
     func aLongTabNameIsCutSoTheSentenceKeepsToTwoLines(_ rename: String?, _ width: Double) async throws {
         let (local, runner) = (try FakeRunnerDoor(thisMac: true), try FakeRunnerDoor(person: "uday"))
         defer { local.stop(); runner.stop() }

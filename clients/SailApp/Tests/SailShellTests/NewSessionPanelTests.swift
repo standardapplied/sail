@@ -1060,7 +1060,7 @@ import Testing
     /// row is chosen, its rows scrolling in what the title, the options and the foot leave, the
     /// chosen row whole in view; and its top stays where it opened as ↓ moves through every kind.
     /// The design's window and the least, each as wide and tall as its page draws.
-    static let windows = [(1024 - Rail.width - 4, 684 - ShellApp.bandHeight), (WorkspacesViewTests.narrowestCard, Double(ShellApp.leastFrame.height) - ShellApp.bandHeight)]
+    static let windows = [(1024 - ShellApp.titleRow - 4, 684 - ShellApp.bandHeight), (WorkspacesViewTests.narrowestCard, Double(ShellApp.leastFrame.height) - ShellApp.bandHeight)]
 
     /// harbor listed with dock's harnesses answered as `answer`, `width` × `height`, the window at
     /// the top of the screen under the menu bar.

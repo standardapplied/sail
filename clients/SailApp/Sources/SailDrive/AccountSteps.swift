@@ -676,7 +676,7 @@ extension Driver {
 
     /// The band as AppKit and the shell laid it out, said in window points: its title row (AppKit's,
     /// or in full screen the one the window draws) against `titleRow`; each window button's frame
-    /// and its centre against the band's, within 1 pt; the shown tabs 33 pt tall standing on the
+    /// and its centre against the band's, within 1 pt; the shown tabs 2 pt under the row's top, standing on the
     /// row's foot, within half a point; the first tab `tabsIn` past the card's leading edge, or its
     /// foot just clear of the buttons, or a foot past where AppKit starts the accessory, whichever is further,
     /// and no tab's foot over a button; every tab and + where the row for the strip's present width puts them
@@ -699,7 +699,7 @@ extension Driver {
         let foot = height - ShellApp.titleRow, edge = card.convert(card.bounds, to: nil), rightToLeft = strip.userInterfaceLayoutDirection == .rightToLeft
         for tab in strip.tabs where !tab.isHiddenOrHasHiddenAncestor {
             let frame = tab.convert(tab.bounds, to: nil)
-            if abs(Double(frame.minY) - foot) >= 0.5 || abs(Double(frame.height) - TabStrip.band) >= 0.5 {
+            if abs(Double(frame.minY) - foot) >= 0.5 || abs(Double(frame.height) - TabStrip.tall(in: band)) >= 0.5 {
                 misses.append(String(format: "a tab is %.1f pt high, %.1f pt off the row's foot", frame.height, Double(frame.minY) - foot))
             }
         }
