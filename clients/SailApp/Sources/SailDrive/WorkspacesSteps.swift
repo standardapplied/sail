@@ -726,7 +726,24 @@ extension Driver {
         if let name = step.shotScreen {
             return await inBothLooks(name) { file in await self.capture(.screen, to: file) }
         }
+        if let name = step.tooltipShot {
+            return await tooltipShot(name, of: step.tooltipOf ?? "")
+        }
         return await performPanel(step)
+    }
+
+    /// The control of the window, its title bar's included, whose tooltip says `words`, its tooltip shown as a resting pointer
+    /// shows it, the screen shot in both looks.
+    private func tooltipShot(_ name: String, of words: String) async -> (Bool, String) {
+        guard let content = shell.window.contentView?.superview ?? shell.window.contentView,
+              let tooltip = Self.views(in: content).first(where: { $0.tip == words && !$0.isHiddenOrHasHiddenAncestor })?.tooltip
+        else { return (false, "no control in the window says \(words) on hover") }
+        defer { tooltip.hide(warming: false) }
+        let (taken, said) = await inBothLooks(name) { file in
+            tooltip.show()
+            await self.capture(.screen, to: file)
+        }
+        return (taken && tooltip.placed != nil, said)
     }
 
     /// The Workspaces page shown, called `page` ("local", "project"): its head stands where the

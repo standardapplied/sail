@@ -490,7 +490,7 @@ import Testing
             defer { shown.orderOut(nil) }
             let skeleton = local.skeleton, lede = skeleton.lede, words = skeleton.words.frame, buttons = skeleton.buttons.frame
             let cut = (lede.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode
-            #expect(!lede.isHidden && cut == .byTruncatingTail && lede.maximumNumberOfLines == 1 && lede.toolTip == name, "\(width) pt: cut \(String(describing: cut)), tip \(lede.toolTip ?? "none")")
+            #expect(!lede.isHidden && cut == .byTruncatingTail && lede.maximumNumberOfLines == 1 && lede.tip == name, "\(width) pt: cut \(String(describing: cut)), tip \(lede.tip ?? "none")")
             #expect(abs(Double(lede.frame.height) - line) < line / 2, "\(width) pt: the line is \(lede.frame.height) pt high in \(words.width) pt, not one line")
             #expect(Double(lede.attributedStringValue.size().width) > Double(words.width), "\(width) pt: the name fits whole in \(words.width) pt")
             #expect(abs(Double(buttons.minX - words.maxX) - PageColumn.headGap) < 0.5, "\(width) pt: the words end \(buttons.minX - words.maxX) pt before the buttons")
@@ -639,7 +639,7 @@ import Testing
         defer { window.orderOut(nil) }
         project.render(page)
         #expect(!project.newWorkspace.isEnabled && project.newWorkspace.why == "harbor has no template yet")
-        #expect(project.newWorkspace.tooltip?.text == "harbor has no template yet" && project.newWorkspace.tooltip?.isOn == true)
+        #expect(project.newWorkspace.tooltip?.text == "harbor has no template yet" && project.newWorkspace.tooltip?.shows == true)
     }
 
     /// The card goes down to the narrowest the window allows (438 pt) whatever the section shows: no

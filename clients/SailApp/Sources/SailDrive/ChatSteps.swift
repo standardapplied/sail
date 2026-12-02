@@ -201,8 +201,12 @@ extension Driver {
             return shell.thisMac.pressSignInOnTheLine() ? (true, "pressed the line's Sign In") : (false, "no signed-out line offers Sign In")
         }
         guard step.signInPrints != nil || step.signInEnds != nil || step.signInTyped != nil else { return nil }
-        guard let door = GoldenDesk.door, let session = door.signIns.last else { return (false, "no sign-in runs on the runner") }
-        guard await waitUntil(step.seconds ?? 10, { door.attached(session) }) else { return (false, "the sheet never attached to \(session)") }
+        guard let door = GoldenDesk.door else { return (false, "no runner serves the drive") }
+        let own = { sheet()?.terminal.session?.state.session }
+        let running = await waitUntil(step.seconds ?? 10) { own().map { door.signIns.contains($0) && door.attached($0) } ?? false }
+        guard running, let session = own() else {
+            return (false, "the sheet's own sign-in \(own() ?? "none") never ran attached on the runner, whose sign-ins are \(door.signIns)")
+        }
         if let text = step.signInPrints {
             door.print(session, text.replacingOccurrences(of: "\n", with: "\r\n"))
             return (true, "\(session) printed \(text.count) characters")

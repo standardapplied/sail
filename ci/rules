@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 # a rule switches it on by moving its name from NOT_YET to ON, and its row in AGENTS.md's "Quality
 # gate" with it.
 
-readonly ON="ellipsis lists"
+readonly ON="ellipsis lists tooltips"
 readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 
@@ -156,6 +156,7 @@ BEGIN {
   SAY["tokens"] = "A view takes its colours, fonts, spacing, radii and edge widths from the design system: Look (clients/SailKit/Sources/SailDesign/Look.swift) and the fonts of clients/SailApp/Sources/SailLook/, never a literal."
   SAY["components"] = "A view outside " CONTROLS " neither makes nor subclasses an AppKit button, editable field, alert, panel or sheet: it uses SailButton, SailTextField or Sheet."
   SAY["lists"] = "A list is a SailList and its rows are SailList's: a view outside " CONTROLS " neither makes nor subclasses an AppKit table, outline, collection, row or cell view."
+  SAY["tooltips"] = "A view says what it is on hover with the app's tooltip (view.tip, " CONTROLS "Tooltip.swift), never AppKit's toolTip; only a menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."
   SAY["function-lines"] = "A function is at most 80 code lines (lines that are not blank and not only a comment): split it."
   SAY["parameters"] = "A func or subscript takes at most 6 parameters (an init takes its type's stored properties): pass a value that groups them."
   SAY["nesting"] = "A function's body nests at most 4 blocks deep: extract the inner ones."
@@ -186,10 +187,11 @@ function start(path) {
   outside = views && index(path, CONTROLS) != 1
   scope_components = on["components"] && outside
   scope_lists = on["lists"] && outside
+  scope_tooltips = on["tooltips"] && swift && sources
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
-  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_sizes
+  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_tooltips || scope_sizes
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0
-  braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""
+  braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
 }
 
 function finish() {
@@ -424,6 +426,20 @@ function components(code, inherits) {
   subclasses(inherits, "NSButton|NSPopUpButton|NSSegmentedControl|NSTextField|NSSecureTextField|NSSearchField|NSPanel", "components")
 }
 
+# AppKit's tooltip named anywhere but on a menu item: item, last declared in the file an
+# NSMenuItem (let item = NSMenuItem(...), _ item: NSMenuItem).
+function tooltips(code,    rest, at) {
+  if (match(code, /(^|[^A-Za-z0-9_.])item[ \t]*[:=][ \t]*[A-Za-z_]+/)) menu_item = substr(code, RSTART, RLENGTH) ~ /NSMenuItem$/
+  rest = code
+  while (match(rest, /(^|[^A-Za-z0-9_])(toolTip|addToolTip|removeToolTip|removeAllToolTips)([^A-Za-z0-9_]|$)/)) {
+    at = substr(rest, RSTART, RLENGTH)
+    sub(/^[^A-Za-z0-9_]/, "", at)
+    sub(/[^A-Za-z0-9_]$/, "", at)
+    if (!menu_item || substr(rest, 1, RSTART) !~ /(^|[^A-Za-z0-9_])item[.]$/) finding("tooltips", FNR, at)
+    rest = substr(rest, RSTART + RLENGTH)
+  }
+}
+
 function lists(code, inherits) {
   makes(code, LISTS, "lists")
   subclasses(inherits, LISTS, "lists")
@@ -522,6 +538,7 @@ FNR == 1 {
   if (scope_components || scope_lists) inherits = heritage(code)
   if (scope_components) components(code, inherits)
   if (scope_lists) lists(code, inherits)
+  if (scope_tooltips) tooltips(code)
   if (scope_sizes) structure(code)
   if (scope_ellipsis) carry = calls(carry " " code)
 }

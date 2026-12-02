@@ -708,6 +708,10 @@ struct Step: Decodable {
     var quit: Bool?
     /// The whole screen in both looks, a sheet over the window included, saved as `window/<this>`.
     var shotScreen: String?
+    /// The whole screen in both looks with the tooltip of the window's control saying `tooltipOf` up,
+    /// saved as `window/<this>`.
+    var tooltipShot: String?
+    var tooltipOf: String?
     /// The focused pane's session kept for `listed`.
     var remember: Bool?
     /// The session `remember` kept is listed live by the host, or not, within `seconds`.

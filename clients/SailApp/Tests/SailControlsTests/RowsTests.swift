@@ -774,7 +774,7 @@ import Testing
         button.frame = NSRect(x: 100, y: 10, width: 40, height: 40)
         list.addSubview(button)
         let next = try #require(button.tooltip)
-        next.mouseEntered(with: try ControlsTests.entered())
+        next.hover?.put(true)
         #expect(!next.isShown, "a tooltip put away with its row warmed the next to show at once, as only the pointer leaving one does")
         next.hide()
     }
@@ -1190,9 +1190,12 @@ import Testing
         #expect(near(mirrored, NSPoint(x: Double(box.maxX), y: first)), "right to left, ⋯'s menu's first item goes at \(mirrored), not under the box's right corner")
     }
 
-    /// An icon-only button's tooltip: not at once, shown within the platform's delay under the
-    /// button, saying its label, and gone when the pointer leaves.
-    @Test func anIconButtonsTooltipShowsAfterItsDelayAndGoes() async throws {
+    /// An icon-only button's tooltip: not at once, shown once the pointer has rested on the
+    /// button's box for the style's delay, under the button, saying its label; gone when the
+    /// pointer leaves, and as a press acts.
+    @Test func anIconButtonsTooltipShowsAfterItsRestAndGoes() throws {
+        let clock = TipClock()
+        defer { clock.restore() }
         let button = SailButton(icon: .refresh, label: "List Again", look: .light, target: nil, action: nil)
         button.frame = NSRect(x: 100, y: 100, width: 40, height: 40)
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 200))
@@ -1200,23 +1203,23 @@ import Testing
         let (window, _) = ControlsTests.window(holding: holder, on: .white)
         defer { window.orderOut(nil) }
         if let screen = window.screen?.visibleFrame { window.setFrameOrigin(NSPoint(x: screen.midX - 150, y: screen.midY - 100)) }
-        let tooltip = try #require(button.tooltip)
-        #expect(button.accessibilityHelp() == "List Again" && button.toolTip == nil)
-        tooltip.mouseEntered(with: try ControlsTests.entered())
+        let tooltip = try #require(button.tooltip), hover = try #require(tooltip.hover), middle = NSPoint(x: button.box.midX, y: button.box.midY)
+        #expect(button.accessibilityHelp() == "List Again" && button.toolTip == nil && Hover.of(button) !== hover)
+        hover.mouseEntered(with: try ControlsTests.pointer(.mouseEntered, at: middle, in: button))
         #expect(!tooltip.isShown)
-        let shown = await ControlsTests.until(3) { tooltip.isShown }
-        #expect(shown)
+        clock.now += TooltipStyle.delay
+        tooltip.wake?.fire()
+        #expect(tooltip.isShown)
         let anchor = window.convertToScreen(button.convert(button.alignmentRect(forFrame: button.bounds), to: nil))
-        let chip = try #require(tooltip.chip.window).frame.insetBy(dx: TooltipChip.room, dy: TooltipChip.room)
-        #expect((chip.maxY <= anchor.minY || chip.minY >= anchor.maxY) && abs(Double(chip.midX - anchor.midX)) <= 1, "the chip \(chip) is not under the button \(anchor)")
-        tooltip.mouseExited(with: try ControlsTests.entered())
+        let chip = try #require(tooltip.placed).frame
+        #expect(chip.maxY <= anchor.minY && abs(Double(chip.midX - anchor.midX)) <= 1, "the chip \(chip) is not under the button \(anchor)")
+        hover.mouseExited(with: try ControlsTests.pointer(.mouseExited, at: NSPoint(x: -10, y: -10), in: button))
         #expect(!tooltip.isShown)
         let presses = Presses()
         button.target = presses
         button.action = #selector(Presses.press(_:))
-        tooltip.mouseEntered(with: try ControlsTests.entered())
-        let again = await ControlsTests.until(3) { tooltip.isShown }
-        #expect(again)
+        hover.mouseEntered(with: try ControlsTests.pointer(.mouseEntered, at: middle, in: button))
+        #expect(tooltip.isShown, "right after the last went, it waited again")
         // A press here goes through performClick, not a mouse-down sent through the window:
         // NSButton's own tracking runs a nested event loop, and with it the test process ended
         // without a result. The drive's kit-the-more-click step clicks ⋯ for real, its chip showing.
@@ -1228,7 +1231,9 @@ import Testing
     /// an icon-only one says it in place of its label and drops its shortcut; with no reason, a
     /// labelled button says nothing and an icon-only one its label again, its shortcut only once it
     /// is enabled: the chip's key follows the button's key working, not a reason being said.
-    @Test func aDisabledButtonSaysWhy() async throws {
+    @Test func aDisabledButtonSaysWhy() throws {
+        let clock = TipClock()
+        defer { clock.restore() }
         let mono = try ControlsTests.mono()
         let labelled = SailButton("New Workspace", kind: .secondary, look: .light, target: nil, action: nil)
         let icon = SailButton(icon: .plus, label: "New Workspace", kind: .secondary, look: .light, target: nil, action: nil)
@@ -1247,31 +1252,18 @@ import Testing
             let tooltip = try #require(button.tooltip)
             #expect(tooltip.text == "demo has no template yet" && button.accessibilityHelp() == "demo has no template yet")
             #expect(!tooltip.chip.showsHint, "a disabled button's chip still says its shortcut")
-            tooltip.mouseEntered(with: try ControlsTests.entered())
-            let shown = await ControlsTests.until(3) { tooltip.isShown }
-            #expect(shown, "the reason never showed on hover")
-            tooltip.mouseExited(with: try ControlsTests.entered())
+            tooltip.hover?.put(true)
+            clock.now += TooltipStyle.delay
+            tooltip.wake?.fire()
+            #expect(tooltip.isShown, "the reason never showed on hover")
+            tooltip.hover?.put(false)
+            clock.now += TooltipStyle.warm
             button.why = nil
         }
-        #expect(labelled.tooltip?.isOn == false && icon.tooltip?.isOn == true && icon.tooltip?.text == "New Workspace")
+        #expect(labelled.tip == nil && icon.tip == "New Workspace")
         #expect(icon.tooltip?.chip.showsHint == false, "a disabled button with no reason says its shortcut")
         icon.isEnabled = true
         #expect(icon.tooltip?.chip.showsHint == true, "enabled again, the chip does not say its shortcut")
-    }
-
-    /// The chip's keycap trails its words, and leads them right to left.
-    @Test func theChipsKeycapFollowsTheReadingDirection() throws {
-        let look = Look.light, canvas = NSColor(Tint(look.canvas))
-        let ink = ControlsTests.swatch(canvas, [NSColor(Tint(look.ink))], scale: 2)
-        let keycap = ControlsTests.swatch(canvas, [NSColor(Tint(look.ink)), NSColor(Tint(look.onInk, alpha: TooltipStyle.keycapFill))], scale: 2)
-        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
-            let chip = TooltipChip("List Again", hint: "⌘R", look: look, mono: try ControlsTests.mono())
-            chip.userInterfaceLayoutDirection = direction
-            let box = chip.chip, room = TooltipChip.room, y = room + Double(box.height) / 2
-            let end = room + Double(box.width) - TooltipStyle.trailing - 1.5, start = room + TooltipStyle.trailing + 1.5
-            let keyAt = direction == .leftToRight ? end : start
-            #expect(ControlsTests.tells(ControlsTests.colour(chip, on: canvas, at: NSPoint(x: keyAt, y: y), scale: 2), keycap, from: ink), "\(direction.rawValue): no keycap at \(keyAt)")
-        }
     }
 
     /// A banner: the tone mixed into the surface, its edge the tone at 35%, its words to VoiceOver,

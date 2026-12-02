@@ -975,8 +975,12 @@ package final class HeadCell: NSView {
     package let leading: Double
     /// How far before its trailing edge a sidebar's rows end, where its action ends; nil in a list.
     package let trailing: Double?
-    /// Its words whole, on hover while they are cut.
-    package let tooltip: Tooltip
+    /// Its words whole, said on hover while they are cut.
+    private let whole: String
+    /// The views it holds, its action among them; its tooltip's hover is none of them.
+    private var held: [NSView] {
+        subviews.filter { !($0 is Hover) }
+    }
 
     package init(_ title: String, count: Int?, icon: LineIcon?, at inset: (leading: Double, trailing: Double?), look: Look, mono: LabelFont, hairline: Bool, action: NSView? = nil, cut: NSLineBreakMode = .byTruncatingMiddle) {
         precondition(inset.trailing == nil ? action == nil : count == nil, "a list's head holds no action and a sidebar's no count")
@@ -989,13 +993,12 @@ package final class HeadCell: NSView {
         self.count = Draw.text(count.map { "\($0)" } ?? "", font, Tint(look.textTertiary.rgb, alpha: look.textTertiary.alpha * 0.8), tracking: Look.Tracking.eyebrow)
         self.hairline = hairline
         self.cut = cut
-        tooltip = Tooltip(title, look: look, mono: nil)
+        whole = title
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
         setAccessibilityLabel(count.map { "\(title), \($0)" } ?? title)
         if let action { addSubview(action) }
-        tooltip.attach(to: self, saying: title)
     }
 
     @available(*, unavailable)
@@ -1009,7 +1012,7 @@ package final class HeadCell: NSView {
 
     override package func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        tooltip.isOn = fitted.length < title.length
+        tip = fitted.length < title.length ? whole : nil
     }
 
     private var words: Double {
@@ -1018,7 +1021,7 @@ package final class HeadCell: NSView {
 
     /// Its action placed at its rows' actions' end, at the width it is given.
     override package func resizeSubviews(withOldSize _: NSSize) {
-        guard let action = subviews.first, let trailing else { return }
+        guard let action = held.first, let trailing else { return }
         let size = action.intrinsicContentSize, top = hairline ? 1.0 : 0
         let x = userInterfaceLayoutDirection == .rightToLeft ? trailing : Double(bounds.width) - trailing - Double(size.width)
         action.frame = action.frame(forAlignmentRect: NSRect(x: x, y: top + (Double(bounds.height) - top - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height)))
@@ -1029,7 +1032,7 @@ package final class HeadCell: NSView {
     package var fitted: NSAttributedString {
         guard let trailing else { return title }
         let width = Double(bounds.width), rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        let end = subviews.map { rightToLeft ? width - Double($0.frame.maxX) : Double($0.frame.minX) }.reduce(width - trailing, min)
+        let end = held.map { rightToLeft ? width - Double($0.frame.maxX) : Double($0.frame.minX) }.reduce(width - trailing, min)
         return title.cut(to: end - Self.countGap - words, cut)
     }
 
@@ -1186,10 +1189,8 @@ final class RowCell: NSView {
         noteTip?.hide(warming: false)
         noteTip = nil
         if let note, let words = item.note {
-            let tip = Tooltip(words, look: look, mono: nil)
-            tip.onlyWhenCut = true
-            tip.attach(to: note, saying: words)
-            noteTip = tip
+            note.tipWhenCut(words)
+            noteTip = note.tooltip
         }
         actions.set(([note, item.accessory].compactMap { $0 } as [NSView]) + buttons + [more].compactMap { $0 }, note: note)
         gap = buttons.isEmpty && more == nil && note == nil ? 0 : 8

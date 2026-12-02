@@ -158,7 +158,7 @@ extension Driver {
     /// `selected` the one chosen.
     private func railReads(_ selected: String) -> (Bool, String) {
         let buttons = Rail.Item.allCases.compactMap { shell.rail.button($0) }.filter { !$0.isHiddenOrHasHiddenAncestor }
-        let order = buttons.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }.map { $0.toolTip ?? "" }
+        let order = buttons.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }.map { $0.tip ?? "" }
         let chosen = shell.rail.selected?.rawValue ?? "nothing"
         return (order == ["Workspaces", "Sessions", "Account"] && chosen == selected, "the rail reads \(order.joined(separator: ", ")), \(chosen) chosen")
     }
