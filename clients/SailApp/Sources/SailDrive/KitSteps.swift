@@ -331,6 +331,7 @@ final class Kit {
         case "empty": empties()
         case "scroller": scrollers()
         case "sheet": sheets()
+        case "status": strips()
         default: break
         }
     }
@@ -578,6 +579,21 @@ final class Kit {
         let calm = Banner(.info, title: "Your sign-in ended on 25 November. Your sessions on the runner kept running.", bold: false, look: look)
         calm.widthAnchor.constraint(equalToConstant: 380).isActive = true
         row("info · one calm sentence, regular", [held("banner-calm", calm)])
+    }
+
+    private func strips() {
+        let lines: [(String, StatusStrip.Line)] = [
+            ("copying", StatusStrip.Line(words: "Copying 3 of 12 to docs · 41 MB of 120 MB", progress: 0.34, action: "Stop")),
+            ("copied", StatusStrip.Line(words: "Copied 12 items to docs")),
+            ("failed", StatusStrip.Line(words: "Lost dock for 2 minutes. Nothing was added to docs.", wrong: true, action: "Try Again", closes: true)),
+        ]
+        for (name, line) in lines {
+            let strip = StatusStrip(look: look)
+            strip.show(line)
+            strip.widthAnchor.constraint(equalToConstant: 560).isActive = true
+            strip.heightAnchor.constraint(equalToConstant: StatusStrip.height).isActive = true
+            row("status strip · \(name)", [held("status-\(name)", strip)])
+        }
     }
 
     private func empties() {

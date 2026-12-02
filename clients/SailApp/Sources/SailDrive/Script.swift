@@ -637,8 +637,23 @@ struct Step: Decodable {
     var filesWiden: Double?
     /// The delete question asks this, within `seconds`.
     var filesAsks: String?
-    /// The delete question answered by its button of this title, Delete or Cancel.
+    /// The panel's question answered by its button of this title.
     var filesAnswer: String?
+    /// `[row, name]`: the files panel's row drawn as the row a drag over it would drop into, shot
+    /// in both looks under the name, then drawn as it was.
+    var filesTarget: [String]?
+    /// `[name, row]`: a file of this name and 600 KiB, made on this Mac, dropped on the row ("" past
+    /// the rows), as a drag from Finder drops it.
+    var filesDropFile: [String]?
+    /// True: the door stops reading the next drop at its first bytes, and a drop said done stays
+    /// said, until false lets both go on.
+    var dropHeld: Bool?
+    /// The door refuses the next drop in these words.
+    var dropRefused: String?
+    /// The tab's status strip says this ("" nothing: it is hidden), within `seconds`.
+    var stripSays: String?
+    /// A real click on the status strip's button of this title.
+    var stripClick: String?
     /// The workspace terminal focused was typed exactly this, pasted with no line break after it;
     /// then it is shown there, as the shell echoes what it is typed.
     var terminalTyped: String?

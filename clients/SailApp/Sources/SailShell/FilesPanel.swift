@@ -118,8 +118,14 @@ final class FilesPanel: NSView {
     /// An action's refusal with no field to say it under (a drag's move, a delete), said in the line
     /// until the next act or choice.
     var refused: String?
-    /// The delete question while it asks.
+    /// The question while it asks: Delete's, or a drop's whose names are taken.
     var question: Sheet?
+    /// Files of this Mac asked into a folder here, by a drop or ⌘V: the tab's drops take them.
+    var onDrop: @MainActor (DropRequest) -> Void = { _ in }
+    /// The pasteboard ⌘V reads.
+    var pasteboard: @MainActor () -> NSPasteboard = { .general }
+    /// Files asked into a folder whose listing is not here yet: taken once it is heard.
+    private(set) var awaited: [(paths: [String], folder: FileName)] = []
     /// Pastes text at the cursor of the tab's terminal; nil while the tab has none to paste into.
     var pasteInTerminal: @MainActor () -> (@MainActor (String) -> Void)? = { nil }
     let titleFont: TitleFont
@@ -190,7 +196,12 @@ final class FilesPanel: NSView {
             if said { refresh() }
         }
         list.allowsMultipleSelection = true
-        list.moves = SailList.Moves(lands: { [weak self] over in self?.landing(over) }, drop: { [weak self] ids, into in self?.drop(ids, into: into) })
+        var files: (@MainActor ([String], String) -> Void)?
+        if takesFiles { files = { [weak self] paths, into in self?.drop(files: paths, into: into) } }
+        list.moves = SailList.Moves(
+            lands: { [weak self] over in self?.landing(over) }, drop: { [weak self] ids, into in self?.drop(ids, into: into) }, files: files,
+            held: { [weak self] id in self?.open(restedOver: id) }
+        )
         list.target = self
         list.doubleAction = #selector(doubleClicked(_:))
         line.onAction = { [weak self] action in self?.act(action) }
@@ -242,6 +253,7 @@ final class FilesPanel: NSView {
     func close() {
         lookup = nil
         admitted = false
+        awaited = []
         question?.withdraw()
         guard session != nil else { return }
         wake?.invalidate()
@@ -273,7 +285,10 @@ final class FilesPanel: NSView {
         switch event {
         case let .phase(phase):
             self.phase = phase
-            if phase != .connected { admitted = false }
+            if phase != .connected {
+                admitted = false
+                awaited = []
+            }
             if let words = ending(phase), let ended = lookup {
                 lookup = nil
                 ended.done(.said(words))
@@ -304,6 +319,7 @@ final class FilesPanel: NSView {
             let rooting = tree.rooting
             send(tree.receive(frame, at: now))
             if rooting != nil, let words = tree.refusedRoot { refused = words }
+            takeAwaited()
             if TreeRowCell.measuring, frame.isWholeListing, let path = tree.lastListed { listingHeard = (path.key, CACurrentMediaTime()) }
             if case let .filesChanged(paths) = frame {
                 let at = CACurrentMediaTime()
@@ -672,7 +688,7 @@ final class FilesPanel: NSView {
     }
 
     /// No one signed in: every ticket refused so, said in the line.
-    private struct Unsigned: TicketSource {
+    struct Unsigned: TicketSource {
         func ticket(for _: TicketRequest) async throws(SailError) -> TerminalTicket {
             throw .signIn(.signedOut)
         }
@@ -1256,9 +1272,9 @@ extension FilesPanel {
     // MARK: Moving by a drag
 
     /// Where a drop over row `over` goes: a folder row itself, any other row's folder, the root past
-    /// the rows; nowhere over a note or while a name is being typed.
+    /// the rows; nowhere over a note, or while a name is being typed or a question is up.
     func landing(_ over: String?) -> String? {
-        guard naming == nil else { return nil }
+        guard naming == nil, question == nil else { return nil }
         guard let over else { return "" }
         guard let row = shownRows.first(where: { $0.path.key == over }), row.kind != .note else { return nil }
         let into = row.kind == .folder ? row.path : tree.parent(of: row.path) ?? tree.root
@@ -1283,6 +1299,78 @@ extension FilesPanel {
             }
         }
         refresh()
+    }
+
+    // MARK: Files dropped or pasted in
+
+    /// Whether files of this Mac are taken here: into a workspace on a runner, over the drop stream.
+    var takesFiles: Bool {
+        if case .runner = place { true } else { false }
+    }
+
+    /// A drag rested over row `id`: a shut folder opens, as Finder's does.
+    func open(restedOver id: String) {
+        guard let row = shownRows.first(where: { $0.path.key == id }), row.kind == .folder, !row.expanded else { return }
+        toggle(row.path)
+    }
+
+    /// The files at `paths` dropped into the folder row `into` ("" the root).
+    func drop(files paths: [String], into: String) {
+        guard let folder = into.isEmpty ? tree.root : shownRows.first(where: { $0.path.key == into })?.path else { return }
+        take(paths, into: folder)
+    }
+
+    /// ⌘V with a row chosen and files on the pasteboard: what a drop on that row does. Text there
+    /// does nothing here.
+    @objc func paste(_: Any?) {
+        let paths = pasteboard().filePaths
+        guard takesFiles, let path = chosenPath, !paths.isEmpty else { return }
+        take(paths, into: folder(of: path))
+    }
+
+    /// The files of this Mac at `paths` asked into `folder`, by a drop or a paste: said in the line
+    /// while the panel is not connected, as the tree cannot say what the folder holds. A folder not
+    /// listed yet is opened and the files wait for its listing; one that cannot be listed takes none,
+    /// as its row says why. Names the folder holds already are asked about once, for all of them:
+    /// Keep Both, the default, lets the runner name each beside the one there; Stop sends nothing.
+    /// While a name is being typed or a question is up no row is a drag's target (``landing(_:)``);
+    /// files that reach here then, having waited for their folder's listing, are refused in the
+    /// line. The folder is named by its own name, the workspace's own folder by the workspace's.
+    func take(_ paths: [String], into folder: FileName) {
+        guard naming == nil, question == nil else {
+            refused = naming == nil ? "Answer the question, then drop again." : "Finish the name, then drop again."
+            return refresh()
+        }
+        acts()
+        defer { refresh() }
+        guard admitted else {
+            refused = notConnected
+            return
+        }
+        guard let listed = tree.folders[folder] else {
+            guard tree.refusals[folder] == nil else { return }
+            awaited.append((paths, folder))
+            return send(tree.expand(folder))
+        }
+        let request = DropRequest(project: project, workspace: workspace, folder: folder, place: folder == tree.folder ? workspace : folder.leaf.shown, sources: paths)
+        let clashes = request.clashes(in: listed.entries)
+        guard !clashes.isEmpty else { return onDrop(request) }
+        guard let window else { return }
+        let body = clashes.count == 1 ? "Keep Both adds it under a new name." : "Keep Both adds them under new names."
+        let sheet = Sheet(title: request.question(clashes), body: body, confirm: "Keep Both", cancel: "Stop", kind: .primary, look: look, titleFont: titleFont)
+        question = sheet
+        sheet.ask(on: window) { [weak self] keepBoth in
+            self?.question = nil
+            if keepBoth { self?.onDrop(request) }
+        }
+    }
+
+    /// The files waiting for a folder's listing are taken once it is here, and let go once the
+    /// folder is said not to be listed, as its row says why.
+    private func takeAwaited() {
+        let heard = awaited.filter { tree.folders[$0.folder] != nil }
+        awaited.removeAll { tree.folders[$0.folder] != nil || tree.refusals[$0.folder] != nil }
+        heard.forEach { take($0.paths, into: $0.folder) }
     }
 
     // MARK: Delete and Reveal
@@ -1367,6 +1455,7 @@ extension FilesPanel: NSMenuItemValidation {
         switch item.action {
         case #selector(newFile(_:)), #selector(newFolder(_:)): return true
         case #selector(revealInTerminal(_:)): return chosenPath != nil && pasteInTerminal() != nil
+        case #selector(paste(_:)): return chosenPath != nil && takesFiles && !pasteboard().filePaths.isEmpty
         default: return chosenPath != nil
         }
     }

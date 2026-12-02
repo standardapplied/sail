@@ -702,30 +702,42 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         if !reloading { onChoose(chosen) }
     }
 
-    // MARK: Moving rows by a drag
+    // MARK: Moving rows by a drag, and taking files dragged in
 
-    /// A tree's rows moved by a drag within it: where a drop over row `over` (nil past the last row)
-    /// lands, the id of the folder row it goes into, "" for the tree's root, nil for nowhere; and the
-    /// dragged rows' ids dropped there.
+    /// A tree's rows moved by a drag within it, and files of this Mac dragged into it: where a drop
+    /// over row `over` (nil past the last row) lands, the id of the folder row it goes into, "" for
+    /// the tree's root, nil for nowhere; the dragged rows' ids dropped there; the paths of the files
+    /// dropped there, where the tree takes any (`files`); and the row a drag has rested over for
+    /// `Look.Timing.springLoad`, which a tree opens when it is a shut folder.
     public struct Moves {
         public let lands: @MainActor (_ over: String?) -> String?
         public let drop: @MainActor (_ ids: [String], _ into: String) -> Void
+        public let files: (@MainActor (_ paths: [String], _ into: String) -> Void)?
+        public let held: @MainActor (_ id: String) -> Void
 
-        public init(lands: @escaping @MainActor (_ over: String?) -> String?, drop: @escaping @MainActor (_ ids: [String], _ into: String) -> Void) {
+        public init(
+            lands: @escaping @MainActor (_ over: String?) -> String?, drop: @escaping @MainActor (_ ids: [String], _ into: String) -> Void,
+            files: (@MainActor (_ paths: [String], _ into: String) -> Void)? = nil, held: @escaping @MainActor (_ id: String) -> Void = { _ in }
+        ) {
             self.lands = lands
             self.drop = drop
+            self.files = files
+            self.held = held
         }
     }
 
     /// Rows dragged within the list move; nil, nothing is dragged.
     public var moves: Moves? {
         didSet {
-            registerForDraggedTypes(moves == nil ? [] : [Self.rowType])
+            registerForDraggedTypes(moves.map { $0.files == nil ? [Self.rowType] : [Self.rowType, .fileURL] } ?? [])
             setDraggingSourceOperationMask(moves == nil ? [] : .move, forLocal: true)
         }
     }
 
     static let rowType = NSPasteboard.PasteboardType("sh.standardapplied.sail.row")
+    /// The row a drag rests over, and the wait until it has rested there long enough to be opened.
+    package private(set) var resting: (id: String, wake: Timer)?
+
     public func tableView(_: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
         guard moves != nil, let item = item(at: row), !item.inert else { return nil }
         let writer = NSPasteboardItem()
@@ -741,20 +753,70 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         enumerateAvailableRowViews { row, _ in row.alphaValue = 1 }
     }
 
-    /// A drop over a row lands on the folder `moves` says, the whole list for its root; a drag from
-    /// anywhere else lands nowhere.
+    /// What a drag does here: the list's own rows move, files of this Mac from anywhere else are
+    /// copied in where the list takes them, and anything else (text, a web address, another list's
+    /// rows) does nothing.
+    private func operation(of info: any NSDraggingInfo) -> NSDragOperation? {
+        if info.draggingSource as? SailList === self { return .move }
+        return moves?.files != nil && !info.draggingPasteboard.filePaths.isEmpty ? .copy : nil
+    }
+
+    /// A drop over a row lands on the folder `moves` says, the whole list for its root, and the row
+    /// under it is the one the drag rests over; a drag that does nothing here lands nowhere.
     public func tableView(_: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int, proposedDropOperation _: NSTableView.DropOperation) -> NSDragOperation {
-        guard let moves, info.draggingSource as? SailList === self, let into = moves.lands(item(at: row)?.id) else { return [] }
+        let over = item(at: row)?.id
+        guard let moves, let operation = operation(of: info), let into = moves.lands(over) else {
+            rest(over: nil)
+            return []
+        }
+        rest(over: over)
         setDropRow(into.isEmpty ? -1 : entries.firstIndex { Self.id($0) == into } ?? -1, dropOperation: .on)
-        return .move
+        return operation
     }
 
     public func tableView(_: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation _: NSTableView.DropOperation) -> Bool {
-        guard let moves, info.draggingSource as? SailList === self else { return false }
+        rest(over: nil)
+        guard let moves, let operation = operation(of: info) else { return false }
+        let into = item(at: row)?.id ?? ""
+        if operation == .copy {
+            moves.files?(info.draggingPasteboard.filePaths, into)
+            return true
+        }
         let ids = info.draggingPasteboard.pasteboardItems?.compactMap { $0.string(forType: Self.rowType) } ?? []
         guard !ids.isEmpty else { return false }
-        moves.drop(ids, item(at: row)?.id ?? "")
+        moves.drop(ids, into)
         return true
+    }
+
+    /// The drag rests over row `id` now, or over none: the wait begins again for another row. The
+    /// wait runs in every mode of the run loop, as a drag may hold it in one of its own.
+    private func rest(over id: String?) {
+        guard id != resting?.id else { return }
+        resting?.wake.invalidate()
+        resting = id.map { id in
+            let wake = Timer(timeInterval: Look.Timing.springLoad, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.moves?.held(id) }
+            }
+            RunLoop.main.add(wake, forMode: .common)
+            return (id, wake)
+        }
+    }
+
+    override public func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        super.draggingExited(sender)
+        rest(over: nil)
+    }
+
+    override public func draggingEnded(_ sender: any NSDraggingInfo) {
+        super.draggingEnded(sender)
+        rest(over: nil)
+    }
+}
+
+public extension NSPasteboard {
+    /// The files and folders of this Mac it holds, by their paths: none for text or a web address.
+    var filePaths: [String] {
+        (readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map(\.path)
     }
 }
 
@@ -919,12 +981,12 @@ final class SailRowView: NSTableRowView {
 
     override func drawSelection(in _: NSRect) {}
 
-    /// The row a drag drops into: a 1 pt ink edge inside its rounded box, as the mockup's `.drop`.
+    /// The row a drag drops into, where what is dragged goes: the accent's 1 pt edge inside its tile.
     override func drawDraggingDestinationFeedback(in _: NSRect) {
         let box = NSRect(x: rowStyle.margin, y: top, width: Double(bounds.width) - 2 * rowStyle.margin, height: Double(bounds.height) - top).insetBy(dx: 0.5, dy: 0.5)
         let edge = NSBezierPath(roundedRect: box, xRadius: rowStyle.radius, yRadius: rowStyle.radius)
         edge.lineWidth = 1
-        NSColor(look.text).setStroke()
+        NSColor(Tint(look.accent)).setStroke()
         edge.stroke()
     }
 
@@ -1520,7 +1582,8 @@ package final class MenuOpener: NSObject {
 
 /// A 2 pt accent line along a row's foot growing to 94 % of it over 3 s, again and again, eased as
 /// the design's `prog` is (cubic-bezier .2 .6 .3 1): a create under way, the server's median long.
-/// Held at 94 % while motion is reduced.
+/// Held at 94 % while motion is reduced. Work whose share done is known (``fraction``) stands at
+/// that share instead, still.
 @MainActor
 final class ProgressLine: NSView, Marked {
     static let height = 2.0, reach = 0.94
@@ -1534,6 +1597,13 @@ final class ProgressLine: NSView, Marked {
         look.marks(line: ink)
     }
     private var laidWidth = 0.0
+    var fraction: Double? {
+        didSet {
+            guard fraction != oldValue else { return }
+            place()
+            run()
+        }
+    }
 
     init(look: Look) {
         self.look = look
@@ -1556,12 +1626,16 @@ final class ProgressLine: NSView, Marked {
         super.layout()
         guard Double(bounds.width) != laidWidth else { return }
         laidWidth = Double(bounds.width)
+        place()
+        run()
+    }
+
+    private func place() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        bar.bounds = CGRect(x: 0, y: 0, width: Double(bounds.width) * Self.reach, height: Self.height)
+        bar.bounds = CGRect(x: 0, y: 0, width: Double(bounds.width) * (fraction.map { min(max($0, 0), 1) } ?? Self.reach), height: Self.height)
         bar.position = CGPoint(x: 0, y: Double(bounds.height) / 2)
         CATransaction.commit()
-        run()
     }
 
     override func viewDidMoveToWindow() {
@@ -1576,7 +1650,7 @@ final class ProgressLine: NSView, Marked {
     /// The growth from nothing, while in a window and motion is not reduced.
     private func run() {
         bar.removeAnimation(forKey: "grow")
-        guard window != nil, !Motion.shared.reduced, bounds.width > 0 else { return }
+        guard fraction == nil, window != nil, !Motion.shared.reduced, bounds.width > 0 else { return }
         let grow = CABasicAnimation(keyPath: "bounds.size.width")
         grow.fromValue = 0
         grow.toValue = Double(bounds.width) * Self.reach

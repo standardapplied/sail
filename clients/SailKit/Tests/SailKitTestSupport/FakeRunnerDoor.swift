@@ -544,7 +544,7 @@ public final class FakeRunnerDoor: Sendable {
             return
         }
         while let frame = frame(on: connection) {
-            guard let reply = files.withLock({ files -> Frame?? in Self.dropped(frame, transfer, &files) }) else {
+            guard let reply = files.withLock({ files -> Frame?? in dropped(frame, transfer, &files) }) else {
                 shutdown(connection, Int32(SHUT_RDWR))
                 return
             }
@@ -556,8 +556,9 @@ public final class FakeRunnerDoor: Sendable {
     }
 
     /// What the door does with drop `transfer`'s next `frame`: nil to cut its connection, an answer
-    /// to send (progress goes on; anything else ends it), or nothing.
-    private static func dropped(_ frame: Frame, _ transfer: String, _ files: inout Files) -> Frame?? {
+    /// to send (progress goes on; anything else ends it), or nothing. A drop landed is in its folder's
+    /// listing, each top-level item under the name it took, and the folder's watchers are told.
+    private func dropped(_ frame: Frame, _ transfer: String, _ files: inout Files) -> Frame?? {
         guard var drop = files.drops[transfer] else { return .some(nil) }
         defer { files.drops[transfer] = files.drops[transfer] == nil ? nil : drop }
         switch frame {
@@ -579,7 +580,7 @@ public final class FakeRunnerDoor: Sendable {
                 drop.bytes = []
             }
         case let .dropBytes(deflated, bytes):
-            guard let raw = deflated ? inflated(bytes) : bytes else {
+            guard let raw = deflated ? Self.inflated(bytes) : bytes else {
                 return .some(.filesRefused(id: 0, kind: .known(.failed), message: "a deflated chunk was not deflate"))
             }
             files.dropped.append("bytes \(raw.count)")
@@ -621,6 +622,10 @@ public final class FakeRunnerDoor: Sendable {
                 let name = names[drop.begin.tops.firstIndex { $0.shown == top } ?? 0].shown
                 files.versions += 1
                 files.contents[FileName(folder + "/" + name + path.dropFirst(top.count))] = (bytes, "v\(files.versions)")
+            }
+            for (top, name) in zip(drop.begin.tops, names) {
+                let whole = drop.files.first { $0.path == top.shown }
+                listed(FileName(folder + "/" + name.shown), size: whole?.bytes.count ?? 0, folder: whole == nil, in: &files)
             }
             let answer = files.landingAnswer ?? .dropLanded(names: names)
             guard !files.withholdLanding else {

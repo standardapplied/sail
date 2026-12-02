@@ -52,6 +52,9 @@ public final class FileDrop: Sendable {
         case refused(kind: Open<FileRefusal>, message: String)
         /// It could not be made, in words a person reads: nothing was added.
         case failed(String)
+        /// Its connection was lost for ``resumable``: the runner has removed what it held, and
+        /// nothing was added.
+        case lost
         case cancelled
     }
 
@@ -78,6 +81,7 @@ public final class FileDrop: Sendable {
     private let timeout: Int
     private let retry: Duration
     private let alarm: Alarm
+    private let now: @Sendable () -> ContinuousClock.Instant
     private let sink: AsyncStream<Progress>.Continuation
     private let state = Mutex(State())
     private let ledger = Mutex(DropLedger())
@@ -97,7 +101,7 @@ public final class FileDrop: Sendable {
 
     package init(
         project: String, workspace: String, door: Door, target: Target, sources: [String], on device: Device, timeout: Int, retry: Duration,
-        sleep: @escaping @Sendable (Duration) async throws -> Void
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }, sleep: @escaping @Sendable (Duration) async throws -> Void
     ) {
         self.project = project
         self.workspace = workspace
@@ -108,6 +112,7 @@ public final class FileDrop: Sendable {
         self.timeout = timeout
         self.retry = retry
         alarm = Alarm(sleep: sleep)
+        self.now = now
         (progress, sink) = AsyncStream.makeStream(of: Progress.self, bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -164,12 +169,10 @@ public final class FileDrop: Sendable {
                 guard let held else { return .failed("The drop could not be started: \(why).") }
                 transfer = held
                 if served || lostAt == nil {
-                    lostAt = .now
+                    lostAt = now()
                     wait = retry
                 }
-                guard let since = lostAt, ContinuousClock.now - since < Self.resumable else {
-                    return .failed("The connection to the workspace was lost for more than 2 minutes, so nothing was added: \(why).")
-                }
+                guard let since = lostAt, now() - since < Self.resumable else { return .lost }
                 sink.yield(ledger.withLock { $0.progress(totals, resuming: true) })
                 await alarm.wait(wait)
                 wait = min(wait * 2, .seconds(8))

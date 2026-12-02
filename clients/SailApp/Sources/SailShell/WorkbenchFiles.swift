@@ -180,7 +180,7 @@ extension WorkbenchView {
         if panel.shadowView.isHidden == floating { panel.shadowView.isHidden = !floating }
         let shift = rightToLeft ? -(trailing + beside) : 0
         if Double(view.bounds.origin.x) != shift { view.setBoundsOrigin(NSPoint(x: shift, y: 0)) }
-        let frame = NSRect(x: rightToLeft ? shift : Double(size.width) - width, y: 0, width: width, height: Double(size.height))
+        let frame = clear(NSRect(x: rightToLeft ? shift : Double(size.width) - width, y: 0, width: width, height: Double(size.height)), of: tab.id)
         if panel.frame != frame { panel.frame = frame }
         if panel.shadowView.frame != frame { panel.shadowView.frame = frame }
         let inner = rightToLeft ? Double(frame.maxX) : Double(frame.minX), strip = NSRect(x: inner - DividerLine.width / 2, y: 0, width: DividerLine.width, height: Double(size.height))
@@ -245,6 +245,10 @@ extension WorkbenchView {
             }
         }
         panel.onDismiss = { [weak self] in self?.dismissFloatingFiles() }
+        panel.onDrop = { [weak self, weak view] request in
+            guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }) else { return }
+            drops(of: tab.id).add(request)
+        }
         panel.onOpenFile = { [weak self, weak view] path, entry in
             if let view { self?.openFile(path, entry, in: view) }
         }
@@ -394,6 +398,26 @@ extension WorkbenchView {
         return true
     }
 
+    /// Files of this Mac at `paths` dropped on row `name` ("" past the rows), as a drag from Finder
+    /// drops them.
+    package func filesDrop(files paths: [String], on name: String) -> Bool {
+        guard let panel = shownFiles, let into = panel.landing(name.isEmpty ? nil : filesPath(named: name)?.key) else { return false }
+        panel.drop(files: paths, into: into)
+        return true
+    }
+
+    /// Row `name` drawn as the row a drag over it would drop into; "" draws none so.
+    package func filesTarget(_ name: String) -> Bool {
+        guard let panel = shownFiles else { return false }
+        panel.list.enumerateAvailableRowViews { row, _ in row.isTargetForDropOperation = false }
+        guard !name.isEmpty else { return true }
+        guard let path = filesPath(named: name), let index = panel.tree.rows.firstIndex(where: { $0.path == path }),
+              let row = panel.list.rowView(atRow: index, makeIfNecessary: false) else { return false }
+        row.isTargetForDropOperation = true
+        row.needsDisplay = true
+        return true
+    }
+
     /// The pointer held over row `name`, the row drawn as under it; "" gives the pointer back.
     package func filesHover(_ name: String) -> Bool {
         guard let panel = shownFiles else { return false }
@@ -419,15 +443,15 @@ extension WorkbenchView {
         return (menu, row)
     }
 
-    /// The delete question's title while it asks.
+    /// The panel's question's title while it asks: Delete's, or a drop's whose names are taken.
     package var filesQuestion: String? {
         shownFiles?.question?.title.stringValue
     }
 
-    /// The delete question answered: Delete, or Cancel.
-    package func filesAnswer(_ delete: Bool) -> Bool {
-        guard let question = shownFiles?.question else { return false }
-        (delete ? question.confirm : question.cancel).performClick(nil)
+    /// The panel's question answered by its button titled `title`.
+    package func filesAnswer(_ title: String) -> Bool {
+        guard let question = shownFiles?.question, let button = [question.confirm, question.cancel].first(where: { $0.title == title }) else { return false }
+        button.performClick(nil)
         return true
     }
 }

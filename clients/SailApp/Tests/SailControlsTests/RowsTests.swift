@@ -1035,6 +1035,8 @@ import Testing
         var ran: [String] = []
         var revealing = false
         var dropped: [([String], String)] = []
+        var files: [([String], String)] = []
+        var held: [String] = []
 
         init(_ ids: [String]) throws {
             list = SailList(rowStyle: .tree, look: .light, mono: try ControlsTests.mono())
@@ -1047,6 +1049,14 @@ import Testing
             }
             list.frame = NSRect(x: 0, y: 0, width: 224, height: 96)
             list.moves = SailList.Moves(lands: { over in over == "notes" ? nil : over == "src" ? "src" : "" }, drop: { [unowned self] ids, into in dropped.append((ids, into)) })
+        }
+
+        /// From now on the tree takes files dragged in, and hears the row a drag rested over.
+        func takeFiles() {
+            list.moves = SailList.Moves(
+                lands: { over in over == "notes" ? nil : over == "src" ? "src" : "" }, drop: { [unowned self] ids, into in dropped.append((ids, into)) },
+                files: { [unowned self] paths, into in files.append((paths, into)) }, held: { [unowned self] id in held.append(id) }
+            )
         }
     }
 
@@ -1106,6 +1116,84 @@ import Testing
         #expect(tree.dropped.map(\.0) == [["README.md"], ["README.md"]] && tree.dropped.map(\.1) == ["src", ""], "\(tree.dropped)")
         list.moves = nil
         #expect(list.tableView(list, pasteboardWriterForRow: 2) == nil, "a list that moves nothing began a drag")
+    }
+
+    static func board(_ items: [any NSPasteboardWriting]) -> NSPasteboard {
+        let board = NSPasteboard(name: NSPasteboard.Name("drag-\(UUID())"))
+        board.clearContents()
+        board.writeObjects(items)
+        return board
+    }
+
+    /// Files of this Mac dragged in from elsewhere are copied in where `moves` says rows land, only
+    /// by a tree that takes them; text, a web address and another list's rows show no target.
+    @Test func filesDraggedInFromElsewhereLandWhereRowsDo() throws {
+        let tree = try Tree(["src", "notes", "README.md"])
+        let list = tree.list
+        let paths = ["/Users/me/report.pdf", "/Users/me/docs"]
+        let finder = Dragging(source: NSObject(), pasteboard: Self.board(paths.map { NSURL(fileURLWithPath: $0) }))
+        let words = Dragging(source: NSObject(), pasteboard: Self.board(["tide tables" as NSString, try #require(NSURL(string: "https://example.com/tides"))]))
+        #expect(list.tableView(list, validateDrop: finder, proposedRow: 0, proposedDropOperation: .on) == [], "a tree that takes no files showed a target")
+        #expect(!list.tableView(list, acceptDrop: finder, row: 0, dropOperation: .on))
+        tree.takeFiles()
+        #expect(list.registeredDraggedTypes.contains(.fileURL))
+        #expect(list.tableView(list, validateDrop: finder, proposedRow: 0, proposedDropOperation: .on) == .copy)
+        #expect(list.tableView(list, validateDrop: finder, proposedRow: 2, proposedDropOperation: .on) == .copy)
+        #expect(list.tableView(list, validateDrop: finder, proposedRow: 1, proposedDropOperation: .on) == [], "files landed on a note")
+        #expect(list.tableView(list, validateDrop: words, proposedRow: 0, proposedDropOperation: .on) == [], "text showed a target")
+        #expect(!list.tableView(list, acceptDrop: words, row: 0, dropOperation: .on), "text was dropped")
+        #expect(list.tableView(list, acceptDrop: finder, row: 0, dropOperation: .on) && list.tableView(list, acceptDrop: finder, row: -1, dropOperation: .on))
+        #expect(tree.files.map(\.0) == [paths, paths] && tree.files.map(\.1) == ["src", ""], "\(tree.files)")
+        #expect(tree.dropped.isEmpty, "files were moved as rows are")
+    }
+
+    /// A drag resting over a row is said once, after the wait; another row waits again; a drag that
+    /// leaves, lands or shows no target waits for nothing.
+    @Test func aDragRestingOverARowIsSaidOnceAfterItsWait() throws {
+        let tree = try Tree(["src", "notes", "README.md"])
+        let list = tree.list
+        tree.takeFiles()
+        let finder = Dragging(source: NSObject(), pasteboard: Self.board([NSURL(fileURLWithPath: "/Users/me/report.pdf")]))
+        _ = list.tableView(list, validateDrop: finder, proposedRow: 0, proposedDropOperation: .on)
+        let first = try #require(list.resting)
+        #expect(first.id == "src" && first.wake.isValid && abs(first.wake.fireDate.timeIntervalSinceNow - Look.Timing.springLoad) < 0.3 && tree.held.isEmpty)
+        _ = list.tableView(list, validateDrop: finder, proposedRow: 0, proposedDropOperation: .on)
+        #expect(list.resting?.wake === first.wake, "the wait began again over the same row")
+        first.wake.fire()
+        _ = list.tableView(list, validateDrop: finder, proposedRow: 0, proposedDropOperation: .on)
+        #expect(tree.held == ["src"] && list.resting?.wake === first.wake, "\(tree.held)")
+        _ = list.tableView(list, validateDrop: finder, proposedRow: 2, proposedDropOperation: .on)
+        let second = try #require(list.resting)
+        #expect(second.id == "README.md" && second.wake !== first.wake && second.wake.isValid)
+        _ = list.tableView(list, validateDrop: finder, proposedRow: 1, proposedDropOperation: .on)
+        #expect(list.resting == nil && !second.wake.isValid, "a drag with no target still waits")
+        _ = list.tableView(list, validateDrop: finder, proposedRow: 0, proposedDropOperation: .on)
+        let third = try #require(list.resting)
+        list.draggingExited(nil)
+        #expect(list.resting == nil && !third.wake.isValid, "a drag that left still waits")
+        _ = list.tableView(list, validateDrop: finder, proposedRow: 0, proposedDropOperation: .on)
+        let fourth = try #require(list.resting)
+        #expect(list.tableView(list, acceptDrop: finder, row: 0, dropOperation: .on))
+        #expect(list.resting == nil && !fourth.wake.isValid && tree.held == ["src"], "a drag that landed still waits")
+    }
+
+    /// The row a drop goes into is where what is dragged goes: the accent's 1 pt edge on its tile.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func theRowADropGoesIntoTakesTheAccentsEdge(name: String, look: Look) throws {
+        let row = SailRowView(rowStyle: .tree, look: look, item: nil, first: false)
+        row.frame = NSRect(x: 0, y: 0, width: 224, height: 24)
+        let image = try #require(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 224, pixelsHigh: 24, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0
+        ))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+        row.drawDraggingDestinationFeedback(in: row.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        let edge = try #require(image.colorAt(x: Int(RowStyle.tree.margin), y: 12)), accent = try #require(NSColor(Tint(look.accent)).usingColorSpace(.deviceRGB))
+        let apart = max(abs(edge.redComponent - accent.redComponent), abs(edge.greenComponent - accent.greenComponent), abs(edge.blueComponent - accent.blueComponent))
+        #expect(apart < 0.04 && edge.alphaComponent > 0.9, "\(name): the edge is \(edge), the accent \(accent)")
+        #expect(image.colorAt(x: 112, y: 12)?.alphaComponent == 0, "\(name): the target row is filled")
     }
 
     /// What a drag says to a list: its source and its pasteboard; nothing else is asked.
