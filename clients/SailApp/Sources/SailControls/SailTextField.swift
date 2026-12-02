@@ -180,16 +180,22 @@ public final class SailTextField: NSView {
         return NSRect(x: x, y: y, width: room, height: height)
     }
 
-    override public var intrinsicContentSize: NSSize {
-        let width: Double = bounds.width > 0 ? Double(bounds.width) : 10000
-        let bottom = Double(remedyRect(width: width)?.maxY ?? lineRect(width: width)?.maxY ?? box.maxY)
-        return NSSize(width: NSView.noIntrinsicMetric, height: bottom - Look.haloRoom)
+    /// Its content's height when its frame is `width` wide: the box, and the lines under it wrapped
+    /// to that width. Reads nothing of its frame, so a row can measure it without sizing it.
+    public func height(forWidth width: Double) -> Double {
+        Double(remedyRect(width: width)?.maxY ?? lineRect(width: width)?.maxY ?? box.maxY) - Look.haloRoom
     }
 
+    override public var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: height(forWidth: bounds.width > 0 ? Double(bounds.width) : 10000))
+    }
+
+    /// A size it already has dirties nothing: a caller that sets the same frame on every pass of its
+    /// own layout would otherwise ask for another pass of this one each time.
     override public func setFrameSize(_ newSize: NSSize) {
-        let widened = newSize.width != frame.width
+        let resized = newSize != frame.size, widened = newSize.width != frame.width
         super.setFrameSize(newSize)
-        needsLayout = true
+        if resized { needsLayout = true }
         if widened { invalidateIntrinsicContentSize() }
     }
 
@@ -197,9 +203,10 @@ public final class SailTextField: NSView {
         super.layout()
         let box = self.box, height = Double(ceil(field.intrinsicContentSize.height)), padding = Self.textPadding
         let lead = prefixText.map { ceil(Double($0.size().width)) } ?? 0, width = Double(box.width) - 2 * size.textInset + 2 * padding - lead
-        field.frame = NSRect(
+        let frame = NSRect(
             x: Double(box.minX) + size.textInset - padding + lead, y: (Double(box.midY) - height / 2).rounded(), width: max(width, 0), height: height
         )
+        if field.frame != frame { field.frame = frame }
     }
 
     private var prefixText: NSAttributedString? {

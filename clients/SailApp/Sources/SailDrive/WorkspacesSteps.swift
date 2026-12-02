@@ -1490,7 +1490,7 @@ extension Driver {
     }
 
     /// Row `id`'s ⋯ in `list` as shown now, the one whose menu holds `title`.
-    private static func more(_ id: String, holding title: String, in list: SailList) -> SailButton? {
+    static func more(_ id: String, holding title: String, in list: SailList) -> SailButton? {
         guard let row = row(id, in: list), let view = list.rowView(atRow: row, makeIfNecessary: false) else { return nil }
         view.layoutSubtreeIfNeeded()
         return views(in: view).compactMap { $0 as? SailButton }.first { $0.menu?.items.contains { $0.title == title } == true && !$0.isHiddenOrHasHiddenAncestor }

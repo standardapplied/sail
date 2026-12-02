@@ -477,9 +477,14 @@ final class FilesPanel: NSView {
         Date().addingTimeInterval(at - now).formatted(date: .omitted, time: .shortened)
     }
 
-    /// A row's room for its content at the panel's width now.
+    /// The list's width, and its line's: the panel's less its edge's hairline.
+    private var listWidth: Double {
+        Double(bounds.width) - Look.hairline
+    }
+
+    /// A row's room for its content at the list's width now.
     private var rowRoom: Double {
-        Double(bounds.width) - RowStyle.tree.margin * 2 - RowStyle.tree.leading - RowStyle.tree.trailing
+        listWidth - RowStyle.tree.margin * 2 - RowStyle.tree.leading - RowStyle.tree.trailing
     }
 
     private func item(_ row: FileTree.Row, new: Bool) -> SailList.Item {
@@ -655,13 +660,13 @@ final class FilesPanel: NSView {
 
     override func layout() {
         super.layout()
-        let lineHeight = line.isHidden ? 0 : line.height(for: Double(bounds.width))
+        let lineHeight = line.isHidden ? 0 : line.height(for: listWidth)
         let top = FilesLineView.top
         let leading = userInterfaceLayoutDirection == .rightToLeft ? 0 : Look.hairline
-        line.frame = NSRect(x: leading, y: top, width: Double(bounds.width) - Look.hairline, height: lineHeight)
+        line.frame = NSRect(x: leading, y: top, width: listWidth, height: lineHeight)
         let below = top + lineHeight
         let rows = Double(list.rect(ofRow: max(list.numberOfRows - 1, 0)).maxY)
-        scroll.frame = NSRect(x: leading, y: below, width: Double(bounds.width) - Look.hairline, height: max(Double(bounds.height) - below, 0))
+        scroll.frame = NSRect(x: leading, y: below, width: listWidth, height: max(Double(bounds.height) - below, 0))
         list.frame = NSRect(x: 0, y: 0, width: Double(scroll.contentSize.width), height: max(rows, Double(scroll.contentSize.height)))
     }
 
@@ -1136,7 +1141,7 @@ extension FilesPanel {
         guard naming?.asked == nil, question == nil else { return }
         acts()
         let depth = new.folder == tree.root ? 0 : (row(new.folder)?.depth ?? -1) + 1
-        let field = NameRow(name: name, voice: new.voice, depth: depth, room: rowRoom, direction: userInterfaceLayoutDirection, look: look, mono: mono)
+        let field = NameRow(name: name, voice: new.voice, depth: depth, direction: userInterfaceLayoutDirection, look: look, mono: mono)
         field.onCommit = { [weak self] in self?.commit() }
         field.onCancel = { [weak self] in self?.endNaming() }
         field.onEdit = { [weak self] in
@@ -1172,7 +1177,7 @@ extension FilesPanel {
         let field = nameRow
         field?.refusal = naming?.refusal
         return SailList.Item(
-            id: naming?.id ?? "", name: "", voice: naming?.voice ?? "", content: field ?? NSView(), height: field?.height, paint: RowPaint(RowState()), inert: true
+            id: naming?.id ?? "", name: "", voice: naming?.voice ?? "", content: field ?? NSView(), height: field?.height(in: rowRoom), paint: RowPaint(RowState()), inert: true
         )
     }
 
