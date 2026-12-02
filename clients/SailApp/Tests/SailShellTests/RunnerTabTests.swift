@@ -191,92 +191,9 @@ actor Proxied: Transport {
         #expect(!tickets.requests.contains(.attach(session: runner.name)), "\(tickets.requests)")
     }
 
-    /// Look, the shared field: content corners (the canvas shows at the corner), the surface inside,
-    /// a 1 pt ring in the strong separator, in both looks.
-    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func aFieldIsRoundedOnTheSurfaceWithItsRing(_ name: String, _ look: Look) {
-        let frame = FieldFrame(NSTextField(), look: look)
-        frame.frame = NSRect(x: 0, y: 0, width: 200, height: FieldFrame.height)
-        let backdrop = Backdrop(NSColor(look.canvas), holding: frame)
-        let ring = Self.colour(of: Swatch(NSColor(look.separatorStrong), over: NSColor(look.surface)), at: NSPoint(x: 5, y: 5))
-        #expect(Self.colour(of: backdrop, at: NSPoint(x: 1, y: 1)).near(Self.channels(look.canvas)), "\(name): the corner is not rounded")
-        #expect(Self.colour(of: backdrop, at: NSPoint(x: 150, y: 14)).near(Self.channels(look.surface)), "\(name): the inside is not the surface")
-        #expect(Self.colour(of: backdrop, at: NSPoint(x: 150, y: 0.25)).near(ring), "\(name): the ring is \(Self.colour(of: backdrop, at: NSPoint(x: 150, y: 0.25))), not \(ring)")
-        #expect(frame.ring.width == 1 && frame.ring.colour == NSColor(look.separatorStrong))
-    }
-
     /// The text field reading `text`, wherever it is in `view`.
     static func label(_ text: String, in view: NSView) -> NSTextField? {
         if let field = view as? NSTextField, field.stringValue == text { return field }
         return view.subviews.lazy.compactMap { label(text, in: $0) }.first
-    }
-
-    static func channels(_ rgb: RGB) -> [Double] {
-        [Double(rgb.red), Double(rgb.green), Double(rgb.blue)]
-    }
-
-    /// The colour `view` draws at `point` (points from its bottom left), as 0–255 sRGB channels.
-    static func colour(of view: NSView, at point: NSPoint) -> [Double] {
-        guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return [] }
-        view.cacheDisplay(in: view.bounds, to: image)
-        let scale = Double(image.pixelsWide) / view.bounds.width
-        let y = view.isFlipped ? point.y : view.bounds.height - point.y
-        guard let colour = image.colorAt(x: Int(point.x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) else { return [] }
-        return [colour.redComponent, colour.greenComponent, colour.blueComponent].map { ($0 * 255).rounded() }
-    }
-}
-
-/// `colour` composed over `base` as AppKit composes a view's drawing, the reference a drawn
-/// translucent fill is read against: a translucent colour is blended in the drawing's colour space,
-/// not as sRGB numbers.
-final class Swatch: NSView {
-    private let colour: NSColor
-    private let base: NSColor
-
-    init(_ colour: NSColor, over base: NSColor) {
-        self.colour = colour
-        self.base = base
-        super.init(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override func draw(_: NSRect) {
-        base.setFill()
-        bounds.fill()
-        colour.setFill()
-        NSBezierPath(rect: bounds).fill()
-    }
-}
-
-/// `view` drawn over `base`, as it is drawn in its pane: what a translucent part of it shows.
-final class Backdrop: NSView {
-    private let base: NSColor
-
-    init(_ base: NSColor, holding view: NSView) {
-        self.base = base
-        super.init(frame: NSRect(origin: .zero, size: view.frame.size))
-        view.setFrameOrigin(.zero)
-        addSubview(view)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override func draw(_: NSRect) {
-        base.setFill()
-        bounds.fill()
-    }
-}
-
-extension [Double] {
-    /// Within 3 of `other` in every channel: a colour drawn and read back.
-    func near(_ other: [Double]) -> Bool {
-        count == other.count && zip(self, other).allSatisfy { abs($0 - $1) <= 3 }
     }
 }

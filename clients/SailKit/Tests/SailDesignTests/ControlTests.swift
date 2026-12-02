@@ -71,9 +71,9 @@ import Testing
     func focusIsACanvasGapAndTheHalo(_ name: String, _ look: Look) {
         for kind in ButtonKind.allCases {
             let paint = ButtonPaint(kind, ButtonState(focused: true), look: look)
-            #expect(paint.halo == Halo(ring: look.focusHalo, gap: Tint(look.canvas), gapWidth: 1), "\(name) \(kind)")
+            #expect(paint.halo == Halo(ring: look.focusHalo, gap: Tint(look.canvas)), "\(name) \(kind)")
             #expect(paint.edge == ButtonPaint(kind, ButtonState(), look: look).edge)
-            #expect((paint.halo?.reach ?? 0) <= Look.haloRoom)
+            #expect(Halo.reach <= Look.controlRoom)
         }
     }
 
@@ -93,19 +93,31 @@ import Testing
         #expect(ButtonSize.small.width(label: 40, mark: false, hint: 7) == 77)
     }
 
+    /// A field holding the keys is the one with the accent's edge, in every size, while the chat
+    /// box's quiet edge stays a resting field's, so only the field typed into wears the accent.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func aFieldInFocusHasTheAccentsEdge(_ name: String, _ look: Look) {
+        for size in [FieldSize.regular, .small, .large, .row] {
+            let paint = { (state: FieldState) in FieldPaint(size, state, look: look) }
+            #expect(paint(FieldState(editing: true)).edge == Tint(look.accent), "\(name) \(size.height): the focused edge is not the accent")
+            #expect(paint(FieldState()).edge != Tint(look.accent) && paint(FieldState(hovered: true)).edge != Tint(look.accent), "\(name) \(size.height): a field without the keys wears the accent")
+        }
+        #expect(FieldPaint.quiet(look: look) != Tint(look.accent), "\(name): the chat box's quiet edge is the accent")
+    }
+
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func eachFieldStateIsTheSheets(_ name: String, _ look: Look) {
         let rest = FieldPaint(.regular, FieldState(), look: look)
-        #expect(rest.fill == Tint(look.surface) && rest.edge == look.separatorStrong && rest.eyebrow == look.textTertiary && rest.halo == nil)
-        #expect(FieldPaint(.regular, FieldState(hovered: true), look: look).edge == look.text)
+        #expect(rest.fill == Tint(look.surface) && rest.edge == look.separatorStrong && rest.eyebrow == look.textTertiary)
+        #expect(FieldPaint(.regular, FieldState(hovered: true), look: look).edge == look.textTertiary)
         let editing = FieldPaint(.regular, FieldState(hovered: true, editing: true), look: look)
         #expect(editing.edge == Tint(look.accent) && editing.eyebrow == look.text)
-        #expect(editing.halo == Halo(ring: look.focusHalo, gap: nil, gapWidth: 0))
         let failed = FieldPaint(.regular, FieldState(failed: true), look: look)
-        #expect(failed.edge == Tint(look.error) && failed.eyebrow == Tint(look.error) && failed.halo == nil)
-        #expect(FieldPaint(.regular, FieldState(editing: true, failed: true), look: look).halo?.ring == Tint(look.error, alpha: 0.30))
+        #expect(failed.edge == Tint(look.error) && failed.eyebrow == Tint(look.error))
+        #expect(FieldPaint(.regular, FieldState(editing: true, failed: true), look: look).edge == Tint(look.error))
+        #expect(FieldPaint.quiet(look: look) == rest.edge && FieldPaint.quiet(look: look) != editing.edge, "\(name): the chat box's quiet edge is not a resting field's")
         let disabled = FieldPaint(.regular, FieldState(enabled: false, hovered: true, editing: true), look: look)
-        #expect(disabled.boxOpacity == 0.45 && disabled.edge == look.separatorStrong && disabled.halo == nil && disabled.eyebrow == look.textTertiary)
+        #expect(disabled.boxOpacity == 0.45 && disabled.edge == look.separatorStrong && disabled.eyebrow == look.textTertiary)
         #expect(FieldPaint(.small, FieldState(), look: look).fill == Tint(look.canvas))
         #expect([FieldSize.regular.height, FieldSize.regular.inset, FieldSize.regular.text] == [32, 10, 13])
         #expect([FieldSize.small.height, FieldSize.small.inset, FieldSize.small.text] == [28, 8, 12])
@@ -137,8 +149,8 @@ import Testing
     /// The measures the sheet sets that no other test pins: the field's gap, inset and mark, the halo, the icons, the inner corners, the eyebrow's
     /// tracking, the timings, and the destructive spinner's track.
     @Test func metricsAreTheSheets() {
-        #expect(Look.hairline == 1 && Look.innerRadius == 4 && Look.smallRadius == 5 && Look.haloRoom == 4)
-        #expect(Halo.width == 3 && Halo(ring: Look.light.focusHalo, gap: nil, gapWidth: 1).reach == 4)
+        #expect(Look.hairline == 1 && Look.innerRadius == 4 && Look.smallRadius == 5 && Look.controlRoom == 4)
+        #expect(Halo.width == 3 && Halo.gapWidth == 1 && Halo.reach == 4)
         #expect([FieldSize.gap, FieldSize.mark, FieldSize.regular.textInset, FieldSize.small.textInset] == [6, 14, 11, 9])
         #expect([ButtonSize.mark, ButtonSize.markGap, ButtonSize.hintGap, ButtonSize.icon] == [14, 6, 8, 15])
         #expect(ButtonSize.hintOpacity == 0.7)

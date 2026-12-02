@@ -520,7 +520,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     let shape = CAShapeLayer()
     /// The card's hairline traced round the selected tab, in the looks whose card has one.
     let outline = CAShapeLayer()
-    /// The rename's pill: the surface ringed in the accent, as tall as a strip button's box.
+    /// The rename's pill: a field holding the keys (`FieldPaint`), as tall as a strip button's box.
     let pill = CALayer()
     private var hover: Hover?
     /// The pointer is over it: its × shows.
@@ -542,7 +542,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         }
         pill.actions = Dictionary(uniqueKeysWithValues: ["backgroundColor", "borderColor", "hidden", "bounds", "position"].map { ($0, NSNull()) })
         pill.cornerRadius = Look.contentRadius
-        pill.borderWidth = 2
+        pill.borderWidth = Look.hairline
         for (index, part) in [shape, outline, pill].enumerated() {
             layer?.insertSublayer(part, at: UInt32(index))
         }
@@ -681,9 +681,9 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     }
 
     /// The title becomes a field where it is: the same font and baseline, centred between the
-    /// title's insets as the title is, in the tab's own pill ringed in the accent. Return, a click
-    /// elsewhere or another tab selected names the tab what it holds (nothing clears the name);
-    /// Escape leaves the name as it was.
+    /// title's insets as the title is, in the tab's own pill drawn as a field with the keys. Return,
+    /// a click elsewhere or another tab selected names the tab what it holds (nothing clears the
+    /// name); Escape leaves the name as it was.
     public func rename() {
         guard field == nil else { return }
         layoutSubtreeIfNeeded()
@@ -886,9 +886,10 @@ public final class RingedButton: PointerButton {
 }
 
 extension TabButton: Marked {
-    /// What the tab's rename draws: the surface ringed in the accent.
+    /// What the tab's rename draws: every field's box while it holds the keys.
     var drawnInk: (fill: Tint?, edge: Tint) {
-        (field != nil ? Tint(look.surface) : nil, Tint(look.accent))
+        let paint = FieldPaint(.row, FieldState(editing: true), look: look)
+        return (field != nil ? paint.fill : nil, paint.edge)
     }
 
     /// What its shape draws: selected, the card's colour and, where the card has one, its hairline;
