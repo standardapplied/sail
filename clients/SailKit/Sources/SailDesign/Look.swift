@@ -222,8 +222,10 @@ public struct Look: Equatable, Sendable {
     public static let innerRadius = 4.0
     /// Small buttons.
     public static let smallRadius = 5.0
-    /// The room a control keeps around its box for the focus halo, so no bounds of its own clip it.
-    public static let haloRoom = 4.0
+    /// The room every control keeps around its box: a button's focus halo draws in it, so no bounds
+    /// of its own clip it; a field, which has no halo, keeps the same, so layouts frame every
+    /// control alike.
+    public static let controlRoom = 4.0
     /// The edge every bordered control has, transparent or not: its padding is measured inside it,
     /// as the design's `border-box` measures it.
     public static let hairline = 1.0

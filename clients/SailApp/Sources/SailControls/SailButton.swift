@@ -3,7 +3,7 @@ import SailAPI
 import SailLook
 
 /// The app's button, in five kinds and three sizes (`ButtonPaint`, `ButtonSize`), drawn whole by
-/// itself so neither the system accent nor a bezel reaches it. Its frame keeps `Look.haloRoom`
+/// itself so neither the system accent nor a bezel reaches it. Its frame keeps `Look.controlRoom`
 /// around the box for the focus halo (the alignment rect is the box), so nothing of its own clips
 /// the halo. Hover comes from ``Hover`` over the box, pressed from the cell's highlight, focus
 /// from being first responder, which a button only becomes with keyboard navigation on, as on
@@ -249,12 +249,12 @@ public final class SailButton: NSButton {
     }
 
     var box: NSRect {
-        let room = Look.haloRoom
+        let room = Look.controlRoom
         return NSRect(x: room, y: room, width: max(bounds.width - 2 * room, 0), height: max(bounds.height - 2 * room, 0))
     }
 
     override public var alignmentRectInsets: NSEdgeInsets {
-        NSEdgeInsets(top: Look.haloRoom, left: Look.haloRoom, bottom: Look.haloRoom, right: Look.haloRoom)
+        NSEdgeInsets(top: Look.controlRoom, left: Look.controlRoom, bottom: Look.controlRoom, right: Look.controlRoom)
     }
 
     private var labelFont: NSFont {

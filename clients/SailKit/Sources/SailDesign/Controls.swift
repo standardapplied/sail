@@ -1,24 +1,20 @@
 import SailAPI
 import SailVT
 
-/// The focus halo around a control's box: a 3 pt ring in `ring`, after a `gapWidth` gap in `gap`
-/// (a filled button's: the canvas, so the ring never touches the fill), following its corners.
+/// The focus halo around a button's box: a 3 pt ring in `ring`, after a 1 pt gap in `gap` (the
+/// canvas, so the ring never touches a filled button's fill), following its corners.
 public struct Halo: Equatable, Sendable {
     public static let width = 3.0
+    public static let gapWidth = 1.0
+    /// How far past the box the halo reaches.
+    public static let reach = gapWidth + width
 
     public let ring: Tint
-    public let gap: Tint?
-    public let gapWidth: Double
+    public let gap: Tint
 
-    public init(ring: Tint, gap: Tint?, gapWidth: Double) {
+    public init(ring: Tint, gap: Tint) {
         self.ring = ring
         self.gap = gap
-        self.gapWidth = gapWidth
-    }
-
-    /// How far past the box the halo reaches.
-    public var reach: Double {
-        gapWidth + Self.width
     }
 }
 
@@ -130,7 +126,7 @@ public struct ButtonPaint: Equatable, Sendable {
             spinner = .working(look)
         }
         opacity = state.enabled ? 1 : 0.45
-        halo = state.focused && state.enabled ? Halo(ring: look.focusHalo, gap: Tint(look.canvas), gapWidth: 1) : nil
+        halo = state.focused && state.enabled ? Halo(ring: look.focusHalo, gap: Tint(look.canvas)) : nil
     }
 }
 
@@ -173,23 +169,29 @@ public struct FieldState: Equatable, Sendable {
     }
 }
 
-/// How a text field is drawn: the edge ink on hover, the accent and the halo while edited, the
-/// error colour on a refusal (its halo the error at 30% while edited). Disabled, only the box
-/// dims; the eyebrow and the line under it stay readable.
+/// How a text field is drawn, every field the app has: at rest the neutral hairline the chat box
+/// has, under the pointer the tertiary ink, while it holds the keys the accent's 1 pt edge inside
+/// the box and no halo, as the caret: the accent marks where the keys go; a refusal keeps the
+/// error colour, edited or not. Disabled, only the box dims; the eyebrow and the line under it
+/// stay readable.
 public struct FieldPaint: Equatable, Sendable {
     public let fill: Tint
     public let edge: Tint
-    public let halo: Halo?
     public let eyebrow: Tint
     public let boxOpacity: Double
 
     public init(_ size: FieldSize, _ state: FieldState, look: Look) {
         fill = Tint(size == .small ? look.canvas : look.surface)
         let editing = state.enabled && state.editing
-        edge = state.failed ? Tint(look.error) : editing ? Tint(look.accent) : state.enabled && state.hovered ? look.text : look.separatorStrong
-        halo = editing ? Halo(ring: state.failed ? Tint(look.error, alpha: 0.30) : look.focusHalo, gap: nil, gapWidth: 0) : nil
+        edge = state.failed ? Tint(look.error) : editing ? Tint(look.accent) : state.enabled && state.hovered ? look.textTertiary : look.separatorStrong
         eyebrow = state.failed ? Tint(look.error) : editing ? look.text : look.textTertiary
         boxOpacity = state.enabled ? 1 : 0.45
+    }
+
+    /// The chat box's edge, the one quiet field: it is the page's one place to type, so holding the
+    /// keys is no news there, and its edge stays a resting field's, focused or not.
+    public static func quiet(look: Look) -> Tint {
+        FieldPaint(.regular, FieldState(), look: look).edge
     }
 }
 

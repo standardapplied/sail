@@ -40,12 +40,13 @@ struct Naming: Equatable {
 
 /// The inline name field of New File, New Folder and Rename in its row's own place, as the mockup's
 /// `.renf`: the box where the name starts, 22 pt, the name's 13 pt, and a refusal as its sentence
-/// under it. Its focus ring stands whole inside the row on every side, so the row is the ring's
-/// width taller on each side of the box than the box (28 pt) while the field shows, and the box
-/// ends the ring's width before the row does. ⏎ commits and Esc cancels; every other key is the
+/// under it. The box and its edge stand whole inside the row, `margin` in from its top, bottom and
+/// end: the 22 pt box in the tree's 24 pt row. ⏎ commits and Esc cancels; every other key is the
 /// field's. VoiceOver calls the field `voice`.
 @MainActor
 final class NameRow: NSView, NSTextFieldDelegate {
+    static let margin = 1.0
+
     let field: SailTextField
     private let depth: Int
     /// Its height as ``height(in:)`` last measured it.
@@ -89,21 +90,21 @@ final class NameRow: NSView, NSTextFieldDelegate {
         Double(depth) * RowStyle.indent + TreeRowCell.slot + TreeRowCell.gap
     }
 
-    /// The box's width in a row `width` wide: from where the name starts to the ring's width
-    /// before the row's end.
+    /// The box's width in a row `width` wide: from where the name starts to the margin before the
+    /// row's end.
     private func boxWidth(in width: Double) -> Double {
-        max(width - start - Halo.width, 0)
+        max(width - start - Self.margin, 0)
     }
 
     /// Its height in a row whose content is `room` wide: the box, or the box and its sentence
-    /// wrapped in that width, with the ring's width above and below. Measured where its row is made,
+    /// wrapped in that width, with the margin above and below. Measured where its row is made,
     /// never inside a layout pass: measuring sizes the field, so a list reading its height while
     /// laying it out (``intrinsicContentSize``) reads only this measure, or each pass would size the
     /// field again and ask AppKit for another, until AppKit ends the app.
     func height(in room: Double) -> Double {
-        let width = boxWidth(in: room) + 2 * Look.haloRoom
+        let width = boxWidth(in: room) + 2 * Look.controlRoom
         if Double(field.frame.width) != width { field.setFrameSize(NSSize(width: width, height: Double(field.frame.height))) }
-        measured = max(RowStyle.tree.height, Double(field.intrinsicContentSize.height) + 2 * Halo.width)
+        measured = max(RowStyle.tree.height, Double(field.intrinsicContentSize.height) + 2 * Self.margin)
         return measured
     }
 
@@ -129,8 +130,10 @@ final class NameRow: NSView, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         layouts += 1
-        let width = boxWidth(in: Double(bounds.width)), x = userInterfaceLayoutDirection == .rightToLeft ? Halo.width : start
-        field.frame = NSRect(x: x - Look.haloRoom, y: Halo.width - Look.haloRoom, width: width + 2 * Look.haloRoom, height: Double(field.intrinsicContentSize.height) + 2 * Look.haloRoom)
+        let width = boxWidth(in: Double(bounds.width)), x = userInterfaceLayoutDirection == .rightToLeft ? Self.margin : start
+        field.frame = NSRect(
+            x: x - Look.controlRoom, y: Self.margin - Look.controlRoom, width: width + 2 * Look.controlRoom, height: Double(field.intrinsicContentSize.height) + 2 * Look.controlRoom
+        )
     }
 
     func control(_: NSControl, textView _: NSTextView, doCommandBy selector: Selector) -> Bool {

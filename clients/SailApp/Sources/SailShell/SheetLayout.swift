@@ -38,9 +38,9 @@ struct SheetLayout {
     }
 
     /// `view` at `x`, `y`, `width` wide, at its own height for that width; where it ends. A field's
-    /// frame holds the halo's room around its box.
+    /// frame holds the control room around its box.
     func place(_ view: NSView, x: Double, y: Double, width: Double) -> Double {
-        let room = view is SailTextField ? Look.haloRoom : 0
+        let room = view is SailTextField ? Look.controlRoom : 0
         view.frame = mirrored(NSRect(x: x - room, y: y - room, width: width + 2 * room, height: 10))
         let height = (view as? NSTextField).map { Self.height($0, width) } ?? Double(ceil(view.intrinsicContentSize.height))
         view.frame = mirrored(NSRect(x: x - room, y: y - room, width: width + 2 * room, height: height + 2 * room))

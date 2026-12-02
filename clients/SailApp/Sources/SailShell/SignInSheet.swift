@@ -101,8 +101,8 @@ package final class SignInSheet: NSPanel {
         primary.isEnabled = failed || sheet.link != nil
         let primarySize = primary.intrinsicContentSize, cancelSize = cancel.intrinsicContentSize
         primary.frame = NSRect(x: width - Self.padding.sides - Double(primarySize.width), y: y, width: Double(primarySize.width), height: Double(primarySize.height))
-            .insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom)
-        cancel.frame = NSRect(x: x, y: y, width: Double(cancelSize.width), height: Double(cancelSize.height)).insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom)
+            .insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
+        cancel.frame = NSRect(x: x, y: y, width: Double(cancelSize.width), height: Double(cancelSize.height)).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
         let height = y + Double(max(primarySize.height, cancelSize.height)) + Self.footer
         setContentSize(NSSize(width: width, height: height))
         ground.frame = NSRect(x: 0, y: 0, width: width, height: height)

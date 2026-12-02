@@ -587,7 +587,7 @@ import Testing
             window.makeFirstResponder(focused ? composer.field : nil)
             let beside = try outside()
             #expect((beside?.alphaComponent ?? 0) < 0.1 || (beside?.redComponent ?? 0) - (beside?.blueComponent ?? 0) < 0.1, "\(name) focused \(focused): a halo outside the composer: \(String(describing: beside))")
-            #expect(composer.box.layer?.borderColor == NSColor(look.separatorStrong).cgColor && composer.box.layer?.cornerRadius == CGFloat(ComposerView.radius) && ComposerView.radius == 16, "\(name) focused \(focused): the box's edge or corners are not the neutral hairline's at 16 pt")
+            #expect(composer.box.layer?.borderColor == NSColor(FieldPaint.quiet(look: look)).cgColor && FieldPaint.quiet(look: look) == look.separatorStrong && composer.box.layer?.cornerRadius == CGFloat(ComposerView.radius) && ComposerView.radius == 16, "\(name) focused \(focused): the box's edge or corners are not the neutral hairline's at 16 pt")
             let layer = try #require(composer.box.layer), size = composer.box.bounds.size
             for scale in [1.0, 2.0] {
                 let drawn = try JoinedTabTests.Drawn(layer, size: size, shift: 0, scale: scale, ground: look.canvas, row: look.canvas)
