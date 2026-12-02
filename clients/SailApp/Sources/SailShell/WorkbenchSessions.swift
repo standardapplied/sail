@@ -126,7 +126,10 @@ extension WorkbenchView {
     /// new chat in the workspace the sweep under way names (``landWhenAnswered()``): one chat at
     /// most, whichever workspace agents read answers first opening it; anyone else, or with no one
     /// signed in, in a shell of this Mac's, unasked only once its shells are listed: else the empty
-    /// card, nothing attached to a host that did not answer.
+    /// card, nothing attached to a host that did not answer. A Chat person lands unasked once: with
+    /// a landing under way, or its answer said in the empty card, only an ask lands them again, so
+    /// this Mac's shells listed late never take away a refusal before Try Again is pressed; the card
+    /// is shown again all the same, hidden as it was while this Mac's kept shells were awaited.
     func land(asked: Bool) {
         guard preference == .chat, signedIn() != nil else {
             guard asked || thisMacListed else {
@@ -135,7 +138,8 @@ extension WorkbenchView {
             }
             return openTab(in: newPlace())
         }
-        landing = Landing(asked: asked || landing?.asked == true)
+        guard asked || (landing == nil && empty == nil) else { return apply() }
+        landing = Landing(asked: asked)
         landWhenAnswered()
     }
 
@@ -163,11 +167,14 @@ extension WorkbenchView {
         }
     }
 
-    /// Landing `under` ends with nothing opened or said, its person no longer one who lands so: an
-    /// asked one's ask to show ends with it, or it would refuse every later Open.
+    /// Landing `under` ends with nothing opened or said, its person no longer one who lands so: the
+    /// empty card says what it says for them with nothing open, never that sessions are still
+    /// being listed, and an asked one's ask to show ends with it, or it would refuse every later Open.
     private func endLanding(_ under: Landing) {
         landing = nil
+        empty = nil
         if under.asked { dropAsk() }
+        apply()
     }
 
     /// The landing waits: the card says the sessions are being listed, woken to look again once the

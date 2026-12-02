@@ -1,0 +1,1 @@
+- **A refusal stays until you press Try Again.** When Sessions could not read a workspace's agents and said so, the Mac app could take the message away by itself a moment later, and open a chat or say "Listing your sessions", if this Mac's own shells were listed after the message appeared. Now what Sessions said stays until you press its button.
