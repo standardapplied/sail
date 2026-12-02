@@ -408,11 +408,16 @@ class CiRulesTest {
             attributes[.toolTip] = url.absoluteString
             toolTip = title
             view.addToolTip(rect, owner: self, userData: nil)
+            let item = NSButton()
+            item.toolTip = title
             """,
-            List.of("1: toolTip", "2: toolTip", "3: toolTip", "4: addToolTip"),
+            List.of("1: toolTip", "2: toolTip", "3: toolTip", "4: addToolTip", "6: toolTip"),
             """
             view.tip = "Up One Level"
+            func validateMenuItem(_ item: NSMenuItem) -> Bool {
             item.toolTip = command.reason
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.toolTip = title
             let said = "toolTip"
             /// AppKit's toolTip is never used.
             """),

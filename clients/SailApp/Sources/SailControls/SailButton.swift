@@ -104,7 +104,7 @@ public final class SailButton: NSButton {
         keyEquivalentModifierMask = modifiers
         showsShortcut = true
         self.mono = mono
-        if let words = shortcutWords { tooltip?.chip.hint(words, mono: mono) }
+        if let words = shortcutWords { tooltip?.hint(words, mono: mono) }
         invalidateIntrinsicContentSize()
         retell()
     }
@@ -114,7 +114,7 @@ public final class SailButton: NSButton {
     public func says(menuKey words: String, mono: LabelFont) {
         menuKey = words
         self.mono = mono
-        tooltip?.chip.hint(words, mono: mono)
+        tooltip?.hint(words, mono: mono)
         invalidateIntrinsicContentSize()
         retell()
     }
@@ -167,10 +167,10 @@ public final class SailButton: NSButton {
         return keysThrough.map { KeyHolder.holds($0) } ?? false
     }
 
-    /// Anything its key working depends on changed: it is drawn again, and its tooltip's keycap
-    /// told whether it says the key.
+    /// Anything its key working depends on changed: it is drawn again, and its tooltip told whether
+    /// it says the key.
     private func retell() {
-        tooltip?.chip.showsHint = namesKey
+        tooltip?.showsHint = namesKey
         needsDisplay = true
     }
 
@@ -369,7 +369,7 @@ public final class SailButton: NSButton {
     /// In flight, a press does nothing: a click, Space, Return or VoiceOver's press.
     /// Every press (a click, Space, Return) puts the tooltip away as it acts, ⋯ before its menu.
     override public func sendAction(_ action: Selector?, to target: Any?) -> Bool {
-        tooltip?.hide()
+        tooltip?.hide(warming: false)
         return busyWord == nil && super.sendAction(action, to: target)
     }
 

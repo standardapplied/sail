@@ -337,7 +337,95 @@ extension ControlsTests {
         #expect(fades != reduced, "reduced \(reduced): it fades in \(fades)")
     }
 
-    // MARK: The card
+    /// Shown, it fades in no more: its words told again leave it where it stands; new words are said
+    /// in place, the card placed again for their size; the next tooltip shown at once in a sweep
+    /// takes its place without fading in.
+    @Test func itFadesInOnlyWhereNoneWasUp() throws {
+        let clock = TipClock()
+        defer { clock.restore() }
+        let motion = Motion.shared, was = motion.reduced
+        motion.reduced = false
+        defer { motion.reduced = was }
+        let stage = try Stage()
+        defer { stage.close() }
+        try stage.shown(clock)
+        let card = stage.tooltip.chip
+        func fadesIn() -> Bool {
+            card.layer?.animation(forKey: Tooltip.appearKey) != nil
+        }
+        #expect(fadesIn(), "it did not fade in where none was up")
+        card.layer?.removeAnimation(forKey: Tooltip.appearKey)
+        let first = try #require(stage.tooltip.placed)
+        stage.anchor.frame.origin.x += 40
+        stage.anchor.tip = "Up One Level"
+        #expect(stage.tooltip.isShown && !fadesIn() && stage.tooltip.placed == first, "the same words told again faded it in or moved it")
+        stage.anchor.tip = "Up One Level to the Workspace"
+        let moved = try #require(stage.tooltip.placed), panel = try #require(card.window)
+        #expect(stage.tooltip.isShown && card.text == "Up One Level to the Workspace" && !fadesIn(), "new words faded it in")
+        #expect(abs(Double(moved.frame.width - card.chip.width)) < 0.5 && abs(Double(moved.frame.midX - first.frame.midX) - 40) < 0.5, "new words were not placed again: \(moved.frame) after \(first.frame)")
+        let stands = panel.frame.insetBy(dx: TooltipChip.room, dy: TooltipChip.room)
+        #expect(stands.size == moved.frame.size && abs(Double(stands.midX - moved.frame.midX)) <= 0.5, "the card stands at \(stands), not \(moved.frame)")
+        try stage.leave()
+        let next = try Stage("Workspaces", at: NSPoint(x: 20, y: 88))
+        defer { next.close() }
+        clock.now += 0.1
+        try next.enter()
+        #expect(next.tooltip.isShown && !fadesIn(), "the next in a sweep faded in")
+    }
+
+    /// However many views say something on hover, the app has one card in one panel: a thousand
+    /// views' tooltips, shown in turn, make no window of their own.
+    @Test func everyTooltipSharesOneCardAndOnePanel() throws {
+        let clock = TipClock()
+        defer { clock.restore() }
+        let stage = try Stage()
+        defer { stage.close() }
+        try stage.shown(clock)
+        let windows = NSApplication.shared.windows.count
+        let views = (0 ..< 1000).map { index in
+            let view = NSView(frame: NSRect(x: Double(index % 40) * 10, y: Double(index / 40) * 8, width: 10, height: 8))
+            stage.anchor.superview?.addSubview(view)
+            view.tip = "Line \(index)"
+            return view
+        }
+        let tooltips = views.compactMap { $0.tooltip }
+        try #require(tooltips.count == 1000)
+        for index in stride(from: 0, to: 1000, by: 10) {
+            tooltips[index].show()
+        }
+        let made = NSApplication.shared.windows.count - windows
+        #expect(made == 0 && tooltips.allSatisfy { $0.chip === stage.tooltip.chip }, "a thousand views' tooltips made \(made) windows")
+        #expect(tooltips[990].isShown && !tooltips[0].isShown && tooltips[990].chip.text == "Line 990")
+    }
+
+    /// A view's tooltip goes with its view: nothing else keeps it.
+    @Test func aTooltipGoesWithItsView() {
+        weak var gone: Tooltip?
+        autoreleasepool {
+            let view = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 24))
+            view.tip = "Up One Level"
+            gone = view.tooltip
+        }
+        #expect(gone == nil, "a view's tooltip outlived it")
+    }
+
+    /// A tooltip put away by its button's press warms no other: the next waits for its rest.
+    @Test func aPressWarmsNoOtherTooltip() throws {
+        let clock = TipClock()
+        defer { clock.restore() }
+        let stage = try Stage()
+        defer { stage.close() }
+        let button = ControlsTests.sized(SailButton(icon: .plus, label: "New Session", look: .light, target: nil, action: nil))
+        button.setFrameOrigin(NSPoint(x: 20, y: 120))
+        stage.anchor.superview?.addSubview(button)
+        let tooltip = try #require(button.tooltip)
+        tooltip.show()
+        try #require(tooltip.isShown)
+        _ = button.sendAction(button.action, to: button.target)
+        #expect(!tooltip.isShown, "a press left its tooltip up")
+        try stage.enter()
+        #expect(!stage.tooltip.isShown, "after a press the next tooltip showed at once")
+    }
 
     /// The card on the look's pop surface inside its hairline, nothing past its shadow, at 1x and
     /// 2x in both looks; the room around it is its shadow's.
@@ -354,6 +442,17 @@ extension ControlsTests {
         #expect(ControlsTests.tells(inside, ground, from: edged), "\(name.0) \(scale)x: the card is \(inside)")
         #expect(ControlsTests.tells(edge, edged, from: ground), "\(name.0) \(scale)x: the edge is \(edge)")
         #expect(past.near(ControlsTests.swatch(canvas, [], scale: scale)), "\(name.0) \(scale)x: \(past) past the shadow's room")
+    }
+
+    /// The card's lower edge casts a shadow that shows on the look's canvas, the dark look's too,
+    /// at 1x and 2x.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
+    func theCardCastsAShadowInEachLook(_ name: (String, Look), _ scale: Double) throws {
+        let look = name.1, canvas = NSColor(Tint(look.canvas))
+        let chip = TooltipChip("Up One Level", hint: "⌘↑", look: look, mono: try ControlsTests.mono())
+        let under = ControlsTests.colour(chip, on: canvas, at: NSPoint(x: TooltipChip.room + Double(chip.chip.width) / 2, y: TooltipChip.room + Double(chip.chip.height) + 1), scale: scale)
+        let bare = ControlsTests.swatch(canvas, [], scale: scale)
+        #expect(!under.near(bare) && under.reduce(0, +) < bare.reduce(0, +), "\(name.0) \(scale)x: under the card \(under), the canvas \(bare)")
     }
 
     /// The words' capitals, and the key's beside them, stand on the card's middle: as much card over

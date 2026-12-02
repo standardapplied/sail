@@ -6,8 +6,8 @@ import SailLook
 /// the card alone, as a control's is its box.
 @MainActor
 public final class TooltipChip: NSView {
-    /// Clear room around the card, as far as its shadow reaches.
-    static let room = TooltipStyle.shadows.map { $0.y + $0.blur }.max() ?? 0
+    /// Clear room around the card, as far as the deeper look's shadow reaches.
+    static let room = [Look.light, .dark].flatMap(TooltipStyle.shadows).map { $0.y + $0.blur }.max() ?? 0
     /// The display serif its words are set in, given once by the app as it reads its fonts; the
     /// system's face until then.
     public static var serif: TitleFont?
@@ -25,7 +25,10 @@ public final class TooltipChip: NSView {
         didSet { if showsHint != oldValue { fit() } }
     }
 
-    private var key: String?
+    private var key: String? {
+        didSet { if key != oldValue { fit() } }
+    }
+
     private var mono: LabelFont?
 
     public init(_ text: String, hint: String? = nil, look: Look, mono: LabelFont?) {
@@ -43,11 +46,13 @@ public final class TooltipChip: NSView {
         nil
     }
 
-    /// The key that does what the control does, after the words (List Again ⌘R).
-    public func hint(_ text: String, mono: LabelFont) {
-        key = text
+    /// Says `text`, and `key` in `mono` while `showsHint`: the app's one card, told by the tooltip
+    /// it shows for.
+    func tell(_ text: String, key: String?, mono: LabelFont?, showsHint: Bool) {
         self.mono = mono
-        fit()
+        self.key = key
+        self.showsHint = showsHint
+        self.text = text
     }
 
     private func fit() {
@@ -97,10 +102,10 @@ public final class TooltipChip: NSView {
     override public func draw(_: NSRect) {
         let box = bounds.insetBy(dx: Self.room, dy: Self.room), shape = NSBezierPath(roundedRect: box, xRadius: TooltipStyle.radius, yRadius: TooltipStyle.radius)
         NSColor(TooltipStyle.ground(look)).setFill()
-        for each in TooltipStyle.shadows {
+        for each in TooltipStyle.shadows(look) {
             NSGraphicsContext.saveGraphicsState()
             let shadow = NSShadow()
-            shadow.shadowColor = NSColor(white: 0, alpha: each.alpha)
+            shadow.shadowColor = NSColor(each.color)
             shadow.shadowOffset = NSSize(width: 0, height: -each.y)
             shadow.shadowBlurRadius = each.blur
             shadow.set()
@@ -154,34 +159,36 @@ public extension NSView {
     }
 }
 
-/// A view's tooltip (``NSView/tip``): the card in a borderless child panel that ignores the pointer
-/// and never takes the keys, so it can stand past its window's edge yet never takes a key or a
-/// click. It shows once the pointer has rested on the view for the style's delay, by the clock
-/// ``clock`` reads, and at once within the style's warm time of the last one going. It goes when
-/// the pointer leaves, the view hides or leaves its window, or the app stops being active, all as
-/// the view's ``Hover`` tells; at any press, key or scroll; when its window gives up the keys.
-/// It never shows while a popover stands over its window, as one a click on the view opened.
+/// A view's tooltip (``NSView/tip``), held by its view and gone with it: its words, its key and
+/// when it shows. What it says stands on the app's one card, in the app's one borderless child
+/// panel that ignores the pointer and never takes the keys, so it can stand past its window's edge
+/// yet never takes a key or a click: one tooltip is up at a time. It shows once the pointer has
+/// rested on the view for the style's delay, by the clock ``clock`` reads, and at once within the
+/// style's warm time of the last one going. It goes when the pointer leaves, the view hides or
+/// leaves its window, or the app stops being active, all as the view's ``Hover`` tells; at any
+/// press, key or scroll; when its window gives up the keys. It never shows while a popover stands
+/// over its window, as one a click on the view opened.
 @MainActor
 public final class Tooltip: NSObject {
     /// The time, in seconds, every tooltip's rest is measured by; a test steps its own.
     package static var clock: @MainActor () -> Double = { CACurrentMediaTime() }
-    private static let held = NSMapTable<NSView, Tooltip>.weakToStrongObjects()
+    private static var held = 0
     /// The one tooltip resting or up: the pointer is on one control at a time.
     private static weak var active: Tooltip?
-    /// The one panel up, held here: its tooltip may go (its row drawn again) while it shows.
-    private static var up: NSPanel?
+    private static let card = TooltipChip("", look: .light, mono: nil)
+    /// The card's panel, made at the first show; it stays up while its tooltip goes (its row drawn
+    /// again) until ``putAway()``.
+    private static var panel: NSPanel?
     private static var lastHidden: Double?
     private static var events: Any?
     private static var keysLeft: NSObjectProtocol?
 
-    public let chip = TooltipChip("", look: .light, mono: nil)
     package private(set) weak var anchor: NSView?
     package private(set) var hover: Hover?
     /// Wakes when the rest may have run its time, and at no other moment.
     package private(set) var wake: Timer?
     /// Where it was last placed, on the anchor's screen.
     package private(set) var placed: TooltipPlacement?
-    private var panel: NSPanel?
     /// When the rest under way has run its time, by ``clock``.
     private var due: Double?
 
@@ -193,17 +200,33 @@ public final class Tooltip: NSObject {
     /// The box the pointer is over, in the view: the view's own, or its part's; nil, off it.
     private var over: NSRect?
     private var partWords: String?
+    private var key: String?
+    private var mono: LabelFont?
 
+    /// The key is said; off while it does nothing (a disabled button saying why).
+    package var showsHint = true {
+        didSet { if showsHint != oldValue { retold() } }
+    }
+
+    /// Set to the words it already says, nothing happens: a tab's title told again as its agent
+    /// works leaves the card standing still under a resting pointer.
     public fileprivate(set) var text: String? {
         didSet {
+            guard text != oldValue else { return }
             anchor?.setAccessibilityHelp(text)
-            if (text ?? "").isEmpty { hide(warming: false) } else if isShown { show() }
+            if (text ?? "").isEmpty { hide(warming: false) } else { retold() }
         }
     }
 
     /// What it says now: its words, or those of the part under the pointer.
     private var words: String? {
         parts == nil ? text : partWords
+    }
+
+    /// The app's one card, saying what this tooltip says: what it shows, or would.
+    package var chip: TooltipChip {
+        Self.card.tell(words ?? "", key: key, mono: mono, showsHint: showsHint)
+        return Self.card
     }
 
     private init(on view: NSView) {
@@ -213,23 +236,35 @@ public final class Tooltip: NSObject {
     }
 
     fileprivate static func of(_ view: NSView) -> Tooltip? {
-        held.object(forKey: view)
+        objc_getAssociatedObject(view, &held) as? Tooltip
     }
 
     fileprivate static func on(_ view: NSView) -> Tooltip {
         if let tooltip = of(view) { return tooltip }
         let tooltip = Tooltip(on: view)
-        held.setObject(tooltip, forKey: view)
+        objc_setAssociatedObject(view, &held, tooltip, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         return tooltip
     }
 
     public var isShown: Bool {
-        panel?.isVisible == true
+        Self.active === self && Self.panel?.isVisible == true
     }
 
     /// Whether the pointer resting now would show it.
     public var shows: Bool {
         !(words ?? "").isEmpty && (!onlyWhenCut || anchorIsCut)
+    }
+
+    /// The key that does what the control does, after the words (List Again ⌘R).
+    public func hint(_ words: String, mono: LabelFont) {
+        key = words
+        self.mono = mono
+        retold()
+    }
+
+    /// What it says changed: shown, it says so where it stands, placed again for its new size.
+    private func retold() {
+        if isShown { show() }
     }
 
     private var anchorIsCut: Bool {
@@ -259,9 +294,14 @@ public final class Tooltip: NSObject {
     private func rest() {
         guard shows else { return }
         Self.take(self)
-        if let last = Self.lastHidden, (0 ..< TooltipStyle.warm).contains(Self.clock() - last) { return show() }
+        if Self.warm { return show() }
         due = Self.clock() + TooltipStyle.delay
         wait(TooltipStyle.delay)
+    }
+
+    /// Within the warm time of the last one going: the next shows at once, standing in its place.
+    private static var warm: Bool {
+        lastHidden.map { (0 ..< TooltipStyle.warm).contains(clock() - $0) } == true
     }
 
     private func wait(_ seconds: Double) {
@@ -284,11 +324,9 @@ public final class Tooltip: NSObject {
         wake?.invalidate()
         wake = nil
         due = nil
-        if warming, isShown { Self.lastHidden = Self.clock() }
-        if let panel {
-            panel.parent?.removeChildWindow(panel)
-            panel.orderOut(nil)
-            if Self.up === panel { Self.up = nil }
+        if isShown {
+            if warming { Self.lastHidden = Self.clock() }
+            Self.putAwayPanel()
         }
         if Self.active === self { Self.release() }
     }
@@ -301,42 +339,41 @@ public final class Tooltip: NSObject {
     }
 
     /// Placed by ``TooltipPlacement`` against the anchor (or the part of it the pointer is over) on
-    /// its screen, in the anchor's look; shown at once by a test, whether or not its words are cut.
+    /// the screen the anchor stands on, in the anchor's look; shown at once by a test, whether or
+    /// not its words are cut. It fades in only where no tooltip was up and none just went: shown
+    /// already, it stands in place; the next in a sweep along a row takes the last one's place.
     package func show() {
-        guard !(words ?? "").isEmpty, let anchor, let window = anchor.window, let screen = window.screen, !Self.popoverIsUp(over: window) else { return }
+        guard !(words ?? "").isEmpty, let anchor, let window = anchor.window, !Self.popoverIsUp(over: window) else { return }
+        let spot = parts == nil ? anchor.alignmentRect(forFrame: anchor.bounds) : over ?? anchor.bounds
+        let at = window.convertToScreen(anchor.convert(spot, to: nil))
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: at.midX, y: at.midY)) }) ?? window.screen else { return }
         Self.take(self)
+        let fades = Self.panel?.isVisible != true && !Self.warm
         wake?.invalidate()
         wake = nil
         due = nil
-        chip.text = words ?? ""
-        chip.look = Look.of(anchor.effectiveAppearance)
-        chip.userInterfaceLayoutDirection = anchor.userInterfaceLayoutDirection
-        let spot = parts == nil ? anchor.alignmentRect(forFrame: anchor.bounds) : over ?? anchor.bounds
-        let at = window.convertToScreen(anchor.convert(spot, to: nil))
+        let card = chip
+        card.look = Look.of(anchor.effectiveAppearance)
+        card.userInterfaceLayoutDirection = anchor.userInterfaceLayoutDirection
         let place = TooltipPlacement(
-            chip: chip.chip, anchor: at, window: window.frame, screen: screen.visibleFrame, beside: beside, rightToLeft: anchor.userInterfaceLayoutDirection == .rightToLeft
+            chip: card.chip, anchor: at, window: window.frame, screen: screen.visibleFrame, beside: beside, rightToLeft: anchor.userInterfaceLayoutDirection == .rightToLeft
         )
         placed = place
-        let panel = self.panel ?? NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.ignoresMouseEvents = true
-        panel.contentView = chip
-        if Self.up !== panel { Self.putAwayPanel() }
-        window.addChildWindow(panel, ordered: .above)
-        self.panel = panel
-        Self.up = panel
-        appear(panel, at: place.frame.insetBy(dx: -TooltipChip.room, dy: -TooltipChip.room))
+        let panel = Self.panel ?? Self.madePanel()
+        panel.setFrame(place.frame.insetBy(dx: -TooltipChip.room, dy: -TooltipChip.room), display: true)
+        if panel.parent !== window {
+            panel.parent?.removeChildWindow(panel)
+            window.addChildWindow(panel, ordered: .above)
+        }
+        panel.orderFront(nil)
+        if fades { appear(card) }
     }
 
     /// The key of the chip's fade and rise as it shows.
     package static let appearKey = "appear"
 
-    /// The panel at `frame`, its chip fading in as it rises, or there at once while motion is reduced.
-    private func appear(_ panel: NSPanel, at frame: NSRect) {
-        panel.setFrame(frame, display: true)
-        panel.orderFront(nil)
+    /// `chip` fading in as it rises, or there at once while motion is reduced.
+    private func appear(_ chip: TooltipChip) {
         chip.layer?.removeAnimation(forKey: Self.appearKey)
         guard !Motion.shared.reduced else { return }
         let fade = CABasicAnimation(keyPath: "opacity"), rise = CABasicAnimation(keyPath: "transform.translation.y")
@@ -351,22 +388,36 @@ public final class Tooltip: NSObject {
         chip.layer?.add(appear, forKey: Self.appearKey)
     }
 
+    /// The app's one panel, holding the one card; only ``Hover`` hides it as the app goes inactive.
+    private static func madePanel() -> NSPanel {
+        let made = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        made.isOpaque = false
+        made.backgroundColor = .clear
+        made.hasShadow = false
+        made.ignoresMouseEvents = true
+        made.hidesOnDeactivate = false
+        made.contentView = card
+        panel = made
+        return made
+    }
+
     private static func putAwayPanel() {
-        guard let up else { return }
-        up.parent?.removeChildWindow(up)
-        up.orderOut(nil)
-        Self.up = nil
+        guard let panel else { return }
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
     }
 
     /// A window of the app's own stands over `window`: a popover or a panel, as a click opened.
     private static func popoverIsUp(over window: NSWindow) -> Bool {
-        window.childWindows?.contains { $0.isVisible && !($0.contentView is TooltipChip) } == true
+        window.childWindows?.contains { $0.isVisible && $0 !== panel } == true
     }
 
-    /// `tooltip` is the one resting or up, any other put away; while one is, a press, a key or a
-    /// scroll anywhere in the app, or its window giving up the keys, puts it away.
+    /// `tooltip` is the one resting or up, any other put away, as is a card left up by a tooltip
+    /// gone with its view; while one is, a press, a key or a scroll anywhere in the app, or its
+    /// window giving up the keys, puts it away.
     private static func take(_ tooltip: Tooltip) {
         if let active, active !== tooltip { active.hide() }
+        if active == nil { putAwayPanel() }
         active = tooltip
         guard events == nil else { return }
         events = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]) { event in

@@ -191,7 +191,7 @@ function start(path) {
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
   wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_tooltips || scope_sizes
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0
-  braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""
+  braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
 }
 
 function finish() {
@@ -426,14 +426,16 @@ function components(code, inherits) {
   subclasses(inherits, "NSButton|NSPopUpButton|NSSegmentedControl|NSTextField|NSSecureTextField|NSSearchField|NSPanel", "components")
 }
 
-# AppKit's tooltip named anywhere but on a menu item called item.
+# AppKit's tooltip named anywhere but on a menu item: item, last declared in the file an
+# NSMenuItem (let item = NSMenuItem(...), _ item: NSMenuItem).
 function tooltips(code,    rest, at) {
+  if (match(code, /(^|[^A-Za-z0-9_.])item[ \t]*[:=][ \t]*[A-Za-z_]+/)) menu_item = substr(code, RSTART, RLENGTH) ~ /NSMenuItem$/
   rest = code
   while (match(rest, /(^|[^A-Za-z0-9_])(toolTip|addToolTip|removeToolTip|removeAllToolTips)([^A-Za-z0-9_]|$)/)) {
     at = substr(rest, RSTART, RLENGTH)
     sub(/^[^A-Za-z0-9_]/, "", at)
     sub(/[^A-Za-z0-9_]$/, "", at)
-    if (substr(rest, 1, RSTART) !~ /(^|[^A-Za-z0-9_])item[.]$/) finding("tooltips", FNR, at)
+    if (!menu_item || substr(rest, 1, RSTART) !~ /(^|[^A-Za-z0-9_])item[.]$/) finding("tooltips", FNR, at)
     rest = substr(rest, RSTART + RLENGTH)
   }
 }
