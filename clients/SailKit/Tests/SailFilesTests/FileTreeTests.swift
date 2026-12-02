@@ -552,14 +552,20 @@ func + (folder: FileName, rest: String) -> FileName {
     }
 
     /// Up One Level: the root's folder, up to the workspace's home on the runner, whose host refuses
-    /// any path above it, and to the disk's top on this Mac; at the top there is none.
-    @Test func upOneLevelStopsAtTheHomeOnTheRunnerAndAtTheDisksTopOnThisMac() throws {
+    /// any path above it, and to the workspace's own folder on this Mac, Home's being the home; at
+    /// the top there is none. A root given above the top, kept or restored, is the folder.
+    @Test func upOneLevelStopsAtTheHomeOnTheRunnerAndAtTheWorkspacesFolderOnThisMac() throws {
         #expect(FileTree().up == "/home/dev" && FileTree(root: "/home/dev").up == nil && FileTree(root: "/home/dev/a/b").up == "/home/dev/a")
         let mac = FileTree(folder: "/Users/ud/sail", home: "/Users/ud")
-        #expect(mac.up == "/Users/ud" && mac.rootName == "~/sail")
-        #expect(FileTree(folder: "/Users/ud/sail", root: "/Users", home: "/Users/ud").up == "/")
-        let top = FileTree(folder: "/Users/ud/sail", root: "/", home: "/Users/ud")
-        #expect(top.up == nil && top.rootName == "/")
+        #expect(mac.up == nil && mac.top == "/Users/ud/sail" && mac.rootName == "~/sail")
+        let deep = FileTree(folder: "/Users/ud/sail", root: "/Users/ud/sail/a/b", home: "/Users/ud")
+        #expect(deep.root == "/Users/ud/sail/a/b" && deep.up == "/Users/ud/sail/a" && FileTree(folder: "/Users/ud/sail", root: "/Users/ud/sail/a", home: "/Users/ud").up == "/Users/ud/sail")
+        #expect(FileTree(folder: "/Users/ud", home: "/Users/ud").up == nil, "Home's tree walks above the home")
+        for above: FileName in ["/Users/ud", "/", "/Users/ud/sailboat", "/elsewhere"] {
+            let kept = FileTree(folder: "/Users/ud/sail", root: above, home: "/Users/ud")
+            #expect(kept.root == "/Users/ud/sail" && kept.expanded == ["/Users/ud/sail"] && kept.up == nil, "a root kept at \(above) stood at \(kept.root)")
+        }
+        #expect(FileTree(root: "/home").root == "/home/dev/workspace", "a runner's root kept above the home stood there")
     }
 
     /// Up One Level clicked twice before the first listing comes climbs two levels: the second
@@ -577,17 +583,14 @@ func + (folder: FileName, rest: String) -> FileName {
         #expect(tree.root == "/home/dev" && tree.rooting == nil && tree.up == nil, "two Ups rooted the tree at \(tree.root)")
     }
 
-    /// Rooted at the disk's top, an entry's path has one slash before it, its folder is the top,
-    /// and it is named by its own name.
+    /// Rooted at the disk's top (a workspace opened there), an entry's path has one slash before
+    /// it, its folder is the top, and it is named by its own name.
     @Test func aTreeRootedAtTheDisksTopNamesItsEntriesWithOneSlash() throws {
-        var tree = FileTree(folder: "/Users/ud/sail", root: "/", home: "/Users/ud")
+        var tree = FileTree(folder: "/", home: "/Users/ud")
         _ = try Self.answer(&tree, tree.admitted(), "/", [Self.folder("Users"), Self.file("etc")])
         #expect(tree.rows.map(\.path) == ["/Users", "/etc"], "\(tree.rows.map(\.path))")
         #expect(tree.parent(of: "/Users") == "/" && tree.shownName(of: "/Users") == "Users" && FileName("/Users").isUnder("/") && !FileName("/").isUnder("/"))
         #expect(FileName("/").holder == nil && FileName("/Users").holder == "/" && FileName("/Users/ud").holder == "/Users")
-        let sail: FileName = "/Users/ud/sail"
-        #expect(FileName("/Users/ud/sail/src").nearest(holding: sail) == sail && FileName("/Users").nearest(holding: sail) == "/Users" && sail.nearest(holding: sail) == sail)
-        #expect(FileName("/Users/ud/other").nearest(holding: sail) == "/Users/ud" && FileName("/Volumes/x").nearest(holding: sail) == "/")
     }
 
     /// A root asked while the connection is down is asked at the admission, beside the folders

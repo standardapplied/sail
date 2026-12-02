@@ -120,7 +120,7 @@ public final class LocalFiles: FilesSource {
     }
 
     /// Whether `path` is its folder or lies in it: what it reads, and nothing else.
-    public func reaches(_ path: FileName) -> Bool {
+    private func reaches(_ path: FileName) -> Bool {
         path == folder || path.isUnder(folder)
     }
 

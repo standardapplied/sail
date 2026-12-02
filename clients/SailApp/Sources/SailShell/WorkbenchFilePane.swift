@@ -11,7 +11,10 @@ import SailWorkbench
 /// it back behind, its text kept, and moving them to the pane brings it forward. The keys move
 /// between the tree, the terminals and the pane by the commands that move them between panes;
 /// ⌘W in the pane closes the file, never a terminal. A zoomed terminal hides the pane until the
-/// zoom ends. Hiding the files panel leaves the pane open, and its connection with it.
+/// zoom ends. Hiding the files panel leaves the pane open, and its connection with it. The pane
+/// slides in as it opens and out as it closes (``FileSlide``), the terminals beside it laid out
+/// once, as the slide ends; another file opened over it takes its place with no slide, the
+/// terminals left as they are.
 extension WorkbenchView {
     static let filePaneWidthsKey = "files.paneWidths"
     /// The least the pane keeps; the terminals keep ``filesBeside``.
@@ -32,17 +35,20 @@ extension WorkbenchView {
 
     /// Shows `path` in the tab's file pane, at `line` when given: an unsaved pane on another file
     /// asks first (M47), and the answer opens this file alone, leaving any ⌘-click made since to its
-    /// own lookup.
-    func showFile(_ path: FileName, _ entry: FileEntry, in view: TabView, line: Int? = nil) {
+    /// own lookup. A file that takes another's place does not slide (`sliding` off): one pane goes
+    /// and the other stands in the same turn, so the terminals beside them are never laid out wide
+    /// and narrow again.
+    func showFile(_ path: FileName, _ entry: FileEntry, in view: TabView, line: Int? = nil, sliding: Bool = true) {
         guard let panel = view.files else { return }
+        view.fileSlide?.finish()
         if let pane = view.filePane {
             if pane.path == path {
                 if let line { pane.go(toLine: line) }
                 return focusFilePane(in: view)
             }
             return pane.askToLeave(then: { [weak self, weak view, weak pane] in
-                pane?.finishClosing()
-                if let view { self?.showFile(path, entry, in: view, line: line) }
+                pane?.finishClosing(replaced: true)
+                if let view { self?.showFile(path, entry, in: view, line: line, sliding: false) }
             })
         }
         let pane = FilePane(path: path, entry: entry, workspace: panel.workspace, look: look, mono: labels)
@@ -51,16 +57,26 @@ extension WorkbenchView {
         pane.send = { [weak panel] frames in panel?.send(frames) }
         pane.onWatched = { [weak panel] watched in panel?.watchFile(watched) }
         pane.onUnsaved = { [weak panel, weak pane] unsaved in panel?.unsaved = unsaved ? pane?.path : nil }
-        pane.onClose = { [weak self, weak view, weak panel, weak pane] in
+        pane.onClose = { [weak self, weak view, weak panel, weak pane] replaced in
             panel?.unsaved = nil
             panel?.watchFile(nil)
             panel?.filePane = nil
-            pane?.removeFromSuperview()
-            view?.filePane = nil
-            view?.fileDivider.isHidden = true
-            self?.connectFiles()
-            self?.apply()
-            if let terminal = self?.focused { self?.window?.makeFirstResponder(terminal.terminal) }
+            guard let self, let view, let pane else { return }
+            guard !replaced else {
+                pane.removeFromSuperview()
+                view.filePane = nil
+                return
+            }
+            slide(pane, in: view, opening: false) { [weak self, weak view, weak pane] in
+                pane?.removeFromSuperview()
+                view?.filePane = nil
+                view?.fileDivider.isHidden = true
+                self?.connectFiles()
+                self?.apply()
+            }
+            view.fileDivider.isHidden = true
+            if let terminal = focused { window?.makeFirstResponder(terminal.terminal) }
+            focusChat()
         }
         pane.onCompare = { [weak self, weak pane] theirs, again in
             guard let self, let pane else { return }
@@ -72,7 +88,24 @@ extension WorkbenchView {
         connectFiles()
         pane.open()
         if let line { pane.go(toLine: line) }
+        slide(pane, in: view, opening: true, sliding: sliding) { [weak self, weak view] in
+            if let view { self?.layoutAgain(view) }
+        }
         focusFilePane(in: view)
+        view.fileSlide?.start(rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
+    }
+
+    /// `pane` slides in or out (``FileSlide``), any slide under way put at its end first; `end`
+    /// runs as it ends, at once where it does not slide (`sliding` off), motion is reduced or the
+    /// window is not seen.
+    private func slide(_ pane: FilePane, in view: TabView, opening: Bool, sliding: Bool = true, then end: @escaping @MainActor () -> Void) {
+        view.fileSlide?.finish()
+        guard sliding, !Motion.shared.reduced, windowSeen(window) else { return end() }
+        view.fileSlide = FileSlide(pane, opening: opening) { [weak view] in
+            view?.fileSlide = nil
+            end()
+        }
+        if !opening { view.fileSlide?.start(rightToLeft: userInterfaceLayoutDirection == .rightToLeft) }
     }
 
     /// A ⌘-click on a path in workspace terminal `pane` (its row's `text`, the 1-based character
@@ -141,7 +174,9 @@ extension WorkbenchView {
 
     /// Places the tab's file pane and its divider beside the terminals' `room` (the bounds already
     /// shifted for both sides), or over it where `give` is none; frames only, as in a layout pass.
-    func placeFilePane(of tab: Tab, in view: TabView, room: CGSize, give: Double) {
+    /// While it slides in, the terminals keep the room they had (`held` of `give` taken from it) and
+    /// the pane stands at its place over them, its divider hidden until the slide ends.
+    func placeFilePane(of tab: Tab, in view: TabView, room: CGSize, give: Double, held: Double) {
         guard let pane = view.filePane else { return }
         let width = Double(room.width), height = Double(room.height), rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         guard tab.zoomed == nil else {
@@ -162,10 +197,10 @@ extension WorkbenchView {
             return
         }
         pane.isHidden = false
-        view.fileDivider.isHidden = false
-        let paneWidth = give - DividerLine.width
-        let paneFrame = NSRect(x: rightToLeft ? -give : width + DividerLine.width, y: 0, width: paneWidth, height: height)
-        let dividerFrame = NSRect(x: rightToLeft ? -DividerLine.width : width, y: 0, width: DividerLine.width, height: height)
+        view.fileDivider.isHidden = view.fileSlide != nil
+        let paneWidth = give - DividerLine.width, edge = width - give + held
+        let paneFrame = NSRect(x: rightToLeft ? -held : edge + DividerLine.width, y: 0, width: paneWidth, height: height)
+        let dividerFrame = NSRect(x: rightToLeft ? give - held - DividerLine.width : edge, y: 0, width: DividerLine.width, height: height)
         if pane.frame != paneFrame { pane.frame = paneFrame }
         if view.fileDivider.frame != dividerFrame { view.fileDivider.frame = dividerFrame }
         view.fileDivider.look = look
@@ -278,6 +313,67 @@ extension WorkbenchView {
     }
 }
 
+/// A file pane's slide: in from the files panel's side as it opens, out toward it as it closes,
+/// in ``seconds`` easing out, clipped to the pane's own place so it never passes over the panel;
+/// its header in the bar fades with it. ``finish()`` puts it at its end at once: when the motion
+/// ends (its completion), or when another open or close comes first.
+@MainActor
+final class FileSlide {
+    static let seconds = 0.18
+    private static let key = "slide"
+    let opening: Bool
+    private weak var pane: FilePane?
+    private var ending: (@MainActor () -> Void)?
+
+    init(_ pane: FilePane, opening: Bool, then end: @escaping @MainActor () -> Void) {
+        self.pane = pane
+        self.opening = opening
+        ending = end
+    }
+
+    /// Whether it is under way: begun, and not yet at its end.
+    var moving: Bool {
+        ending != nil && pane?.layer?.animation(forKey: Self.key) != nil
+    }
+
+    /// The motion from the pane's place now, its width toward the trailing side (the left, right
+    /// to left), under a mask held where the pane stands.
+    func start(rightToLeft: Bool) {
+        guard let pane, let layer = pane.layer, let header = pane.header.layer else { return finish() }
+        let distance = Double(pane.bounds.width) * (rightToLeft ? -1 : 1), mask = CALayer()
+        mask.frame = layer.bounds
+        mask.backgroundColor = NSColor.black.cgColor
+        layer.mask = mask
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in MainActor.assumeIsolated { self?.finish() } }
+        layer.add(motion("transform.translation.x", shown: 0, hidden: distance), forKey: Self.key)
+        mask.add(motion("transform.translation.x", shown: 0, hidden: -distance), forKey: Self.key)
+        header.add(motion("opacity", shown: 1, hidden: 0), forKey: Self.key)
+        CATransaction.commit()
+    }
+
+    /// The slide at its end: the motion taken off, then what ends it.
+    func finish() {
+        guard let ending else { return }
+        self.ending = nil
+        pane?.layer?.mask = nil
+        pane?.layer?.removeAnimation(forKey: Self.key)
+        pane?.header.layer?.removeAnimation(forKey: Self.key)
+        ending()
+    }
+
+    private func motion(_ path: String, shown: Double, hidden: Double) -> CABasicAnimation {
+        let motion = CABasicAnimation(keyPath: path)
+        motion.fromValue = opening ? hidden : shown
+        motion.toValue = opening ? shown : hidden
+        motion.duration = Self.seconds
+        motion.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        motion.fillMode = .both
+        motion.isRemovedOnCompletion = false
+        return motion
+    }
+}
+
 /// The 1 pt line between the terminals and the file pane, on a strip as wide as the pointer's hit
 /// area, which drags: its colour its layer's, so a change of look paints nothing. Over an edge that
 /// draws its own line (the files panel's) it is the strip alone, `lined` off; a double-click asks
@@ -348,6 +444,8 @@ package struct FilePaneShown {
     package let editable: Bool
     package let note: String?
     package let sentence: String?
+    /// It slides in or out still.
+    package let sliding: Bool
     let readTheirs: @MainActor () -> String?
 
     /// The workspace's bytes the pane holds for Compare, as text, decoded when asked.
@@ -359,7 +457,7 @@ package struct FilePaneShown {
 extension WorkbenchView {
     package var filePaneShown: FilePaneShown? {
         guard let tab = model.selectedTab, let pane = tabViews[tab.id]?.filePane else { return nil }
-        return FilePaneShown(view: pane, editor: pane.editor, text: pane.editor.string, clean: !pane.unsaved, editable: pane.editor.isEditable, note: pane.noteWords, sentence: pane.sentenceWords, readTheirs: { [weak pane] in pane?.theirs?.text })
+        return FilePaneShown(view: pane, editor: pane.editor, text: pane.editor.string, clean: !pane.unsaved, editable: pane.editor.isEditable, note: pane.noteWords, sentence: pane.sentenceWords, sliding: tabViews[tab.id]?.fileSlide != nil, readTheirs: { [weak pane] in pane?.theirs?.text })
     }
 
     /// The line a ⌘-click took the selected tab's file pane to, and the line its caret is on: asked

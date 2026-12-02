@@ -46,6 +46,8 @@ public final class WorkbenchView: NSView {
     var filesAway = false
     /// The folder each workspace's files panel was rooted at since the app started, by its key.
     var filesRoots: [String: FileName] = [:]
+    /// Whether a person sees `window` now: a file pane slides only where one does.
+    var windowSeen: @MainActor (NSWindow?) -> Bool = { $0?.occlusionState.contains(.visible) == true }
     /// Starts a workspace for its files panel's Start, answering nil once started or what refused it.
     var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? = { _, _ in ["No one is signed in."] }
 
@@ -539,8 +541,14 @@ public final class WorkbenchView: NSView {
         if let title = emptySaid.button, emptyButton.title != title { emptyButton.title = title }
         showTitles()
         if let focused, !isHidden, !strip.isRenaming, !filesHoldTheKeys, window?.firstResponder !== focused.terminal { window?.makeFirstResponder(focused.terminal) }
-        if let chat = model.focusedPane.flatMap({ chats[$0.id] }), !isHidden, !strip.isRenaming, !filesHoldTheKeys, !Self.holds(window, in: chat) { chat.focusField() }
+        focusChat()
         keepSoon()
+    }
+
+    /// The keys to the focused chat's field, unless it has them, the tree holds them or a tab is
+    /// being renamed.
+    func focusChat() {
+        if let chat = model.focusedPane.flatMap({ chats[$0.id] }), !isHidden, !strip.isRenaming, !filesHoldTheKeys, !Self.holds(window, in: chat) { chat.focusField() }
     }
 
     /// A redraw ends a rename only when another tab was chosen, the tab selected before still
@@ -582,6 +590,14 @@ public final class WorkbenchView: NSView {
         keepSoon()
     }
 
+    /// `view`'s tab laid out again and the bar said again, the keys left where they are: a file
+    /// pane's slide in ended.
+    func layoutAgain(_ view: TabView) {
+        guard let tab = model.tabs.first(where: { tabViews[$0.id] === view }) else { return }
+        layout(tab, in: view)
+        showBar()
+    }
+
     /// Every tab laid out at the new size, and the bar's header as wide as the files panel now
     /// stands: the window resized, zoomed or full screen changes it with no drag.
     override public func setFrameSize(_ size: NSSize) {
@@ -601,9 +617,9 @@ public final class WorkbenchView: NSView {
     private func layout(_ tab: Tab, in view: TabView) {
         tabLayouts += 1
         if view.frame != roomFrame { view.frame = roomFrame }
-        let give = filePaneGive(of: tab, in: view, panelWidth: filesBesideWidth(of: tab, in: view))
-        let room = placeFiles(of: tab, in: view, trailing: give)
-        placeFilePane(of: tab, in: view, room: room, give: give)
+        let give = filePaneGive(of: tab, in: view, panelWidth: filesBesideWidth(of: tab, in: view)), held = view.fileSlide?.opening == true ? 0 : give
+        let room = placeFiles(of: tab, in: view, trailing: held)
+        placeFilePane(of: tab, in: view, room: room, give: give, held: held)
         let frames = model.frames(of: tab.id, in: room, scale: scale)
         for id in tab.layout.leaves {
             let dimmed = frames.panes.count > 1 && id != tab.focused
@@ -1383,6 +1399,8 @@ final class TabView: NSView {
     let fileDivider = DividerLine()
     /// Whether the file pane is in front where it takes the terminals' place (a narrow tab).
     var filePaneInFront = true
+    /// The file pane's slide in or out, while it moves.
+    var fileSlide: FileSlide?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
