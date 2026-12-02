@@ -34,6 +34,7 @@ public final class TooltipChip: NSView {
         self.look = look
         self.mono = mono
         super.init(frame: .zero)
+        wantsLayer = true
         fit()
     }
 
@@ -318,22 +319,25 @@ public final class Tooltip: NSObject {
         appear(panel, at: place.frame.insetBy(dx: -TooltipChip.room, dy: -TooltipChip.room))
     }
 
-    /// The panel brought to `frame`, fading in as it rises, or there at once while motion is reduced.
+    /// The key of the chip's fade and rise as it shows.
+    package static let appearKey = "appear"
+
+    /// The panel at `frame`, its chip fading in as it rises, or there at once while motion is reduced.
     private func appear(_ panel: NSPanel, at frame: NSRect) {
-        guard !Motion.shared.reduced else {
-            panel.alphaValue = 1
-            panel.setFrame(frame, display: true)
-            return panel.orderFront(nil)
-        }
-        panel.alphaValue = 0
-        panel.setFrame(frame.offsetBy(dx: 0, dy: -TooltipStyle.rise), display: true)
+        panel.setFrame(frame, display: true)
         panel.orderFront(nil)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = TooltipStyle.fade
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
-            panel.animator().setFrame(frame, display: true)
-        }
+        chip.layer?.removeAnimation(forKey: Self.appearKey)
+        guard !Motion.shared.reduced else { return }
+        let fade = CABasicAnimation(keyPath: "opacity"), rise = CABasicAnimation(keyPath: "transform.translation.y")
+        fade.fromValue = 0
+        fade.toValue = 1
+        rise.fromValue = -TooltipStyle.rise
+        rise.toValue = 0
+        let appear = CAAnimationGroup()
+        appear.animations = [fade, rise]
+        appear.duration = TooltipStyle.fade
+        appear.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        chip.layer?.add(appear, forKey: Self.appearKey)
     }
 
     private static func putAwayPanel() {

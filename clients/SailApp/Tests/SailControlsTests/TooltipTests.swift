@@ -319,18 +319,22 @@ extension ControlsTests {
         #expect(try #require(stage.tooltip.placed).frame.midX - first.midX > 100, "the second part's tooltip stands where the first's did")
     }
 
-    /// With Reduce Motion on, it is there at once, whole and in place.
-    @Test func withLessMotionItIsThereAtOnce() throws {
+    /// Its panel stands in place at once; its chip fades in as it rises, and with Reduce Motion
+    /// on it is simply there.
+    @Test(arguments: [false, true])
+    func itFadesInUnlessMotionIsReduced(_ reduced: Bool) throws {
         let clock = TipClock()
         defer { clock.restore() }
         let motion = Motion.shared, was = motion.reduced
-        motion.reduced = true
+        motion.reduced = reduced
         defer { motion.reduced = was }
         let stage = try Stage()
         defer { stage.close() }
         try stage.shown(clock)
         let panel = try #require(stage.tooltip.chip.window), place = try #require(stage.tooltip.placed)
         #expect(panel.alphaValue == 1 && panel.frame == place.frame.insetBy(dx: -TooltipChip.room, dy: -TooltipChip.room), "\(panel.alphaValue) at \(panel.frame)")
+        let fades = stage.tooltip.chip.layer?.animation(forKey: Tooltip.appearKey) != nil
+        #expect(fades != reduced, "reduced \(reduced): it fades in \(fades)")
     }
 
     // MARK: The card
