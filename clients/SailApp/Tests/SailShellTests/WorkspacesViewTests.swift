@@ -470,8 +470,8 @@ import Testing
     }
 
     /// The line under the title is one line at every width: a folder of 240 characters takes all
-    /// the room the buttons leave, less the design's 20 pt, cut at its tail with the whole folder as
-    /// its tooltip, at 1276 and 1024 pt windows and at the narrowest card.
+    /// the room the buttons leave, less the design's 20 pt, cut at its tail with the folder's full
+    /// path as its tooltip, at 1276 and 1024 pt windows and at the narrowest card.
     @Test func theLedeIsOneLineWhereItFits() throws {
         let name = String(String(repeating: "~/workspace/the-one-upstairs/", count: 9).prefix(240))
         try #require(name.count == 240)
@@ -482,7 +482,7 @@ import Testing
             defer { shown.orderOut(nil) }
             let skeleton = local.skeleton, lede = skeleton.lede, words = skeleton.words.frame, buttons = skeleton.buttons.frame
             let cut = (lede.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode
-            #expect(!lede.isHidden && cut == .byTruncatingTail && lede.maximumNumberOfLines == 1 && lede.toolTip == name, "\(width) pt: cut \(String(describing: cut)), tip \(lede.toolTip ?? "none")")
+            #expect(!lede.isHidden && cut == .byTruncatingTail && lede.maximumNumberOfLines == 1 && lede.toolTip == deep.path, "\(width) pt: cut \(String(describing: cut)), tip \(lede.toolTip ?? "none")")
             #expect(abs(Double(lede.frame.height) - line) < line / 2, "\(width) pt: the line is \(lede.frame.height) pt high in \(words.width) pt, not one line")
             #expect(Double(lede.attributedStringValue.size().width) > Double(words.width), "\(width) pt: the name fits whole in \(words.width) pt")
             #expect(abs(Double(buttons.minX - words.maxX) - PageColumn.headGap) < 0.5, "\(width) pt: the words end \(buttons.minX - words.maxX) pt before the buttons")
