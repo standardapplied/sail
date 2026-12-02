@@ -124,7 +124,10 @@ final class ConflictSheet: NSWindow {
         heading.textColor = NSColor(look.text)
         detail.textColor = NSColor(look.textSecondary)
         heads.forEach { $0.textColor = NSColor(look.text) }
-        for view in [theirsView, yoursView] { view.textColor = NSColor(look.text) }
+        for view in [theirsView, yoursView] {
+            view.textColor = NSColor(look.text)
+            view.paintSelection(look)
+        }
         rulers.forEach { $0.look = look }
         scrolls.forEach { $0.look = look }
         buttons.forEach { $0.look = look }

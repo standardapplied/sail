@@ -293,7 +293,7 @@ import Testing
         said.enumerateAttribute(.link, in: NSRange(location: 0, length: said.length)) { value, _, _ in
             if let url = value as? URL { links.append(url.absoluteString) }
         }
-        let text = MessageText(said)
+        let text = MessageText(said, look: ink.look)
         _ = text.fit(600)
         let layout = try #require(text.layoutManager), container = try #require(text.textContainer)
         let tips = ["docs", "mail", "file", "app"].map { word -> String? in
@@ -312,7 +312,7 @@ import Testing
     @Test func inlineCodeIsWashedAroundItsGlyphs() throws {
         let ink = try Self.ink
         for markdown in ["Run `BerthTest` now", "`BerthTest` checks sizes"] {
-            let text = MessageText(ink.inline(markdown, ink.bodyFont, ink: Look.light.text))
+            let text = MessageText(ink.inline(markdown, ink.bodyFont, ink: Look.light.text), look: ink.look)
             _ = text.fit(400)
             let layout = try #require(text.layoutManager), container = try #require(text.textContainer), string = text.string as NSString
             let code = string.range(of: "BerthTest"), glyphs = layout.glyphRange(forCharacterRange: code, actualCharacterRange: nil)
