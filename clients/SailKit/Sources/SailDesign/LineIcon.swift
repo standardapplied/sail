@@ -18,6 +18,8 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case slash
     /// This Mac's workspaces: Home's, and a folder's.
     case house, folder
+    /// A banner's Copy after its command: a sheet over another, as Lucide's `copy` draws it.
+    case copy
 
     public static let side = 24.0, width = 1.75
 
@@ -94,6 +96,11 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .panel: return Self.box(3.5, 4.5, 17, 15, corner: 2.5) + [line((14.5, 4.5), (14.5, 19.5)), line((16.6, 8), (18.2, 8)), line((16.6, 10.6), (18.2, 10.6)), line((16.6, 13.2), (18.2, 13.2))]
         case .slash: return [line((15, 4), (9, 20))]
         case .house: return [line((4, 11.2), (12, 4.5), (20, 11.2)), line((6.2, 9.5), (6.2, 19.5), (17.8, 19.5), (17.8, 9.5)), line((10.2, 19.5), (10.2, 14.3), (13.8, 14.3), (13.8, 19.5))]
+        case .copy:
+            return Self.box(9, 9, 11.5, 11.5, corner: 2) + [
+                .arc(Point(5.5, 13), radius: 2, from: 90, to: 180), line((3.5, 13), (3.5, 5.5)), .arc(Point(5.5, 5.5), radius: 2, from: 180, to: 270),
+                line((5.5, 3.5), (13, 3.5)), .arc(Point(13, 5.5), radius: 2, from: -90, to: 0),
+            ]
         case .folder:
             return [
                 .arc(Point(5, 6.5), radius: 1.5, from: 180, to: 270), line((5, 5), (9, 5), (11, 7), (19, 7)), .arc(Point(19, 8.5), radius: 1.5, from: -90, to: 0),

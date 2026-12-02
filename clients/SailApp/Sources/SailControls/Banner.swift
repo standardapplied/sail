@@ -4,8 +4,9 @@ import SailLook
 /// A banner in the flow above what it is about (`BannerPaint`): the tone mixed into the surface in
 /// content corners, a 16 pt mark, a semibold title (regular where the banner is one calm sentence,
 /// not `bold`), an optional line under it, and at most one small secondary action at its trailing
-/// edge, padded 10, 10, 10 and 12 pt inside its 1 pt edge and mirrored right to left. VoiceOver
-/// reads it as a group with its words, the action inside it.
+/// edge, padded 10, 10, 10 and 12 pt inside its 1 pt edge and mirrored right to left. Its words are
+/// a ``SaidText``: selected and copied as text, the command it is given offered to copy. VoiceOver reads it
+/// as a group with its words, the action inside it.
 @MainActor
 public final class Banner: NSView {
     static let padding = (top: 10 + Look.hairline, trailing: 10 + Look.hairline, bottom: 10 + Look.hairline, leading: 12 + Look.hairline)
@@ -14,25 +15,35 @@ public final class Banner: NSView {
     public var look: Look {
         didSet {
             action?.look = look
+            said.look = look
+            needsLayout = true
             needsDisplay = true
         }
     }
 
     public let tone: BannerTone
     public let action: SailButton?
+    public let said: SaidText
     private let title: String
     private let line: String?
+    private let command: String?
     private let bold: Bool
 
-    public init(_ tone: BannerTone, title: String, line: String? = nil, bold: Bool = true, action: SailButton? = nil, look: Look) {
+    public init(
+        _ tone: BannerTone, title: String, line: String? = nil, command: String? = nil, bold: Bool = true, action: SailButton? = nil, mono: LabelFont? = nil,
+        look: Look
+    ) {
         self.tone = tone
+        self.command = command
         self.title = title
         self.line = line
         self.bold = bold
         self.action = action
         self.look = look
+        said = SaidText(look: look, mono: mono)
         super.init(frame: .zero)
         clipsToBounds = false
+        addSubview(said)
         if let action { addSubview(action) }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -94,8 +105,8 @@ public final class Banner: NSView {
     func wordsRect(width: Double) -> NSRect {
         let leading = Self.padding.leading + Self.mark + Self.gap
         let room = max(width - leading - Self.padding.trailing - (action.map { Double($0.intrinsicContentSize.width) + Self.gap } ?? 0), 1)
-        let height = Double(ceil(words.boundingRect(with: NSSize(width: room, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).height))
-        return NSRect(x: leading, y: Self.padding.top, width: room, height: height)
+        said.show(words, command: command)
+        return NSRect(x: leading, y: Self.padding.top, width: room, height: said.height(width: room))
     }
 
     override public var intrinsicContentSize: NSSize {
@@ -113,6 +124,7 @@ public final class Banner: NSView {
 
     override public func layout() {
         super.layout()
+        said.frame = reading(wordsRect(width: Double(bounds.width)))
         if let action, let box = actionBox { action.frame = action.frame(forAlignmentRect: reading(box)) }
     }
 
@@ -120,7 +132,6 @@ public final class Banner: NSView {
         let paint = BannerPaint(tone, look: look)
         Draw.box(bounds, radius: Look.contentRadius, fill: Tint(paint.fill), edge: paint.edge)
         Draw.icon(tone.icon, in: reading(NSRect(x: Self.padding.leading, y: Self.padding.top + 1, width: Self.mark, height: Self.mark)), ink: paint.mark)
-        words.draw(with: reading(wordsRect(width: Double(bounds.width))), options: [.usesLineFragmentOrigin])
     }
 }
 

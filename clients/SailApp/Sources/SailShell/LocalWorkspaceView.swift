@@ -25,19 +25,39 @@ package final class LocalWorkspaceView: NSView {
     static let endSession = "End Session", unlisted = "Couldn’t list this Mac’s shells", tryAgain = "Try Again", listing = "Listing", opening = "Opening", adding = "Adding",
         choosing = "Choosing", removing = "Removing"
 
-    /// Why Remove from Sail asked nothing: this Mac's shells, which it ends, could not be listed.
-    static func notRemoved(_ workspace: String) -> String {
-        "\(unlisted), so \(workspace) was not removed."
+    /// Why Remove from Sail asked nothing: this Mac's shells, which it ends, could not be listed,
+    /// for the reason `why` says.
+    static func notRemoved(_ workspace: String, why: String) -> String {
+        "\(why) So \(workspace) was not removed."
     }
 
-    /// This Mac's terminals as the page knows them: still being listed, listed, their listing failed,
-    /// or listed again after it failed.
+    /// Why this Mac's terminals could not be listed, and the command in those words that ends
+    /// what stops them, offered to copy.
+    struct Why: Equatable {
+        var words: String
+        var command: String?
+    }
+
+    /// This Mac's terminals as the page knows them: still being listed, listed, their listing failed
+    /// and why, or listed again after it failed.
     enum Terminals: Equatable {
-        case listing, listed([LocalSession]), unlisted, listingAgain
+        case listing, listed([LocalSession]), unlisted(Why), listingAgain(Why)
 
         /// The terminals listed; none until they are.
         var rows: [LocalSession] {
             if case let .listed(sessions) = self { sessions } else { [] }
+        }
+
+        /// Why they could not be listed, while they are not.
+        var why: Why? {
+            switch self {
+            case let .unlisted(why), let .listingAgain(why): why
+            case .listing, .listed: nil
+            }
+        }
+
+        var listingAgain: Bool {
+            if case .listingAgain = self { true } else { false }
         }
     }
 
@@ -45,13 +65,18 @@ package final class LocalWorkspaceView: NSView {
     /// Sail of the workspace named asked nothing, this Mac's shells unlisted; that shells of a
     /// workspace removed may still run.
     enum Told: Equatable {
-        case refused(String), notRemoved(String), mayStillRun(String)
+        case refused(String), notRemoved(String, why: Why), mayStillRun(String)
 
         @MainActor var words: String {
             switch self {
             case let .refused(words), let .mayStillRun(words): words
-            case let .notRemoved(workspace): LocalWorkspaceView.notRemoved(workspace)
+            case let .notRemoved(workspace, why): LocalWorkspaceView.notRemoved(workspace, why: why.words)
             }
+        }
+
+        /// The command its words offer to copy.
+        var command: String? {
+            if case let .notRemoved(_, why) = self { why.command } else { nil }
         }
 
         /// Whether it says this Mac's shells could not be listed, whichever workspace it names.
@@ -219,14 +244,14 @@ package final class LocalWorkspaceView: NSView {
     /// Again when it says the shells could not be listed; that shells may still run, as a warning.
     private func banner(_ told: Told, tryAgain again: Bool) -> Banner {
         if case .mayStillRun = told { return Banner(.warning, title: told.words, look: look) }
-        return Banner(.error, title: told.words, action: again ? tryAgain() : nil, look: look)
+        return Banner(.error, title: told.words, command: told.command, action: again ? tryAgain() : nil, mono: mono, look: look)
     }
 
     /// What the page says in its rows' place: why no row shows, nothing while they are listed or listing.
     static func instead(_ terminals: Terminals) -> String? {
         switch terminals {
         case .listing: nil
-        case .unlisted, .listingAgain: Self.unlisted
+        case let .unlisted(why), let .listingAgain(why): why.words
         case let .listed(sessions): sessions.isEmpty ? LocalWords.noShells : nil
         }
     }
@@ -261,7 +286,7 @@ package final class LocalWorkspaceView: NSView {
         }
         more.menu = RowMenu(Self.menu(workspace, busy: shown.removing || shown.choosing) { [weak self] act in self?.on(act) }, look: look)
         var views: [NSView] = [skeleton.head]
-        let saysWhy = Self.instead(shown.terminals) == Self.unlisted && shown.told?.unlisted == true
+        let saysWhy = shown.terminals.why != nil && shown.told?.unlisted == true
         if let told = shown.told { views += [PageColumn.spacer(PageColumn.listGap), banner(told, tryAgain: saysWhy)] }
         if let note = workspace.pageNote, workspace.presence != .notFound {
             let settings = offers.contains(.openSettings) ? button(LocalWords.openSettings, kind: .secondary, size: .small, action: #selector(openSettings(_:))) : nil
@@ -272,8 +297,8 @@ package final class LocalWorkspaceView: NSView {
         switch (workspace.presence, shown.terminals) {
         case (.notFound, _): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(goneState(workspace, choosing: shown.choosing, removing: shown.removing), look: look)]
         case (_, .listing): break
-        case (_, .unlisted), (_, .listingAgain):
-            if !saysWhy { views += [PageColumn.spacer(PageColumn.listGap), Banner(.error, title: Self.unlisted, action: tryAgain(), look: look)] }
+        case let (_, .unlisted(why)), let (_, .listingAgain(why)):
+            if !saysWhy { views += [PageColumn.spacer(PageColumn.listGap), Banner(.error, title: why.words, command: why.command, action: tryAgain(), mono: mono, look: look)] }
         case (_, .listed([])): views += [PageColumn.spacer(PageColumn.listGap), PageColumn.framed(emptyState(opening: shown.opening), look: look)]
         case let (_, .listed(sessions)):
             list.actionsColumn = narrow ? columns.narrow : columns.wide
@@ -315,7 +340,7 @@ package final class LocalWorkspaceView: NSView {
     /// are listed again.
     private func tryAgain() -> SailButton {
         let again = button(Self.tryAgain, kind: .secondary, size: .small, action: #selector(listAgain(_:)))
-        again.fly(shown?.terminals == .listingAgain ? Self.listing : nil)
+        again.fly(shown?.terminals.listingAgain == true ? Self.listing : nil)
         return again
     }
 

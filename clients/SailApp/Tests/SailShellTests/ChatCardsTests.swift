@@ -78,7 +78,7 @@ import Testing
         let always = try Self.opened(card)
         #expect(always.string.hasPrefix("Allow this exact command: touch always.txt, also when") && always.string.hasSuffix("It stays for the rest of this chat."))
         let code = (always.string as NSString).range(of: "touch always.txt")
-        #expect(always.textStorage?.attribute(ChatInk.code, at: code.location, effectiveRange: nil) == nil, "the kept words' code is a chip")
+        #expect(always.textStorage?.attribute(InlineCode.wash, at: code.location, effectiveRange: nil) == nil, "the kept words' code is a chip")
         #expect((always.textStorage?.attribute(.font, at: code.location, effectiveRange: nil) as? NSFont)?.isFixedPitch == true)
         #expect(always.textStorage?.attribute(.foregroundColor, at: code.location, effectiveRange: nil) as? NSColor == NSColor(look.textSecondary))
         try #require(card.always).onToggle()

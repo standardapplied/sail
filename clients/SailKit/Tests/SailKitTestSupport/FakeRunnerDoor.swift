@@ -65,6 +65,9 @@ public final class FakeRunnerDoor: Sendable {
         var attached: [String: [Int32]] = [:]
         /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
         var listingRefused: HostRefusal?
+        /// Whether a ListSessions waits, unanswered, and those waiting.
+        var holdingListings = false
+        var heldListings: [DispatchSemaphore] = []
     }
 
     /// The `Create`s the door holds before it makes their sessions.
@@ -807,6 +810,20 @@ public final class FakeRunnerDoor: Sendable {
         state.withLock { $0.listingRefused = refusal }
     }
 
+    /// From now on a ListSessions waits, unanswered, until ``releaseSessionListings()``.
+    public func holdSessionListings() {
+        state.withLock { $0.holdingListings = true }
+    }
+
+    public func releaseSessionListings() {
+        let held = state.withLock { state in
+            state.holdingListings = false
+            defer { state.heldListings = [] }
+            return state.heldListings
+        }
+        held.forEach { $0.signal() }
+    }
+
     /// The `Create` that asked for `session`, as it came.
     public func create(of session: String) -> SessionCreate? {
         creates.withLock { $0.made[session] }
@@ -1147,6 +1164,12 @@ public final class FakeRunnerDoor: Sendable {
             case let .kill(session):
                 answer(killed(session), on: connection)
             case .listSessions:
+                let held = state.withLock { state -> DispatchSemaphore? in
+                    guard state.holdingListings else { return nil }
+                    state.heldListings.append(DispatchSemaphore(value: 0))
+                    return state.heldListings.last
+                }
+                held?.wait()
                 if let refusal = state.withLock({ $0.listingRefused }) {
                     answer(.refused(refusal), on: connection)
                     continue

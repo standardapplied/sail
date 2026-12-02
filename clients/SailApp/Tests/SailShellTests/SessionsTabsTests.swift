@@ -6,8 +6,11 @@ import SailControls
 import SailKitTestSupport
 import SailLook
 @testable import SailShell
+import SailTerminal
+import SailTerminalWire
 import SailVT
 import SailWorkbench
+import Synchronization
 import Testing
 
 /// Every live session of the person's as a tab: ⌘T like the tab in front, the strip's + New
@@ -124,12 +127,17 @@ import Testing
         #expect(bench.model.tabs.count == tabs + 1, "a chat a tab holds was adopted again")
     }
 
-    /// A bench never shown, signed in as uday working by `preference`, `desk` listing `workspaces`
-    /// (nothing where nil): its showing is a launch's first Sessions, with no tab.
-    static func unshown(_ desk: ChatDesk, _ preference: FormPreference?, listing workspaces: [String]?) throws -> (WorkbenchView, KeyWindow, FakeRunnerDoor, FakeRunnerDoor) {
+    /// A bench never shown, signed in as uday (or no one) working by `preference`, `desk` listing
+    /// `workspaces` (nothing where nil): its showing is a launch's first Sessions, with no tab but
+    /// what `kept` keeps.
+    static func unshown(
+        _ desk: ChatDesk, _ preference: FormPreference?, listing workspaces: [String]?, host: LocalHost? = nil, kept: Arrangement? = nil, signedIn: Bool = true
+    ) throws -> (WorkbenchView, KeyWindow, FakeRunnerDoor, FakeRunnerDoor) {
         let (local, runner) = (try FakeRunnerDoor(thisMac: true), try FakeRunnerDoor(person: "uday"))
-        let bench = try WorkbenchView(fonts: LookTests.fonts, host: ThisMacEndingTests.host(at: local), look: .light, defaults: ReattachTests.defaults())
-        let tickets = DoorTickets(runner), who = Who("uday"), calls = ChatPaneTests.client(desk)
+        let defaults = ReattachTests.defaults()
+        if let kept { defaults.set(try JSONEncoder().encode(kept), forKey: WorkbenchView.arrangementKey) }
+        let bench = try WorkbenchView(fonts: LookTests.fonts, host: host ?? ThisMacEndingTests.host(at: local), look: .light, defaults: defaults)
+        let tickets = DoorTickets(runner), who = Who(signedIn ? "uday" : nil), calls = ChatPaneTests.client(desk)
         bench.signedIn = { who.handle.map { ($0, tickets) } }
         bench.chatClient = { calls }
         bench.chatReader = { calls }
@@ -140,6 +148,237 @@ import Testing
         window.contentView = bench
         window.orderFront(nil)
         return (bench, window, local, runner)
+    }
+
+    /// What answers at this Mac's socket in the owner's state (1 Dec) and its kin: a host of another
+    /// version, greeting with its own magic, or one that takes each connection and says nothing.
+    enum UnusableHost: CaseIterable {
+        case anotherVersion, silent
+
+        var said: String {
+            switch self {
+            case .anotherVersion: LocalHost.otherVersion(pid: getpid())
+            case .silent: LocalHost.notAnswering(pid: getpid())
+            }
+        }
+
+        /// It serving at a socket of its own, played by this test, and this Mac's host there.
+        func serving() throws -> (host: LocalHost, stop: () -> Void) {
+            let socket = FileManager.default.temporaryDirectory.appending(path: "sail-old-\(UUID().uuidString.prefix(8)).sock").path
+            let listener = try HeldListener.unix(socket)
+            let held = Mutex<[Int32]>([])
+            let kind = self
+            Thread {
+                while true {
+                    switch listener.next() {
+                    case let .connection(client):
+                        var one: Int32 = 1
+                        setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+                        guard kind == .anotherVersion else {
+                            held.withLock { $0.append(client) }
+                            continue
+                        }
+                        var theirs = [UInt8](repeating: 0, count: 8)
+                        if theirs.withUnsafeMutableBytes({ recv(client, $0.baseAddress, $0.count, MSG_WAITALL) }) == 8 {
+                            _ = Array("SAILPTY3".utf8).withUnsafeBytes { send(client, $0.baseAddress, $0.count, 0) }
+                        }
+                        close(client)
+                    case .nothing: continue
+                    case .failed, .closed: return
+                    }
+                }
+            }.start()
+            let host = LocalHost(binary: nil, address: .unix(path: socket), log: socket + ".log", copies: URL(filePath: socket + ".copies"))
+            return (host, {
+                listener.close()
+                held.withLock { $0.forEach { close($0) } }
+                unlink(socket)
+            })
+        }
+    }
+
+    /// The owner's state (1 Dec), and a host that never answers: only this Mac's shells are
+    /// unlisted. A Chat person's Sessions shows their chat as a tab, or lands in a new chat with
+    /// none, and says nothing of the host; Home's page says why, with the command that ends it.
+    @Test(arguments: UnusableHost.allCases, [true, false])
+    func aHostThisAppCannotUseHidesNoOtherTab(_ unusable: UnusableHost, chatting: Bool) async throws {
+        let (host, stop) = try unusable.serving()
+        defer { stop() }
+        let desk = try chatting ? ChatDesk("chat-items") : ChatDesk()
+        let (bench, window, local, runner) = try Self.unshown(desk, .chat, listing: ["dock"], host: host)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.shown()
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: bench.locals.home).why != nil }, "\(bench.terminals(in: bench.locals.home))")
+        #expect(bench.terminals(in: bench.locals.home) == .unlisted(.init(words: unusable.said, command: LocalHost.ending(getpid()))))
+        #expect(await RunnerTabTests.until(10) { bench.model.focusedPane != nil }, "no tab: the empty card says \(bench.emptySaid)")
+        let front = try #require(bench.model.focusedPane)
+        if chatting {
+            #expect(front.form == .chat && front.session == desk.chats.first && bench.chats[front.id] != nil, "\(front)")
+        } else {
+            #expect(front.form == .newChat && front.place == Self.dock && bench.chats[front.id]?.holdsKeys == true, "\(front)")
+        }
+        #expect(bench.model.tabs.count == 1 && bench.panes.isEmpty && bench.emptyCard == nil && bench.bannerSays == nil, "Sessions said \(bench.bannerSays ?? "nothing") over \(bench.model.tabs.count) tabs, \(bench.panes.count) of them shells")
+    }
+
+    /// A Terminal person's landing, this Mac's shells unlisted, opens no shell by itself: Sessions
+    /// is the empty card, nothing attached to the host; New Terminal asked for opens one once the
+    /// host is asked again, which says why with Try Again when the host is another version's (one
+    /// that never answers is said when the session's own wait ends).
+    @Test(arguments: UnusableHost.allCases)
+    func aHostThisAppCannotUseGetsNoShellUnasked(_ unusable: UnusableHost) async throws {
+        let (host, stop) = try unusable.serving()
+        defer { stop() }
+        let (bench, window, local, runner) = try Self.unshown(try ChatDesk(), .terminal, listing: ["dock"], host: host)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.shown()
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: bench.locals.home).why != nil }, "\(bench.terminals(in: bench.locals.home))")
+        let card = try #require(bench.emptyCard, "no empty card over \(bench.model.tabs.count) tabs")
+        #expect(bench.model.tabs.isEmpty && bench.panes.isEmpty && card.words == WorkbenchView.EmptyCard.noTerminal.words, "the landing opened \(bench.panes.count) shells; the card says \(card.words)")
+        try NewSessionPanelTests.press(card.button)
+        try #require(await RunnerTabTests.until(10) { bench.model.focusedPane.flatMap { bench.panes[$0.id] } != nil }, "New Terminal opened no shell")
+        let shell = try #require(bench.model.focusedPane.flatMap { bench.panes[$0.id] })
+        guard unusable == .anotherVersion else { return }
+        #expect(await RunnerTabTests.until(10) { shell.status.says == unusable.said && shell.status.offers == ["Try Again"] }, "the shell says \(shell.status)")
+    }
+
+    /// What uday quit with: shells of this Mac's either side of a chat in dock, `front` in front.
+    static func quit(chat: String, front: String) -> Arrangement {
+        var quit = Workbench()
+        var tabs: [String: TabID] = [:]
+        _ = quit.newTab(session: "mac-a", place: .thisMac(folder: "/"))
+        tabs["mac-a"] = quit.selected
+        _ = quit.bind(quit.newChat(in: Self.dock, agent: ChatPaneTests.claude), to: chat)
+        tabs[chat] = quit.selected
+        _ = quit.newTab(session: "mac-b", place: .thisMac(folder: "/"))
+        if let tab = tabs[front] { quit.select(tab) }
+        return quit.arrangement(runner: "uday", holding: [])
+    }
+
+    static func sessions(_ bench: WorkbenchView) -> [String] {
+        bench.model.tabs.compactMap { bench.model.panes[$0.focused]?.session }
+    }
+
+    /// This Mac's host slow to list never holds up another tab: its listing held, the kept chat is in
+    /// its tab before the host answers, Sessions saying nothing of the host and Home's page listing;
+    /// answered, this Mac's kept shells arrive at their kept places, the kept front shell coming to
+    /// the front only when the person chose no other tab meanwhile.
+    @Test(arguments: [false, true])
+    func aSlowHostHoldsUpNoOtherTab(choosing: Bool) async throws {
+        let desk = try ChatDesk("chat-items"), chat = try #require(desk.chats.first)
+        let (bench, window, local, runner) = try Self.unshown(desk, .chat, listing: ["dock"], kept: Self.quit(chat: chat, front: "mac-b"))
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        local.hold("mac-a")
+        local.hold("mac-b")
+        local.holdSessionListings()
+        bench.shown()
+        try #require(await RunnerTabTests.until(10) { Self.sessions(bench) == [chat] && bench.chats.count == 1 }, "the tabs are \(Self.sessions(bench))")
+        #expect(!bench.restored && bench.terminals(in: bench.locals.home) == .listing && bench.bannerSays == nil, "Sessions said \(bench.bannerSays ?? "nothing")")
+        if choosing { bench.openTab(in: Self.dock) }
+        let chosen = try #require(bench.model.focusedPane)
+        local.releaseSessionListings()
+        try #require(await RunnerTabTests.until(10) { bench.restored && Self.sessions(bench).count == (choosing ? 4 : 3) }, "the tabs are \(Self.sessions(bench))")
+        #expect(Array(Self.sessions(bench).prefix(3)) == ["mac-a", chat, "mac-b"], "the tabs are \(Self.sessions(bench))")
+        #expect(bench.model.focusedPane?.session == (choosing ? chosen.session : "mac-b"), "in front: \(String(describing: bench.model.focusedPane))")
+    }
+
+    /// A Chat person with nothing kept lands in a new chat while this Mac's host is still listing.
+    @Test func aChatPersonLandsWhileThisMacsHostIsListing() async throws {
+        let (bench, window, local, runner) = try Self.unshown(try ChatDesk(), .chat, listing: ["dock"])
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        local.holdSessionListings()
+        bench.shown()
+        #expect(await RunnerTabTests.until(10) { bench.model.focusedPane?.form == .newChat }, "no landing: the empty card says \(bench.emptySaid)")
+        #expect(!bench.restored && bench.bannerSays == nil)
+        local.releaseSessionListings()
+        #expect(await RunnerTabTests.until(10) { bench.thisMacListed })
+    }
+
+    /// Home's Try Again with a chat open: this Mac's kept shell comes back at its kept place behind
+    /// the chat, which stays in front, held once and kept once.
+    @Test func tryAgainBringsThisMacsKeptShellBackBehindTheChat() async throws {
+        let desk = try ChatDesk("chat-items"), chat = try #require(desk.chats.first)
+        let (bench, window, local, runner) = try Self.unshown(desk, .chat, listing: ["dock"], kept: Self.quit(chat: chat, front: chat))
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        local.hold("mac-a")
+        local.refuseListing(with: HostRefusal(message: "The host is restarting.", remedy: []))
+        bench.shown()
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: bench.locals.home).why != nil && Self.sessions(bench) == [chat] }, "the tabs are \(Self.sessions(bench))")
+        local.refuseListing(with: nil)
+        bench.listAgain()
+        try #require(await RunnerTabTests.until(10) { bench.thisMacListed && Self.sessions(bench).count == 2 }, "the tabs are \(Self.sessions(bench))")
+        #expect(Self.sessions(bench) == ["mac-a", chat] && bench.model.focusedPane?.session == chat, "the tabs are \(Self.sessions(bench)), in front \(String(describing: bench.model.focusedPane))")
+        bench.detachAll()
+        let written = try JSONDecoder().decode(Arrangement.self, from: try #require(bench.defaults.data(forKey: WorkbenchView.arrangementKey)))
+        #expect(written.tabs.flatMap(\.layout.sessions) == ["mac-a", chat], "kept \(written.tabs.flatMap(\.layout.sessions))")
+    }
+
+    /// Signed out there is no Home page: a shell asked for with ⌘T, this Mac's host another
+    /// version's, says why in its own tab with Try Again, and Sessions says nothing of the host.
+    @Test func aSignedOutPersonIsToldWhyInTheShellTheyAskFor() async throws {
+        let (host, stop) = try UnusableHost.anotherVersion.serving()
+        defer { stop() }
+        let (bench, window, local, runner) = try Self.unshown(try ChatDesk(), .terminal, listing: nil, host: host, signedIn: false)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.shown()
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: bench.locals.home).why != nil }, "\(bench.terminals(in: bench.locals.home))")
+        bench.newTab(nil)
+        try #require(await RunnerTabTests.until(10) { bench.model.focusedPane.flatMap { bench.panes[$0.id] } != nil }, "⌘T opened no shell")
+        let shell = try #require(bench.model.focusedPane.flatMap { bench.panes[$0.id] })
+        #expect(await RunnerTabTests.until(10) { shell.status.says == UnusableHost.anotherVersion.said && shell.status.offers == ["Try Again"] }, "the shell says \(shell.status)")
+        #expect(bench.bannerSays == nil, "Sessions said \(bench.bannerSays ?? "nothing")")
+    }
+
+    /// A shell of this Mac asked for while its shells are unlisted lists them again first, as
+    /// Try Again does: the host answering, they are listed and the shell opens, attached.
+    @Test func aShellAskedForWhileUnlistedListsThisMacAgainFirst() async throws {
+        let (bench, window, local, runner) = try Self.unshown(try ChatDesk(), .terminal, listing: ["dock"])
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        local.refuseListing(with: HostRefusal(message: "The host is restarting.", remedy: []))
+        bench.shown()
+        try #require(await RunnerTabTests.until(10) { bench.terminals(in: bench.locals.home).why != nil }, "\(bench.terminals(in: bench.locals.home))")
+        #expect(bench.panes.isEmpty, "the landing opened a shell")
+        local.refuseListing(with: nil)
+        bench.newTab(nil)
+        #expect(bench.panes.isEmpty, "a shell opened before this Mac's shells were listed again")
+        try #require(await RunnerTabTests.until(10) { bench.thisMacListed && !bench.panes.isEmpty }, "listed \(bench.thisMacListed), \(bench.panes.count) shells")
+        let shell = try #require(bench.panes.values.first)
+        #expect(await RunnerTabTests.until(10) { shell.attachedOnce }, "the shell never attached: \(shell.status)")
+    }
+
+    /// A shell of this Mac asked for while its host is another version's says why in its own tab,
+    /// in the words this Mac's pages use, with Try Again; never the session's bare end.
+    @Test func aShellAskedForWhileTheHostIsAnotherVersionsSaysWhyWithTryAgain() async throws {
+        let (host, stop) = try UnusableHost.anotherVersion.serving()
+        defer { stop() }
+        var model = Workbench()
+        let place = Place.thisMac(folder: "/")
+        let id = model.newTab(session: place.newSessionName, place: place)
+        let pane = try TerminalPane(
+            try #require(model.panes[id]), start: .open, host: host, runner: nil, person: "",
+            fonts: TerminalFonts(directory: LookTests.fonts), points: 15, look: .light
+        )
+        pane.begin()
+        let said = UnusableHost.anotherVersion.said
+        #expect(await RunnerTabTests.until(10) { pane.status.says == said }, "the tab says \(pane.status.says ?? "nothing")")
+        #expect(pane.status.offers == ["Try Again"])
+        #expect(pane.press("Try Again"))
+        #expect(await RunnerTabTests.until(10) { pane.status.says == said && pane.status.offers == ["Try Again"] }, "after Try Again: \(pane.status)")
+    }
+
+    /// This Mac's host gone while the app runs touches only this Mac's shells: a shell asked for then
+    /// says so in its own tab, the chat stays in its tab, and Sessions says nothing of the host.
+    @Test func aHostGoneMidRunHidesNoOtherTab() async throws {
+        let desk = try ChatDesk("chat-items")
+        let (bench, window, local, runner) = try Self.unshown(desk, .chat, listing: ["dock"])
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.shown()
+        try #require(await RunnerTabTests.until(10) { bench.thisMacListed && bench.model.focusedPane?.form == .chat }, "\(String(describing: bench.model.focusedPane))")
+        let chat = try #require(bench.model.focusedPane)
+        local.stop()
+        bench.openTab(in: .thisMac(folder: bench.locals.home))
+        let shell = try #require(bench.model.focusedPane.flatMap { bench.panes[$0.id] })
+        #expect(await RunnerTabTests.until(10) { shell.status.says?.contains("this Mac's terminal host") == true }, "the shell says \(shell.status)")
+        #expect(bench.model.tabs.count == 2 && bench.chats[chat.id] != nil && bench.bannerSays == nil, "Sessions said \(bench.bannerSays ?? "nothing") over \(bench.model.tabs.count) tabs")
     }
 
     /// Scenario 7 at launch: a Chat person's first Sessions, its sessions still being listed, says

@@ -432,8 +432,26 @@ import Testing
         var told: [LocalWorkspaceView.Terminals] = []
         bench.onSessions = { [weak bench] in bench.map { told.append($0.terminals(in: $0.locals.home)) } }
         bench.restoreOnce()
-        #expect(await RunnerTabTests.until(10) { told.last == .unlisted }, "told \(told)")
-        #expect(!bench.restored && bench.terminals(in: bench.locals.home) == .unlisted)
+        #expect(await RunnerTabTests.until(10) { told.last?.why != nil }, "told \(told)")
+        #expect(bench.restored && !bench.thisMacListed && bench.terminals(in: bench.locals.home).why != nil && bench.bannerSays == nil, "the Sessions page says \(bench.bannerSays ?? "nothing")")
+    }
+
+    /// A restore that cannot list this Mac's terminals drops none of its kept tabs: kept again, as
+    /// the app quits, for a listing that answers.
+    @Test func aRestoreThatCannotListKeepsThisMacsTabs() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        door.stop()
+        var kept = Workbench()
+        _ = kept.newTab(session: "mac-kept", place: .thisMac(folder: "/"))
+        let defaults = ReattachTests.defaults()
+        defaults.set(try JSONEncoder().encode(kept.arrangement), forKey: WorkbenchView.arrangementKey)
+        let bench = try WorkbenchView(fonts: LookTests.fonts, host: Self.host(at: door), look: .light, defaults: defaults)
+        bench.restoreOnce()
+        try #require(await RunnerTabTests.until(10) { bench.restored }, "the restore never ended")
+        #expect(!bench.thisMacListed && bench.model.tabs.isEmpty)
+        bench.detachAll()
+        let written = try JSONDecoder().decode(Arrangement.self, from: try #require(defaults.data(forKey: WorkbenchView.arrangementKey)))
+        #expect(written.tabs.flatMap(\.layout.sessions) == ["mac-kept"], "kept \(written.tabs.flatMap(\.layout.sessions))")
     }
 
     /// End Session asks by its row's title, never Close's own

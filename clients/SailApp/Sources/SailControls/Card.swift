@@ -6,7 +6,8 @@ import SailLook
 /// the quiet surface and a warning or an error in its tone; its words in callout ink, a primary
 /// action and at most one secondary beside it, the primary answering Return while it shows unless
 /// Return belongs to what the card is over. At most 420 pt wide, padded as a banner, its mark
-/// mirrored right to left. It lies over a terminal, so a change of look only gives its layers new
+/// mirrored right to left; its words a ``SaidText``, selected and copied as text, the command it is
+/// given offered to copy. It lies over a terminal, so a change of look only gives its layers new
 /// colours (fill, edge, the mark's ink) and never a bitmap: nothing over the panes is painted
 /// again while the look switches.
 @MainActor
@@ -17,12 +18,11 @@ public final class Card: NSView {
     /// `lines` lines in a card `width` wide, measured by the label the card draws them with; left
     /// whole when the words around it need more on their own, since no cut could win.
     public static func fitting(_ name: String, lines: Int = 2, width: Double = Card.width, in words: (String) -> String) -> String {
-        let label = Words.wrapping()
-        label.font = .systemFont(ofSize: Look.Step.callout.points)
+        let said = SaidText(look: .light, mono: nil)
         let room = width - Banner.padding.leading - Banner.mark - Banner.gap - Banner.padding.trailing
         func height(_ text: String) -> Double {
-            label.stringValue = text
-            return Double(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: room, height: .greatestFiniteMagnitude)).height ?? 0)
+            said.show(Self.words(text, look: .light))
+            return said.height(width: room)
         }
         let most = height(Array(repeating: "X", count: lines).joined(separator: "\n")) + 0.5
         guard height(words(name)) > most else { return words(name) }
@@ -36,7 +36,9 @@ public final class Card: NSView {
         return words(name)
     }
 
-    private let message = Words.wrapping()
+    public let said: SaidText
+    private var text = ""
+    private var command: String?
     /// The mark: its layer the ink, masked by the tone's icon, drawn once for each tone shown.
     private let mark = NSView()
     private let markShape = CALayer()
@@ -53,8 +55,9 @@ public final class Card: NSView {
         didSet { paint() }
     }
 
-    public init(look: Look) {
+    public init(look: Look, mono: LabelFont? = nil) {
         self.look = look
+        said = SaidText(look: look, mono: mono)
         primary = SailButton("", kind: .primary, look: look, target: nil, action: nil)
         secondary = SailButton("", kind: .secondary, look: look, target: nil, action: nil)
         actions = NSStackView(views: [primary, secondary])
@@ -66,14 +69,13 @@ public final class Card: NSView {
         mark.wantsLayer = true
         mark.layer?.mask = markShape
         addSubview(mark)
-        message.font = .systemFont(ofSize: Look.Step.callout.points)
         primary.target = self
         primary.action = #selector(actPrimary)
         secondary.target = self
         secondary.action = #selector(actSecondary)
         actions.spacing = Look.Space.s
         actions.detachesHiddenViews = true
-        let stack = NSStackView(views: [message, actions])
+        let stack = NSStackView(views: [said, actions])
         stack.detachesHiddenViews = true
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -86,7 +88,7 @@ public final class Card: NSView {
             stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             widthAnchor.constraint(lessThanOrEqualToConstant: Self.width),
-            message.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -(pad.leading + Banner.mark + Banner.gap + pad.trailing)),
+            said.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -(pad.leading + Banner.mark + Banner.gap + pad.trailing)),
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -103,15 +105,16 @@ public final class Card: NSView {
         true
     }
 
-    /// Shows `text` in `tone`, with `button` running `handler` when there is something to do, and
-    /// `second` running `secondHandler` beside it when there is another; `button` answers Return when
-    /// `returns`.
+    /// Shows `text` in `tone`, `command` in it offered to copy, with `button` running `handler` when
+    /// there is something to do, and `second` running `secondHandler` beside it when there is
+    /// another; `button` answers Return when `returns`.
     public func show(
-        _ text: String, tone: BannerTone = .info, button: String? = nil, returns: Bool = true, handler: @escaping () -> Void = {},
+        _ text: String, command: String? = nil, tone: BannerTone = .info, button: String? = nil, returns: Bool = true, handler: @escaping () -> Void = {},
         second: String? = nil, secondHandler: @escaping () -> Void = {}
     ) {
         primary.isDefault = returns
-        message.stringValue = text
+        self.text = text
+        self.command = command
         self.tone = tone
         paint()
         primaryHandler = handler
@@ -127,6 +130,11 @@ public final class Card: NSView {
         (superview ?? self).layoutSubtreeIfNeeded()
     }
 
+    /// `text` as the card draws it, in callout ink.
+    static func words(_ text: String, look: Look) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: Look.Step.callout.points), .foregroundColor: NSColor(look.text)])
+    }
+
     public func hide() {
         isHidden = true
         primary.isHidden = true
@@ -135,7 +143,7 @@ public final class Card: NSView {
 
     /// What the card says now, nil when hidden.
     public var shown: String? {
-        isHidden ? nil : message.stringValue
+        isHidden ? nil : text
     }
 
     /// Whether its primary answers Return now.
@@ -159,7 +167,8 @@ public final class Card: NSView {
     /// Its colours for the look and tone: the layers' alone, no bitmap; the mark's icon drawn only
     /// when the tone changes, never at a change of look.
     private func paint() {
-        message.textColor = NSColor(look.text)
+        said.look = look
+        said.show(Self.words(text, look: look), command: command)
         primary.look = look
         secondary.look = look
         let paint = bannerPaint

@@ -13,7 +13,7 @@ extension WorkbenchView {
     /// listing adopted as it lands; the sweep under way is cancelled, and this one asks nothing
     /// until it has ended, so no more than ``SessionsSweep/inFlight`` requests are ever in flight.
     func sweepSessions() {
-        guard restored, let person = signedIn()?.handle, let client = chatClient() else { return }
+        guard arranged, let person = signedIn()?.handle, let client = chatClient() else { return }
         let number = sweep.start(at: now()), last = model.lastWorkspace(for: person), before = sweeping
         before?.cancel()
         sweptFor = person
@@ -125,9 +125,16 @@ extension WorkbenchView {
     /// Where a person lands, with nothing open or `asked` (⌘T, the empty card): a Chat person in a
     /// new chat in the workspace the sweep under way names (``landWhenAnswered()``): one chat at
     /// most, whichever workspace agents read answers first opening it; anyone else, or with no one
-    /// signed in, in a shell of this Mac's.
+    /// signed in, in a shell of this Mac's, unasked only once its shells are listed: else the empty
+    /// card, nothing attached to a host that did not answer.
     func land(asked: Bool) {
-        guard preference == .chat, signedIn() != nil else { return openTab(in: newPlace()) }
+        guard preference == .chat, signedIn() != nil else {
+            guard asked || thisMacListed else {
+                empty = nil
+                return apply()
+            }
+            return openTab(in: newPlace())
+        }
         landing = Landing(asked: asked || landing?.asked == true)
         landWhenAnswered()
     }
