@@ -322,9 +322,10 @@ public final class LocalWorkspaces {
         String(String.UnicodeScalarView(path.unicodeScalars.map { $0.properties.generalCategory == .control ? "\u{FFFD}" : $0 }))
     }
 
-    /// `path` under `home` as `~`, else as it is.
+    /// `path` under `home` from it as `~/…`, else whole, the home itself too: a `~` alone is no
+    /// place a person reads at a glance.
     nonisolated public static func shown(_ path: String, home: String) -> String {
-        path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     /// Whether real path `path` is, or lies inside, a folder macOS asks the person about before an

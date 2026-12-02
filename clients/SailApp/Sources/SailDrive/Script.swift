@@ -471,6 +471,9 @@ struct Step: Decodable {
     /// folder ("~/sail-drive/sail") through its seam, never opened; the panel then chooses that
     /// folder's workspace, within `seconds` (10 by default).
     var addWorkspace: String?
+    /// The + of the left panel's head, of this title ("Create Project"), clicked as a person clicks
+    /// it: the pointer over its head first, where alone it shows.
+    var headPlus: String?
     /// The page's ⋯ clicked as a person clicks it and its item of this title chosen once AppKit
     /// tracks the menu.
     var localMenuItem: String?

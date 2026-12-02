@@ -294,22 +294,26 @@ public final class SailButton: NSButton {
     }
 
     /// Where the leading mark (icon or spinner), the label and the hint sit in the box, centred
-    /// together, in reading order: mirrored right to left. An icon-only button's icon is centred on
-    /// the box exactly, as the design's grid centres it.
+    /// together, in reading order: mirrored right to left; a pop-up given more width than its words
+    /// take (one spanning a column) has them from its leading padding and its chevron at its
+    /// trailing padding, as a field reads. An icon-only button's icon is centred on the box exactly,
+    /// as the design's grid centres it.
     package func arrangement() -> (mark: NSRect?, label: NSRect, hint: NSRect?) {
         let box = self.box, labelSize = label.size()
         guard !iconOnly else { return (box.insetBy(dx: (box.width - ButtonSize.icon) / 2, dy: (box.height - ButtonSize.icon) / 2), .zero, nil) }
         let marked = busyWord != nil || icon != nil, hintSize = hintText?.size() ?? (popUp ? NSSize(width: ButtonSize.chevron, height: ButtonSize.chevron) : nil)
         let mark: Double = marked ? ButtonSize.mark + ButtonSize.markGap : 0
         let hinted: Double = hintSize.map { ButtonSize.hintGap + Double($0.width) } ?? 0
-        let total = mark + Double(labelSize.width) + hinted
-        var x = (Double(box.midX) - total / 2).rounded()
+        let total = mark + Double(labelSize.width) + hinted, inset = size.padding + Look.hairline
+        let spans = popUp && Double(box.width) > width(of: label) + 0.5
+        var x = (spans ? Double(box.minX) + inset : Double(box.midX) - total / 2).rounded()
         func next(_ width: Double, _ height: Double, gap: Double) -> NSRect {
             defer { x += width + gap }
             return NSRect(x: x, y: (Double(box.midY) - height / 2).rounded(), width: width, height: height)
         }
         let markRect = marked ? next(ButtonSize.mark, ButtonSize.mark, gap: ButtonSize.markGap) : nil
         let labelRect = next(Double(labelSize.width), Double(labelSize.height), gap: ButtonSize.hintGap)
+        if spans, let hintSize { x = (Double(box.maxX) - inset - Double(hintSize.width)).rounded() }
         let hintRect = hintSize.map { next(Double($0.width), Double($0.height), gap: 0) }
         guard userInterfaceLayoutDirection == .rightToLeft else { return (markRect, labelRect, hintRect) }
         func mirrored(_ rect: NSRect) -> NSRect {

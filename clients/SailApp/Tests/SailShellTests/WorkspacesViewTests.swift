@@ -46,7 +46,7 @@ import Testing
     }
 
     /// The narrowest card: the window's least 480 pt, less the rail and the card's margins.
-    static let narrowestCard = 480.0 - ShellApp.titleRow - 4
+    static let narrowestCard = 480.0 - Rail.width - 4
 
     /// A project view alone, `width` wide, in a window that is key when `key` says.
     static func project(width: Double, key: Bool = false) throws -> (ProjectView, NSWindow) {
@@ -389,7 +389,7 @@ import Testing
             WorkspaceRow(name: long, instance: "harbor-" + long, state: .known(.error), owner: "uday"),
             WorkspaceRow(name: "x" + long.dropFirst(), instance: "harbor-x", state: .known(.stopped), owner: handle),
         ]))
-        let drive = 1024.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard
+        let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         for (width, narrow) in [(Self.narrowestCard, true), (ProjectView.wide, false), (drive, false)] {
             let (project, window) = try Self.project(width: width)
             defer { window.orderOut(nil) }
@@ -478,19 +478,19 @@ import Testing
     }
 
     /// The line under the title is one line at every width: a folder of 240 characters takes all
-    /// the room the buttons leave, less the design's 20 pt, cut at its tail with the whole folder as
-    /// its tooltip, at 1276 and 1024 pt windows and at the narrowest card.
+    /// the room the buttons leave, less the design's 20 pt, cut at its tail with the folder's full
+    /// path as its tooltip, at 1276 and 1024 pt windows and at the narrowest card.
     @Test func theLedeIsOneLineWhereItFits() throws {
         let name = String(String(repeating: "~/workspace/the-one-upstairs/", count: 9).prefix(240))
         try #require(name.count == 240)
         let deep = LocalWorkspace(path: "/Users/ud/deep", name: "deep", shownPath: name, isHome: false, presence: .found)
         let font = NSFont.systemFont(ofSize: Look.Step.callout.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
-        for width in [1276.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard, 1024 - ShellApp.titleRow - 4 - LeftPanel.width.standard, Self.narrowestCard] {
+        for width in [1276.0 - Rail.width - 4 - LeftPanel.width.standard, 1024 - Rail.width - 4 - LeftPanel.width.standard, Self.narrowestCard] {
             let (local, shown) = try Self.local(width: width, Self.shells, workspace: deep)
             defer { shown.orderOut(nil) }
             let skeleton = local.skeleton, lede = skeleton.lede, words = skeleton.words.frame, buttons = skeleton.buttons.frame
             let cut = (lede.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.lineBreakMode
-            #expect(!lede.isHidden && cut == .byTruncatingTail && lede.maximumNumberOfLines == 1 && lede.tip == name, "\(width) pt: cut \(String(describing: cut)), tip \(lede.tip ?? "none")")
+            #expect(!lede.isHidden && cut == .byTruncatingTail && lede.maximumNumberOfLines == 1 && lede.tip == deep.path, "\(width) pt: cut \(String(describing: cut)), tip \(lede.tip ?? "none")")
             #expect(abs(Double(lede.frame.height) - line) < line / 2, "\(width) pt: the line is \(lede.frame.height) pt high in \(words.width) pt, not one line")
             #expect(Double(lede.attributedStringValue.size().width) > Double(words.width), "\(width) pt: the name fits whole in \(words.width) pt")
             #expect(abs(Double(buttons.minX - words.maxX) - PageColumn.headGap) < 0.5, "\(width) pt: the words end \(buttons.minX - words.maxX) pt before the buttons")
@@ -617,7 +617,7 @@ import Testing
     @Test func longHandlesStayInTheirColumn() throws {
         let handle = String(repeating: "k", count: 63)
         let page = try #require(Self.page([WorkspaceRow(name: "quay", instance: "harbor-quay", state: .known(.running), owner: handle)]))
-        let drive = 1024.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard
+        let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         for width in [ProjectView.wide, drive] {
             let (project, window) = try Self.project(width: width)
             defer { window.orderOut(nil) }
@@ -642,7 +642,7 @@ import Testing
         #expect(project.newWorkspace.tooltip?.text == "harbor has no template yet" && project.newWorkspace.tooltip?.shows == true)
     }
 
-    /// The card goes down to the narrowest the window allows (438 pt) whatever the section shows: no
+    /// The card goes down to the narrowest the window allows (416 pt) whatever the section shows: no
     /// width it would like (its card's 440 pt, a centred empty state's) holds the window wider.
     @Test func theNarrowestCardIsReachedWhateverIsShown() async throws {
         let (view, window, _) = try await Self.listed()
@@ -909,7 +909,8 @@ import Testing
 
     /// Choosing Home shows its page with its terminals and asks the control plane nothing: the next
     /// listing asks the projects and the project chosen there, and no request names This Mac, this
-    /// Mac's name or its host, or a folder of it; Home stays shown.
+    /// Mac's name or its host, or a folder of it; Home stays shown. Its lede says Your home folder in
+    /// words, its tooltip and Copy Path the folder whole.
     @Test func homesPageAsksTheControlPlaneNothing() async throws {
         let server = RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")])
         let transport = Held(server, holding: "nothing is held")
@@ -924,8 +925,14 @@ import Testing
         view.terminals = { _ in .listed([LocalSession(pane: PaneID(1), title: "Home", ended: nil), LocalSession(pane: PaneID(2), title: "Home 2", ended: "Ended 11:02 · exit 3")]) }
         let before = transport.routes.count
         view.panel.onChoose(locals.home)
-        let lines = ["Workspaces", "Home", "~", "Shell · Running", "Shell 2 · Ended 11:02 · exit 3"]
+        let lines = ["Workspaces", "Home", "Your home folder", "Shell · Running", "Shell 2 · Ended 11:02 · exit 3"]
         #expect(view.text == lines.joined(separator: "\n") && view.project.isHidden && !view.local.isHidden && shown > 0, "\(view.text)")
+        let lede = view.local.skeleton.lede, font = lede.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        #expect(lede.stringValue == "Your home folder" && lede.tip == locals.home && font == NSFont.systemFont(ofSize: Look.Step.callout.points), "Home's lede says \(lede.stringValue) in \(String(describing: font)), its tooltip \(lede.tip ?? "none")")
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
+        view.copied = pasteboard
+        try LocalWorkspacesViewTests.pick("Copy Path", in: view.local.more.menu)
+        #expect(pasteboard.string(forType: .string) == locals.home, "Home's Copy Path copied \(pasteboard.string(forType: .string) ?? "nothing")")
         await view.refresh()
         let asked = { transport.routes.dropFirst(before).filter { !$0.hasSuffix("/sessions") } }
         #expect(await RunnerTabTests.until { asked().last == "GET /v1/projects/harbor/workspaces" }, "harbor was not listed again: \(asked())")
@@ -1021,7 +1028,7 @@ import Testing
     /// where New Workspace ends. Account alone is a column at most 720 pt wide, centred.
     @Test func aWorkspacesPageTakesTheWidthAndAccountIsACentredColumn() async throws {
         for window in [1024.0, 1276, 1600] {
-            let width = window - ShellApp.titleRow - 4
+            let width = window - Rail.width - 4
             let server = RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")])
             let locals = try LocalWorkspacesViewTests.locals()
             let (view, shown) = try Self.view(server, width: width, locals: locals)
@@ -1085,7 +1092,7 @@ import Testing
     @Test func aWorkspacesRowsAreWholeAndClearOfTheirActions() throws {
         let noon = Calendar.current.startOfDay(for: Date(timeIntervalSinceReferenceDate: 0)).addingTimeInterval((12 * 60 + 59) * 60)
         let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: WorkbenchView.said(.ended("exited(255)"), at: noon))]
-        let drive = 1024.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard
+        let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         for (width, narrow) in [(drive, false), (Self.narrowestCard, true)] {
             let (local, window) = try Self.local(width: width, Self.shells)
             defer { window.orderOut(nil) }
@@ -1119,7 +1126,7 @@ import Testing
     @Test func aLongEndingIsCutInTheStatesColumn() throws {
         let long = WorkbenchView.said(.hostRestarted, at: Calendar.current.startOfDay(for: Date(timeIntervalSinceReferenceDate: 0)).addingTimeInterval((12 * 60 + 7) * 60))
         let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: long)]
-        let (local, window) = try Self.local(width: 1024.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard, sessions)
+        let (local, window) = try Self.local(width: 1024.0 - Rail.width - 4 - LeftPanel.width.standard, sessions)
         defer { window.orderOut(nil) }
         let column = LocalWorkspaceView.stateColumn(look: local.look)
         var starts: [Double] = []
@@ -1157,7 +1164,7 @@ import Testing
     /// actions stand at the row's left, then the state, and the title at the right, each as wide as
     /// left to right.
     @Test func aWorkspacesRowIsMirroredRightToLeft() throws {
-        let drive = 1024.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard
+        let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         func tree(_ view: NSView) -> [NSView] {
             [view] + view.subviews.flatMap(tree)
         }

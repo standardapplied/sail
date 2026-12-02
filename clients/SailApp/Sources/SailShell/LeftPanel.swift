@@ -66,10 +66,11 @@ package final class LeftPanel: NSView {
     /// Under the empty line while no project could be listed and a workspace of this Mac's is shown, where
     /// no card offers its own: the projects asked again.
     package let tryAgain: SailButton
-    /// Create Project, a quiet + at the end of the control plane's head, offered to those who
-    /// may create and build a project once projects are listed.
+    /// Create Project, a quiet + at the end of the control plane's head, shown under the pointer,
+    /// offered to those who may create and build a project once projects are listed.
     package let createProject: SailButton
-    /// Add Workspace, a quiet + at the end of this Mac's head, in flight while a folder chosen is looked at.
+    /// Add Workspace, a quiet + at the end of this Mac's head, shown under the pointer and while
+    /// in flight, a folder chosen being looked at.
     package let addWorkspace: SailButton
     /// Skeleton rows, each a tile and a name, before any project is listed.
     private let skeletons: [(tile: Skeleton, name: Skeleton)]
@@ -123,7 +124,6 @@ package final class LeftPanel: NSView {
         super.init(frame: .zero)
         addWorkspace.target = self
         addWorkspace.action = #selector(add(_:))
-        createProject.isHidden = true
         createProject.target = self
         createProject.action = #selector(create(_:))
         emptyLine.isHidden = true
@@ -205,7 +205,6 @@ package final class LeftPanel: NSView {
         let failed = !panel.listed && panel.emptyLine != nil
         loading(!panel.listed && !failed)
         tryAgain.isHidden = !panel.tryAgain || panel.chosen.map(WorkspacesModel.isLocal) != true
-        createProject.isHidden = !panel.creates
         emptyLine.isHidden = panel.emptyLine == nil
         emptyLine.attributedStringValue = NSAttributedString(string: panel.emptyLine ?? "", attributes: [
             .font: NSFont.systemFont(ofSize: Look.Step.footnote.points), .foregroundColor: NSColor(look.textTertiary),
@@ -413,6 +412,13 @@ package final class LeftPanel: NSView {
         let id = Self.id(project, workspace)
         guard let row = list.entries.firstIndex(where: { if case let .item(item) = $0 { item.id == id } else { false } }) else { return nil }
         return list.convert(list.rect(ofRow: row), to: nil)
+    }
+
+    /// Add Workspace's + in flight under `word` while the folder chosen is added, shown so wherever
+    /// the pointer is; nil, at rest, shown again only under the pointer.
+    func adding(_ word: String?) {
+        addWorkspace.fly(word)
+        (addWorkspace.superview as? HeadCell)?.showAction()
     }
 
     /// Row `workspace`'s + of `project` while it shows: what opened its panel, which a click on toggles.

@@ -112,7 +112,7 @@ public final class SidebarRowCell: NSView {
     /// given, a workspace of this Mac's that is not found or being removed, before its +, which is
     /// then in flight.
     package let note: NSTextField?
-    /// The row's +, shown while it is under the pointer, or chosen while no other row is.
+    /// The row's +, shown while the row is under the pointer, never for being chosen.
     package let plus: SailButton?
     /// The + opened what is open now: drawn pressed, and shown.
     package var held = false {
@@ -130,7 +130,7 @@ public final class SidebarRowCell: NSView {
         }
     }
 
-    /// The row offers its +: under the pointer, or chosen while no other row is.
+    /// The row offers its +: under the pointer.
     private var offers = false
     private let name: String
     private let words: String?
@@ -314,10 +314,6 @@ extension SidebarRowCell: RenewedRow {
 }
 
 extension SidebarRowCell: MarkedRow {
-    package var hoverAction: Bool {
-        plus != nil
-    }
-
     package func mark(chosen: Bool, strong: Bool, offers: Bool) {
         tile?.chosen = chosen
         self.offers = offers

@@ -63,6 +63,41 @@ import Testing
         #expect(started.first??.form == .chat)
     }
 
+    /// The owner (2 Dec): the Form segments, the Mode pop-up and the Sign in pop-up each span their
+    /// column, from where the controls start to the box's trailing padding, whatever their words;
+    /// a pop-up's words then start at its leading padding and its chevron ends at its trailing one,
+    /// Mode's words under it at the column's start, in both looks, left to right and right to left.
+    @Test func formModeAndSignInSpanTheirColumn() async throws {
+        for look in [Look.light, .dark] {
+            for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+                let (view, window, _) = try await NewSessionPanelTests.listed([], also: [try Exchange("workspace-agents-dock"), try Self.preferring("both")], look: look)
+                defer { window.orderOut(nil) }
+                for each in [view.project] + WorkspacesViewTests.found(NSView.self, in: view.project) {
+                    each.userInterfaceLayoutDirection = direction
+                }
+                view.project.list.reloadData()
+                let panel = try await NewSessionPanelTests.open("dock", in: view), box = panel.view
+                let at = "\(look == .light ? "light" : "dark") \(direction == .rightToLeft ? "right to left" : "left to right")"
+                let form = try #require(box.formSwitch, "\(at): no Form"), mode = try #require(box.modes, "\(at): no Mode pop-up"), signIn = try #require(box.signIn, "\(at): no Sign in")
+                let edge = Look.hairline + NewSessionView.padding, width = Double(box.bounds.width)
+                let start = edge + NewSessionView.labelWidth + 10, end = width - edge
+                func column(_ rect: NSRect) -> (Double, Double) {
+                    direction == .rightToLeft ? (width - Double(rect.maxX), width - Double(rect.minX)) : (Double(rect.minX), Double(rect.maxX))
+                }
+                let boxes = [form.frame, mode.frame.insetBy(dx: Look.haloRoom, dy: Look.haloRoom), signIn.frame.insetBy(dx: Look.haloRoom, dy: Look.haloRoom)].map(column)
+                #expect(boxes.allSatisfy { abs($0.0 - start) < 0.5 && abs($0.1 - end) < 0.5 }, "\(at): Form, Mode and Sign in span \(boxes), not \(start) to \(end)")
+                for button in [mode, signIn] {
+                    let (_, words, chevron) = button.arrangement(), inner = button.frame.insetBy(dx: Look.haloRoom, dy: Look.haloRoom), inset = ButtonSize.small.padding + Look.hairline
+                    let shown = (column(words.offsetBy(dx: button.frame.minX, dy: 0)), chevron.map { column($0.offsetBy(dx: button.frame.minX, dy: 0)) })
+                    #expect(abs(shown.0.0 - column(inner).0 - inset) < 1 && shown.1.map { abs(column(inner).1 - $0.1 - inset) < 1 } == true,
+                            "\(at): \(button.title)'s words stand at \(shown.0), its chevron at \(String(describing: shown.1)), in \(column(inner))")
+                }
+                let about = try #require(WorkspacesViewTests.found(NSTextField.self, in: box).first { $0.frame.minY > mode.frame.maxY - Look.haloRoom && $0.frame.maxY < signIn.frame.minY + Look.haloRoom }, "\(at): no words under Mode")
+                #expect(abs(column(about.frame).0 - start) < 0.5, "\(at): Mode's words start at \(column(about.frame).0), not the column's \(start)")
+            }
+        }
+    }
+
     /// Terminal: as shipped, no Form, the Shell listed.
     @Test func terminalIsAsShipped() async throws {
         let (_, window, panel) = try await Self.opened("terminal")

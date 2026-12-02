@@ -266,7 +266,7 @@ package final class LocalWorkspaceView: NSView {
     var text: [String] {
         guard let shown else { return [] }
         let workspace = shown.workspace
-        var lines = [workspace.name, workspace.shownPath] + [shown.told?.words, workspace.pageNote].compactMap(\.self)
+        var lines = [workspace.name, LocalWords.place(workspace)] + [shown.told?.words, workspace.pageNote].compactMap(\.self)
         guard workspace.presence != .notFound else { return lines }
         lines += Self.instead(shown.terminals).map { [$0] } ?? shown.terminals.rows.map { Self.said($0, in: workspace.name) }
         return lines
@@ -277,7 +277,7 @@ package final class LocalWorkspaceView: NSView {
         drawn = true
         needsLayout = true
         let workspace = shown.workspace, offers = workspace.offers, rows = shown.terminals.rows
-        skeleton.name(workspace.name, lede: workspace.shownPath, mono: mono, narrow: narrow, look: look, titleFont: titleFont)
+        skeleton.name(workspace.name, lede: LocalWords.place(workspace), whole: workspace.path, mono: workspace.isHome ? nil : mono, narrow: narrow, look: look, titleFont: titleFont)
         let shells = offers.contains(.newShell) && !rows.isEmpty
         newShell.isHidden = narrow || !shells
         newShellIcon.isHidden = !narrow || !shells

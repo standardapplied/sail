@@ -113,7 +113,7 @@ import Testing
     /// the strip across the title row, its first tab `tabsIn` past the card's leading edge; a click
     /// on a tab chooses it, as the workbench answers one.
     static func scene(_ look: Look, tabs: Int, direction: NSUserInterfaceLayoutDirection) throws -> (host: NSView, strip: TabStrip, card: NSView) {
-        let width = 1000.0, height = 120.0, side = ShellApp.titleRow + ShellApp.cardMargin
+        let width = 1000.0, height = 120.0, side = Rail.width + ShellApp.cardMargin
         let host = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor(look.chrome).cgColor
@@ -430,7 +430,7 @@ import Testing
                 let label = "\(direction == .rightToLeft ? "right to left" : "left to right"), tab \(selected) selected from \(from), tab \(needing) needing you"
                 strip.userInterfaceLayoutDirection = direction
                 strip.frame = NSRect(x: 0, y: 0, width: 1024 - start, height: ShellApp.titleRow)
-                strip.leading = ShellApp.titleRow + ShellApp.cardMargin + ShellApp.tabsIn - start
+                strip.leading = Rail.width + ShellApp.cardMargin + ShellApp.tabsIn - start
                 var items = TitleBarAndMarkTests.items(8)
                 for chosen in [from, selected] {
                     strip.show(items, selected: items[chosen].id)

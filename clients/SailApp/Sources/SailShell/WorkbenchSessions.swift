@@ -144,7 +144,7 @@ extension WorkbenchView {
     /// then the empty card says the sessions are being listed (``waitToLand()``).
     func landWhenAnswered() {
         guard let under = landing, !under.opening else { return }
-        guard under.asked || model.tabs.isEmpty, preference == .chat, let person = signedIn()?.handle else { return landing = nil }
+        guard under.asked || model.tabs.isEmpty, preference == .chat, let person = signedIn()?.handle else { return endLanding(under) }
         guard let answer = sweep.landing(last: model.lastWorkspace(for: person), at: now()) else { return waitToLand() }
         guard case let .workspace(place) = answer else {
             landing = nil
@@ -153,8 +153,8 @@ extension WorkbenchView {
         landing?.opening = true
         chatAgent(in: place, keeping: nil) { [weak self] read in
             guard let self, let under = landing, under.opening else { return }
+            guard under.asked || model.tabs.isEmpty, preference == .chat, signedIn()?.handle == person else { return endLanding(under) }
             landing = nil
-            guard under.asked || model.tabs.isEmpty, preference == .chat, signedIn()?.handle == person else { return }
             switch read {
             case let .chats(agent): openChat(agent, in: place)
             case .nothingChats: sayEmpty(.nothingChats(place))
@@ -163,12 +163,23 @@ extension WorkbenchView {
         }
     }
 
+    /// Landing `under` ends with nothing opened or said, its person no longer one who lands so: an
+    /// asked one's ask to show ends with it, or it would refuse every later Open.
+    private func endLanding(_ under: Landing) {
+        landing = nil
+        if under.asked { dropAsk() }
+    }
+
     /// The landing waits: the card says the sessions are being listed, woken to look again once the
     /// wait for the first round is out (``SessionsSweep/waitLeft(at:)``); past it, with New Chat too,
-    /// so a person whose workspaces have not answered yet has something to press.
+    /// so a person whose workspaces have not answered yet has something to press; an ask to show
+    /// waits no longer than that either, the tabs there shown.
     private func waitToLand() {
         landingWake?.invalidate()
-        guard let left = sweep.waitLeft(at: now()), left > 0 else { return sayEmpty(sweep.startedAt == nil ? .listing : .stillListing) }
+        guard let left = sweep.waitLeft(at: now()), left > 0 else {
+            sayEmpty(sweep.startedAt == nil ? .listing : .stillListing)
+            return showAsked()
+        }
         landingWake = Timer.scheduledTimer(withTimeInterval: left, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.landWhenAnswered() }
         }
@@ -274,10 +285,13 @@ extension WorkbenchView {
         }
     }
 
-    /// The empty card's words and button for `empty`, shown until a tab opens.
+    /// The empty card's words and button for `empty`, shown until a tab opens. It answers an ask to
+    /// show with no tab open, or once no landing is under way: with tabs open a landing that still
+    /// waits may yet open its chat, and one that ended opens none, so the tabs there are shown.
     func sayEmpty(_ empty: EmptyCard) {
         self.empty = empty
         apply()
+        if model.tabs.isEmpty || landing == nil { showAsked() }
     }
 
     /// What the empty card says while no tab is open: nothing open, by how the person works, or

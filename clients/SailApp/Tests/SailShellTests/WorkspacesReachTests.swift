@@ -23,8 +23,8 @@ import Testing
     /// page; the least drawn wide beside the panel; the drive's; and the drive's beside the widest panel.
     static let widths: [(section: Double, panel: Double)] = [
         (WorkspacesViewTests.narrowestCard, LeftPanel.width.standard), (720, LeftPanel.width.standard),
-        (ProjectView.wide + LeftPanel.width.standard, LeftPanel.width.standard), (1024 - ShellApp.titleRow - 4, LeftPanel.width.standard),
-        (1024 - ShellApp.titleRow - 4, LeftPanel.width.most),
+        (ProjectView.wide + LeftPanel.width.standard, LeftPanel.width.standard), (1024 - Rail.width - 4, LeftPanel.width.standard),
+        (1024 - Rail.width - 4, LeftPanel.width.most),
     ]
 
     @Test(arguments: 0 ..< 5)

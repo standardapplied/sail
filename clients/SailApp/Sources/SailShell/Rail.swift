@@ -3,36 +3,19 @@ import SailControls
 import SailLook
 import SailTerminalView
 
-/// The icon rail on the window's chrome under the band, as wide as the band is tall, so the corner
-/// over it is square: Workspaces on top, Sessions under it, the account at the bottom, as Mast's
-/// `.rail` (8 pt in at the top under the compact band, 12 at the bottom, 42 pt items). The chosen
-/// item stands on the look's chosen tile, `air` in from each side of the rail, its icon in full
-/// ink; one under the pointer on the lighter hover fill.
+/// The icon rail, 60 pt wide on the window's chrome under the band: Workspaces on top, Sessions
+/// under it, the account at the bottom, as Mast's `.rail` (8 pt in at the top under the compact
+/// band, 12 at the bottom, 42 pt items). The chosen item stands on the look's chosen tile, `air` in
+/// from each side of the rail, its icon in full ink; one under the pointer on the lighter hover
+/// fill.
 @MainActor
 public final class Rail: NSView {
+    public static let width = 60.0
     /// Mast's `.rail` measures: 8 pt in at the top, 12 at the bottom, 42 pt items; the chosen item's
     /// tile keeps `air` of chrome from each side of the rail.
-    static let top = 8.0, bottom = 12.0, item = 42.0, air = 4.0, gap = 4.0
-
-    /// Its width: the title row's height, which AppKit sets in a window (``ShellApp/titleRow`` until
-    /// the window says).
-    var width = ShellApp.titleRow {
-        didSet {
-            guard width != oldValue else { return }
-            widthHeld.constant = width
-            for constraint in washSides.flatMap({ [$0.0, $0.1] }) {
-                constraint.constant = wash
-            }
-        }
-    }
-
+    static let top = 8.0, bottom = 12.0, item = 42.0, air = 12.0, gap = 4.0
     /// The chosen item's tile: a square as wide as the rail less its air.
-    var wash: Double {
-        width - 2 * Self.air
-    }
-
-    private lazy var widthHeld = widthAnchor.constraint(equalToConstant: width)
-    private var washSides: [(NSLayoutConstraint, NSLayoutConstraint)] = []
+    static let wash = width - 2 * air
 
     public enum Item: String, CaseIterable, Sendable {
         case workspaces, sessions, account
@@ -105,15 +88,13 @@ public final class Rail: NSView {
             case .account: button.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Self.bottom)
             }
             NSLayoutConstraint.activate([
-                button.centerXAnchor.constraint(equalTo: centerXAnchor), button.widthAnchor.constraint(equalTo: widthAnchor),
+                button.centerXAnchor.constraint(equalTo: centerXAnchor), button.widthAnchor.constraint(equalToConstant: Self.item),
                 button.heightAnchor.constraint(equalToConstant: Self.item), placed,
                 wash.centerXAnchor.constraint(equalTo: button.centerXAnchor), wash.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                wash.widthAnchor.constraint(equalToConstant: Self.wash), wash.heightAnchor.constraint(equalToConstant: Self.wash),
             ])
-            let sides = (wash.widthAnchor.constraint(equalToConstant: self.wash), wash.heightAnchor.constraint(equalToConstant: self.wash))
-            NSLayoutConstraint.activate([sides.0, sides.1])
-            washSides.append(sides)
         }
-        widthHeld.isActive = true
+        widthAnchor.constraint(equalToConstant: Self.width).isActive = true
         show(nil)
     }
 

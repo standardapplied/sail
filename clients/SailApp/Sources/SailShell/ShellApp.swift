@@ -571,13 +571,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// direction, the title bar's) AppKit puts the buttons at the window's right and the accessory
     /// at its left: the strip, whose tabs then run from its right edge, ends a foot past the first
     /// tab. In full screen the strip spans the window. A window showing no buttons leaves the strip
-    /// as it is, but while they are waited for after full screen: then the card alone fits it. The
-    /// rail takes the row's height as its width in a window; in full screen it keeps the one it had,
-    /// so the page does not move, as it does when the row is too short to hold the rail's wash.
+    /// as it is, but while they are waited for after full screen: then the card alone fits it.
     func fitTheStrip(fullScreen: Bool) {
         guard thisMac.strip.window != nil, !fitting else { return }
-        let row = Double(root.bounds.height - window.contentLayoutRect.maxY)
-        if !fullScreen, row > 2 * Rail.air { rail.width = row }
         window.contentView?.superview?.layoutSubtreeIfNeeded()
         fit(fullScreen: fullScreen)
     }

@@ -525,7 +525,7 @@ import Testing
     /// has a tooltip, saying it whole.
     @Test func aCutWorkspaceNameHasItsTooltipAndAWholeOneNone() throws {
         let long = "the-longest-workspace-name-in-the-harbor"
-        let room = Double(ShellApp.leastFrame.width) - ShellApp.titleRow
+        let room = Double(ShellApp.leastFrame.width) - Rail.width
         let cut = try Self.bar(BarWords(place: "harbor · Claude Code", workspace: long), width: room)
         #expect(cut.workspace.isCut && cut.workspace.tooltip?.shows == true && cut.workspace.tip == long, "the cut name: cut \(cut.workspace.isCut), tooltip \(cut.workspace.tooltip?.shows == true) “\(cut.workspace.tip ?? "")”")
         let whole = try Self.bar(BarWords(place: "harbor · Claude Code", workspace: "dock"), width: room)
