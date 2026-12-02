@@ -562,6 +562,21 @@ func + (folder: FileName, rest: String) -> FileName {
         #expect(top.up == nil && top.rootName == "/")
     }
 
+    /// Up One Level clicked twice before the first listing comes climbs two levels: the second
+    /// is asked from the root asked for, and the first's listing, come late, is not taken.
+    @Test func upClickedTwiceClimbsTwoLevels() throws {
+        var tree = try Self.listed([Self.folder("src")])
+        let src = Self.root + "/src"
+        _ = try Self.answer(&tree, tree.reroot(src), src, [Self.file("tide.ts")])
+        let first = tree.reroot(try #require(tree.up))
+        #expect(tree.rooting == Self.root && tree.up == "/home/dev", "the second Up is not asked from the root asked for: \(tree.up?.description ?? "none")")
+        let second = tree.reroot(try #require(tree.up))
+        #expect(tree.rooting == "/home/dev" && tree.up == nil, "two Ups asked \(tree.rooting?.description ?? "nothing")")
+        #expect(try Self.answer(&tree, first, Self.root, [Self.folder("src")]).isEmpty && tree.root == src, "the first Up's late listing moved the tree")
+        _ = try Self.answer(&tree, second, "/home/dev", [Self.folder("workspace")])
+        #expect(tree.root == "/home/dev" && tree.rooting == nil && tree.up == nil, "two Ups rooted the tree at \(tree.root)")
+    }
+
     /// Rooted at the disk's top, an entry's path has one slash before it, its folder is the top,
     /// and it is named by its own name.
     @Test func aTreeRootedAtTheDisksTopNamesItsEntriesWithOneSlash() throws {

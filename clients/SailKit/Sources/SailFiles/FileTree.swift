@@ -161,9 +161,11 @@ public struct FileTree: Sendable {
         onThisMac ? "/" : FileName(home)
     }
 
-    /// The folder holding the root, which Up One Level roots the tree at; nil at ``top``.
+    /// The folder holding the root asked for, which Up One Level roots the tree at, so two quick
+    /// clicks climb two levels; nil at ``top``.
     public var up: FileName? {
-        root == top ? nil : root.holder
+        let asked = rooting ?? root
+        return asked == top ? nil : asked.holder
     }
 
     /// The folder asked to be the root, until its listing comes.
