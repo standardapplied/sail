@@ -135,7 +135,7 @@ import Testing
                 for x in [40.0, Double(root.bounds.width) / 2, Double(root.bounds.width) - 6] {
                     #expect(isChrome(x, band / 2, look.chrome), "\(name) \(pane) full \(full): the band at x \(x) is not the chrome")
                 }
-                #expect(isChrome(shell.rail.width / 2, ShellApp.bandHeight + 4, look.chrome) && isChrome(shell.rail.width / 2, ShellApp.bandHeight - 2, look.chrome),
+                #expect(isChrome(Rail.width / 2, ShellApp.bandHeight + 4, look.chrome) && isChrome(Rail.width / 2, ShellApp.bandHeight - 2, look.chrome),
                         "\(name) \(pane) full \(full): the band's foot or the rail under it is not the chrome")
                 #expect(isChrome(4, Double(root.bounds.height) - 4, look.chrome), "\(name) \(pane) full \(full): the chrome at the bottom is not the band's one fill")
                 let railTop = Double(root.bounds.height - shell.rail.frame.maxY)

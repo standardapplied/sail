@@ -243,7 +243,7 @@ import Testing
     /// window and at 380 pt, and the card's buttons stay inside it; its eyebrow is whole at the least
     /// window, at the label's tracking, and short at 380 pt (4o).
     @Test(arguments: [438.0, 380]) func theLongestAlwaysSentenceWrapsWhole(width: Double) async throws {
-        #expect(width == 380 || width == Double(ShellApp.leastFrame.width) - ShellApp.titleRow - 4, "438 pt is no longer the least window's chat")
+        #expect(width == 380 || width == Double(ShellApp.leastFrame.width) - Rail.width - 4, "416 pt is no longer the least window's chat")
         let view = try await Self.pane(try ChatDesk("chat-items-answered", through: 6), to: 6, width: width)
         let card = try #require(Self.cards(view).first)
         let always = try Self.opened(card)

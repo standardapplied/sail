@@ -22,7 +22,7 @@ import Testing
     /// three rows: the frame is no taller than its rows.
     @Test(arguments: [true, false])
     func theListScrollsInItsFrameAndTheFootStays(_ narrowest: Bool) async throws {
-        let width = narrowest ? WorkspacesViewTests.narrowestCard : 1024 - ShellApp.titleRow - 4
+        let width = narrowest ? WorkspacesViewTests.narrowestCard : 1024 - Rail.width - 4
         let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: width)
         defer { window.orderOut(nil) }
         view.shown()
@@ -52,7 +52,7 @@ import Testing
     @Test func aChangeOfLookKeepsBothScrolls() async throws {
         let names = (["harbor"] + (2 ... 24).map { "project-\($0)" }).map { #"{"name": "\#($0)", "container_status": "running", "template": "ready"}"# }
         let projects = Exchange(method: "GET", path: "/v1/projects", status: 200, body: Data(#"{"projects": [\#(names.joined(separator: ", "))], "total": 24, "schema_version": 1}"#.utf8))
-        let (view, window) = try WorkspacesViewTests.view(RecordedServer([projects, try Self.rows(30)]), width: 1024 - ShellApp.titleRow - 4)
+        let (view, window) = try WorkspacesViewTests.view(RecordedServer([projects, try Self.rows(30)]), width: 1024 - Rail.width - 4)
         defer { window.orderOut(nil) }
         view.shown()
         #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
@@ -94,7 +94,7 @@ import Testing
     /// does the list of someone signed in after, though their project has the same name.
     @Test func anotherProjectOrPersonStartsAtTheTop() async throws {
         let projects = Exchange(method: "GET", path: "/v1/projects", status: 200, body: Data(#"{"projects": [{"name": "harbor", "container_status": "running", "template": "ready"}, {"name": "demo", "container_status": "running", "template": "ready"}], "total": 2, "schema_version": 1}"#.utf8))
-        let (view, window) = try WorkspacesViewTests.view(RecordedServer([projects, try Self.rows(30, of: "harbor"), try Self.rows(30, of: "demo")]), width: 1024 - ShellApp.titleRow - 4)
+        let (view, window) = try WorkspacesViewTests.view(RecordedServer([projects, try Self.rows(30, of: "harbor"), try Self.rows(30, of: "demo")]), width: 1024 - Rail.width - 4)
         defer { window.orderOut(nil) }
         view.shown()
         #expect(await RunnerTabTests.until { view.text.hasPrefix("Workspaces\nharbor\n") && view.text.contains("ws-30") }, "\(view.text)")
@@ -123,7 +123,7 @@ import Testing
     /// Minor 1: the open create row is brought into view as it opens, not on every redraw: scrolled
     /// away from it, a refresh leaves the scroll where the person put it.
     @Test func anOpenCreateRowDoesNotPullTheListBack() async throws {
-        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - ShellApp.titleRow - 4)
+        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
         defer { window.orderOut(nil) }
         view.shown()
         #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
@@ -146,7 +146,7 @@ import Testing
     /// move in a pass at the list's top, as the field is given the keys (macOS 15, CI on 64d6c4775),
     /// is made in `RowsTests.whatShowsStaysAcrossAnApply` at rest.
     @Test func theCreateRowOpensAtTheTopThoughTheTablesLayoutMovesTheList() async throws {
-        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - ShellApp.titleRow - 4)
+        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
         defer { window.orderOut(nil) }
         view.shown()
         #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
@@ -184,7 +184,7 @@ import Testing
             try #require(WorkspacesViewTests.page(names.map { WorkspaceRow(name: $0, instance: "harbor-" + $0, state: .known(.running), owner: "uday") }))
         }
         let names = (1 ... 30).map { String(format: "ws-%02d", $0) }
-        let (project, window) = try WorkspacesViewTests.project(width: 1024 - ShellApp.titleRow - 4 - LeftPanel.width.standard)
+        let (project, window) = try WorkspacesViewTests.project(width: 1024 - Rail.width - 4 - LeftPanel.width.standard)
         defer { window.orderOut(nil) }
         project.render(try page(names))
         let top = try Self.topMoved(project.list, down: 300) { project.render(try page(["ws-00"] + names)) }
@@ -201,7 +201,7 @@ import Testing
             try #require(WorkspacesViewTests.page(names.map { WorkspaceRow(name: $0, instance: "harbor-" + $0, state: .known(.running), owner: "uday") }))
         }
         let names = (1 ... 30).map { String(format: "ws-%02d", $0) }
-        let (project, window) = try WorkspacesViewTests.project(width: 1024 - ShellApp.titleRow - 4 - LeftPanel.width.standard)
+        let (project, window) = try WorkspacesViewTests.project(width: 1024 - Rail.width - 4 - LeftPanel.width.standard)
         defer { window.orderOut(nil) }
         project.render(try page(names))
         let scroll = try #require(project.list.enclosingScrollView)
@@ -217,7 +217,7 @@ import Testing
     /// A refresh leaves the list where the person scrolled it, the chosen row out of view: the
     /// choice is kept where it stands, not scrolled back to.
     @Test func aRefreshLeavesTheChosenRowWhereItWasScrolledAway() async throws {
-        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - ShellApp.titleRow - 4)
+        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
         defer { window.orderOut(nil) }
         view.shown()
         #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
@@ -296,7 +296,7 @@ import Testing
         func page(_ count: Int, refused: String? = nil) throws -> WorkspacesModel.Page {
             try #require(WorkspacesViewTests.page((1 ... count).map { WorkspaceRow(name: String(format: "ws-%02d", $0), instance: String(format: "harbor-ws-%02d", $0), state: .known(.running), owner: "uday") }, refused: refused))
         }
-        let (project, window) = try WorkspacesViewTests.project(width: 1024 - ShellApp.titleRow - 4 - LeftPanel.width.standard)
+        let (project, window) = try WorkspacesViewTests.project(width: 1024 - Rail.width - 4 - LeftPanel.width.standard)
         defer { window.orderOut(nil) }
         project.render(try page(3))
         project.layoutSubtreeIfNeeded()
@@ -308,7 +308,7 @@ import Testing
     /// R2-1: a half-typed name survives the create row being scrolled out of the window and back
     /// (the list makes only the rows on screen): the field holds the whole name and the keys.
     @Test func aHalfTypedNameSurvivesScrollingAwayAndBack() async throws {
-        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - ShellApp.titleRow - 4)
+        let (view, window) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
         defer { window.orderOut(nil) }
         view.shown()
         #expect(await RunnerTabTests.until { view.text.contains("ws-30") }, "\(view.text)")
@@ -333,7 +333,7 @@ import Testing
         defer { fewWindow.orderOut(nil) }
         few.layoutSubtreeIfNeeded()
         #expect(few.project.listScroll?.verticalScrollElasticity == NSScrollView.Elasticity.none, "three rows that fit bounce in their frame")
-        let (many, manyWindow) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - ShellApp.titleRow - 4)
+        let (many, manyWindow) = try WorkspacesViewTests.view(RecordedServer([try Exchange("projects"), try Self.rows(30)]), width: 1024 - Rail.width - 4)
         defer { manyWindow.orderOut(nil) }
         many.shown()
         #expect(await RunnerTabTests.until { many.text.contains("ws-30") }, "\(many.text)")
@@ -349,7 +349,7 @@ import Testing
         func best(_ count: Int) throws -> (time: Duration, made: Int, words: Int) {
             let rows = (1 ... count).map { WorkspaceRow(name: String(format: "ws-%03d", $0), instance: String(format: "harbor-ws-%03d", $0), state: .known(.running), owner: $0.isMultiple(of: 2) ? "ana" : "uday") }
             let page = try #require(WorkspacesViewTests.page(rows))
-            let (project, window) = try WorkspacesViewTests.project(width: 1024 - ShellApp.titleRow - 4 - LeftPanel.width.standard)
+            let (project, window) = try WorkspacesViewTests.project(width: 1024 - Rail.width - 4 - LeftPanel.width.standard)
             defer { window.orderOut(nil) }
             project.render(page)
             project.layoutSubtreeIfNeeded()
@@ -577,7 +577,7 @@ import Testing
     /// r3-3: an owner whose account is not active fits the owner's 104 pt column, never cut.
     @Test func anInactiveOwnerFitsItsColumn() throws {
         let page = try #require(WorkspacesViewTests.page([WorkspaceRow(name: "gone", instance: "harbor-gone", state: .known(.stopped), owner: WorkspaceRow.removedOwner)], for: WorkspacesViewTests.ana))
-        let (project, window) = try WorkspacesViewTests.project(width: 1024 - ShellApp.titleRow - 4 - LeftPanel.width.standard)
+        let (project, window) = try WorkspacesViewTests.project(width: 1024 - Rail.width - 4 - LeftPanel.width.standard)
         defer { window.orderOut(nil) }
         project.render(page)
         project.layoutSubtreeIfNeeded()

@@ -590,7 +590,7 @@ actor Desk: Transport {
     /// At the least window every row's detail is one line.
     @Test func everyRowsDetailIsOneLineAtTheLeastWindow() async throws {
         let desk = try Desk(Self.goldens)
-        let (pane, window) = try await Self.signedIn(desk, width: ShellApp.leastFrame.width - ShellApp.titleRow - 4)
+        let (pane, window) = try await Self.signedIn(desk, width: ShellApp.leastFrame.width - Rail.width - 4)
         defer { window.orderOut(nil) }
         let font = NSFont.systemFont(ofSize: Look.Step.footnote.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
         let rows = try Self.rows(pane)
@@ -1088,7 +1088,7 @@ actor Desk: Transport {
     @Test func nothingInTheViewIsOutOfReach() async throws {
         var faults: [String] = []
         for size in UserMenuTests.sizes {
-            let width = Double(size.width) - ShellApp.titleRow - 4
+            let width = Double(size.width) - Rail.width - 4
             let (pane, window) = try await Self.signedIn(try Desk(Self.goldens + ["refusal-conflict-passkey-current"]), width: width)
             _ = try await Self.removed("Sail for Mac", in: pane)
             pane.layoutSubtreeIfNeeded()
@@ -1202,7 +1202,7 @@ actor Desk: Transport {
     @Test(arguments: ["connected", "ends soon", "ended"], [false, true])
     func atTheLeastWindowEveryRowIsReadWhole(_ state: String, _ rightToLeft: Bool) async throws {
         let host = try ControlPlane(address: "https://sail.standardapplied.com")
-        let width = Double(ShellApp.leastFrame.width) - ShellApp.titleRow - 4, lasts = state == "ends soon" ? 2 * 86_400 + 600 : Self.month
+        let width = Double(ShellApp.leastFrame.width) - Rail.width - 4, lasts = state == "ends soon" ? 2 * 86_400 + 600 : Self.month
         let (pane, window) = try await Self.signedIn(try Desk(Self.goldens), lasts: lasts, at: host)
         defer { window.orderOut(nil) }
         if state == "ended" {

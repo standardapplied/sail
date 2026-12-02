@@ -46,7 +46,7 @@ import Testing
     }
 
     /// The narrowest card: the window's least 480 pt, less the rail and the card's margins.
-    static let narrowestCard = 480.0 - ShellApp.titleRow - 4
+    static let narrowestCard = 480.0 - Rail.width - 4
 
     /// A project view alone, `width` wide, in a window that is key when `key` says.
     static func project(width: Double, key: Bool = false) throws -> (ProjectView, NSWindow) {
@@ -381,7 +381,7 @@ import Testing
             WorkspaceRow(name: long, instance: "harbor-" + long, state: .known(.error), owner: "uday"),
             WorkspaceRow(name: "x" + long.dropFirst(), instance: "harbor-x", state: .known(.stopped), owner: handle),
         ]))
-        let drive = 1024.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard
+        let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         for (width, narrow) in [(Self.narrowestCard, true), (ProjectView.wide, false), (drive, false)] {
             let (project, window) = try Self.project(width: width)
             defer { window.orderOut(nil) }
@@ -477,7 +477,7 @@ import Testing
         try #require(name.count == 240)
         let deep = LocalWorkspace(path: "/Users/ud/deep", name: "deep", shownPath: name, isHome: false, presence: .found)
         let font = NSFont.systemFont(ofSize: Look.Step.callout.points), line = Double(NSLayoutManager().defaultLineHeight(for: font))
-        for width in [1276.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard, 1024 - ShellApp.titleRow - 4 - LeftPanel.width.standard, Self.narrowestCard] {
+        for width in [1276.0 - Rail.width - 4 - LeftPanel.width.standard, 1024 - Rail.width - 4 - LeftPanel.width.standard, Self.narrowestCard] {
             let (local, shown) = try Self.local(width: width, Self.shells, workspace: deep)
             defer { shown.orderOut(nil) }
             let skeleton = local.skeleton, lede = skeleton.lede, words = skeleton.words.frame, buttons = skeleton.buttons.frame
@@ -606,7 +606,7 @@ import Testing
     @Test func longHandlesStayInTheirColumn() throws {
         let handle = String(repeating: "k", count: 63)
         let page = try #require(Self.page([WorkspaceRow(name: "quay", instance: "harbor-quay", state: .known(.running), owner: handle)]))
-        let drive = 1024.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard
+        let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         for width in [ProjectView.wide, drive] {
             let (project, window) = try Self.project(width: width)
             defer { window.orderOut(nil) }
@@ -1010,7 +1010,7 @@ import Testing
     /// where New Workspace ends. Account alone is a column at most 720 pt wide, centred.
     @Test func aWorkspacesPageTakesTheWidthAndAccountIsACentredColumn() async throws {
         for window in [1024.0, 1276, 1600] {
-            let width = window - ShellApp.titleRow - 4
+            let width = window - Rail.width - 4
             let server = RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")])
             let locals = try LocalWorkspacesViewTests.locals()
             let (view, shown) = try Self.view(server, width: width, locals: locals)
@@ -1074,7 +1074,7 @@ import Testing
     @Test func aWorkspacesRowsAreWholeAndClearOfTheirActions() throws {
         let noon = Calendar.current.startOfDay(for: Date(timeIntervalSinceReferenceDate: 0)).addingTimeInterval((12 * 60 + 59) * 60)
         let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: WorkbenchView.said(.ended("exited(255)"), at: noon))]
-        let drive = 1024.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard
+        let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         for (width, narrow) in [(drive, false), (Self.narrowestCard, true)] {
             let (local, window) = try Self.local(width: width, Self.shells)
             defer { window.orderOut(nil) }
@@ -1108,7 +1108,7 @@ import Testing
     @Test func aLongEndingIsCutInTheStatesColumn() throws {
         let long = WorkbenchView.said(.hostRestarted, at: Calendar.current.startOfDay(for: Date(timeIntervalSinceReferenceDate: 0)).addingTimeInterval((12 * 60 + 7) * 60))
         let sessions = Self.shells + [LocalSession(pane: PaneID(3), title: "sail 3", ended: long)]
-        let (local, window) = try Self.local(width: 1024.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard, sessions)
+        let (local, window) = try Self.local(width: 1024.0 - Rail.width - 4 - LeftPanel.width.standard, sessions)
         defer { window.orderOut(nil) }
         let column = LocalWorkspaceView.stateColumn(look: local.look)
         var starts: [Double] = []
@@ -1146,7 +1146,7 @@ import Testing
     /// actions stand at the row's left, then the state, and the title at the right, each as wide as
     /// left to right.
     @Test func aWorkspacesRowIsMirroredRightToLeft() throws {
-        let drive = 1024.0 - ShellApp.titleRow - 4 - LeftPanel.width.standard
+        let drive = 1024.0 - Rail.width - 4 - LeftPanel.width.standard
         func tree(_ view: NSView) -> [NSView] {
             [view] + view.subviews.flatMap(tree)
         }
