@@ -358,11 +358,18 @@ extension ControlsTests {
 
     /// The words' capitals, and the key's beside them, stand on the card's middle: as much card over
     /// their ink as under it, within half a pixel, at 1x and 2x in both looks, with a key and without.
-    @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0], [nil, "R"] as [String?])
-    func theWordsStandMidCard(_ name: (String, Look), _ scale: Double, _ hint: String?) throws {
-        let look = name.1, was = TooltipChip.serif
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
+    func theWordsStandMidCard(_ name: (String, Look), _ scale: Double) throws {
+        let was = TooltipChip.serif
         TooltipChip.serif = try TitleFont(directory: ControlsTests.fonts)
         defer { TooltipChip.serif = was }
+        for hint in [nil, "R"] {
+            try standsMidCard(name, scale, hint: hint)
+        }
+    }
+
+    private func standsMidCard(_ name: (String, Look), _ scale: Double, hint: String?) throws {
+        let look = name.1
         let chip = TooltipChip("HELIX", hint: hint, look: look, mono: try ControlsTests.mono())
         let image = try #require(Backdrop(NSColor(Tint(look.canvas)), holding: chip).drawn(scale: scale))
         let ground = try #require(NSColor(TooltipStyle.ground(look)).usingColorSpace(.sRGB))
