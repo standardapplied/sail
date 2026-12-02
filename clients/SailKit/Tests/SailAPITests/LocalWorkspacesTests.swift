@@ -27,7 +27,7 @@ func suite() throws -> UserDefaults {
         let disk = Scratch(), defaults = try suite()
         let home = disk.folder("home/ud")
         let list = LocalWorkspaces(home: home, defaults: defaults)
-        #expect(list.all.map(\.name) == ["Home"] && list.homeWorkspace.isHome && list.homeWorkspace.shownPath == "~")
+        #expect(list.all.map(\.name) == ["Home"] && list.homeWorkspace.isHome && list.homeWorkspace.shownPath == home)
         for name in ["sail", "Notes", "attic", "notes2", "notes10"] {
             _ = try await list.add(disk.folder("home/ud/workspace/\(name)"))
         }
@@ -495,7 +495,8 @@ func suite() throws -> UserDefaults {
         let home = disk.folder("home")
         let list = LocalWorkspaces(home: home, defaults: try suite())
         let sail = try await list.add(disk.folder("home/workspace/sail")).workspace
-        #expect(LocalWords.bar(sail) == "sail · ~/workspace/sail" && LocalWords.bar(list.homeWorkspace) == "Home · ~")
+        #expect(LocalWords.bar(sail) == "sail · ~/workspace/sail" && LocalWords.bar(list.homeWorkspace) == "Home · \(home)")
+        #expect(LocalWords.place(sail) == "~/workspace/sail" && LocalWords.place(list.homeWorkspace) == "Your home folder")
         #expect(LocalWords.addWorkspace == "Add Workspace" && LocalWords.add == "Add")
     }
 }

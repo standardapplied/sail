@@ -623,7 +623,11 @@ extension Driver {
         if let asked = step.addWorkspace {
             let folder = local(asked)
             pane.chooseFolder = { _, _, answer in answer(folder) }
-            guard await click(pane.panel.addWorkspace, at: NSPoint(x: pane.panel.addWorkspace.bounds.midX, y: pane.panel.addWorkspace.bounds.midY)) else { return (false, "Add Workspace could not be clicked") }
+            let head = pane.panel.addWorkspace.superview?.superview
+            head.map { Hover.put(over: $0, true) }
+            let clicked = await click(pane.panel.addWorkspace, at: NSPoint(x: pane.panel.addWorkspace.bounds.midX, y: pane.panel.addWorkspace.bounds.midY))
+            head.map { Hover.put(over: $0, false) }
+            guard clicked else { return (false, "Add Workspace could not be clicked") }
             let chosen = await waitUntil(step.seconds ?? 10) { pane.panel.list.chosen == folder && pane.local.workspaceName != nil }
             return (chosen, "chosen: \(pane.panel.list.chosen ?? "none"); this Mac's: \(pane.locals.all.map(\.name)); the pane says: " + pane.text.replacingOccurrences(of: "\n", with: " | "))
         }
@@ -799,6 +803,7 @@ extension Driver {
         }
         if let asked = step.panelPlus, asked.hasPrefix("~") {
             let folder = local(asked), bench = shell.thisMac
+            list.point(at: folder)
             guard cell(folder)?.plus != nil else { return (false, "\(asked) shows no +; this Mac's: \(pane.locals.all.map(\.name))") }
             let tabs = bench.model.tabs.count
             let clicked = await clickWhenReached { cell(folder)?.plus.map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }
@@ -810,6 +815,7 @@ extension Driver {
         }
         if let id = step.panelPlus {
             let parts = id.split(separator: "/").map(String.init)
+            list.point(at: id)
             guard parts.count == 2, panel.plus(parts[0], parts[1]) != nil else { return (false, "\(id) shows no +; the panel's rows: \(rows())") }
             let clicked = await clickWhenReached { panel.plus(parts[0], parts[1]).map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }
             guard clicked else { return (false, "\(id)'s + could not be clicked") }
