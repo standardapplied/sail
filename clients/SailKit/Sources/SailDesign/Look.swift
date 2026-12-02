@@ -63,7 +63,9 @@ public struct Look: Equatable, Sendable {
     /// while something loads: Mast's `--surface-hover`.
     public let fillHover: Tint
     public private(set) var focusHalo: Tint
-    /// Under selected text, in fields and in the terminal: the accent's one tint besides the halo.
+    /// Under selected text in every text view, field and the terminal, which draw it in `text`:
+    /// the accent's one tint besides the halo, never the system's blue. 13.7:1 in light, 10.5:1 in
+    /// dark, over the surface.
     public let textSelection: Tint
     public let error: RGB
     public let errorHover: RGB
@@ -80,7 +82,7 @@ public struct Look: Equatable, Sendable {
         textSecondary: Tint(0xF6F1E9, alpha: 0.78), textTertiary: Tint(0xF6F1E9, alpha: 0.55), separator: Tint(0xF6F1E9, alpha: 0.14),
         separatorStrong: Tint(0xF6F1E9, alpha: 0.24), gridLine: Tint(0xF6F1E9, alpha: 0.07), accent: RGB(0xFC4926), accentHover: RGB(0xFF7350),
         accentPressed: RGB(0xE23E1D), onAccent: RGB(0x0A0E11),
-        fillPressed: Tint(0xF6F1E9, alpha: 0.10), fillHover: Tint(0xF6F1E9, alpha: 0.06), focusHalo: Tint(0xFC4926, alpha: 0.55), textSelection: Tint(0xFC4926, alpha: 0.30), error: RGB(0xF2788D), errorHover: RGB(0xD06779),
+        fillPressed: Tint(0xF6F1E9, alpha: 0.10), fillHover: Tint(0xF6F1E9, alpha: 0.06), focusHalo: Tint(0xFC4926, alpha: 0.55), textSelection: Tint(0xFC4926, alpha: 0.32), error: RGB(0xF2788D), errorHover: RGB(0xD06779),
         errorPressed: RGB(0xB35968), onError: RGB(0x0A0E11),
         warning: RGB(0xD08FA6), success: RGB(0x86B89A), info: RGB(0x7FBFCA), ink: RGB(0xF6F1E9), onInk: RGB(0x0A0E11)
     ).withTerminalInk()
@@ -91,7 +93,7 @@ public struct Look: Equatable, Sendable {
         gridLine: Tint(0x0E1217, alpha: 0.06), accent: RGB(0xFC4926), accentHover: RGB(0xD73626), accentPressed: RGB(0xB92C1E),
         onAccent: RGB(0xFFFFFF),
         fillPressed: Tint(0x0E1217, alpha: 0.09), fillHover: Tint(0x0E1217, alpha: 0.05), focusHalo: Tint(0xFC4926, alpha: 0.42),
-        textSelection: Tint(0xFC4926, alpha: 0.20), error: RGB(0xB91C3C), errorHover: RGB(0x9F1834), errorPressed: RGB(0x89152C), onError: RGB(0xFFFFFF), warning: RGB(0x9D4260), success: RGB(0x256E4A),
+        textSelection: Tint(0xFC4926, alpha: 0.24), error: RGB(0xB91C3C), errorHover: RGB(0x9F1834), errorPressed: RGB(0x89152C), onError: RGB(0xFFFFFF), warning: RGB(0x9D4260), success: RGB(0x256E4A),
         info: RGB(0x17646F), ink: RGB(0x0E1217), onInk: RGB(0xF8FAFC)
     ).withTerminalInk()
 
@@ -112,6 +114,12 @@ public struct Look: Equatable, Sendable {
     /// grey; in dark more, as the paper ink on the near-black canvas needs it to stand off the card.
     public var chromeInk: Double {
         palette.isDark ? 0.07 : 0.04
+    }
+
+    /// Under selected text in a view without the keys or a window in the back: the same tint at half
+    /// the strength, as the system quietens its own.
+    public var textSelectionQuiet: Tint {
+        Tint(textSelection.rgb, alpha: textSelection.alpha / 2)
     }
 
     /// What is turned over to ink: the text's own ink as a ground, and the paper's warm white on it.

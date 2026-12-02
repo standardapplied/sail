@@ -245,7 +245,7 @@ public final class SailTextField: NSView {
             .font: NSFont.systemFont(ofSize: size.text), .foregroundColor: NSColor(look.textTertiary), .paragraphStyle: style,
         ])
         if let editor = field.currentEditor() as? NSTextView {
-            editor.selectedTextAttributes = [.backgroundColor: NSColor(look.textSelection), .foregroundColor: NSColor(look.text)]
+            editor.paintSelection(look)
             editor.insertionPointColor = NSColor(Tint(look.accent))
         }
         needsDisplay = true

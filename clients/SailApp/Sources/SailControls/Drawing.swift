@@ -36,6 +36,30 @@ public enum KeyHolder {
     }
 }
 
+extension NSTextView {
+    /// Selected text drawn as the look's: the text's ink on the accent's tint, never the system's
+    /// blue, and on its quiet form where AppKit would draw its grey.
+    public func paintSelection(_ look: Look) {
+        selectedTextAttributes = [.backgroundColor: NSColor(look.textSelection), .foregroundColor: NSColor(look.text)]
+        if textLayoutManager == nil { (layoutManager as? SelectionLayout)?.quiet = NSColor(look.textSelectionQuiet) }
+    }
+}
+
+/// A TextKit 1 layout that draws a selection without the keys (a view not first responder, a
+/// window in the back) on the look's quiet tint: AppKit ignores `selectedTextAttributes` there and
+/// fills its own grey, set as the fill before it is asked.
+public final class SelectionLayout: NSLayoutManager {
+    var quiet: NSColor?
+
+    override public func fillBackgroundRectArray(_ rects: UnsafePointer<NSRect>, count: Int, forCharacterRange range: NSRange, color: NSColor) {
+        guard let quiet, [NSColor.unemphasizedSelectedContentBackgroundColor, .unemphasizedSelectedTextBackgroundColor].contains(color) else {
+            return super.fillBackgroundRectArray(rects, count: count, forCharacterRange: range, color: color)
+        }
+        quiet.setFill()
+        super.fillBackgroundRectArray(rects, count: count, forCharacterRange: range, color: quiet)
+    }
+}
+
 /// A watch on what holds a window's keys (``KeyHolder``): it tells whenever the window becomes or
 /// ceases to be key, or its first responder changes (once AppKit has recorded it), watching only
 /// the window last given it.

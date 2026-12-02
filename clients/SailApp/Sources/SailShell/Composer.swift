@@ -74,7 +74,7 @@ final class ComposerView: NSView {
         field.textColor = NSColor(ink.look.text)
         field.insertionPointColor = NSColor(ink.look.accent)
         field.typingAttributes = [.font: ink.bodyFont, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: Self.lines(ink)]
-        field.selectedTextAttributes = [.backgroundColor: NSColor(ink.look.textSelection)]
+        field.paintSelection(ink.look)
         field.delegate = self
         fieldScroll.documentView = field
         fieldScroll.hasVerticalScroller = true

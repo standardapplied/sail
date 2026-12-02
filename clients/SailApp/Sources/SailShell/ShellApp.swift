@@ -47,6 +47,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let root = NSView()
     private let content = NSView()
     private var appearanceWatch: NSKeyValueObservation?
+    private var editorWatch: NSKeyValueObservation?
     private var contrastWatch: (any NSObjectProtocol)?
     private let titleBarRow = NSTitlebarAccessoryViewController()
     private let band = NSToolbar(identifier: "sh.standardapplied.sail.band")
@@ -430,6 +431,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func apply(_ look: Look) {
         self.look = look
         window.backgroundColor = NSColor(look.canvas)
+        paintFieldEditor()
         cardEdge.look = look
         userMenu.look = look
         rail.look = look
@@ -626,6 +628,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The band, the rail and the card's margin are one chrome surface: the grey ground the paper
     /// card stands on, outlined in dark.
+    /// The window's field editor, under every field and selectable label: AppKit sets it up in the
+    /// system's selection colours each time a field takes the keys, so it is painted once it has.
+    private func paintFieldEditor() {
+        guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+        editor.paintSelection(look)
+    }
+
     private func paintChrome() {
         root.layer?.backgroundColor = NSColor(look.chrome).cgColor
     }
@@ -661,6 +670,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.minSize = NSSize(width: Self.leastFrame.width, height: Self.leastFrame.height - Self.toolbarRow)
         window.delegate = self
         window.isReleasedWhenClosed = false
+        editorWatch = window.observe(\.firstResponder) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.paintFieldEditor() }
+        }
         apply(look)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden

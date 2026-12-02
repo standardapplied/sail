@@ -304,7 +304,7 @@ import Testing
     @Test func inlineCodeIsWashedAroundItsGlyphs() throws {
         let ink = try Self.ink
         for markdown in ["Run `BerthTest` now", "`BerthTest` checks sizes"] {
-            let text = MessageText(ink.inline(markdown, ink.bodyFont, ink: Look.light.text))
+            let text = MessageText(ink.inline(markdown, ink.bodyFont, ink: Look.light.text), look: ink.look)
             _ = text.fit(400)
             let layout = try #require(text.layoutManager), container = try #require(text.textContainer), string = text.string as NSString
             let code = string.range(of: "BerthTest"), glyphs = layout.glyphRange(forCharacterRange: code, actualCharacterRange: nil)
