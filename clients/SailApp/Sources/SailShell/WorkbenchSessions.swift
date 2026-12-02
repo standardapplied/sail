@@ -278,6 +278,7 @@ extension WorkbenchView {
     func sayEmpty(_ empty: EmptyCard) {
         self.empty = empty
         apply()
+        if model.tabs.isEmpty { showAsked() }
     }
 
     /// What the empty card says while no tab is open: nothing open, by how the person works, or

@@ -14,6 +14,7 @@ extension WorkbenchView {
         let id = model.newChat(in: place, agent: agent)
         if let pane = model.panes[id], makeChat(pane) == nil { model.close(id) }
         apply()
+        showAsked()
         chats[id]?.focusField()
     }
 

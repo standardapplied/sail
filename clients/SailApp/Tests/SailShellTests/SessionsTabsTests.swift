@@ -635,6 +635,61 @@ import Testing
         #expect(ReattachTests.runnerSessions(bench) == [name], "Open did not open the terminal detached here")
     }
 
+    /// Every way from Workspaces to a session selects its tab before Sessions shows: from another
+    /// tab in front, a workspace's Open (which waits on the runner's listing), New Session's Start,
+    /// New Shell, a shell row's Open pressed and the Window menu's item each land on their own tab,
+    /// and neither the showing of Sessions nor any frame drawn on the way has another selected.
+    @Test func everyWayToASessionShowsItsOwnTabAndNoOther() async throws {
+        let (door, runner) = (try FakeRunnerDoor(thisMac: true), try FakeRunnerDoor(person: "uday"))
+        defer { door.stop(); runner.stop() }
+        let shell = try await LocalWorkspacesViewTests.shell(door)
+        shell.window.orderFront(nil)
+        defer { shell.window.orderOut(nil) }
+        let bench = shell.thisMac, view = shell.workspaces, home = bench.locals.home, tickets = DoorTickets(runner)
+        bench.signedIn = { ("uday", tickets) }
+        bench.openShell(in: home)
+        try #require(await RunnerTabTests.until(10) { door.sessions.count == 1 && shell.rail.selected == .sessions }, "the first shell never showed")
+        let first = try #require(bench.model.selected)
+        var seen: [TabID?] = []
+        bench.showing = { seen.append($0) }
+        func lands(_ way: String, on asked: () -> TabID?, _ act: () throws -> Void) async throws {
+            shell.select(.workspaces)
+            bench.change { $0.select(first) }
+            seen = []
+            try act()
+            let landed = await RunnerTabTests.until(10) {
+                shell.window.displayIfNeeded()
+                return shell.rail.selected == .sessions && asked().map { $0 != first && $0 == bench.model.selected } == true
+            }
+            #expect(landed, "\(way) never landed: \(String(describing: bench.model.selected)) selected")
+            #expect(!seen.isEmpty && seen.allSatisfy { $0 == bench.model.selected }, "\(way) showed \(seen), not only \(String(describing: bench.model.selected))")
+        }
+        let count = { bench.model.tabs.count }
+        var before = count()
+        let newest = { count() > before ? bench.model.tabs.last?.id : nil }
+        try await lands("Open", on: newest) { view.onOpen("harbor", "dock") }
+        let opened = try #require(bench.model.selected)
+        before = count()
+        try await lands("Start", on: newest) { view.onStart(nil, "harbor", "dock") }
+        before = count()
+        try await lands("New Shell", on: newest) { view.onLocal(.newShell(home)) }
+        let shellTab = try #require(bench.model.selected), pane = try #require(bench.model.selectedTab?.focused)
+        try await lands("a row's Open", on: { shellTab }) {
+            view.panel.onChoose(home)
+            view.local.layoutSubtreeIfNeeded()
+            view.local.list.point(at: LocalWorkspaceView.rowID(pane))
+            view.local.layoutSubtreeIfNeeded()
+            let row = try #require(view.local.list.row(LocalWorkspaceView.rowID(pane))?.view, "Home lists no row for the second shell")
+            row.layoutSubtreeIfNeeded()
+            try NewSessionPanelTests.press(WorkspacesViewTests.found(SailButton.self, in: row).first { $0.title == "Open" && !$0.isHiddenOrHasHiddenAncestor })
+        }
+        try await lands("the Window menu", on: { opened }) {
+            let item = NSMenuItem()
+            item.representedObject = opened
+            bench.selectTab(item)
+        }
+    }
+
     /// A chat that ends on its own, its tab left open, has its workspace counted again.
     @Test func aChatEndingOnItsOwnIsCountedAgain() async throws {
         let desk = try ChatDesk()
