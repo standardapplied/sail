@@ -16,7 +16,7 @@ import SailLook
 /// place.
 @MainActor
 final class ComposerView: NSView {
-    static let width = 548.0, foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 16.0, top: 14.0, bottom: 4.0), bar = 40.0, least = 40.0
+    static let foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 16.0, top: 14.0, bottom: 4.0), bar = 40.0, least = 40.0
     /// The box's corners, and the room its foot's controls keep from its sides and its bottom.
     static let radius = 16.0, edge = 8.0
     /// The margin the composer keeps around its box.
@@ -168,8 +168,7 @@ final class ComposerView: NSView {
     /// at its lines (at least 40 pt), the bar; its margin around the box. Once the chat
     /// ended, its line alone in the eyebrow's capitals, set apart as a divider across the column.
     func fit(_ width: Double) -> Double {
-        let boxWidth = min(Self.width, max(0, width - 2 * Self.room))
-        let start = (width - boxWidth) / 2
+        let boxWidth = max(0, width - 2 * Self.room), start = Self.room
         var y = Self.room
         divider = nil
         if !notice.isHidden {

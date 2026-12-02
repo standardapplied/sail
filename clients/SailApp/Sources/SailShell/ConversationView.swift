@@ -3,10 +3,10 @@ import SailChat
 import SailControls
 import SailLook
 
-/// The conversation: a document of row views in a scroll view, in a column at most 600 pt wide and
-/// centred, its rows at its foot while they are fewer than fill it (frame 1a). Only the rows in
-/// sight, and a screen above and below, have views: every other row is a height, measured once it
-/// was in sight and estimated before, so ten thousand rows cost what a screen of them costs.
+/// The conversation: a document of row views in a scroll view, in the chat's column (``ChatColumn``),
+/// its rows at its foot while they are fewer than fill it (frame 1a). Only the rows in sight, and a
+/// screen above and below, have views: every other row is a height, measured once it was in sight
+/// and estimated before, so ten thousand rows cost what a screen of them costs.
 /// Drawn from the model's rows appended and changed since it last drew. At the bottom it stays
 /// pinned to the newest line; scrolled up it stays where the person is, the first row in sight
 /// held in place while rows above it are measured, and Jump to Latest floats over its foot, raised
@@ -15,9 +15,7 @@ import SailLook
 /// scrolls and rows that grow, come or go, answers the pointer where it now is.
 @MainActor
 final class ConversationView: NSView {
-    static let column = 600.0, side = 26.0, narrowSide = 14.0, top = 20.0, bottom = 6.0, gap = 12.0, toolGap = 1.0
-    /// At most this narrow, the column takes the full width at its narrow side margins (4o).
-    static let narrow = 480.0
+    static let top = 20.0, bottom = 6.0, gap = 12.0, toolGap = 1.0
 
     static let fade = 28.0
     /// How far Jump to Latest floats above the pane's bottom edge.
@@ -88,13 +86,6 @@ final class ConversationView: NSView {
 
     override var isFlipped: Bool {
         true
-    }
-
-    /// The column's width in a view `width` wide, and where it starts.
-    static func column(in width: Double) -> (start: Double, width: Double) {
-        let side = width <= narrow ? narrowSide : Self.side
-        let column = max(0, min(Self.column, width) - 2 * side)
-        return ((width - column) / 2, column)
     }
 
     /// Painted in `ink`'s look: every row view made again where it is, its height kept, so the
@@ -217,7 +208,7 @@ final class ConversationView: NSView {
     /// Only the working line's time changed.
     func tick(_ said: ChatConversation.Working, now: Date) {
         working.show(said, now: now)
-        _ = working.fit(Self.column(in: Double(bounds.width)).width)
+        _ = working.fit(ChatColumn(pane: Double(bounds.width)).width)
     }
 
     private func showPending(_ texts: [String]) {
@@ -263,7 +254,7 @@ final class ConversationView: NSView {
         laying = true
         defer { laying = false }
         let before = placement
-        let (start, width) = Self.column(in: Double(bounds.width))
+        let column = ChatColumn(pane: Double(bounds.width)), start = column.start, width = column.width
         if width != fitted {
             fitted = width
             measured = measured.map { _ in false }

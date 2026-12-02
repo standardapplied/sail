@@ -153,6 +153,10 @@ import Testing
         #expect(table.text.string.components(separatedBy: "\n") == ["\tTEST\tCOVERS", "\t1\t2", "\t3\t4"], "a row came back doubled: \(table.text.string)")
     }
 
+    /// A reply of every kind of block: a code block, a table, a rule, a one-line paragraph, a
+    /// heading, a list and a quote.
+    static let everyBlock = "Berths.\n\n# Berths\n\n```swift\nlet berth = 1\n```\n\n| Test | Covers |\n| - | - |\n| BerthTest | sizes |\n\n---\n\n- one\n- two\n\n> quoted\n\nDone."
+
     /// A reply's blocks take the column's width each time it changes, narrower and wider: a code
     /// block's box with Copy inside it, a table, a rule, a one-line paragraph, a heading, a list
     /// and a quote.
@@ -161,13 +165,12 @@ import Testing
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
         try desk.append("message", to: Self.five, ["text": "Show the berths"])
-        let reply = "Berths.\n\n# Berths\n\n```swift\nlet berth = 1\n```\n\n| Test | Covers |\n| - | - |\n| BerthTest | sizes |\n\n---\n\n- one\n- two\n\n> quoted\n\nDone."
-        try desk.append("text", to: Self.five, ["text": reply])
+        try desk.append("text", to: Self.five, ["text": Self.everyBlock])
         #expect(await RunnerTabTests.until { view.conversation.model.last == 7 })
         for width in [900.0, 420.0, 1100.0] {
             view.frame.size.width = width
             Self.settle(view)
-            let column = ConversationView.column(in: width).width
+            let column = ChatColumn(pane: width).width
             let row = try #require(view.rows.live.values.compactMap { $0 as? TextRow }.first)
             #expect(Set(row.blocks.views.map { "\(type(of: $0))" }) == ["Paragraph", "CodeBlock", "TableBlock", "RuleBlock", "ListBlock", "QuoteBlock"])
             for block in row.blocks.views {
@@ -960,8 +963,8 @@ import Testing
         view.stopFollowing()
     }
 
-    /// Scrolled up, a narrower window that rewraps every row above keeps the row at the top of the
-    /// view where it was.
+    /// Scrolled up, a pane made narrower or wider, the column rewrapping every row above, keeps the
+    /// row at the top of the view where it was.
     @Test func scrolledUpTheRowInSightStaysAsTheRowsAboveRewrap() async throws {
         let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
         for index in 1 ... 120 {
@@ -974,13 +977,15 @@ import Testing
         clip.scroll(to: NSPoint(x: 0, y: 2000))
         view.rows.scroll.reflectScrolledClipView(clip)
         Self.settle(view)
-        let top = Double(clip.bounds.minY) + 1
-        let (row, shown) = try #require(view.rows.live.first { Double($0.value.frame.minY) <= top && Double($0.value.frame.maxY) > top })
-        let offset = Double(clip.bounds.minY) - Double(shown.frame.minY)
-        view.frame.size.width = 420
-        Self.settle(view)
-        let after = try #require(view.rows.live[row], "the row in sight was let go")
-        #expect(abs(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) < 1, "the row in sight moved by \(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) pt")
+        for width in [420.0, 1900, 700, 1400, 900] {
+            let top = Double(clip.bounds.minY) + 1
+            let (row, shown) = try #require(view.rows.live.first { Double($0.value.frame.minY) <= top && Double($0.value.frame.maxY) > top })
+            let offset = Double(clip.bounds.minY) - Double(shown.frame.minY)
+            view.frame.size.width = width
+            Self.settle(view)
+            let after = try #require(view.rows.live[row], "the row in sight was let go at \(width) pt")
+            #expect(abs(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) < 1, "at \(width) pt the row in sight moved by \(Double(clip.bounds.minY) - Double(after.frame.minY) - offset) pt")
+        }
         view.stopFollowing()
     }
 
@@ -1073,20 +1078,86 @@ import Testing
         #expect(view.composer.placeholder.stringValue == "Ask Claude Code to change, explain or build something in harbor")
     }
 
-    /// The column is at most 600 pt and centred; at the least window the composer stays inside.
-    @Test(arguments: [480.0, 900.0, 1276.0, 1600.0])
-    func theColumnIsCentredAndBounded(_ width: Double) async throws {
-        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 600))
+    /// Where `part` stands across `pane`, its leading and trailing edges.
+    static func edges(of part: NSView, in pane: ChatPane) -> ClosedRange<Double> {
+        let frame = pane.convert(part.bounds, from: part)
+        return Double(frame.minX) ... Double(frame.maxX)
+    }
+
+    /// The conversation and the chat box stand in one column: the pane less 24 pt each side (16 at
+    /// the least pane), at most 760 pt, centred. Every row, every block of a reply and the chat
+    /// box's edges meet the column's to the half pixel.
+    @Test(arguments: [(400.0, 368.0), (480, 448), (481, 433), (700, 652), (1000, 760), (1400, 760), (1900, 760)])
+    func theConversationAndTheChatBoxShareOneCentredColumn(_ width: Double, _ wide: Double) async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: width, height: 2400))
         view.follow()
         #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("message", to: Self.five, ["text": "Show the berths"])
+        try desk.append("text", to: Self.five, ["text": Self.everyBlock])
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 7 })
         Self.settle(view)
-        let column = ConversationView.column(in: width)
-        #expect(column.width <= 600 - 2 * ConversationView.side + 0.5)
-        #expect(abs(column.start * 2 + column.width - width) < 0.5, "not centred")
+        let column = (width - wide) / 2 ... (width + wide) / 2
+        let near = { (edges: ClosedRange<Double>) in abs(edges.lowerBound - column.lowerBound) < 0.5 && abs(edges.upperBound - column.upperBound) < 0.5 }
+        let box = Self.edges(of: view.composer.box, in: view)
+        #expect(near(box), "at \(width) pt the chat box stands at \(box), the column at \(column)")
         for row in view.rows.live.values {
-            #expect(Double(row.frame.minX) >= column.start - 0.5 && Double(row.frame.maxX) <= column.start + column.width + 0.5)
+            #expect(near(Self.edges(of: row, in: view)), "at \(width) pt a \(type(of: row)) stands at \(Self.edges(of: row, in: view)), the column at \(column)")
         }
-        #expect(view.composer.frame.minX >= 0 && view.composer.frame.maxX <= width)
+        let reply = try #require(view.rows.live.sorted { $0.key < $1.key }.compactMap { $0.value as? TextRow }.last)
+        for block in reply.blocks.views {
+            #expect(near(Self.edges(of: block, in: view)), "at \(width) pt a \(type(of: block)) stands at \(Self.edges(of: block, in: view)), the column at \(column)")
+        }
         view.stopFollowing()
+    }
+
+    /// A person's message stands at the column's trailing edge, at most four fifths of it wide; a
+    /// short one hugs its words.
+    @Test func aPersonsMessageIsAtMostFourFifthsOfTheColumn() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: 1400, height: 1200))
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("message", to: Self.five, ["text": String(repeating: "Which berths are free tonight, and which are held? ", count: 8)])
+        try desk.append("message", to: Self.five, ["text": "Yes"])
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 7 })
+        Self.settle(view)
+        let said = view.rows.live.sorted { $0.key < $1.key }.compactMap { $0.value as? SaidRow }.suffix(2)
+        let (long, short) = try (#require(said.first), #require(said.last))
+        let column = 760.0, trailing = 700 + column / 2
+        #expect(abs(Self.edges(of: long.box, in: view).upperBound - trailing) < 0.5 && abs(Self.edges(of: short.box, in: view).upperBound - trailing) < 0.5)
+        #expect(long.box.frame.width == 608, "a long message is \(long.box.frame.width) pt wide in a \(column) pt column")
+        #expect(short.box.frame.width < 100, "a short message is \(short.box.frame.width) pt wide")
+        view.stopFollowing()
+    }
+
+    /// A pane whose width changes wraps each block of a reply once at its new column, and not at all
+    /// when the column stays as it was.
+    @Test func aWiderOrNarrowerPaneWrapsEachBlockOnce() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: 1000, height: 2400))
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        try desk.append("text", to: Self.five, ["text": Self.everyBlock])
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 6 })
+        Self.settle(view)
+        let reply = try #require(view.rows.live.sorted { $0.key < $1.key }.compactMap { $0.value as? TextRow }.last), blocks = reply.blocks.views.count
+        for (width, wraps) in [(700.0, blocks), (1400, blocks), (1900, 0), (1600, 0), (440, blocks), (1000, blocks)] {
+            let before = reply.blocks.layouts
+            view.frame.size.width = width
+            Self.settle(view)
+            #expect(view.rows.live.values.contains { $0 === reply }, "the reply was made again at \(width) pt")
+            #expect(reply.blocks.layouts - before == wraps, "at \(width) pt the reply's \(blocks) blocks were laid out \(reply.blocks.layouts - before) times")
+        }
+        view.stopFollowing()
+    }
+
+    /// A new chat's words and its chat box stand in the conversation's column.
+    @Test(arguments: [(438.0, 406.0), (1000, 760), (1728, 760)])
+    func aNewChatStandsInTheColumn(_ width: Double, _ wide: Double) throws {
+        let desk = try ChatDesk(), view = try Self.pane(desk, chat: nil, size: NSSize(width: width, height: 900))
+        Self.settle(view)
+        let column = (width - wide) / 2 ... (width + wide) / 2
+        for (name, part) in [("the words", view.empty.title), ("the chat box", view.composer.box)] as [(String, NSView)] {
+            let edges = Self.edges(of: part, in: view)
+            #expect(abs(edges.lowerBound - column.lowerBound) < 0.5 && abs(edges.upperBound - column.upperBound) < 0.5, "at \(width) pt \(name) stand at \(edges), the column at \(column)")
+        }
     }
 }

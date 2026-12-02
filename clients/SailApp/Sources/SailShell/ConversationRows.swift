@@ -34,11 +34,11 @@ class RowView: Fitted {
     }
 }
 
-/// The person's message: its words as typed, in a quiet 6 pt card on the right, at most 84% of the
+/// The person's message: its words as typed, in a quiet 6 pt card on the right, at most 80% of the
 /// column.
 @MainActor
 final class SaidRow: RowView {
-    static let padding = (x: 12.0, y: 9.0), share = 0.84
+    static let padding = (x: 12.0, y: 9.0), share = 0.8
 
     let text = MessageText(NSAttributedString())
     /// The card behind the words.
