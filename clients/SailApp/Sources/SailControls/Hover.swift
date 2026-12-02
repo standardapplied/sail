@@ -54,7 +54,7 @@ package final class Hover: NSView {
         nil
     }
 
-    /// The hover inside `control`, if it has one.
+    /// The control's own hover, the first made inside it, if it has one.
     package static func of(_ control: NSView) -> Hover? {
         control.subviews.lazy.compactMap { $0 as? Hover }.first
     }
@@ -92,10 +92,15 @@ package final class Hover: NSView {
     /// The pointer put over the middle of `control`'s area, or taken off it, by one that cannot move
     /// the real pointer: the drive, a test, a list that knows where the pointer is.
     package static func put(over control: NSView, _ over: Bool) {
-        guard let hover = of(control) else { return }
-        let area = hover.area?() ?? control.bounds
-        hover.placed = over
-        hover.set(over ? NSPoint(x: area.midX, y: area.midY) : nil, over: over)
+        of(control)?.put(over)
+    }
+
+    /// The pointer put over the middle of its control's area, or taken off it: as ``put(over:_:)``,
+    /// for a hover that is not its control's first (a tooltip's).
+    package func put(_ over: Bool) {
+        let area = area?() ?? control?.bounds ?? .zero
+        placed = over
+        set(over ? NSPoint(x: area.midX, y: area.midY) : nil, over: over)
     }
 
     /// The pointer put at `point` over `control`, in its own coordinates.

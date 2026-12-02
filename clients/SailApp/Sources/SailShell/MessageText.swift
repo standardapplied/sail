@@ -75,7 +75,6 @@ struct ChatInk {
             if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let url = (run.link ?? run.imageURL).flatMap(Self.opens) {
                 attributes[.link] = url
-                attributes[.toolTip] = url.absoluteString
                 attributes[.foregroundColor] = NSColor(look.accentText)
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
                 attributes[.underlineColor] = NSColor(Tint(look.accentText, alpha: 0.35))
@@ -182,6 +181,22 @@ final class MessageText: ArrowTextView {
         isHorizontallyResizable = false
         linkTextAttributes = [:]
         delegate = self
+        tip(parts: { [weak self] point in self?.link(at: point) })
+    }
+
+    /// The address of the link under `point`, in the view, and its words' box on that line: what
+    /// its tooltip says over it.
+    func link(at point: NSPoint) -> (words: String, box: NSRect)? {
+        guard let storage = textStorage, storage.length > 0, let layout = layoutManager, let container = textContainer else { return nil }
+        let origin = textContainerOrigin, at = NSPoint(x: Double(point.x) - Double(origin.x), y: Double(point.y) - Double(origin.y))
+        let glyph = layout.glyphIndex(for: at, in: container)
+        guard layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(at) else { return nil }
+        var range = NSRange()
+        guard let url = storage.attribute(.link, at: layout.characterIndexForGlyph(at: glyph), effectiveRange: &range) as? URL else { return nil }
+        var line = NSRange()
+        _ = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
+        let words = NSIntersectionRange(layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil), line)
+        return (url.absoluteString, layout.boundingRect(forGlyphRange: words, in: container).offsetBy(dx: origin.x, dy: origin.y))
     }
 
     func show(_ text: NSAttributedString) {

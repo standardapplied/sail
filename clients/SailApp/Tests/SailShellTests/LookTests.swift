@@ -114,8 +114,8 @@ import Testing
     /// The Mac's Increase Contrast gives the contrasted look, in either appearance; off, the look itself.
     @MainActor @Test func increaseContrastGivesTheContrastedLook() throws {
         let light = try #require(NSAppearance(named: .aqua)), dark = try #require(NSAppearance(named: .darkAqua))
-        #expect(ShellApp.look(of: light, contrast: true) == Look.light.contrasted() && ShellApp.look(of: dark, contrast: true) == Look.dark.contrasted())
-        #expect(ShellApp.look(of: light, contrast: false) == .light && ShellApp.look(of: dark, contrast: false) == .dark)
+        #expect(Look.of(light, contrast: true) == Look.light.contrasted() && Look.of(dark, contrast: true) == Look.dark.contrasted())
+        #expect(Look.of(light, contrast: false) == .light && Look.of(dark, contrast: false) == .dark)
     }
 
     @Test func noSourceOfTheAppNamesTheSystemAccent() throws {
@@ -330,7 +330,7 @@ import Testing
         window.styleMask.insert(.fullSizeContentView)
         shell.placeTheStrip(fullScreen: false)
         let sessions = try #require(shell.rail.button(.sessions))
-        #expect(sessions.toolTip == "Sessions" && NSImage(systemSymbolName: "apple.terminal.on.rectangle", accessibilityDescription: nil) != nil, "\(name): the rail's second item is \(sessions.toolTip ?? "")")
+        #expect(sessions.tip == "Sessions" && NSImage(systemSymbolName: "apple.terminal.on.rectangle", accessibilityDescription: nil) != nil, "\(name): the rail's second item is \(sessions.tip ?? "")")
         #expect(sessions.image === SymbolInk.image("apple.terminal.on.rectangle", points: 17, weight: .regular, colour: look.text, accessibility: "Sessions"), "\(name): Sessions is not the stacked terminals")
         let widths = Rail.Item.allCases.compactMap { shell.rail.button($0)?.image.map(Self.inkWidth) }
         let neighbours = [widths.first, widths.last].compactMap(\.self), drawn = widths.count == 3 ? widths[1] : 0

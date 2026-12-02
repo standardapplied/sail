@@ -22,6 +22,7 @@ extension Driver {
         guard let fonts = Bundle.main.resourceURL?.appending(path: "Fonts"), let mono = try? LabelFont(directory: fonts),
               let title = try? TitleFont(directory: fonts)
         else { return (false, "the drive's bundle has no fonts") }
+        TooltipChip.serif = title
         let motion = Motion.shared, was = motion.reduced
         motion.reduced = true
         defer { motion.reduced = was }
@@ -78,8 +79,8 @@ extension Driver {
         return (cut == wanted, "\(cut) of \(wanted) states cut at \(String(format: "%.0f", window.backingScaleFactor))x" + (keys.isEmpty ? "" : "; " + keys.joined(separator: "; ")))
     }
 
-    /// A real click on a chosen row's ⋯ with its tooltip showing: the down sent through the window to
-    /// the button, whose own tracking takes the queued up and sends its action, which opens the menu.
+    /// A real click on a chosen row's ⋯ with its tooltip showing: the down sent through the app (its
+    /// event monitors, the tooltip's among them) and the window to the button, whose own tracking takes the queued up and sends its action, which opens the menu.
     /// The window stands at the top of the screen, at its leading side's far edge (its right right to
     /// left, where ⋯ is at the window's left), so the menu has room under the button and beside it;
     /// a menu without room would be moved by macOS, so that is checked first. The chip
@@ -102,11 +103,7 @@ extension Driver {
         let buttons = Self.views(in: list).compactMap { $0 as? SailButton }
         guard let more = buttons.first(where: { $0.accessibilityLabel() == "More" && !$0.isHiddenOrHasHiddenAncestor }), let tooltip = more.tooltip, let menu = more.menu
         else { return (false, "dock's row shows no ⋯ with a tooltip and a menu") }
-        let hover = NSEvent.enterExitEvent(
-            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0,
-            userData: nil
-        )
-        if let hover { tooltip.mouseEntered(with: hover) }
+        tooltip.hover?.put(true)
         guard await waitUntil(3, { tooltip.isShown }) else { return (false, "⋯'s tooltip never showed") }
         let box = window.convertToScreen(more.convert(more.alignmentRect(forFrame: more.bounds), to: nil)), size = menu.size
         let from = rightToLeft ? Double(box.maxX) - Double(size.width) : Double(box.minX), to = from + Double(size.width)
@@ -127,7 +124,7 @@ extension Driver {
         Timer.onMain(after: 1.5) { watch.frame = NSApp.windows.first { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue }?.frame }
         menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
         NSApp.postEvent(up, atStart: false)
-        window.sendEvent(down)
+        NSApp.sendEvent(down)
         await shot?.taken()
         menu.delegate = nil
         guard watch.opened else { return (false, "the click on ⋯ opened no menu") }
@@ -517,23 +514,22 @@ final class Kit {
         row("Tiles", names.map { held("tile-\($0)", Tile($0, look: look, mono: mono)) })
     }
 
-    /// The approved tooltip chips, each 5 pt from its own control: below an icon-only button, and
+    /// The tooltip chips, each 4 pt from its own control: below an icon-only button, and
     /// beside a rail item (to its left right to left). Each cut is the chip's.
     private func tooltips() {
         let below: [(String, String?, LineIcon)] = [("New Session in dock", "⌘T", .plus), ("List Again", "⌘R", .refresh), ("More", nil, .more)]
         var chips: [Specimen] = [], views: [NSView] = []
         for (words, hint, icon) in below {
-            let chip = held("tooltip-\(Self.slug(words))", TooltipChip(words, hint: hint, side: .below, look: look, mono: mono))
+            let chip = held("tooltip-\(Self.slug(words))", TooltipChip(words, hint: hint, look: look, mono: mono))
             views.append(Self.hung(chip.cell, from: held("", SailButton(icon: icon, label: words, size: .small, look: look, target: nil, action: nil)).cell, beside: false))
             chips.append(chip)
         }
-        let rightToLeft = NSApp.userInterfaceLayoutDirection == .rightToLeft
-        let beside = held("tooltip-workspaces", TooltipChip("Workspaces", hint: "⌘1", side: rightToLeft ? .left : .right, look: look, mono: mono))
+        let beside = held("tooltip-workspaces", TooltipChip("Workspaces", hint: "⌘1", look: look, mono: mono))
         views.append(Self.hung(beside.cell, from: held("", SailButton(icon: .box, label: "Workspaces", look: look, target: nil, action: nil)).cell, beside: true))
         row("Below an icon-only control · beside a rail item", chips + [beside], showing: views, spacing: 40)
     }
 
-    /// `chip` 5 pt from `control`'s box (each cell keeps 4 pt of room around its view): under it,
+    /// `chip` 4 pt from `control`'s box (each cell keeps 4 pt of room around its view): under it,
     /// or beside it in reading order.
     private static func hung(_ chip: NSView, from control: NSView, beside: Bool) -> NSView {
         let pair = NSStackView(views: [control, chip])

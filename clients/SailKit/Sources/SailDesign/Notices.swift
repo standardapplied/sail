@@ -65,44 +65,55 @@ public struct EmptyTilePaint: Equatable, Sendable {
     }
 }
 
-/// How a tooltip is drawn and when it shows: the ink chip in 6 pt corners, 5 pt above and below
-/// its text, 9 before and 8 after, an 8 pt arrow, 5 pt from its control, a two-layer shadow; the
-/// shortcut as a keycap (Medium 10 at 88% on 16% of the chip's text colour, 4 pt corners, 2 by 5 pt
-/// padding) 8 pt after the words; shown after 0.6 s, and at once for another control within 1 s of
-/// the last tooltip going.
+/// How a tooltip looks and when it shows, in one place so its look can change in one place: a
+/// small card on the look's own pop surface (light in light, dark in dark) in 8 pt corners, a
+/// hairline in the separator, a soft shadow, much deeper in the dark look, where a light one would
+/// not show; 8 pt over and under its line and 11 beside it; the words in the display serif,
+/// upright, at 13 pt in the text colour, a key after them in mono at 11 pt in the quiet colour,
+/// 10 pt on, the capitals of both centred on the card's middle; 4 pt from its control. It shows
+/// after the pointer rests 0.4 s, at once for another control within 1 s of the last going, fading
+/// in over 0.12 s as it rises 2 pt.
 public enum TooltipStyle {
-    public struct Shadow: Equatable, Sendable {
-        public let y: Double, blur: Double, alpha: Double
+    public static let radius = 8.0, vertical = 8.0, horizontal = 11.0, gap = 4.0
+    public static let words = 13.0, key = 11.0, hintGap = 10.0
+    public static let delay = 0.4, warm = 1.0, fade = 0.12, rise = 2.0
 
-        public init(y: Double, blur: Double, alpha: Double) {
-            self.y = y
-            self.blur = blur
-            self.alpha = alpha
-        }
+    public static func shadows(_ look: Look) -> [PopShadow.Layer] {
+        look.palette.isDark
+            ? [PopShadow.Layer(y: 8, blur: 22, color: Tint(0x000000, alpha: 0.55)), PopShadow.Layer(y: 1, blur: 2, color: Tint(0x000000, alpha: 0.5))]
+            : [PopShadow.Layer(y: 6, blur: 18, color: Tint(0x0E1217, alpha: 0.14)), PopShadow.Layer(y: 1, blur: 2, color: Tint(0x0E1217, alpha: 0.10))]
     }
 
-    public static let radius = 6.0, vertical = 5.0, leading = 9.0, trailing = 8.0, arrow = 8.0, gap = 5.0
-    public static let shadows = [Shadow(y: 1, blur: 2, alpha: 0.12), Shadow(y: 6, blur: 16, alpha: 0.16)]
-    public static let delay = 0.6, warm = 1.0, hintGap = 8.0
-    public static let keycapFill = 0.16, keycapText = 0.88, keycapRadius = 4.0, keycapPadding = (vertical: 2.0, horizontal: 5.0)
+    public static func ground(_ look: Look) -> Tint {
+        Tint(look.surfacePop)
+    }
+
+    public static func edge(_ look: Look) -> Tint {
+        look.separator
+    }
+
+    public static func ink(_ look: Look) -> Tint {
+        look.text
+    }
+
+    public static func keyInk(_ look: Look) -> Tint {
+        look.textTertiary
+    }
 }
 
-/// Where a tooltip shows: under its anchor, centred, its arrow on top; above when the screen has no
-/// room below; beside it, the arrow at its leading edge, for a folded sidebar's tile. Always inside
-/// the screen's visible frame, the arrow still pointing at the anchor's middle. Screen points, y up.
+/// Where a tooltip shows: under its anchor, centred; above when the screen has no room below;
+/// beside it for a rail item. Always inside the screen's visible frame. Screen points, y up.
 public struct TooltipPlacement: Equatable, Sendable {
-    /// Where the chip stands from its control on screen; its arrow is on the facing edge.
+    /// Where the chip stands from its control on screen.
     public enum Side: Sendable {
         case below, above, right, left
     }
 
-    /// The arrow is kept this far from the chip's corners, and the chip this far inside the window.
-    public static let arrowInset = 9.0, windowInset = 10.0
+    /// The chip is kept this far inside the window.
+    public static let windowInset = 10.0
 
     public let frame: CGRect
     public let side: Side
-    /// Along the edge the arrow is on, from the chip's left or bottom.
-    public let arrow: Double
 
     /// The chip `chip` big for a control at `anchor`: below it, or above when the screen has no room
     /// below; beside it (to its right, to its left right to left) for a rail item. It stays 10 pt
@@ -124,7 +135,6 @@ public struct TooltipPlacement: Equatable, Sendable {
             let y = up(Double(anchor.midY) - height / 2)
             frame = CGRect(x: clamp(x, Double(screen.minX), Double(screen.maxX) - width), y: y, width: width, height: height)
             side = rightToLeft ? .left : .right
-            arrow = clamp(Double(anchor.midY) - y, Self.arrowInset / 2, height - Self.arrowInset / 2)
             return
         }
         let below = Double(anchor.minY) - gap - height
@@ -132,7 +142,6 @@ public struct TooltipPlacement: Equatable, Sendable {
         let y = side == .below ? below : Double(anchor.maxY) + gap
         let x = across(Double(anchor.midX) - width / 2)
         frame = CGRect(x: x, y: y, width: width, height: height)
-        arrow = clamp(Double(anchor.midX) - x, Self.arrowInset, width - Self.arrowInset)
     }
 }
 

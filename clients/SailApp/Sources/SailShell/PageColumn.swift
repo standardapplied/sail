@@ -92,9 +92,9 @@ package final class PageColumn: NSView {
             .font: titleFont.font(.title1) as NSFont, .foregroundColor: NSColor(look.text), .kern: -0.012 * Look.Step.title1.points,
             .paragraphStyle: Self.cut(.byTruncatingMiddle),
         ])
-        title.toolTip = name
+        title.tip = name
         lede.attributedStringValue = Self.lede(said, ink: look.textSecondary, font: mono.map { $0.font(Look.Step.callout.points, .regular) as NSFont })
-        lede.toolTip = said.isEmpty ? nil : said
+        lede.tip = said.isEmpty ? nil : said
         lede.isHidden = said.isEmpty
         room.constant = narrow && said.isEmpty ? 0 : Double(title.intrinsicContentSize.height) + Double(words.spacing) + Self.ledeLine
     }
