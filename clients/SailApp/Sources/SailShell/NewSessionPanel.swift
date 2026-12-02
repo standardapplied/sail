@@ -694,11 +694,11 @@ package final class NewSessionView: NSView {
         look.palette.isDark ? Tint(0x000000, alpha: 0.4) : Tint(0x0A0E11, alpha: 0.18)
     }
 
-    /// The rows from `y` in their scroll view, `room` tall at most and all of them where they fit,
-    /// the chosen one's bar at the list's edge; where it ends.
+    /// The rows from `y` in their scroll view, `room` tall at most and all of them where they fit;
+    /// where it ends.
     private func list(_ panel: NewSession, workspace: String, y: Double, width: Double, room: Double) -> Double {
         let edge = Look.hairline, inner = width - 2 * edge
-        let document = NewSessionList(look: look, rightToLeft: direction == .rightToLeft)
+        let document = FlippedView()
         var top = Self.listInset
         for choice in panel.choices {
             let offer: AgentOffer? = if case let .harness(harness) = choice { panel.offer(harness) } else { nil }
@@ -714,7 +714,6 @@ package final class NewSessionView: NSView {
             row.lay()
             document.addSubview(row)
             rows.append(row)
-            if chosen { document.bar = NSRect(x: document.rightToLeft ? inner - RowStyle.barWidth : 0, y: top + (Self.row - RowStyle.list.bar) / 2, width: RowStyle.barWidth, height: RowStyle.list.bar) }
             top += Self.row + Self.rowGap
         }
         document.frame = NSRect(x: 0, y: 0, width: inner, height: top - Self.rowGap + Self.listInset)
@@ -1067,49 +1066,13 @@ package final class NewSessionView: NSView {
     }
 }
 
-/// The panel's rows as its scroll view holds them, the chosen one's accent bar at their edge.
-@MainActor
-final class NewSessionList: NSView {
-    private let look: Look
-    let rightToLeft: Bool
-    var bar: NSRect?
-
-    init(look: Look, rightToLeft: Bool) {
-        self.look = look
-        self.rightToLeft = rightToLeft
-        super.init(frame: .zero)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override var isFlipped: Bool {
-        true
-    }
-
-    override func draw(_: NSRect) {
-        guard let bar else { return }
-        NSColor(look.accent).setFill()
-        let half = RowStyle.barWidth / 2
-        NSBezierPath(roundedRect: bar, xRadius: half, yRadius: half).fill()
-        NSRect(x: rightToLeft ? Double(bar.maxX) - half : Double(bar.minX), y: Double(bar.minY), width: half, height: Double(bar.height)).fill()
-    }
-}
-
-extension NewSessionList: Marked {
-    package var drawnMarks: [Mark] {
-        bar == nil ? [] : look.marks(line: Tint(look.accent))
-    }
-}
-
 /// One kind as a row of the panel, 46 pt: its tile (a monogram, or the Shell's terminal), its name
-/// and one line under it; the chosen one's name at full weight, its tile outlined in ink and the
-/// accent check at its end; a kind that does not start dimmed. The pointer over it, through its
-/// tracking area, sets its name at full weight, as a list row's is, and outlines its tile in ink
-/// as the chosen one's is: no fill, no bar, no check. A press held on it takes the pressed fill, as
-/// a quiet button's; a click chooses it.
+/// and one line under it; the chosen one on a list row's chosen tile, its name at full weight, its
+/// tile outlined in ink and an ink check at its end, as the accent marks only where input goes and
+/// the primary action; a kind that does not start dimmed. The pointer over it, through its tracking
+/// area, puts it on the hover fill and sets its name at full weight, as a list row's is, and
+/// outlines its tile in ink as the chosen one's is, with no check. A press held on it lays the
+/// pressed fill over that, so even the chosen tile darkens; a click chooses it.
 @MainActor
 package final class NewSessionRow: NSView {
     /// What its tile shows.
@@ -1209,13 +1172,20 @@ package final class NewSessionRow: NSView {
         didSet { if pressed != oldValue { needsDisplay = true } }
     }
 
-    /// Its fill: the pressed fill while a press is held on it, a row's under the pointer.
+    /// Its fill, a list row's: the chosen tile, or the hover fill under the pointer.
     package var fill: Tint? {
-        pressed ? look.fillPressed : RowPaint(RowState(chosen: chosen, hovered: hovered)).fill(look)
+        RowPaint(RowState(chosen: chosen, hovered: hovered)).fill(look)
+    }
+
+    /// The pressed fill laid over its fill while a press is held on it.
+    package var press: Tint? {
+        pressed ? look.fillPressed : nil
     }
 
     package override func draw(_: NSRect) {
-        if let fill { Draw.box(bounds, radius: Look.smallRadius, fill: fill, edge: nil) }
+        for fill in [fill, press].compactMap(\.self) {
+            Draw.box(bounds, radius: Look.smallRadius, fill: fill, edge: nil)
+        }
         let ink = off ? look.textTertiary : well.ink
         let box = mirrored(NSRect(x: Self.inset, y: (Double(bounds.height) - Self.tile) / 2, width: Self.tile, height: Self.tile))
         Draw.box(box, radius: Look.contentRadius, fill: well.fill, edge: well.edge)
@@ -1227,7 +1197,7 @@ package final class NewSessionRow: NSView {
             Draw.icon(icon, in: box.insetBy(dx: (Self.tile - Self.check) / 2, dy: (Self.tile - Self.check) / 2), ink: ink)
         }
         guard chosen else { return }
-        Draw.icon(.check, in: mirrored(NSRect(x: Double(bounds.width) - Self.gap - Self.check, y: (Double(bounds.height) - Self.check) / 2, width: Self.check, height: Self.check)), ink: Tint(look.accent))
+        Draw.icon(.check, in: mirrored(NSRect(x: Double(bounds.width) - Self.gap - Self.check, y: (Double(bounds.height) - Self.check) / 2, width: Self.check, height: Self.check)), ink: look.text)
     }
 
     package override func mouseDown(with event: NSEvent) {
@@ -1256,7 +1226,8 @@ package final class NewSessionRow: NSView {
 
 extension NewSessionRow: Marked {
     package var drawnMarks: [Mark] {
-        chosen ? look.marks(line: Tint(look.accent)) : []
+        let area = Double(bounds.width * bounds.height)
+        return look.marks(fill: fill, area: area) + look.marks(fill: press, area: area)
     }
 }
 

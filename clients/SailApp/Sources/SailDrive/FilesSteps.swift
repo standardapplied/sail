@@ -347,7 +347,7 @@ extension Driver {
         if let line = step.fileAtLine {
             let lines = { self.workbench.fileLines }
             let there = await waitForState(step.seconds ?? 10) { pane()?.editable == true && lines()?.at == line && lines()?.caret == line }
-            return (there, "the file pane: the bar at \(lines()?.at.map(String.init) ?? "no line"), the caret on line \(lines()?.caret ?? 0)")
+            return (there, "the file pane: the band at \(lines()?.at.map(String.init) ?? "no line"), the caret on line \(lines()?.caret ?? 0)")
         }
         if let name = step.filesRowShown ?? step.filesRowGone {
             let shown = step.filesRowShown != nil

@@ -183,7 +183,6 @@ final class FilesPanel: NSView {
         addSubview(scroll)
         addSubview(line)
         list.returnKeyShown = false
-        list.barInset = Look.hairline
         list.onKey = { [weak self] event in self?.key(event) ?? false }
         list.onKeys = { [weak self] in
             guard let self else { return }

@@ -358,7 +358,7 @@ final class RequestCard: CardRow {
 
 /// One choice of a question (4d): its mark at the leading edge, a ring for one choice and a box for
 /// several, its label and what it means under it, the whole row choosing, as a button does, on a
-/// release over it; chosen, in the soft accent fill under an accent hairline, unboxed otherwise, on
+/// release over it; chosen, on the chosen tile with its mark checked in the accent, never boxed; on
 /// a row's hover fill under the pointer and the pressed fill while a press is held on it. Other's
 /// second line is the person's own words, typed in place, which choose it. While its card cannot
 /// be answered (its answer sending, or refused) it answers neither the pointer nor a click, so it
@@ -392,10 +392,11 @@ final class ChoiceRow: Fitted {
     var onChoose: @MainActor () -> Void = {}
     var onWords: @MainActor (String) -> Void = { _ in }
 
-    /// Its fill: the pressed fill while a press is held on it, the soft accent chosen, a row's
-    /// hover fill under the pointer while its card can be answered.
+    /// Its fill: the pressed fill while a press is held on it, else a list row's: the chosen tile
+    /// chosen, the hover fill under the pointer while its card can be answered. Only its mark, a
+    /// checked control, is in the accent.
     var fill: Tint? {
-        pressed ? ink.look.fillPressed : chosen ? ink.look.fillSelected : RowPaint(RowState(hovered: isEnabled && hover?.inside == true)).fill(ink.look)
+        pressed ? ink.look.fillPressed : RowPaint(RowState(chosen: chosen, hovered: isEnabled && hover?.inside == true)).fill(ink.look)
     }
 
     init(label: String?, about: String?, multiple: Bool, ink: ChatInk) {
@@ -447,8 +448,6 @@ final class ChoiceRow: Fitted {
     }
 
     private func paint() {
-        layer?.borderWidth = chosen ? Look.hairline : 0
-        layer?.borderColor = NSColor(Tint(ink.look.accent)).cgColor
         layer?.backgroundColor = fill.map { NSColor($0).cgColor }
         needsDisplay = true
     }
