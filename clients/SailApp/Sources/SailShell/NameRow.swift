@@ -48,17 +48,16 @@ struct Naming: Equatable {
 final class NameRow: NSView, NSTextFieldDelegate {
     let field: SailTextField
     private let depth: Int
-    /// The row's width for its content, which its sentence wraps in.
-    private let room: Double
+    /// Its height as ``height(in:)`` last measured it.
+    private var measured = RowStyle.tree.height
     var onCommit: @MainActor () -> Void = {}
     var onCancel: @MainActor () -> Void = {}
     var onEdit: @MainActor () -> Void = {}
 
-    init(name: String, voice: String, depth: Int, room: Double, direction: NSUserInterfaceLayoutDirection, look: Look, mono: LabelFont) {
+    init(name: String, voice: String, depth: Int, direction: NSUserInterfaceLayoutDirection, look: Look, mono: LabelFont) {
         field = SailTextField(label: nil, placeholder: "", size: .row, look: look, mono: mono)
         field.field.setAccessibilityLabel(voice)
         self.depth = depth
-        self.room = room
         super.init(frame: .zero)
         userInterfaceLayoutDirection = direction
         field.userInterfaceLayoutDirection = direction
@@ -96,16 +95,20 @@ final class NameRow: NSView, NSTextFieldDelegate {
         max(width - start - Halo.width, 0)
     }
 
-    /// Its height: the box, or the box and its sentence wrapped in the row's width, with the ring's
-    /// width above and below.
-    var height: Double {
+    /// Its height in a row whose content is `room` wide: the box, or the box and its sentence
+    /// wrapped in that width, with the ring's width above and below. Measured where its row is made,
+    /// never inside a layout pass: measuring sizes the field, so a list reading its height while
+    /// laying it out (``intrinsicContentSize``) reads only this measure, or each pass would size the
+    /// field again and ask AppKit for another, until AppKit ends the app.
+    func height(in room: Double) -> Double {
         let width = boxWidth(in: room) + 2 * Look.haloRoom
         if Double(field.frame.width) != width { field.setFrameSize(NSSize(width: width, height: Double(field.frame.height))) }
-        return max(RowStyle.tree.height, Double(field.intrinsicContentSize.height) + 2 * Halo.width)
+        measured = max(RowStyle.tree.height, Double(field.intrinsicContentSize.height) + 2 * Halo.width)
+        return measured
     }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: height)
+        NSSize(width: NSView.noIntrinsicMetric, height: measured)
     }
 
     var holdsKeys: Bool {
@@ -120,8 +123,12 @@ final class NameRow: NSView, NSTextFieldDelegate {
         editor.selectedRange = NSRange(location: 0, length: stem && dot.location != NSNotFound && dot.location > 0 ? dot.location : name.length)
     }
 
+    /// How many times it was laid out: what the drive reads to see its row settle once it shows.
+    private(set) var layouts = 0
+
     override func layout() {
         super.layout()
+        layouts += 1
         let width = boxWidth(in: Double(bounds.width)), x = userInterfaceLayoutDirection == .rightToLeft ? Halo.width : start
         field.frame = NSRect(x: x - Look.haloRoom, y: Halo.width - Look.haloRoom, width: width + 2 * Look.haloRoom, height: Double(field.intrinsicContentSize.height) + 2 * Look.haloRoom)
     }

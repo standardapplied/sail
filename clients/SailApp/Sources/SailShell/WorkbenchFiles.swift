@@ -346,6 +346,18 @@ extension WorkbenchView {
         return rows.first { $0.path == exact }?.path ?? rows.first { $0.name == name }?.path
     }
 
+    /// The tree's list and row `name`'s id in it, for a step that clicks the row as a person does.
+    package func filesRow(named name: String) -> (list: SailList, id: String)? {
+        guard let panel = shownFiles, let path = filesPath(named: name) else { return nil }
+        return (panel.list, path.key)
+    }
+
+    /// The open name field: whether it holds the keys, and how many times its row was laid out;
+    /// nil with no field open.
+    package var filesNaming: (holdsKeys: Bool, layouts: Int)? {
+        shownFiles?.nameRow.map { ($0.holdsKeys, $0.layouts) }
+    }
+
     /// Row `name`'s action `title`, run as its menu item runs it; false with no such row or action,
     /// or one that cannot be done now.
     package func filesAct(_ title: String, on name: String) -> Bool {

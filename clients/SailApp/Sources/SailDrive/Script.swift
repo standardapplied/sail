@@ -607,6 +607,9 @@ struct Step: Decodable {
     var filesShot: String?
     /// `[row, action]`: the files panel's row's action run as its menu item runs it.
     var filesAct: [String]?
+    /// `[row, item]`: the row clicked, its ⋯ clicked and the item chosen from the menu while AppKit
+    /// tracks it; then the name field holds the keys and its row is laid out no more.
+    var filesMenuAct: [String]?
     /// This name typed into the open name field, and ⏎.
     var filesName: String?
     /// The open name field says this under it ("" nothing), within `seconds`.

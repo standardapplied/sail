@@ -1,0 +1,1 @@
+- **New File, New Folder and Rename in the files panel no longer quit Sail.** Choosing one opened the name box and then ended the app; now the box opens where the new name goes, at any width of the panel, and stays when you drag the panel's edge while it is open. A refusal under the box, and a note in the tree, now wrap at the width they are drawn in.
