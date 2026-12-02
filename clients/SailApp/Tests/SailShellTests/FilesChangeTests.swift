@@ -49,12 +49,89 @@ import Testing
             field.onCommit()
         }
 
+        /// A click in the open name box, text typed and a command key pressed where the keys are
+        /// (``FilesChangeTests/click(_:)``, ``FilesChangeTests/keys(_:in:)``).
+        func clickBox() throws {
+            try FilesChangeTests.click(try #require(panel.nameRow).field.field)
+        }
+
+        func keys(_ text: String) throws {
+            try FilesChangeTests.keys(text, in: panel)
+        }
+
+        func press(_ command: Selector) throws {
+            try FilesChangeTests.press(command, in: panel)
+        }
+
+        /// The name boxes in the tree.
+        var boxes: [NameRow] {
+            func inside(_ view: NSView) -> [NameRow] {
+                (view as? NameRow).map { [$0] } ?? view.subviews.flatMap(inside)
+            }
+            return inside(panel.list)
+        }
+
         /// The workspace lists `folder` anew as `entries`, as the watch has it do.
         func listed(_ folder: String, _ entries: [FileEntry]) throws {
             panel.heard(.frame(.filesChanged(paths: [FileName(folder)])))
             let id = try #require(sent.reversed().lazy.compactMap { if case let .filesList(id, path) = $0, path == FileName(folder) { id } else { nil } }.first)
             panel.heard(.frame(.filesListing(FileListing(id: id, version: "v\(id)", entries: entries, more: false, truncated: false))))
         }
+    }
+
+    /// A press on a field at its words' end, as the window gives it: the view under the point takes
+    /// the keys when it is the field, and the caret goes where the press was.
+    static func click(_ field: NSTextField) throws {
+        let window = try #require(field.window, "the field is in no window")
+        window.contentView?.layoutSubtreeIfNeeded()
+        let hit = try #require(window.contentView?.superview?.hitTest(field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)), "the press lands on nothing")
+        try #require(hit === field || hit.isDescendant(of: field), "the press lands on \(type(of: hit)), not the field")
+        if KeyHolder.of(window.firstResponder) !== field { window.makeFirstResponder(field) }
+        field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+    }
+
+    /// What holds the keys while a name is typed in `panel`: its window's editor of the name box.
+    static func editor(of panel: FilesPanel) throws -> NSTextView {
+        let holder = panel.window?.firstResponder
+        let editor = try #require(holder as? NSTextView, "no field holds the keys: \(holder.map { String(describing: type(of: $0)) } ?? "nothing") does")
+        try #require(panel.nameRow?.holdsKeys == true, "the keys are in another field than the name box")
+        return editor
+    }
+
+    /// `text` typed where the keys are.
+    static func keys(_ text: String, in panel: FilesPanel) throws {
+        let editor = try editor(of: panel)
+        editor.insertText(text, replacementRange: editor.selectedRange())
+    }
+
+    /// A key that is a command (⏎, ⌫) pressed where the keys are.
+    static func press(_ command: Selector, in panel: FilesPanel) throws {
+        try editor(of: panel).doCommand(by: command)
+    }
+
+    /// The user menu opened by a click on `button`, as the shell's: the keys are its own while it
+    /// is open.
+    static func menu(from button: NSView, look: Look) throws -> UserMenu {
+        let menu = UserMenu(look: look, mono: try LabelFont(directory: LookTests.fonts))
+        menu.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
+        menu.open(from: button, saying: UserMenuTests.uday, appearance: .auto, withKeys: false)
+        return menu
+    }
+
+    /// Each of `looks` chosen in the user menu over `played`'s panel, its rows made as drawing the
+    /// window makes them (a list in a window not on screen makes none by itself), and the menu
+    /// closed after another view took the keys from it, as a workbench drawn again gives them to
+    /// its chat or terminal: the menu then hands none back, and the name box is left without them.
+    static func choose(_ looks: [Look], over played: Played) throws {
+        let menu = try menu(from: played.panel, look: played.panel.look), list = played.panel.list
+        for look in looks {
+            played.panel.look = look
+            menu.look = look
+            played.panel.layoutSubtreeIfNeeded()
+            (0 ..< list.numberOfRows).forEach { _ = list.view(atColumn: 0, row: $0, makeIfNecessary: true) }
+        }
+        played.panel.window?.makeFirstResponder(list)
+        menu.close()
     }
 
     static func file(_ name: String) -> FileEntry {
@@ -418,7 +495,8 @@ import Testing
     }
 
     /// A change of look or direction draws every row again, and an open name field keeps the keys
-    /// through it.
+    /// through it with its caret where it was: the next key goes on from there, replacing nothing
+    /// typed.
     @Test func aChangeOfLookDrawsTheRowsAgainAndTheFieldKeepsTheKeys() throws {
         let played = try Played([Self.file("README.md")])
         let panel = played.panel
@@ -426,11 +504,116 @@ import Testing
         panel.look = .dark
         #expect(panel.list.fills > fills, "a change of look left the rows drawn in the old look")
         panel.newFile(nil)
+        try played.keys("pi.md")
+        panel.nameRow?.chosen = NSRange(location: 2, length: 0)
         let filled = panel.list.fills
         panel.userInterfaceLayoutDirection = .rightToLeft
         #expect(panel.list.fills > filled && panel.naming != nil && panel.nameRow?.holdsKeys == true, "the field lost the keys to a change of direction")
         panel.look = .light
         #expect(panel.naming != nil && panel.nameRow?.holdsKeys == true, "the field lost the keys to a change of look")
+        try played.keys("er")
+        #expect(panel.nameRow?.text == "pier.md", "a change of look moved the caret or chose the name: the next keys made \(panel.nameRow?.text ?? "nothing")")
+    }
+
+    /// What was chosen of a name that has since got shorter is cut to what is left of it, never
+    /// past its end.
+    @Test func aChosenPartPastTheNamesEndIsCutToIt() throws {
+        let played = try Played([])
+        let panel = played.panel
+        panel.newFile(nil)
+        try played.keys("pier.md")
+        panel.nameRow?.chosen = NSRange(location: 5, length: 40)
+        #expect(panel.nameRow?.chosen == NSRange(location: 5, length: 2), "a part running past the name's end is \(String(describing: panel.nameRow?.chosen))")
+        panel.nameRow?.chosen = NSRange(location: 40, length: 3)
+        #expect(panel.nameRow?.chosen == NSRange(location: 7, length: 0), "a part starting past the name's end is \(String(describing: panel.nameRow?.chosen))")
+    }
+
+    /// A name box open in the tree, as each of its three ways leaves it before the look changes.
+    enum NameBox: CaseIterable {
+        case newFolder, rename, refused
+    }
+
+    /// The owner's defect of 2 December: a name half typed, the look changed from the user menu
+    /// (which holds the keys meanwhile), and back at the box a click puts the caret in it, typing
+    /// goes on where it stopped and ⏎ makes the name; so with a rename, and with a refusal under
+    /// the box, which stays said.
+    @Test(arguments: NameBox.allCases)
+    func aNameBeingTypedSurvivesAChangeOfLookFromTheUserMenu(_ box: NameBox) throws {
+        let played = try Played([Self.file("README.md")])
+        let panel = played.panel
+        panel.list.choose(Self.root + "/README.md")
+        switch box {
+        case .newFolder:
+            panel.newFolder(nil)
+            try played.keys("pi")
+        case .rename:
+            panel.renameFile(nil)
+            try played.keys("pi")
+        case .refused:
+            panel.newFolder(nil)
+            try played.keys("pi/")
+            try played.press(#selector(NSResponder.insertNewline(_:)))
+            #expect(panel.nameRow?.refusal == FileActions.notAName && played.changes.isEmpty)
+        }
+        let typed = try #require(panel.nameRow?.text), field = try #require(panel.nameRow)
+        try Self.choose([.dark], over: played)
+        #expect(!field.holdsKeys, "the menu handed the keys back to the box")
+        #expect(played.boxes.count == 1 && panel.nameRow === field && field.text == typed && field.field.look == .dark, "the look took the box or its name: \(played.boxes.count) boxes holding \(panel.nameRow?.text ?? "none")")
+        #expect(field.refusal == (box == .refused ? FileActions.notAName : nil), "the look changed what is said under the box")
+        try played.clickBox()
+        #expect(field.holdsKeys, "a click in the box did not put the caret there")
+        if box == .refused { try played.press(#selector(NSResponder.deleteBackward(_:))) }
+        try played.keys("er")
+        try played.press(#selector(NSResponder.insertNewline(_:)))
+        let made = try #require(played.changes.first?.id, "⏎ sent nothing for \(field.text)")
+        let pier = FileName(Self.root + "/pier")
+        #expect(played.changes.map(\.frame) == [box == .rename ? .filesMove(id: made, from: FileName(Self.root + "/README.md"), to: FileName(Self.root + "/pi.mder")) : .filesCreate(id: made, path: pier, folder: true)])
+    }
+
+    /// The look changed twice while a name is typed leaves one box holding what was typed, and a
+    /// click and ⏎ still make it.
+    @Test func theLookChangedTwiceLeavesOneNameBoxAndItsName() throws {
+        let played = try Played([Self.file("README.md")])
+        let panel = played.panel
+        panel.newFolder(nil)
+        try played.keys("pier")
+        let field = try #require(panel.nameRow)
+        try Self.choose([.dark, .light], over: played)
+        #expect(played.boxes.count == 1 && played.boxes.first === field && field.text == "pier", "two changes of look left \(played.boxes.count) boxes holding \(field.text)")
+        try played.clickBox()
+        try played.press(#selector(NSResponder.insertNewline(_:)))
+        let made = try #require(played.changes.first?.id)
+        #expect(played.changes.map(\.frame) == [.filesCreate(id: made, path: FileName(Self.root + "/pier"), folder: true)])
+    }
+
+    /// A click elsewhere in the window that does not end the naming (a row of the tree takes the
+    /// keys) and a click back in the box: the caret is there again, the name kept.
+    @Test func aClickBackInTheNameBoxTakesTheKeys() throws {
+        let played = try Played([Self.file("README.md")])
+        let panel = played.panel
+        panel.newFolder(nil)
+        try played.keys("pi")
+        panel.window?.makeFirstResponder(panel.list)
+        #expect(panel.naming != nil && panel.nameRow?.holdsKeys == false && panel.nameRow?.text == "pi")
+        try played.clickBox()
+        try played.keys("er")
+        try played.press(#selector(NSResponder.insertNewline(_:)))
+        let made = try #require(played.changes.first?.id)
+        #expect(played.changes.map(\.frame) == [.filesCreate(id: made, path: FileName(Self.root + "/pier"), folder: true)])
+    }
+
+    /// The window loses the keys to another and has them again: the box still holds them, and ⏎
+    /// makes the name.
+    @Test func theNameBoxKeepsTheKeysWhileItsWindowLosesThem() throws {
+        let played = try Played([Self.file("README.md")])
+        let panel = played.panel, window = try #require(panel.window)
+        panel.newFolder(nil)
+        try played.keys("pier")
+        window.resignKey()
+        window.becomeKey()
+        try played.press(#selector(NSResponder.insertNewline(_:)))
+        let made = try #require(played.changes.first?.id)
+        #expect(played.changes.map(\.frame) == [.filesCreate(id: made, path: FileName(Self.root + "/pier"), folder: true)])
     }
 
     /// M59, F10 against the door: renaming the open file with unsaved text takes the pane with it,

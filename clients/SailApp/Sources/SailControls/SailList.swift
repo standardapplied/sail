@@ -290,6 +290,13 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         editing = nil
     }
 
+    /// A field in a row takes the keys on a click whatever its row. AppKit's table keeps a press on
+    /// a field for itself unless the field's row is selected, and the row of a name being typed
+    /// never is: once its field had lost the keys, no click gave them back.
+    override public func validateProposedFirstResponder(_ responder: NSResponder, for event: NSEvent?) -> Bool {
+        (responder as? NSTextField)?.isEditable == true || super.validateProposedFirstResponder(responder, for: event)
+    }
+
     /// The rows as `new`, changing only what differs, by id: rows gone removed and new ones inserted
     /// in one update, and only the rows named in `changed` made again, so a listing of thousands that
     /// adds one entry rebuilds one row. A changed item the update leaves in the list at its height is

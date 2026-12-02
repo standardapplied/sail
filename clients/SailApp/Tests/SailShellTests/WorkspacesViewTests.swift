@@ -563,6 +563,39 @@ import Testing
         #expect(editor?.delegate === view.project.field.field && editor?.selectedRange() == NSRange(location: 5, length: 0), "the name field lost the keys as its refusal went")
     }
 
+    /// The create row's field takes the keys back on a click, after a row of the list had them: its
+    /// name is kept and typing goes on.
+    @Test func aClickBackInTheCreateFieldTakesTheKeys() async throws {
+        let server = RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")])
+        let (view, _) = try Self.view(server, width: 1000)
+        view.shown()
+        #expect(await RunnerTabTests.until { view.text.contains("dock") })
+        view.project.on(.newWorkspace)
+        let typing = try #require(view.window?.firstResponder as? NSTextView, "New Workspace left the field without the keys")
+        typing.insertText("pi", replacementRange: NSRange(location: NSNotFound, length: 0))
+        view.window?.makeFirstResponder(view.project.list)
+        #expect(!view.project.fieldHasKeys && view.project.field.field.stringValue == "pi")
+        try FilesChangeTests.click(view.project.field.field)
+        let again = try #require(view.window?.firstResponder as? NSTextView, "a click in the field did not give it the keys")
+        again.insertText("er", replacementRange: again.selectedRange())
+        #expect(view.project.fieldHasKeys && view.project.field.field.stringValue == "pier", "the field holds \(view.project.field.field.stringValue) after a click and two keys")
+    }
+
+    /// A press on a row's name is the list's, which chooses the row: only a field that can be typed
+    /// in takes a press in a row.
+    @Test func aPressOnARowsNameIsTheLists() async throws {
+        let server = RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")])
+        let (view, _) = try Self.view(server, width: 1000)
+        view.shown()
+        #expect(await RunnerTabTests.until { view.text.contains("dock") })
+        let list = view.project.list
+        view.layoutSubtreeIfNeeded()
+        (0 ..< list.numberOfRows).forEach { _ = list.view(atColumn: 0, row: $0, makeIfNecessary: true) }
+        let name = try #require(Self.found(WorkspaceLine.self, in: list).first?.title, "no workspace's row is drawn")
+        let hit = view.window?.contentView?.superview?.hitTest(name.convert(NSPoint(x: name.bounds.midX, y: name.bounds.midY), to: nil))
+        #expect(hit === list, "a press on a row's name lands on \(hit.map { String(describing: type(of: $0)) } ?? "nothing"), not the list")
+    }
+
     /// A create under way is the row it will be, as the approved frame draws it: its name over its
     /// instance, Creating, "about 3 s" and a spinner shown at its end, a 2 pt line along its
     /// foot; no field. New Workspace says why it waits; the created row then takes its place.

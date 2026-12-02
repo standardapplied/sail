@@ -113,6 +113,13 @@ final class NameRow: NSView, NSTextFieldDelegate {
         (window?.firstResponder as? NSTextView)?.delegate === field.field
     }
 
+    /// What of its name is chosen while it holds the keys (none of it: the caret's place), nil
+    /// while it does not.
+    var chosen: NSRange? {
+        get { holdsKeys ? field.field.currentEditor()?.selectedRange : nil }
+        set { if let newValue { field.field.currentEditor()?.choose(newValue) } }
+    }
+
     /// The keys in the field, its name chosen: up to its extension when it opens on a file's name,
     /// all of it when refused, so the next keys replace it.
     func focus(stem: Bool) {
