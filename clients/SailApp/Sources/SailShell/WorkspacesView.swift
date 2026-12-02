@@ -1174,15 +1174,15 @@ public final class WorkspacesView: NSView {
         guard addsWorkspaces, let window, window.attachedSheet == nil, panel.addWorkspace.busyWord == nil else { return }
         chooseFolder(LocalWords.add, window) { [weak self] chosen in
             guard let self, let chosen else { return }
-            panel.addWorkspace.fly(LocalWorkspaceView.adding)
+            panel.adding(LocalWorkspaceView.adding)
             Task { [weak self] in
                 guard let self else { return }
                 do throws(LocalWorkspaces.Refusal) {
                     let added = try await locals.add(chosen)
-                    panel.addWorkspace.fly(nil)
+                    panel.adding(nil)
                     choose(added.workspace.path)
                 } catch {
-                    panel.addWorkspace.fly(nil)
+                    panel.adding(nil)
                     tell(.refused(error.description))
                 }
             }

@@ -172,21 +172,6 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         return convert(NSPoint(x: box.midX, y: box.midY), to: nil)
     }
 
-    /// Whether a row other than `row` is under the pointer with a hover action, which alone then
-    /// shows; one with none leaves the chosen row's.
-    func hovered(besides row: NSTableRowView) -> Bool {
-        var found = false
-        enumerateAvailableRowViews { view, _ in found = found || view !== row && (view as? SailRowView).map { $0.hovered && $0.hoverAction } == true }
-        return found
-    }
-
-    /// The pointer came onto a row or left one: the chosen rows mark again whether they offer theirs.
-    func hoverMoved() {
-        for row in selectedRowIndexes {
-            (rowView(atRow: row, makeIfNecessary: false) as? SailRowView)?.mark()
-        }
-    }
-
     private func rowIndex(of id: String) -> Int? {
         entries.indices.first { item(at: $0)?.id == id }
     }
@@ -810,10 +795,7 @@ final class SailRowView: NSTableRowView {
         // work for every row that scrolls in (the round's sampled stacks spent the hold there).
         wantsLayer = true
         canDrawSubviewsIntoLayer = true
-        hover = Hover(over: self, pointer: { [weak self] in (self?.superview as? SailList)?.pointerNow }) { [weak self] in
-            self?.refresh()
-            (self?.superview as? SailList)?.hoverMoved()
-        }
+        hover = Hover(over: self, pointer: { [weak self] in (self?.superview as? SailList)?.pointerNow }) { [weak self] in self?.refresh() }
         configure(look: look, item: item, first: first)
     }
 
@@ -912,17 +894,12 @@ final class SailRowView: NSTableRowView {
         needsDisplay = true
     }
 
-    /// Its content has a hover action to offer.
-    var hoverAction: Bool {
-        guard numberOfColumns > 0, let cell = view(atColumn: 0) as? RowCell else { return false }
-        return (cell.content as? MarkedRow)?.hoverAction == true
-    }
-
-    /// Its content marked as the row is now: chosen, strong, and whether it offers its hover action.
+    /// Its content, an item's or a head's, marked as the row is now: chosen, strong, and whether it
+    /// offers its hover action: under the pointer alone, chosen or not.
     func mark() {
-        guard numberOfColumns > 0, let cell = view(atColumn: 0) as? RowCell, let content = cell.content as? MarkedRow else { return }
-        let offers = hovered || isSelected && (superview as? SailList)?.hovered(besides: self) != true
-        content.mark(chosen: isSelected, strong: paint.strong, offers: offers)
+        guard numberOfColumns > 0, let cell = view(atColumn: 0) else { return }
+        guard let content = ((cell as? RowCell)?.content ?? cell) as? MarkedRow else { return }
+        content.mark(chosen: isSelected, strong: paint.strong, offers: hovered)
     }
 
     override func didAddSubview(_ subview: NSView) {
@@ -1013,6 +990,9 @@ package final class HeadCell: NSView {
     package let trailing: Double?
     /// Its words whole, on hover while they are cut.
     package let tooltip: Tooltip
+    /// Its action, a sidebar's +: shown while the pointer is over its row or it is in flight.
+    private let action: NSView?
+    private var offers = false
 
     package init(_ title: String, count: Int?, icon: LineIcon?, at inset: (leading: Double, trailing: Double?), look: Look, mono: LabelFont, hairline: Bool, action: NSView? = nil, cut: NSLineBreakMode = .byTruncatingMiddle) {
         precondition(inset.trailing == nil ? action == nil : count == nil, "a list's head holds no action and a sidebar's no count")
@@ -1026,12 +1006,20 @@ package final class HeadCell: NSView {
         self.hairline = hairline
         self.cut = cut
         tooltip = Tooltip(title, look: look, mono: nil)
+        self.action = action
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
         setAccessibilityLabel(count.map { "\(title), \($0)" } ?? title)
         if let action { addSubview(action) }
         tooltip.attach(to: self, saying: title)
+        showAction()
+    }
+
+    /// Its action shown while the pointer is over its row, or while it is in flight under its word
+    /// (Adding), so what it started stays said; never for anything else, as its rows' +s.
+    package func showAction() {
+        action?.isHidden = !offers && (action as? SailButton)?.busyWord == nil
     }
 
     @available(*, unavailable)
@@ -1054,7 +1042,7 @@ package final class HeadCell: NSView {
 
     /// Its action placed at its rows' actions' end, at the width it is given.
     override package func resizeSubviews(withOldSize _: NSSize) {
-        guard let action = subviews.first, let trailing else { return }
+        guard let action, let trailing else { return }
         let size = action.intrinsicContentSize, top = hairline ? 1.0 : 0
         let x = userInterfaceLayoutDirection == .rightToLeft ? trailing : Double(bounds.width) - trailing - Double(size.width)
         action.frame = action.frame(forAlignmentRect: NSRect(x: x, y: top + (Double(bounds.height) - top - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height)))
@@ -1094,6 +1082,13 @@ package final class HeadCell: NSView {
             let iconTop = top + (Double(bounds.height) - top - Self.iconSide) / 2
             Draw.icon(icon, in: NSRect(x: Double(band(from: leading, width: Self.iconSide).minX), y: iconTop, width: Self.iconSide, height: Self.iconSide), ink: ink)
         }
+    }
+}
+
+extension HeadCell: MarkedRow {
+    package func mark(chosen _: Bool, strong _: Bool, offers: Bool) {
+        self.offers = offers
+        showAction()
     }
 }
 
@@ -1625,17 +1620,9 @@ extension SailRowView: Marked {
 
 /// A row's content that marks it chosen without a fill, as paper and ink does: its name at full
 /// weight while `strong` (chosen or under the pointer), its own chosen mark, and its hover action
-/// while it `offers` one: under the pointer, or chosen while no other row is.
+/// while it `offers` one: under the pointer alone, never for being chosen.
 @MainActor package protocol MarkedRow: AnyObject {
-    /// It has a hover action: under the pointer, it takes the chosen row's place.
-    var hoverAction: Bool { get }
     func mark(chosen: Bool, strong: Bool, offers: Bool)
-}
-
-extension MarkedRow {
-    package var hoverAction: Bool {
-        false
-    }
 }
 
 /// A row's content holding a control of its own that a press can be under way on (the side panel's

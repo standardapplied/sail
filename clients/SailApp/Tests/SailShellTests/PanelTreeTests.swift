@@ -197,41 +197,70 @@ import Testing
         view.panel.list.choose("harbor/dock")
         view.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
-        let head = view.panel.createProject, row = try #require(try Self.cell("harbor/dock", in: view.panel).cell.plus)
-        try #require(!head.isHiddenOrHasHiddenAncestor && !row.isHiddenOrHasHiddenAncestor, "the head's + shown \(!head.isHidden), the row's \(!row.isHidden)")
+        let head = view.panel.createProject, dock = try Self.cell("harbor/dock", in: view.panel), row = try #require(dock.cell.plus)
+        try Self.move(to: head.superview?.superview, in: view.panel.list)
+        try #require(!head.isHiddenOrHasHiddenAncestor, "the head's + is hidden under the pointer")
+        try Self.move(to: dock.row, in: view.panel.list)
+        try #require(!row.isHiddenOrHasHiddenAncestor, "the row's + is hidden under the pointer")
         let centres = [head, row].map { Double(($0.superview?.convert($0.alignmentRect(forFrame: $0.frame), to: nil) ?? .zero).midX) }
         #expect(abs(centres[0] - centres[1]) < 0.5, "the head's + is centred at \(centres[0]), the row's at \(centres[1])")
     }
 
-    /// 1 and the Ruling: one + at a time, the row's under the pointer, else the chosen row's; the +
-    /// whose popover is open is drawn pressed and stays while the pointer moves on.
-    @Test func onePlusShowsAtATime() async throws {
+    /// The owner (2 Dec): a + shows only under the pointer, on a row or a head, never for being
+    /// chosen; the + whose popover is open is drawn pressed and stays while the pointer moves on,
+    /// and goes with it once the pointer is elsewhere. The pointer is moved by AppKit's own events.
+    @Test func aPlusShowsOnlyUnderThePointer() async throws {
         let (view, window, _, _) = try await Self.shown(also: [try Exchange("workspace-agents-dock")], height: 800)
         defer { window.orderOut(nil) }
-        view.panel.list.choose("harbor/dock")
+        view.person = WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "127.0.0.1", creates: true)
+        let list = view.panel.list
+        list.choose("harbor/dock")
+        view.layoutSubtreeIfNeeded()
         let dock = try Self.cell("harbor/dock", in: view.panel), pier = try Self.cell("harbor/pier", in: view.panel)
-        let pointed = try #require(pier.row as? SailRowView)
-        #expect(dock.cell.plus?.isHidden == false && pier.cell.plus?.isHidden == true)
-        pointed.hovered = true
-        #expect(pier.cell.plus?.isHidden == false && dock.cell.plus?.isHidden == true, "two +s, or none under the pointer")
-        pointed.hovered = false
-        #expect(dock.cell.plus?.isHidden == false && pier.cell.plus?.isHidden == true, "the chosen row's + did not come back")
+        let head = view.panel.createProject, headRow = try #require(head.superview?.superview, "Create Project is in no head")
+        let shown = { [dock.cell.plus, pier.cell.plus, head].map { $0?.isHiddenOrHasHiddenAncestor == false } }
+        try Self.move(to: nil, in: list)
+        #expect(shown() == [false, false, false], "with the pointer off the panel, the chosen dock's, pier's and the head's +s show \(shown())")
+        try Self.move(to: pier.row, in: list)
+        #expect(shown() == [false, true, false], "under the pointer, pier: \(shown())")
+        try Self.move(to: headRow, in: list)
+        #expect(shown() == [false, false, true], "under the pointer, the head: \(shown())")
         for id in ["harbor", "harbor\u{0}others"] {
-            let bare = try #require(try Self.cell(id, in: view.panel).row as? SailRowView)
-            bare.hovered = true
-            #expect(dock.cell.plus?.isHidden == false, "the pointer over \(id), which has no +, hid the chosen row's")
-            bare.hovered = false
+            try Self.move(to: try Self.cell(id, in: view.panel).row, in: list)
+            #expect(shown() == [false, false, false], "under the pointer, \(id), which has no +: \(shown())")
         }
+        try Self.move(to: dock.row, in: list)
         try NewSessionPanelTests.press(dock.cell.plus)
         try #require(await RunnerTabTests.until { view.newSession.isOpen }, "the + opened nothing")
-        let held = try #require(view.panel.plus("harbor", "dock") as? SailButton, "the open popover's + is not shown")
-        #expect(held.drawnState.pressed, "the open popover's + is not drawn pressed")
-        pointed.hovered = true
-        #expect(view.panel.plus("harbor", "dock") != nil && pier.cell.plus?.isHidden == false, "the open popover's + went while the pointer moved on")
-        pointed.hovered = false
+        try Self.move(to: pier.row, in: list)
+        let held = try #require(view.panel.plus("harbor", "dock") as? SailButton, "the open popover's + went while the pointer moved on")
+        #expect(held.drawnState.pressed && shown() == [true, true, false], "the open popover's + pressed \(held.drawnState.pressed); shown \(shown())")
         view.newSession.close()
+        #expect(shown() == [false, true, false], "closed, the popover's + stayed off the pointer: \(shown())")
+        try Self.move(to: dock.row, in: list)
         let released = try #require(view.panel.plus("harbor", "dock") as? SailButton)
         #expect(!released.drawnState.pressed, "the + stayed pressed after its popover closed")
+    }
+
+    /// The pointer moved by AppKit's events to the middle of `row` (nil: off the list): each row of
+    /// `list` hears the move over it, or its exit.
+    static func move(to row: NSView?, in list: SailList) throws {
+        let window = try #require(list.window)
+        var rows: [NSView] = []
+        list.enumerateAvailableRowViews { view, _ in rows.append(view) }
+        for each in rows {
+            let hover = try #require(Hover.of(each), "a row with no hover")
+            let at = each.convert(NSPoint(x: each.bounds.midX, y: each.bounds.midY), to: nil), number = window.windowNumber
+            if each === row {
+                hover.mouseMoved(with: try #require(NSEvent.mouseEvent(
+                    with: .mouseMoved, location: at, modifierFlags: [], timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+                )))
+            } else {
+                hover.mouseExited(with: try #require(NSEvent.enterExitEvent(
+                    with: .mouseExited, location: at, modifierFlags: [], timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil
+                )))
+            }
+        }
     }
 
     /// A project whose template is missing, building or failed says so at its row's end in words
@@ -330,17 +359,19 @@ import Testing
         #expect(kept.expanded.first == ["harbor", "lighthouse"], "kept open: \(kept.expanded)")
     }
 
-    /// 1: the + shows on the row chosen or under the pointer, on the person's own rows alone; it
-    /// opens New Session for its workspace beside the panel's row, over the content, its top on the
-    /// row's where the window has room under it (800 pt here); pressed again it closes; pressed on
-    /// another row it chooses that row first.
+    /// 1: the + shows on the row under the pointer, not on the one chosen, on the person's own rows
+    /// alone; it opens New Session for its workspace beside the panel's row, over the content, its
+    /// top on the row's where the window has room under it (800 pt here); pressed again it closes;
+    /// pressed on another row it chooses that row first.
     @Test func thePlusOpensNewSessionBesideThePanelsRow() async throws {
         let (view, window, _, _) = try await Self.shown(also: [try Exchange("workspace-agents-dock"), try Exchange("workspace-agents-pier")], height: 800)
         defer { window.orderOut(nil) }
         view.panel.list.choose("harbor/dock")
         let dock = try Self.cell("harbor/dock", in: view.panel), pier = try Self.cell("harbor/pier", in: view.panel)
         let plus = try #require(dock.cell.plus)
-        #expect(!plus.isHidden && pier.cell.plus?.isHidden == true, "the + shows on a row neither chosen nor hovered, or not on the chosen one")
+        #expect(plus.isHidden && pier.cell.plus?.isHidden == true, "a + shows on a row not under the pointer")
+        try Self.move(to: dock.row, in: view.panel.list)
+        #expect(!plus.isHidden && pier.cell.plus?.isHidden == true, "the + shows on a row not under the pointer, or not on the one under it")
         try NewSessionPanelTests.press(plus)
         try #require(await RunnerTabTests.until { view.newSession.isOpen }, "the + opened nothing")
         let row = try #require(view.panel.rowFrame("harbor", "dock").map { window.convertToScreen($0) }), box = view.newSession.popover.frame
