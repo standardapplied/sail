@@ -379,9 +379,9 @@ final class ChatPane: NSView, CardHost {
     override func layout() {
         super.layout()
         let width = Double(bounds.width), height = Double(bounds.height)
-        let side = (width <= ConversationView.narrow ? 12.0 : 24) - ComposerView.room
-        let composerHeight = composer.fit(width - 2 * side)
-        composer.frame = NSRect(x: side, y: height - composerHeight, width: width - 2 * side, height: composerHeight)
+        let column = ChatColumn(pane: width), room = ComposerView.room
+        let composerHeight = composer.fit(column.width + 2 * room)
+        composer.frame = NSRect(x: column.start - room, y: height - composerHeight, width: column.width + 2 * room, height: composerHeight)
         let body = NSRect(x: 0, y: 0, width: width, height: max(0, height - composerHeight))
         if rows.frame != body { rows.frame = body }
         empty.frame = body
@@ -421,7 +421,7 @@ final class EmptyChat: NSView {
 
     override func layout() {
         super.layout()
-        let width = min(520, Double(bounds.width)) - 52, start = (Double(bounds.width) - width) / 2
+        let column = ChatColumn(pane: Double(bounds.width)), start = column.start, width = column.width
         let titleHeight = Double(title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 30)
         var y = (Double(bounds.height) - HarnessChip.height - 14 - titleHeight) / 2
         chip.frame = NSRect(x: (Double(bounds.width) - chip.width) / 2, y: y, width: chip.width, height: HarnessChip.height)
@@ -471,5 +471,22 @@ final class HarnessChip: NSView {
         Draw.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius: 5, fill: Tint(hue, alpha: 0.13), edge: Tint(hue, alpha: 0.26))
         let size = label.size()
         label.draw(at: NSPoint(x: (Double(bounds.width) - Double(size.width)) / 2, y: (Double(bounds.height) - Double(size.height)) / 2))
+    }
+}
+
+/// The one column a chat is read and written in, from its pane's width alone: the pane less its
+/// side margins, at most a reading measure, centred. The conversation, the chat box and a new
+/// chat's words stand in it, so their edges meet. 760 pt is about 115 characters of 14 pt prose.
+struct ChatColumn {
+    static let most = 760.0, margin = 24.0, narrowMargin = 16.0
+    /// At most this narrow, the pane keeps the narrow margins (4o).
+    static let narrow = 480.0
+
+    let start: Double, width: Double
+
+    init(pane: Double) {
+        let margin = pane <= Self.narrow ? Self.narrowMargin : Self.margin
+        width = max(0, min(Self.most, pane - 2 * margin))
+        start = (pane - width) / 2
     }
 }
