@@ -137,20 +137,9 @@ public struct Look: Equatable, Sendable {
         palette.isDark ? RGB(0x0E1217) : RGB(0xF6F1E9)
     }
 
-    /// The user menu's item under the keys or the pointer, and its chosen Appearance: turned over to
-    /// ink, as a Mac menu's highlight is.
+    /// The user menu's chosen Appearance: turned over to ink.
     public var menuHighlight: InkMark {
         InkMark(fill: Tint(inverse), ink: Tint(onInverse), edge: nil)
-    }
-
-    /// A key cap's words and edge on a turned-over item: the paper ink at the mockup's secondary
-    /// and strong-hairline strengths (its --text2 and --sep2 inside the ink).
-    public var onInverseSecondary: Tint {
-        Tint(onInverse, alpha: 0.78)
-    }
-
-    public var onInverseEdge: Tint {
-        Tint(onInverse, alpha: 0.3)
     }
 
     /// The user menu's avatar disc: turned over to ink.

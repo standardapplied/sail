@@ -213,12 +213,6 @@ extension ChatWords {
         guard draft.hasPrefix("/"), !draft.contains(where: \.isWhitespace) else { return nil }
         return String(draft.dropFirst())
     }
-
-    /// `draft` with "/`name` " in place of the name being typed after "/", or before its words.
-    public static func naming(_ name: String, in draft: String) -> String {
-        let rest = slash(draft) != nil ? "" : draft
-        return "/\(name) " + rest
-    }
 }
 
 extension ChatModel.Request {

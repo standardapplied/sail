@@ -17,12 +17,13 @@ final class ChatPane: NSView, CardHost {
     let rows: ConversationView
     private(set) var composer: ComposerView
     private(set) var empty: EmptyChat
-    private(set) var skills: SkillsList
-    /// The / list was opened with Skills, not by "/" typed.
-    private var skillsAsked = false
-    /// Where the / list stood at the last layout, and whether it was hidden: as it shows, moves or
-    /// goes, the conversation under it answers a still pointer where the list now leaves it.
-    private var listPlaced = (NSRect.zero, true)
+    /// The chat box's one picker: the / list over the box, the modes over the mode control.
+    let picker: Picker
+    /// The draft the picker closed over: the / list stays closed until the draft changes.
+    private var slashClosed: String?
+    /// Where the picker stood on screen at the last layout, nil while closed: as it shows, moves or
+    /// goes, the conversation under it answers a still pointer where the picker now leaves it.
+    private var pickerPlaced: NSRect?
     let banner: Card
     private let scrim = Scrim()
     private var ink: ChatInk
@@ -46,8 +47,12 @@ final class ChatPane: NSView, CardHost {
     var onBarWords: @MainActor () -> Void = {}
     var now: @MainActor () -> Date = { Date() }
 
+    /// Dimmed, another pane has the keys: the picker, which floats over the scrim, closes.
     var isDimmed = false {
-        didSet { scrim.isHidden = !isDimmed }
+        didSet {
+            scrim.isHidden = !isDimmed
+            if isDimmed { picker.close() }
+        }
     }
 
     var look: Look {
@@ -61,7 +66,8 @@ final class ChatPane: NSView, CardHost {
         self.readers = readers
         self.titles = titles
         ink = ChatInk(look: look, mono: mono)
-        (empty, composer, skills) = Self.parts(conversation, ink: ink, titles: titles)
+        (empty, composer) = Self.parts(conversation, ink: ink, titles: titles)
+        picker = Picker(look: look, mono: mono)
         rows = ConversationView(ink: ink)
         banner = Card(look: look)
         super.init(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
@@ -93,41 +99,45 @@ final class ChatPane: NSView, CardHost {
         true
     }
 
-    /// The empty state, the composer and its / list, in `ink`.
-    private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (EmptyChat, ComposerView, SkillsList) {
+    /// The empty state and the composer, in `ink`.
+    private static func parts(_ conversation: ChatConversation, ink: ChatInk, titles: TitleFont) -> (EmptyChat, ComposerView) {
         let workspace = conversation.place.names, harness = conversation.agent.display
-        return (EmptyChat(harness, workspace: workspace, ink: ink, titles: titles), ComposerView(ink: ink), SkillsList(ink: ink))
+        return (EmptyChat(harness, workspace: workspace, ink: ink, titles: titles), ComposerView(ink: ink))
     }
 
     /// The parts placed under the banner and told what to do, the composer holding `draft`; the
     /// ground painted.
     private func place(draft: String) {
-        for view in [empty, composer, skills] as [NSView] {
+        for view in [empty, composer] as [NSView] {
             addSubview(view, positioned: .below, relativeTo: banner)
         }
         composer.text = draft
         composer.onDraft = { [weak self] text in self?.drafted(text) }
         composer.onSend = { [weak self] text in self?.send(text) }
         composer.onStop = { [weak self] in self?.stop() }
-        composer.onSkills = { [weak self] in self?.askSkills() }
         composer.onKey = { [weak self] key in self?.skillsKey(key) ?? false }
+        composer.mode.onOpen = { [weak self] in self?.openModes() }
         composer.mode.onChoose = { [weak self] mode in self?.setMode(mode) }
         composer.mode.onRetry = { [conversation] in Task { await conversation.readModes() } }
-        skills.onPick = { [weak self] command in self?.pick(command) }
+        picker.onClose = { [weak self] in self?.pickerClosed() }
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
         scrim.layer?.backgroundColor = NSColor(ink.look.canvas).withAlphaComponent(TerminalPane.dimming).cgColor
         needsLayout = true
     }
 
     /// Painted in `look`: its parts made again around the same conversation, keeping the draft, the
-    /// place scrolled to, a banner shown, and the keys.
+    /// place scrolled to, a banner shown, the keys, and the / list where it was open.
     func paint(_ look: Look) {
         guard look != ink.look else { return }
+        let closed = slashClosed
+        picker.close()
+        slashClosed = closed
+        picker.look = look
         let held = KeyHolder.isFirst(composer.field), typing = rows.typing
         let draft = composer.text
         ink = ChatInk(look: look, mono: ink.mono)
-        [empty, composer, skills].forEach { $0.removeFromSuperview() }
-        (empty, composer, skills) = Self.parts(conversation, ink: ink, titles: titles)
+        [empty, composer].forEach { $0.removeFromSuperview() }
+        (empty, composer) = Self.parts(conversation, ink: ink, titles: titles)
         place(draft: draft)
         rows.paint(ink)
         banner.look = look
@@ -248,44 +258,79 @@ final class ChatPane: NSView, CardHost {
         let before = conversation.notices, after = conversation.draft(text)
         if after != text { composer.text = after }
         if conversation.notices != before { changed() }
+        if text != slashClosed { slashClosed = nil }
         listSkills()
     }
 
-    /// The / list while "/" and a name are being typed, or Skills opened it, and the chat has not
-    /// ended: what the session names that holds what was typed; Skills pressed while it shows.
+    /// The / list while "/" and a name are being typed and the chat has not ended: what the session
+    /// names that holds what was typed, over the chat box, the keys left with the field. Closed, it
+    /// stays closed until the draft changes.
     private func listSkills() {
-        let typed = ChatWords.slash(composer.text)
-        skills.show(!composer.closed && (typed != nil || skillsAsked) ? conversation.named(typed ?? "") : [])
-        composer.skills.held = !skills.isHidden
+        let typed = composer.closed || composer.text == slashClosed ? nil : ChatWords.slash(composer.text)
+        let named = typed.map { conversation.named($0) } ?? []
+        guard !named.isEmpty else { return closeSkills() }
+        let items = named.map { Picker.Item(MenuRow.Content("/" + $0.name), head: $0.skill ? "Skills" : "Commands") }
+        picker.open(items, from: composer.box, withKeys: true, takingKeys: false) { [weak self] index in self?.pick(named[index]) }
         needsLayout = true
     }
 
-    private func askSkills() {
-        skillsAsked.toggle()
-        focusField()
-        listSkills()
+    private var skillsListed: Bool {
+        picker.anchor === composer.box
+    }
+
+    private func closeSkills() {
+        if skillsListed { picker.close() }
     }
 
     /// ↑↓, ⏎, ⇥ and Escape are the / list's while it shows.
     private func skillsKey(_ key: Selector) -> Bool {
-        guard !skills.isHidden else { return false }
+        guard skillsListed else { return false }
         switch key {
-        case #selector(NSResponder.moveUp(_:)): skills.move(-1)
-        case #selector(NSResponder.moveDown(_:)): skills.move(1)
-        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)): skills.pick()
-        case #selector(NSResponder.cancelOperation(_:)):
-            skillsAsked = false
-            listSkills()
+        case #selector(NSResponder.moveUp(_:)): picker.move(-1)
+        case #selector(NSResponder.moveDown(_:)): picker.move(1)
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)): picker.chooseHighlighted()
+        case #selector(NSResponder.cancelOperation(_:)): picker.close()
         default: return false
         }
         return true
     }
 
-    /// "/name " in the field in place of what was typed after "/", or before its words.
+    /// "/name " in the field in place of what was typed after "/".
     private func pick(_ command: ChatCommand) {
-        skillsAsked = false
-        composer.text = ChatWords.naming(command.name, in: composer.text)
+        composer.text = "/\(command.name) "
         focusField()
+    }
+
+    /// The modes over the mode control, in place of the / list; pressed while they show, they go.
+    /// The current mode is highlighted when the keys pressed the control.
+    private func openModes() {
+        let mode = composer.mode
+        guard picker.anchor !== mode.button else { return picker.close() }
+        slashClosed = composer.text
+        picker.open(mode.items, from: mode.button, withKeys: KeyHolder.isFirst(mode.button)) { [weak mode] index in mode?.choose(index) }
+        needsLayout = true
+    }
+
+    /// The modes go when they are no longer what the chat offers: a turn opened, or they changed.
+    private func closeStaleModes() {
+        let mode = composer.mode
+        if picker.anchor === mode.button, !mode.button.isEnabled || mode.items != picker.list.items { picker.close() }
+    }
+
+    /// However the picker closed, the / list stays closed until the draft changes.
+    private func pickerClosed() {
+        slashClosed = composer.text
+        needsLayout = true
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        picker.close()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { picker.close() }
     }
 
     private func setMode(_ mode: String) {
@@ -329,8 +374,9 @@ final class ChatPane: NSView, CardHost {
         let ended = model.gone.map(\.message) ?? (model.ended ? ChatWords.ended : nil)
         let queued = model.queued.map(\.text) + model.sending.filter(\.queued).map(\.text)
         let offers = conversation.composer
-        composer.show(offers, placeholder: conversation.placeholder, skills: model.session != nil, answering: !model.held.isEmpty, queued: queued, line: line(), ended: ended)
+        composer.show(offers, placeholder: conversation.placeholder, answering: !model.held.isEmpty, queued: queued, line: line(), ended: ended)
         composer.mode.show(conversation.modes, mode: conversation.mode, changes: offers.changesMode, unread: conversation.modesUnread)
+        closeStaleModes()
         listSkills()
     }
 
@@ -345,7 +391,6 @@ final class ChatPane: NSView, CardHost {
     /// Sends `text`; words that come back go into the field only while it is still empty. The pane
     /// is kept across a change of look, so they come back to the field in sight.
     private func send(_ text: String) {
-        skillsAsked = false
         composer.text = ""
         Task { [weak self] in
             guard let self else { return }
@@ -385,13 +430,19 @@ final class ChatPane: NSView, CardHost {
         let body = NSRect(x: 0, y: 0, width: width, height: max(0, height - composerHeight))
         if rows.frame != body { rows.frame = body }
         empty.frame = body
-        let box = composer.box.frame.offsetBy(dx: composer.frame.minX, dy: composer.frame.minY), listHeight = skills.height
-        skills.frame = NSRect(x: Double(box.minX), y: max(0, Double(box.minY) - 6 - listHeight), width: min(SkillsList.width, Double(box.width)), height: listHeight)
         scrim.frame = bounds
-        let placed = (skills.frame, skills.isHidden)
-        guard placed != listPlaced else { return }
-        listPlaced = placed
-        Hover.read(under: rows, at: Hover.pointer(in: window, placed: rows.pointer))
+        picker.place()
+        readUnderPicker()
+    }
+
+    /// The conversation read again against a still pointer, which is on none of it under the picker.
+    private func readUnderPicker() {
+        let placed = picker.isOpen ? picker.popover.frame : nil
+        guard placed != pickerPlaced else { return }
+        pickerPlaced = placed
+        let pointer = Hover.pointer(in: window, placed: rows.pointer)
+        let covered = pointer.flatMap { at in window.map { placed?.contains($0.convertPoint(toScreen: at)) == true } } ?? false
+        Hover.read(under: rows, at: covered ? nil : pointer)
     }
 }
 

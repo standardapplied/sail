@@ -315,7 +315,7 @@ extension Driver {
         guard menu.isOpen else { return "closed" + (shell.window.firstResponder === shell.rail.button(.account) ? ", the keys on its button" : "") }
         let content: UserMenuContent = view.content
         var highlighted = "nothing"
-        if let index = view.highlighted { highlighted = index == view.items.count ? "Appearance" : view.items[index].item.rawValue }
+        if let index = view.highlighted { highlighted = index == view.items.count ? "Appearance" : view.items[index].content.title }
         return "open: " + content.name + "; " + highlighted + " highlighted; " + view.chosenLook.said + " chosen"
     }
 
@@ -324,7 +324,7 @@ extension Driver {
     private func accountByTheMenu() async -> (Bool, String) {
         let (opened, said) = await openMenu("click")
         guard opened else { return (false, said) }
-        let item = shell.userMenu.view.items.first { $0.item == .account || $0.item == .signIn }?.item ?? .account
+        let item = shell.userMenu.view.content.items.first { $0 == .account || $0 == .signIn } ?? .account
         let (chosen, detail) = await clickInMenu(item.rawValue, Step())
         return (chosen && shell.rail.selected == (item == .signIn ? .workspaces : .account), "\(detail); the rail shows \(shell.rail.selected?.rawValue ?? "nothing")")
     }
@@ -367,14 +367,14 @@ extension Driver {
             let drawn = await lookDrawn()
             return (taken && drawn && menu.isOpen, "\(menuSaid); the app's look \(shell.look == .dark ? "dark" : "light")\(drawn ? "" : ", not drawn by every terminal shown")")
         }
-        guard let row = view.items.first(where: { $0.item.rawValue == title }) else { return (false, "the menu has no \(title): \(menuSaid)") }
+        guard let item = UserMenuContent.Item(rawValue: title), let row = view.items.first(where: { $0.content.title == title }) else { return (false, "the menu has no \(title): \(menuSaid)") }
         let began = shell.flow.actions
         let before = (row.downs, row.ups), clickedAt = ContinuousClock.now
         let at = NSPoint(x: row.bounds.midX, y: row.bounds.midY)
         let scene = clickScene(row, at: at)
         guard await click(row, at: at) else { return (false, "the click was not made") }
         let done: Bool
-        switch row.item {
+        switch item {
         case .account: done = await waitUntil(2) { !menu.isOpen && self.shell.rail.selected == .account }
         case .signIn: done = await waitUntil(2) { !menu.isOpen && self.shell.rail.selected == .workspaces }
         case .signOut:
@@ -383,7 +383,7 @@ extension Driver {
         let took = (ContinuousClock.now - clickedAt) / .milliseconds(1)
         let reached = "\(title) took \(row.downs - before.0) mouse-down and \(row.ups - before.1) mouse-up in \(Self.ms(took)) ms; at the click \(scene); "
             + "the app's current event after it \(NSApp.currentEvent.map { "\($0.type.rawValue) in window \($0.windowNumber)" } ?? "none")"
-        return (done && !menu.isOpen, "\(menuSaid); \(reached)" + (row.item == .signOut ? "; \(said)" : ""))
+        return (done && !menu.isOpen, "\(menuSaid); \(reached)" + (item == .signOut ? "; \(said)" : ""))
     }
 
     /// Where a click at `point` in `view` lands, as the window server and AppKit see it just before

@@ -1462,23 +1462,12 @@ extension NSResponder {
     }
 }
 
-/// A menu item as the app builds one with words of its own: `title`, `name` (a harness's own word
-/// for it) two spaces after it in `nameFont`, `about` on the line under it, `key` with `modifiers`.
-/// No word carries a colour, so AppKit draws each in the menu's ink and inverts it on the
-/// highlighted row; a fixed colour stays as it is there, grey on the accent.
+/// A menu item as the app builds one: `title`, `key` with `modifiers`.
 package extension NSMenuItem {
-    convenience init(
-        _ title: String, name: String? = nil, nameFont: NSFont? = nil, about: String? = nil, key: String = "", modifiers: NSEvent.ModifierFlags = .command,
-        action: Selector, target: AnyObject
-    ) {
+    convenience init(_ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = .command, action: Selector, target: AnyObject) {
         self.init(title: title, action: action, keyEquivalent: key)
         keyEquivalentModifierMask = modifiers
         self.target = target
-        subtitle = about
-        guard let name else { return }
-        let words = NSMutableAttributedString(string: title + "  ", attributes: [.font: NSFont.menuFont(ofSize: 0)])
-        words.append(NSAttributedString(string: name, attributes: [.font: nameFont ?? NSFont.menuFont(ofSize: 0)]))
-        attributedTitle = words
     }
 }
 

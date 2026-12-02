@@ -1,5 +1,4 @@
 import AppKit
-import SailControls
 import SailLook
 
 /// A box of ours floating over a window, as the user menu and the New Session panel are: in a
@@ -7,34 +6,34 @@ import SailLook
 /// the box for all of the shadow. While it shows, `keys`, a view of its owner's added to the window, holds
 /// the window's keys; they go back where they were when it closes: to the anchor when the keys
 /// opened it and the anchor takes them, else to what held them (a field being edited, its selection
-/// given back), else, when that view has left the window, to `fallback`. A click outside it (one on
-/// the anchor is the anchor's own) or the window giving up the keys tells `onDismiss`, except while
-/// it ``stays``.
+/// given back), else, when that view has left the window, to `fallback`. A list a field opens as it
+/// is typed in leaves the keys with the field. A click outside it (one on the anchor is the
+/// anchor's own) or the window giving up the keys tells `onDismiss`, except while it ``stays``.
 @MainActor
 package final class Popover: NSObject {
     /// Clear room around the box, as far as the pop shadow reaches in either look.
-    static let room = [Look.light, Look.dark].map(PopShadow.reach).max() ?? 0
+    package static let room = [Look.light, Look.dark].map(PopShadow.reach).max() ?? 0
 
     package let panel: NSPanel
     private let shadow: PopShadowView
     private let box: NSView
     private let keys: NSView
 
-    var look: Look {
+    package var look: Look {
         didSet { shadow.look = look }
     }
 
     /// Told of a click outside the box, or of the window giving up the keys: the owner closes.
-    var onDismiss: @MainActor () -> Void = {}
+    package var onDismiss: @MainActor () -> Void = {}
     /// What tells it its window gave up the keys: the window's own notice; a test names one of its
     /// own, so another test's window taking the keys closes nothing of its.
-    var keysLeft = NSWindow.didResignKeyNotification
+    package var keysLeft = NSWindow.didResignKeyNotification
     /// While a sheet of its owner's asks over its window it stays: neither a click nor the window
     /// giving its keys to the sheet tells `onDismiss`.
-    var stays = false
+    package var stays = false
     /// Where the keys go when the view that held them has left the window (a tab closed, a rename
     /// ended): the shown pane's own, or the window.
-    var fallback: @MainActor () -> NSResponder? = { nil }
+    package var fallback: @MainActor () -> NSResponder? = { nil }
 
     private weak var anchor: NSView?
     private weak var window: NSWindow?
@@ -46,7 +45,7 @@ package final class Popover: NSObject {
     private var resignWatch: (any NSObjectProtocol)?
 
     /// Floats `box`, in a panel's corners, its keys taken by `keys`.
-    init(_ box: NSView, keys: NSView, look: Look) {
+    package init(_ box: NSView, keys: NSView, look: Look) {
         self.box = box
         self.keys = keys
         self.look = look
@@ -74,9 +73,10 @@ package final class Popover: NSObject {
         NSRect(origin: NSPoint(x: panel.frame.minX + Self.room, y: panel.frame.minY + Self.room), size: box.frame.size)
     }
 
-    /// Shows the box at `frame` on screen over `window`, the keys taken by `keys`; `anchor` is what
-    /// opened it, if anything (a click on it is its own), and `withKeys` says the keys did.
-    func open(over window: NSWindow, anchor: NSView?, at frame: NSRect, withKeys: Bool) {
+    /// Shows the box at `frame` on screen over `window`, the keys taken by `keys` unless it is not
+    /// `takingKeys`; `anchor` is what opened it, if anything (a click on it is its own), and
+    /// `withKeys` says the keys did.
+    package func open(over window: NSWindow, anchor: NSView?, at frame: NSRect, withKeys: Bool, takingKeys: Bool = true) {
         guard !isOpen else { return }
         self.window = window
         self.anchor = anchor
@@ -84,10 +84,7 @@ package final class Popover: NSObject {
         place(frame)
         window.addChildWindow(panel, ordered: .above)
         panel.orderFront(nil)
-        if keys.superview !== window.contentView { window.contentView?.addSubview(keys) }
-        restore = KeyHolder.of(window.firstResponder)
-        selection = (window.firstResponder as? NSText).flatMap { $0.isFieldEditor ? $0.selectedRange : nil }
-        window.makeFirstResponder(keys)
+        if takingKeys { takeKeys(in: window) }
         mouseWatch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             MainActor.assumeIsolated { self?.clickedAnywhere(event) }
             return event
@@ -100,11 +97,18 @@ package final class Popover: NSObject {
         }
     }
 
+    private func takeKeys(in window: NSWindow) {
+        if keys.superview !== window.contentView { window.contentView?.addSubview(keys) }
+        restore = KeyHolder.of(window.firstResponder)
+        selection = (window.firstResponder as? NSText).flatMap { $0.isFieldEditor ? $0.selectedRange : nil }
+        window.makeFirstResponder(keys)
+    }
+
     /// The box at `frame` on screen; the panel around it holds the shadow's room, cut at the top of
     /// what the screen shows: a panel reaching over the menu bar, or past a full screen's top, is
     /// pushed down by AppKit, the box with it (a box hanging under the strip's + of a window at the
     /// screen's top was, by 22.5 pt).
-    func place(_ frame: NSRect) {
+    package func place(_ frame: NSRect) {
         let around = frame.insetBy(dx: -Self.room, dy: -Self.room), top = min(around.maxY, window?.screen?.visibleFrame.maxY ?? around.maxY)
         panel.setFrame(NSRect(x: around.minX, y: around.minY, width: around.width, height: top - around.minY), display: false)
         let inside = NSRect(x: Self.room, y: Self.room, width: frame.width, height: frame.height)
@@ -115,8 +119,8 @@ package final class Popover: NSObject {
         box.layoutSubtreeIfNeeded()
     }
 
-    /// Takes the box away and gives the keys back.
-    func close() {
+    /// Takes the box away, gives the keys back and takes its keys view out of the window.
+    package func close() {
         guard isOpen else { return }
         if let mouseWatch { NSEvent.removeMonitor(mouseWatch) }
         if let resignWatch { NotificationCenter.default.removeObserver(resignWatch) }
@@ -124,6 +128,7 @@ package final class Popover: NSObject {
         resignWatch = nil
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
+        defer { keys.removeFromSuperview() }
         guard let window, window.firstResponder === keys else { return }
         // A window asked to focus a view that refuses the keys takes them itself and says yes,
         // and a field was being edited through the window's field editor, not by itself.
@@ -137,7 +142,7 @@ package final class Popover: NSObject {
 
     /// A click outside the box dismisses it, on its shadow too; one on the anchor is the anchor's own
     /// (it toggles).
-    func clickedAnywhere(_ event: NSEvent) {
+    package func clickedAnywhere(_ event: NSEvent) {
         if stays { return }
         if event.window === panel, box.frame.contains(event.locationInWindow) { return }
         if let anchor, event.window === window {

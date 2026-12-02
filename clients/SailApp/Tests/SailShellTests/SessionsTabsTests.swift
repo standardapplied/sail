@@ -856,7 +856,7 @@ import Testing
         let front = try #require(bench.model.focusedPane)
         #expect(front.session == chat && front.form == .chat && bench.chats[front.id] != nil)
         let mode = try #require(bench.chats[front.id]?.composer.mode)
-        #expect(await RunnerTabTests.until { mode.button.menu?.items.map(\.subtitle) == ChatPaneTests.modes?.map(\.about) }, "the adopted chat offers no modes")
+        #expect(await RunnerTabTests.until { !mode.offers.isEmpty && mode.offers == ChatPaneTests.modes }, "the adopted chat offers no modes")
         let tabs = bench.model.tabs.count
         bench.open(Self.dock, attaching: Self.listing(chat), for: "uday")
         #expect(bench.model.tabs.count == tabs && bench.model.focusedPane?.session == chat, "Open again added a tab or chose another")
@@ -1171,10 +1171,13 @@ import Testing
         let pane = try #require(bench.model.focusedPane.flatMap { bench.chats[$0.id] }), mode = pane.composer.mode
         #expect(await RunnerTabTests.until { mode.button.title == ChatWords.modesUnread }, "a failed read of the modes went unsaid: \(mode.button.title)")
         pane.composer.layoutSubtreeIfNeeded()
-        let menu = try #require(mode.button.menu)
-        #expect(!mode.button.isHidden && mode.button.isEnabled && menu.items.map(\.title) == [ChatWords.tryAgain])
+        pane.picker.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
+        #expect(!mode.button.isHidden && mode.button.isEnabled && mode.button.menu == nil)
         desk.agents(as: "workspace-agents-dock-signed-in")
-        menu.performActionForItem(at: 0)
-        #expect(await RunnerTabTests.until { mode.button.menu?.items.map(\.subtitle) == ChatPaneTests.modes?.map(\.about) }, "Try Again did not read the modes")
+        ChatCardsTests.press(mode.button)
+        #expect(pane.picker.list.rows.map(\.content) == [MenuRow.Content(ChatWords.tryAgain)], "the unread modes offer \(pane.picker.list.words)")
+        let again = try #require(pane.picker.isOpen ? pane.picker.list.rows.first : nil, "the unread modes opened no picker")
+        try ChatCardsTests.click(again, at: NSPoint(x: 5, y: 5))
+        #expect(await RunnerTabTests.until { !mode.offers.isEmpty && mode.offers == ChatPaneTests.modes }, "Try Again did not read the modes")
     }
 }

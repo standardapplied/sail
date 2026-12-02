@@ -14,8 +14,6 @@ public enum LineIcon: String, CaseIterable, Sendable {
     /// The bar's Files button: a window with its panel at the trailing side (SF's `sidebar.right`,
     /// the design's `i-side`), mirrored right to left.
     case panel
-    /// The composer's Skills.
-    case slash
     /// This Mac's workspaces: Home's, and a folder's.
     case house, folder
     /// The files panel's Up One Level and the composer's Send.
@@ -101,7 +99,6 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .laptop: return Self.box(4.5, 5, 15, 10.5, corner: 1.5) + [line((2.5, 18.5), (21.5, 18.5))]
         case .terminal: return Self.box(3, 4.5, 18, 15, corner: 2.5) + [line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), line((12.5, 15), (16.5, 15))]
         case .panel: return Self.box(3.5, 4.5, 17, 15, corner: 2.5) + [line((14.5, 4.5), (14.5, 19.5)), line((16.6, 8), (18.2, 8)), line((16.6, 10.6), (18.2, 10.6)), line((16.6, 13.2), (18.2, 13.2))]
-        case .slash: return [line((15, 4), (9, 20))]
         case .stop: return [.block(Point(7, 7), side: 10, corner: 1.5)]
         case .house: return [line((4, 11.2), (12, 4.5), (20, 11.2)), line((6.2, 9.5), (6.2, 19.5), (17.8, 19.5), (17.8, 9.5)), line((10.2, 19.5), (10.2, 14.3), (13.8, 14.3), (13.8, 19.5))]
         case .copy:
