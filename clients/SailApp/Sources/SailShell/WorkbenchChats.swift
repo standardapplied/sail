@@ -178,7 +178,7 @@ extension WorkbenchView {
     package var barWorkspace: (button: NSButton, cut: Bool, tip: String?)? {
         bar.layoutSubtreeIfNeeded()
         guard frontChat != nil, !bar.workspace.isHidden else { return nil }
-        return (bar.workspace, bar.workspace.isCut, bar.workspaceTip.shows ? bar.workspaceTip.text : nil)
+        return (bar.workspace, bar.workspace.isCut, bar.workspace.tooltip?.shows == true ? bar.workspace.tip : nil)
     }
 
     /// The chat in front's banner's action titled `title` pressed, as a click does: false where it

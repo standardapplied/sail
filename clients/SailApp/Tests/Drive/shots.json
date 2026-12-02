@@ -54,6 +54,8 @@
   {"name": "st-tab-12", "press": "t", "modifiers": ["command"]},
   {"name": "st-tab-12-attached", "attached": true, "seconds": 30},
   {"name": "st-twelve-tabs", "shot": "strip-twelve"},
+  {"name": "st-the-plus-tooltip", "tooltipShot": "strip-plus-tooltip", "tooltipOf": "New Session"},
+  {"name": "st-the-rail-tooltip", "tooltipShot": "rail-tooltip", "tooltipOf": "Workspaces"},
   {"name": "st-the-count-lists-twelve", "tabsMenu": 12},
   {"name": "st-a-window-the-screen-holds", "resize": [1000, 700]},
   {"name": "st-the-count-menu-open", "tabsMenuShot": "strip-count-menu"},

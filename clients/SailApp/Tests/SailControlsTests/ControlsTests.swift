@@ -550,22 +550,29 @@ import Testing
         #expect(hover.inside, "without the drive, AppKit's enter did not light the control")
     }
 
-    /// A tooltip answers the pointer while the app is active, as every control's ``Hover`` does,
-    /// so in New Session's panel, which never takes the keys, Start's ⏎ hint shows; and it goes
-    /// when the app stops being active, which AppKit tells no tracking area. A unit test posts no
-    /// pointer event, so the area's own rule is read.
+    /// A tooltip answers the pointer through its own ``Hover`` while the app is active, so in New
+    /// Session's panel, which never takes the keys, Start's ⏎ hint shows; and it goes when the app
+    /// stops being active.
     @Test func aTooltipFollowsTheActiveAppAsHoverDoes() throws {
+        let clock = TipClock()
+        defer { clock.restore() }
         let anchor = NSView(frame: NSRect(x: 40, y: 40, width: 40, height: 20))
         let panel = NSPanel(contentRect: NSRect(x: 300, y: 300, width: 200, height: 100), styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
-        defer { panel.orderOut(nil) }
+        defer {
+            Tooltip.putAway()
+            panel.orderOut(nil)
+        }
         panel.contentView?.addSubview(anchor)
         panel.orderFront(nil)
-        let tooltip = Tooltip("Start", look: .light, mono: nil)
-        tooltip.attach(to: anchor, saying: "Start")
-        let rules = anchor.trackingAreas.filter { $0.owner === tooltip }.map(\.options)
+        anchor.tip = "Start"
+        let tooltip = try #require(anchor.tooltip), hover = try #require(tooltip.hover)
+        let rules = anchor.trackingAreas.filter { $0.owner === hover }.map(\.options)
         #expect(rules.count == 1 && rules.allSatisfy { $0.contains(.activeInActiveApp) && !$0.contains(.activeInKeyWindow) }, "the tooltip tracks by \(rules)")
-        tooltip.show()
-        try #require(tooltip.isShown)
+        hover.mouseEntered(with: try Self.pointer(.mouseEntered, at: NSPoint(x: 20, y: 10), in: anchor))
+        let resting = tooltip.wake != nil
+        clock.now += TooltipStyle.delay
+        tooltip.wake?.fire()
+        try #require(tooltip.isShown, "a panel that never takes the keys shows no tooltip: over \(hover.inside), resting \(resting), placed \(String(describing: tooltip.placed)), screen \(String(describing: panel.screen))")
         NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
         #expect(!tooltip.isShown, "the app gave up being active and the tooltip stayed")
     }

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SailKitTestSupport
+import SailControls
 import SailLook
 @testable import SailShell
 import SailVT
@@ -81,8 +82,8 @@ import Testing
         #expect(zip(dark, again).allSatisfy { $0 === $1 }, "a look returned to made its symbols again")
         #expect(zip(dark, light).allSatisfy { $0 !== $1 }, "a symbol kept its image across a change of look")
         for button in rail + strips {
-            #expect(button.contentTintColor == nil, "\(button.toolTip ?? "a button") is tinted at each change of look")
-            #expect(button.image?.isTemplate == false, "\(button.toolTip ?? "a button")'s symbol is a template")
+            #expect(button.contentTintColor == nil, "\(button.tip ?? "a button") is tinted at each change of look")
+            #expect(button.image?.isTemplate == false, "\(button.tip ?? "a button")'s symbol is a template")
         }
         #expect(marks.allSatisfy { $0.contentTintColor == nil && $0.image?.isTemplate == false })
     }

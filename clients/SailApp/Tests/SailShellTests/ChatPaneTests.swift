@@ -286,14 +286,19 @@ import Testing
     @Test func onlyWebAndMailLinksAreLinks() throws {
         let ink = try Self.ink
         let said = ink.inline("[docs](https://example.com/d) [mail](mailto:dock@example.com) [file](file:///etc/hosts) [app](sail://dock)", ink.bodyFont, ink: Look.light.text)
-        var links: [String] = [], tips: [String] = []
+        var links: [String] = []
         said.enumerateAttribute(.link, in: NSRange(location: 0, length: said.length)) { value, _, _ in
             if let url = value as? URL { links.append(url.absoluteString) }
         }
-        said.enumerateAttribute(.toolTip, in: NSRange(location: 0, length: said.length)) { value, _, _ in
-            if let tip = value as? String { tips.append(tip) }
+        let text = MessageText(said)
+        _ = text.fit(600)
+        let layout = try #require(text.layoutManager), container = try #require(text.textContainer)
+        let tips = ["docs", "mail", "file", "app"].map { word -> String? in
+            let glyphs = layout.glyphRange(forCharacterRange: (said.string as NSString).range(of: word), actualCharacterRange: nil)
+            let box = layout.boundingRect(forGlyphRange: glyphs, in: container)
+            return text.link(at: NSPoint(x: box.midX + text.textContainerOrigin.x, y: box.midY + text.textContainerOrigin.y))?.words
         }
-        #expect(links == ["https://example.com/d", "mailto:dock@example.com"] && tips == links)
+        #expect(links == ["https://example.com/d", "mailto:dock@example.com"] && tips == links.map(Optional.some) + [nil, nil], "the links' tooltips say \(tips)")
         #expect(said.string == "docs mail file app")
         let loud = try #require(URL(string: "HTTPS://example.com")), script = try #require(URL(string: "javascript:alert(1)"))
         #expect(ChatInk.opens(loud) != nil && ChatInk.opens(script) == nil)
@@ -449,7 +454,7 @@ import Testing
             #expect(abs(wordGap - 6) <= 0.75, "the state's word is \(wordGap) pt after its glyph: \(said)")
             if width > 1000 { #expect(bar.place.frame.width == bar.place.fittingSize.width && (rtl ? Double(glyph.maxX) > width / 2 : Double(glyph.minX) < width / 2)) }
             let cut = Double(bar.place.fittingSize.width) > Double(bar.place.frame.width) + 0.5
-            #expect(bar.place.toolTip == nil && bar.placeTip.text == bar.place.stringValue && bar.placeTip.shows == cut, "cut \(cut), the line's tooltip shows \(bar.placeTip.shows): \(said)")
+            #expect(bar.place.toolTip == nil && bar.place.tip == bar.place.stringValue && bar.place.tooltip?.shows == cut, "cut \(cut), the line's tooltip shows \(bar.place.tooltip?.shows == true): \(said)")
             #expect(width > 1000 ? !cut : width < 400 ? cut : true, "the line is cut \(cut): \(said)")
         }
         view.stopFollowing()
@@ -474,11 +479,11 @@ import Testing
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func theBarHeadsTheFilesPanelUnderIt(_ name: String, _ look: Look) throws {
         let short = try Self.bar(BarWords(place: "dock · harbor"), width: 900, look: look)
-        #expect(short.place.toolTip == nil && short.placeTip.text == "dock · harbor" && !short.placeTip.shows, "\(name): the whole line's tooltip shows")
+        #expect(short.place.toolTip == nil && short.place.tip == "dock · harbor" && short.place.tooltip?.shows != true, "\(name): the whole line's tooltip shows")
         let long = String(repeating: "Claude Code · dock · harbor · started 10:14 AM · ", count: 6)
         let bar = try Self.bar(BarWords(place: long), width: 900, look: look)
         #expect(bar.root.isHidden && bar.up.isHidden && bar.place.frame.maxX <= bar.files.alignmentRect(forFrame: bar.files.frame).minX - 10 + 0.5, "\(name) closed: the line \(bar.place.frame), Files \(bar.files.frame)")
-        #expect(bar.place.toolTip == nil && bar.placeTip.text == long && bar.placeTip.shows, "\(name): the cut line's tooltip does not show")
+        #expect(bar.place.toolTip == nil && bar.place.tip == long && bar.place.tooltip?.shows == true, "\(name): the cut line's tooltip does not show")
         bar.folder = "~/workspace"
         bar.panel = FilesPanel.width.standard
         bar.layoutSubtreeIfNeeded()
@@ -487,7 +492,7 @@ import Testing
         #expect(!bar.up.isHidden && abs(Double(files.minX - up.maxX) - WorkbenchBar.filesGap.open) <= 0.5 && Double(up.minX) > Double(bar.root.frame.maxX), "\(name): Up \(up) is not Files' gap before Files \(files)")
         let folder = try #require(try Self.ink(in: bar, bar.root.frame), "\(name): the folder's name draws no ink")
         #expect(!bar.root.isHidden && abs(folder.lowerBound - segment - 15) <= 0.5, "\(name): the folder's name's ink starts \(folder.lowerBound - segment) pt past the separator")
-        #expect(!bar.rootTip.shows && bar.rootTip.text == "~/workspace", "\(name): the whole folder's name has a tooltip")
+        #expect(bar.root.tooltip?.shows != true && bar.root.tip == "~/workspace", "\(name): the whole folder's name has a tooltip")
         #expect(Double(files.minX) > Double(bar.root.frame.maxX) && Double(more.maxX) <= 900 - 12 + 0.5 && Double(files.minX) > segment, "\(name): Files \(files) and ⋯ \(more) are not in the panel's header")
         #expect(Double(bar.place.frame.maxX) <= segment - 12 + 0.5 && bar.place.frame.width < bar.place.fittingSize.width, "\(name): the line \(bar.place.frame) is not cut before the panel's header")
         let bitmap = try #require(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
@@ -507,7 +512,7 @@ import Testing
         bar.folder = "~/workspace/" + String(repeating: "a-long-folder-name/", count: 4)
         bar.layoutSubtreeIfNeeded()
         let cutFolder = try #require(try Self.ink(in: bar, bar.root.frame), "\(name): the cut folder's name draws no ink")
-        #expect(bar.root.frame.width < bar.root.fittingSize.width && bar.rootTip.shows && bar.rootTip.text == bar.folder, "\(name): the cut folder's name has no tooltip")
+        #expect(bar.root.frame.width < bar.root.fittingSize.width && bar.root.tooltip?.shows == true && bar.root.tip == bar.folder, "\(name): the cut folder's name has no tooltip")
         let room = Double(up.minX) - (Double(bar.root.frame.maxX) - ChatInk.labelPadding)
         #expect(abs(room - 12) <= 1.5 && Double(up.minX) - cutFolder.upperBound >= 12 - 0.5, "\(name): the cut root's path has room to \(room) pt before Up, and ends \(Double(up.minX) - cutFolder.upperBound) pt before it")
         #expect(bar.root.lineBreakMode == .byTruncatingMiddle, "\(name): the root's path is not cut in its middle")
@@ -519,9 +524,9 @@ import Testing
         let long = "the-longest-workspace-name-in-the-harbor"
         let room = Double(ShellApp.leastFrame.width) - ShellApp.titleRow
         let cut = try Self.bar(BarWords(place: "harbor · Claude Code", workspace: long), width: room)
-        #expect(cut.workspace.isCut && cut.workspaceTip.shows && cut.workspaceTip.text == long, "the cut name: cut \(cut.workspace.isCut), tooltip \(cut.workspaceTip.shows) “\(cut.workspaceTip.text)”")
+        #expect(cut.workspace.isCut && cut.workspace.tooltip?.shows == true && cut.workspace.tip == long, "the cut name: cut \(cut.workspace.isCut), tooltip \(cut.workspace.tooltip?.shows == true) “\(cut.workspace.tip ?? "")”")
         let whole = try Self.bar(BarWords(place: "harbor · Claude Code", workspace: "dock"), width: room)
-        #expect(!whole.workspace.isCut && !whole.workspaceTip.shows, "the whole name: cut \(whole.workspace.isCut), tooltip \(whole.workspaceTip.shows)")
+        #expect(!whole.workspace.isCut && whole.workspace.tooltip?.shows != true, "the whole name: cut \(whole.workspace.isCut), tooltip \(whole.workspace.tooltip?.shows == true)")
     }
 
     /// A bar `width` wide saying `words`, laid out in `direction`.
