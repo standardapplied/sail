@@ -131,7 +131,7 @@ import Testing
         pane.load()
         await pane.loading?.value
         pane.layoutSubtreeIfNeeded()
-        #expect(pane.workFrame.alphaValue == AccountPane.dimmed && pane.passkeyFrame.alphaValue == 1 && pane.workChoice.chosen == .chat)
+        #expect(pane.workFrame.alphaValue == Look.dim && pane.passkeyFrame.alphaValue == 1 && pane.workChoice.chosen == .chat)
         #expect(Self.said(pane) == "The control plane at 127.0.0.1:7979 answered with an error (502)." && pane.workSaid.alphaValue == 1 && !pane.workSaid.isDescendant(of: pane.workFrame))
         #expect(pane.workSaid.frame.minY >= pane.workFrame.frame.maxY, "said at \(pane.workSaid.frame), the group at \(pane.workFrame.frame)")
         try await desk.answer("preferences")

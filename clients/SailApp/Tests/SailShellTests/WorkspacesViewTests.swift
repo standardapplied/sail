@@ -125,7 +125,7 @@ import Testing
             view.look = look
             view.layoutSubtreeIfNeeded()
             let cast = view.panelShadow.cast.map { Shadowed(y: -Double($0.shadowOffset.height), blur: 2 * Double($0.shadowRadius), alpha: Double($0.shadowOpacity)) }
-            let wanted = PopShadow.layers(look).map { Shadowed(y: $0.y, blur: $0.blur, alpha: $0.color.alpha) }
+            let wanted = Look.Shadow.floating.layers(look).map { Shadowed(y: $0.y, blur: $0.blur, alpha: $0.color.alpha) }
             #expect(cast.count == wanted.count && zip(cast, wanted).allSatisfy { near($0.y, $1.y) && near($0.blur, $1.blur) && near($0.alpha, $1.alpha) }, "\(look.palette): \(cast)")
         }
         view.cancelOperation(nil)
@@ -1200,7 +1200,9 @@ import Testing
         let listed = try #require(scenes["listed"]), stale = try #require(scenes["stale"])
         listed()
         #expect(project.skeleton.count.stringValue.isEmpty, "a listed page's foot says \(project.skeleton.count.stringValue)")
+        #expect(project.listScroll?.superview?.alphaValue == 1)
         stale()
+        #expect(project.listScroll?.superview?.alphaValue == CGFloat(Look.dim), "a stale list is drawn at \(project.listScroll?.superview?.alphaValue ?? -1)")
         #expect(project.skeleton.count.stringValue.hasPrefix("listed "), "a stale page's foot says \(project.skeleton.count.stringValue)")
         let (local, shown) = try Self.local(width: 900, Self.shells)
         defer { shown.orderOut(nil) }

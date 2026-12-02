@@ -130,7 +130,7 @@ public struct ButtonPaint: Equatable, Sendable {
             (fill, edge, label, bold) = (Tint(look.surface), hovered ? Tint(look.error) : look.separatorStrong, Tint(look.error), false)
             spinner = .working(look)
         }
-        opacity = state.enabled ? 1 : 0.45
+        opacity = state.enabled ? 1 : Look.dim
         halo = state.focused && state.enabled ? Halo(ring: look.focusHalo, gap: Tint(look.canvas)) : nil
     }
 }
@@ -190,7 +190,7 @@ public struct FieldPaint: Equatable, Sendable {
         let editing = state.enabled && state.editing
         edge = state.failed ? Tint(look.error) : editing ? Tint(look.accent) : state.enabled && state.hovered ? look.textTertiary : look.separatorStrong
         eyebrow = state.failed ? Tint(look.error) : editing ? look.text : look.textTertiary
-        boxOpacity = state.enabled ? 1 : 0.45
+        boxOpacity = state.enabled ? 1 : Look.dim
     }
 
     /// The chat box's edge, the one quiet field: it is the page's one place to type, so holding the

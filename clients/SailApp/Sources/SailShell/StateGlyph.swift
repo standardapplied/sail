@@ -21,13 +21,13 @@ final class StateGlyph: NSView {
     let side: Double
     private let shape = CAShapeLayer()
     private let halo = CAShapeLayer()
-    /// Working's ring and its turning quarter, the house spinner's at this size, at 1b's pace.
+    /// Working's ring and its turning quarter, the house spinner's at this size and pace.
     let ring: SpinnerRing
 
     init(side: Double, look: Look) {
         self.side = side
         self.look = look
-        ring = SpinnerRing(size: side, width: Self.stroke(side), period: 0.9)
+        ring = SpinnerRing(size: side, width: Self.stroke(side))
         super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
         wantsLayer = true
         layer?.masksToBounds = false
@@ -72,7 +72,7 @@ final class StateGlyph: NSView {
         shape.lineWidth = Self.stroke(side)
         let reach = Self.reach(side)
         halo.path = mark == .needsYou ? CGPath(ellipseIn: box.insetBy(dx: -reach, dy: -reach), transform: nil) : nil
-        halo.fillColor = NSColor(Self.halo(look)).cgColor
+        halo.fillColor = NSColor(ConversationPaint.needsHalo(look)).cgColor
         CATransaction.commit()
         ring.paint(.working(look))
         ring.place(at: CGPoint(x: side / 2, y: side / 2), hidden: mark != .working)
@@ -110,17 +110,13 @@ final class StateGlyph: NSView {
         side <= 9 ? 2 : 3
     }
 
-    static func halo(_ look: Look) -> Tint {
-        Tint(look.error, alpha: 0.22)
-    }
-
     /// Needs-you's dot `side` wide in its halo, still, as an image as wide as the halo and `room`
     /// more on its trailing side, the right one left to right: the strip's count says with it that
     /// a tab that needs the person is out of sight, `room` before its number.
     static func needsYou(side: Double, room: Double, rightToLeft: Bool, look: Look) -> NSImage {
         let reach = Self.reach(side), whole = side + 2 * reach, start = rightToLeft ? room : 0
         return MarkImage.drawn(NSSize(width: whole + room, height: whole)) {
-            NSColor(halo(look)).setFill()
+            NSColor(ConversationPaint.needsHalo(look)).setFill()
             NSBezierPath(ovalIn: NSRect(x: start, y: 0, width: whole, height: whole)).fill()
             draw(.needsYou, in: NSRect(x: start + reach, y: reach, width: side, height: side), look: look)
         }

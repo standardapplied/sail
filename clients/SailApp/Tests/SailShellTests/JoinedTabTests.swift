@@ -295,7 +295,7 @@ import Testing
             #expect(strip.tabs[3].shape.isHidden && strip.tabs[0].shape.isHidden, "\(label): an unselected tab is not flat")
             Hover.put(over: strip.tabs[3], true)
             root.layoutSubtreeIfNeeded()
-            let hovered = strip.tabs[3], drawn = try Self.drawn(hovered, scale: scale), half = look.chrome.blended(toward: look.canvas, by: 0.5)
+            let hovered = strip.tabs[3], drawn = try Self.drawn(hovered, scale: scale), half = look.chrome.blended(toward: look.fillHover.rgb, by: look.fillHover.alpha)
             let width = Double(hovered.bounds.width), height = Double(hovered.bounds.height), x = TabButton.foot + width / 4
             let gap = look.cardEdge == nil ? Look.hairline : 0, justAbove = height - Look.hairline - 0.5 / scale
             #expect(strip.dividers.lines.isEmpty, "\(label): the hairline stayed beside the hovered tab")

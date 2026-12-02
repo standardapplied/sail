@@ -894,10 +894,10 @@ extension TabButton: Marked {
     }
 
     /// What its shape draws: selected, the card's colour and, where the card has one, its hairline;
-    /// under the pointer and not renamed, the card's colour at half over the chrome; no accent.
+    /// under the pointer and not renamed, the hover fill; no accent.
     var shapeInk: (fill: Tint?, edge: Tint?) {
         if isSelected { return (Tint(look.canvas), look.cardEdge) }
-        return (hovering && field == nil ? Tint(look.chrome.blended(toward: look.canvas, by: 0.5)) : nil, nil)
+        return (hovering && field == nil ? look.fillHover : nil, nil)
     }
 
     package var drawnMarks: [Mark] {

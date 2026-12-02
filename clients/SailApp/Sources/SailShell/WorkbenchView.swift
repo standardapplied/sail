@@ -93,7 +93,6 @@ public final class WorkbenchView: NSView {
     private var showWhenSelected = false
     private var pendingKeep: DispatchWorkItem?
     private var kept: Data?
-    static let keepDelay = 0.3
     /// The kept arrangement restored but for this Mac's tabs, which wait on its terminals' listing:
     /// the person's from here on, so worth keeping.
     private(set) var arranged = false
@@ -698,7 +697,7 @@ public final class WorkbenchView: NSView {
             MainActor.assumeIsolated { self?.keep() }
         }
         pendingKeep = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.keepDelay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Look.Timing.keep, execute: work)
     }
 
     private func keep() {
@@ -914,7 +913,7 @@ public final class WorkbenchView: NSView {
         told = sentence
         banner.show(sentence)
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(10))
+            try? await Task.sleep(for: .seconds(Look.Timing.told))
             if self?.banner.shown == sentence { self?.banner.hide() }
         }
     }

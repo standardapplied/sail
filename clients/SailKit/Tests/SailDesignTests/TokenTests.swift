@@ -21,7 +21,7 @@ import Testing
             "separator": said(look.separator), "separatorStrong": said(look.separatorStrong), "gridLine": said(look.gridLine),
             "accent": hex(look.accent), "accentHover": hex(look.accentHover), "accentPressed": hex(look.accentPressed),
             "onAccent": hex(look.onAccent), "textSelection": said(look.textSelection), "textSelectionQuiet": said(look.textSelectionQuiet),
-            "fillPressed": said(look.fillPressed), "fillHover": said(look.fillHover),
+            "fillPressed": said(look.fillPressed), "fillChosen": said(look.fillChosen), "fillHover": said(look.fillHover),
             "focusHalo": said(look.focusHalo), "error": hex(look.error), "errorHover": hex(look.errorHover), "errorPressed": hex(look.errorPressed),
             "onError": hex(look.onError), "warning": hex(look.warning), "success": hex(look.success), "info": hex(look.info),
             "ink": hex(look.ink), "onInk": hex(look.onInk),
@@ -31,8 +31,8 @@ import Testing
     static let light: [String: String] = [
         "canvas": "F8FAFC", "surface": "FDFFFF", "surfacePop": "FFFFFF", "chrome": "EFF1F3", "chromeWash": "E5E7EA", "text": "0E1217", "textSecondary": "383E43",
         "textTertiary": "6D7277", "separator": "0E1217@0.12", "separatorStrong": "0E1217@0.22", "gridLine": "0E1217@0.06", "accent": "FC4926",
-        "accentHover": "D73626", "accentPressed": "B92C1E", "onAccent": "FFFFFF", "textSelection": "FC4926@0.24", "textSelectionQuiet": "FC4926@0.12",
-        "fillPressed": "0E1217@0.09", "fillHover": "0E1217@0.05", "focusHalo": "FC4926@0.42", "error": "B91C3C",
+        "accentHover": "D73626", "accentPressed": "B92C1E", "onAccent": "FFFFFF", "textSelection": "FC4926@0.20", "textSelectionQuiet": "FC4926@0.10",
+        "fillPressed": "0E1217@0.14", "fillChosen": "0E1217@0.10", "fillHover": "0E1217@0.05", "focusHalo": "FC4926@0.42", "error": "B91C3C",
         "errorHover": "9F1834", "errorPressed": "89152C", "onError": "FFFFFF", "warning": "9D4260", "success": "256E4A", "info": "17646F",
         "ink": "0E1217", "onInk": "F8FAFC",
     ]
@@ -40,8 +40,8 @@ import Testing
     static let dark: [String: String] = [
         "canvas": "0A0E11", "surface": "12171B", "surfacePop": "161C21", "chrome": "1B1E20", "chromeWash": "2B2E2F", "text": "F6F1E9", "textSecondary": "F6F1E9@0.78",
         "textTertiary": "F6F1E9@0.55", "separator": "F6F1E9@0.14", "separatorStrong": "F6F1E9@0.24", "gridLine": "F6F1E9@0.07", "accent": "FC4926",
-        "accentHover": "FF7350", "accentPressed": "E23E1D", "onAccent": "0A0E11", "textSelection": "FC4926@0.32", "textSelectionQuiet": "FC4926@0.16",
-        "fillPressed": "F6F1E9@0.10", "fillHover": "F6F1E9@0.06", "focusHalo": "FC4926@0.55", "error": "F2788D",
+        "accentHover": "FF7350", "accentPressed": "E23E1D", "onAccent": "0A0E11", "textSelection": "FC4926@0.30", "textSelectionQuiet": "FC4926@0.15",
+        "fillPressed": "F6F1E9@0.16", "fillChosen": "F6F1E9@0.12", "fillHover": "F6F1E9@0.06", "focusHalo": "FC4926@0.55", "error": "F2788D",
         "errorHover": "D06779", "errorPressed": "B35968", "onError": "0A0E11", "warning": "D08FA6", "success": "86B89A", "info": "7FBFCA",
         "ink": "F6F1E9", "onInk": "0A0E11",
     ]
@@ -89,9 +89,10 @@ import Testing
         #expect(Self.contrast(look.text.rgb, look.chrome) >= 14, "\(name): text on the chrome is \(Self.contrast(look.text.rgb, look.chrome)):1")
         #expect(look.chrome != look.canvas, "\(name): the chrome is the canvas")
         #expect(look.cardEdge == (look.palette.isDark ? look.separator : nil), "\(name): the card's outline is \(String(describing: look.cardEdge))")
-        for (token, tint) in [("fillPressed", look.fillPressed), ("fillHover", look.fillHover)] {
-            #expect(tint.rgb == look.ink && tint.alpha < 0.12, "\(name) \(token) is \(Self.said(tint))")
+        for (token, tint) in [("fillPressed", look.fillPressed), ("fillChosen", look.fillChosen), ("fillHover", look.fillHover)] {
+            #expect(tint.rgb == look.ink && tint.alpha <= 0.16, "\(name) \(token) is \(Self.said(tint))")
         }
+        #expect(look.fillHover.alpha < look.fillChosen.alpha && look.fillChosen.alpha < look.fillPressed.alpha, "\(name): pressing a chosen row does not show")
         for (role, mark) in [("well", look.well), ("wellChosen", look.wellChosen), ("avatar", look.avatar)] {
             #expect(mark.fill == nil, "\(name): \(role) is filled")
             let ink = Self.over(mark.ink, look.surface)
@@ -131,7 +132,7 @@ import Testing
     }
 
     /// Selected text is the text's ink on the accent's tint: AAA (7:1) on the surface and the canvas,
-    /// the tint plainly off the ground (1.3:1), and its quiet form for a view without the keys the
+    /// the tint off the ground (1.25:1, what the contract's 0.20 gives in light), and its quiet form for a view without the keys the
     /// same accent at half the strength, still off the ground and plainly quieter.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
     func selectedTextIsTheAccentsTintAndReadsAtSevenToOne(_ name: String, _ look: Look) {
@@ -142,7 +143,7 @@ import Testing
                 let ratio = Self.contrast(look.text.rgb, tint)
                 #expect(ratio >= 7, "\(name) text on the \(form) selection over the \(groundName) is \(String(format: "%.2f", ratio)):1")
             }
-            #expect(Self.contrast(selected, ground) >= 1.3, "\(name): the selection over the \(groundName) is \(String(format: "%.3f", Self.contrast(selected, ground))):1 off it")
+            #expect(Self.contrast(selected, ground) >= 1.25, "\(name): the selection over the \(groundName) is \(String(format: "%.3f", Self.contrast(selected, ground))):1 off it")
             #expect(Self.contrast(quiet, ground) >= 1.1 && Self.contrast(selected, quiet) >= 1.1, "\(name): the quiet selection is not between the ground and the tint")
         }
     }
@@ -248,6 +249,30 @@ import Testing
             #expect(Self.contrast(look.onError, fill) >= 3, "\(name) onError on \(Self.hex(fill))")
         }
         #expect(Self.contrast(look.onInk, look.ink) >= 4.5)
+    }
+
+    /// The contract's opacity table, and its motion: one strength for what is dimmed, one for a
+    /// scrim, which is ink in both looks, as an unfocused pane's wash is its own ground; every duration a view takes, by what it times.
+    @Test func dimmingAndMotionAreTheTables() {
+        #expect(Look.dim == 0.45 && Look.scrim == 0.3 && Look.unfocused(Look.dark.canvas) == Tint(Look.dark.canvas, alpha: 0.3))
+        #expect(Self.said(Look.light.scrim) == "0E1217@0.30" && Self.said(Look.dark.scrim) == "000000@0.30")
+        #expect([Look.Timing.fade, Look.Timing.slide, Look.Timing.turn, Look.Timing.pulse, Look.Timing.skeletonDelay, Look.Timing.tooltipDelay, Look.Timing.tooltipWarm, Look.Timing.said] == [0.12, 0.18, 0.7, 1.2, 0.15, 0.4, 1, 1.5])
+        #expect([Look.Timing.stagger, Look.Timing.progress, Look.Timing.draw, Look.Timing.drawn, Look.Timing.held, Look.Timing.updated, Look.Timing.changed, Look.Timing.told] == [0.2, 3, 1.8, 0.45, 0.7, 3, 10, 10])
+        #expect([Look.Timing.endingSaid, Look.Timing.keep, Look.Timing.second, Look.Timing.ages, Look.Timing.latency, Look.Timing.past] == [0.2, 0.3, 1, 15, 0.5, 0.01])
+    }
+
+    /// The contract's shadow table, each layer as its CSS says it (y, blur, spread, colour), and
+    /// how far the deeper look's reaches: the room a tooltip and a popover keep around them.
+    @Test func theTwoShadowsAreTheTables() {
+        func said(_ shadow: Look.Shadow, _ look: Look) -> [String] {
+            shadow.layers(look).map { "0 \(Int($0.y)) \(Int($0.blur)) \($0.spread) \(Self.said($0.color))" }
+        }
+        #expect(Look.Shadow.allCases == [.raised, .floating])
+        #expect(said(.raised, .light) == ["0 6 18 0.0 0E1217@0.14", "0 1 2 0.0 0E1217@0.10"])
+        #expect(said(.raised, .dark) == ["0 8 22 0.0 000000@0.55", "0 1 2 0.0 000000@0.50"])
+        #expect(said(.floating, .light) == ["0 0 0 0.5 0E1217@0.05", "0 4 10 0.0 0E1217@0.07", "0 14 36 0.0 0E1217@0.14"])
+        #expect(said(.floating, .dark) == ["0 0 0 1.0 000000@0.50", "0 6 14 0.0 000000@0.35", "0 18 44 0.0 000000@0.50"])
+        #expect(Look.Shadow.raised.reach == 30 && Look.Shadow.floating.reach == 62)
     }
 
     /// The contract's corner table: four steps, half a mark's for a state mark, half the short

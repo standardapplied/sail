@@ -570,7 +570,7 @@ import Testing
         #expect(rules.count == 1 && rules.allSatisfy { $0.contains(.activeInActiveApp) && !$0.contains(.activeInKeyWindow) }, "the tooltip tracks by \(rules)")
         hover.mouseEntered(with: try Self.pointer(.mouseEntered, at: NSPoint(x: 20, y: 10), in: anchor))
         let resting = tooltip.wake != nil
-        clock.now += TooltipStyle.delay
+        clock.now += Look.Timing.tooltipDelay
         tooltip.wake?.fire()
         try #require(tooltip.isShown, "a panel that never takes the keys shows no tooltip: over \(hover.inside), resting \(resting), placed \(String(describing: tooltip.placed)), screen \(String(describing: panel.screen))")
         NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
@@ -991,7 +991,7 @@ import Testing
         said.pasteboard = pasteboard
         #expect(said.string == Self.ending && said.command == "kill 42284" && !said.copyControl.isHidden && said.copyControl.icon == .copy)
         let command = (said.text.string as NSString).range(of: "kill 42284")
-        #expect(said.text.textStorage?.attribute(InlineCode.wash, at: command.location, effectiveRange: nil) != nil && InlineCode.washes(in: said.text).count == 1)
+        #expect(said.text.textStorage?.attribute(InlineCode.wash, at: command.location, effectiveRange: nil) as? NSColor == NSColor(Look.light.fillHover) && InlineCode.washes(in: said.text).count == 1, "code among words is not on the hover fill")
         let chip = try #require(InlineCode.washes(in: said.text).last?.box), icon = said.copyControl.frame
         #expect(abs(icon.midY - chip.midY) < 0.5 && icon.minX >= chip.maxX + 2 && icon.minX <= chip.maxX + 2 * SaidText.copyGap, "the icon at \(icon), the chip at \(chip)")
         #expect(abs(said.frame.height - said.text.fit(Double(said.frame.width))) < 0.5, "the icon took a row of its own: \(said.frame)")

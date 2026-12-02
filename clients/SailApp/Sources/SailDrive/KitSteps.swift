@@ -320,6 +320,7 @@ final class Kit {
         case "field": fields()
         case "keycap": keycaps()
         case "corner": corners()
+        case "shadow": shadows()
         case "spinner": spinners()
         case "mark": marks()
         case "row": listRows()
@@ -398,6 +399,11 @@ final class Kit {
         ])
         let states: [RunState] = [.running, .starting, .stopped, .paused, .error, .ended]
         row("States · square and words", states.map { held("state-\(Self.slug($0.label))", stated($0)) })
+    }
+
+    /// The two shadows, each under a panel's box: raised a little off the page, and floating over it.
+    private func shadows() {
+        row("Shadows · raised, floating", Look.Shadow.allCases.map { held("shadow-\($0)", ShadowSwatch($0, look: look)) }, spacing: 8)
     }
 
     /// Each step of the corner scale on a box of one size, and the disc a full corner makes of it.
@@ -696,6 +702,37 @@ final class KitSheet: NSView {
     override func draw(_: NSRect) {
         NSColor(Tint(look.canvas)).setFill()
         NSBezierPath(rect: bounds).fill()
+    }
+}
+
+/// A panel's box casting one of the two shadows, with all of the shadow's room around it.
+final class ShadowSwatch: NSView {
+    private let cast: ShadowView
+    private let box: CornerSwatch
+
+    init(_ shadow: Look.Shadow, look: Look) {
+        cast = ShadowView(shadow, look: look)
+        cast.radius = Look.Corner.panel
+        box = CornerSwatch(corner: Look.Corner.panel, look: look)
+        super.init(frame: .zero)
+        addSubview(cast)
+        addSubview(box)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override var intrinsicContentSize: NSSize {
+        let side = CornerSwatch.side + 2 * cast.depth.reach
+        return NSSize(width: side, height: side)
+    }
+
+    override func layout() {
+        super.layout()
+        box.frame = bounds.insetBy(dx: cast.depth.reach, dy: cast.depth.reach)
+        cast.frame = box.frame
     }
 }
 

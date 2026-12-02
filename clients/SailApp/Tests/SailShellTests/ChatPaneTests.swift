@@ -708,6 +708,9 @@ import Testing
         }
         let empty = place()
         #expect(empty.width == ButtonSize.small.height && empty.height == ButtonSize.small.height, "\(name): Send is \(empty)")
+        let raised = composer.raised, drawn = raised.cast.map { [-Double($0.shadowOffset.height), 2 * Double($0.shadowRadius)] }
+        #expect(raised.depth == .raised && raised.frame == composer.box.frame && raised.radius == Look.Corner.surface && drawn == Look.Shadow.raised.layers(look).map { [$0.y, $0.blur] }, "\(name): the box is not raised on the one shadow: \(drawn)")
+        #expect(composer.box.layer?.shadowOpacity == 0 && composer.subviews.firstIndex(of: raised).map { $0 < composer.subviews.firstIndex(of: composer.box) ?? 0 } == true, "\(name): the box casts a shadow of its own, or stands under its shadow")
         #expect(abs(Double(composer.box.bounds.width - empty.maxX) - ComposerView.edge) < 0.5 && abs(Double(composer.box.bounds.height - empty.maxY) - ComposerView.edge) < 0.5, "\(name): Send \(empty) is not \(ComposerView.edge) pt in from the box's end and foot")
         #expect(!send.isEnabled && send.kind == .secondary && send.paint.opacity < 1, "\(name): with nothing to send Send is \(send.kind), enabled \(send.isEnabled)")
         composer.text = "Run the tests"
@@ -963,7 +966,7 @@ import Testing
         clip.scroll(to: NSPoint(x: 0, y: 400))
         view.rows.scroll.reflectScrolledClipView(clip)
         #expect(!view.rows.pinned && !view.rows.jump.isHidden)
-        #expect(!view.rows.raised.isHidden && view.rows.raised.frame == view.rows.jump.alignmentRect(forFrame: view.rows.jump.frame), "Jump to Latest does not float on the pop shadow")
+        #expect(!view.rows.raised.isHidden && view.rows.raised.depth == .raised && view.rows.raised.frame == view.rows.jump.alignmentRect(forFrame: view.rows.jump.frame), "Jump to Latest is not raised off the page on its shadow")
         #expect(view.rows.fade.frame.minY == 0 && view.rows.fade.frame.height == ConversationView.fade && view.rows.fade.frame.width == view.rows.bounds.width)
         let fade = try #require(view.rows.fade.bitmapImageRepForCachingDisplay(in: view.rows.fade.bounds))
         view.rows.fade.cacheDisplay(in: view.rows.fade.bounds, to: fade)
@@ -1145,6 +1148,9 @@ import Testing
         #expect(abs(Self.edges(of: long.box, in: view).upperBound - trailing) < 0.5 && abs(Self.edges(of: short.box, in: view).upperBound - trailing) < 0.5)
         #expect(long.box.frame.width == 608, "a long message is \(long.box.frame.width) pt wide in a \(column) pt column")
         #expect(short.box.frame.width < 100, "a short message is \(short.box.frame.width) pt wide")
+        #expect(long.box.layer?.backgroundColor == NSColor(Look.light.fillHover).cgColor && long.box.alphaValue == 1, "a person's message is not on the hover fill")
+        long.pending = true
+        #expect(abs(Double(long.box.alphaValue) - Look.dim) < 0.001, "a message not yet in the log is drawn at \(long.box.alphaValue)")
         view.stopFollowing()
     }
 

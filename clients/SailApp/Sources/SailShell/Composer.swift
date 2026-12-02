@@ -4,7 +4,7 @@ import SailControls
 import SailLook
 
 /// The composer at the conversation's foot (4b, 1d, 4g; the owner's box of 1 Dec): a box on the
-/// page in the quiet field's hairline (`FieldPaint.quiet`) with round corners and a soft shadow,
+/// page in the quiet field's hairline (`FieldPaint.quiet`) with round corners and the raised shadow,
 /// never the accent's edge or a halo, focused or not (the caret keeps the accent); a field that
 /// grows to eight lines and then scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method
 /// is composing); along its foot the mode control at the start, its words starting where the
@@ -27,6 +27,8 @@ final class ComposerView: NSView {
     static let lineFoot = 13.0
 
     let field: ComposerField
+    /// The box's shadow, behind it: lifted a little off the page.
+    let raised: ShadowView
     let fieldScroll = NSScrollView()
     let placeholder = Words.wrapping()
     let send: SailButton
@@ -56,6 +58,7 @@ final class ComposerView: NSView {
     init(ink: ChatInk) {
         self.ink = ink
         field = ComposerField()
+        raised = ShadowView(.raised, look: ink.look)
         send = SailButton(icon: .up, label: "Send", kind: .primary, size: Self.control, look: ink.look, target: nil, action: nil)
         stop = SailButton(icon: .stop, label: "Stop", kind: .secondary, size: Self.control, look: ink.look, target: nil, action: nil)
         mode = ModeMenu(ink: ink)
@@ -65,9 +68,7 @@ final class ComposerView: NSView {
         box.layer?.borderWidth = Look.hairline
         box.layer?.borderColor = NSColor(FieldPaint.quiet(look: ink.look)).cgColor
         box.layer?.backgroundColor = NSColor(ink.look.surface).cgColor
-        box.layer?.shadowOpacity = 0.06
-        box.layer?.shadowRadius = 9
-        box.layer?.shadowOffset = CGSize(width: 0, height: -6)
+        raised.radius = Look.Corner.surface
         field.composer = self
         field.font = ink.bodyFont
         field.textColor = NSColor(ink.look.text)
@@ -87,6 +88,7 @@ final class ComposerView: NSView {
         send.hint("⏎", through: field, mono: ink.mono)
         stop.target = self
         stop.action = #selector(stopPressed)
+        addSubview(raised)
         addSubview(notice)
         addSubview(box)
         for view in [fieldScroll, placeholder, mode.button, stop, send] as [NSView] {
@@ -192,6 +194,7 @@ final class ComposerView: NSView {
         let fieldHeight = max(Self.least, lines * Self.lineHeight, hint)
         let boxHeight = Self.inset.top + fieldHeight + Self.inset.bottom + Self.bar + 2 * Look.hairline
         box.frame = NSRect(x: start, y: y, width: boxWidth, height: boxHeight)
+        raised.frame = box.frame
         fieldScroll.frame = NSRect(x: Self.inset.x, y: Self.inset.top + Look.hairline, width: inner, height: fieldHeight)
         field.frame.size.width = inner
         field.textContainer?.size = NSSize(width: inner, height: CGFloat.greatestFiniteMagnitude)

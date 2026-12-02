@@ -113,17 +113,15 @@ import Testing
     }
 
     /// The tooltip's look, value for value: the card on each look's own pop surface, its hairline,
-    /// its shadow, much deeper in the dark look, words and key in that look's inks; its timing.
+    /// words and key in that look's inks; its shadow and its timing are the scales' (`TokenTests`).
     @Test func theTooltipIsItsStyle() {
         #expect([TooltipStyle.radius, TooltipStyle.vertical, TooltipStyle.horizontal, TooltipStyle.gap] == [6, 8, 11, 4])
         #expect([TooltipStyle.words, TooltipStyle.key, TooltipStyle.hintGap] == [13, 11, 10])
-        #expect([TooltipStyle.delay, TooltipStyle.warm, TooltipStyle.fade, TooltipStyle.rise] == [0.4, 1, 0.12, 2])
+        #expect(TooltipStyle.rise == 2)
         for look in [Look.light, .dark] {
             #expect(TooltipStyle.ground(look) == Tint(look.surfacePop) && TooltipStyle.edge(look) == look.separator)
             #expect(TooltipStyle.ink(look) == look.text && TooltipStyle.keyInk(look) == look.textTertiary)
         }
-        #expect(TooltipStyle.shadows(.light) == [PopShadow.Layer(y: 6, blur: 18, color: Tint(0x0E1217, alpha: 0.14)), PopShadow.Layer(y: 1, blur: 2, color: Tint(0x0E1217, alpha: 0.10))])
-        #expect(TooltipStyle.shadows(.dark) == [PopShadow.Layer(y: 8, blur: 22, color: Tint(0x000000, alpha: 0.55)), PopShadow.Layer(y: 1, blur: 2, color: Tint(0x000000, alpha: 0.5))])
     }
 
     @Test func aFoldedTilesTooltipGoesBesideIt() {
@@ -155,5 +153,15 @@ import Testing
         let left = TooltipPlacement(chip: Self.chip, anchor: CGRect(x: 104, y: 400, width: 24, height: 24), window: window, screen: Self.screen, beside: false)
         #expect(left.frame.minX == 110)
         #expect(TooltipPlacement.windowInset == 10)
+    }
+
+    /// The conversation's own paints: needing the person and failing are the error's ink at a
+    /// strength each, a card's foot the faintest wash of ink, a harness's chip and a link's
+    /// underline the accent's text ink.
+    @Test(arguments: [Look.light, .dark])
+    func theConversationsPaintsAreTheirTonesAtOneStrengthEach(_ look: Look) {
+        #expect([ConversationPaint.needsEdge(look), ConversationPaint.needsRing(look), ConversationPaint.needsHalo(look), ConversationPaint.failedEdge(look)] == [0.45, 0.1, 0.22, 0.35].map { Tint(look.error, alpha: $0) })
+        #expect(ConversationPaint.failedFill(look) == Tint(look.surface.blended(toward: look.error, by: 0.05)) && ConversationPaint.foot(look) == Tint(look.surface.blended(toward: look.text.rgb, by: 0.02)))
+        #expect([ConversationPaint.chipFill(look), ConversationPaint.chipEdge(look), ConversationPaint.linkUnderline(look)] == [0.13, 0.26, 0.35].map { Tint(look.accentText, alpha: $0) })
     }
 }

@@ -11,10 +11,8 @@ package final class SpinnerRing {
     package let layer = CALayer()
     let arc = CAShapeLayer()
     let track = CAShapeLayer()
-    private let period: Double
 
-    package init(size: Double = SpinnerRing.size, width: Double = SpinnerRing.width, period: Double = Look.Timing.turn) {
-        self.period = period
+    package init(size: Double = SpinnerRing.size, width: Double = SpinnerRing.width) {
         let circle = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: size, height: size).insetBy(dx: width / 2, dy: width / 2), transform: nil)
         for (shape, path) in [(track, circle), (arc, Self.quarter(size: size, width: width))] {
             shape.path = path
@@ -62,7 +60,7 @@ package final class SpinnerRing {
         let turn = CABasicAnimation(keyPath: "transform.rotation.z")
         turn.fromValue = 0
         turn.toValue = -2 * Double.pi
-        turn.duration = period
+        turn.duration = Look.Timing.turn
         turn.repeatCount = .infinity
         arc.add(turn, forKey: Self.turnKey)
     }

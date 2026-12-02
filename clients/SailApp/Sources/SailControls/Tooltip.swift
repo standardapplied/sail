@@ -7,7 +7,7 @@ import SailLook
 @MainActor
 public final class TooltipChip: NSView {
     /// Clear room around the card, as far as the deeper look's shadow reaches.
-    static let room = [Look.light, .dark].flatMap(TooltipStyle.shadows).map { $0.y + $0.blur }.max() ?? 0
+    static let room = Look.Shadow.raised.reach
     /// The display serif its words are set in, given once by the app as it reads its fonts; the
     /// system's face until then.
     public static var serif: TitleFont?
@@ -102,16 +102,7 @@ public final class TooltipChip: NSView {
     override public func draw(_: NSRect) {
         let box = bounds.insetBy(dx: Self.room, dy: Self.room), shape = NSBezierPath(roundedRect: box, xRadius: TooltipStyle.radius, yRadius: TooltipStyle.radius)
         NSColor(TooltipStyle.ground(look)).setFill()
-        for each in TooltipStyle.shadows(look) {
-            NSGraphicsContext.saveGraphicsState()
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor(each.color)
-            shadow.shadowOffset = NSSize(width: 0, height: -each.y)
-            shadow.shadowBlurRadius = each.blur
-            shadow.set()
-            shape.fill()
-            NSGraphicsContext.restoreGraphicsState()
-        }
+        Look.Shadow.raised.fill(shape, look: look)
         Draw.box(box, radius: TooltipStyle.radius, fill: nil, edge: TooltipStyle.edge(look))
         let words = words, width = Double(words.size().width), start = Double(box.minX) + TooltipStyle.horizontal
         words.draw(with: reading(NSRect(x: start, y: Self.baseline(wordsFont, in: box), width: width, height: 0), in: box), options: [])
@@ -295,13 +286,13 @@ public final class Tooltip: NSObject {
         guard shows else { return }
         Self.take(self)
         if Self.warm { return show() }
-        due = Self.clock() + TooltipStyle.delay
-        wait(TooltipStyle.delay)
+        due = Self.clock() + Look.Timing.tooltipDelay
+        wait(Look.Timing.tooltipDelay)
     }
 
     /// Within the warm time of the last one going: the next shows at once, standing in its place.
     private static var warm: Bool {
-        lastHidden.map { (0 ..< TooltipStyle.warm).contains(clock() - $0) } == true
+        lastHidden.map { (0 ..< Look.Timing.tooltipWarm).contains(clock() - $0) } == true
     }
 
     private func wait(_ seconds: Double) {
@@ -383,7 +374,7 @@ public final class Tooltip: NSObject {
         rise.toValue = 0
         let appear = CAAnimationGroup()
         appear.animations = [fade, rise]
-        appear.duration = TooltipStyle.fade
+        appear.duration = Look.Timing.fade
         appear.timingFunction = CAMediaTimingFunction(name: .easeOut)
         chip.layer?.add(appear, forKey: Self.appearKey)
     }

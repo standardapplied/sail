@@ -1207,7 +1207,7 @@ import Testing
         #expect(button.accessibilityHelp() == "List Again" && button.toolTip == nil && Hover.of(button) !== hover)
         hover.mouseEntered(with: try ControlsTests.pointer(.mouseEntered, at: middle, in: button))
         #expect(!tooltip.isShown)
-        clock.now += TooltipStyle.delay
+        clock.now += Look.Timing.tooltipDelay
         tooltip.wake?.fire()
         #expect(tooltip.isShown)
         let anchor = window.convertToScreen(button.convert(button.alignmentRect(forFrame: button.bounds), to: nil))
@@ -1253,11 +1253,11 @@ import Testing
             #expect(tooltip.text == "demo has no template yet" && button.accessibilityHelp() == "demo has no template yet")
             #expect(!tooltip.chip.showsHint, "a disabled button's chip still says its shortcut")
             tooltip.hover?.put(true)
-            clock.now += TooltipStyle.delay
+            clock.now += Look.Timing.tooltipDelay
             tooltip.wake?.fire()
             #expect(tooltip.isShown, "the reason never showed on hover")
             tooltip.hover?.put(false)
-            clock.now += TooltipStyle.warm
+            clock.now += Look.Timing.tooltipWarm
             button.why = nil
         }
         #expect(labelled.tip == nil && icon.tip == "New Workspace")

@@ -65,6 +65,7 @@
   {"name": "kit-fields", "kit": "field"},
   {"name": "kit-keys-and-initial", "kit": "keycap"},
   {"name": "kit-corners", "kit": "corner"},
+  {"name": "kit-shadows", "kit": "shadow"},
   {"name": "kit-spinner-and-skeleton", "kit": "spinner"},
   {"name": "kit-the-mark-still-and-drawing", "kit": "mark"},
   {"name": "kit-list-rows", "kit": "row"},

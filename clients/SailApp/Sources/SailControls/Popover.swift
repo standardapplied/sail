@@ -2,7 +2,7 @@ import AppKit
 import SailLook
 
 /// A box of ours floating over a window, as the user menu and the New Session panel are: in a
-/// borderless child panel that never takes the keys, over the look's pop shadow, with `room` around
+/// borderless child panel that never takes the keys, over the look's floating shadow, with `room` around
 /// the box for all of the shadow. While it shows, `keys`, a view of its owner's added to the window, holds
 /// the window's keys; they go back where they were when it closes: to the anchor when the keys
 /// opened it and the anchor takes them, else to what held them (a field being edited, its selection
@@ -11,11 +11,11 @@ import SailLook
 /// anchor's own) or the window giving up the keys tells `onDismiss`, except while it ``stays``.
 @MainActor
 package final class Popover: NSObject {
-    /// Clear room around the box, as far as the pop shadow reaches in either look.
-    package static let room = [Look.light, Look.dark].map(PopShadow.reach).max() ?? 0
+    /// Clear room around the box, as far as the floating shadow reaches in either look.
+    package static let room = Look.Shadow.floating.reach
 
     package let panel: NSPanel
-    private let shadow: PopShadowView
+    private let shadow: ShadowView
     private let box: NSView
     private let keys: NSView
 
@@ -49,7 +49,7 @@ package final class Popover: NSObject {
         self.box = box
         self.keys = keys
         self.look = look
-        shadow = PopShadowView(look: look)
+        shadow = ShadowView(.floating, look: look)
         shadow.radius = Look.Corner.panel
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         super.init()

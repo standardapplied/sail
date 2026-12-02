@@ -53,8 +53,8 @@ class CardRow: RowView {
     /// Edged quietly on the surface, or as needing the person; `fill` in place of the surface.
     func edge(needs: Bool, fill: Tint? = nil, line: Tint? = nil) {
         layer?.backgroundColor = NSColor(fill ?? Tint(ink.look.surface)).cgColor
-        layer?.borderColor = NSColor(line ?? (needs ? Tint(ink.look.error, alpha: 0.45) : ink.look.separatorStrong)).cgColor
-        ring.borderColor = NSColor(Tint(ink.look.error, alpha: 0.1)).cgColor
+        layer?.borderColor = NSColor(line ?? (needs ? ConversationPaint.needsEdge(ink.look) : ink.look.separatorStrong)).cgColor
+        ring.borderColor = NSColor(ConversationPaint.needsRing(ink.look)).cgColor
         ring.isHidden = !needs
     }
 
@@ -167,7 +167,7 @@ final class CardFoot: Fitted {
 
     override func draw(_: NSRect) {
         guard !plain else { return }
-        NSColor(Tint(look.surface.blended(toward: look.text.rgb, by: 0.02))).setFill()
+        NSColor(ConversationPaint.foot(look)).setFill()
         bounds.fill()
         NSColor(look.separator).setFill()
         NSRect(x: 0, y: 0, width: bounds.width, height: Look.hairline).fill()
@@ -644,7 +644,7 @@ final class FailedCard: CardRow {
         again.target = self
         again.action = #selector(tryAgain)
         foot.plain = true
-        edge(needs: false, fill: Tint(ink.look.surface.blended(toward: ink.look.error, by: 0.05)), line: Tint(ink.look.error, alpha: 0.35))
+        edge(needs: false, fill: ConversationPaint.failedFill(ink.look), line: ConversationPaint.failedEdge(ink.look))
     }
 
     override func show(_ row: ChatModel.Row) -> Bool {

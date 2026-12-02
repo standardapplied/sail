@@ -46,7 +46,7 @@ final class SaidRow: RowView {
     private let ink: ChatInk
     /// Sent from this Mac and not yet in the chat's log.
     var pending = false {
-        didSet { box.alphaValue = pending ? 0.6 : 1 }
+        didSet { box.alphaValue = pending ? Look.dim : 1 }
     }
 
     init(ink: ChatInk) {
@@ -55,7 +55,7 @@ final class SaidRow: RowView {
         super.init(frame: .zero)
         box.wantsLayer = true
         box.layer?.borderWidth = Look.hairline
-        box.layer?.backgroundColor = NSColor(Tint(ink.look.surface.blended(toward: ink.look.text.rgb, by: 0.05))).cgColor
+        box.layer?.backgroundColor = NSColor(ink.look.fillHover).cgColor
         box.layer?.borderColor = NSColor(ink.look.separator).cgColor
         addSubview(box)
         box.addSubview(text)
@@ -356,7 +356,7 @@ final class WorkingLine: Fitted {
 
     @objc private func pulse() {
         for (index, dot) in dots.enumerated() {
-            Motion.pulse(dot, true, begin: Double(index) * 0.2)
+            Motion.pulse(dot, true, begin: Double(index) * Look.Timing.stagger)
         }
     }
 

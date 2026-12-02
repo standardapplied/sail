@@ -45,7 +45,7 @@ extension ControlsTests {
         /// Shown after a full rest.
         func shown(_ clock: TipClock) throws {
             try enter()
-            clock.now += TooltipStyle.delay
+            clock.now += Look.Timing.tooltipDelay
             tooltip.wake?.fire()
             try #require(tooltip.isShown, "the tooltip did not show after a rest")
         }
@@ -67,7 +67,7 @@ extension ControlsTests {
         defer { stage.close() }
         try stage.enter()
         #expect(!stage.tooltip.isShown && stage.tooltip.wake != nil, "it showed at once, or no rest began")
-        clock.now += TooltipStyle.delay - 0.05
+        clock.now += Look.Timing.tooltipDelay - 0.05
         stage.tooltip.wake?.fire()
         #expect(!stage.tooltip.isShown, "it showed before the rest ran its time")
         stage.hover.mouseMoved(with: try stage.pointer(.mouseMoved, at: NSPoint(x: 4, y: 4)))
@@ -87,11 +87,11 @@ extension ControlsTests {
         defer { stage.close() }
         try stage.shown(clock)
         try stage.leave()
-        clock.now += TooltipStyle.warm - 0.1
+        clock.now += Look.Timing.tooltipWarm - 0.1
         try stage.enter()
         #expect(stage.tooltip.isShown, "it waited again right after it went")
         try stage.leave()
-        clock.now += TooltipStyle.warm
+        clock.now += Look.Timing.tooltipWarm
         try stage.enter()
         #expect(!stage.tooltip.isShown, "it showed at once long after the last went")
     }
@@ -125,7 +125,7 @@ extension ControlsTests {
         NSApp.sendEvent(try event())
         #expect(!stage.tooltip.isShown, "\(kind): it stayed")
         stage.hover.mouseMoved(with: try stage.pointer(.mouseMoved, at: NSPoint(x: 6, y: 6)))
-        clock.now += TooltipStyle.delay + TooltipStyle.warm
+        clock.now += Look.Timing.tooltipDelay + Look.Timing.tooltipWarm
         stage.tooltip.wake?.fire()
         #expect(!stage.tooltip.isShown && stage.tooltip.wake == nil, "\(kind): a move over the same control brought it back")
         try stage.leave()
@@ -198,7 +198,7 @@ extension ControlsTests {
         label.stringValue = "a name far longer than its forty points"
         label.tipWhenCut(label.stringValue)
         try enter()
-        clock.now += TooltipStyle.delay
+        clock.now += Look.Timing.tooltipDelay
         tooltip.wake?.fire()
         #expect(tooltip.isShown, "cut words did not show whole")
     }
@@ -213,7 +213,7 @@ extension ControlsTests {
         stage.window.addChildWindow(popover, ordered: .above)
         popover.orderFront(nil)
         try stage.enter()
-        clock.now += TooltipStyle.delay
+        clock.now += Look.Timing.tooltipDelay
         stage.tooltip.wake?.fire()
         #expect(!stage.tooltip.isShown, "it showed over the popover")
         stage.window.removeChildWindow(popover)
@@ -249,14 +249,14 @@ extension ControlsTests {
         middle.close()
         let foot = try Stage(at: NSPoint(x: 180, y: 2))
         defer { foot.close() }
-        clock.now += TooltipStyle.warm
+        clock.now += Look.Timing.tooltipWarm
         try foot.shown(clock)
         let past = try #require(foot.tooltip.placed)
         #expect(past.side == .below && past.frame.minY < foot.window.frame.minY, "near its window's foot it stays inside at \(past.frame)")
         foot.close()
         let low = try Stage(at: NSPoint(x: 356, y: 2)) { NSPoint(x: $0.maxX - 400, y: $0.minY) }
         defer { low.close() }
-        clock.now += TooltipStyle.warm
+        clock.now += Look.Timing.tooltipWarm
         try low.shown(clock)
         let over = try #require(low.tooltip.placed), screen = try #require(low.window.screen).visibleFrame
         #expect(over.side == .above && abs(Double(over.frame.minY) - (Double(low.onScreen.maxY) + TooltipStyle.gap)) < 0.5, "at the screen's foot it is at \(over.frame)")
@@ -290,7 +290,7 @@ extension ControlsTests {
             try stage.shown(clock)
             #expect(stage.tooltip.chip.look.palette.isDark == dark, "\(appearance.rawValue): it drew in \(stage.tooltip.chip.look.palette)")
             try stage.leave()
-            clock.now += TooltipStyle.warm
+            clock.now += Look.Timing.tooltipWarm
         }
     }
 
@@ -308,7 +308,7 @@ extension ControlsTests {
             return nil
         })
         stage.hover.mouseEntered(with: try stage.pointer(.mouseEntered, at: NSPoint(x: 10, y: 10)))
-        clock.now += TooltipStyle.delay
+        clock.now += Look.Timing.tooltipDelay
         stage.tooltip.wake?.fire()
         #expect(stage.tooltip.isShown && stage.tooltip.chip.text == "https://one.example")
         let first = try #require(stage.tooltip.placed).frame

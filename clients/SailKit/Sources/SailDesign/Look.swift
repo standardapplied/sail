@@ -58,14 +58,15 @@ public struct Look: Equatable, Sendable {
     public let accentHover: RGB
     public let accentPressed: RGB
     public let onAccent: RGB
-    /// Under a control while it is pressed: the one neutral fill, and never at rest.
+    /// Under a control while it is pressed, and never at rest: stronger than `fillChosen`, so
+    /// pressing a chosen row shows.
     public let fillPressed: Tint
     /// Under a control or a row while the pointer is over it, and the placeholder shapes drawn
     /// while something loads: Mast's `--surface-hover`.
     public let fillHover: Tint
     public private(set) var focusHalo: Tint
     /// Under selected text in every text view, field and the terminal, which draw it in `text`:
-    /// the accent's one tint besides the halo, never the system's blue. 13.7:1 in light, 10.5:1 in
+    /// the accent's one tint besides the halo, never the system's blue. 14.5:1 in light, 10.9:1 in
     /// dark, over the surface.
     public let textSelection: Tint
     public let error: RGB
@@ -83,7 +84,7 @@ public struct Look: Equatable, Sendable {
         textSecondary: Tint(0xF6F1E9, alpha: 0.78), textTertiary: Tint(0xF6F1E9, alpha: 0.55), separator: Tint(0xF6F1E9, alpha: 0.14),
         separatorStrong: Tint(0xF6F1E9, alpha: 0.24), gridLine: Tint(0xF6F1E9, alpha: 0.07), accent: RGB(0xFC4926), accentHover: RGB(0xFF7350),
         accentPressed: RGB(0xE23E1D), onAccent: RGB(0x0A0E11),
-        fillPressed: Tint(0xF6F1E9, alpha: 0.10), fillHover: Tint(0xF6F1E9, alpha: 0.06), focusHalo: Tint(0xFC4926, alpha: 0.55), textSelection: Tint(0xFC4926, alpha: 0.32), error: RGB(0xF2788D), errorHover: RGB(0xD06779),
+        fillPressed: Tint(0xF6F1E9, alpha: 0.16), fillHover: Tint(0xF6F1E9, alpha: 0.06), focusHalo: Tint(0xFC4926, alpha: 0.55), textSelection: Tint(0xFC4926, alpha: 0.30), error: RGB(0xF2788D), errorHover: RGB(0xD06779),
         errorPressed: RGB(0xB35968), onError: RGB(0x0A0E11),
         warning: RGB(0xD08FA6), success: RGB(0x86B89A), info: RGB(0x7FBFCA), ink: RGB(0xF6F1E9), onInk: RGB(0x0A0E11)
     ).withTerminalInk()
@@ -93,8 +94,8 @@ public struct Look: Equatable, Sendable {
         textSecondary: Tint(0x383E43), textTertiary: Tint(0x6D7277), separator: Tint(0x0E1217, alpha: 0.12), separatorStrong: Tint(0x0E1217, alpha: 0.22),
         gridLine: Tint(0x0E1217, alpha: 0.06), accent: RGB(0xFC4926), accentHover: RGB(0xD73626), accentPressed: RGB(0xB92C1E),
         onAccent: RGB(0xFFFFFF),
-        fillPressed: Tint(0x0E1217, alpha: 0.09), fillHover: Tint(0x0E1217, alpha: 0.05), focusHalo: Tint(0xFC4926, alpha: 0.42),
-        textSelection: Tint(0xFC4926, alpha: 0.24), error: RGB(0xB91C3C), errorHover: RGB(0x9F1834), errorPressed: RGB(0x89152C), onError: RGB(0xFFFFFF), warning: RGB(0x9D4260), success: RGB(0x256E4A),
+        fillPressed: Tint(0x0E1217, alpha: 0.14), fillHover: Tint(0x0E1217, alpha: 0.05), focusHalo: Tint(0xFC4926, alpha: 0.42),
+        textSelection: Tint(0xFC4926, alpha: 0.20), error: RGB(0xB91C3C), errorHover: RGB(0x9F1834), errorPressed: RGB(0x89152C), onError: RGB(0xFFFFFF), warning: RGB(0x9D4260), success: RGB(0x256E4A),
         info: RGB(0x17646F), ink: RGB(0x0E1217), onInk: RGB(0xF8FAFC)
     ).withTerminalInk()
 
@@ -212,6 +213,24 @@ public struct Look: Equatable, Sendable {
         return look.withTerminalInk()
     }
 
+    /// How strongly what is disabled, stale, pending or dragged is drawn: one strength for all.
+    public static let dim = 0.45
+    /// How strongly ink covers a pane that cannot take input.
+    public static let scrim = 0.3
+
+    /// The ink laid over a pane that cannot take input until something over it is done: the ink of
+    /// this look's shadows, so the pane falls back in both looks.
+    public var scrim: Tint {
+        Tint(palette.isDark ? RGB(0x000000) : text.rgb, alpha: Look.scrim)
+    }
+
+    /// A pane's own `ground` laid over it while another pane has the keys, at the scrim's strength
+    /// (Ghostty's unfocused split opacity of 0.7): a click gives it the keys, so its words quieten
+    /// and the pane does not darken.
+    public static func unfocused(_ ground: RGB) -> Tint {
+        Tint(ground, alpha: scrim)
+    }
+
     /// The one scale every rounded corner of the app comes from, by what it rounds, so things of a
     /// kind round alike wherever they sit; windows, sheets, menus and system controls keep the
     /// platform's own.
@@ -277,16 +296,76 @@ public struct Look: Equatable, Sendable {
         public static let label = 0.12
     }
 
-    /// Durations, in seconds: hover, press and caret turns; a spinner's turn; a pulse; how long a
-    /// skeleton waits before it shows, so a fast answer never flashes one; the brand mark's cycle,
-    /// drawn by `drawn` of it and held whole until `held` (Mast's `loading-draw`).
+    /// Durations, in seconds, each by what it times. Hover and press repaint at once and take none.
     public enum Timing {
-        public static let hover = 0.12
+        /// A thing fading in or out: a row's actions, a tooltip.
+        public static let fade = 0.12
+        /// A pane sliding in or out.
+        public static let slide = 0.18
+        /// A spinner's turn.
         public static let turn = 0.7
-        public static let pulse = 1.2
+        /// A pulse, there and back; `stagger` between one pulsing dot and the next.
+        public static let pulse = 1.2, stagger = 0.2
+        /// A row's progress line growing along its foot.
+        public static let progress = 3.0
+        /// How long a skeleton waits before it shows, so a fast answer never flashes one.
         public static let skeletonDelay = 0.15
-        public static let draw = 1.8
-        public static let drawn = 0.45
-        public static let held = 0.7
+        /// The brand mark's cycle, drawn by `drawn` of it and held whole until `held` (Mast's
+        /// `loading-draw`).
+        public static let draw = 1.8, drawn = 0.45, held = 0.7
+        /// How long the pointer rests before a tooltip shows, and how long after one goes the next
+        /// shows at once.
+        public static let tooltipDelay = 0.4, tooltipWarm = 1.0
+        /// How long a word said after an act holds: "Copied".
+        public static let said = 1.5
+        /// How long "Updated" holds over a file that changed underneath, and its changed lines' bars.
+        public static let updated = 3.0, changed = 10.0
+        /// How long a sentence that needs nothing from the person stays before it goes by itself.
+        public static let told = 10.0
+        /// How long a pane that is ending waits before it says so, so a quick end says nothing.
+        public static let endingSaid = 0.2
+        /// How long a workbench waits before it keeps where its panes stand, so a drag keeps once.
+        public static let keep = 0.3
+        /// How often a running count is read again: a second's, a stale list's ages, a terminal's
+        /// latency.
+        public static let second = 1.0, ages = 15.0, latency = 0.5
+        /// How far past its moment a timer wakes, so what it waited for has come.
+        public static let past = 0.01
+    }
+
+    /// The two depths a thing over the page takes, each a stack of soft layers, deeper in the dark
+    /// look, where a light one would not show. What lies in the flow of a page stays flat, on a
+    /// hairline.
+    public enum Shadow: Equatable, Sendable, CaseIterable {
+        /// Lifted a little off the page: the chat box, a tooltip, Jump to Latest.
+        case raised
+        /// Floating over the content: a popover, a picker, a panel slid over it.
+        case floating
+
+        public struct Layer: Equatable, Sendable {
+            public let y: Double, blur: Double, spread: Double, color: Tint
+
+            public init(y: Double, blur: Double, spread: Double = 0, color: Tint) {
+                self.y = y
+                self.blur = blur
+                self.spread = spread
+                self.color = color
+            }
+        }
+
+        public func layers(_ look: Look) -> [Layer] {
+            switch (self, look.palette.isDark) {
+            case (.raised, false): [Layer(y: 6, blur: 18, color: Tint(0x0E1217, alpha: 0.14)), Layer(y: 1, blur: 2, color: Tint(0x0E1217, alpha: 0.10))]
+            case (.raised, true): [Layer(y: 8, blur: 22, color: Tint(0x000000, alpha: 0.55)), Layer(y: 1, blur: 2, color: Tint(0x000000, alpha: 0.5))]
+            case (.floating, false): [Layer(y: 0, blur: 0, spread: 0.5, color: Tint(0x0E1217, alpha: 0.05)), Layer(y: 4, blur: 10, color: Tint(0x0E1217, alpha: 0.07)), Layer(y: 14, blur: 36, color: Tint(0x0E1217, alpha: 0.14))]
+            case (.floating, true): [Layer(y: 0, blur: 0, spread: 1, color: Tint(0x000000, alpha: 0.5)), Layer(y: 6, blur: 14, color: Tint(0x000000, alpha: 0.35)), Layer(y: 18, blur: 44, color: Tint(0x000000, alpha: 0.5))]
+            }
+        }
+
+        /// How far past its box the shadow reaches on its longest side in the deeper look: the room
+        /// a box in a window of its own keeps around it, so the window's edge never cuts the shadow.
+        public var reach: Double {
+            [Look.light, .dark].flatMap(layers).map { abs($0.y) + $0.blur + $0.spread }.max() ?? 0
+        }
     }
 }

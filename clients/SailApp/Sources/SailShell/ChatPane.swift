@@ -121,7 +121,7 @@ final class ChatPane: NSView, CardHost {
         composer.mode.onRetry = { [conversation] in Task { await conversation.readModes() } }
         picker.onClose = { [weak self] in self?.pickerClosed() }
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
-        scrim.layer?.backgroundColor = NSColor(ink.look.canvas).withAlphaComponent(TerminalPane.dimming).cgColor
+        scrim.layer?.backgroundColor = NSColor(Look.unfocused(ink.look.canvas)).cgColor
         needsLayout = true
     }
 
@@ -226,7 +226,7 @@ final class ChatPane: NSView, CardHost {
             return
         }
         guard ticker == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: Look.Timing.second, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let working = self.conversation.working else { return }
                 self.rows.tick(working, now: self.now())
@@ -518,8 +518,7 @@ final class HarnessChip: NSView {
     }
 
     override func draw(_: NSRect) {
-        let hue = ink.look.accentText
-        Draw.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius: Look.Corner.control, fill: Tint(hue, alpha: 0.13), edge: Tint(hue, alpha: 0.26))
+        Draw.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius: Look.Corner.control, fill: ConversationPaint.chipFill(ink.look), edge: ConversationPaint.chipEdge(ink.look))
         let size = label.size()
         label.draw(at: NSPoint(x: (Double(bounds.width) - Double(size.width)) / 2, y: (Double(bounds.height) - Double(size.height)) / 2))
     }

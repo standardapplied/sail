@@ -1,10 +1,13 @@
 import AppKit
 import SailLook
 
-/// The pop shadow (`PopShadow`) cast by a rectangle: set behind a view floating over the content,
-/// with the same frame, it draws each layer of the look's shadow and takes no clicks.
+/// One of the two shadows (`Look.Shadow`) cast by a rectangle: set behind a view raised off the
+/// page or floating over it, with the same frame, it draws each layer of the look's shadow and
+/// takes no clicks.
 @MainActor
-public final class PopShadowView: NSView {
+public final class ShadowView: NSView {
+    public let depth: Look.Shadow
+
     public var look: Look {
         didSet { if look != oldValue { needsLayout = true } }
     }
@@ -15,7 +18,8 @@ public final class PopShadowView: NSView {
         didSet { if radius != oldValue { needsLayout = true } }
     }
 
-    public init(look: Look) {
+    public init(_ depth: Look.Shadow, look: Look) {
+        self.depth = depth
         self.look = look
         super.init(frame: .zero)
         wantsLayer = true
@@ -34,7 +38,7 @@ public final class PopShadowView: NSView {
     override public func layout() {
         super.layout()
         guard let layer else { return }
-        let shadows = PopShadow.layers(look)
+        let shadows = depth.layers(look)
         while (layer.sublayers?.count ?? 0) < shadows.count {
             layer.addSublayer(CALayer())
         }
@@ -54,5 +58,23 @@ public final class PopShadowView: NSView {
 
     override public func hitTest(_: NSPoint) -> NSView? {
         nil
+    }
+}
+
+extension Look.Shadow {
+    /// `shape` filled in the colour set, once under each layer of the shadow: what draws itself
+    /// with its shadow in one pass, as a tooltip's card does.
+    @MainActor
+    func fill(_ shape: NSBezierPath, look: Look) {
+        for layer in layers(look) {
+            NSGraphicsContext.saveGraphicsState()
+            let cast = NSShadow()
+            cast.shadowColor = NSColor(layer.color)
+            cast.shadowOffset = NSSize(width: 0, height: -layer.y)
+            cast.shadowBlurRadius = layer.blur
+            cast.set()
+            shape.fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
     }
 }

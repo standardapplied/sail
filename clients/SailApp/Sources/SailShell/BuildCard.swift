@@ -109,7 +109,7 @@ final class BuildCard: NSView {
             ticks = nil
             return
         }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: Look.Timing.second, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.needsDisplay = true }
         }
         RunLoop.main.add(timer, forMode: .common)

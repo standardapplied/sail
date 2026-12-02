@@ -679,19 +679,14 @@ package final class NewSessionView: NSView {
 
     /// The sheet's veil laid over the whole box, above its controls. AppKit dims the window under a
     /// sheet inside the window itself, which a child panel floats over, so the panel lays the
-    /// page's veil over itself; it takes no click.
+    /// scrim over itself and falls back with its window; it takes no click.
     private func addVeil() -> NSView {
         let veil = Veil(frame: NSRect(x: 0, y: 0, width: boxWidth, height: height))
         veil.wantsLayer = true
-        veil.layer?.backgroundColor = NSColor(Self.veil(look)).cgColor
+        veil.layer?.backgroundColor = NSColor(look.scrim).cgColor
         veil.layer?.cornerRadius = Look.Corner.panel
         addSubview(veil)
         return veil
-    }
-
-    /// The page's veil (`login-store-mockup.html`): ink at 18 % over paper, black at 40 % in the dark.
-    static func veil(_ look: Look) -> Tint {
-        look.palette.isDark ? Tint(0x000000, alpha: 0.4) : Tint(0x0A0E11, alpha: 0.18)
     }
 
     /// The rows from `y` in their scroll view, `room` tall at most and all of them where they fit;
