@@ -20,7 +20,7 @@ import Testing
             "text": said(look.text), "textSecondary": said(look.textSecondary), "textTertiary": said(look.textTertiary),
             "separator": said(look.separator), "separatorStrong": said(look.separatorStrong), "gridLine": said(look.gridLine),
             "accent": hex(look.accent), "accentHover": hex(look.accentHover), "accentPressed": hex(look.accentPressed),
-            "onAccent": hex(look.onAccent), "textSelection": said(look.textSelection),
+            "onAccent": hex(look.onAccent), "textSelection": said(look.textSelection), "textSelectionQuiet": said(look.textSelectionQuiet),
             "fillPressed": said(look.fillPressed), "fillHover": said(look.fillHover),
             "focusHalo": said(look.focusHalo), "error": hex(look.error), "errorHover": hex(look.errorHover), "errorPressed": hex(look.errorPressed),
             "onError": hex(look.onError), "warning": hex(look.warning), "success": hex(look.success), "info": hex(look.info),
@@ -31,7 +31,7 @@ import Testing
     static let light: [String: String] = [
         "canvas": "F8FAFC", "surface": "FDFFFF", "surfacePop": "FFFFFF", "chrome": "EFF1F3", "chromeWash": "E5E7EA", "text": "0E1217", "textSecondary": "383E43",
         "textTertiary": "6D7277", "separator": "0E1217@0.12", "separatorStrong": "0E1217@0.22", "gridLine": "0E1217@0.06", "accent": "FC4926",
-        "accentHover": "D73626", "accentPressed": "B92C1E", "onAccent": "FFFFFF", "textSelection": "FC4926@0.20",
+        "accentHover": "D73626", "accentPressed": "B92C1E", "onAccent": "FFFFFF", "textSelection": "FC4926@0.24", "textSelectionQuiet": "FC4926@0.12",
         "fillPressed": "0E1217@0.09", "fillHover": "0E1217@0.05", "focusHalo": "FC4926@0.42", "error": "B91C3C",
         "errorHover": "9F1834", "errorPressed": "89152C", "onError": "FFFFFF", "warning": "9D4260", "success": "256E4A", "info": "17646F",
         "ink": "0E1217", "onInk": "F8FAFC",
@@ -40,7 +40,7 @@ import Testing
     static let dark: [String: String] = [
         "canvas": "0A0E11", "surface": "12171B", "surfacePop": "161C21", "chrome": "1B1E20", "chromeWash": "2B2E2F", "text": "F6F1E9", "textSecondary": "F6F1E9@0.78",
         "textTertiary": "F6F1E9@0.55", "separator": "F6F1E9@0.14", "separatorStrong": "F6F1E9@0.24", "gridLine": "F6F1E9@0.07", "accent": "FC4926",
-        "accentHover": "FF7350", "accentPressed": "E23E1D", "onAccent": "0A0E11", "textSelection": "FC4926@0.30",
+        "accentHover": "FF7350", "accentPressed": "E23E1D", "onAccent": "0A0E11", "textSelection": "FC4926@0.32", "textSelectionQuiet": "FC4926@0.16",
         "fillPressed": "F6F1E9@0.10", "fillHover": "F6F1E9@0.06", "focusHalo": "FC4926@0.55", "error": "F2788D",
         "errorHover": "D06779", "errorPressed": "B35968", "onError": "0A0E11", "warning": "D08FA6", "success": "86B89A", "info": "7FBFCA",
         "ink": "F6F1E9", "onInk": "0A0E11",
@@ -128,6 +128,24 @@ import Testing
         #expect(selection.background == Self.over(look.textSelection, look.palette.background) && selection.foreground == look.palette.foreground)
         #expect(Self.contrast(selection.foreground, selection.background) >= 4.5, "\(name) selected text is \(Self.contrast(selection.foreground, selection.background)):1")
         #expect(look.palette.idleCursor == Self.over(look.textTertiary, look.palette.background))
+    }
+
+    /// Selected text is the text's ink on the accent's tint: AAA (7:1) on the surface and the canvas,
+    /// the tint plainly off the ground (1.3:1), and its quiet form for a view without the keys the
+    /// same accent at half the strength, still off the ground and plainly quieter.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
+    func selectedTextIsTheAccentsTintAndReadsAtSevenToOne(_ name: String, _ look: Look) {
+        #expect(look.textSelection.rgb == look.accent && look.textSelectionQuiet.rgb == look.accent, "\(name): the selection is not the accent's")
+        #expect(look.textSelectionQuiet.alpha == look.textSelection.alpha / 2, "\(name): the quiet selection is not half the tint")
+        for (groundName, ground) in [("surface", look.surface), ("canvas", look.canvas)] {
+            let selected = Self.over(look.textSelection, ground), quiet = Self.over(look.textSelectionQuiet, ground)
+            for (form, tint) in [("selected", selected), ("quiet", quiet)] {
+                let ratio = Self.contrast(look.text.rgb, tint)
+                #expect(ratio >= 7, "\(name) text on the \(form) selection over the \(groundName) is \(String(format: "%.2f", ratio)):1")
+            }
+            #expect(Self.contrast(selected, ground) >= 1.3, "\(name): the selection over the \(groundName) is \(String(format: "%.3f", Self.contrast(selected, ground))):1 off it")
+            #expect(Self.contrast(quiet, ground) >= 1.1 && Self.contrast(selected, quiet) >= 1.1, "\(name): the quiet selection is not between the ground and the tint")
+        }
     }
 
     /// The Account view's header disc, as the page's `.av` draws it: the one initial on the hover

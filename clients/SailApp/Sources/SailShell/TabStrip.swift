@@ -705,7 +705,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         addSubview(field)
         window?.makeFirstResponder(field)
         if let editor = field.currentEditor() as? NSTextView {
-            editor.selectedTextAttributes = [.backgroundColor: NSColor(look.textSelection), .foregroundColor: NSColor(look.text)]
+            editor.paintSelection(look)
             editor.insertionPointColor = NSColor(look.accent)
             editor.selectAll(nil)
         }

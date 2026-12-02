@@ -783,6 +783,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         for button in [compare, discard, copyPath] { button.look = look }
         editor.textColor = NSColor(look.text)
         editor.insertionPointColor = NSColor(look.text)
+        editor.paintSelection(look)
         editor.backgroundColor = NSColor(Tint(look.surface))
         scroll.look = look
         numbers.look = look
