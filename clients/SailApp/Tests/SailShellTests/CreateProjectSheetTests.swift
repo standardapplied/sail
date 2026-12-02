@@ -348,6 +348,7 @@ import Testing
         }
         window.contentView = cell
         window.orderFront(nil)
+        cell.mark(chosen: false, strong: false, offers: true)
         let own = try #require(plus.tooltip)
         try #require(cell.tooltip.shows, "the cut host has no tooltip")
         cell.tooltip.show()

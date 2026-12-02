@@ -631,7 +631,7 @@ import Testing
         #expect(project.newWorkspace.tooltip?.text == "harbor has no template yet" && project.newWorkspace.tooltip?.isOn == true)
     }
 
-    /// The card goes down to the narrowest the window allows (438 pt) whatever the section shows: no
+    /// The card goes down to the narrowest the window allows (416 pt) whatever the section shows: no
     /// width it would like (its card's 440 pt, a centred empty state's) holds the window wider.
     @Test func theNarrowestCardIsReachedWhateverIsShown() async throws {
         let (view, window, _) = try await Self.listed()
