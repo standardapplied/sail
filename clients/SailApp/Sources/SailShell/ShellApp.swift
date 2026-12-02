@@ -48,6 +48,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let root = NSView()
     private let content = NSView()
     private var appearanceWatch: NSKeyValueObservation?
+    private lazy var editorWatch = HolderWatch { [weak self] in self?.paintFieldEditor() }
     private var contrastWatch: (any NSObjectProtocol)?
     private let titleBarRow = NSTitlebarAccessoryViewController()
     private let band = NSToolbar(identifier: "sh.standardapplied.sail.band")
@@ -426,6 +427,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func apply(_ look: Look) {
         self.look = look
         window.backgroundColor = NSColor(look.canvas)
+        paintFieldEditor()
         cardEdge.look = look
         userMenu.look = look
         rail.look = look
@@ -616,6 +618,13 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return (foot, min(Double(card.maxX) - tabsIn, buttons.map { Double($0.minX) - foot } ?? .infinity) + foot)
     }
 
+    /// The window's field editor, under every field and selectable label: AppKit sets it up in the
+    /// system's selection colours each time a field takes the keys, so it is painted once it has.
+    private func paintFieldEditor() {
+        guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return }
+        editor.paintSelection(look)
+    }
+
     /// The band, the rail and the card's margin are one chrome surface: the grey ground the paper
     /// card stands on, outlined in dark.
     private func paintChrome() {
@@ -653,6 +662,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.minSize = NSSize(width: Self.leastFrame.width, height: Self.leastFrame.height - Self.toolbarRow)
         window.delegate = self
         window.isReleasedWhenClosed = false
+        editorWatch.watch(window)
         apply(look)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden

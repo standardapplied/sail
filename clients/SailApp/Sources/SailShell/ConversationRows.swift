@@ -40,7 +40,7 @@ class RowView: Fitted {
 final class SaidRow: RowView {
     static let padding = (x: 12.0, y: 9.0), share = 0.8
 
-    let text = MessageText(NSAttributedString())
+    let text: MessageText
     /// The card behind the words.
     let box = NSView()
     private let ink: ChatInk
@@ -51,6 +51,7 @@ final class SaidRow: RowView {
 
     init(ink: ChatInk) {
         self.ink = ink
+        text = MessageText(NSAttributedString(), look: ink.look)
         super.init(frame: .zero)
         box.wantsLayer = true
         box.layer?.borderWidth = Look.hairline
@@ -204,13 +205,14 @@ final class ToolRow: RowView {
 /// request this app cannot read, said as a card says it needs the person while it is open.
 @MainActor
 final class LineRow: RowView {
-    let text = MessageText(NSAttributedString())
+    let text: MessageText
     private let ink: ChatInk
     private weak var host: CardHost?
 
     init(ink: ChatInk, host: CardHost?) {
         self.ink = ink
         self.host = host
+        text = MessageText(NSAttributedString(), look: ink.look)
         super.init(frame: .zero)
         addSubview(text)
     }

@@ -63,6 +63,8 @@ struct Step: Decodable {
     /// or "enter", "escape", "tab", "backspace", "arrowUp", "arrowDown", "arrowLeft", "arrowRight".
     var press: String?
     var modifiers: [String]?
+    /// The text holding the keys (a field's editor, a message, the file viewer) has exactly this selected.
+    var selected: String?
     /// Marked texts set in order through the input client, then `commit` inserted.
     var compose: [String]?
     var commit: String?
@@ -854,6 +856,11 @@ struct Step: Decodable {
     var chatSays: [String]?
     /// With `chatSays`: the chat in front says none of these.
     var chatSaysNot: [String]?
+    /// The message that shows this sentence selected from it to the message's end as a person does
+    /// (a click before its first letter, then Shift-End) and shot as `chatSelectShot` in both looks:
+    /// selected again in each, as a look change makes the rows, and a selection with them, anew.
+    var chatSelect: String?
+    var chatSelectShot: String?
     /// The chat in front's conversation scrolled to its top.
     var chatScrollTop: Bool?
     /// The chat in front's Jump to Latest clicked, as the person does to read on after a card.

@@ -387,6 +387,11 @@ final class Driver {
             send(key)
             return (true, "")
         }
+        if let wanted = step.selected {
+            let text = (NSApp.keyWindow ?? shell.window).firstResponder as? NSTextView
+            let selected = text.map { ($0.string as NSString).substring(with: $0.selectedRange()) }
+            return (selected == wanted, "selected \(selected?.debugDescription ?? "no text"); \(whereKeysGo)")
+        }
         if let marked = step.compose {
             for text in marked {
                 terminal.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))

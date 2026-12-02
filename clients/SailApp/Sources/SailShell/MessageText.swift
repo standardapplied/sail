@@ -132,7 +132,7 @@ class Fitted: NSView {
 @MainActor
 class ArrowTextView: NSTextView {
     init(_ text: NSAttributedString, tracksWidth: Bool) {
-        let storage = NSTextStorage(attributedString: text), layout = NSLayoutManager(), container = NSTextContainer(size: NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
+        let storage = NSTextStorage(attributedString: text), layout = SelectionLayout(), container = NSTextContainer(size: NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         container.widthTracksTextView = tracksWidth
         layout.addTextContainer(container)
@@ -173,8 +173,9 @@ final class MessageText: ArrowTextView {
     var copying: ((NSRange) -> String)?
     var pasteboard = NSPasteboard.general
 
-    convenience init(_ text: NSAttributedString) {
+    convenience init(_ text: NSAttributedString, look: Look) {
         self.init(text, tracksWidth: false)
+        paintSelection(look)
         isEditable = false
         isSelectable = true
         isVerticallyResizable = false
@@ -352,7 +353,7 @@ final class Paragraph: Fitted {
 
     init(_ block: MessageBlocks.Block, ink: ChatInk) {
         self.ink = ink
-        text = MessageText(NSAttributedString())
+        text = MessageText(NSAttributedString(), look: ink.look)
         super.init(frame: .zero)
         addSubview(text)
         _ = show(block)
@@ -403,7 +404,7 @@ final class CodeBlock: Fitted {
     private(set) var typeset = 0
     private let language: String
     private let title = NSTextField(labelWithString: "")
-    private let text = MessageText(NSAttributedString())
+    private let text: MessageText
     private let sideways = SidewaysScroll()
     private let ink: ChatInk
     private var lines = 1
@@ -411,6 +412,7 @@ final class CodeBlock: Fitted {
     init(language: String, text code: String, ink: ChatInk) {
         self.language = language
         self.ink = ink
+        text = MessageText(NSAttributedString(), look: ink.look)
         copy = SailButton("Copy", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         super.init(frame: .zero)
         wantsLayer = true
@@ -653,7 +655,7 @@ final class TableBlock: Fitted {
     /// A head cell's words as written, under the capitals it is drawn in.
     static let written = NSAttributedString.Key("SailTableWritten")
 
-    let text = MessageText(NSAttributedString())
+    let text: MessageText
     /// How many times every line was styled: once, and again only when a column widened.
     private(set) var restyled = 0
     let grid: TableGrid
@@ -667,6 +669,7 @@ final class TableBlock: Fitted {
 
     init(_ table: MessageBlocks.Table, ink: ChatInk) {
         self.ink = ink
+        text = MessageText(NSAttributedString(), look: ink.look)
         self.table = (table.header, table.alignments)
         grid = TableGrid(ink: ink)
         let head = table.header.map(Self.oneLine).map {

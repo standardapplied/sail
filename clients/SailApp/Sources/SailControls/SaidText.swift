@@ -74,6 +74,7 @@ public final class SaidText: NSView {
     public var look: Look {
         didSet {
             copyControl.look = look
+            text.paintSelection(look)
             let words = shown
             shown = NSAttributedString()
             show(words, command: asked)
@@ -94,6 +95,7 @@ public final class SaidText: NSView {
         copyControl.target = self
         copyControl.action = #selector(copyCommand)
         copyControl.isHidden = true
+        text.paintSelection(look)
         addSubview(text)
         addSubview(copyControl)
     }
@@ -269,7 +271,7 @@ final class SelectableText: NSTextView {
     }
 
     init() {
-        let storage = NSTextStorage(), layout = NSLayoutManager(), container = NSTextContainer(size: NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
+        let storage = NSTextStorage(), layout = SelectionLayout(), container = NSTextContainer(size: NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)

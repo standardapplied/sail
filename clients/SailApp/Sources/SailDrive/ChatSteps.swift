@@ -133,6 +133,14 @@ extension Driver {
             }
             return (said, said ? "says \(words), none of \(unsaid)" : "says \(shell.thisMac.chatWords), not \(words) without \(unsaid)")
         }
+        if let sentence = step.chatSelect, let name = step.chatSelectShot {
+            var selections: [(Bool, String)] = []
+            let (taken, said) = await inBothLooks(name) { file in
+                selections.append(await self.selectSentence(sentence))
+                await self.capture(.window(self.shell.window.windowNumber), to: file)
+            }
+            return (taken && selections.allSatisfy(\.0), ([said] + selections.map(\.1)).joined(separator: " | "))
+        }
         if step.chatScrollTop == true {
             return shell.thisMac.scrollChatToTop() ? (true, "scrolled to the top") : (false, "no chat in front")
         }
@@ -282,5 +290,24 @@ extension Driver {
             return (held, held ? "the composer holds “\(words)”" : "no chat in front")
         }
         return nil
+    }
+
+    /// The message that shows `sentence` selected from it to the message's end, as a person does:
+    /// brought into sight, a click before its first letter, then Shift-End.
+    fileprivate func selectSentence(_ sentence: String) async -> (Bool, String) {
+        let views = shell.window.contentView.map { Self.views(in: $0) } ?? []
+        guard let text = views.compactMap({ $0 as? NSTextView }).first(where: { !$0.isHiddenOrHasHiddenAncestor && $0.string.contains(sentence) }),
+              let layout = text.layoutManager, let container = text.textContainer
+        else { return (false, "no message shows “\(sentence)”") }
+        let words = text.string as NSString, start = words.range(of: sentence).location
+        text.scrollRangeToVisible(NSRange(location: start, length: sentence.utf16.count))
+        let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: start, length: 1), actualCharacterRange: nil)
+        let first = layout.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: text.textContainerOrigin.x, dy: text.textContainerOrigin.y)
+        guard await click(text, at: NSPoint(x: first.minX + 1, y: first.midY)), let toTheEnd = Keys.named("end", modifiers: ["shift"])
+        else { return (false, "could not click “\(sentence)”") }
+        send(toTheEnd)
+        let selected = text.selectedRange()
+        let whole = selected == NSRange(location: start, length: words.length - start) && shell.window.firstResponder === text
+        return (whole, "selected \(words.substring(with: selected).debugDescription) at \(selected), wanted from \(start); \(whereKeysGo)")
     }
 }

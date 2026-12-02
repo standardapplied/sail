@@ -73,7 +73,7 @@ class CardRow: RowView {
 
     /// Selectable words in `font` and `tint`.
     func said(_ words: String, _ font: NSFont, _ tint: Tint, line: Double = 1.45) -> MessageText {
-        MessageText(attributed(words, font, tint, line: line))
+        MessageText(attributed(words, font, tint, line: line), look: ink.look)
     }
 
     /// Its parts shown from `top`, each its room below the one before, at the sides' padding, then
@@ -258,7 +258,7 @@ final class RequestCard: CardRow {
             if !lines.isEmpty { add(DetailBox(lines.joined(separator: "\n"), ink: ink)) }
             if let reason = permission.reason { add(said(reason, .systemFont(ofSize: 13), ink.look.textSecondary)) }
             if let sentences = ChatWords.always(permission) {
-                let line = Disclosure(ChatWords.alwaysKeeps, ink: ink), words = MessageText(ink.inline(sentences, .systemFont(ofSize: 12), ink: ink.look.textTertiary, line: 1.5, code: ink.look.textSecondary))
+                let line = Disclosure(ChatWords.alwaysKeeps, ink: ink), words = MessageText(ink.inline(sentences, .systemFont(ofSize: 12), ink: ink.look.textTertiary, line: 1.5, code: ink.look.textSecondary), look: ink.look)
                 line.onToggle = { [weak self] in self?.toggleKeeps() }
                 words.isHidden = true
                 (always, keeps) = (line, words)
@@ -287,7 +287,7 @@ final class RequestCard: CardRow {
             foot.show(leading: [button("Approve", .primary, .allow)], trailing: [button("Keep Planning", .quiet, .deny)])
         case .unreadable: break
         }
-        let refused = MessageText(NSAttributedString())
+        let refused = MessageText(NSAttributedString(), look: ink.look)
         refusal = refused
         add(refused)
         setParts(views, room: room)
@@ -404,8 +404,8 @@ final class ChoiceRow: Fitted {
         self.multiple = multiple
         self.ink = ink
         let font = NSFont.systemFont(ofSize: 13, weight: .semibold), small = NSFont.systemFont(ofSize: 12)
-        name = MessageText(NSAttributedString(string: label ?? "Other", attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: 1.4)]))
-        self.about = about.map { MessageText(NSAttributedString(string: $0, attributes: [.font: small, .foregroundColor: NSColor(ink.look.textSecondary), .paragraphStyle: ink.style(small, line: 1.4)])) }
+        name = MessageText(NSAttributedString(string: label ?? "Other", attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: 1.4)]), look: ink.look)
+        self.about = about.map { MessageText(NSAttributedString(string: $0, attributes: [.font: small, .foregroundColor: NSColor(ink.look.textSecondary), .paragraphStyle: ink.style(small, line: 1.4)]), look: ink.look) }
         field = label == nil ? Self.ownWords(ink) : nil
         super.init(frame: .zero)
         wantsLayer = true
@@ -546,7 +546,7 @@ final class Disclosure: Fitted {
     init(_ title: String, ink: ChatInk) {
         self.title = title
         self.ink = ink
-        words = MessageText(NSAttributedString())
+        words = MessageText(NSAttributedString(), look: ink.look)
         super.init(frame: .zero)
         words.isSelectable = false
         addSubview(words)
@@ -609,7 +609,7 @@ final class DetailBox: Fitted {
 
     init(_ lines: String, ink: ChatInk) {
         let font = ink.codeFont(12)
-        text = MessageText(NSAttributedString(string: lines, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: 1.5)]))
+        text = MessageText(NSAttributedString(string: lines, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: 1.5)]), look: ink.look)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Look.Corner.panel
