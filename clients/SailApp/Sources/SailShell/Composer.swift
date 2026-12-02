@@ -4,16 +4,16 @@ import SailControls
 import SailLook
 
 /// The composer at the conversation's foot (4b, 1d, 4g; the owner's box of 1 Dec): a box on the
-/// page in a neutral hairline with round corners and a soft shadow, never the accent's edge or a
-/// halo, focused or not (the caret keeps the accent); a field that grows to eight lines and then
-/// scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method is composing); along its foot
-/// Skills and the mode menu at the start, their words starting where the field's do, each shown
-/// only where it fits whole, and at the end Send, an arrow up: the one primary while there is
-/// something to send, neutral and dimmed while there is not, Queue while a turn is open, secondary
-/// while a card waits, whose button is then the one primary; Stop (⌘.), a neutral square of Send's
-/// size, before it while a turn is open, turning once asked; mirrored right to left. Above it the
-/// queued messages, and one quiet line for what went wrong. Gone once the chat ended, a line in its
-/// place.
+/// page in the quiet field's hairline (`FieldPaint.quiet`) with round corners and a soft shadow,
+/// never the accent's edge or a halo, focused or not (the caret keeps the accent); a field that
+/// grows to eight lines and then scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method
+/// is composing); along its foot Skills and the mode menu at the start, their words starting where
+/// the field's do, each shown only where it fits whole, and at the end Send, an arrow up: the one
+/// primary while there is something to send, neutral and dimmed while there is not, Queue while a
+/// turn is open, secondary while a card waits, whose button is then the one primary; Stop (⌘.), a
+/// neutral square of Send's size, before it while a turn is open, turning once asked; mirrored
+/// right to left. Above it the queued messages, and one quiet line for what went wrong. Gone once
+/// the chat ended, a line in its place.
 @MainActor
 final class ComposerView: NSView {
     static let width = 548.0, foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 16.0, top: 14.0, bottom: 4.0), bar = 40.0, least = 40.0
@@ -64,7 +64,7 @@ final class ComposerView: NSView {
         box.wantsLayer = true
         box.layer?.cornerRadius = Self.radius
         box.layer?.borderWidth = Look.hairline
-        box.layer?.borderColor = NSColor(ink.look.separatorStrong).cgColor
+        box.layer?.borderColor = NSColor(FieldPaint.quiet(look: ink.look)).cgColor
         box.layer?.backgroundColor = NSColor(ink.look.surface).cgColor
         box.layer?.shadowOpacity = 0.06
         box.layer?.shadowRadius = 9

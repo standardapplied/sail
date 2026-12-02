@@ -291,9 +291,9 @@ import Testing
     static let fonts = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appending(path: "Fonts")
 
-    /// Focus and selection are the look's accent, never the system's: the welcome's field being
-    /// edited has the system's ring off, text selected in it is on the selection fill, and its caret
-    /// is the accent; Return in the address field sends Continue and in
+    /// Focus and selection are the look's, never the system's: the welcome's field being edited has
+    /// the system's ring off, text selected in it is on the selection fill, and its caret is the
+    /// accent; Return in the address field sends Continue and in
     /// the ticket field Create Passkey, through the field's own action, with no button answering
     /// Return.
     @MainActor @Test(arguments: [("dark", Look.dark), ("light", Look.light)])

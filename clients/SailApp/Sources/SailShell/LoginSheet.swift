@@ -164,7 +164,7 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
         for button in [primary, cancel] {
             let size = button.intrinsicContentSize
             buttonBox = NSRect(x: trailing - Double(size.width), y: y + Self.footer.vertical, width: Double(size.width), height: Double(size.height))
-            button.frame = layout.mirrored(buttonBox).insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom)
+            button.frame = layout.mirrored(buttonBox).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
             trailing = Double(buttonBox.minX) - Self.buttonGap
         }
         storing.attributedStringValue = layout.text(StoreLogin.storing, Look.Step.footnote, look.textSecondary)

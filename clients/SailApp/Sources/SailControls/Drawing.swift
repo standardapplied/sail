@@ -86,11 +86,9 @@ package enum Draw {
 
     /// The halo outside `box`: the gap, then the 3 pt ring, each following the box's corners.
     package static func halo(_ halo: Halo, around box: NSRect, radius: Double) {
-        if let gap = halo.gap, halo.gapWidth > 0 {
-            let out = halo.gapWidth / 2
-            stroke(box.insetBy(dx: -out, dy: -out), radius: radius + out, width: halo.gapWidth, ink: gap)
-        }
-        let out = halo.gapWidth + Halo.width / 2
+        let gap = Halo.gapWidth / 2
+        stroke(box.insetBy(dx: -gap, dy: -gap), radius: radius + gap, width: Halo.gapWidth, ink: halo.gap)
+        let out = Halo.gapWidth + Halo.width / 2
         stroke(box.insetBy(dx: -out, dy: -out), radius: radius + out, width: Halo.width, ink: halo.ring)
     }
 

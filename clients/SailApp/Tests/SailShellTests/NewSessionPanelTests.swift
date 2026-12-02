@@ -490,7 +490,7 @@ import Testing
         #expect(!WorkspacesViewTests.found(NSButton.self, in: panel.view).contains { $0.title == "Full access" }, "a harness of one mode shows it as a button")
         let value = try #require(panel.view.modeValue), signIn = try #require(panel.view.signIn)
         #expect(value.attributedStringValue.length > 0 && value.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(view.look.text) && !value.isSelectable, "the value is not said in ink")
-        #expect(abs(value.frame.minX - signIn.frame.insetBy(dx: Look.haloRoom, dy: Look.haloRoom).minX) < 0.5, "the value does not stand where Sign in's pop-up does")
+        #expect(abs(value.frame.minX - signIn.frame.insetBy(dx: Look.controlRoom, dy: Look.controlRoom).minX) < 0.5, "the value does not stand where Sign in's pop-up does")
         #expect(panel.view.words.contains("Runs everything without asking.") && panel.view.primary?.title == "Start Codex CLI")
         try Self.press(try Self.key(46, "m", .command), in: window)
         #expect(popped.isEmpty, "⌘M opened a menu for a harness of one mode")
@@ -769,7 +769,7 @@ import Testing
         }
         func nothingMoreUnderSignIn(_ panel: NewSessionPanel, _ at: String) {
             guard let signIn = panel.view.signIn, let primary = panel.view.primary else { return faults.append("\(at): no Sign in or Start") }
-            let below = Double(primary.frame.minY + Look.haloRoom) - Double(signIn.frame.maxY - Look.haloRoom), most = 4 + NewSessionView.about + 14 + 10
+            let below = Double(primary.frame.minY + Look.controlRoom) - Double(signIn.frame.maxY - Look.controlRoom), most = 4 + NewSessionView.about + 14 + 10
             if below > most + 0.5 { faults.append("\(at): \(below) pt under Sign in, not one line's \(most)") }
         }
         for golden in ["workspace-agents-dock", "workspace-agents-dock-signed-out", "workspace-agents-dock-signed-in", "workspace-agents-dock-no-login"] {

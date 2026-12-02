@@ -207,7 +207,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
             y = max(y, layout.place(paths[at], x: pathX, y: pathTop, width: wide ? lead - urlWidth - Self.rowGap : lead))
             let size = removes[at].intrinsicContentSize
             let box = NSRect(x: x + width - Double(size.width), y: top + (FieldSize.regular.height - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height))
-            removes[at].frame = layout.mirrored(box).insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom)
+            removes[at].frame = layout.mirrored(box).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
             y += wide ? Self.rowGap : Self.gap
         }
         let link = addRepo.intrinsicContentSize
@@ -267,7 +267,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         if agentsAgain.superview == nil { body.addSubview(agentsAgain) }
         agentsAgain.userInterfaceLayoutDirection = direction
         let again = agentsAgain.intrinsicContentSize
-        agentsAgain.frame = layout.mirrored(NSRect(x: x, y: y + Self.inner, width: Double(again.width), height: Double(again.height))).insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom)
+        agentsAgain.frame = layout.mirrored(NSRect(x: x, y: y + Self.inner, width: Double(again.width), height: Double(again.height))).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
         return y + Self.inner + Double(again.height)
     }
 
@@ -340,7 +340,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         for button in [create, cancel] {
             let size = button.intrinsicContentSize
             let box = NSRect(x: trailing - Double(size.width), y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))
-            button.frame = layout.mirrored(box).insetBy(dx: -Look.haloRoom, dy: -Look.haloRoom)
+            button.frame = layout.mirrored(box).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
             trailing = Double(box.minX) - Self.buttonGap
         }
         let room = max(trailing - Self.footer.sides - Self.footer.sides + Self.buttonGap, 1), help = SheetLayout.height(footHelp, room)

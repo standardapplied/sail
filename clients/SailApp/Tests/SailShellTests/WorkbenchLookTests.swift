@@ -199,9 +199,9 @@ import Testing
         return context
     }
 
-    /// The rename field: no system focus ring and no box of its own; the tab's pill is the surface,
-    /// ringed in the accent; the field's font and alignment are the title's; its selection
-    /// `textSelection` and its caret the accent.
+    /// The rename field: no system focus ring and no box of its own; the tab's pill is a field with
+    /// the keys, the surface in the accent's 1 pt edge (`FieldPaint`); the field's font and
+    /// alignment are the title's; its selection `textSelection` and its caret the accent.
     @Test(arguments: [("dark", Look.dark), ("light", Look.light)])
     func theRenameFieldIsTheLooks(_ name: String, _ look: Look) throws {
         let shell = try Self.shell(look)
@@ -218,8 +218,9 @@ import Testing
         #expect(field.focusRingType == .none)
         #expect(!field.isBezeled && !field.isBordered && !field.drawsBackground, "\(name): the field draws a box of its own")
         #expect(field.font == tab.label.font && field.alignment == tab.label.alignment, "\(name): the field's text is not set as the title's")
-        #expect(tab.pill.borderWidth == 2 && !tab.pill.isHidden, "\(name): the tab is not ringed")
-        #expect(tab.pill.borderColor == NSColor(look.accent).cgColor, "\(name): the ring is not the accent")
+        let held = FieldPaint(.row, FieldState(editing: true), look: look)
+        #expect(tab.pill.borderWidth == Look.hairline && !tab.pill.isHidden, "\(name): the tab's field has no 1 pt edge")
+        #expect(tab.pill.borderColor == NSColor(held.edge).cgColor && held.edge == Tint(look.accent), "\(name): the edge is not a field's with the keys")
         #expect(tab.pill.backgroundColor == NSColor(look.surface).cgColor, "\(name): the pill is not the surface")
         #expect(abs(Double(tab.pill.frame.height) - 26) < 0.5 && abs(Double(tab.pill.frame.midY) - Double(tab.bounds.midY)) < 0.5 && !tab.shape.isHidden,
                 "\(name): the pill \(tab.pill.frame) is not 26 pt in the joined tab's middle, over its shape")
@@ -239,11 +240,11 @@ import Testing
         strip.layoutSubtreeIfNeeded()
         let tab = try #require(strip.tabs.first)
         #expect(!tab.shape.isHidden, "the selected tab shows no shape")
-        let title = try #require(Self.ink(tab, except: Look.light.accent), "the title drew no ink")
+        let title = try #require(Self.ink(tab), "the title drew no ink")
         tab.rename()
         let editor = try #require(tab.field?.currentEditor() as? NSTextView)
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
-        let text = try #require(Self.ink(tab, except: Look.light.accent), "the field drew no ink")
+        let text = try #require(Self.ink(tab), "the field drew no ink")
         #expect(abs(text.minY - title.minY) <= 0.5 && abs(text.maxY - title.maxY) <= 0.5, "the text is at \(text), the title was at \(title)")
         #expect(abs(text.minX - title.minX) <= 1, "the title started at \(title.minX), the text starts at \(text.minX)")
     }
@@ -423,9 +424,9 @@ import Testing
 
     /// The rectangle, in points from the top left, of `view`'s mostly opaque pixels darker than
     /// `limit` (red, green and blue summed, of 765): the text, in the light look. Drawn at 2x as
-    /// AppKit draws views (`cacheDisplay`): a layer's render left out the title's text. The pixels
-    /// of `except` are left out: a glyph's ink, not a mark of that colour beside it.
-    static func ink(_ view: NSView, darkerThan limit: Double = 300, except: RGB? = nil) -> CGRect? {
+    /// AppKit draws views (`cacheDisplay`): a layer's render left out the title's text. Pixels with
+    /// a hue are left out by colour: the words are neutral ink, a field's accent edge is not.
+    static func ink(_ view: NSView, darkerThan limit: Double = 300) -> CGRect? {
         view.layoutSubtreeIfNeeded()
         guard view.bounds.width > 0, view.bounds.height > 0, let image = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2), pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8,
@@ -439,7 +440,7 @@ import Testing
             for x in 0 ..< image.pixelsWide {
                 guard let colour = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), colour.alphaComponent > 0.5,
                       Double(colour.redComponent + colour.greenComponent + colour.blueComponent) * 255 < limit,
-                      !Self.matches(colour, except)
+                      Self.neutral(colour)
                 else { continue }
                 found = found.map { (minX: min($0.minX, x), minY: min($0.minY, y), maxX: max($0.maxX, x), maxY: max($0.maxY, y)) } ?? (minX: x, minY: y, maxX: x, maxY: y)
             }
@@ -449,12 +450,11 @@ import Testing
         }
     }
 
-    /// Whether `colour` is `rgb`, within 12 levels a channel: room for the bitmap's colour space,
-    /// while a title's antialiased ink comes no nearer than 74 levels to the bar's.
-    static func matches(_ colour: NSColor, _ rgb: RGB?) -> Bool {
-        guard let rgb else { return false }
-        let found = [colour.redComponent, colour.greenComponent, colour.blueComponent].map { Int((Double($0) * 255).rounded()) }
-        return zip(found, [Int(rgb.red), Int(rgb.green), Int(rgb.blue)]).allSatisfy { abs($0 - $1) <= 12 }
+    /// Without a hue: every channel within 16 levels of the others, as the inks are and the accent,
+    /// or the accent blended into a ground, is not.
+    static func neutral(_ colour: NSColor) -> Bool {
+        let channels = [colour.redComponent, colour.greenComponent, colour.blueComponent].map { Double($0) * 255 }
+        return (channels.max() ?? 0) - (channels.min() ?? 0) <= 16
     }
 
     /// A change of look recolours a tab's dividers where they are: nothing is laid out again, and
