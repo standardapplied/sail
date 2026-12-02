@@ -16,6 +16,8 @@ struct BarWords: Equatable {
 
 /// What the drive reads of the bar (``WorkbenchView/barShown``).
 package struct BarShown {
+    package let up: NSButton
+    package let folder: String
     package let files: NSButton
     package let more: NSButton
     package let words: String
@@ -33,7 +35,8 @@ package struct BarShown {
 /// While the files panel shows, the bar's trailing `panel` points, over the panel, are the panel's
 /// header, in the bar's own colour, so the bar is one surface across and a selected tab standing
 /// over either part opens into the same colour: the panel's separator runs up through the bar, its
-/// folder's name at its leading edge, Files and ⋯ at its end; the line is cut before it. Files and ⋯ moved under a still pointer (Files 4 pt
+/// root's path at its leading edge, cut in its middle, Up One Level, Files and ⋯ at its end; the
+/// line is cut before it. Files and ⋯ moved under a still pointer (Files 4 pt
 /// as the panel shows or hides) answer the pointer where they now are.
 @MainActor
 final class WorkbenchBar: NSView {
@@ -52,10 +55,12 @@ final class WorkbenchBar: NSView {
     let placeTip: Tooltip
     let glyph: StateGlyph
     let state = NSTextField(labelWithString: "")
-    /// The files panel's folder, named in its header (``folder``).
+    /// The files panel's root, its path in its header (``folder``).
     let root = NSTextField(labelWithString: "")
-    /// The folder's name whole, on hover, only while it is cut.
+    /// The root's path whole, on hover, only while it is cut.
     let rootTip: Tooltip
+    /// Up One Level, in the panel's header: off at the highest root the tree may have.
+    let up: SailButton
     let files: SailButton
     let more: SailButton
     /// A new chat's workspace, its menu the person's own workspaces to move it to, after "in".
@@ -93,6 +98,7 @@ final class WorkbenchBar: NSView {
         didSet {
             guard panel != oldValue else { return }
             root.isHidden = panel == nil
+            up.isHidden = panel == nil
             needsLayout = true
             needsDisplay = true
         }
@@ -120,6 +126,7 @@ final class WorkbenchBar: NSView {
         placeTip = Tooltip("", look: ink.look, mono: nil)
         rootTip = Tooltip("", look: ink.look, mono: nil)
         workspaceTip = Tooltip("", look: ink.look, mono: nil)
+        up = SailButton(icon: .up, label: "Up One Level", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         files = SailButton(icon: .panel, label: "Show Files", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         more = SailButton(icon: .more, label: "More", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         workspace = SailButton("", kind: .quiet, size: .small, popUp: true, look: ink.look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
@@ -132,8 +139,9 @@ final class WorkbenchBar: NSView {
         placeTip.attach(to: place, saying: "")
         state.font = .systemFont(ofSize: Look.Step.footnote.points)
         root.font = ink.mono.font(Look.Step.micro.points, .medium)
-        root.lineBreakMode = .byTruncatingTail
+        root.lineBreakMode = .byTruncatingMiddle
         root.isHidden = true
+        up.isHidden = true
         place.alignment = .left
         root.alignment = .left
         state.alignment = .left
@@ -144,7 +152,7 @@ final class WorkbenchBar: NSView {
         files.says(menuKey: Self.filesKey, mono: ink.mono)
         inWords.font = place.font
         inWords.isHidden = true
-        for view in [inWords, workspace, place, glyph, state, root, files, more] as [NSView] {
+        for view in [inWords, workspace, place, glyph, state, root, up, files, more] as [NSView] {
             addSubview(view)
         }
         paint()
@@ -169,6 +177,7 @@ final class WorkbenchBar: NSView {
         rootTip.look = ink.look
         workspaceTip.look = ink.look
         glyph.look = ink.look
+        up.look = ink.look
         files.look = ink.look
         more.look = ink.look
         workspace.look = ink.look
@@ -201,7 +210,8 @@ final class WorkbenchBar: NSView {
     }
 
     /// The trailing edge's controls first, ⋯ 12 pt in and Files ``filesGap`` before it; then the
-    /// panel's header, its folder's name 15 pt past its separator and at least 12 pt before Files;
+    /// panel's header, Up One Level the same gap before Files and its root's path 15 pt past its
+    /// separator and at least 12 pt before Up;
     /// then the line from the leading edge, 16 pt in, as one phrase (1a): where it runs, then the
     /// state's glyph 10 pt after its words and the state's word 6 pt after the glyph. Every gap
     /// is counted from the words' ink, not the labels' padding nor a letter's side bearing, so
@@ -209,8 +219,8 @@ final class WorkbenchBar: NSView {
     /// the state stays whole. Right to left, mirrored.
     override func layout() {
         super.layout()
-        let before = [files.frame, more.frame]
-        defer { if [files.frame, more.frame] != before { Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer)) } }
+        let before = [up.frame, files.frame, more.frame]
+        defer { if [up.frame, files.frame, more.frame] != before { Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer)) } }
         let width = Double(bounds.width), middle = Self.height / 2
         func put(_ view: NSView, _ rect: NSRect) {
             let frame = mirrored(rect)
@@ -229,7 +239,10 @@ final class WorkbenchBar: NSView {
         let gap = panel == nil ? Self.filesGap.closed : Self.filesGap.open
         let filesStart = button(files, endingAt: button(more, endingAt: width - Self.trailing) - gap)
         let segment = panel.map { width - $0 }
-        if let segment { _ = label(root, inkAt: segment + 15, width: min(Double(root.fittingSize.width), filesStart - 12 - segment - 15 + 2 * ChatInk.labelPadding)) }
+        if let segment {
+            let upStart = button(up, endingAt: filesStart - gap)
+            _ = label(root, inkAt: segment + 15, width: min(Double(root.fittingSize.width), upStart - 12 - segment - 15 + 2 * ChatInk.labelPadding))
+        }
         let glyphWidth = glyph.isHidden ? 0 : glyph.side, stateWidth = state.isHidden ? 0 : Double(state.fittingSize.width)
         let stateRoom = glyphWidth + stateWidth + (glyphWidth > 0 && stateWidth > 0 ? 6 : 0)
         let end = (segment.map { $0 - 12 } ?? filesStart - 10) - (stateRoom > 0 ? stateRoom + 10 : 0)
@@ -266,7 +279,8 @@ final class WorkbenchBar: NSView {
         let room = width - 2 * ChatInk.labelPadding, words = label.attributedStringValue
         let ellipsis = NSAttributedString(string: "…", attributes: words.length > 0 ? words.attributes(at: 0, effectiveRange: nil) : [:])
         let line = CTLineCreateWithAttributedString(words)
-        let shown = CTLineCreateTruncatedLine(line, room, .end, CTLineCreateWithAttributedString(ellipsis)) ?? line
+        let cut: CTLineTruncationType = label.lineBreakMode == .byTruncatingMiddle ? .middle : .end
+        let shown = CTLineCreateTruncatedLine(line, room, cut, CTLineCreateWithAttributedString(ellipsis)) ?? line
         let bounds = CTLineGetBoundsWithOptions(shown, .useGlyphPathBounds), advance = min(room, Double(CTLineGetTypographicBounds(shown, nil, nil, nil)))
         let ink = bounds.isNull ? (0.0, 0.0) : (Double(bounds.minX), Double(bounds.maxX))
         let span = userInterfaceLayoutDirection == .rightToLeft ? (advance - ink.1, advance - ink.0) : ink
@@ -299,6 +313,8 @@ extension WorkbenchView {
         bar.isHidden = model.tabs.isEmpty
         bar.files.target = self
         bar.files.action = #selector(pressFiles)
+        bar.up.target = self
+        bar.up.action = #selector(filesUp)
         bar.more.target = self
         bar.more.action = #selector(openTabMenu)
         return bar
@@ -311,9 +327,13 @@ extension WorkbenchView {
         if let pane = model.panes[tab.focused], pane.form == .newChat { bar.workspace.menu = workspaceMenu(for: pane) }
         bar.show(barWords(of: tab))
         bar.showFiles(filesCommand, shown: filesPanelShown)
-        let files = filesPanelShown ? tabViews[tab.id]?.files : nil
-        if let files { bar.folder = files.tree.rootName }
-        bar.panel = files == nil ? nil : FilesPanel.width
+        let view = filesPanelShown ? tabViews[tab.id] : nil
+        if let files = view?.files {
+            bar.folder = files.tree.rootName
+            bar.up.isEnabled = files.upOff == nil
+            bar.up.why = files.upOff
+        }
+        bar.panel = view.flatMap { $0.files == nil ? nil : filesSpan(in: $0).width }
     }
 
     /// A chat's own words; a workspace's terminal its agent (if it runs one), workspace and
@@ -330,7 +350,8 @@ extension WorkbenchView {
         }
     }
 
-    /// What the drive reads of the bar: Files and what it says, ⋯, the line's, Files' and ⋯'s boxes in
+    /// What the drive reads of the bar: Up One Level and the root it heads, Files and what it says,
+    /// ⋯, the line's, Up's, Files' and ⋯'s boxes in
     /// the bar (their alignment rects: a button's frame holds its halo's room past its box, so two
     /// buttons a few points apart overlap by their frames), the panel's header's width and the
     /// shown panel's under it, and whether the selected tab's room starts under the bar.
@@ -339,8 +360,8 @@ extension WorkbenchView {
         let files = bar.files, view = model.selectedTab.flatMap { tabViews[$0.id] }
         let panel = view?.files.flatMap { $0.isHidden ? nil : Double($0.frame.width) }
         return BarShown(
-            files: files, more: bar.more, words: files.why ?? files.title, held: files.held, hidden: bar.isHidden, bounds: bar.bounds,
-            parts: [bar.place, files, bar.more].filter { !$0.isHidden }.map { $0.alignmentRect(forFrame: $0.frame) }, panel: bar.panel, panelBelow: panel,
+            up: bar.up, folder: bar.folder, files: files, more: bar.more, words: files.why ?? files.title, held: files.held, hidden: bar.isHidden, bounds: bar.bounds,
+            parts: [bar.place, bar.up, files, bar.more].filter { !$0.isHidden }.map { $0.alignmentRect(forFrame: $0.frame) }, panel: bar.panel, panelBelow: panel,
             under: view.map { $0.frame.minY >= bar.frame.maxY - 0.5 } ?? false
         )
     }

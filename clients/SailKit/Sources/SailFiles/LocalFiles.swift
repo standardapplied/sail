@@ -119,6 +119,11 @@ public final class LocalFiles: FilesSource {
         (events, sink) = AsyncStream.makeStream(of: FilesSession.Event.self, bufferingPolicy: .unbounded)
     }
 
+    /// Whether `path` is its folder or lies in it: what it reads, and nothing else.
+    public func reaches(_ path: FileName) -> Bool {
+        path == folder || path.isUnder(folder)
+    }
+
     /// Admitted at once, and watching from now on, holding itself until closed.
     public func start() {
         let first = state.withLock { state -> Bool in
@@ -145,7 +150,7 @@ public final class LocalFiles: FilesSource {
                 asked(id, on: reader) { [self] in read(id, path, from: offset, length: length) }
             case let .filesWatch(paths):
                 state.withLock { state in
-                    state.watched = Dictionary(paths.filter { $0.path == folder || $0.path.isUnder(folder) }.map { ($0.path, $0.version) }) { first, _ in first }
+                    state.watched = Dictionary(paths.filter { reaches($0.path) }.map { ($0.path, $0.version) }) { first, _ in first }
                 }
             case let .filesCancel(id), let .putCancel(id):
                 state.withLock { state in
@@ -242,7 +247,7 @@ public final class LocalFiles: FilesSource {
     /// Where `path` leads inside the workspace's folder, open as `root`, a link at its end followed
     /// while `following`.
     private func walked(_ path: FileName, in root: LocalDisk.Place, following: Bool = true) -> Result<LocalDisk.Place, Unread> {
-        guard path == folder || path.isUnder(folder) else { return .failure(.outside) }
+        guard reaches(path) else { return .failure(.outside) }
         return root.walked(Array(path.bytes.dropFirst(folder.bytes.count)), following: following)?.mapError(Unread.refused) ?? .failure(.outside)
     }
 
@@ -620,7 +625,7 @@ public final class LocalFiles: FilesSource {
     private func spot(_ id: Int32, _ path: FileName, _ asked: Asked) -> Result<LocalDisk.Spot, Refusal> {
         if let refusal = outside(id, path, asked) { return .failure(Refusal(answer: refusal)) }
         let name = Self.lastName(path)
-        switch walked(FileName(Array(path.bytes.dropLast(name.count + 1)))) {
+        switch walked(path.holder ?? folder) {
         case let .failure(unread): return .failure(Refusal(answer: refused(id, path, unread, asked)))
         case let .success(place):
             guard let spot = place.spot(name) else { return .failure(Refusal(answer: refused(id, .notAFolder, "\(shown(path)) is not a folder, so it has nothing to list."))) }
@@ -633,7 +638,7 @@ public final class LocalFiles: FilesSource {
     /// name, a NUL) is outside it, as the runner's host refuses one; nil for one it may.
     private func outside(_ id: Int32, _ path: FileName, _ asked: Asked) -> Frame? {
         if path == folder { return mayNotChange(id, path) }
-        let names = path.bytes.dropFirst(folder.bytes.count + 1).split(separator: 0x2F, omittingEmptySubsequences: false)
+        let names = path.bytes.dropFirst(folder.slashed.count).split(separator: 0x2F, omittingEmptySubsequences: false)
         guard path.isUnder(folder), !path.bytes.contains(0), names.allSatisfy({ !$0.isEmpty && !$0.elementsEqual([0x2E]) && !$0.elementsEqual([0x2E, 0x2E]) }) else {
             return refused(id, path, .outside, asked)
         }

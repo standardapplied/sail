@@ -44,6 +44,8 @@ public final class WorkbenchView: NSView {
     private(set) var endings: [PaneID: String] = [:]
     /// The window is closed or in the Dock: no workspace's files are followed.
     var filesAway = false
+    /// The folder each workspace's files panel was rooted at since the app started, by its key.
+    var filesRoots: [String: FileName] = [:]
     /// Starts a workspace for its files panel's Start, answering nil once started or what refused it.
     var startWorkspace: @MainActor (_ project: String, _ name: String) async -> [String]? = { _, _ in ["No one is signed in."] }
 
@@ -580,9 +582,12 @@ public final class WorkbenchView: NSView {
         keepSoon()
     }
 
+    /// Every tab laid out at the new size, and the bar's header as wide as the files panel now
+    /// stands: the window resized, zoomed or full screen changes it with no drag.
     override public func setFrameSize(_ size: NSSize) {
         super.setFrameSize(size)
         model.tabs.forEach { tab in tabViews[tab.id].map { layout(tab, in: $0) } }
+        showBar()
     }
 
     /// The focused pane as last drawn, and how many times the focus moved since the workbench was

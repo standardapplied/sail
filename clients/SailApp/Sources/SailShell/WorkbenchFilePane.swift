@@ -67,7 +67,7 @@ extension WorkbenchView {
             self.compare(pane, theirs: theirs, again: again)
         }
         panel.filePane = pane
-        view.addSubview(pane)
+        view.addSubview(pane, positioned: .below, relativeTo: panel.edge)
         view.filePane = pane
         connectFiles()
         pane.open()
@@ -279,11 +279,14 @@ extension WorkbenchView {
 }
 
 /// The 1 pt line between the terminals and the file pane, on a strip as wide as the pointer's hit
-/// area, which drags: its colour its layer's, so a change of look paints nothing.
+/// area, which drags: its colour its layer's, so a change of look paints nothing. Over an edge that
+/// draws its own line (the files panel's) it is the strip alone, `lined` off; a double-click asks
+/// for the side's own width again.
 @MainActor
 final class DividerLine: NSView {
     static let width = 6.0
     var onDrag: @MainActor (Double) -> Void = { _ in }
+    var onReset: @MainActor () -> Void = {}
     var look = Look.light {
         didSet { line.layer?.backgroundColor = NSColor(look.separator).cgColor }
     }
@@ -291,14 +294,15 @@ final class DividerLine: NSView {
     private let line = NSView()
     private var last: Double?
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
+    init(between: String = "the terminals and the file", lined: Bool = true) {
+        super.init(frame: .zero)
         line.wantsLayer = true
         line.layer?.backgroundColor = NSColor(look.separator).cgColor
+        line.isHidden = !lined
         addSubview(line)
         setAccessibilityElement(true)
         setAccessibilityRole(.splitter)
-        setAccessibilityLabel("Divider between the terminals and the file")
+        setAccessibilityLabel("Divider between \(between)")
     }
 
     @available(*, unavailable)
@@ -317,6 +321,7 @@ final class DividerLine: NSView {
 
     override func mouseDown(with event: NSEvent) {
         last = Double(event.locationInWindow.x)
+        if event.clickCount == 2 { onReset() }
     }
 
     override func mouseDragged(with event: NSEvent) {
