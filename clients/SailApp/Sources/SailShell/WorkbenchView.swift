@@ -1251,10 +1251,8 @@ public final class WorkbenchView: NSView {
         return TabMenu(model).entries.map { entry in
             let cut = NSAttributedString(string: entry.title, attributes: [.font: font]).cut(to: Self.listedTitleWidth).string
             let listed = Self.listed(cut, sign: entry.mark.sign, font: font)
-            let item = NSMenuItem(title: listed.string, action: #selector(selectTab(_:)), keyEquivalent: entry.key ?? "")
+            let item = NSMenuItem(listed.string, key: entry.key ?? "", action: #selector(selectTab(_:)), target: self)
             if entry.mark.sign != nil { item.attributedTitle = listed }
-            item.keyEquivalentModifierMask = .command
-            item.target = self
             item.representedObject = entry.id
             item.state = entry.selected ? .on : .off
             item.toolTip = entry.title

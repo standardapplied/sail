@@ -135,6 +135,25 @@ import Testing
         #expect(read >= 19)
     }
 
+    /// The accent the bundle declares to macOS, the colour set its Info.plist names, is the look's
+    /// accent in each look, so what macOS draws in it (a menu's highlight) cannot drift from ours.
+    @Test func theAccentDeclaredToMacOSIsTheLooks() throws {
+        let ci = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "ci")
+        let name = try #require(NSDictionary(contentsOf: ci.appending(path: "Info.plist"))?["NSAccentColorName"] as? String)
+        let set = try JSONSerialization.jsonObject(with: Data(contentsOf: ci.appending(path: "Assets.xcassets/\(name).colorset/Contents.json"))) as? [String: Any]
+        let colours = try #require(set?["colors"] as? [[String: Any]])
+        func declared(dark: Bool) -> RGB? {
+            let entry = colours.first { (($0["appearances"] as? [[String: String]])?.contains { $0["value"] == "dark" } ?? false) == dark }
+            guard let colour = entry?["color"] as? [String: Any], colour["color-space"] as? String == "srgb", let parts = colour["components"] as? [String: String],
+                  parts["alpha"].flatMap(Double.init) == 1
+            else { return nil }
+            let channels = ["red", "green", "blue"].compactMap { parts[$0].flatMap { $0.hasPrefix("0x") ? UInt8($0.dropFirst(2), radix: 16) : nil } }
+            return channels.count == 3 ? RGB(red: channels[0], green: channels[1], blue: channels[2]) : nil
+        }
+        #expect(colours.count == 2 && declared(dark: false) == Look.light.accent && declared(dark: true) == Look.dark.accent,
+                "\(name) declares \(String(describing: declared(dark: false))) light and \(String(describing: declared(dark: true))) dark")
+    }
+
     /// An image is drawn when it is made, through the one way a mark becomes an image: an image
     /// left holding a drawing handler is drawn when and where AppKit pleases, and a main-actor
     /// handler called off the main thread traps.

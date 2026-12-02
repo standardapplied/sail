@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Assembles a .app from this package's release build: the executable, Info.plist, the fonts and
-# their licences, the acknowledgements, the icon, and the bundled sail as Contents/Helpers/sail.
+# their licences, the acknowledgements, the icon, the asset catalog that declares the app's accent
+# (compiled by Xcode's actool), and the bundled sail as Contents/Helpers/sail.
 set -euo pipefail
 
 usage() {
@@ -23,6 +24,10 @@ esac
 bin=$(swift build -c release --show-bin-path)
 [[ -x $bin/$product ]] || { echo "ci/bundle: $bin/$product is missing: run swift build -c release first" >&2; exit 1; }
 [[ $(lipo -archs "$bin/$product") == arm64 ]] || { echo "ci/bundle: $product is not arm64 only" >&2; exit 1; }
+xcrun --find actool > /dev/null 2>&1 || {
+  echo "ci/bundle: actool is missing (it comes with Xcode, not the command line tools alone; xcode-select -p says $(xcode-select -p 2>&1)): the app's accent cannot be compiled" >&2
+  exit 1
+}
 
 version=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' ../../CHANGELOG.md | head -1)
 rm -rf "$app"
@@ -30,6 +35,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Fonts" "$app/Contents/He
 cp "$bin/$product" "$app/Contents/MacOS/$product"
 cp Fonts/*.ttf Fonts/*.txt "$app/Contents/Resources/Fonts/"
 cp ci/Acknowledgements.txt ci/Sail.icns "$app/Contents/Resources/"
+xcrun actool ci/Assets.xcassets --compile "$app/Contents/Resources" --platform macosx \
+  --minimum-deployment-target "$(plutil -extract LSMinimumSystemVersion raw ci/Info.plist)" --errors --warnings --output-format human-readable-text
+[[ -s $app/Contents/Resources/Assets.car ]] || { echo "ci/bundle: actool made no Assets.car" >&2; exit 1; }
 cp "$sail" "$app/Contents/Helpers/sail"
 chmod 755 "$app/Contents/MacOS/$product" "$app/Contents/Helpers/sail"
 sed -e "s/@EXECUTABLE@/$product/" -e "s/@IDENTIFIER@/$identifier/" -e "s/@VERSION@/${version:-0.0.0}/" \
