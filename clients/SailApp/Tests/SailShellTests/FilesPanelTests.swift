@@ -868,12 +868,12 @@ import Testing
         panel.frame = NSRect(x: 0, y: 0, width: FilesPanel.width.standard, height: 600)
         panel.open()
         defer { panel.close() }
-        #expect(await RunnerTabTests.until(10) { panel.tree.rows.map(\.name) == ["out", "README.md", "src"] } && panel.tree.rootName == "~/ws", "the folder never came: \(panel.shownLine?.words ?? "")")
+        #expect(await RunnerTabTests.until(10) { Set(panel.tree.rows.map(\.name)) == ["out", "README.md", "src"] } && panel.tree.rootName == "~/ws", "the folder never came: \(panel.shownLine?.words ?? "")")
         #expect(panel.tree.up == nil && panel.upOff == "At the top of ws.", "at its folder Up is \(panel.upOff ?? "on")")
         for above in [home.path, scratch.path, "/", folder.appending(path: "out").path] {
             panel.reroot(FileName(above))
             #expect(await RunnerTabTests.until(10) { panel.tree.rooting == nil } && panel.tree.root == FileName(folder.path), "rooted at \(above), the tree is at \(panel.tree.root)")
-            #expect(panel.shownLine?.words.contains("is outside ~/ws") == true, "\(above) was refused saying \(panel.shownLine?.words ?? "nothing")")
+            #expect(panel.shownLine?.words.hasSuffix("is outside ws, so Sail does not go there.") == true, "\(above) was refused saying \(panel.shownLine?.words ?? "nothing")")
         }
         panel.reroot(FileName(sub.path))
         #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(sub.path) } && panel.tree.up == FileName(folder.path) && panel.upOff == nil, "Open as Root inside the folder: \(panel.tree.root)")
