@@ -898,7 +898,8 @@ import Testing
 
     /// Choosing Home shows its page with its terminals and asks the control plane nothing: the next
     /// listing asks the projects and the project chosen there, and no request names This Mac, this
-    /// Mac's name or its host, or a folder of it; Home stays shown.
+    /// Mac's name or its host, or a folder of it; Home stays shown. Its lede says Your home folder in
+    /// words, its tooltip and Copy Path the folder whole.
     @Test func homesPageAsksTheControlPlaneNothing() async throws {
         let server = RecordedServer([try Exchange("projects"), try Exchange("workspaces-three")])
         let transport = Held(server, holding: "nothing is held")
@@ -913,8 +914,14 @@ import Testing
         view.terminals = { _ in .listed([LocalSession(pane: PaneID(1), title: "Home", ended: nil), LocalSession(pane: PaneID(2), title: "Home 2", ended: "Ended 11:02 · exit 3")]) }
         let before = transport.routes.count
         view.panel.onChoose(locals.home)
-        let lines = ["Workspaces", "Home", "~", "Shell · Running", "Shell 2 · Ended 11:02 · exit 3"]
+        let lines = ["Workspaces", "Home", "Your home folder", "Shell · Running", "Shell 2 · Ended 11:02 · exit 3"]
         #expect(view.text == lines.joined(separator: "\n") && view.project.isHidden && !view.local.isHidden && shown > 0, "\(view.text)")
+        let lede = view.local.skeleton.lede, font = lede.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        #expect(lede.stringValue == "Your home folder" && lede.toolTip == locals.home && font == NSFont.systemFont(ofSize: Look.Step.callout.points), "Home's lede says \(lede.stringValue) in \(String(describing: font)), its tooltip \(lede.toolTip ?? "none")")
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("sail.tests.\(UUID().uuidString)"))
+        view.copied = pasteboard
+        try LocalWorkspacesViewTests.pick("Copy Path", in: view.local.more.menu)
+        #expect(pasteboard.string(forType: .string) == locals.home, "Home's Copy Path copied \(pasteboard.string(forType: .string) ?? "nothing")")
         await view.refresh()
         let asked = { transport.routes.dropFirst(before).filter { !$0.hasSuffix("/sessions") } }
         #expect(await RunnerTabTests.until { asked().last == "GET /v1/projects/harbor/workspaces" }, "harbor was not listed again: \(asked())")

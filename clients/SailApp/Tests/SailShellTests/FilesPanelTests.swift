@@ -247,7 +247,7 @@ import Testing
         try #require(bench.makeView(try #require(bench.model.panes[macPane]), start: .attach, points: 15) != nil, "no terminal for this Mac's tab")
         bench.apply()
         agrees("this Mac's tab")
-        #expect(files.isEnabled && bar.place.stringValue == "Home · ~", "this Mac's tab says \(bar.place.stringValue)")
+        #expect(files.isEnabled && bar.place.stringValue == "Home · \(bench.locals.home)", "this Mac's tab says \(bar.place.stringValue)")
         let mac = try #require(bench.focused).frame
         #expect(near(Double(mac.height), Double(workspace.height)) && near(Double(mac.height), 600 - WorkbenchBar.height), "the terminal is \(mac.height) pt here and \(workspace.height) pt in the workspace's tab")
         let first = try #require(bench.model.selectedTab?.focused)
@@ -255,9 +255,9 @@ import Testing
         let second = try #require(split)
         bench.makeView(try #require(bench.model.panes[second]), start: .attach, points: 15)
         bench.apply()
-        #expect(bar.place.stringValue == "Home · ~" && bench.subviews.filter { $0 is WorkbenchBar }.count == 1, "split in a folder no workspace holds, the bar names Home: \(bar.place.stringValue)")
+        #expect(bar.place.stringValue == "Home · \(bench.locals.home)" && bench.subviews.filter { $0 is WorkbenchBar }.count == 1, "split in a folder no workspace holds, the bar names Home: \(bar.place.stringValue)")
         bench.change { $0.focus(first) }
-        #expect(bar.place.stringValue == "Home · ~", "the first pane focused, the bar says \(bar.place.stringValue)")
+        #expect(bar.place.stringValue == "Home · \(bench.locals.home)", "the first pane focused, the bar says \(bar.place.stringValue)")
         let agent = bench.model.newTab(session: "uday-dock-2", place: .workspace(project: "harbor", name: "dock"), agent: AgentStart(harness: "claude-code", display: "Claude Code", mode: "default"))
         bench.makeView(try #require(bench.model.panes[agent]), start: .attach, points: 15)
         bench.apply()
@@ -835,7 +835,7 @@ import Testing
         #expect(bench.bar.folder == "~/workspace" && up.isEnabled && up.why == nil && !up.isHidden, "the head says \(bench.bar.folder), Up \(up.isEnabled ? "on" : "off")")
         #expect(NSApp.sendAction(try #require(up.action), to: up.target, from: up), "Up's press reached nothing")
         #expect(await RunnerTabTests.until(10) { panel.tree.root == "/home/dev" }, "Up never rooted the tree at the home: \(panel.shownLine?.words ?? "")")
-        #expect(bench.bar.folder == "~" && !up.isEnabled && panel.list.chosen == Self.root, "at the home the head says \(bench.bar.folder), Up is \(up.isEnabled ? "on" : "off")")
+        #expect(bench.bar.folder == "/home/dev" && !up.isEnabled && panel.list.chosen == Self.root, "at the home the head says \(bench.bar.folder), Up is \(up.isEnabled ? "on" : "off")")
         #expect(up.why == "At the top of dock.", "at the home Up is off for \(up.why ?? "nothing")")
         bench.toggleFiles(nil)
         bench.toggleFiles(nil)
@@ -844,7 +844,7 @@ import Testing
         bench.makeView(try #require(bench.model.panes[id]), start: .attach, points: 15)
         bench.apply()
         let other = try #require(Self.panel(bench))
-        #expect(other !== panel && other.tree.root == "/home/dev" && bench.bar.folder == "~", "another tab's panel in the workspace starts at \(other.tree.root)")
+        #expect(other !== panel && other.tree.root == "/home/dev" && bench.bar.folder == "/home/dev", "another tab's panel in the workspace starts at \(other.tree.root)")
         #expect(await RunnerTabTests.until(10) { other.list.numberOfRows == 2 })
         other.heard(.phase(.reconnecting("dropped")))
         #expect(!up.isEnabled && up.why == "Reconnecting to dock's files.", "away, Up is \(up.isEnabled ? "on" : "off") for \(up.why ?? "nothing")")
@@ -867,7 +867,7 @@ import Testing
         defer { panel.close() }
         #expect(await RunnerTabTests.until(10) { panel.tree.rows.map(\.name) == ["README.md"] } && panel.tree.rootName == "~/ws", "the folder never came: \(panel.shownLine?.words ?? "")")
         panel.reroot(try #require(panel.tree.up))
-        #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(home.path) } && panel.tree.rows.map(\.name) == ["ws"] && panel.tree.rootName == "~",
+        #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(home.path) } && panel.tree.rows.map(\.name) == ["ws"] && panel.tree.rootName == home.path,
                 "walked up past its folder, the tree is at \(panel.tree.root), saying \(panel.shownLine?.words ?? "nothing")")
         panel.reroot(try #require(panel.tree.up))
         #expect(await RunnerTabTests.until(10) { panel.tree.root == FileName(scratch.path) } && panel.tree.rows.map(\.name) == ["home"],

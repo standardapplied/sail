@@ -148,11 +148,11 @@ public struct FileTree: Sendable {
         self.opened = opened
     }
 
-    /// The root as a person reads it: under the home as `~` ("~/workspace"), as this Mac's
-    /// workspaces say a folder, here on every platform the kit builds for.
+    /// The root as a person reads it: under the home from it ("~/workspace"), else whole, the home
+    /// too, as this Mac's workspaces say a folder, here on every platform the kit builds for.
     public var rootName: String {
         let path = root.shown
-        return path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     /// The highest folder the tree may be rooted at: the workspace's home on the runner, whose host

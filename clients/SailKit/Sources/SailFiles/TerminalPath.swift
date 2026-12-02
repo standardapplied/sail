@@ -121,11 +121,12 @@ public struct TerminalPath: Equatable, Sendable {
             !folder.unicodeScalars.contains { [.control, .format, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory) }
         }
 
-        /// A folder as said in a sentence: under the root, from it; else from the home.
+        /// A folder as said in a sentence: under the root, from it; else from the home, the home
+        /// itself whole.
         private static func name(of folder: String, workspace: String, root: String, home: String) -> String {
             if folder == root { return workspace }
             if folder.hasPrefix(root + "/") { return String(folder.dropFirst(root.count + 1)) }
-            return "~" + folder.dropFirst(home.count)
+            return folder == home ? folder : "~" + folder.dropFirst(home.count)
         }
 
         /// What it asks first, or says at once of a path leaving the home.
