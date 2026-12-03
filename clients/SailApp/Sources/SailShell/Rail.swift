@@ -28,20 +28,19 @@ public final class Rail: NSView {
             }
         }
 
-        var symbol: String {
+        /// Its SF Symbol; Sessions has none, its icon the design's own ``LineIcon/chatOverTerminal``.
+        var symbol: String? {
             switch self {
             case .workspaces: "shippingbox"
-            case .sessions: "apple.terminal.on.rectangle"
+            case .sessions: nil
             case .account: "person.crop.circle"
             }
         }
-
-        /// The symbol's size: the stacked terminals are wider than their neighbours at one size, so
-        /// they are drawn smaller to read as large as those, with as much wash around them.
-        var points: Double {
-            self == .sessions ? 17 : 20
-        }
     }
+
+    /// A symbol's size, and the side of Sessions' drawn icon that reads as large and as heavy as
+    /// the two symbols beside it.
+    static let points = 20.0, drawn = 22.0
 
     public private(set) var selected: Item?
     var onSelect: @MainActor (Item) -> Void = { _ in }
@@ -141,9 +140,18 @@ public final class Rail: NSView {
         onSelect(item)
     }
 
-    /// `item`'s symbol in `colour`, made once (``SymbolInk``).
-    package static func image(_ item: Item, colour: Tint) -> NSImage {
-        SymbolInk.image(item.symbol, points: item.points, weight: .regular, colour: colour, accessibility: item.title)
+    /// Sessions' icon in each colour it was drawn in, kept as a symbol's is: a look returned to
+    /// hands a button the image it had.
+    private static var sessions: [Tint: NSImage] = [:]
+
+    /// `item`'s icon in `colour`, made once: its symbol (``SymbolInk``), or Sessions' drawn one.
+    private static func image(_ item: Item, colour: Tint) -> NSImage {
+        guard let symbol = item.symbol else {
+            let image = sessions[colour] ?? MarkImage.image(.chatOverTerminal, side: drawn, ink: colour, scale: 2)
+            sessions[colour] = image
+            return image
+        }
+        return SymbolInk.image(symbol, points: points, weight: .regular, colour: colour, accessibility: item.title)
     }
 }
 

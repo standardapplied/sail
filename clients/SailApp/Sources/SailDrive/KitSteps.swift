@@ -405,9 +405,7 @@ final class Kit {
         row("States · square and words", states.map { held("state-\(Self.slug($0.label))", stated($0)) })
     }
 
-    /// The glyphs a tab leads with, at a tab's size, and the rail's Sessions icon as its three
-    /// candidates, at the rail's: today's, as the rail itself draws it, and two line icons. The
-    /// owner picks one, and what is not picked goes.
+    /// The glyphs a tab leads with, at a tab's size.
     private func icons() {
         func drawn(_ icon: LineIcon, side: Double) -> Specimen {
             let glyph = NSImageView(image: MarkImage.image(icon, side: side, ink: look.text, scale: 2))
@@ -415,8 +413,6 @@ final class Kit {
             return held("icon-\(icon.rawValue)-\(Int(side))", glyph)
         }
         row("Tab glyphs · terminal, chat", [LineIcon.terminal, .chat].map { drawn($0, side: 16) }, spacing: 8)
-        let today = held("icon-sessions-today", NSImageView(image: Rail.image(.sessions, colour: look.text)))
-        row("Sessions icon · candidates · today's, chat over terminal, chat", [today] + [LineIcon.chatOverTerminal, .chat].map { drawn($0, side: LineIcon.side) }, spacing: 8)
     }
 
     /// The two shadows, each under a panel's box: raised a little off the page, and floating over it.
