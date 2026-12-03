@@ -53,20 +53,21 @@ extension Driver {
         if let name = step.barMenuShot {
             guard bench.barWorkspace != nil else { return (false, "no new chat's workspace menu on the bar") }
             return await inBothLooks(name) { file in
-                guard let button = bench.barWorkspace?.button, let menu = button.menu, let shot = Shot.begin(.menu, to: file) else { return }
-                menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
-                _ = await self.click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
-                await shot.taken()
+                guard await self.openBarWorkspaces() else { return }
+                self.press("arrowDown", [])
+                await self.drawnAndCommitted()
+                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                self.press("escape", [])
             }
         }
         if let title = step.barChoose {
-            guard let button = bench.barWorkspace?.button, let menu = button.menu, let index = menu.items.firstIndex(where: { $0.title == title }) else {
-                return (false, "the bar's workspace menu offers no \(title): \(bench.barWorkspace?.button.menu?.items.map(\.title) ?? [])")
+            let picker = bench.barPicker
+            guard await openBarWorkspaces(), let row = picker.list.rows.first(where: { $0.content.title == title }) else {
+                return (false, "the bar's workspace picker offers no \(title): \(picker.list.words)")
             }
-            let tracked = MenuTracked(menu) { $0.performActionForItem(at: index) }
-            _ = await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
-            let chosen = await tracked.chosen(within: step.seconds ?? 5, by: self)
-            return (chosen, chosen ? "chose \(title) from the bar's menu" : "the bar's menu never opened")
+            let clicked = await click(row, at: NSPoint(x: row.bounds.midX, y: row.bounds.midY))
+            let shut = await waitUntil(step.seconds ?? 5) { !picker.isOpen }
+            return (clicked && shut, "\(clicked ? "clicked" : "could not click") \(title); the bar's picker is \(shut ? "closed" : "open")")
         }
         if let cut = step.barCut {
             let read = { bench.barWorkspace.map { (cut: $0.cut, tip: $0.tip, title: $0.button.title) } }
@@ -119,5 +120,12 @@ extension Driver {
         }
         let hangs = await waitUntil(seconds) { fault() == nil }
         return (hangs, fault() ?? "New session for \(workspace) hangs from the + at \(window.convertToScreen(plus.convert(plus.bounds, to: nil))): \(panel.popover.frame)")
+    }
+
+    /// The bar's workspace pop-up clicked: whether its picker opened under it.
+    private func openBarWorkspaces() async -> Bool {
+        let bench = shell.thisMac
+        guard let button = bench.barWorkspace?.button, await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return false }
+        return await waitUntil(2) { bench.barPicker.isOpen && bench.barPicker.anchor === button }
     }
 }

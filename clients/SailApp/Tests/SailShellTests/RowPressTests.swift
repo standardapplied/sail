@@ -3,6 +3,7 @@ import SailAPI
 @testable import SailControls
 import SailKitTestSupport
 import SailLook
+import SailTestPasskey
 @testable import SailShell
 import SailWorkbench
 import Testing

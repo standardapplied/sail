@@ -412,9 +412,7 @@ extension Driver {
             guard await clickRow(pick[0], in: list) else { return (false, "no row \(pick[0]) to open") }
             let more = { Self.more(pick[0], holding: pick[1], in: list) }
             guard more() != nil else { return (false, "\(pick[0])'s ⋯ menu has no \(pick[1])") }
-            let tracked = MenuTracked(titled: pick[1]) { menu in
-                menu.items.firstIndex { $0.title == pick[1] }.map(menu.performActionForItem)
-            }
+            let tracked = MenuTracked(titled: pick[1])
             guard await click(on: { more().map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }) else {
                 tracked.abandon()
                 return (false, "⋯ could not be clicked")
@@ -865,7 +863,7 @@ extension Driver {
             return (found, "\(pane.busy ? "under way" : "no longer under way"); " + said())
         }
         if let name = step.newSessionChosen {
-            let chosen = { panel.view.rows.first(where: \.chosen)?.name.stringValue }
+            let chosen = { panel.view.rows.first { $0.content.current == true }?.content.title }
             let found = await waitUntil(step.seconds ?? 5) { panel.isOpen && chosen() == name }
             return (found, "chosen: \(chosen() ?? "none"); " + said())
         }
@@ -874,7 +872,7 @@ extension Driver {
             return (none, "the primary: \(panel.view.primary?.title ?? "none"); " + said())
         }
         if let names = step.newSessionRows {
-            let rows = { panel.view.rows.map(\.name.stringValue) }
+            let rows = { panel.view.rows.map(\.content.title) }
             let found = await waitUntil(step.seconds ?? 5) { panel.isOpen && rows() == names }
             return (found, "the rows: \(rows()); " + said())
         }
@@ -883,7 +881,7 @@ extension Driver {
             return (found, "warned: \(panel.view.warned ?? "nothing"); " + said())
         }
         if let name = step.newSessionHover {
-            let view = panel.view, row = { view.rows.first { $0.name.stringValue == name } }
+            let view = panel.view, row = { view.rows.first { $0.content.title == name } }
             guard !name.isEmpty else {
                 view.pointer = nil
                 return (true, "the pointer given back")
@@ -891,8 +889,8 @@ extension Driver {
             guard panel.isOpen, row() != nil else { return (false, "no row \(name) to hold the pointer over; " + said()) }
             view.pointer = { row().map { $0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil) } }
             view.pointed()
-            let hovered = await waitUntil(step.seconds ?? 5) { row()?.hovered == true }
-            return (hovered, "\(name) \(hovered ? "is" : "is not") under the pointer; hovered: \(view.rows.filter(\.hovered).map(\.name.stringValue))")
+            let hovered = await waitUntil(step.seconds ?? 5) { row()?.highlighted == true }
+            return (hovered, "\(name) \(hovered ? "is" : "is not") under the pointer; highlighted: \(view.rows.filter(\.highlighted).map(\.content.title))")
         }
         if step.newSessionInPage == true {
             let project = pane.project
@@ -900,7 +898,7 @@ extension Driver {
                 guard panel.isOpen, let window = project.window else { return "the panel is closed" }
                 let page = Self.shown(project, in: window).insetBy(dx: NewSessionPanel.inset - 0.5, dy: NewSessionPanel.inset - 0.5), box = panel.popover.frame
                 guard page.contains(box) else { return "the box \(box) leaves the page less 8 pt \(page)" }
-                guard let chosen = panel.view.rows.first(where: \.chosen), panel.view.list.contentView.documentVisibleRect.insetBy(dx: -0.5, dy: -0.5).contains(chosen.frame) else { return "the chosen row is not whole in view" }
+                guard let chosen = panel.view.rows.first(where: { $0.content.current == true }), panel.view.list.contentView.documentVisibleRect.insetBy(dx: -0.5, dy: -0.5).contains(chosen.frame) else { return "the chosen row is not whole in view" }
                 return nil
             }
             let stands = await waitUntil(step.seconds ?? 5) { inPage() == nil }
@@ -925,7 +923,7 @@ extension Driver {
         if let title = step.newSessionClick {
             let view = panel.view
             let controls: [NSView] = view.rows + [view.primary, view.secondary, view.modes, view.signIn, view.learnMore].compactMap { $0 }
-            let named = { (control: NSView) -> String in (control as? NewSessionRow)?.name.stringValue ?? (control as? NSButton)?.title ?? "" }
+            let named = { (control: NSView) -> String in (control as? MenuRow)?.content.title ?? (control as? NSButton)?.title ?? "" }
             guard panel.isOpen, let target = controls.first(where: { named($0) == title }) else { return (false, "the panel shows no \(title); " + said()) }
             guard await click(target, at: NSPoint(x: target.bounds.midX, y: target.bounds.midY)) else { return (false, "\(title) could not be clicked") }
             return (true, "clicked \(title)")
@@ -943,22 +941,20 @@ extension Driver {
             return (found, said() + "; the keys are with \(keys)")
         }
         if let label = step.newSessionMode {
-            guard panel.isOpen, let menu = panel.view.modes?.menu, let index = menu.items.firstIndex(where: { $0.title == label }), let key = Keys.named("m", modifiers: ["command"]) else {
-                return (false, "no mode \(label) to choose; " + said())
-            }
-            let (opened, chosen) = await pressing(key, choose: index, in: menu, seconds: step.seconds ?? 5) { panel.view.modes?.title == label }
-            return (opened && chosen, (opened ? "⌘M opened the modes" : "⌘M opened no menu") + "; " + said())
+            guard panel.isOpen, panel.view.modes != nil, let key = Keys.named("m", modifiers: ["command"]) else { return (false, "no mode \(label) to choose; " + said()) }
+            let (opened, chosen) = await pressing(key, choose: label, in: panel, seconds: step.seconds ?? 5) { panel.view.modes?.title == label }
+            return (opened && chosen, (opened ? "⌘M opened the modes" : "⌘M opened no list") + "; " + said())
         }
         if let title = step.newSessionSignIn {
             return await signInByKeys(panel, choosing: title, said: said)
         }
         if let name = step.newSessionSignInShot {
             guard panel.isOpen, panel.view.signIn != nil else { return (false, "no Sign in menu to shoot; " + said()) }
-            return await menuShot(name) { panel.view.signIn }
+            return await menuShot(name, in: panel) { panel.view.signIn }
         }
         if let name = step.newSessionModesShot {
             guard panel.isOpen, panel.view.modes != nil else { return (false, "no mode menu to shoot; " + said()) }
-            return await menuShot(name) { panel.view.modes }
+            return await menuShot(name, in: panel) { panel.view.modes }
         }
         if let wanted = step.doorCreated, wanted.count == 3 {
             guard let door = GoldenDesk.door, let name = workbench.focused?.name else { return (false, "no door or no focused tab") }
@@ -978,12 +974,8 @@ extension Driver {
             return (true, "")
         }
         if step.newSessionModesDismissed == true {
-            guard panel.isOpen, let menu = panel.view.modes?.menu, let before = panel.view.modes?.title, let key = Keys.named("m", modifiers: ["command"]) else { return (false, "no mode menu; " + said()) }
-            let tracked = MenuTracked(menu) { _ in }
-            send(key)
-            let opened = await tracked.chosen(within: step.seconds ?? 2, by: self)
-            let kept = await waitUntil(step.seconds ?? 2) { panel.isOpen && panel.view.modes?.title == before }
-            return (opened && kept, (opened ? "the mode menu opened and was put away" : "⌘M opened no menu") + "; " + said())
+            let (kept, words) = await modesEscape(panel, closing: false)
+            return (kept, words + "; " + said())
         }
         if let title = step.newSessionStartTwice {
             guard panel.isOpen, let enter = Keys.named("enter", modifiers: []) else { return (false, said()) }
@@ -994,7 +986,7 @@ extension Driver {
             return (once, "two Returns sent at once; the tabs are \(titles()); the keys are with \(shell.window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing")")
         }
         if step.newSessionModesEscape == true {
-            return await modesEscape(panel)
+            return await modesEscape(panel, closing: true)
         }
         if let pick = step.shadowWhole, pick.count == 2 {
             let popover = pick[1] == "userMenu" ? shell.userMenu.popover : panel.popover
@@ -1026,32 +1018,36 @@ extension Driver {
         guard panel.isOpen, let tab = Keys.named("tab", modifiers: []), let space = Keys.named(" ", modifiers: []) else { return (false, "no panel, or no ⇥ or Space; " + said()) }
         send(tab)
         let ringed = await waitUntil(2) { panel.signInFocused && panel.view.signIn?.holdsKeys == true }
-        guard ringed, let menu = panel.view.signIn?.menu, let index = menu.items.firstIndex(where: { $0.title == title }) else {
-            return (false, (ringed ? "Sign in offers no \(title)" : "⇥ did not reach Sign in") + "; " + said())
-        }
-        let (opened, chosen) = await pressing(space, choose: index, in: menu, seconds: 5) {
+        guard ringed else { return (false, "⇥ did not reach Sign in; " + said()) }
+        let (opened, chosen) = await pressing(space, choose: title, in: panel, seconds: 5) {
             title == NewSessionWords.storeKey ? panel.loginSheet != nil : panel.view.signIn?.title == title
         }
-        return (opened && chosen, (opened ? "Space opened Sign in" : "Space opened no menu") + "; " + said())
+        return (opened && chosen, (opened ? "Space opened Sign in" : "Space opened no list") + "; " + said())
     }
 
-    /// `key` pressed to open `menu`, and its item at `index` chosen while AppKit tracks it: whether
-    /// a menu opened, and whether `chosen` came true within `seconds`.
-    private func pressing(_ key: Keys.Key, choose index: Int, in menu: NSMenu, seconds: Double, until chosen: @MainActor () -> Bool) async -> (opened: Bool, chosen: Bool) {
-        let tracked = MenuTracked(menu) { $0.performActionForItem(at: index) }
+    /// `key` pressed to open a pop-up's list in `panel`, and its row titled `title` clicked: whether
+    /// the list opened offering it, and whether `chosen` came true within `seconds`.
+    private func pressing(_ key: Keys.Key, choose title: String, in panel: NewSessionPanel, seconds: Double, until chosen: @MainActor () -> Bool) async -> (opened: Bool, chosen: Bool) {
+        let picker = panel.view.picker
         send(key)
-        let opened = await tracked.chosen(within: seconds, by: self)
+        guard await waitUntil(seconds, { picker.isOpen }), let row = picker.list.rows.first(where: { $0.content.title == title }) else { return (false, false) }
+        // At the least window the list is shorter than its rows: a row past its foot is scrolled to, as a person scrolls.
+        row.scrollToVisible(row.bounds)
+        _ = await click(row, at: NSPoint(x: row.bounds.midX, y: row.bounds.midY))
         let done = await waitUntil(seconds, chosen)
-        return (opened, done)
+        return (true, done)
     }
 
-    /// The menu of the pop-up `button` gives, shot open over the whole screen in both looks.
-    private func menuShot(_ name: String, of button: @MainActor () -> SailButton?) async -> (Bool, String) {
-        await inBothLooks(name) { file in
-            guard let button = button(), let menu = button.menu, let shot = Shot.begin(.menu, to: file) else { return }
-            menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
-            MenuOpener.shared.open(button)
-            await shot.taken()
+    /// The list of the pop-up `button` gives, shot open in both looks, its second row under the keys.
+    private func menuShot(_ name: String, in panel: NewSessionPanel, of button: @MainActor () -> SailButton?) async -> (Bool, String) {
+        let picker = panel.view.picker
+        return await inBothLooks(name) { file in
+            guard let button = button(), await self.click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)), await self.waitUntil(2, { picker.isOpen }) else { return }
+            self.press("arrowDown", [])
+            self.press("arrowDown", [])
+            await self.drawnAndCommitted()
+            await self.capture(.window(self.shell.window.windowNumber), to: file)
+            self.press("escape", [])
         }
     }
 
@@ -1271,43 +1267,19 @@ extension Driver {
         return judged == 0 ? ["no side of the floating window lies on the window's content"] : faults
     }
 
-    /// ⌘M, then a real Escape while AppKit tracks the mode menu, then a second Escape. A menu's
-    /// tracking loop reads its own events, so the Escape is posted the two ways one can reach it:
-    /// first to the app's event queue, then, if the menu is still up, to this process through the
-    /// window server. Each way is tried only while the menu is up and none once it has gone, so the
-    /// result names the way that put it away. The step passes only when one of them did: should
-    /// neither reach it, it fails, the menu put away by its `cancelTracking` so no later step is
-    /// left under it; gone before any was posted, it fails too.
-    private func modesEscape(_ panel: NewSessionPanel) async -> (Bool, String) {
-        guard panel.isOpen, let menu = panel.view.modes?.menu, let before = panel.view.modes?.title,
-              let open = Keys.named("m", modifiers: ["command"]), let escape = Keys.named("escape", modifiers: [])
-        else { return (false, "no mode menu to open") }
-        let menuShown = { NSApp.windows.contains { $0.isVisible && $0.level.rawValue >= NSWindow.Level.popUpMenu.rawValue } }
-        var opened = false, way: String?, unreached = false
-        let queued = Timer.onMain(after: 0.3) {
-            opened = menuShown()
-            self.post(escape)
-            way = "an Escape posted to the app's event queue"
-        }
-        let windowServer = Timer.onMain(after: 0.9) {
-            guard menuShown() else { return }
-            for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(escape.code), keyDown: down)?.postToPid(getpid()) }
-            way = "an Escape posted to this process through the window server"
-        }
-        let last = Timer.onMain(after: 1.6) {
-            guard menuShown() else { return }
-            unreached = true
-            menu.cancelTracking()
-        }
+    /// ⌘M, then Escape while the modes are listed: the list goes and the panel stays as it was;
+    /// `closing`, a second Escape then closes the panel.
+    private func modesEscape(_ panel: NewSessionPanel, closing: Bool) async -> (Bool, String) {
+        guard panel.isOpen, let before = panel.view.modes?.title, let open = Keys.named("m", modifiers: ["command"]), let escape = Keys.named("escape", modifiers: [])
+        else { return (false, "no modes to list") }
+        let picker = panel.view.picker
         send(open)
-        let kept = await waitUntil(3) { !menuShown() && panel.isOpen && panel.view.modes?.title == before }
-        [queued, windowServer, last].forEach { $0.invalidate() }
+        let opened = await waitUntil(2) { picker.isOpen && picker.anchor === panel.view.modes }
         send(escape)
-        let closed = await waitUntil(3) { !panel.isOpen }
-        let went = unreached
-            ? "no posted Escape (the app's queue, then the window server to this process) put it away; the step put it away by its cancelTracking"
-            : "it went by \(way ?? "nothing: it was gone before any Escape was posted")"
-        return (opened && way != nil && !unreached && kept && closed, "\(opened ? "the mode menu opened" : "⌘M opened no menu"); \(went); the panel \(kept ? "stayed open, its mode \(before)" : "did not stay as it was"); a second Escape \(closed ? "closed it" : "left it open")")
+        let kept = await waitUntil(3) { !picker.isOpen && panel.isOpen && panel.view.modes?.title == before }
+        if closing { send(escape) }
+        let closed = await waitUntil(3) { panel.isOpen != closing }
+        return (opened && kept && closed, "\(opened ? "⌘M listed the modes" : "⌘M listed nothing"); after Escape the panel \(kept ? "stayed open, its mode \(before)" : "did not stay as it was")\(closing ? "; a second Escape \(closed ? "closed it" : "left it open")" : "")")
     }
 
     /// The buttons row `name` shows now, in order.
@@ -1428,7 +1400,7 @@ extension Driver {
     /// itself says AppKit tracks it (``MenuTracked``).
     private func pick(_ title: String, from more: SailButton) async -> (Bool, String) {
         guard let menu = more.menu, let index = menu.items.firstIndex(where: { $0.title == title }) else { return (false, "⋯ offers no \(title): \(more.menu?.items.map(\.title) ?? [])") }
-        let tracked = MenuTracked(menu) { $0.performActionForItem(at: index) }
+        let tracked = MenuTracked(menu) { _ in index }
         guard await click(more, at: NSPoint(x: more.bounds.midX, y: more.bounds.midY)) else {
             tracked.abandon()
             return (false, "⋯ could not be clicked")
@@ -1480,10 +1452,13 @@ extension Driver {
     }
 
     /// Row `id`'s ⋯ in `list` as shown now, the one whose menu holds `title`.
-    static func more(_ id: String, holding title: String, in list: SailList) -> SailButton? {
+    static func more(_ id: String, holding title: String? = nil, in list: SailList) -> SailButton? {
         guard let row = row(id, in: list), let view = list.rowView(atRow: row, makeIfNecessary: false) else { return nil }
         view.layoutSubtreeIfNeeded()
-        return views(in: view).compactMap { $0 as? SailButton }.first { $0.menu?.items.contains { $0.title == title } == true && !$0.isHiddenOrHasHiddenAncestor }
+        return views(in: view).compactMap { $0 as? SailButton }.first { button in
+            guard let menu = button.menu, !button.isHiddenOrHasHiddenAncestor else { return false }
+            return title.map { title in menu.items.contains { $0.title == title } } ?? true
+        }
     }
 
     /// Row `id`'s ⋯ pressed while its count, held at `route`, is answered (``Step/menuAsCounted``):
@@ -1502,9 +1477,7 @@ extension Driver {
         let said = { Self.row(id, in: list).flatMap { list.rowView(atRow: $0, makeIfNecessary: false)?.accessibilityLabel() } ?? "" }
         let was = said()
         var counted = false
-        let tracked = MenuTracked(titled: title) { menu in
-            menu.items.firstIndex { $0.title == title }.map(menu.performActionForItem)
-        }
+        let tracked = MenuTracked(titled: title)
         let clicked = await click(on: { Self.more(id, holding: title, in: list).map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }) {
             await GoldenDesk.shared.release(route)
             counted = await self.waitUntil(seconds) {

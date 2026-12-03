@@ -928,13 +928,31 @@ import Testing
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
         let id = try #require(bench.model.focusedPane?.id)
         #expect(bench.setChatDraft("Count the moorings"))
-        let menu = try #require(bench.bar.workspace.menu)
+        let keys = window.firstResponder, picker = bench.barPicker
+        ChatCardsTests.press(bench.bar.workspace)
+        try #require(picker.isOpen && picker.anchor === bench.bar.workspace, "the bar's workspace pop-up listed nothing")
+        #expect(bench.bar.workspace.held && picker.popover.frame.maxY <= window.convertToScreen(bench.bar.workspace.convert(bench.bar.workspace.bounds, to: nil)).minY, "the workspaces do not hang under their pop-up, shown pressed")
         #expect(!bench.bar.workspace.isHidden && bench.bar.workspace.title == "dock" && !bench.bar.inWords.isHidden)
-        #expect(menu.items.map(\.title) == ["harbor · dock", "harbor · pier"] && menu.items.map(\.state) == [.on, .off])
-        let pier = try #require(menu.items.last)
+        #expect(picker.list.rows.map(\.content.title) == ["harbor · dock", "harbor · pier"] && picker.list.rows.map(\.content.current) == [true, false])
+        picker.keys.keyDown(with: try NewSessionPanelTests.down())
+        #expect(picker.list.highlighted == 0, "↓ highlighted \(String(describing: picker.list.highlighted))")
+        picker.keys.cancelOperation(nil)
+        #expect(!picker.isOpen && !bench.bar.workspace.held && window.firstResponder === keys, "Escape left the workspaces open, or the keys elsewhere")
+        ChatCardsTests.press(bench.bar.workspace)
+        try #require(picker.isOpen, "the workspaces did not open again")
+        let choose = try #require(picker.list.rows.last?.onChoose)
         #expect(NSApp.sendAction(#selector(WorkbenchView.newTab(_:)), to: bench, from: nil))
-        #expect(bench.model.focusedPane?.id != id, "⌘T left the first chat in front")
-        menu.performActionForItem(at: menu.index(of: pier))
+        let second = try #require(bench.model.focusedPane?.id)
+        try #require(second != id && bench.model.panes[second]?.form == .newChat && !bench.bar.workspace.isHidden, "⌘T did not put another new chat in front")
+        #expect(!picker.isOpen && !bench.bar.workspace.held, "the first chat's workspaces stayed open over another tab")
+        choose()
+        #expect(bench.model.panes[second]?.place == bench.model.panes[id]?.place, "a choice let go after the tab changed moved a chat")
+        bench.focus(id)
+        ChatCardsTests.press(bench.bar.workspace)
+        try #require(picker.isOpen && picker.list.rows.count == 2)
+        bench.focus(second)
+        #expect(!picker.isOpen, "the first chat's workspaces stayed open as another chat came in front")
+        bench.choseWorkspace(Self.pier, for: id)
         #expect(await RunnerTabTests.until { bench.model.panes[id]?.place == Self.pier })
         let moved = try #require(bench.chats[id])
         #expect(moved.conversation.place == Self.pier && moved.composer.text == "Count the moorings" && bench.model.panes[id]?.agent?.harness == "claude-code")
@@ -1153,20 +1171,7 @@ import Testing
     /// The ground `panel` draws, read back as the window draws it, against `token`'s, a swatch of it
     /// filled the same way.
     static func ground(of panel: NewSessionPanel, is token: RGB) -> Bool {
-        let view = panel.view
-        view.displayIfNeeded()
-        guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds), let swatch = view.bitmapImageRepForCachingDisplay(in: NSRect(x: 0, y: 0, width: 4, height: 4)),
-              let context = NSGraphicsContext(bitmapImageRep: swatch) else { return false }
-        view.cacheDisplay(in: view.bounds, to: image)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        NSColor(Tint(token)).setFill()
-        NSRect(x: 0, y: 0, width: 4, height: 4).fill()
-        NSGraphicsContext.restoreGraphicsState()
-        let scale = Double(image.pixelsWide) / Double(view.bounds.width)
-        let drawn = image.colorAt(x: Int(Double(view.bounds.width) / 2 * scale), y: Int(5 * scale))?.usingColorSpace(.sRGB), wanted = swatch.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB)
-        guard let drawn, let wanted else { return false }
-        return [(drawn.redComponent, wanted.redComponent), (drawn.greenComponent, wanted.greenComponent), (drawn.blueComponent, wanted.blueComponent)].allSatisfy { abs($0 - $1) * 255 <= 3 }
+        panel.popover.ground.fill == NSColor(Tint(token)).cgColor
     }
 
     /// The app's window at the top of the screen, its terminals at a door of the test's, Sessions

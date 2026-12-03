@@ -309,6 +309,8 @@ final class Kit {
     let ground: KitSheet
     private(set) var specimens: [Specimen] = []
     private var rows: [NSView] = []
+    /// The pickers whose boxes the menu sheet shows, kept as long as it.
+    private var pickers: [Picker] = []
 
     init(_ sheet: String, look: Look, mono: LabelFont, title: TitleFont) {
         self.sheet = sheet
@@ -332,10 +334,49 @@ final class Kit {
         case "empty": empties()
         case "scroller": scrollers()
         case "sheet": sheets()
+        case "menu": menus()
         case "status": strips()
         case "icon": icons()
         default: break
         }
+    }
+
+    /// The floating box and what it holds: a menu row in each of its states, on one line and on
+    /// two, and a picker's list of each in the popover's own box, padding and shadow.
+    private func menus() {
+        func menuRow(_ name: String, _ content: MenuRow.Content, highlighted: Bool = false) -> Specimen {
+            let row = MenuRow(content, look: look, mono: mono)
+            row.highlighted = highlighted
+            row.widthAnchor.constraint(equalToConstant: Picker.least - 2 * Popover.padding).isActive = true
+            row.heightAnchor.constraint(equalToConstant: row.height).isActive = true
+            return held("menu-row-\(name)", row)
+        }
+        func floated(_ name: String, _ items: [Picker.Item]) -> Specimen {
+            let picker = Picker(look: look, mono: mono)
+            picker.list.show(items, highlightingOne: true)
+            let size = NSSize(width: Picker.least, height: picker.list.contentHeight + 2 * Popover.padding)
+            picker.popover.place(NSRect(origin: .zero, size: size))
+            pickers.append(picker)
+            let box = picker.popover.panel.contentView ?? NSView()
+            picker.popover.panel.contentView = nil
+            box.widthAnchor.constraint(equalToConstant: size.width + 2 * Popover.room).isActive = true
+            box.heightAnchor.constraint(equalToConstant: size.height + 2 * Popover.room).isActive = true
+            return held("popover-\(name)", box)
+        }
+        let rename = MenuRow.Content("Rename", key: "⌥⌘R"), mode = MenuRow.Content("Edits freely", detail: "acceptEdits", current: true)
+        row("menu row · rest · under the pointer or the keys · in force", [menuRow("rest", rename), menuRow("highlighted", rename, highlighted: true), menuRow("current", mode)])
+        let claude = MenuRow.Content("Claude Code", lead: .monogram("cc"), about: "Your Claude account", current: true)
+        let shell = MenuRow.Content("Shell", lead: .icon(.terminal), about: "A terminal in dock, no agent", current: false)
+        var gone = MenuRow.Content("OpenCode", lead: .monogram("oc"), about: "Not installed in harbor", current: false)
+        gone.dimmed = true
+        row("two lines · in force · under the pointer or the keys · does nothing now", [menuRow("two-line-current", claude), menuRow("two-line-highlighted", shell, highlighted: true), menuRow("two-line-dimmed", gone)])
+        row("picker · one-line rows under eyebrows, a group apart · two-line rows", [
+            floated("one-line", [
+                Picker.Item(MenuRow.Content("/review"), head: "Skills"), Picker.Item(MenuRow.Content("/ship"), head: "Skills"),
+                Picker.Item(MenuRow.Content("/clear"), head: "Commands"), Picker.Item(rename, divided: true),
+            ]),
+            floated("two-line", [Picker.Item(claude), Picker.Item(shell), Picker.Item(gone)]),
+        ], spacing: 12)
     }
 
     private func buttons() {

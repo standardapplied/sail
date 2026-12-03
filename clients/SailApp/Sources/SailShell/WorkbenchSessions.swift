@@ -1,6 +1,7 @@
 import AppKit
 import SailAPI
 import SailChat
+import SailControls
 import SailWorkbench
 
 /// Every live session of the person's as a tab, and where a new one opens: ⌘T a tab like the one
@@ -217,29 +218,28 @@ extension WorkbenchView {
         onNewSession(place, strip.add)
     }
 
-    /// The bar's workspace menu for new chat `pane`: the person's own workspaces as "harbor · dock",
-    /// running first (``SessionsSweep/choices``), its own checked; each choice names the pane.
-    func workspaceMenu(for pane: Pane) -> NSMenu {
-        let menu = NSMenu()
-        for place in sweep.choices.contains(pane.place) ? sweep.choices : [pane.place] + sweep.choices {
-            let item = NSMenuItem(title: "\(place.names.project) · \(place.names.name)", action: #selector(choseWorkspace(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = Moving(pane: pane.id, place: place)
-            item.state = place == pane.place ? .on : .off
-            menu.addItem(item)
-        }
-        return menu
+    /// What the bar's workspace picker lists for new chat `pane`: the person's own workspaces,
+    /// running first (``SessionsSweep/choices``), its own among them.
+    func workspaceChoices(for pane: Pane) -> [Place] {
+        sweep.choices.contains(pane.place) ? sweep.choices : [pane.place] + sweep.choices
     }
 
-    /// A choice of the bar's workspace menu: the new chat it moves, and where.
-    struct Moving {
-        let pane: PaneID
-        let place: Place
+    /// The bar's workspace pop-up pressed: the new chat in front's workspaces as "harbor · dock"
+    /// in the picker under it, its own checked, each choice naming the pane; pressed again, closed.
+    /// It closes as another pane comes in front (``showBar()``).
+    @objc func openWorkspaces(_: Any?) {
+        if barPicker.anchor === bar.workspace { return barPicker.close() }
+        guard let pane = model.focusedPane, pane.form == .newChat else { return }
+        let places = workspaceChoices(for: pane)
+        let items = places.map { Picker.Item(MenuRow.Content("\($0.names.project) · \($0.names.name)", current: $0 == pane.place)) }
+        workspacesPane = pane.id
+        barPicker.open(items, from: bar.workspace, withKeys: NSApp.currentEvent?.type == .keyDown) { [weak self] index in self?.choseWorkspace(places[index], for: pane.id) }
     }
 
-    @objc func choseWorkspace(_ item: NSMenuItem) {
-        guard let moving = item.representedObject as? Moving, let pane = model.panes[moving.pane], pane.form == .newChat, moving.place != pane.place else { return }
-        move(pane.id, to: moving.place)
+    /// A choice of the bar's workspace picker: new chat `id` moves to `place`.
+    func choseWorkspace(_ place: Place, for id: PaneID) {
+        guard let pane = model.panes[id], pane.form == .newChat, place != pane.place else { return }
+        move(id, to: place)
     }
 
     /// New chat `id` moved to workspace `place`, its draft kept and its field given the keys, as

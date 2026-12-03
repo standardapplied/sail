@@ -157,7 +157,7 @@ final class WorkbenchBar: NSView {
         up = SailButton(icon: .up, label: "Up One Level", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         files = SailButton(icon: .panel, label: "Show Files", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         more = SailButton(icon: .more, label: "More", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
-        workspace = SailButton("", kind: .quiet, size: .small, popUp: true, look: ink.look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
+        workspace = SailButton("", kind: .quiet, size: .small, popUp: true, look: ink.look, target: nil, action: nil)
         super.init(frame: .zero)
         workspace.isHidden = true
         wantsLayer = true
@@ -352,6 +352,8 @@ extension WorkbenchView {
         bar.up.target = self
         bar.up.action = #selector(filesUp)
         bar.more.target = self
+        bar.workspace.target = self
+        bar.workspace.action = #selector(openWorkspaces)
         bar.more.action = #selector(openTabMenu)
         return bar
     }
@@ -360,8 +362,8 @@ extension WorkbenchView {
     func showBar() {
         bar.isHidden = model.tabs.isEmpty
         guard let tab = model.selectedTab else { return showFileHeader(of: nil) }
-        if let pane = model.panes[tab.focused], pane.form == .newChat { bar.workspace.menu = workspaceMenu(for: pane) }
         bar.show(barWords(of: tab))
+        if bar.workspace.isHidden || model.focusedPane?.id != workspacesPane { barPicker.close() }
         bar.showFiles(filesCommand, shown: filesPanelShown)
         let view = filesPanelShown ? tabViews[tab.id] : nil
         if let files = view?.files {

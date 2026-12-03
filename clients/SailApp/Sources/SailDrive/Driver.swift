@@ -282,7 +282,7 @@ final class Driver {
         pointed = nil
         guard !target.isEmpty else { return (true, "the pointer given back") }
         if shell.userMenu.isOpen, let index = Appearance.allCases.firstIndex(where: { $0.said == target }) {
-            let segments = shell.userMenu.view.segments, rect = segments.rects[index], at = NSPoint(x: rect.midX, y: rect.midY)
+            let segments = shell.userMenu.segments, rect = segments.rects[index], at = NSPoint(x: rect.midX, y: rect.midY)
             Hover.put(over: segments, at: at)
             pointed = (target, segments, at)
             return (segments.pointed == index, "the pointer over Appearance's \(target), segment \(segments.pointed.map(String.init) ?? "none") under it")
@@ -1160,28 +1160,29 @@ extension Timer {
 /// queued, a menu a click opens opens as the app takes the click, a turn or more after it was
 /// queued, so neither the click's return nor a time can say it opened; only the menu can. Abandoned
 /// (its step gave up waiting), it stops observing and nothing of it stays registered, so a later
-/// menu, even one holding the same item title, is never put away by it.
+/// menu, even one holding the same item title, is never put away by it. `pick` names the item to choose by its place in the menu, nil
+/// to choose none and put the menu away.
 @MainActor
 final class MenuTracked: NSObject {
     private(set) var done = false
     private var abandoned = false
     private let matches: @MainActor (NSMenu) -> Bool
-    private let choose: @MainActor (NSMenu) -> Void
+    private let pick: @MainActor (NSMenu) -> Int?
 
     /// `menu` itself, the one a step holds.
-    convenience init(_ menu: NSMenu, choose: @escaping @MainActor (NSMenu) -> Void) {
-        self.init(matching: { $0 === menu }, choose: choose)
+    convenience init(_ menu: NSMenu, pick: @escaping @MainActor (NSMenu) -> Int?) {
+        self.init(matching: { $0 === menu }, pick: pick)
     }
 
     /// The first menu tracked that holds an item titled `title`: a row's ⋯ menu, whose row a list
     /// answer may make again, with a menu of its own, before the click lands.
-    convenience init(titled title: String, choose: @escaping @MainActor (NSMenu) -> Void) {
-        self.init(matching: { $0.items.contains { $0.title == title } }, choose: choose)
+    convenience init(titled title: String) {
+        self.init(matching: { $0.items.contains { $0.title == title } }, pick: { menu in menu.items.firstIndex { $0.title == title } })
     }
 
-    private init(matching: @escaping @MainActor (NSMenu) -> Bool, choose: @escaping @MainActor (NSMenu) -> Void) {
+    private init(matching: @escaping @MainActor (NSMenu) -> Bool, pick: @escaping @MainActor (NSMenu) -> Int?) {
         matches = matching
-        self.choose = choose
+        self.pick = pick
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(began(_:)), name: NSMenu.didBeginTrackingNotification, object: nil)
     }
@@ -1203,7 +1204,7 @@ final class MenuTracked: NSObject {
         NotificationCenter.default.removeObserver(self)
         Timer.onMain(after: 0) { [self] in
             menu.cancelTracking()
-            if !abandoned { choose(menu) }
+            if !abandoned, let index = pick(menu) { menu.performActionForItem(at: index) }
             done = true
         }
     }

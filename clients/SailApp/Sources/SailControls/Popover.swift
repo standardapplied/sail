@@ -1,9 +1,10 @@
 import AppKit
 import SailLook
 
-/// A box of ours floating over a window, as the user menu and the New Session panel are: in a
-/// borderless child panel that never takes the keys, over the look's floating shadow, with `room` around
-/// the box for all of the shadow. While it shows, `keys`, a view of its owner's added to the window, holds
+/// The one floating box, as a picker, the user menu and the New Session panel are: what it is given
+/// inside its padding on the pop surface, in the strong hairline and a panel's corners, over the
+/// look's floating shadow; in a borderless child panel that never takes the keys, with `room`
+/// around the box for all of the shadow. While it shows, `keys`, a view of its owner's added to the window, holds
 /// the window's keys; they go back where they were when it closes: to the anchor when the keys
 /// opened it and the anchor takes them, else to what held them (a field being edited, its selection
 /// given back), else, when that view has left the window, to `fallback`. A list a field opens as it
@@ -13,14 +14,20 @@ import SailLook
 package final class Popover: NSObject {
     /// Clear room around the box, as far as the floating shadow reaches in either look.
     package static let room = Look.Shadow.floating.reach
+    /// Between its edge and what it holds.
+    package static let padding = 4.0
 
     package let panel: NSPanel
     private let shadow: ShadowView
-    private let box: NSView
+    private let box = NSView()
+    private let content: NSView
     private let keys: NSView
 
     package var look: Look {
-        didSet { shadow.look = look }
+        didSet {
+            shadow.look = look
+            paint()
+        }
     }
 
     /// Told of a click outside the box, or of the window giving up the keys: the owner closes.
@@ -44,9 +51,9 @@ package final class Popover: NSObject {
     private var mouseWatch: Any?
     private var resignWatch: (any NSObjectProtocol)?
 
-    /// Floats `box`, in a panel's corners, its keys taken by `keys`.
-    package init(_ box: NSView, keys: NSView, look: Look) {
-        self.box = box
+    /// Floats `content` in its box, its keys taken by `keys`.
+    package init(_ content: NSView, keys: NSView, look: Look) {
+        self.content = content
         self.keys = keys
         self.look = look
         shadow = ShadowView(.floating, look: look)
@@ -57,11 +64,27 @@ package final class Popover: NSObject {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.becomesKeyOnlyIfNeeded = true
+        box.wantsLayer = true
+        box.layer?.cornerRadius = Look.Corner.panel
+        box.layer?.borderWidth = Look.hairline
+        box.layer?.masksToBounds = true
+        box.addSubview(content)
         let host = NSView()
         host.wantsLayer = true
         host.addSubview(shadow)
         host.addSubview(box)
         panel.contentView = host
+        paint()
+    }
+
+    private func paint() {
+        box.layer?.borderColor = NSColor(look.separatorStrong).cgColor
+        box.layer?.backgroundColor = NSColor(Tint(look.surfacePop)).cgColor
+    }
+
+    /// The box's ground, edge and corner, as painted.
+    package var ground: (fill: CGColor?, edge: CGColor?, corner: Double) {
+        (box.layer?.backgroundColor, box.layer?.borderColor, Double(box.layer?.cornerRadius ?? 0))
     }
 
     package var isOpen: Bool {
@@ -74,15 +97,15 @@ package final class Popover: NSObject {
     }
 
     /// Shows the box at `frame` on screen over `window`, the keys taken by `keys` unless it is not
-    /// `takingKeys`; `anchor` is what opened it, if anything (a click on it is its own), and
-    /// `withKeys` says the keys did.
+    /// `takingKeys`; `anchor` is what opened it, if anything (a click on it is its own; in another
+    /// popover's box, this one floats over that), and `withKeys` says the keys did.
     package func open(over window: NSWindow, anchor: NSView?, at frame: NSRect, withKeys: Bool, takingKeys: Bool = true) {
         guard !isOpen else { return }
         self.window = window
         self.anchor = anchor
         self.withKeys = withKeys
         place(frame)
-        window.addChildWindow(panel, ordered: .above)
+        (anchor?.window ?? window).addChildWindow(panel, ordered: .above)
         panel.orderFront(nil)
         if takingKeys { takeKeys(in: window) }
         mouseWatch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
@@ -114,6 +137,7 @@ package final class Popover: NSObject {
         let inside = NSRect(x: Self.room, y: Self.room, width: frame.width, height: frame.height)
         box.frame = inside
         shadow.frame = inside
+        content.frame = box.bounds.insetBy(dx: Self.padding, dy: Self.padding)
         // Laid out now, not at the next display: only the panel's first ordering in draws it at once,
         // and a click on a later opening's new rows would find them with no frame.
         box.layoutSubtreeIfNeeded()
@@ -132,7 +156,7 @@ package final class Popover: NSObject {
         guard let window, window.firstResponder === keys else { return }
         // A window asked to focus a view that refuses the keys takes them itself and says yes,
         // and a field was being edited through the window's field editor, not by itself.
-        let button = withKeys && anchor?.acceptsFirstResponder == true ? anchor : nil
+        let button = withKeys && anchor?.window === window && anchor?.acceptsFirstResponder == true ? anchor : nil
         let back = button ?? Self.still(restore, in: window) ?? fallback()
         window.makeFirstResponder(back)
         if button == nil, back === restore, let selection, let editor = (back as? NSTextField)?.currentEditor() {
@@ -141,11 +165,12 @@ package final class Popover: NSObject {
     }
 
     /// A click outside the box dismisses it, on its shadow too; one on the anchor is the anchor's own
-    /// (it toggles).
+    /// (it toggles), and one in a box hung from a control of this one's is that box's.
     package func clickedAnywhere(_ event: NSEvent) {
         if stays { return }
         if event.window === panel, box.frame.contains(event.locationInWindow) { return }
-        if let anchor, event.window === window {
+        if event.window?.parent === panel { return }
+        if let anchor, event.window === anchor.window {
             let at = anchor.convert(event.locationInWindow, from: nil)
             if anchor.bounds.contains(at) { return }
         }

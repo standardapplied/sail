@@ -86,9 +86,9 @@ extension ControlsTests {
         #expect(stage.picker.isOpen && stage.window.childWindows?.contains(stage.picker.popover.panel) == true)
         #expect(near(box.minY, opener.maxY + 4) && near(rightToLeft ? box.maxX : box.minX, rightToLeft ? opener.maxX : opener.minX), "the box \(box) over \(opener)")
         #expect(box.width >= Picker.least && box.width <= Picker.most && near(box.height, 3 * MenuRow.twoLine + 8), "the box is \(box.size)")
-        #expect(list.rows.count == 3 && list.rows.allSatisfy { near($0.frame.height, 52) && near($0.frame.minX, 4) && near($0.frame.width, box.width - 8) })
-        #expect(list.layer.map { Double($0.cornerRadius) } == Look.Corner.panel && list.layer.map { Double($0.borderWidth) } == Look.hairline)
-        #expect(list.layer?.backgroundColor == NSColor(Tint(Look.light.surfacePop)).cgColor && list.layer?.borderColor == NSColor(Look.light.separatorStrong).cgColor)
+        #expect(list.rows.count == 3 && list.rows.allSatisfy { near($0.frame.height, 52) && near($0.frame.minX, 0) && near($0.frame.width, box.width - 2 * Popover.padding) })
+        let ground = stage.picker.popover.ground
+        #expect(near(list.frame.minX, Popover.padding) && ground.corner == Look.Corner.panel && ground.fill == NSColor(Tint(Look.light.surfacePop)).cgColor && ground.edge == NSColor(Look.light.separatorStrong).cgColor, "the popover does not draw the box its list stands in: \(ground)")
         #expect(list.rows.allSatisfy { $0.userInterfaceLayoutDirection == (rightToLeft ? .rightToLeft : .leftToRight) })
         stage.picker.open(Self.commands(3), from: stage.anchor, withKeys: false) { _ in }
         list.layoutSubtreeIfNeeded()
@@ -96,16 +96,16 @@ extension ControlsTests {
         #expect(near(stage.picker.popover.frame.height, 3 * MenuRow.height + 2 * PickerList.head + 8) && near(stage.picker.popover.frame.width, Picker.least))
     }
 
-    /// It never passes its window's edges, and is never taller than the room over its opener: past
+    /// It never passes its window's edges, and is never taller than the room on its roomier side: past
     /// that its rows scroll, the keys bringing the highlighted one into sight.
     @Test func thePickerStaysInItsWindowAndScrolls() throws {
-        let stage = try PickerStage(at: NSRect(x: 420, y: 200, width: 50, height: 20), size: NSSize(width: 480, height: 400))
+        let stage = try PickerStage(at: NSRect(x: 420, y: 180, width: 50, height: 20), size: NSSize(width: 480, height: 400))
         defer { stage.shut() }
         stage.picker.open(Self.commands(20), from: stage.anchor, withKeys: true, takingKeys: false) { _ in }
         let box = stage.picker.popover.frame, within = stage.window.frame.insetBy(dx: Picker.margin, dy: Picker.margin), list = stage.picker.list
         list.layoutSubtreeIfNeeded()
         #expect(near(box.maxX, within.maxX) && near(box.maxY, within.maxY) && near(box.minY, stage.opener.maxY + 4), "the box \(box) in \(within)")
-        #expect(list.contentHeight > box.height && list.highlighted == 0 && near(list.scroll.documentVisibleRect.minY, 0))
+        #expect(list.contentHeight + 2 * Popover.padding > box.height && list.highlighted == 0 && near(list.scroll.documentVisibleRect.minY, 0))
         for _ in 1 ..< 20 {
             stage.picker.move(1)
         }
@@ -185,8 +185,55 @@ extension ControlsTests {
         #expect(!stage.picker.isOpen, "a list of nothing opened")
     }
 
-    /// With no room for a row over its opener it opens under it; with none on either side it does
-    /// not open, and one open closes as its room goes.
+    /// Where a list hangs is geometry alone: on its preferred side where all of it shows there,
+    /// on the other where only that one shows it whole (never a cut row while a side fits it), on
+    /// the roomier, as tall as the room, where neither does (the preferred when they are level),
+    /// and nowhere where neither shows a row.
+    @Test(arguments: [Picker.Side.over, .under])
+    func aPickerHangsOnTheSideThatShowsAllOfIt(_ preferred: Picker.Side) throws {
+        let other = preferred == .over ? Picker.Side.under : .over, needed = 204.0
+        func hung(preferred room: Double, other otherRoom: Double) -> (side: Picker.Side, height: Double)? {
+            Picker.hang(needed, preferring: preferred, over: preferred == .over ? room : otherRoom, under: preferred == .over ? otherRoom : room)
+        }
+        let both = try #require(hung(preferred: 300, other: 430)), mine = try #require(hung(preferred: 204, other: 120))
+        #expect(both.side == preferred && both.height == needed && mine.side == preferred && mine.height == needed, "all of it fits on its own side and it hangs \(both), \(mine)")
+        let whole = try #require(hung(preferred: 196, other: 430))
+        #expect(whole.side == other && whole.height == needed, "seven rows fit only on the other side and it hangs \(whole)")
+        let roomier = try #require(hung(preferred: 120, other: 196)), level = try #require(hung(preferred: 150, other: 150)), own = try #require(hung(preferred: 196, other: 120))
+        #expect(roomier.side == other && roomier.height == 196 && level.side == preferred && level.height == 150 && own.side == preferred && own.height == 196, "neither side fits it and it hangs \(roomier), \(level), \(own)")
+        let least = try #require(hung(preferred: 20, other: Picker.leastHeight))
+        #expect(least.side == other && least.height == Picker.leastHeight)
+        #expect(hung(preferred: Picker.leastHeight - 1, other: 20) == nil, "it hangs where no row shows")
+    }
+
+    /// In a list that stays on its page the value in force is the place: on the chosen fill, its
+    /// tile and check in ink, whatever the pointer is over. Another row under the pointer is on
+    /// the hover fill, its tile quiet and with no check. By pixels the two differ from each other
+    /// and from a row at rest, in both looks.
+    @Test(arguments: [Look.light, .dark])
+    func aStandingRowInForceIsOnTheChosenFillAndThePointersOnTheHoverFill(_ look: Look) throws {
+        let ground = NSColor(Tint(look.surfacePop)), scale = 2.0
+        func kind(current: Bool, highlighted: Bool) throws -> MenuRow {
+            let row = try Self.row(MenuRow.Content("Pi", lead: .monogram("pi"), about: "Your Pi account", current: current), look: look)
+            row.standing = true
+            row.highlighted = highlighted
+            return row
+        }
+        let rest = try kind(current: false, highlighted: false), pointed = try kind(current: false, highlighted: true)
+        let chosen = try kind(current: true, highlighted: false), both = try kind(current: true, highlighted: true)
+        #expect(rest.fill == nil && pointed.fill == look.fillHover && chosen.fill == look.fillChosen && both.fill == look.fillChosen)
+        #expect(pointed.checkInk == nil && chosen.checkInk == look.text && pointed.tilePaint == TilePaint(look: look) && chosen.tilePaint == TilePaint(look: look, chosen: true))
+        #expect(chosen.drawnMarks == [.chosenTile] && pointed.drawnMarks != chosen.drawnMarks && rest.drawnMarks.isEmpty)
+        let drawn = [rest, pointed, chosen].map { Self.colour($0, on: ground, at: NSPoint(x: 250, y: 45), scale: scale) }
+        let bare = Self.swatch(ground, [], scale: scale), hover = Self.swatch(ground, [NSColor(look.fillHover)], scale: scale), place = Self.swatch(ground, [NSColor(look.fillChosen)], scale: scale)
+        #expect(Self.tells(drawn[0], bare, from: hover) && Self.tells(drawn[1], hover, from: place) && Self.tells(drawn[2], place, from: hover), "at rest \(drawn[0]), under the pointer \(drawn[1]), in force \(drawn[2]); bare \(bare), hover \(hover), chosen \(place)")
+        let menu = try Self.row(MenuRow.Content("Pi", lead: .monogram("pi"), about: "Your Pi account", current: false), look: look)
+        menu.highlighted = true
+        #expect(menu.fill == look.fillChosen && menu.tilePaint == TilePaint(look: look, chosen: true), "a menu's highlight is no longer the chosen fill")
+    }
+
+    /// With no room for all of it on either side it opens on the roomier; with no room for a row
+    /// on either it does not open, and one open closes as its room goes.
     @Test func thePickerOpensWhereARowShows() throws {
         let stage = try PickerStage(at: NSRect(x: 40, y: 150, width: 80, height: 20), size: NSSize(width: 480, height: 190))
         defer { stage.shut() }
@@ -198,9 +245,9 @@ extension ControlsTests {
         #expect(!stage.picker.isOpen, "it stayed open with no room for a row")
         stage.picker.open(Self.commands(20), from: stage.anchor, withKeys: false) { _ in }
         #expect(!stage.picker.isOpen && stage.picker.anchor == nil, "it opened with no room for a row")
-        stage.anchor.frame = NSRect(x: 40, y: 100, width: 80, height: 20)
+        stage.anchor.frame = NSRect(x: 40, y: 70, width: 80, height: 20)
         stage.picker.open(Self.commands(20), from: stage.anchor, withKeys: false) { _ in }
-        #expect(stage.picker.isOpen && near(stage.picker.popover.frame.minY, stage.opener.maxY + Picker.gap) && near(stage.picker.popover.frame.height, Picker.leastHeight + 22), "the box \(stage.picker.popover.frame) is not over its opener")
+        #expect(stage.picker.isOpen && near(stage.picker.popover.frame.minY, stage.opener.maxY + Picker.gap) && near(stage.picker.popover.frame.maxY, within.maxY), "the box \(stage.picker.popover.frame) is not over its opener, where there is more room")
     }
 
     /// One picker serves every opener: opened over another, it leaves the first without telling
@@ -275,5 +322,152 @@ extension ControlsTests {
         #expect(mode.fittingWidth > titled.fittingWidth, "the line under the title is cut at the title's width")
         #expect(titled.fittingWidth > MenuRow(MenuRow.Content("Edits freely", detail: "acceptEdits"), look: .light, mono: mono).fittingWidth, "no room is kept for the check")
         #expect(plain.accessibilityLabel() == "Account" && plain.accessibilityRole() == .menuItem)
+    }
+
+    /// The most opaque pixel `row` draws in `band`, 0 to 1, and how many of its pixels there are red.
+    static func ink(of row: MenuRow, in band: NSRect) throws -> (most: Double, red: Int) {
+        let image = try #require(row.bitmapImageRepForCachingDisplay(in: row.bounds))
+        row.cacheDisplay(in: row.bounds, to: image)
+        let scale = Double(image.pixelsWide) / Double(row.bounds.width)
+        var most = 0.0, red = 0
+        for x in Int(Double(band.minX) * scale) ..< Int(Double(band.maxX) * scale) {
+            for y in Int(Double(band.minY) * scale) ..< Int(Double(band.maxY) * scale) {
+                guard let pixel = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                most = max(most, Double(pixel.alphaComponent))
+                if pixel.alphaComponent > 0.3, pixel.redComponent - pixel.greenComponent > 0.25 { red += 1 }
+            }
+        }
+        return (most, red)
+    }
+
+    static func row(_ content: MenuRow.Content, look: Look = .light, width: Double = 320) throws -> MenuRow {
+        let row = MenuRow(content, look: look, mono: try Self.mono())
+        row.frame = NSRect(x: 0, y: 0, width: width, height: row.height)
+        return row
+    }
+
+    /// A two-line row leads with its tile, 28 pt square at the row's leading inset and its middle,
+    /// its words after it (a one-line row's tile is the list tile's 20); the tile is in ink while
+    /// the row is highlighted or the value in force, quiet at rest. Highlighted, the row is on the
+    /// chosen fill in a control's corners: its corner bare, its middle filled.
+    @Test func aRowLeadsWithItsTileInInkWhileHighlightedOrInForce() throws {
+        let look = Look.light
+        let rest = try Self.row(MenuRow.Content("Claude Code", lead: .monogram("cc"), about: "Your Claude account", current: false))
+        let inForce = try Self.row(MenuRow.Content("Shell", lead: .icon(.terminal), about: "A terminal in dock, no agent", current: true))
+        let box = try #require(rest.leadBox)
+        #expect(box == NSRect(x: MenuRow.leading, y: (MenuRow.twoLine - MenuRow.tile) / 2, width: MenuRow.tile, height: MenuRow.tile) && MenuRow.tile == 28)
+        #expect(try Self.row(MenuRow.Content("Rename", lead: .icon(.terminal))).leadBox?.size == NSSize(width: TilePaint.side, height: TilePaint.side))
+        #expect(try Self.row(MenuRow.Content("Rename")).leadBox == nil)
+        #expect(rest.tilePaint == TilePaint(look: look) && inForce.tilePaint == TilePaint(look: look, chosen: true))
+        let plain = try Self.row(MenuRow.Content("Claude Code", about: "Your Claude account", current: false))
+        #expect(rest.fittingWidth == plain.fittingWidth + MenuRow.tile + Look.Space.s, "the tile takes \(rest.fittingWidth - plain.fittingWidth) pt of the row")
+        let tile = NSRect(x: box.minX, y: box.minY, width: box.width, height: box.height), words = NSRect(x: box.maxX + Look.Space.s, y: 8, width: 120, height: 18)
+        #expect(try Self.ink(of: rest, in: tile).most > 0.2 && Self.ink(of: rest, in: NSRect(x: box.maxX + 1, y: 0, width: Look.Space.s - 2, height: MenuRow.twoLine)).most == 0, "the tile is not drawn in its box, or the words run into it")
+        #expect(try Self.ink(of: rest, in: words).most > 0.5 && Self.ink(of: plain, in: NSRect(x: MenuRow.leading, y: 8, width: 120, height: 18)).most > 0.5)
+        #expect(rest.fill == nil)
+        rest.highlighted = true
+        #expect(rest.fill == look.fillChosen && rest.tilePaint == TilePaint(look: look, chosen: true), "under the pointer the tile stayed quiet")
+        let corner = try Self.ink(of: rest, in: NSRect(x: 0, y: 0, width: 1, height: 1)).most, middle = try Self.ink(of: rest, in: NSRect(x: 250, y: 25, width: 2, height: 2)).most
+        #expect(corner == 0 && middle > 0, "the highlight's corner is \(corner) opaque, its middle \(middle)")
+        rest.highlighted = false
+        rest.userInterfaceLayoutDirection = .rightToLeft
+        #expect(try Self.ink(of: rest, in: NSRect(x: 320 - box.maxX, y: box.minY, width: box.width, height: box.height)).most > 0.2 && Self.ink(of: rest, in: NSRect(x: 320 - box.maxX - Look.Space.s + 1, y: 0, width: Look.Space.s - 2, height: MenuRow.twoLine)).most == 0)
+    }
+
+    /// A row that does nothing now is dimmed by the one dim, its tile and title with it, and the
+    /// line under its title, which says why, is not; it is still chosen by a click, to read that.
+    @Test func aRowThatDoesNothingIsDimmedButForItsWhy() throws {
+        let why = "Not installed in harbor"
+        var content = MenuRow.Content("OpenCode", lead: .monogram("oc"), about: why, current: false)
+        let plain = try Self.row(content)
+        content.dimmed = true
+        let dimmed = try Self.row(content)
+        #expect(plain.strength == 1 && dimmed.strength == Look.dim && Look.dim == 0.45)
+        let from = MenuRow.leading + MenuRow.tile + Look.Space.s
+        let title = NSRect(x: from, y: 8, width: 120, height: 18), about = NSRect(x: from, y: MenuRow.aboutTop, width: 200, height: MenuRow.aboutHeight)
+        let full = try Self.ink(of: plain, in: title).most, aboutFull = try Self.ink(of: plain, in: about).most
+        for row in [dimmed] {
+            let faint = try Self.ink(of: row, in: title).most, said = try Self.ink(of: row, in: about).most
+            #expect(faint > 0.1 && faint < full * 0.6, "a dimmed title is \(faint) opaque, a plain one \(full)")
+            #expect(abs(said - aboutFull) < 0.02 && said > 0.3, "the why is \(said) opaque, a plain row's line \(aboutFull)")
+        }
+        var chosen: [String] = []
+        for (name, row) in [("plain", plain), ("dimmed", dimmed)] {
+            row.onChoose = { chosen.append(name) }
+            let middle = NSPoint(x: 100, y: 20)
+            row.mouseDown(with: try Self.mouse(.leftMouseDown, at: middle, in: row))
+            row.mouseUp(with: try Self.mouse(.leftMouseUp, at: middle, in: row))
+        }
+        #expect(chosen == ["plain", "dimmed"], "the clicks chose \(chosen)")
+    }
+
+    /// A group apart stands under a divider: a hairline in the separator's ink across the list,
+    /// in the middle of 9 pt between the rows; the first row has none over it unless something
+    /// stands over the rows.
+    @Test(arguments: [Look.light, .dark])
+    func aGroupApartStandsUnderADivider(_ look: Look) throws {
+        let stage = try PickerStage(look: look)
+        defer { stage.shut() }
+        let items = [Picker.Item(MenuRow.Content("Rename"), divided: true), Picker.Item(MenuRow.Content("Copy Name")), Picker.Item(MenuRow.Content("Delete"), divided: true)]
+        stage.picker.open(items, from: stage.anchor, withKeys: false) { _ in }
+        let list = stage.picker.list, scale = 2.0
+        list.layoutSubtreeIfNeeded()
+        #expect(list.rows.map { Double($0.frame.minY) } == [0, 28, 56 + PickerList.divider] && PickerList.divider == 9)
+        #expect(list.dividers == [56 + (PickerList.divider - Look.hairline) / 2] && list.contentHeight == 84 + PickerList.divider)
+        let ground = NSColor(Tint(look.surfacePop)), backdrop = Backdrop(ground, holding: list)
+        let line = backdrop.colour(at: NSPoint(x: 100, y: list.dividers[0] + 0.5), scale: scale), bare = backdrop.colour(at: NSPoint(x: 100, y: list.dividers[0] - 2), scale: scale)
+        #expect(Self.tells(line, Self.swatch(ground, [NSColor(look.separator)], scale: scale), from: bare), "the divider is \(line), the surface \(bare)")
+        let edge = backdrop.colour(at: NSPoint(x: 1, y: list.dividers[0] + 0.5), scale: scale)
+        #expect(edge.near(line), "the divider stops short of the list's edge")
+        let top = try Self.row(MenuRow.Content("Who it is for"))
+        let under = PickerList(look: look, mono: try Self.mono())
+        under.top = top
+        under.show(items, highlightingOne: false)
+        #expect(under.dividers.first == top.fittingSize.height + (PickerList.divider - Look.hairline) / 2 && under.dividers.count == 2, "what stands over the rows has no divider under it")
+    }
+
+    /// A control among the rows fills the list's width in equal segments, under a divider and its
+    /// eyebrow; ↑ ↓ and Tab stop at each row and at the control in its place, round and round;
+    /// ← → step the control while the keys are on it and do nothing on a row, mirrored right to left.
+    @Test(arguments: [false, true])
+    func aControlAmongTheRowsFillsTheWidthAndTheKeysStopAtIt(_ rightToLeft: Bool) throws {
+        let stage = try PickerStage(rightToLeft: rightToLeft)
+        defer { stage.shut() }
+        let choices = ["Light", "Dark", "Auto"]
+        let segments = Segments(choices, chosen: "Dark", height: ButtonSize.small.height, style: .menu, look: .light) { $0 }
+        var stepped: [String] = []
+        segments.onChoose = {
+            segments.chosen = $0
+            stepped.append($0)
+        }
+        stage.picker.width = 260
+        stage.picker.list.control = PickerList.Control(segments, head: "Appearance", before: 2)
+        let items = ["Account", "Keys", "Sign Out"].map { Picker.Item(MenuRow.Content($0), divided: $0 == "Sign Out") }
+        stage.picker.open(items, from: stage.anchor, withKeys: false) { _ in }
+        let list = stage.picker.list
+        list.layoutSubtreeIfNeeded()
+        segments.layoutSubtreeIfNeeded()
+        let inside = 260 - 2 * Popover.padding
+        #expect(PickerList.inset == 8 && Double(list.bounds.width) == inside && Double(segments.frame.width) == inside - 2 * PickerList.inset && Double(segments.frame.minX) == PickerList.inset, "the control is \(segments.frame) in a list \(inside) wide")
+        let widths = segments.rects.map { Double($0.width) }
+        #expect(widths.count == 3 && widths.allSatisfy { abs($0 - (inside - 2 * PickerList.inset - 2 * Segments<String>.pad) / 3) < 0.01 }, "its segments are \(widths)")
+        #expect(list.dividers.count == 2 && Double(segments.frame.minY) == 56 + PickerList.divider + PickerList.head && Double(list.rows[2].frame.minY) == Double(segments.frame.maxY) + PickerList.inset + PickerList.divider)
+        #expect(list.highlighted == nil && !segments.highlighted)
+        var walked: [Int?] = []
+        for _ in 0 ..< 5 {
+            try Self.press(125, in: stage.window)
+            walked.append(list.highlighted)
+        }
+        #expect(walked == [0, 1, 3, 2, 0], "↓ stopped at \(walked)")
+        try Self.press(124, in: stage.window)
+        #expect(stepped.isEmpty, "→ on a row stepped the control")
+        try Self.press(126, in: stage.window)
+        try Self.press(48, "\t", .shift, in: stage.window)
+        #expect(list.highlighted == 3 && segments.highlighted && list.rows.allSatisfy { !$0.highlighted })
+        try Self.press(124, in: stage.window)
+        try Self.press(123, in: stage.window)
+        try Self.press(123, in: stage.window)
+        #expect(stepped == (rightToLeft ? ["Light", "Dark", "Auto"] : ["Auto", "Dark", "Light"]), "→ ← ← chose \(stepped)")
+        #expect(stage.picker.isOpen, "stepping the control closed its menu")
     }
 }

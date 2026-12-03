@@ -274,7 +274,7 @@ import Testing
         let sent = try JSONSerialization.jsonObject(with: body) as? [String: String] == ["kind": "api-key", "value": Self.pasted]
         #expect(sent, "the request's body is not the kind and the key")
         #expect(panel.isOpen && !panel.popover.stays && panel.loginSheet == nil && !panel.view.veiled)
-        #expect(panel.view.rows.first?.line.stringValue == "API key “default”" && panel.view.rows.first?.chosen == true)
+        #expect(panel.view.rows.first?.content.about == "API key “default”" && panel.view.rows.first?.chosen == true)
         #expect(panel.view.signIn?.title == "API key “default”" && view.memory.ways == ["claude-code": .key], "storing a key did not choose it")
         #expect(panel.view.words.contains("Stored “default”.") && !panel.view.words.contains { $0.hasPrefix("Sign in with") || $0.contains("already running") }, "the store is not said in one line of its own: \(panel.view.words)")
         let start = try #require(panel.view.primary)
@@ -289,13 +289,12 @@ import Testing
         #expect(panel.view.primary?.holdsKeys == true && panel.view.signIn?.holdsKeys == false, "⇧⇥ back did not give Start its ring again")
         #expect(panel.view.words.contains("↑↓ choose · ⌘M mode"), "the rows' keys are not named again: \(panel.view.words)")
         try NewSessionPanelTests.press(try NewSessionPanelTests.key(48, "\t"), in: window)
-        let menu = try #require(panel.view.signIn?.menu), storeAgain = try #require(menu.items.firstIndex { $0.title == NewSessionWords.storeKey })
         await withCheckedContinuation { (asked: CheckedContinuation<Void, Never>) in
             window.onSheet = {
                 window.onSheet = {}
                 asked.resume()
             }
-            menu.performActionForItem(at: storeAgain)
+            try? NewSessionPanelTests.storeKey(panel)
         }
         let again = try #require(window.attachedSheet as? LoginSheet, "Store a Key from Sign in opened no sheet")
         #expect(panel.view.primary?.holdsKeys == false && panel.view.signIn?.holdsKeys == false, "under the sheet Start or Sign in wears the ring of Return, which presses the sheet's Store")
@@ -346,7 +345,7 @@ import Testing
         let asked = await after.requests.map(\.route)
         #expect(asked == ["POST /v1/logins/claude-code/work%3Ause", "GET /v1/projects/harbor/workspaces/dock/agents?sign_ins=true"], "asked \(asked)")
         if use == .answered {
-            #expect(panel.view.signIn?.title == "API key “work”" && panel.view.rows.first?.line.stringValue == "API key “work”" && view.memory.ways == ["claude-code": .key])
+            #expect(panel.view.signIn?.title == "API key “work”" && panel.view.rows.first?.content.about == "API key “work”" && view.memory.ways == ["claude-code": .key])
             #expect(panel.announced == "Claude Code ready, API key work." && panel.stored == "Stored “work”.")
         } else {
             #expect(panel.view.signIn?.title == "Your Claude account" && view.memory.ways["claude-code"] == nil, "a key not in use was chosen: \(panel.view.words)")

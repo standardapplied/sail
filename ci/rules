@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 # a rule switches it on by moving its name from NOT_YET to ON, and its row in AGENTS.md's "Quality
 # gate" with it.
 
-readonly ON="ellipsis lists tooltips corners colours depth motion type"
+readonly ON="ellipsis lists tooltips corners colours depth motion type menus"
 readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 
@@ -159,10 +159,13 @@ BEGIN {
   SAY["motion"] = "A duration is a step of Look.Timing (clients/SailKit/Sources/SailDesign/Look.swift), never a number: what a duration, a delay, an interval, a period, a count of seconds, an asyncAfter deadline or a sleep is given."
   SHADOWS = "^(" CONTROLS "ShadowView|clients/SailPhone/Sources/SailTouch/Raised)[.]swift$"
   SYSTEMS = "(NSColor)?[.](unemphasizedSelected(Content|Text)BackgroundColor|disabledControlTextColor|selectedMenuItemTextColor)"
-  DRAWN_BY_APPKIT = "^" CONTROLS "(SailList|Drawing)[.]swift$"
+  DRAWN_BY_APPKIT = "^" CONTROLS "(SailList|SystemMenu|Drawing)[.]swift$"
   KEYS = "foregroundColor|backgroundColor|underlineColor|strikethroughColor|strokeColor"
   HUES = "Red|Green|Blue|Orange|Yellow|Brown|Pink|Purple|Teal|Indigo|Mint|Cyan|Gray|Fill"
   SAY["components"] = "A view outside " CONTROLS " neither makes nor subclasses an AppKit button, editable field, alert, panel or sheet: it uses SailButton, SailTextField or Sheet."
+  SAY["menus"] = "A system menu is made by the one builder, " CONTROLS "SystemMenu.swift, and a floating box is the kit's Popover (" CONTROLS "Popover.swift; the tooltip, a component of its own, floats in " CONTROLS "Tooltip.swift): no NSMenu(, NSMenuItem(, NSPanel( or NSPopover( anywhere else."
+  MENU_BUILDER = "^" CONTROLS "SystemMenu[.]swift$"
+  FLOATERS = "^" CONTROLS "(Popover|Tooltip)[.]swift$"
   SAY["lists"] = "A list is a SailList and its rows are SailList's: a view outside " CONTROLS " neither makes nor subclasses an AppKit table, outline, collection, row or cell view."
   SAY["tooltips"] = "A view says what it is on hover with the app's tooltip (view.tip, " CONTROLS "Tooltip.swift), never AppKit's toolTip; only a menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."
   SAY["corners"] = "A corner is a step of the one scale, written Look.Corner.* (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md): never a number, and no arithmetic on one but an offset added or taken."
@@ -203,12 +206,13 @@ function start(path) {
   outside = views && index(path, CONTROLS) != 1
   scope_components = on["components"] && outside
   scope_lists = on["lists"] && outside
+  scope_menus = on["menus"] && views
   scope_tooltips = on["tooltips"] && swift && sources
   scope_corners = on["corners"] && swift && sources && path !~ GLYPHS
   scope_type = on["type"] && swift && sources && path !~ FACES
   makes_fonts = path ~ MAKERS
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
-  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_sizes
+  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_sizes
   block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
 }
@@ -437,10 +441,18 @@ function makes(code, types, rule) {
 }
 
 function components(code, inherits) {
-  makes(code, "NSButton|NSPopUpButton|NSSegmentedControl|NSSecureTextField|NSSearchField|NSAlert|NSPanel", "components")
+  makes(code, "NSButton|NSPopUpButton|NSSegmentedControl|NSSecureTextField|NSSearchField|NSAlert", "components")
   each(code, "(^|[^A-Za-z0-9_.])NSTextField[ \t]*\\([ \t]*(\\)|string:|frame:)", "components")
   each(code, "(^|[^A-Za-z0-9_])beginSheet\\(", "components")
   subclasses(inherits, "NSButton|NSPopUpButton|NSSegmentedControl|NSTextField|NSSecureTextField|NSSearchField|NSPanel", "components")
+}
+
+# Only a line that names one is matched against the makers: their expressions are built as the
+# script runs, and an awk that compiles such an expression at every use spent CI's minute on them.
+function menus(code) {
+  if (code !~ /NS(Menu|Panel|Popover)/) return
+  if (file !~ MENU_BUILDER) makes(code, "NSMenu|NSMenuItem", "menus")
+  if (file !~ FLOATERS) makes(code, "NSPanel|NSPopover", "menus")
 }
 
 # AppKit's tooltip named anywhere but on a menu item: item, last declared in the file an
@@ -663,6 +675,7 @@ FNR == 1 {
   if (scope_components || scope_lists) inherits = heritage(code)
   if (scope_components) components(code, inherits)
   if (scope_lists) lists(code, inherits)
+  if (scope_menus) menus(code)
   if (scope_tooltips) tooltips(code)
   if (scope_corners) corners(code)
   if (scope_colours) colours(code)

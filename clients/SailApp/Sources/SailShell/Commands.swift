@@ -1,4 +1,5 @@
 import AppKit
+import SailControls
 import SailTerminalView
 import SailWorkbench
 
@@ -14,10 +15,7 @@ struct Command {
     var modifiers: NSEvent.ModifierFlags = .command
 
     func item(target: AnyObject?, keyed: Bool = true) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: keyed ? key : "")
-        item.keyEquivalentModifierMask = keyed ? modifiers : []
-        item.target = target
-        return item
+        SystemMenu.item(title, key: keyed ? key : "", modifiers: keyed ? modifiers : [], action: action, target: target)
     }
 
     static let copy = Command(title: "Copy", action: #selector(NSText.copy(_:)), key: "c")
@@ -56,11 +54,6 @@ extension WorkbenchView {
     }
 
     private func menu(_ groups: [[NSMenuItem]]) -> NSMenu {
-        let menu = NSMenu()
-        for group in groups.map({ $0.filter { $0.target == nil || validateMenuItem($0) } }) where !group.isEmpty {
-            if !menu.items.isEmpty { menu.addItem(.separator()) }
-            group.forEach(menu.addItem)
-        }
-        return menu
+        SystemMenu.menu(groups: groups.map { $0.filter { $0.target == nil || validateMenuItem($0) } })
     }
 }

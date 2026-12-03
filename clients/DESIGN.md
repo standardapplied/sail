@@ -147,7 +147,8 @@ A rule nobody checks decays. Each rule below is a check in `ci/rules` or a test,
 | `depth` | `shadowOpacity`, `shadowRadius`, `shadowOffset`, `NSShadow(`: shadows are `Look.Shadow.raised` or `.floating` |
 | `motion` | a duration written as a number: `duration =`, `withTimeInterval:`, `asyncAfter` in a view |
 | `lines` | `borderWidth`, `lineWidth` or a filled 1 pt rect in `draw`: use `Divider` or the component's own edge |
-| `components` | `NSButton`, `NSTextField` as an input, `NSPopUpButton`, `NSSegmentedControl`, `NSAlert`, `NSPanel`, `NSWindow` as a sheet, `beginSheet(`, `NSMenu(` and `NSMenuItem(` outside the one menu builder, `NSScrollView` outside the quiet one |
+| `components` | `NSButton`, `NSTextField` as an input, `NSPopUpButton`, `NSSegmentedControl`, `NSAlert`, a subclass of `NSPanel`, `NSWindow` as a sheet, `beginSheet(`, `NSScrollView` outside the quiet one |
+| `menus` | `NSMenu(` and `NSMenuItem(` outside the one menu builder, `NSPanel(` and `NSPopover(` outside `Popover` and the tooltip. On, split from `components`, which waits for the one sheet |
 | `clicks` | an `NSView` in a screen that overrides `mouseDown` or `mouseUp`: a click target is a kit control |
 | `icons` | `systemSymbolName` or `SymbolInk` outside the menu builder |
 | `lists`, `tooltips`, `ellipsis` | already on: raw table views, the system tooltip, "…" in a label |

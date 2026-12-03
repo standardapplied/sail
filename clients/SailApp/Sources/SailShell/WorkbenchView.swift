@@ -62,6 +62,19 @@ public final class WorkbenchView: NSView {
     private let fonts: TerminalFonts
     /// The files panels' words in mono, as every list's.
     let labels: LabelFont
+    /// The list the bar's workspace pop-up opens under it; its keys go to the pane in front when
+    /// what held them is gone.
+    package private(set) lazy var barPicker = {
+        let picker = Picker(look: look, mono: labels)
+        picker.side = .under
+        picker.popover.fallback = { [weak self] in
+            guard let self else { return nil }
+            return model.focusedPane.flatMap { chats[$0.id] }?.composer.field ?? focused?.terminal
+        }
+        return picker
+    }()
+    /// The new chat the workspace list was opened for.
+    var workspacesPane: PaneID?
     /// The files panels' questions' titles, as every sheet's.
     let titles: TitleFont
     private(set) var tabViews: [TabID: TabView] = [:]
@@ -1312,7 +1325,7 @@ public final class WorkbenchView: NSView {
         return TabMenu(model).entries.map { entry in
             let cut = NSAttributedString(string: entry.title, attributes: [.font: font]).cut(to: Self.listedTitleWidth).string
             let listed = Self.listed(cut, sign: entry.mark.sign, font: font)
-            let item = NSMenuItem(listed.string, key: entry.key ?? "", action: #selector(selectTab(_:)), target: self)
+            let item: NSMenuItem = SystemMenu.item(listed.string, key: entry.key ?? "", action: #selector(selectTab(_:)), target: self)
             if entry.mark.sign != nil { item.attributedTitle = listed }
             item.representedObject = entry.id
             item.state = entry.selected ? .on : .off
@@ -1327,20 +1340,14 @@ public final class WorkbenchView: NSView {
     /// tab's item holds the key.
     package func lastTabItem() -> NSMenuItem? {
         guard let last = model.tabs.last, !TabMenu(model).entries.contains(where: { $0.key == TabMenu.lastKey }) else { return nil }
-        let item = NSMenuItem(title: "Select Last Tab", action: #selector(selectTab(_:)), keyEquivalent: TabMenu.lastKey)
-        item.keyEquivalentModifierMask = .command
-        item.target = self
+        let item = SystemMenu.hidden(SystemMenu.item("Select Last Tab", key: TabMenu.lastKey, action: #selector(selectTab(_:)), target: self))
         item.representedObject = last.id
-        item.isHidden = true
-        item.allowsKeyEquivalentWhenHidden = true
         return item
     }
 
     /// The menu the strip's count opens.
     func tabsMenu() -> NSMenu {
-        let menu = NSMenu()
-        tabItems().forEach(menu.addItem)
-        return menu
+        SystemMenu.menu("", tabItems())
     }
 
     @objc public func renameTab(_ sender: Any?) {
@@ -1404,7 +1411,7 @@ public final class WorkbenchView: NSView {
             close(tab)
         }
         strip.onNew = { [weak self] in self?.plusPressed() }
-        strip.onCount = { [weak self] in self?.tabsMenu() ?? NSMenu() }
+        strip.onCount = { [weak self] in self?.tabsMenu() ?? SystemMenu.menu() }
         strip.onRename = { [weak self] id, name in
             if let name { self?.model.rename(id, to: name) }
             self?.applySoon()
@@ -1422,6 +1429,7 @@ public final class WorkbenchView: NSView {
         status.look = look
         statusShadow.look = look
         bar.look = look
+        barPicker.look = look
         panes.values.forEach { $0.look = look }
         repaintChats()
         tabViews.values.forEach { $0.paint(look) }
