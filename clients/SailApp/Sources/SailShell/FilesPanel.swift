@@ -200,7 +200,7 @@ final class FilesPanel: NSView {
         if takesFiles { files = { [weak self] paths, into in self?.drop(files: paths, into: into) } }
         list.moves = SailList.Moves(
             lands: { [weak self] over in self?.landing(over) }, drop: { [weak self] ids, into in self?.drop(ids, into: into) }, files: files,
-            held: { [weak self] id in self?.open(restedOver: id) }
+            held: { [weak self] id in self?.open(restedOver: id) }, refused: { [weak self] in self?.dropRefused() }
         )
         list.target = self
         list.doubleAction = #selector(doubleClicked(_:))
@@ -253,7 +253,7 @@ final class FilesPanel: NSView {
     func close() {
         lookup = nil
         admitted = false
-        awaited = []
+        letGoAwaited()
         question?.withdraw()
         guard session != nil else { return }
         wake?.invalidate()
@@ -287,7 +287,7 @@ final class FilesPanel: NSView {
             self.phase = phase
             if phase != .connected {
                 admitted = false
-                awaited = []
+                letGoAwaited()
             }
             if let words = ending(phase), let ended = lookup {
                 lookup = nil
@@ -1316,10 +1316,38 @@ extension FilesPanel {
         toggle(row.path)
     }
 
-    /// The files at `paths` dropped into the folder row `into` ("" the root).
+    /// The files at `paths` dropped into the folder row `into` ("" the root); a row that went
+    /// while the drag was held is said gone.
     func drop(files paths: [String], into: String) {
-        guard let folder = into.isEmpty ? tree.root : shownRows.first(where: { $0.path.key == into })?.path else { return }
+        guard let folder = into.isEmpty ? tree.root : shownRows.first(where: { $0.path.key == into })?.path else { return sayRefused(Self.folderGone) }
         take(paths, into: folder)
+    }
+
+    static let onThisMac = "Files cannot be dropped into a workspace on this Mac yet."
+    static let finishName = "Finish the name, then drop again."
+    static let answerFirst = "Answer the question, then drop again."
+    static let notThere = "Nothing can be dropped there."
+    static let folderGone = "That folder is gone; nothing was dropped."
+
+    /// Files were let go over the tree where no row took them: the line says why.
+    func dropRefused() {
+        sayRefused(!takesFiles ? Self.onThisMac : inTheWay ?? Self.notThere)
+    }
+
+    /// What stands in the way of files anywhere in the tree now, in the line's words.
+    private var inTheWay: String? {
+        naming != nil ? Self.finishName : question != nil ? Self.answerFirst : nil
+    }
+
+    private func sayRefused(_ words: String) {
+        refused = words
+        refresh()
+    }
+
+    /// The files waiting for a folder's listing when the connection went are said not dropped.
+    private func letGoAwaited() {
+        if !awaited.isEmpty { refused = notConnected }
+        awaited = []
     }
 
     /// ⌘V with a row chosen and files on the pasteboard: what a drop on that row does. Text there
@@ -1333,16 +1361,13 @@ extension FilesPanel {
     /// The files of this Mac at `paths` asked into `folder`, by a drop or a paste: said in the line
     /// while the panel is not connected, as the tree cannot say what the folder holds. A folder not
     /// listed yet is opened and the files wait for its listing; one that cannot be listed takes none,
-    /// as its row says why. Names the folder holds already are asked about once, for all of them:
+    /// and the line says why as its row does. Names the folder holds already are asked about once, for all of them:
     /// Keep Both, the default, lets the runner name each beside the one there; Stop sends nothing.
     /// While a name is being typed or a question is up no row is a drag's target (``landing(_:)``);
     /// files that reach here then, having waited for their folder's listing, are refused in the
     /// line. The folder is named by its own name, the workspace's own folder by the workspace's.
     func take(_ paths: [String], into folder: FileName) {
-        guard naming == nil, question == nil else {
-            refused = naming == nil ? "Answer the question, then drop again." : "Finish the name, then drop again."
-            return refresh()
-        }
+        if let inTheWay { return sayRefused(inTheWay) }
         acts()
         defer { refresh() }
         guard admitted else {
@@ -1350,7 +1375,10 @@ extension FilesPanel {
             return
         }
         guard let listed = tree.folders[folder] else {
-            guard tree.refusals[folder] == nil else { return }
+            if let unlisted = tree.refusals[folder] {
+                refused = unlisted.words
+                return
+            }
             awaited.append((paths, folder))
             return send(tree.expand(folder))
         }
@@ -1367,12 +1395,14 @@ extension FilesPanel {
         }
     }
 
-    /// The files waiting for a folder's listing are taken once it is here, and let go once the
-    /// folder is said not to be listed, as its row says why.
+    /// The files waiting for a folder's listing are taken once it is here, and refused in the
+    /// folder's own words once it is said not to be listed.
     private func takeAwaited() {
         let heard = awaited.filter { tree.folders[$0.folder] != nil }
+        let unlisted = awaited.lazy.compactMap { self.tree.refusals[$0.folder] }.first
         awaited.removeAll { tree.folders[$0.folder] != nil || tree.refusals[$0.folder] != nil }
         heard.forEach { take($0.paths, into: $0.folder) }
+        if let unlisted { refused = unlisted.words }
     }
 
     // MARK: Delete and Reveal

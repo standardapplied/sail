@@ -1037,6 +1037,7 @@ import Testing
         var dropped: [([String], String)] = []
         var files: [([String], String)] = []
         var held: [String] = []
+        var refused = 0
 
         init(_ ids: [String]) throws {
             list = SailList(rowStyle: .tree, look: .light, mono: try ControlsTests.mono())
@@ -1048,14 +1049,18 @@ import Testing
                 ]))
             }
             list.frame = NSRect(x: 0, y: 0, width: 224, height: 96)
-            list.moves = SailList.Moves(lands: { over in over == "notes" ? nil : over == "src" ? "src" : "" }, drop: { [unowned self] ids, into in dropped.append((ids, into)) })
+            list.moves = SailList.Moves(
+                lands: { over in over == "notes" ? nil : over == "src" ? "src" : "" }, drop: { [unowned self] ids, into in dropped.append((ids, into)) },
+                refused: { [unowned self] in refused += 1 }
+            )
         }
 
         /// From now on the tree takes files dragged in, and hears the row a drag rested over.
         func takeFiles() {
             list.moves = SailList.Moves(
                 lands: { over in over == "notes" ? nil : over == "src" ? "src" : "" }, drop: { [unowned self] ids, into in dropped.append((ids, into)) },
-                files: { [unowned self] paths, into in files.append((paths, into)) }, held: { [unowned self] id in held.append(id) }
+                files: { [unowned self] paths, into in files.append((paths, into)) }, held: { [unowned self] id in held.append(id) },
+                refused: { [unowned self] in refused += 1 }
             )
         }
     }
@@ -1133,10 +1138,10 @@ import Testing
         let paths = ["/Users/me/report.pdf", "/Users/me/docs"]
         let finder = Dragging(source: NSObject(), pasteboard: Self.board(paths.map { NSURL(fileURLWithPath: $0) }))
         let words = Dragging(source: NSObject(), pasteboard: Self.board(["tide tables" as NSString, try #require(NSURL(string: "https://example.com/tides"))]))
+        #expect(list.registeredDraggedTypes.contains(.fileURL), "a tree that takes no files never hears of them, and can say nothing")
         #expect(list.tableView(list, validateDrop: finder, proposedRow: 0, proposedDropOperation: .on) == [], "a tree that takes no files showed a target")
         #expect(!list.tableView(list, acceptDrop: finder, row: 0, dropOperation: .on))
         tree.takeFiles()
-        #expect(list.registeredDraggedTypes.contains(.fileURL))
         #expect(list.tableView(list, validateDrop: finder, proposedRow: 0, proposedDropOperation: .on) == .copy)
         #expect(list.tableView(list, validateDrop: finder, proposedRow: 2, proposedDropOperation: .on) == .copy)
         #expect(list.tableView(list, validateDrop: finder, proposedRow: 1, proposedDropOperation: .on) == [], "files landed on a note")
@@ -1145,6 +1150,91 @@ import Testing
         #expect(list.tableView(list, acceptDrop: finder, row: 0, dropOperation: .on) && list.tableView(list, acceptDrop: finder, row: -1, dropOperation: .on))
         #expect(tree.files.map(\.0) == [paths, paths] && tree.files.map(\.1) == ["src", ""], "\(tree.files)")
         #expect(tree.dropped.isEmpty, "files were moved as rows are")
+    }
+
+    /// The end of a drag is the list's own to hear. The table above it has no such method: a call
+    /// up to it throws, AppKit's end of the drag is cut short, and no app on the Mac can begin
+    /// another drag until this one quits (the owner's "it worked once", 3 December).
+    @Test func theEndOfADragIsHeardWithoutAskingTheTable() throws {
+        let tree = try Tree(["src", "notes", "README.md"])
+        let list = tree.list
+        tree.takeFiles()
+        let finder = Dragging(source: NSObject(), pasteboard: Self.board([NSURL(fileURLWithPath: "/Users/me/report.pdf")]))
+        _ = list.tableView(list, validateDrop: finder, proposedRow: 0, proposedDropOperation: .on)
+        let waited = try #require(list.resting)
+        #expect(list.tableView(list, acceptDrop: finder, row: 0, dropOperation: .on))
+        list.draggingEnded(finder)
+        _ = list.tableView(list, validateDrop: finder, proposedRow: 2, proposedDropOperation: .on)
+        list.draggingEnded(finder)
+        #expect(list.resting == nil && !waited.wake.isValid && tree.files.count == 1 && tree.refused == 0, "a drag that ended still waits, or was said refused")
+    }
+
+    /// The whole of a drag as AppKit sends it to the list in a window, one that is dropped and
+    /// one that leaves: what the list passes up, the table has, and the end of a drag, which the
+    /// table has not, is passed to no one. A call up to a method that is not there throws, and
+    /// ends this process as it cuts AppKit's end of a real drag short.
+    @Test func theWholeDragIsHeardFromEnteredToEnded() throws {
+        let tree = try Tree(["src", "notes", "README.md"])
+        let list = tree.list
+        tree.takeFiles()
+        let (window, _) = Self.shown(list)
+        defer { window.orderOut(nil) }
+        list.windowOnTop = { _ in window.windowNumber }
+        #expect(!NSTableView.instancesRespond(to: #selector(NSDraggingDestination.draggingEnded(_:))), "the table hears the end of a drag now: the list must pass it up")
+        #expect(NSTableView.instancesRespond(to: #selector(NSDraggingDestination.draggingExited(_:))), "the list passes a drag's leaving up to a table that does not hear it")
+        let finder = Dragging(source: NSObject(), pasteboard: Self.board([NSURL(fileURLWithPath: "/Users/me/report.pdf")]))
+        func middle(ofRow row: Int) -> NSPoint {
+            list.convert(NSPoint(x: list.rect(ofRow: row).midX, y: list.rect(ofRow: row).midY), to: nil)
+        }
+        finder.draggingLocation = middle(ofRow: 0)
+        #expect(list.draggingEntered(finder) == .copy && list.draggingUpdated(finder) == .copy, "files over a folder row showed no target")
+        #expect(list.prepareForDragOperation(finder) && list.performDragOperation(finder))
+        list.concludeDragOperation(finder)
+        list.draggingEnded(finder)
+        #expect(tree.files.map(\.1) == ["src"] && tree.refused == 0 && list.resting == nil, "\(tree.files), refused \(tree.refused)")
+        finder.draggingLocation = middle(ofRow: 1)
+        #expect(list.draggingEntered(finder) == [], "files over a note showed a target")
+        list.draggingExited(finder)
+        list.draggingEnded(finder)
+        #expect(tree.files.count == 1 && tree.refused == 1, "\(tree.files), refused \(tree.refused)")
+    }
+
+    /// Files let go over the list where it takes none are said refused, once: by a list that takes
+    /// no files at all, and over a row nothing lands on. Let go elsewhere, on another window lying
+    /// over the list, taken, or not files (text, the list's own rows), nothing is said. The list
+    /// stands in a scroll view, as a panel's does: what it shows of itself is what a drag can be
+    /// let go over.
+    @Test func filesLetGoWhereTheListTakesNoneAreSaidRefused() throws {
+        let tree = try Tree(["src", "notes", "README.md"])
+        let list = tree.list
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 224, height: 96))
+        scroll.documentView = list
+        let window = NSWindow(contentRect: scroll.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.contentView = scroll
+        var onTop = window.windowNumber
+        list.windowOnTop = { _ in onTop }
+        let over = list.convert(NSPoint(x: 10, y: 10), to: nil)
+        let finder = Dragging(source: NSObject(), pasteboard: Self.board([NSURL(fileURLWithPath: "/Users/me/report.pdf")]))
+        let words = Dragging(source: NSObject(), pasteboard: Self.board(["tide tables" as NSString]))
+        let rows = Dragging(source: list, pasteboard: Self.board([NSURL(fileURLWithPath: "/Users/me/report.pdf")]))
+        func letGo(_ drag: Dragging, over row: Int, at point: NSPoint? = nil) -> NSDragOperation {
+            drag.draggingLocation = point ?? over
+            let operation = list.tableView(list, validateDrop: drag, proposedRow: row, proposedDropOperation: .on)
+            if operation == [] { list.draggingExited(drag) } else { _ = list.tableView(list, acceptDrop: drag, row: row, dropOperation: .on) }
+            list.draggingEnded(drag)
+            return operation
+        }
+        #expect(letGo(finder, over: 0) == [] && tree.refused == 1, "a list that takes no files said nothing of files let go over it: \(tree.refused)")
+        #expect(letGo(finder, over: 0, at: NSPoint(x: 500, y: 500)) == [] && tree.refused == 1, "files that passed over and were let go elsewhere were said refused")
+        onTop += 1
+        #expect(letGo(finder, over: 0) == [] && tree.refused == 1, "files let go on another window lying over the list were said refused")
+        onTop = window.windowNumber
+        list.draggingEnded(finder)
+        #expect(tree.refused == 1, "a refusal was said again by a drag that never came over the list")
+        tree.takeFiles()
+        #expect(letGo(finder, over: 1) == [] && tree.refused == 2, "files let go over a row nothing lands on were not said refused")
+        #expect(letGo(finder, over: 0) == .copy && tree.files.count == 1 && tree.refused == 2, "files taken were said refused")
+        #expect(letGo(words, over: 0) == [] && letGo(rows, over: 1) == [] && tree.refused == 2, "text or the list's own rows were said refused as files")
     }
 
     /// A drag resting over a row is said once, after the wait; another row waits again; a drag that
@@ -1208,7 +1298,7 @@ import Testing
 
         var draggingDestinationWindow: NSWindow? { nil }
         var draggingSourceOperationMask: NSDragOperation { .move }
-        var draggingLocation: NSPoint { .zero }
+        var draggingLocation = NSPoint.zero
         var draggedImageLocation: NSPoint { .zero }
         var draggedImage: NSImage? { nil }
         var draggingSequenceNumber: Int { 1 }

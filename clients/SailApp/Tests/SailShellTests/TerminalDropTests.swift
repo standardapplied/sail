@@ -69,6 +69,31 @@ import Testing
         _ = shell
     }
 
+    /// The whole of a drag as AppKit sends it to the pane, one that is dropped and one that leaves.
+    /// The pane passes none of it up: a call up to a method no class above has throws, and ends
+    /// this process as it cuts AppKit's end of a real drag short, after which no app can begin one.
+    /// What the pane does not hear (prepare, conclude) AppKit does not send.
+    @Test func theWholeDragIsHeardFromEnteredToEnded() async throws {
+        let door = try FakeRunnerDoor(person: "uday")
+        let (shell, _, pane) = try await Self.bench(door, HeldWaits())
+        let file = try FilesDropTests.scratch("shot.png", [7])
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let drag = Dragged(Self.files([file.path]))
+        #expect(pane.draggingEntered(drag) == .copy && pane.draggingUpdated(drag) == .copy && !pane.dropEdge.isHidden, "a drag of files shows no target")
+        if pane.responds(to: #selector(NSDraggingDestination.prepareForDragOperation(_:))) { #expect(pane.prepareForDragOperation(drag)) }
+        #expect(pane.performDragOperation(drag))
+        if pane.responds(to: #selector(NSDraggingDestination.concludeDragOperation(_:))) { pane.concludeDragOperation(drag) }
+        pane.draggingEnded(drag)
+        #expect(pane.dropEdge.isHidden, "the edge outlived the drop")
+        try #require(await RunnerTabTests.until(10) { !Self.typed(door).isEmpty }, "the dropped file's path was never typed")
+        #expect(Self.typed(door) == "\(Self.folder)/1-shot.png ")
+        #expect(pane.draggingEntered(drag) == .copy && !pane.dropEdge.isHidden)
+        pane.draggingExited(drag)
+        pane.draggingEnded(drag)
+        #expect(pane.dropEdge.isHidden && Self.typed(door) == "\(Self.folder)/1-shot.png ", "a drag that left typed \(Self.typed(door))")
+        _ = shell
+    }
+
     @Test func aDragOfTextOrOverAnEndedTerminalShowsNoTarget() async throws {
         let door = try FakeRunnerDoor(person: "uday")
         let (shell, _, pane) = try await Self.bench(door, HeldWaits())
@@ -315,4 +340,40 @@ import Testing
         #expect(pane.take(image) && asked == 0 && bench.status.line == Self.nothing)
         #expect(pane.terminal.pasteTypes == [.string, .rtf, .fileURL])
     }
+}
+
+/// A drag as AppKit hands it to a view it is over, holding `draggingPasteboard`.
+@MainActor final class Dragged: NSObject, @preconcurrency NSDraggingInfo {
+    let draggingPasteboard: NSPasteboard
+
+    init(_ pasteboard: NSPasteboard) {
+        draggingPasteboard = pasteboard
+    }
+
+    var draggingSource: Any? { nil }
+    var draggingDestinationWindow: NSWindow? { nil }
+    var draggingSourceOperationMask: NSDragOperation { .copy }
+    var draggingLocation: NSPoint { .zero }
+    var draggedImageLocation: NSPoint { .zero }
+    var draggedImage: NSImage? { nil }
+    var draggingSequenceNumber: Int { 1 }
+    var draggingFormation: NSDraggingFormation {
+        get { .default }
+        set {}
+    }
+    var animatesToDestination: Bool {
+        get { false }
+        set {}
+    }
+    var numberOfValidItemsForDrop: Int {
+        get { 1 }
+        set {}
+    }
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func slideDraggedImage(to _: NSPoint) {}
+    func enumerateDraggingItems(
+        options _: NSDraggingItemEnumerationOptions, for _: NSView?, classes _: [AnyClass], searchOptions _: [NSPasteboard.ReadingOptionKey: Any],
+        using _: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+    ) {}
+    func resetSpringLoading() {}
 }

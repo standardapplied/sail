@@ -645,12 +645,19 @@ struct Step: Decodable {
     /// `[name, row]`: a file of this name and 600 KiB, made on this Mac, dropped on the row ("" past
     /// the rows), as a drag from Finder drops it.
     var filesDropFile: [String]?
+    /// `[name, row]`: a file of this name, made on this Mac, dragged by a real dragging session
+    /// from a window of the drive's own and let go over the row ("" past the rows): the drag must
+    /// end taken, or, with a third word `refused`, end taken by nothing.
+    var filesDrag: [String]?
     /// A drag of a file over the focused terminal, which must show its edge, shot in both looks under
     /// this name; then the drag gone, and the edge with it.
     var terminalTarget: String?
     /// A file of this name and 600 KiB, made on this Mac, dropped on the focused terminal, as a drag
     /// from Finder drops it.
     var terminalDropFile: String?
+    /// A file of this name, made on this Mac, dragged by a real dragging session from a window of
+    /// the drive's own and let go over the focused terminal: the drag must end taken.
+    var terminalDrag: String?
     /// True: the door stops reading the next drop at its first bytes, and a drop said done stays
     /// said, until false lets both go on.
     var dropHeld: Bool?

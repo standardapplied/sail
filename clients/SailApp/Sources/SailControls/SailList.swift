@@ -736,29 +736,34 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     /// A tree's rows moved by a drag within it, and files of this Mac dragged into it: where a drop
     /// over row `over` (nil past the last row) lands, the id of the folder row it goes into, "" for
     /// the tree's root, nil for nowhere; the dragged rows' ids dropped there; the paths of the files
-    /// dropped there, where the tree takes any (`files`); and the row a drag has rested over for
-    /// `Look.Timing.springLoad`, which a tree opens when it is a shut folder.
+    /// dropped there, where the tree takes any (`files`); the row a drag has rested over for
+    /// `Look.Timing.springLoad`, which a tree opens when it is a shut folder; and `refused`, files
+    /// let go over the list where it took none, so the tree can say why.
     public struct Moves {
         public let lands: @MainActor (_ over: String?) -> String?
         public let drop: @MainActor (_ ids: [String], _ into: String) -> Void
         public let files: (@MainActor (_ paths: [String], _ into: String) -> Void)?
         public let held: @MainActor (_ id: String) -> Void
+        public let refused: @MainActor () -> Void
 
         public init(
             lands: @escaping @MainActor (_ over: String?) -> String?, drop: @escaping @MainActor (_ ids: [String], _ into: String) -> Void,
-            files: (@MainActor (_ paths: [String], _ into: String) -> Void)? = nil, held: @escaping @MainActor (_ id: String) -> Void = { _ in }
+            files: (@MainActor (_ paths: [String], _ into: String) -> Void)? = nil, held: @escaping @MainActor (_ id: String) -> Void = { _ in },
+            refused: @escaping @MainActor () -> Void = {}
         ) {
             self.lands = lands
             self.drop = drop
             self.files = files
             self.held = held
+            self.refused = refused
         }
     }
 
-    /// Rows dragged within the list move; nil, nothing is dragged.
+    /// Rows dragged within the list move; nil, nothing is dragged. Files are a drag it hears of
+    /// even where it takes none, so that it can refuse them in words.
     public var moves: Moves? {
         didSet {
-            registerForDraggedTypes(moves.map { $0.files == nil ? [Self.rowType] : [Self.rowType, .fileURL] } ?? [])
+            registerForDraggedTypes(moves == nil ? [] : [Self.rowType, .fileURL])
             setDraggingSourceOperationMask(moves == nil ? [] : .move, forLocal: true)
         }
     }
@@ -766,6 +771,10 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     static let rowType = NSPasteboard.PasteboardType("sh.standardapplied.sail.row")
     /// The row a drag rests over, and the wait until it has rested there long enough to be opened.
     package private(set) var resting: (id: String, wake: Timer)?
+    /// Whether the drag last asked about held files that land nowhere here.
+    private var refusing = false
+    /// The window on top at a place of the screen, by its number.
+    package var windowOnTop: (NSPoint) -> Int = { NSWindow.windowNumber(at: $0, belowWindowWithWindowNumber: 0) }
 
     public func tableView(_: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
         guard moves != nil, let item = item(at: row), !item.inert else { return nil }
@@ -787,17 +796,23 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     /// rows) does nothing.
     private func operation(of info: any NSDraggingInfo) -> NSDragOperation? {
         if info.draggingSource as? SailList === self { return .move }
-        return moves?.files != nil && !info.draggingPasteboard.filePaths.isEmpty ? .copy : nil
+        return moves?.files != nil && holdsFiles(info) ? .copy : nil
+    }
+
+    private func holdsFiles(_ info: any NSDraggingInfo) -> Bool {
+        !info.draggingPasteboard.filePaths.isEmpty
     }
 
     /// A drop over a row lands on the folder `moves` says, the whole list for its root, and the row
     /// under it is the one the drag rests over; a drag that does nothing here lands nowhere.
     public func tableView(_: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int, proposedDropOperation _: NSTableView.DropOperation) -> NSDragOperation {
-        let over = item(at: row)?.id
-        guard let moves, let operation = operation(of: info), let into = moves.lands(over) else {
+        let over = item(at: row)?.id, operation = operation(of: info)
+        guard let moves, let operation, let into = moves.lands(over) else {
             rest(over: nil)
+            refusing = operation != .move && holdsFiles(info)
             return []
         }
+        refusing = false
         rest(over: over)
         setDropRow(into.isEmpty ? -1 : entries.firstIndex { Self.id($0) == into } ?? -1, dropOperation: .on)
         return operation
@@ -836,9 +851,24 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         rest(over: nil)
     }
 
+    /// The drag is over, wherever it ended: files let go over the list while it took none are said
+    /// refused (AppKit says such a drag left first, so where it ended is what tells). Never passed
+    /// to `super`: no class above implements this optional method, and the throw that answers the
+    /// call cuts AppKit's own end of the drag short, after which no app can begin a drag until
+    /// this one quits.
     override public func draggingEnded(_ sender: any NSDraggingInfo) {
-        super.draggingEnded(sender)
         rest(over: nil)
+        let refused = refusing && shows(sender.draggingLocation)
+        refusing = false
+        if refused { moves?.refused() }
+    }
+
+    /// Whether `place` of the window is the list as the screen shows it: inside what the list
+    /// shows of itself, with no other window over it there, as files let go on a Finder window
+    /// lying over the list are Finder's.
+    private func shows(_ place: NSPoint) -> Bool {
+        guard let window, visibleRect.contains(convert(place, from: nil)) else { return false }
+        return windowOnTop(window.convertPoint(toScreen: place)) == window.windowNumber
     }
 }
 

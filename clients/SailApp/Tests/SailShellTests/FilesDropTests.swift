@@ -154,13 +154,19 @@ import Testing
         panel.drop(files: ["/Users/me/report.pdf"], into: docs.key)
         panel.heard(.frame(.filesRefused(id: 2, kind: .known(.failed), message: "docs cannot be read.")))
         #expect(panel.awaited.isEmpty && asked.requests.isEmpty, "files wait for a folder that will not be listed")
+        #expect(panel.refused == "docs cannot be read." && panel.shownLine?.words == "docs cannot be read.", "said: \(panel.refused ?? "nothing")")
+        panel.drop(files: ["/Users/me/a.txt"], into: "")
+        #expect(panel.refused == nil && asked.requests.count == 1)
         panel.drop(files: ["/Users/me/report.pdf"], into: docs.key)
-        #expect(panel.awaited.isEmpty && asked.requests.isEmpty)
+        #expect(panel.awaited.isEmpty && asked.requests.count == 1 && panel.refused == "docs cannot be read.", "said: \(panel.refused ?? "nothing")")
+        panel.drop(files: ["/Users/me/report.pdf"], into: Self.root + "/gone")
+        #expect(asked.requests.count == 1 && panel.refused == FilesPanel.folderGone, "said: \(panel.refused ?? "nothing")")
         let again = try Self.played(docs: nil), other = again.panel, heard = Asked(other)
         other.drop(files: ["/Users/me/report.pdf"], into: docs.key)
         #expect(!other.awaited.isEmpty)
         other.heard(.phase(.connecting))
         #expect(other.awaited.isEmpty, "files wait across a lost connection")
+        #expect(other.refused == "Not connected to \(other.workspace); nothing was changed.", "files that waited went with the connection unsaid: \(other.refused ?? "nothing")")
         other.drop(files: ["/Users/me/report.pdf"], into: "")
         #expect(heard.requests.isEmpty && other.refused != nil, "a panel not connected took files, or said nothing")
     }
@@ -183,9 +189,30 @@ import Testing
         let panel = FilesPanel(local: local, home: NSHomeDirectory(), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
         let asked = Asked(panel), files = Self.board([NSURL(fileURLWithPath: "/Users/me/shot.png")])
         panel.pasteboard = { files }
-        #expect(!panel.takesFiles && !panel.list.registeredDraggedTypes.contains(.fileURL), "a panel of this Mac's takes a drag of files")
+        #expect(!panel.takesFiles && panel.list.registeredDraggedTypes.contains(.fileURL), "a panel of this Mac's takes files, or never hears of a drag of them")
         panel.paste(nil)
-        #expect(asked.requests.isEmpty)
+        panel.list.moves?.refused()
+        #expect(asked.requests.isEmpty && panel.refused == FilesPanel.onThisMac, "said: \(panel.refused ?? "nothing")")
+    }
+
+    /// Files let go over the tree where no row took them are refused in the line, in the words of
+    /// what stood in the way: a name being typed, a question, a row nothing lands on.
+    @Test func filesLetGoWhereNoRowTakesThemAreRefusedInTheLine() throws {
+        let played = try Self.played(beside: [FilesPanelTests.file("report.pdf")]), panel = played.panel, asked = Asked(panel)
+        let refused = try #require(panel.list.moves?.refused)
+        refused()
+        #expect(panel.refused == FilesPanel.notThere && panel.shownLine?.words == FilesPanel.notThere, "said: \(panel.refused ?? "nothing")")
+        panel.beginNew(folder: false, at: nil)
+        #expect(panel.refused == nil)
+        refused()
+        #expect(panel.naming != nil && panel.refused == FilesPanel.finishName && panel.shownLine?.words == FilesPanel.finishName, "said: \(panel.refused ?? "nothing")")
+        panel.endNaming()
+        panel.drop(files: ["/Users/me/report.pdf"], into: "")
+        let question = try #require(panel.question)
+        #expect(panel.refused == nil)
+        refused()
+        #expect(panel.question === question && panel.refused == FilesPanel.answerFirst && asked.requests.isEmpty, "said: \(panel.refused ?? "nothing")")
+        question.withdraw()
     }
 
     // MARK: Through the door
