@@ -326,9 +326,9 @@ import Testing
 
     /// A tab's title is centred in its tab at every strip width (owner, 29 Nov): at the owner's
     /// 1267 pt window, a 1600 pt one, CI's 1024 pt screen and the least window (480 pt), for a
-    /// terminal, a chat with its icon and a chat with a state mark. Centred means the title's
-    /// middle is the tab's middle, the icon in the close button's slot and the mark in the zoom
-    /// mark's slot staying where frame 1b puts them, the title never nearer either than 1b's 7 pt.
+    /// terminal, a chat and a chat with a state mark, each leading with the glyph of its kind.
+    /// Centred means the title's middle is the tab's middle, the glyph in the leading slot and the
+    /// mark in the trailing one staying where they are, the title never nearer either than a step.
     @Test(arguments: [1267.0, 1600, 1024, 480])
     func aTabsTitleIsCentredInItsTab(_ window: Double) throws {
         let strip = try Self.strip()
@@ -347,9 +347,9 @@ import Testing
             tab.layoutSubtreeIfNeeded()
             let title = tab.label.alignmentRect(forFrame: tab.label.frame), name = "\(tab.label.stringValue) at \(window) pt"
             #expect(abs(title.midX - tab.bounds.midX) <= 0.5 && title.width > 0, "\(name): the title \(title), its middle at \(title.midX), the tab's at \(tab.bounds.midX)")
-            #expect(tab.icon.isHidden == (tab.id == TabID(1)) && tab.glyph.isHidden == (tab.id != TabID(3)), "\(name): icon shown \(!tab.icon.isHidden), mark shown \(!tab.glyph.isHidden)")
-            if !tab.icon.isHidden { #expect(title.minX - tab.icon.frame.maxX >= 6.5, "\(name): the title starts \(title.minX - tab.icon.frame.maxX) pt after its icon") }
-            if !tab.glyph.isHidden { #expect(tab.glyph.frame.minX - title.maxX >= 6.5, "\(name): the title ends \(tab.glyph.frame.minX - title.maxX) pt before its mark") }
+            #expect(tab.kind == (tab.id == TabID(1) ? .terminal : .chat) && !tab.icon.isHidden && tab.glyph.isHidden == (tab.id != TabID(3)), "\(name): it leads with \(tab.kind), mark shown \(!tab.glyph.isHidden)")
+            #expect(title.minX - tab.icon.frame.maxX >= Look.Space.s - 0.5, "\(name): the title starts \(title.minX - tab.icon.frame.maxX) pt after its glyph")
+            if !tab.glyph.isHidden { #expect(tab.glyph.frame.minX - title.maxX >= Look.Space.s - 0.5, "\(name): the title ends \(tab.glyph.frame.minX - title.maxX) pt before its mark") }
         }
     }
 
@@ -497,7 +497,7 @@ import Testing
     /// The rename field opens over the title in either direction, centred where the title is, as
     /// wide as the room between the title's insets and setting its words centred, so the name
     /// stays where it was: a short title in one wide tab, a terminal's in a tab at its narrowest, a
-    /// chat's clear of its icon.
+    /// chat's, each clear of its glyph.
     @Test(arguments: [(228.0, "api", false), (TabRow.narrowest, "This Mac 2", false), (228.0, "howdy?", true)])
     func theRenameFieldOpensOverTheTitleEitherWay(_ width: Double, _ title: String, _ chat: Bool) throws {
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
@@ -508,13 +508,137 @@ import Testing
             item.chat = chat
             tab.show(item, selected: true, look: .light)
             tab.layoutSubtreeIfNeeded()
-            let before = tab.label.frame, inset = chat ? TabButton.chatTitleInset : TabButton.titleInset, name = "\(title), \(direction == .rightToLeft ? "right to left" : "left to right")"
+            let before = tab.label.frame, inset = TabButton.titleInset, name = "\(title), \(direction == .rightToLeft ? "right to left" : "left to right")"
             #expect(abs(before.midX - tab.bounds.midX) <= 0.5, "\(name): the title at \(before) is not centred")
             tab.rename()
             let field = try #require(tab.field)
             #expect(abs(field.frame.midX - before.midX) <= 0.5 && abs(Double(field.frame.width) - (width - 2 * inset)) <= 0.5, "\(name): the field \(field.frame) over the title \(before)")
             #expect(field.alignment == .center, "\(name): the field sets its words \(field.alignment.rawValue), not centred")
             tab.endRename()
+        }
+    }
+
+    /// Every tab leads with the glyph of its kind, a terminal's prompt or a chat's bubble, in one
+    /// slot and one ink (the chosen tab's in the text's, the others' in the secondary), no accent,
+    /// so the titles of both kinds start on one line; under the pointer the close button stands
+    /// where the glyph was, and the glyph is back as the pointer leaves; a tab keeps its glyph while
+    /// it is renamed and under the name it is given.
+    @Test(arguments: ["light", "dark"])
+    func aTabLeadsWithTheGlyphOfItsKind(_ named: String) throws {
+        let look = named == "dark" ? Look.dark : .light
+        let long = "a title far too long for the tab it names, whatever the tab holds"
+        let strip = try JoinedTabTests.scene(look, tabs: 3, direction: .leftToRight).strip
+        var chat = TabStrip.Item(id: TabID(2), title: long, zoomed: false)
+        chat.chat = true
+        strip.show([TabStrip.Item(id: TabID(1), title: long, zoomed: false), chat, TabStrip.Item(id: TabID(3), title: "Home", zoomed: false)], selected: TabID(2))
+        strip.layoutSubtreeIfNeeded()
+        let kinds: [LineIcon] = [.terminal, .chat, .terminal]
+        for (tab, kind) in zip(strip.tabs, kinds) {
+            tab.layoutSubtreeIfNeeded()
+            let name = "\(named), tab \(tab.id)", ink = tab.isSelected ? look.text : look.textSecondary
+            #expect(!tab.icon.isHidden && tab.icon.shown == KindGlyph.Shown(icon: kind, ink: ink), "\(name): it leads with \(String(describing: tab.icon.shown))")
+            #expect(tab.icon.frame.size == NSSize(width: TabButton.slot, height: TabButton.slot) && abs(tab.icon.frame.midY - tab.bounds.midY) <= 0.5, "\(name): the glyph at \(tab.icon.frame)")
+            #expect(try Self.inked(tab.icon, in: ink) > 20, "\(name): the glyph's slot holds no line of its ink")
+        }
+        let starts = strip.tabs.prefix(2).map { Double($0.label.alignmentRect(forFrame: $0.label.frame).minX) }
+        #expect(starts.allSatisfy { abs($0 - TabButton.titleInset) <= 0.5 }, "\(named): a terminal's title and a chat's start \(starts) pt into their tabs")
+        let terminal = strip.tabs[2]
+        Hover.put(over: terminal, true)
+        terminal.layoutSubtreeIfNeeded()
+        #expect(!terminal.close.isHidden && terminal.icon.isHidden && abs(terminal.close.frame.midX - terminal.icon.frame.midX) <= 0.01, "\(named): under the pointer the glyph at \(terminal.icon.frame), the close button at \(terminal.close.frame)")
+        Hover.put(over: terminal, false)
+        #expect(terminal.close.isHidden && !terminal.icon.isHidden, "\(named): the pointer gone, the glyph did not come back")
+        terminal.rename()
+        #expect(terminal.field != nil && !terminal.icon.isHidden && terminal.icon.shown?.icon == .terminal, "\(named): the tab being renamed lost its glyph")
+        terminal.endRename()
+        terminal.show(TabStrip.Item(id: TabID(3), title: "deploys", zoomed: false), selected: false, look: look)
+        #expect(terminal.label.stringValue == "deploys" && !terminal.icon.isHidden && terminal.icon.shown == KindGlyph.Shown(icon: .terminal, ink: look.textSecondary))
+    }
+
+    /// How many of `view`'s pixels are drawn in `ink`, as the view draws itself.
+    static func inked(_ view: NSView, in ink: Tint) throws -> Int {
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let wanted = try #require(NSColor(ink).usingColorSpace(.sRGB))
+        return (0 ..< bitmap.pixelsWide * bitmap.pixelsHigh).filter { index in
+            guard let found = bitmap.colorAt(x: index % bitmap.pixelsWide, y: index / bitmap.pixelsWide)?.usingColorSpace(.sRGB), found.alphaComponent > 0.25 else { return false }
+            return abs(found.redComponent - wanted.redComponent) < 0.02 && abs(found.greenComponent - wanted.greenComponent) < 0.02 && abs(found.blueComponent - wanted.blueComponent) < 0.02
+        }.count
+    }
+
+    /// A tab's glyph is as far in from the tab's leading edge as its mark is from the trailing
+    /// one, a step of the spacing scale, in the first tab as in one between two others and either
+    /// way round: right to left the glyph leads on the right. Under the pointer the close button
+    /// stands in the glyph's slot, as far in. So nothing reads as touching the tab's corner.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func aTabsGlyphAndMarkStandOneStepInFromItsEdges(_ direction: NSUserInterfaceLayoutDirection) throws {
+        #expect([Look.Space.s, Look.Space.m, Look.Space.l].contains(TabButton.edge) && TabButton.edge > Look.Corner.control, "\(TabButton.edge) pt is no step past the tab's corner")
+        let strip = try JoinedTabTests.scene(.light, tabs: 3, direction: direction).strip, rightToLeft = direction == .rightToLeft
+        strip.show((1 ... 3).map { TabStrip.Item(id: TabID($0), title: "tab \($0)", zoomed: true) }, selected: TabID(1))
+        strip.layoutSubtreeIfNeeded()
+        for tab in strip.tabs.prefix(2) {
+            tab.userInterfaceLayoutDirection = direction
+            tab.needsLayout = true
+            tab.layoutSubtreeIfNeeded()
+            let glyph = tab.icon.frame, mark = tab.zoomMark.alignmentRect(forFrame: tab.zoomMark.frame), width = tab.bounds.width, name = "tab \(tab.id), \(rightToLeft ? "right to left" : "left to right")"
+            let leading = Double(rightToLeft ? width - glyph.maxX : glyph.minX), trailing = Double(rightToLeft ? mark.minX : width - mark.maxX)
+            #expect(!tab.icon.isHidden && !tab.zoomMark.isHidden && abs(leading - TabButton.edge) <= 0.01 && abs(trailing - TabButton.edge) <= 0.01, "\(name): the glyph \(leading) pt in, the mark \(trailing) pt in")
+            #expect(Double(mark.width) == TabButton.slot && Double(glyph.width) == TabButton.slot && (glyph.midX < mark.midX) != rightToLeft)
+            let title = tab.label.alignmentRect(forFrame: tab.label.frame)
+            #expect(abs(title.midX - tab.bounds.midX) <= 0.5 && title.minX >= min(glyph.maxX, mark.maxX) + Look.Space.s - 0.5 && title.maxX <= max(glyph.minX, mark.minX) - Look.Space.s + 0.5, "\(name): the title \(title) between \(glyph) and \(mark)")
+            Hover.put(over: tab, true)
+            tab.layoutSubtreeIfNeeded()
+            #expect(!tab.close.isHidden && abs(tab.close.frame.minX - glyph.minX) <= 0.01 && Double(tab.close.frame.width) == TabButton.slot, "\(name): the close button at \(tab.close.frame), the glyph's slot \(glyph)")
+            Hover.put(over: tab, false)
+        }
+    }
+
+    /// As tabs shrink the title gives way, never what stands at the tab's ends: at a tab's least
+    /// width the glyph, the close button in its place and the mark keep their step from its edges
+    /// and a title too long for it is cut in the room between them, a step clear of each, some of
+    /// it still read.
+    @Test func atATabsLeastWidthTheTitleIsCutAndItsEndsKeepTheirPlaces() throws {
+        for (chat, hovered) in [(false, false), (true, false), (false, true)] {
+            let tab = TabButton(id: TabID(1), look: .light)
+            tab.frame = NSRect(x: 0, y: 0, width: TabRow.narrowest, height: TabStrip.tall(in: ShellApp.titleRow))
+            var item = TabStrip.Item(id: TabID(1), title: "linuxuser@lightgrid: ~/a/rather/long/working/directory", zoomed: true)
+            item.chat = chat
+            tab.show(item, selected: true, look: .light)
+            Hover.put(over: tab, hovered)
+            tab.layoutSubtreeIfNeeded()
+            let title = tab.label.alignmentRect(forFrame: tab.label.frame), room = TabRow.narrowest - 2 * TabButton.titleInset, name = "chat \(chat), hovered \(hovered)"
+            let lead = hovered ? tab.close : tab.icon as NSView, mark = tab.zoomMark.alignmentRect(forFrame: tab.zoomMark.frame)
+            #expect(!lead.isHidden && abs(Double(lead.frame.minX) - TabButton.edge) <= 0.01 && abs(TabRow.narrowest - Double(mark.maxX) - TabButton.edge) <= 0.01, "\(name): the leading slot at \(lead.frame), the mark at \(mark)")
+            #expect(Double(tab.label.intrinsicContentSize.width) > room && abs(Double(title.width) - room) <= 0.5 && room >= 3 * TabButton.slot, "\(name): the title is given \(title.width) pt of \(room)")
+            #expect(Double(title.minX - lead.frame.maxX) >= Look.Space.s - 0.5 && Double(mark.minX - title.maxX) >= Look.Space.s - 0.5, "\(name): the title \(title) runs into the tab's ends")
+        }
+    }
+
+    /// The marks a tab's trailing slot holds keep it, clear of the glyph and of the title, the
+    /// pointer over the tab or not: a chat working or needing the person, a zoomed tab, a terminal
+    /// whose end is not known. The close button never takes their place.
+    @Test func aTabsMarkKeepsItsSlotUnderThePointer() throws {
+        var working = TabStrip.Item(id: TabID(1), title: "Why does PierTest time out on CI", zoomed: true)
+        working.chat = true
+        working.mark = .working
+        var needing = working
+        needing.mark = .needsYou
+        var unended = TabStrip.Item(id: TabID(1), title: "This Mac", zoomed: true)
+        unended.unended = true
+        for (item, name) in [(working, "working"), (needing, "needs you"), (TabStrip.Item(id: TabID(1), title: "api", zoomed: true), "zoomed"), (unended, "unended")] {
+            let tab = TabButton(id: TabID(1), look: .light)
+            tab.frame = NSRect(x: 0, y: 0, width: TabRow.narrowest, height: TabStrip.tall(in: ShellApp.titleRow))
+            tab.show(item, selected: false, look: .light)
+            let marks: [NSView] = [tab.glyph, tab.zoomMark, tab.unendedMark]
+            for hovered in [false, true, false] {
+                Hover.put(over: tab, hovered)
+                tab.layoutSubtreeIfNeeded()
+                let shown = marks.filter { !$0.isHidden }, said = "\(name), hovered \(hovered)"
+                let mark = try #require(shown.first, "\(said): the tab shows no mark")
+                #expect(shown.count == 1 && mark === (item.unended ? tab.unendedMark : item.mark.drawnInTheStrip ? tab.glyph : tab.zoomMark), "\(said): \(shown.count) marks show")
+                #expect(tab.showsUnended == item.unended && tab.close.isHidden == !hovered && tab.icon.isHidden == hovered)
+                #expect(abs(mark.frame.midX - tab.zoomMark.frame.midX) <= 0.5 && !mark.frame.intersects(tab.close.frame) && mark.frame.minX >= tab.label.frame.maxX, "\(said): the mark at \(mark.frame), the title at \(tab.label.frame)")
+            }
         }
     }
 

@@ -2,6 +2,7 @@ import AppKit
 import ImageIO
 import SailControls
 import SailLook
+import SailShell
 import Synchronization
 
 /// The controls' gallery: one sheet of controls in every state, in a window of its own for each
@@ -332,6 +333,7 @@ final class Kit {
         case "scroller": scrollers()
         case "sheet": sheets()
         case "status": strips()
+        case "icon": icons()
         default: break
         }
     }
@@ -401,6 +403,20 @@ final class Kit {
         ])
         let states: [RunState] = [.running, .starting, .stopped, .paused, .error, .ended]
         row("States · square and words", states.map { held("state-\(Self.slug($0.label))", stated($0)) })
+    }
+
+    /// The glyphs a tab leads with, at a tab's size, and the rail's Sessions icon as its three
+    /// candidates, at the rail's: today's, as the rail itself draws it, and two line icons. The
+    /// owner picks one, and what is not picked goes.
+    private func icons() {
+        func drawn(_ icon: LineIcon, side: Double) -> Specimen {
+            let glyph = NSImageView(image: MarkImage.image(icon, side: side, ink: look.text, scale: 2))
+            glyph.setContentHuggingPriority(.required, for: .horizontal)
+            return held("icon-\(icon.rawValue)-\(Int(side))", glyph)
+        }
+        row("Tab glyphs · terminal, chat", [LineIcon.terminal, .chat].map { drawn($0, side: 16) }, spacing: 8)
+        let today = held("icon-sessions-today", NSImageView(image: Rail.image(.sessions, colour: look.text)))
+        row("Sessions icon · candidates · today's, chat over terminal, chat", [today] + [LineIcon.chatOverTerminal, .chat].map { drawn($0, side: LineIcon.side) }, spacing: 8)
     }
 
     /// The two shadows, each under a panel's box: raised a little off the page, and floating over it.

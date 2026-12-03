@@ -142,7 +142,7 @@ public final class Rail: NSView {
     }
 
     /// `item`'s symbol in `colour`, made once (``SymbolInk``).
-    private static func image(_ item: Item, colour: Tint) -> NSImage {
+    package static func image(_ item: Item, colour: Tint) -> NSImage {
         SymbolInk.image(item.symbol, points: item.points, weight: .regular, colour: colour, accessibility: item.title)
     }
 }

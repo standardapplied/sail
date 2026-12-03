@@ -91,6 +91,51 @@ import Testing
         #expect(LineIcon.cloudOff.strokes.last == .lines([.init(4, 4), .init(20, 20)], closed: false))
     }
 
+    /// A chat's glyph is one bubble closed on itself, its tail at the foot of its side; a terminal's
+    /// tab keeps the terminal already drawn, a box and its prompt.
+    @Test func aChatsGlyphIsOneBubbleWithItsTail() {
+        let chat = LineIcon.chat.strokes
+        #expect(Self.isOneLine(chat[...], closed: true), "\(Self.ends(chat))")
+        #expect(chat.contains(Self.line((18, 16.5), (8, 16.5), (3.5, 20), (3.5, 7))) && !LineIcon.chat.mirrors)
+        #expect(LineIcon.terminal.strokes.suffix(2) == [Self.line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), Self.line((12.5, 15), (16.5, 15))])
+    }
+
+    /// The Sessions icon's candidate, a chat before a terminal: the bubble whole, the terminal's
+    /// prompt beside it. The terminal behind is one open line that ends clear of the bubble, by
+    /// more than the line is wide, so the two never run into each other.
+    @Test func theSessionsCandidateIsAChatBeforeATerminal() {
+        let both = LineIcon.chatOverTerminal.strokes, terminal = both.prefix(7), chat = both.dropFirst(7).prefix(6)
+        #expect(Self.isOneLine(terminal, closed: false) && Self.isOneLine(chat, closed: true), "\(Self.ends(both))")
+        #expect(both.last == Self.line((5.5, 7), (8, 9.5), (5.5, 12)))
+        let open = Self.ends(Array(terminal))
+        #expect(open.first.map { 10.5 - $0.0.x > LineIcon.width } == true && open.last.map { 10 - $0.1.y > LineIcon.width } == true, "\(open)")
+    }
+
+    /// Where each stroke of an outline starts and where it ends.
+    static func ends(_ strokes: [LineIcon.Stroke]) -> [(LineIcon.Point, LineIcon.Point)] {
+        strokes.map { stroke in
+            switch stroke {
+            case let .arc(centre, radius, from, to):
+                let at = { (angle: Double) in LineIcon.Point(centre.x + radius * cos(angle * .pi / 180), centre.y + radius * sin(angle * .pi / 180)) }
+                return (at(from), at(to))
+            case let .lines(points, _): return (points[0], points[points.count - 1])
+            case let .circle(centre, _), let .dot(centre, _): return (centre, centre)
+            case let .block(origin, _, _): return (origin, origin)
+            }
+        }
+    }
+
+    /// Whether `strokes` are one line: each starts where the one before it ends and, `closed`, the
+    /// last ends where the first starts.
+    static func isOneLine(_ strokes: ArraySlice<LineIcon.Stroke>, closed: Bool) -> Bool {
+        let ends = ends(Array(strokes))
+        func meet(_ a: LineIcon.Point, _ b: LineIcon.Point) -> Bool {
+            abs(a.x - b.x) < 0.01 && abs(a.y - b.y) < 0.01
+        }
+        guard let first = ends.first, let last = ends.last else { return false }
+        return zip(ends, ends.dropFirst()).allSatisfy { meet($0.0.1, $0.1.0) } && (!closed || meet(last.1, first.0))
+    }
+
     static func line(_ points: (Double, Double)..., closed: Bool = false) -> LineIcon.Stroke {
         .lines(points.map { LineIcon.Point($0.0, $0.1) }, closed: closed)
     }
