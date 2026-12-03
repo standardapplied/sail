@@ -34,6 +34,8 @@ enum Planes {
     /// The chats dock's recorded listing names, each as the server recorded it: one whose turn
     /// failed, one waiting on the person, one with a turn open.
     static let failed = "00000000-0000-7000-8000-000000000017", needsYou = "00000000-0000-7000-8000-000000000019", working = "00000000-0000-7000-8000-000000000020"
+    /// The chat whose turn is the person's: the drive writes two thousand messages into it.
+    static let long = "00000000-0000-7000-8000-000000000018"
 
     static func chats() throws -> ChatDesk {
         try ChatDesk("chat-items-listed-error", "chat-items-listed-your-turn", "chat-items-listed-needs-you", "chat-items-listed-working", person: "uday")

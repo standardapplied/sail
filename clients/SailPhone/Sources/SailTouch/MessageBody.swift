@@ -4,8 +4,9 @@ import UIKit
 
 /// What the agent says, block under block on the canvas: paragraphs and headings whose words can
 /// be selected and whose links open, lists, quotes, rules, tables and code blocks. Shown again as
-/// the text streams, the blocks that are as they were keep their views, and the paragraph or the
-/// code block that grows takes its words in place: a selection in it and its sideways scroll stay.
+/// the text streams, the blocks that are as they were keep their views, and the paragraph, the
+/// code block or the table that grows takes its words in place: a selection in it and its sideways
+/// scroll stay.
 @MainActor
 public final class MessageBody: UIStackView {
     public private(set) var blocks: [MessageBlocks.Block] = []
@@ -39,12 +40,13 @@ public final class MessageBody: UIStackView {
     }
 
     /// Whether `view` took `block` in place: words into the words it shows, code into a block of
-    /// the same language.
+    /// the same language, a table's rows into the table.
     private func grew(_ view: UIView, into block: MessageBlocks.Block) -> Bool {
         switch (block, view) {
         case let (.paragraph(text), words as MessageWords): words.show(inline(text, strong: false))
         case let (.heading(_, text), words as MessageWords): words.show(inline(text, strong: true))
         case let (.code(language, text), code as CodeBlock) where code.language == language: code.show(text)
+        case let (.table(table), rows as MessageTable): rows.show(table)
         default: return false
         }
         return true
@@ -282,10 +284,26 @@ public final class CodeBlock: UIView {
 @MainActor
 public final class MessageTable: UIView {
     public let grid: Sideways
+    public private(set) var table: MessageBlocks.Table
+    private let column = UIStackView()
+    private let type: TouchType
 
     public init(_ table: MessageBlocks.Table, type: TouchType) {
-        let column = UIStackView()
+        self.table = table
+        self.type = type
         column.axis = .vertical
+        grid = Sideways(column)
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        addSubview(grid)
+        grid.fill(self)
+        show(table)
+    }
+
+    /// Other rows in its place, as the table streams: where the person scrolled it stays.
+    public func show(_ table: MessageBlocks.Table) {
+        self.table = table
+        column.arrangedSubviews.forEach { $0.removeFromSuperview() }
         var widths: [UILabel] = [], columns: [NSLayoutConstraint] = []
         for (index, cells) in ([table.header] + table.rows).enumerated() {
             let labels = cells.enumerated().map { place, words in
@@ -308,11 +326,6 @@ public final class MessageTable: UIView {
             column.addArrangedSubview(line)
         }
         NSLayoutConstraint.activate(columns)
-        grid = Sideways(column)
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        addSubview(grid)
-        grid.fill(self)
     }
 
     @available(*, unavailable)

@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 import QuartzCore
 import SailControls
+import SailKitTestSupport
 import SailLook
 import SailShell
 import SailMeasures
@@ -518,12 +519,6 @@ extension Driver {
         return (terminal.grid?.columns == columns && terminal.grid?.rows == rows, "the terminal \(terminal.bounds.size) told \(terminal.grid.map(\.description) ?? "nothing"), its view holds \(columns)x\(rows)")
     }
 
-    /// The most memory the process has held resident so far, in MB.
-    private static var footprint: Double {
-        var usage = rusage()
-        return getrusage(RUSAGE_SELF, &usage) == 0 ? Double(usage.ru_maxrss) / 1_048_576 : -1
-    }
-
     func press(_ name: String, _ modifiers: [String]) {
         if let key = Keys.named(name, modifiers: modifiers) { send(key) }
     }
@@ -555,7 +550,7 @@ extension Driver {
     /// for 2.5 s, judged the same way and never gated. Every tab it closes must be gone, its
     /// terminals' ends confirmed, before it goes on, so no end runs beside a later measure or step.
     private func fourPanes(byMenu: Bool) async -> (Bool, String) {
-        let before = Self.footprint
+        let before = Footprint.peak
         let tabsBefore = Set(workbench.model.tabs.map(\.id))
         _ = mainStacks
         let files = Self.floodFiles
@@ -577,7 +572,7 @@ extension Driver {
         guard grid.count == 4, await waitUntil(20, { grid.allSatisfy { $0.session?.state.phase == .attached } }) else {
             return (false, "the grid did not attach four panes: \(arrangementSaid)")
         }
-        let four = Self.footprint
+        let four = Footprint.peak
         print("panes4 idle, the echo pane focused: \(await wakeups(for: 5).said)")
         panes4["main thread's longest stall making the grid ms"] = mainThread.longest
         let echo = grid[1], floods = [grid[0], grid[2], grid[3]]

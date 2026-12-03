@@ -29,9 +29,7 @@ final class ConversationView: NSView {
     let fade: TopFade
     private var ink: ChatInk
     private var rows: [ChatModel.Row] = []
-    private var heights: [Double] = []
-    private var measured: [Bool] = []
-    private var tops: [Double] = []
+    private var heights = ConversationHeights()
     private(set) var live: [Int: RowView] = [:]
     private var pending: [SaidRow] = []
     private var fitted = 0.0
@@ -46,8 +44,6 @@ final class ConversationView: NSView {
     private var keeping: Int?
     /// The open call's row the working line speaks for, held back while it runs.
     private(set) var held: Int?
-    /// The rows' height, the held one taking none.
-    private var rowsHeight = 0.0
     /// How many row views were made: what holds it to a screen's worth.
     private(set) var made = 0
     /// What its cards answer through.
@@ -132,25 +128,25 @@ final class ConversationView: NSView {
         let known = heights.count
         rows = model.rows
         for index in known ..< rows.count {
-            heights.append(estimate(rows[index]))
-            measured.append(false)
+            heights.append(rows[index].estimate(width: fitted), listed: rows[index].kind.listed)
         }
         for index in model.changed where index < known {
-            measured[index] = false
+            forget(index)
             if let view = live[index], !view.show(rows[index]) {
                 view.removeFromSuperview()
                 live[index] = nil
             }
         }
         for (index, view) in live where view.refresh() {
-            measured[index] = false
+            forget(index)
         }
         if said?.row != held {
-            for index in [held, said?.row].compactMap(\.self) where index < measured.count {
-                measured[index] = false
+            for index in [held, said?.row].compactMap(\.self) where index < heights.count {
+                forget(index)
                 live.removeValue(forKey: index)?.removeFromSuperview()
             }
             held = said?.row
+            heights.held = held
         }
         if let said { working.show(said, now: now) }
         working.isHidden = said == nil
@@ -158,6 +154,11 @@ final class ConversationView: NSView {
         if pinned, let asking = (known ..< rows.count).last(where: { rows[$0].kind.asks }) { arriving = asking }
         relayout()
         if rowHeld, !keysInARow { host?.keysLeft() }
+    }
+
+    /// Row `index` is measured again the next time it is in sight.
+    private func forget(_ index: Int) {
+        heights.forget(index, listed: rows[index].kind.listed)
     }
 
     /// The window's keys, key or not, are held inside one of its rows.
@@ -170,9 +171,9 @@ final class ConversationView: NSView {
     /// at the bottom lands once with its top in sight, and the pane follows the bottom no more, so
     /// the person reads what is asked before its answer, then scrolls down to it.
     private func land() {
-        guard let index = arriving, tops.indices.contains(index) else { return }
+        guard let index = arriving, heights.tops.indices.contains(index) else { return }
         arriving = nil
-        let top = lift + tops[index]
+        let top = lift + heights.tops[index]
         guard pinned, top + Self.top < Double(scroll.contentView.bounds.minY) else { return }
         pinned = false
         scroll.contentView.scroll(to: NSPoint(x: 0, y: top))
@@ -189,11 +190,11 @@ final class ConversationView: NSView {
     }
 
     private func foot(of index: Int) -> Double {
-        lift + Self.top + tops[index] + heights[index]
+        lift + Self.top + heights.tops[index] + heights[index]
     }
 
     private func keepFoot() {
-        guard let index = keeping, tops.indices.contains(index) else { return }
+        guard let index = keeping, heights.tops.indices.contains(index) else { return }
         keeping = nil
         let shown = scroll.contentView.bounds, foot = foot(of: index), under = Self.gap + Self.jumpInset + ButtonSize.small.height
         guard foot > Double(shown.maxY) - under else { return }
@@ -253,29 +254,29 @@ final class ConversationView: NSView {
         let column = ChatColumn(pane: Double(bounds.width)), start = column.start, width = column.width
         if width != fitted {
             fitted = width
-            measured = measured.map { _ in false }
+            heights.forgetAll()
         }
         let anchor = pinned ? nil : firstInSight()
         for _ in 0 ..< 2 {
-            sumTops()
+            heights.sum()
             realize(width: width)
         }
-        sumTops()
+        heights.sum()
         let footer = placeFooter(start: start, width: width)
         let content = Self.top + footer + Self.bottom
         let viewport = Double(scroll.contentSize.height)
         lift = max(0, viewport - content)
         document.frame = NSRect(x: 0, y: 0, width: Double(bounds.width), height: max(content, viewport))
         for (index, view) in live {
-            view.frame = NSRect(x: start, y: lift + Self.top + tops[index], width: width, height: heights[index])
+            view.frame = NSRect(x: start, y: lift + Self.top + heights.tops[index], width: width, height: heights[index])
         }
         for view in [working as Fitted] + pending where !view.isHidden {
             view.frame.origin.y += lift + Self.top
         }
         if pinned {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, Double(document.frame.height) - viewport)))
-        } else if let anchor, tops.indices.contains(anchor.row) {
-            let y = lift + Self.top + tops[anchor.row] + anchor.offset
+        } else if let anchor, let place = heights.place(of: anchor) {
+            let y = lift + Self.top + place
             scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, y), max(0, Double(document.frame.height) - viewport))))
         }
         land()
@@ -300,7 +301,7 @@ final class ConversationView: NSView {
     /// The working line and the messages sending, under the rows; the content's height above the
     /// bottom padding.
     private func placeFooter(start: Double, width: Double) -> Double {
-        var y = rowsHeight
+        var y = heights.height
         for row in pending {
             y += rows.isEmpty && row === pending.first ? 0 : Self.gap
             let height = row.fit(width)
@@ -316,45 +317,19 @@ final class ConversationView: NSView {
         return y
     }
 
-    /// Each row's top, the gap after a row before the next; the held row takes no room.
-    private func sumTops() {
-        tops = []
-        tops.reserveCapacity(rows.count)
-        var y = 0.0, gap = 0.0
-        for index in rows.indices {
-            guard index != held else {
-                tops.append(y)
-                continue
-            }
-            y += gap
-            tops.append(y)
-            y += heights[index]
-            gap = spacing(after: index)
-        }
-        rowsHeight = y
-    }
-
-    /// Tool rows and folded requests one after another read as one list, at the tool rows' pitch.
-    private func spacing(after index: Int) -> Double {
-        index + 1 < rows.count && rows[index].kind.listed && rows[index + 1].kind.listed ? ConversationMeasure.listedGap : Self.gap
-    }
-
     /// The rows a screen above and below what is in sight; made, shown and laid out, each view
     /// made again laid out anew; the rest let go.
     private func realize(width: Double) {
         let shown = scroll.contentView.bounds, reach = max(Double(shown.height), 200)
         let from = Double(shown.minY) - reach - lift - Self.top, to = pinned ? .infinity : Double(shown.maxY) + reach - lift - Self.top
-        let wanted = pinned ? rowsFromTheEnd(covering: Double(shown.height) + reach) : rowRange(from: from, to: to)
+        let wanted = pinned ? heights.rowsFromTheEnd(covering: Double(shown.height) + reach) : heights.rows(from: from, to: to)
         for (index, view) in live where !wanted.contains(index) {
             view.removeFromSuperview()
             live[index] = nil
         }
         for index in wanted where index != held {
             let fresh = live[index] == nil, view = live[index] ?? make(index)
-            if fresh || !measured[index] {
-                heights[index] = view.fit(width)
-                measured[index] = true
-            }
+            if fresh || heights.unmeasured(index) { heights.measure(index, as: view.fit(width)) }
         }
     }
 
@@ -366,62 +341,9 @@ final class ConversationView: NSView {
         return view
     }
 
-    /// The last rows that fill `height`, as measured or estimated.
-    private func rowsFromTheEnd(covering height: Double) -> Range<Int> {
-        var first = rows.count, covered = 0.0
-        while first > 0, covered < height {
-            first -= 1
-            covered += heights[first] + Self.gap
-        }
-        return first ..< rows.count
-    }
-
-    /// The rows any part of which lies between `from` and `to`, in the rows' own coordinates.
-    private func rowRange(from: Double, to: Double) -> Range<Int> {
-        guard !rows.isEmpty else { return 0 ..< 0 }
-        let first = max(0, (tops.firstIndex { $0 + 1 > from } ?? rows.count) - 1)
-        var last = first
-        while last < rows.count, tops[last] < to {
-            last += 1
-        }
-        return first ..< max(first, last)
-    }
-
     /// The first row in sight and how far its top is above the top of what is shown.
-    private func firstInSight() -> (row: Int, offset: Double)? {
-        let y = Double(scroll.contentView.bounds.minY) - lift - Self.top
-        guard let row = tops.lastIndex(where: { $0 <= y }) ?? (tops.isEmpty ? nil : 0) else { return nil }
-        return (row, y - tops[row])
-    }
-
-    /// A row's height before it is measured: its words at about 7 pt a character, a code block's
-    /// lines, a tool's one line.
-    private func estimate(_ row: ChatModel.Row) -> Double {
-        let perLine = max(1, fitted > 0 ? fitted / 7.5 : 70)
-        switch row.kind {
-        case let .said(words): return (Double(words.count) / (perLine * ConversationMeasure.saidShare)).rounded(.up) * 22 + 18
-        case let .text(text): return text.blocks.blocks.reduce(0.0) { $0 + Self.estimate($1, perLine: perLine) + ConversationMeasure.blockGap }
-        case .tool: return ToolRow.height
-        case let .request(request) where request.asksOnACard: return 160
-        case .failed: return 80
-        case .request, .note: return 18
-        case .signedOut: return SignedOutRow.height
-        }
-    }
-
-    private static func estimate(_ block: MessageBlocks.Block, perLine: Double) -> Double {
-        let line = ChatInk.body * ConversationMeasure.bodyLine
-        func lines(_ text: String) -> Double {
-            max(1, (Double(text.count) / perLine).rounded(.up)) * line
-        }
-        switch block {
-        case let .paragraph(text), let .heading(_, text): return lines(text)
-        case let .code(_, code): return Double(code.split(separator: "\n", omittingEmptySubsequences: false).count) * 19 + 47
-        case let .list(_, items): return items.joined().reduce(0) { $0 + estimate($1, perLine: perLine) }
-        case let .quote(blocks): return blocks.reduce(0) { $0 + estimate($1, perLine: perLine) }
-        case .rule: return 9
-        case let .table(table): return TableBlock.cell.head + Double(table.rows.count) * TableBlock.cell.row
-        }
+    private func firstInSight() -> ConversationHeights.Anchor? {
+        heights.anchor(at: Double(scroll.contentView.bounds.minY) - lift - Self.top)
     }
 }
 

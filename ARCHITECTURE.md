@@ -5761,7 +5761,13 @@ which form a row takes and what a quiet line says (`SailChat` `ChatModel.Kind.fo
 `ChatWords.line`, and `ChatWords.cardLine` where a device draws no card yet), inline Markdown as runs (`InlineText`), the reading column and the
 conversation's measures (`SailDesign` `ChatColumn`, `ConversationMeasure`), and every live session
 of a person as one list (`SailChat` `SessionsList`, asked by `SessionsDesk` through the same sweep
-the Mac app lands with). A chat on the phone reads on from the last item it took when the app
+the Mac app lands with), and a conversation's rows as heights (`SailChat` `ConversationHeights`,
+`ChatModel.Row.estimate`): each row measured once it was in sight and estimated before, where each
+stands, and the row the person reads, held in place while the rows above it are measured. Both
+apps keep views only for the rows near what is in sight over those heights (the Mac's
+`ConversationView`, the phone's `Transcript`, whose `RowViews` hands a view a row left behind to
+the next row of its form), so a chat of two thousand messages opens, streams and scrolls at the
+cost of a screen of them. A chat on the phone reads on from the last item it took when the app
 comes back in front. `ci/bundle` lays the `.app` out by
 hand from what `xcodebuild` builds of the package, with the Mac app's fonts; `ci/drive` runs the
 drive on a booted simulator and brings its frames out. The Clients workflow's "SailPhone on iOS"
