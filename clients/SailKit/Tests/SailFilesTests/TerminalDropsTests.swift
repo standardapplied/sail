@@ -16,7 +16,7 @@ import Testing
 
         init(_ drops: Drops) {
             drops.onLanded = { [unowned self] request, names in
-                if let paste = request.typed(names, home: "/home/dev") { pastes.append(paste) }
+                if let paste = request.typed(names) { pastes.append(paste) }
             }
         }
     }
@@ -224,7 +224,7 @@ import Testing
         var pastes: [String?] = []
         drops.onLanded = { request, names in
             landed.append(names)
-            pastes.append(request.typed(names, home: "/home/dev"))
+            pastes.append(request.typed(names))
         }
         drops.add(DropsTests.request([try disk.file("report.txt", [1])]))
         await DropsTests.until { !landed.isEmpty }

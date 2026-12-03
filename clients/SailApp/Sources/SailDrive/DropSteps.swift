@@ -5,11 +5,25 @@ import SailKitTestSupport
 import SailLook
 import SailShell
 
-/// The steps that drop files of this Mac on the files panel and read the tab's status strip: the
+/// The steps that drop files of this Mac on the files panel or a terminal and read the tab's status strip: the
 /// door held in the middle of a drop so its strip can be shot, a drop said done held said so its
 /// strip can be shot in both looks, a drop refused, and the strip's buttons clicked as a person does.
 extension Driver {
     static let dropSaid = Duration.seconds(Look.Timing.dropSaid)
+
+    /// A file of `name` and 600 KiB made on this Mac to be dropped: where it is, nil when it could
+    /// not be made.
+    private static func dropFile(_ name: String) -> String? {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-drive-drops")
+        let file = folder.appending(path: name)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(repeating: 7, count: 600 << 10).write(to: file)
+        } catch {
+            return nil
+        }
+        return file.path
+    }
 
     func performDrop(_ step: Step) async -> (Bool, String)? {
         if let target = step.filesTarget, target.count == 2 {
@@ -21,15 +35,21 @@ extension Driver {
             return (workbench.filesTarget("") && drawn && taken, drawn ? said : "no row \(target[0]) to draw as a drag's target")
         }
         if let drop = step.filesDropFile, drop.count == 2 {
-            let folder = FileManager.default.temporaryDirectory.appending(path: "sail-drive-drops")
-            let file = folder.appending(path: drop[0])
-            do {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try Data(repeating: 7, count: 600 << 10).write(to: file)
-            } catch {
-                return (false, "\(drop[0]) could not be made on this Mac: \(error)")
+            guard let file = Self.dropFile(drop[0]) else { return (false, "\(drop[0]) could not be made on this Mac") }
+            return (workbench.filesDrop(files: [file], on: drop[1]), "\(drop[0]) dropped on \(drop[1].isEmpty ? "the empty area" : drop[1])")
+        }
+        if let name = step.terminalTarget {
+            guard let dragged = Self.dropFile("dragged.png") else { return (false, "no file to drag could be made on this Mac") }
+            var drawn = true
+            let (taken, said) = await inBothLooks(name) { file in
+                drawn = self.workbench.terminalTarget(files: [dragged]) && drawn
+                await self.capture(.window(self.shell.window.windowNumber), to: file)
             }
-            return (workbench.filesDrop(files: [file.path], on: drop[1]), "\(drop[0]) dropped on \(drop[1].isEmpty ? "the empty area" : drop[1])")
+            return (workbench.terminalTarget(files: []) && drawn && taken, drawn ? said : "a drag of files over the terminal showed no edge")
+        }
+        if let name = step.terminalDropFile {
+            guard let file = Self.dropFile(name) else { return (false, "\(name) could not be made on this Mac") }
+            return (workbench.terminalDrop(files: [file]), "\(name) dropped on the terminal")
         }
         if let held = step.dropHeld {
             guard let door = GoldenDesk.door else { return (false, "the drive's runner door could not listen") }

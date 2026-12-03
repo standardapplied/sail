@@ -130,8 +130,11 @@ public struct FileTree: Sendable {
     /// A workspace's tree on the runner, its folder under the workspace's home, rooted at `root`
     /// (the folder, unless one was opened as the root), asked for at `opened`.
     public init(root: FileName? = nil, openedAt opened: Double = 0) {
-        self.init(folder: "/home/dev/workspace", root: root, home: "/home/dev", onThisMac: false, openedAt: opened)
+        self.init(folder: FileName(Self.workspaceHome + "/workspace"), root: root, home: Self.workspaceHome, onThisMac: false, openedAt: opened)
     }
+
+    /// The home of every workspace on a runner.
+    public static let workspaceHome = "/home/dev"
 
     /// The tree of `folder` on this Mac, rooted at `root` (the folder, unless one was opened as the
     /// root), `home` the person's home folder.

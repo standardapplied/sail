@@ -27,7 +27,7 @@ The rules every screen of the Sail Mac app is built from. A screen is assembled 
 
 | Means | Where |
 |---|---|
-| Your input goes here | a focused field's 1 pt edge; the caret; selected text on `text-selection` |
+| Your input goes here | a focused field's 1 pt edge; the caret; selected text on `text-selection`; the row or the terminal a drag of files would land in, by the same 1 pt edge |
 | This is the action to take | the primary button; Send; a card or a state mark that needs you |
 | Something is working | spinner, progress line and bar, a state square while it changes |
 | This leads somewhere | a link's 1 pt underline (the words stay ink) |
@@ -116,7 +116,7 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 
 ### The status strip
 
-`StatusStrip` is one line that floats over the foot of a tab's content, across its width, for work the person began there and that runs on without them (today: files dropped into a workspace). It is a thing over the page: `surface-pop`, a `separator-strong` hairline along its top, `shadow-raised`. A terminal under it is never resized: it keeps its whole frame and is covered at its foot, so a running program is never redrawn by the strip. Everything else under it (a chat, an open file, the Files panel) ends above it while it shows (the tab gives each a shorter frame; what is on screen is the same as an inset), so none of their controls or last rows is covered: the chat box and Send stay whole and clickable. A click on it is its own; a click beside it is the content's. One strip per tab, and it shows only the selected tab's.
+`StatusStrip` is one line that floats over the foot of a tab's content, across its width, for work the person began there and that runs on without them (today: files dropped into a workspace's folder, and files or an image dropped or pasted into its terminal). It is a thing over the page: `surface-pop`, a `separator-strong` hairline along its top, `shadow-raised`. A terminal under it is never resized: it keeps its whole frame and is covered at its foot, so a running program is never redrawn by the strip. Everything else under it (a chat, an open file, the Files panel) ends above it while it shows (the tab gives each a shorter frame; what is on screen is the same as an inset), so none of their controls or last rows is covered: the chat box and Send stay whole and clickable. A click on it is its own; a click beside it is the content's. One strip per tab, and it shows only the selected tab's.
 
 | State | Shows | Goes |
 |---|---|---|

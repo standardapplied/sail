@@ -129,11 +129,12 @@ extension TerminalView {
         pasteboard.setString(text, forType: .string)
     }
 
-    /// ⌘V: the pasteboard's text through the screen's paste encoder, from the input queue, the view
-    /// back at the bottom first and drawn there; text that could run commands in a program that did
-    /// not ask for pastes is sent only once the person confirms.
+    /// ⌘V: what the app takes of the pasteboard itself (`takes`), else its text through the screen's
+    /// paste encoder, from the input queue, the view back at the bottom first and drawn there; text
+    /// that could run commands in a program that did not ask for pastes is sent only once the person
+    /// confirms.
     @objc public func paste(_: Any?) {
-        guard let text = pasteboard.string(forType: .string) else { return }
+        guard !takes(pasteboard), let text = pasteboard.string(forType: .string) else { return }
         paste(text: text)
     }
 
@@ -247,13 +248,13 @@ extension NSColor {
 }
 
 extension TerminalView: NSMenuItemValidation {
-    /// Copy with a selection, Paste with text to paste, Select All with a session; the rest as the
-    /// responder chain says. Asked each time a menu opens, so neither the selection's text nor the
+    /// Copy with a selection, Paste with something to paste, Select All with a session; the rest as
+    /// the responder chain says. Asked each time a menu opens, so neither the selection's text nor the
     /// clipboard's is read: only whether there is some.
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(copy(_:)): link?.screen.hasSelection == true
-        case #selector(paste(_:)): link != nil && pasteboard.availableType(from: [.string]) != nil
+        case #selector(paste(_:)): link != nil && pasteboard.availableType(from: pasteTypes) != nil
         case #selector(selectAll(_:)): link != nil
         default: responds(to: item.action)
         }

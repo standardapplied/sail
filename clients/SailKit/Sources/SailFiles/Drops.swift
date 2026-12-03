@@ -63,12 +63,12 @@ public struct DropRequest: Equatable, Sendable {
         return DropRequest(project: project, workspace: workspace, target: target, place: place, sources: kept.map(\.0), names: kept.map(\.1))
     }
 
-    /// What a terminal is given to paste once its drop landed as `names` under `home`: each stored
-    /// path escaped as a shell reads it back, a space between and after, and no newline, so nothing
-    /// runs. Nil for a drop into a folder, which types nothing.
-    public func typed(_ names: [FileName], home: String) -> String? {
+    /// What a terminal is given to paste once its drop landed as `names` in its workspace: each
+    /// stored path escaped as a shell reads it back, a space between and after, and no newline, so
+    /// nothing runs. Nil for a drop into a folder, which types nothing.
+    public func typed(_ names: [FileName]) -> String? {
         guard case let .session(session) = target else { return nil }
-        return names.map { ShellEscape.escape("\(home)/\(Self.drops)/\(session)/\($0.shown)") + " " }.joined()
+        return names.map { ShellEscape.escape("\(FileTree.workspaceHome)/\(Self.drops)/\(session)/\($0.shown)") + " " }.joined()
     }
 
     /// Where a session's drops land, under the home: the host's `DropStage.DROPS`.

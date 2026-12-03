@@ -1023,11 +1023,8 @@ final class SailRowView: NSTableRowView {
 
     /// The row a drag drops into, where what is dragged goes: the accent's 1 pt edge inside its tile.
     override func drawDraggingDestinationFeedback(in _: NSRect) {
-        let box = NSRect(x: rowStyle.margin, y: top, width: Double(bounds.width) - 2 * rowStyle.margin, height: Double(bounds.height) - top).insetBy(dx: 0.5, dy: 0.5)
-        let edge = NSBezierPath(roundedRect: box, xRadius: rowStyle.radius, yRadius: rowStyle.radius)
-        edge.lineWidth = 1
-        NSColor(Tint(look.accent)).setStroke()
-        edge.stroke()
+        let box = NSRect(x: rowStyle.margin, y: top, width: Double(bounds.width) - 2 * rowStyle.margin, height: Double(bounds.height) - top)
+        DropEdge.stroke(box, radius: rowStyle.radius, accent: look.accent)
     }
 
     override func menu(for _: NSEvent) -> NSMenu? {

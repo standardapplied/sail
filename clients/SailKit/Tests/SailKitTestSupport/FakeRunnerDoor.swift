@@ -28,8 +28,8 @@ import Synchronization
 ///
 /// Made `thisMac`, it plays this Mac's own host instead, as the real one admits its person: a
 /// blank token is welcomed, a connection does anything, a Kill ends the session it names or is
-/// refused as no session, and ListSessions lists the live ones. A test can have it refuse or
-/// hold its Kills.
+/// refused as no session, ListSessions lists the live ones, and what is typed into a shell is kept
+/// (``typed(into:)``). A test can have it refuse or hold its Kills.
 public final class FakeRunnerDoor: Sendable {
     public let port: UInt16
     private let listener: HeldListener
@@ -1152,20 +1152,26 @@ public final class FakeRunnerDoor: Sendable {
     /// what ``print(_:_:)`` prints, only after its answer: answered and counted under the door's lock,
     /// as ``attach(_:write:takes:on:_:)`` does.
     private func served(_ connection: Int32) {
+        var opened: String?
         while let frame = frame(on: connection) {
             switch frame {
             case let .create(create):
                 made(create.session)
+                opened = create.session
                 state.withLock { state in
                     answer(.accepted, on: connection)
                     state.attached[create.session, default: []].append(connection)
                 }
             case let .attach(session, _, _, _):
+                opened = session
                 state.withLock { state in
                     guard state.live.contains(session) else { return answer(.refused(HostRefusal(message: "No live session '\(session)' to attach.", remedy: [])), on: connection) }
                     answer(.accepted, on: connection)
                     state.attached[session, default: []].append(connection)
                 }
+            case let .input(_, bytes):
+                guard let opened else { continue }
+                state.withLock { $0.typed[opened, default: []] += bytes }
             case let .kill(session):
                 answer(killed(session), on: connection)
             case .listSessions:

@@ -1,6 +1,7 @@
 import AppKit
 import SailAPI
 import SailControls
+import SailFiles
 import SailLook
 import SailSurface
 import SailTerminal
@@ -41,6 +42,13 @@ public final class TerminalPane: NSView {
     var onSignIn: @MainActor () -> Void = {}
     /// Asked to close the pane, its session already over: Close on an ended or gone runner tab.
     var onClose: @MainActor (TerminalPane) -> Void = { _ in }
+    /// Files dropped or pasted here are to be uploaded into its session: the tab's drops take them.
+    var onDrop: @MainActor (DropRequest) -> Void = { _ in }
+    /// A drop or a paste of files that is not sent, in words: the tab's strip says it.
+    var onRefused: @MainActor (String) -> Void = { _ in }
+    /// How many items its session's drops folder was sent, so the next ones are numbered on.
+    var taken = 0
+    let dropEdge = DropEdge()
     /// Whether the session was ever attached: a tab refused before then holds none.
     public private(set) var attachedOnce = false
     /// The end under way, nil once it answered.
@@ -64,7 +72,7 @@ public final class TerminalPane: NSView {
     private let tickets: (any TicketSource)?
     /// The person the pane's runner session is reached as, empty when no one is named.
     let person: String
-    private var keyboard = Keyboard(on: .mac)
+    private(set) var keyboard = Keyboard(on: .mac)
     /// A key typed while the keyboard is elsewhere was refused, and said: once until it moves again.
     private var refusedSaid = false
     /// Says a refused key: the system's alert sound, as a Mac says a key that goes nowhere.
@@ -467,6 +475,11 @@ public final class TerminalPane: NSView {
         scrim.wantsLayer = true
         scrim.isHidden = true
         addSubview(scrim)
+        dropEdge.frame = bounds
+        dropEdge.autoresizingMask = [.width, .height]
+        dropEdge.isHidden = true
+        addSubview(dropEdge)
+        takeFiles()
         banner.stand(in: self, .above, scrim, held: [
             banner.centerXAnchor.constraint(equalTo: centerXAnchor),
             banner.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Look.Space.x3l),
@@ -492,6 +505,7 @@ public final class TerminalPane: NSView {
         scrim.layer?.backgroundColor = NSColor(Look.unfocused(look.palette.background)).cgColor
         terminal.recolour(look.palette)
         banner.look = look
+        dropEdge.accent = look.accent
         if !latency.isHidden { inkLatency() }
     }
 

@@ -645,6 +645,12 @@ struct Step: Decodable {
     /// `[name, row]`: a file of this name and 600 KiB, made on this Mac, dropped on the row ("" past
     /// the rows), as a drag from Finder drops it.
     var filesDropFile: [String]?
+    /// A drag of a file over the focused terminal, which must show its edge, shot in both looks under
+    /// this name; then the drag gone, and the edge with it.
+    var terminalTarget: String?
+    /// A file of this name and 600 KiB, made on this Mac, dropped on the focused terminal, as a drag
+    /// from Finder drops it.
+    var terminalDropFile: String?
     /// True: the door stops reading the next drop at its first bytes, and a drop said done stays
     /// said, until false lets both go on.
     var dropHeld: Bool?
@@ -654,8 +660,9 @@ struct Step: Decodable {
     var stripSays: String?
     /// A real click on the status strip's button of this title.
     var stripClick: String?
-    /// The workspace terminal focused was typed exactly this, pasted with no line break after it;
-    /// then it is shown there, as the shell echoes what it is typed.
+    /// The workspace terminal focused was typed exactly this (`<session>` standing for its session's
+    /// name), pasted with no line break after it; then it is shown there, as the shell echoes what
+    /// it is typed.
     var terminalTyped: String?
     /// The files panel measured against the spec's figures: opening, a 5,000-entry listing,
     /// scrolling it, a change, a burst of 2,000.
