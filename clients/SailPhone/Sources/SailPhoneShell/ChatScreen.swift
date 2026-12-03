@@ -6,9 +6,10 @@ import SailWorkbench
 import UIKit
 
 /// A chat, pushed over the list it was opened from, its title the chat's own: the conversation as
-/// the kit's model has it, a row a view, the working line under the last row while a turn runs,
-/// then what the chat says of itself (reconnecting, ended). It follows the chat while it is on
-/// screen and draws what changed once a layout, however many reads came.
+/// the kit's model has it, the working line under the last row while a turn runs, then what the
+/// chat says of itself (reconnecting, ended). It follows the chat while it is on screen and draws
+/// what changed once a layout, however many reads came: the rows come and the rows changed since
+/// it last drew, never every row, so a long chat draws as a short one does.
 @MainActor
 public final class ChatScreen: UIViewController {
     public let conversation: ChatConversation
@@ -24,8 +25,6 @@ public final class ChatScreen: UIViewController {
     private let line: SessionLine
     private let readers: ChatReaders
     private let type: TouchType
-    private let device: Device
-    private var shown: [Int64: (row: ChatModel.Row, view: UIView)] = [:]
     private var said: [ChatLine: QuietLine] = [:]
     private var sending: [MessageBubble] = []
     private var stale = true
@@ -36,11 +35,19 @@ public final class ChatScreen: UIViewController {
         self.line = line
         self.readers = readers
         self.type = type
-        self.device = device
         let conversation = ChatConversation(chat: line.id, place: line.place, agent: agent, client: client)
         conversation.person = { person }
         self.conversation = conversation
-        transcript = Transcript(type: type)
+        let harness = agent.display
+        let views = RowViews(type: type) { [conversation] row in
+            switch row.kind {
+            case let .request(request) where request.asksOnACard: ChatWords.cardLine(request, harness: harness, person: conversation.person(), on: device)
+            case let .failed(failed): ChatLine(words: failed.words, tone: .error)
+            case .signedOut: ChatLine(words: ChatWords.signedOut(harness), tone: .secondary)
+            default: ChatWords.line(row.kind, harness: harness, person: conversation.person(), on: device) ?? ChatLine(words: "", tone: .tertiary)
+            }
+        }
+        transcript = Transcript(views: views, type: type)
         working = WorkingLine(type: type)
         super.init(nibName: nil, bundle: nil)
         title = line.name
@@ -92,31 +99,22 @@ public final class ChatScreen: UIViewController {
         draws += 1
         let model = conversation.model, turn = conversation.working
         title = model.title ?? line.name
-        var rows: [UIView] = [], gaps: [Double] = [], kept: [Int64: (row: ChatModel.Row, view: UIView)] = [:]
-        for (index, row) in model.rows.enumerated() where index != turn?.row {
-            let view = view(of: row)
-            kept[row.id] = (row, view)
-            rows.append(view)
-            let listed = row.kind.listed && model.rows.indices.contains(index + 1) && model.rows[index + 1].kind.listed
-            gaps.append(listed ? ConversationMeasure.listedGap : ConversationMeasure.gap)
-        }
-        shown = kept
         sending = model.pending.enumerated().map { index, words in
             sending.indices.contains(index) && sending[index].words == words ? sending[index] : MessageBubble(words, pending: true, type: type)
         }
-        rows += sending as [UIView]
+        var under = sending as [UIView]
         if let turn {
             working.show(words: turn.words, target: turn.target, time: ChatWords.elapsed(since: turn.since, now: now()))
-            rows.append(working)
+            under.append(working)
         }
         let lines = foot(model)
         said = said.filter { lines.contains($0.key) }
-        rows += lines.map { line -> UIView in
+        under += lines.map { line -> UIView in
             let view = said[line] ?? QuietLine(line, type: type)
             said[line] = view
             return view
         }
-        transcript.show(rows, gaps: gaps + Array(repeating: ConversationMeasure.gap, count: rows.count - gaps.count))
+        transcript.show(model.rows, changed: model.changed, holding: turn?.row, foot: under)
         conversation.drawn()
         tick(turn != nil)
     }
@@ -128,30 +126,6 @@ public final class ChatScreen: UIViewController {
         let gone = model.gone.map { ChatLine(words: $0.message, tone: .error) }
         let ended = model.ended && model.gone == nil ? ChatLine(words: ChatWords.ended, tone: .tertiary) : nil
         return notices + [gone, ended].compactMap { $0 }
-    }
-
-    /// The view of `row`: the one it has while the row is as drawn, the agent's text shown again
-    /// in place as it streams, else a new one.
-    private func view(of row: ChatModel.Row) -> UIView {
-        if let had = shown[row.id] {
-            if had.row == row { return had.view }
-            if case let .text(text) = row.kind, let body = had.view as? AgentText {
-                body.show(text)
-                return body
-            }
-        }
-        let harness = conversation.agent.display
-        switch row.kind {
-        case let .said(words): return MessageBubble(words, type: type)
-        case let .text(text): return AgentText(text, type: type)
-        case let .tool(tool): return ToolLine(words: tool.call.words, target: ChatWords.target(tool.call.detail), outcome: ChatWords.outcome(tool), failed: tool.state == .failed, type: type)
-        case let .request(request) where request.asksOnACard:
-            return QuietLine(ChatWords.cardLine(request, harness: harness, person: conversation.person(), on: device), type: type)
-        case .request, .note:
-            return QuietLine(ChatWords.line(row.kind, harness: harness, person: conversation.person(), on: device) ?? ChatLine(words: "", tone: .tertiary), type: type)
-        case let .failed(failed): return QuietLine(failed.words, .error, type: type)
-        case .signedOut: return QuietLine(ChatWords.signedOut(harness), .secondary, type: type)
-        }
     }
 
     /// The working line's time moves once a second while a turn runs, and at no other time.
@@ -167,33 +141,5 @@ public final class ChatScreen: UIViewController {
         }
         RunLoop.main.add(timer, forMode: .common)
         ticker = timer
-    }
-}
-
-/// The agent's text as a row: its blocks, and under them that it was cut for length where it was.
-@MainActor
-final class AgentText: UIStackView {
-    let body: MessageBody
-    private let type: TouchType
-
-    init(_ text: ChatModel.Text, type: TouchType) {
-        self.type = type
-        body = MessageBody(type: type)
-        super.init(frame: .zero)
-        axis = .vertical
-        spacing = ConversationMeasure.blockGap
-        addArrangedSubview(body)
-        show(text)
-    }
-
-    @available(*, unavailable)
-    required init(coder _: NSCoder) {
-        fatalError("AgentText is made in code")
-    }
-
-    func show(_ text: ChatModel.Text) {
-        body.show(text.blocks.blocks)
-        arrangedSubviews.dropFirst().forEach { $0.removeFromSuperview() }
-        if text.clipped { addArrangedSubview(QuietLine(ChatWords.clipped, .tertiary, type: type)) }
     }
 }

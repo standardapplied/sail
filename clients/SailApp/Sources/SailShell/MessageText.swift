@@ -635,7 +635,7 @@ final class RuleBlock: Fitted {
 /// widened.
 @MainActor
 final class TableBlock: Fitted {
-    static let cell = (x: 8.0, head: 24.0, row: 30.0), lines = (head: 13.0, row: 16.0)
+    static let cell = (x: 8.0, head: ConversationMeasure.tableRow.head, row: ConversationMeasure.tableRow.body), lines = (head: 13.0, row: 16.0)
     /// A head cell's words as written, under the capitals it is drawn in.
     static let written = NSAttributedString.Key("SailTableWritten")
 

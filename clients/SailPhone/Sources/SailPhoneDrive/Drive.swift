@@ -288,9 +288,89 @@ final class Drive {
             await back(on: stack)
         }
         window.traitOverrides.preferredContentSizeCategory = .large
+        try await longChat(from: screen, on: stack)
         tabs.selectedIndex = 0
         await settle()
     }
+
+    /// A chat of two thousand messages: it opens at its newest line in a screen's worth of views,
+    /// a streamed word costs its row alone, the person scrolls to its top in the same few views
+    /// and stays where they read, at any text size, and Jump to Latest lands on the newest line.
+    private func longChat(from screen: SessionsScreen, on stack: UINavigationController) async throws {
+        let desk: ChatDesk = Self.chats, session = Planes.long, reply = String(repeating: "Two classes cover the berths. ", count: 7) + "Both pass."
+        for number in 1 ... Self.messages / 2 {
+            try desk.append("message", to: session, ["text": "Which tests cover berth \(number)?", "client_id": UUID().uuidString])
+            try desk.append("text", to: session, ["text": "Reply \(number). \(reply)"])
+        }
+        _ = try desk.append("turn_ended", to: session)
+        let before = Footprint.peak, clock = ContinuousClock(), tapped = clock.now
+        guard let chat = await open(session, from: screen, on: stack) else { return }
+        let transcript = chat.transcript, scroll = transcript.scroll, views = transcript.views
+        func atFoot() -> Bool { transcript.pinned && abs(scroll.contentOffset.y - transcript.foot) <= 1 }
+        func drawn(_ seq: Int64) -> Bool { chat.conversation.model.last == seq && chat.conversation.model.changed.isEmpty && chat.conversation.model.appended.isEmpty }
+        let turns = await reached { chat.conversation.model.rows.count >= Self.messages && self.said(chat).last?.hasPrefix("Reply \(Self.messages / 2).") == true && atFoot() }
+        let opened = clock.now - tapped, made = views.made
+        check("a chat of \(Self.messages) messages opens at its newest line", turns < Self.turns, "not after \(turns) turns of the main queue: \(said(chat).suffix(2))")
+        check("it opens in a screen's worth of views", made < Self.screenful, "\(made) views made for \(chat.conversation.model.rows.count) rows")
+        try await shot("chat-long-foot")
+
+        let measured = transcript.measured, shown = transcript.shownAgain
+        for word in 1 ... Self.words {
+            let seq = try desk.append("text", to: session, ["text": " word\(word)", "new_paragraph": false])
+            _ = await reached { drawn(seq) }
+        }
+        check("each of \(Self.words) streamed words costs its own row, shown again and measured, and no view", views.made == made && transcript.shownAgain - shown == Self.words && transcript.measured - measured == Self.words && atFoot(), "\(views.made - made) views made, \(transcript.shownAgain - shown) rows shown again, \(transcript.measured - measured) measured")
+
+        let estimated = scroll.contentSize.height
+        var most = 0
+        func up(to stop: Double) async {
+            while scroll.contentOffset.y > stop + 1 {
+                scroll.setContentOffset(CGPoint(x: 0, y: max(stop, scroll.contentOffset.y - scroll.bounds.height)), animated: false)
+                await settle()
+                most = max(most, transcript.rows.count)
+            }
+        }
+        /// The row at the top of what is shown, and how far its top is above it.
+        func reading() -> (row: Int, above: Double)? {
+            let top = scroll.contentOffset.y + scroll.adjustedContentInset.top
+            return chat.conversation.model.rows.indices.last { index in transcript.view(of: index).map { $0.frame.minY <= top } == true }.flatMap { index in transcript.view(of: index).map { (index, top - $0.frame.minY) } }
+        }
+        await up(to: estimated / 2)
+        guard let read = reading() else { return check("a row is read in the middle of the chat", false, "\(scroll.contentOffset)") }
+        check("scrolled up it offers Jump to Latest", !transcript.pinned && shows(transcript.jump), "")
+        try await shot("chat-long-middle")
+        _ = try desk.append("text", to: session, ["text": "Written while the person read above."])
+        let seq = try desk.append("turn_ended", to: session)
+        _ = await reached { drawn(seq) }
+        check("what comes at the foot moves nothing under the person", reading().map { $0.row == read.row && abs($0.above - read.above) <= 1 } == true, "\(String(describing: reading())), was \(read)")
+        await up(to: -scroll.adjustedContentInset.top)
+        let length = scroll.contentSize.height / estimated
+        check("the way to the top is made in the views of a few screens", most < Self.screenful && views.made < 2 * Self.screenful && said(chat).first == "hi", "at most \(most) views held, \(views.made) made in all; the first line is \(said(chat).first ?? "none")")
+        check("the scroll bar keeps its length: the chat measured is within a tenth of the chat estimated", abs(length - 1) < Self.steady, "\(scroll.contentSize.height) pt measured, \(estimated) pt estimated")
+        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + 2 * scroll.bounds.height), animated: false)
+        await settle()
+        guard let below = reading() else { return check("a row is read two screens under the top", false, "\(scroll.contentOffset)") }
+        window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+        await settle()
+        let grown = Self.all(MessageWords.self, in: transcript).filter(shows)
+        check("a larger text size keeps the row the person reads at the top, and cuts nothing", reading().map { $0.row == below.row && abs($0.above - below.above) <= 1 } == true && !grown.isEmpty && grown.allSatisfy { whole($0) }, "\(String(describing: reading())), was \(below)")
+        window.traitOverrides.preferredContentSizeCategory = .large
+        await settle()
+        check("and so does the size set back", reading().map { $0.row == below.row && abs($0.above - below.above) <= 1 } == true, "\(String(describing: reading())), was \(below)")
+
+        tap(transcript.jump)
+        await settle()
+        check("Jump to Latest lands on the newest line", atFoot() && said(chat).last == "Written while the person read above." && transcript.jump.isHidden, "\(said(chat).suffix(2))")
+        let memory = Footprint.peak - before
+        check("a long chat holds little more memory than an empty one", memory < Self.megabytes, "\(memory) MB over what the app held before it opened")
+        print("drive: measured a chat of \(Self.messages) messages: at its foot \(opened) and \(turns) turns of the main queue after the tap, \(made) views made to open, \(views.made) after the way to the top, at most \(most) held, the scroll's length \(length) of its estimate, peak resident memory \(Footprint.peak) MB, \(memory) MB over before the chat opened")
+        await back(on: stack)
+    }
+
+    /// The long chat: how many messages, how many words stream into it, the most views a few
+    /// screens of it take, how far its measured length may be from its estimate, and the most
+    /// memory it may add, in MB.
+    private static let messages = 2000, words = 100, screenful = 90, steady = 0.1, megabytes = 80.0
 
     /// The reply as it streams: a row grows in place, then its blocks, a tool call and Copy; the
     /// person scrolls up and stays there until Jump to Latest.
@@ -362,8 +442,9 @@ final class Drive {
     private func open(_ session: String, from screen: SessionsScreen, on stack: UINavigationController) async -> ChatScreen? {
         await shell.sessionsDesk.asked?.value
         await settle()
-        guard let row = screen.list.groups.flatMap(\.rows).first(where: { $0.content.lead == .working }) else {
-            check("the working chat is listed", false, "\(screen.text)")
+        let listed = zip(screen.list.groups, shell.sessionsDesk.list.groups).flatMap { zip($0.rows, $1.lines) }
+        guard let row = listed.first(where: { $1.id == session })?.0 else {
+            check("the chat is listed", false, "\(screen.text)")
             return nil
         }
         tap(row)
@@ -392,9 +473,14 @@ final class Drive {
         return shows(bar) && bar.convert(bar.bounds, to: window).intersects(window.bounds)
     }
 
-    /// Every line the chat's screen says, top to bottom.
+    /// Every line the chat's screen says, top to bottom as it stands, whatever order its rows'
+    /// views came into sight in.
     private func said(_ chat: ChatScreen) -> [String] {
-        Self.all(UIView.self, in: chat.transcript.scroll).filter(shows).compactMap { ($0 as? UILabel)?.text ?? ($0 as? MessageWords)?.text }.filter { !$0.isEmpty }
+        let scroll = chat.transcript.scroll
+        let lines = Self.all(UIView.self, in: scroll).filter(shows).compactMap { view -> (place: CGRect, words: String)? in
+            ((view as? UILabel)?.text ?? (view as? MessageWords)?.text).map { (view.convert(view.bounds, to: scroll), $0) }
+        }
+        return lines.filter { !$0.words.isEmpty }.sorted { ($0.place.midY.rounded(), $0.place.minX) < ($1.place.midY.rounded(), $1.place.minX) }.map(\.words)
     }
 
     /// Whether `words`, a label or the agent's text, are drawn in as much room as they need.
@@ -541,12 +627,18 @@ final class Drive {
     /// Waits, a turn of the main queue at a time and never by the clock, until `holds`; the step
     /// fails when it still does not after `Self.turns` turns.
     private func until(_ what: String, _ holds: () -> Bool) async {
+        let turns = await reached(holds)
+        check(what, holds(), "not after \(turns) turns of the main queue")
+    }
+
+    /// How many turns of the main queue passed until `holds`: `Self.turns` when it never did.
+    private func reached(_ holds: () -> Bool) async -> Int {
         var turns = 0
         while !holds(), turns < Self.turns {
             await settle()
             turns += 1
         }
-        check(what, holds(), "not after \(turns) turns of the main queue")
+        return turns
     }
 
     private static let turns = 2000

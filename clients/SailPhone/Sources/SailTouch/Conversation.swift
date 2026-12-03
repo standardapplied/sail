@@ -32,23 +32,25 @@ public extension TouchType {
 
 /// A person's message: its words as typed, on a quiet card in the conversation's corner at the
 /// trailing side, at most its share of the column wide. Dim while it is sent and not yet in the
-/// chat's log. A long press copies its words.
+/// chat's log. A long press copies its words. It says other words in place: the next message's,
+/// when the conversation shows that one in it.
 @MainActor
 public final class MessageBubble: UIView, UIContextMenuInteractionDelegate {
-    public let words: String
+    public private(set) var words = ""
     private let box = Box(corner: Look.Corner.surface)
+    private let label = UILabel()
+    private let type: TouchType
 
-    public init(_ words: String, pending: Bool = false, type: TouchType) {
-        self.words = words
+    public init(_ words: String = "", pending: Bool = false, type: TouchType) {
+        self.type = type
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         box.fill = { $0.fillHover }
         box.edge = { $0.separator }
         box.alpha = pending ? Look.dim : 1
-        let label = UILabel()
         label.numberOfLines = 0
-        label.attributedText = type.said(words, type.font(.body), { $0.text }, line: ConversationMeasure.saidLine)
         label.adjustsFontForContentSizeCategory = true
+        show(words)
         label.translatesAutoresizingMaskIntoConstraints = false
         label.setContentHuggingPriority(.required, for: .horizontal)
         label.alpha = box.alpha
@@ -69,6 +71,11 @@ public final class MessageBubble: UIView, UIContextMenuInteractionDelegate {
         fatalError("MessageBubble is made in code")
     }
 
+    public func show(_ words: String) {
+        self.words = words
+        label.attributedText = type.said(words, type.font(.body), { $0.text }, line: ConversationMeasure.saidLine)
+    }
+
     /// Where the card is drawn, in the bubble's own bounds.
     public var drawn: CGRect {
         box.frame
@@ -85,14 +92,21 @@ public final class MessageBubble: UIView, UIContextMenuInteractionDelegate {
 /// in an ink of their own.
 @MainActor
 public final class QuietLine: UILabel {
-    public init(_ line: ChatLine, type: TouchType) {
+    private let type: TouchType
+
+    public init(_ line: ChatLine = ChatLine(words: "", tone: .tertiary), type: TouchType) {
+        self.type = type
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         numberOfLines = 0
+        adjustsFontForContentSizeCategory = true
+        show(line)
+    }
+
+    public func show(_ line: ChatLine) {
         let said = type.said(line.words, type.font(.small), TouchType.ink(line.tone), line: ConversationMeasure.quietLine)
         said.addAttribute(.foregroundColor, value: UIColor.ink(TouchType.ink(line.leadTone)), range: NSRange(location: 0, length: (line.lead as NSString).length))
         attributedText = said
-        adjustsFontForContentSizeCategory = true
     }
 
     public convenience init(_ words: String, _ tone: ChatWords.Tone, type: TouchType) {
@@ -109,14 +123,16 @@ public final class QuietLine: UILabel {
 /// is short, and how it ended. As tall as the rows it lists with.
 @MainActor
 public final class ToolLine: UIStackView {
-    public init(words: String, target: String, outcome: String, failed: Bool, type: TouchType) {
+    private let said: UILabel, acted: UILabel, ended: UILabel
+
+    public init(words: String = "", target: String = "", outcome: String = "", failed: Bool = false, type: TouchType) {
+        said = type.words("", .small.weighted(.medium)) { $0.text }
+        acted = type.code { $0.textSecondary }
+        ended = type.code { $0.textTertiary }
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         spacing = Look.Space.s
         alignment = .center
-        let said = type.words(words, .small.weighted(.medium)) { $0.text }
-        let acted = type.code(target) { $0.textSecondary }
-        let ended = type.code(outcome) { failed ? Tint($0.error) : $0.textTertiary }
         for label in [said, acted, ended] {
             label.numberOfLines = 1
             addArrangedSubview(label)
@@ -126,7 +142,7 @@ public final class ToolLine: UIStackView {
         ended.setContentCompressionResistancePriority(.required, for: .horizontal)
         acted.lineBreakMode = .byTruncatingTail
         acted.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        ended.isHidden = outcome.isEmpty
+        show(words: words, target: target, outcome: outcome, failed: failed)
         let snug = heightAnchor.constraint(equalToConstant: ConversationMeasure.listedRow)
         /// Just under the words' own resistance to being cut: larger text makes it taller.
         snug.priority = UILayoutPriority(UILayoutPriority.defaultHigh.rawValue - 1)
@@ -136,6 +152,15 @@ public final class ToolLine: UIStackView {
     @available(*, unavailable)
     required init(coder _: NSCoder) {
         fatalError("ToolLine is made in code")
+    }
+
+    /// Another call in its place, or the same one ended: nothing of what it said before stays.
+    public func show(words: String, target: String, outcome: String, failed: Bool) {
+        said.text = words
+        acted.text = target
+        ended.text = outcome
+        ended.textColor = .ink { failed ? Tint($0.error) : $0.textTertiary }
+        ended.isHidden = outcome.isEmpty
     }
 }
 

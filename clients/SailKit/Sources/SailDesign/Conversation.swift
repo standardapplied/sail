@@ -28,6 +28,8 @@ public enum ConversationMeasure {
     public static let gap = 12.0, listedGap = 1.0
     /// How tall a row that lists is: a tool call, a request folded.
     public static let listedRow = 26.0
+    /// A table's rows: its head, and each row under it.
+    public static let tableRow = (head: 24.0, body: 30.0)
     /// A person's message: the room round its words, and its share of the column at most.
     public static let saidPadding = (x: 12.0, y: 9.0), saidShare = 0.8
 }
