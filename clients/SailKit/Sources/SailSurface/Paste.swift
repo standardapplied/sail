@@ -101,3 +101,28 @@ public enum PasteRefusal: Equatable, Sendable {
         }
     }
 }
+
+/// What a pane asks before it pastes text that could run: the program did not ask for pastes
+/// (mode 2004), so each line may run as a command as it arrives.
+public struct PasteQuestion: Equatable, Sendable {
+    public let question: String
+    public static let detail = "The program in this terminal did not ask for pastes, so each line may run as a command as it arrives."
+    public static let action = "Paste"
+
+    public init(lines: Int) {
+        question = lines == 1 ? "Paste this line?" : "Paste \(lines) lines?"
+    }
+
+    public init(pasting text: String) {
+        self.init(lines: Self.lines(in: text))
+    }
+
+    /// How many lines `text` pastes, a line ending in CR, LF or CR LF alike (each runs a command);
+    /// a trailing line break ends the last line and starts none.
+    public static func lines(in text: String) -> Int {
+        let scalars = Array(text.unicodeScalars)
+        let pairs = zip(scalars, scalars.dropFirst()).count { $0 == "\r" && $1 == "\n" }
+        let breaks = scalars.count { $0 == "\r" || $0 == "\n" } - pairs
+        return breaks + (scalars.last == "\r" || scalars.last == "\n" ? 0 : 1)
+    }
+}

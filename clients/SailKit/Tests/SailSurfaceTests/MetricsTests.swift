@@ -45,4 +45,14 @@ import Testing
         #expect(FontLadder.smaller(than: 15) == 14)
         #expect(FontLadder.smaller(than: 19) == 18)
     }
+
+    /// What lies over a terminal's first rows covers whole rows: the padding, and each row touched.
+    @Test func aGroundOverTheFirstRowsEndsBetweenTwoRows() throws {
+        let metrics = try metrics(points: 13, scale: 3)
+        let row = Double(metrics.height) / 3, top = Double(metrics.padding.height) / 3
+        #expect(metrics.wholeRows(covering: 0) == top && metrics.wholeRows(covering: top) == top)
+        #expect(metrics.wholeRows(covering: top + 0.1) == top + row)
+        #expect(metrics.wholeRows(covering: top + row) == top + row)
+        #expect(metrics.wholeRows(covering: top + 2.5 * row) == top + 3 * row)
+    }
 }

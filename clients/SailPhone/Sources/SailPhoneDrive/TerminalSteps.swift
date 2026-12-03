@@ -9,9 +9,9 @@ import SailVT
 import UIKit
 
 /// The drive's steps on a terminal: dock's listed terminal opened from Sessions against a runner's
-/// door the kit plays, what it prints drawn, the history under a finger, the phone turned on its
-/// side, the app behind and in front again, the link cut and mended, the session's end, and the
-/// person signed out with a terminal in front.
+/// door the kit plays, what it prints drawn, typed into (``Drive/typed(_:by:)``), the history
+/// under a finger, the phone turned on its side, the app behind and in front again, the link cut
+/// and mended, the session's end, and the person signed out with a terminal in front.
 extension Drive {
     /// A build's last lines and the prompt after them, in the colours a shell gives them.
     private static let build = [
@@ -28,6 +28,8 @@ extension Drive {
         defer { Self.door = nil }
         guard let (screen, sessions, stack) = try await opened(by: door, tapped: 2) else { return }
         try await drawn(screen, by: door)
+        try await typed(screen, by: door)
+        try await watched(screen, by: door)
         try await scrolled(screen, by: door)
         try await turned(screen, by: door)
         await behindAndBack(screen, by: door)
@@ -120,30 +122,23 @@ extension Drive {
         await until("on its side the grid is wider and shorter") { (view.grid?.columns ?? 0) > (upright?.columns ?? .max) && (view.grid?.rows ?? .max) < (upright?.rows ?? 0) }
         await until("and drawn so") { view.isDrawnInFull }
         check("on its side too the grid is the whole cells that fit", view.grid == Self.cells(of: view), "\(String(describing: view.grid)) of \(Self.cells(of: view))")
-        await until("the runner is told the size on its side") { door.resizes(of: Planes.terminal).last == view.grid.map(Self.size) }
+        await until("the runner is told the size on its side") { door.resizes(of: Planes.terminal).last == view.grid.map(Self.gridSize) }
         await settle()
-        check("and no size on the way to it", Self.sizes(door, since: told) == [view.grid].compactMap { $0 }.map(Self.size), "\(door.resizes(of: Planes.terminal).dropFirst(told))")
+        check("and no size on the way to it", Self.told(door, since: told) == [view.grid].compactMap { $0 }.map(Self.gridSize), "\(door.resizes(of: Planes.terminal).dropFirst(told))")
         try await shot("terminal-landscape")
+        let onItsSide = view.grid
+        tapTerminal(view)
+        await until("on its side too the keyboard leaves rows above it") { view.isFirstResponder && (view.grid?.rows ?? .max) < (onItsSide?.rows ?? 0) && view.isDrawnInFull }
+        await pictured("terminal-keyboard-landscape")
+        if let hide = view.row?.hide { press(hide) }
+        await until("the keyboard away, the grid on its side is back and told") { !view.isFirstResponder && view.grid == onItsSide && door.resizes(of: Planes.terminal).last == onItsSide.map(Self.gridSize) }
+        await settle()
         told = door.resizes(of: Planes.terminal).count
         window.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
         await until("upright again it has the grid it had") { self.window.bounds.width < self.window.bounds.height && view.grid == upright }
-        await until("the runner is told the size it had") { door.resizes(of: Planes.terminal).last == upright.map(Self.size) }
+        await until("the runner is told the size it had") { door.resizes(of: Planes.terminal).last == upright.map(Self.gridSize) }
         await settle()
-        check("and no size on the way back", Self.sizes(door, since: told) == [upright].compactMap { $0 }.map(Self.size), "\(door.resizes(of: Planes.terminal).dropFirst(told))")
-    }
-
-    private static func size(_ grid: GridSize) -> TerminalSize {
-        TerminalSize(columns: Int32(grid.columns), rows: Int32(grid.rows))
-    }
-
-    /// The sizes the door was told after its first `count`, a size said again counted once: the
-    /// host sets a size it has already and the program hears nothing.
-    private static func sizes(_ door: FakeRunnerDoor, since count: Int) -> [TerminalSize] {
-        var sizes: [TerminalSize] = []
-        for size in door.resizes(of: Planes.terminal).dropFirst(count) where sizes.last != size {
-            sizes.append(size)
-        }
-        return sizes
+        check("and no size on the way back", Self.told(door, since: told) == [upright].compactMap { $0 }.map(Self.gridSize), "\(door.resizes(of: Planes.terminal).dropFirst(told))")
     }
 
     /// The app behind another and in front again, by the simulator itself: `ci/drive` reads the
@@ -198,10 +193,17 @@ extension Drive {
 
     private func ended(_ screen: TerminalScreen, by door: FakeRunnerDoor, on stack: UINavigationController) async throws {
         door.exit(Planes.terminal, saying: "the workspace stopped")
-        await until("how it ended is said in one line over its cells") { screen.banner.said == "The workspace stopped." }
+        await until("how it ended is said in one line") { screen.banner.said == "The workspace stopped." }
         check("an end offers nothing to press", screen.banner.button.isHidden, "")
-        let cells = screen.terminal.convert(screen.terminal.bounds, to: screen.view), edge = CellMetrics.paddingPoints
-        check("the line's box starts where the cells do, so no sliver of a column stands beside it", abs(screen.banner.frame.minX - cells.minX - edge.x) < 0.5 && abs(screen.banner.frame.maxX - cells.maxX + edge.x) < 0.5 && abs(screen.banner.frame.minY - cells.minY - edge.y) < 0.5, "\(screen.banner.frame) over \(cells)")
+        await settle()
+        let cells = screen.terminal.convert(screen.terminal.bounds, to: screen.view), edge = CellMetrics.paddingPoints, safe = screen.view.safeAreaLayoutGuide.layoutFrame
+        check("the line that stays has room of its own above the cells: it covers no row", abs(screen.banner.frame.minX - cells.minX - edge.x) < 0.5 && abs(screen.banner.frame.maxX - cells.maxX + edge.x) < 0.5 && abs(screen.banner.frame.minY - safe.minY - edge.y) < 0.5 && abs(cells.minY - screen.banner.frame.maxY - edge.y) < 0.5, "\(screen.banner.frame) and \(cells)")
+        await until("what the session last printed is still on the screen under it") { screen.terminal.visibleText.contains("line \(Self.history + 2)") && screen.terminal.isDrawnInFull }
+        let typed = door.typed(into: Planes.terminal)
+        tapTerminal(screen.terminal)
+        screen.terminal.insertText("ls\n")
+        await settle()
+        check("a session that ended takes no keys and raises no keyboard", !screen.terminal.isFirstResponder && door.typed(into: Planes.terminal) == typed, "")
         try await shot("terminal-ended")
         stack.popViewController(animated: false)
         await arrived(stack)
@@ -222,6 +224,7 @@ extension Drive {
         await screen.asking?.value
         await settle()
         check("a terminal the runner no longer holds says so in words, and offers nothing", screen.banner.said.map { !$0.isEmpty && !$0.hasPrefix("Connecting") } == true && screen.banner.button.isHidden, "\(screen.banner.said ?? "nothing")")
+        check("above its cells, covering none", screen.terminal.frame.minY >= screen.banner.frame.maxY, "\(screen.banner.frame) and \(screen.terminal.frame)")
         try await shot("terminal-gone")
         stack.popViewController(animated: false)
         await arrived(stack)
@@ -244,6 +247,45 @@ extension Drive {
         await settle()
         check("nothing attached again after it", door.attaches(to: Planes.terminal) == attaches && !door.attached(Planes.terminal), "\(door.attaches(to: Planes.terminal) - attaches) attaches")
     }
+
+    /// A tap on the terminal where a finger lands: the window's hit test at its middle must find
+    /// the view the tap is read from, before the tap is told as its recogniser tells it.
+    func tapTerminal(_ view: TerminalView) {
+        window.layoutIfNeeded()
+        let hit = window.hitTest(view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window), with: nil)
+        let found = hit === view.finger && view.finger.gestureRecognizers?.contains { $0 is UITapGestureRecognizer && $0.isEnabled } == true
+        check("a tap in the middle of the terminal lands on what reads its taps", found, "it hit \(hit.map { "\(Swift.type(of: $0))" } ?? "nothing")")
+        if found { view.perform(NSSelectorFromString("tapped")) }
+    }
+
+    /// A key of the row over the keyboard touched as `touch` says, where a finger lands: the hit
+    /// test of the window the system hosts the row in must find the key.
+    func press(_ key: UIControl, _ touch: UIControl.Event = .touchUpInside) {
+        let host = key.window, hit = host?.hitTest(key.convert(CGPoint(x: key.bounds.midX, y: key.bounds.midY), to: host), with: nil)
+        let found = sequence(first: hit, next: { $0?.superview }).contains { $0 === key }
+        check("a touch lands on the row's key", found, "it hit \(hit.map { "\(Swift.type(of: $0))" } ?? "nothing") in \(host.map { "\(Swift.type(of: $0))" } ?? "no window")")
+        if found { key.sendActions(for: touch) }
+    }
+
+    /// The screen as the simulator itself shows it, the system's keyboard and the row over it
+    /// included, which no window of the app draws: `ci/drive` reads the line this prints, takes
+    /// the picture into the frames, and then leaves a file of the picture's name in the app's
+    /// Documents, which is how the drive is told the picture was taken before it moves on.
+    func pictured(_ name: String) async {
+        await settle()
+        let named = "\(name)-\(window.traitCollection.userInterfaceStyle == .dark ? "dark" : "light")"
+        let taken = URL.documentsDirectory.appending(path: "pictured-\(named)").path
+        print("drive: the screen \(named)")
+        fflush(stdout)
+        var turns = 0
+        while !FileManager.default.fileExists(atPath: taken), turns < Self.pictureTurns {
+            await settle()
+            turns += 1
+        }
+        check("the simulator took its picture of \(name)", FileManager.default.fileExists(atPath: taken), "not told after \(turns) turns of the main queue")
+    }
+
+    private static let pictureTurns = 400
 
     /// How many of the pixels the window draws where `view` stands differ from the first of them,
     /// which is its padding: none when the window draws it as one flat colour. Read from the PNG

@@ -49,6 +49,19 @@ public struct Keyboard: Equatable, Sendable {
         return "Typing here is paused: the keyboard is with \(elsewhere) now."
     }
 
+    /// Whether this person asking to type here (a tap on a phone's terminal) takes the keyboard
+    /// without more asking: it is with their own other client, which the host gives up to them
+    /// as it does at an attach. From someone else it is taken by Take Keyboard alone, and a free
+    /// one by the opener's first key.
+    public var takenByAsking: Bool {
+        elsewhere != nil && elsewhere == me
+    }
+
+    /// What the pane offers while it says the keyboard is elsewhere.
+    public static let take = "Take Keyboard"
+    /// What Take Keyboard says with no connection to ask over.
+    public static let notConnected = "This terminal is not connected, so the keyboard cannot be taken yet; it reconnects on its own."
+
     /// What closing this client's tab, named `tab`, says while the keyboard is elsewhere, the
     /// session going on there: nil while it is here or no one holds it.
     public func stillRunning(_ tab: String) -> String? {

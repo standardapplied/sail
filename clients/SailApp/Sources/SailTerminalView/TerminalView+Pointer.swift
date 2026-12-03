@@ -164,16 +164,8 @@ extension TerminalView {
         setFontSize(FontLadder.standard)
     }
 
-    /// How many lines `text` pastes, a line ending in CR, LF or CR LF alike (each runs a command);
-    /// a trailing line break ends the last line and starts none.
-    static func lines(in text: String) -> Int {
-        let breaks = text.unicodeScalars.filter { $0 == "\r" || $0 == "\n" }.count - text.components(separatedBy: "\r\n").count + 1
-        let last = text.unicodeScalars.last
-        return breaks + (last == "\r" || last == "\n" ? 0 : 1)
-    }
-
     private func askToPaste(_ text: String, into link: any TerminalLink) {
-        confirmPaste(Self.lines(in: text)) { [weak self] confirmed in
+        confirmPaste(PasteQuestion.lines(in: text)) { [weak self] confirmed in
             guard confirmed, let self else { return }
             input.async { _ = link.paste(text, confirmed: true) }
         }
@@ -181,11 +173,7 @@ extension TerminalView {
 
     func presentPasteSheet(lines: Int, answer: @escaping @MainActor (Bool) -> Void) {
         guard let window else { return answer(false) }
-        Confirmation.ask(
-            lines == 1 ? "Paste this line?" : "Paste \(lines) lines?",
-            detail: "The program in this terminal did not ask for pastes, so each line may run as a command as it arrives.",
-            action: "Paste", on: window, answer: answer
-        )
+        Confirmation.ask(PasteQuestion(lines: lines).question, detail: PasteQuestion.detail, action: PasteQuestion.action, on: window, answer: answer)
     }
 
     /// The right or middle button: on a view that is not focused, its press only focuses it, as the

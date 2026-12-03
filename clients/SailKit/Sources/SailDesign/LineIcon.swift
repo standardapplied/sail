@@ -29,6 +29,11 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case chat
     /// The rail's Sessions: a chat before a terminal.
     case chatOverTerminal
+    /// The arrow keys of the row over a phone's keyboard, with ``up``, and its key that puts the
+    /// keyboard away.
+    case arrowLeft, arrowDown, arrowRight, keyboardDown
+    /// That row's Paste: a clipboard.
+    case paste
 
     public static let side = 24.0, width = 1.75
 
@@ -107,6 +112,11 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .laptop: return Self.box(4.5, 5, 15, 10.5, corner: 1.5) + [line((2.5, 18.5), (21.5, 18.5))]
         case .terminal: return Self.box(3, 4.5, 18, 15, corner: 2.5) + [line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), line((12.5, 15), (16.5, 15))]
         case .panel: return Self.box(3.5, 4.5, 17, 15, corner: 2.5) + [line((14.5, 4.5), (14.5, 19.5)), line((16.6, 8), (18.2, 8)), line((16.6, 10.6), (18.2, 10.6)), line((16.6, 13.2), (18.2, 13.2))]
+        case .arrowLeft: return [line((12, 5), (5, 12), (12, 19)), line((5, 12), (19, 12))]
+        case .arrowDown: return [line((5, 12), (12, 19), (19, 12)), line((12, 5), (12, 19))]
+        case .arrowRight: return [line((12, 5), (19, 12), (12, 19)), line((5, 12), (19, 12))]
+        case .keyboardDown: return Self.box(2.5, 3.5, 19, 11.5, corner: 2) + [line((8, 11), (16, 11)), line((9, 18.5), (12, 21.5), (15, 18.5))]
+        case .paste: return Self.box(5.5, 5, 13, 16, corner: 2) + [line((9, 5), (9, 3.5), (15, 3.5), (15, 5))]
         case .stop: return [.block(Point(7, 7), side: 10, corner: 1.5)]
         case .house: return [line((4, 11.2), (12, 4.5), (20, 11.2)), line((6.2, 9.5), (6.2, 19.5), (17.8, 19.5), (17.8, 9.5)), line((10.2, 19.5), (10.2, 14.3), (13.8, 14.3), (13.8, 19.5))]
         case .copy:

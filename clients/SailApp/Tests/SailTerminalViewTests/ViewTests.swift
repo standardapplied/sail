@@ -1028,14 +1028,6 @@ import Testing
         #expect((harness.view.accessibilityValue() as? String)?.contains("visible words") == true)
     }
 
-    @Test func aPasteCountsItsLines() {
-        #expect(TerminalView.lines(in: "one") == 1)
-        #expect(TerminalView.lines(in: "one\n") == 1)
-        #expect(TerminalView.lines(in: "one\ntwo\nthree") == 3)
-        #expect(TerminalView.lines(in: "one\rtwo\rthree") == 3)
-        #expect(TerminalView.lines(in: "one\r\ntwo\r\n") == 2)
-    }
-
     /// The look changes while the terminal runs: the next frame is drawn in the other palette with
     /// what it showed kept; a program told of the scheme only once it subscribed (mode 2031).
     @Test func aRunningViewTakesTheOtherPaletteAtOnce() async throws {

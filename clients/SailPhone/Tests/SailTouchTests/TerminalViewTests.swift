@@ -19,6 +19,7 @@ final class RecordingLink: TerminalLink {
     let events: AsyncStream<SessionEvent>
     let tell: AsyncStream<SessionEvent>.Continuation
     private let asked = Mutex<[Asked]>([])
+    private let taken = Mutex<(keys: [KeyInput], bytes: [UInt8], focus: [Bool])>(([], [], []))
     private let listener = Mutex<(@Sendable (ContinuousClock.Instant) -> Void)?>(nil)
 
     init() throws {
@@ -27,6 +28,10 @@ final class RecordingLink: TerminalLink {
     }
 
     var all: [Asked] { asked.withLock { $0 } }
+    /// The keys the view sent, the bytes they and its pastes encode to, and each focus it told.
+    var keys: [KeyInput] { taken.withLock { $0.keys } }
+    var bytes: [UInt8] { taken.withLock { $0.bytes } }
+    var focus: [Bool] { taken.withLock { $0.focus } }
     var listened: Bool { listener.withLock { $0 != nil } }
 
     func output(_ text: String) {
@@ -35,15 +40,27 @@ final class RecordingLink: TerminalLink {
     }
 
     func onScreenChange(_ listener: (@Sendable (ContinuousClock.Instant) -> Void)?) { self.listener.withLock { $0 = listener } }
-    func send(_: KeyInput) {}
-    func paste(_ text: String, confirmed: Bool) -> PasteOutcome { screen.paste(text, confirmed: confirmed) }
+    func send(_ key: KeyInput) {
+        let encoded = screen.encode(key)
+        taken.withLock {
+            $0.keys.append(key)
+            $0.bytes += encoded
+        }
+    }
+
+    func paste(_ text: String, confirmed: Bool) -> PasteOutcome {
+        let outcome = screen.paste(text, confirmed: confirmed)
+        if case let .send(bytes) = outcome { taken.withLock { $0.bytes += bytes } }
+        return outcome
+    }
+
     func send(_: MouseInput) {}
     func scroll(lines: Int, x: Double, y: Double) {
         _ = screen.scroll(lines: lines, x: x, y: y)
         asked.withLock { $0.append(.scroll(lines)) }
     }
 
-    func setFocused(_: Bool) {}
+    func setFocused(_ focused: Bool) { taken.withLock { $0.focus.append(focused) } }
     func setPalette(_ palette: Palette) throws(ScreenError) {
         _ = try screen.setPalette(palette)
         asked.withLock { $0.append(.palette(palette.isDark)) }
@@ -168,6 +185,7 @@ final class TerminalBench {
         #expect(bench.view.finger.contentOffset.y == TerminalView.reach && bench.view.finger.frame == bench.view.bounds)
         #expect(bench.link.all.dropFirst(before).count == 1)
         #expect(!bench.view.finger.bounces && !bench.view.finger.scrollsToTop && !bench.view.finger.showsVerticalScrollIndicator)
+        #expect(bench.view.finger.keyboardDismissMode == .none, "a finger on the history never drags the keyboard: the program would hear a size for every pause on the way")
     }
 
     @Test func whatCameWhileTheAppWasBehindIsDrawnOnceTheAppIsActiveAndNotBefore() throws {

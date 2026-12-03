@@ -4,8 +4,11 @@
 # with its console attached, so a run returns when the app has ended, and copies what it drew from
 # its Documents. Fails unless each run printed its count with none failed and left its frames.
 # The drive asks for what only the simulator can do to an app, a line each: at "the app goes behind"
-# Settings is opened over it, and at "the app is behind" the app is opened again. A drive that has
-# not ended after its limit is ended, so its frames and its log still come out.
+# Settings is opened over it, and at "the app is behind" the app is opened again; at "the screen
+# NAME" the simulator's own picture of the screen is taken into the frames (the system's keyboard
+# is in no window of the app's), and a file of that name is then left in the app's Documents, which
+# tells the drive to go on. A drive that has not ended after its limit is ended, so its frames and its log
+# still come out.
 set -euo pipefail
 
 [[ $# -eq 3 ]] || { echo "usage: ci/drive SIMULATOR_UDID APP FRAMES" >&2; exit 2; }
@@ -27,6 +30,11 @@ for look in light dark; do
     case $line in
       'drive: the app goes behind'*) xcrun simctl launch "$simulator" com.apple.Preferences > /dev/null 2>&1 || true ;;
       'drive: the app is behind'*) xcrun simctl launch "$simulator" "$identifier" > /dev/null 2>&1 || true ;;
+      'drive: the screen '*)
+        name=${line#drive: the screen }
+        name=${name//[^A-Za-z0-9-]/}
+        xcrun simctl io "$simulator" screenshot "$frames/$name.png" > /dev/null 2>&1 || true
+        touch "$(xcrun simctl get_app_container "$simulator" "$identifier" data)/Documents/pictured-$name" || true ;;
     esac
   done || true
   kill "$watchdog" 2> /dev/null || true

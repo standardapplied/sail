@@ -120,6 +120,14 @@ import Testing
         composition.unmark()
         #expect(!composition.isComposing)
     }
+
+    /// The phone's keyboard unmarks what it means to keep: taken once, and nothing a second time.
+    @Test func composedTextIsCommittedOnce() {
+        var composition = Composition()
+        composition.mark("にほん")
+        #expect(composition.committed() == "にほん")
+        #expect(!composition.isComposing && composition.committed().isEmpty)
+    }
 }
 
 @Suite struct PointerTests {

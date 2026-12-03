@@ -84,6 +84,14 @@ public struct CellMetrics: Equatable, Sendable {
         return CellPoint(x: index(x, padding.width, width, grid.columns), y: index(y, padding.height, height, grid.rows))
     }
 
+    /// How far down from the surface's top, in points, a ground reaches that covers `height`
+    /// points of it and ends between two rows: the padding over the first row, and every row the
+    /// height touches. What lies over a terminal's first rows covers whole rows, never part of one.
+    public func wholeRows(covering height: Double) -> Double {
+        let row = Double(self.height) / scale, top = Double(padding.height) / scale
+        return top + (max(0, height - top) / row).rounded(.up) * row
+    }
+
     /// The top left of `cell`, in pixels from the surface's top left.
     public func origin(of cell: CellPoint) -> (x: Int, y: Int) {
         (padding.width + cell.x * width, padding.height + cell.y * height)

@@ -150,4 +150,11 @@ public struct Composition: Equatable, Sendable {
     public mutating func unmark() {
         marked = ""
     }
+
+    /// The composed text taken as it stands, to be sent once: what the phone's keyboard means by
+    /// unmarking, where the Mac's input method inserts what it commits.
+    public mutating func committed() -> String {
+        defer { marked = "" }
+        return marked
+    }
 }
