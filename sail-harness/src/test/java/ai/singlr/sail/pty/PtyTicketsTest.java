@@ -194,10 +194,6 @@ class PtyTicketsTest {
             new PtyMessage.Input(1, new byte[] {'a'}),
             new PtyMessage.Resize(80, 24),
             new PtyMessage.TakeWrite(),
-            new PtyMessage.PutBegin(1, "shot.png", 5),
-            new PtyMessage.PutChunk(1, 0, new byte[] {'a'}),
-            new PtyMessage.PutEnd(1, new byte[32]),
-            new PtyMessage.PutCancel(1),
             new PtyMessage.Detach())) {
       assertNull(ATTACH_LOUNGE.refusal(driving, null, null));
     }
@@ -249,7 +245,7 @@ class PtyTicketsTest {
 
   /**
    * A files ticket reads and changes its workspace's files and does nothing else; no other ticket
-   * reads or changes any. A save's bytes travel as an upload's do.
+   * reads or changes any. A save's bytes are its ticket's alone to send.
    */
   @Test
   void aFilesTicketListsStatsReadsWatchesAndChangesFilesAndNothingElse() {
@@ -277,6 +273,8 @@ class PtyTicketsTest {
             new PtyMessage.PutEnd(1, new byte[32]),
             new PtyMessage.PutCancel(1))) {
       assertNull(files.refusal(bytes, null, null), bytes.toString());
+      assertNotNull(OPEN_ACME.refusal(bytes, "lounge", "lounge"), "an open ticket saves nothing");
+      assertNotNull(ATTACH_LOUNGE.refusal(bytes, null, "lounge"), "nor does an attach ticket");
     }
     for (var message : reading) {
       assertNull(files.refusal(message, null, null));
@@ -288,7 +286,6 @@ class PtyTicketsTest {
             new PtyMessage.Create("s", List.of(), "/tmp", "acme", "", 80, 24, "dock"),
             new PtyMessage.Attach("lounge", true),
             new PtyMessage.Input(1, new byte[] {'a'}),
-            new PtyMessage.PutBegin(1, "a", 1),
             new PtyMessage.Kill("lounge"),
             new PtyMessage.YieldWorkspace("acme", "dock", "x", "x"),
             new PtyMessage.ListSessions("", 16))) {

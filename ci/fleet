@@ -154,7 +154,7 @@ Usage:
                                 files, 200 of 5 MB, a cut one resumed, one whose connection died
                                 without a word taken over, one left past 2 minutes, and a third
                                 refused busy while two are under way, each judged against the slower of the link and the
-                                stages, beside the save and the terminal upload of today, refused a
+                                stages, beside the save of today, refused a
                                 delete while a command runs in it, and deleted with force; a second
                                 is created and stopped,
                                 apply --all leaves both and the template alone; with acme's repos set
@@ -1522,8 +1522,8 @@ def read(conn):
     return payload[0], payload[1:]
 def present(ticket):
     conn = socket.create_connection((ip, 7072), timeout=30)
-    conn.sendall(b"SAILPTY9")
-    if exactly(conn, 8) != b"SAILPTY9":
+    conn.sendall(b"SAILPT10")
+    if exactly(conn, 8) != b"SAILPT10":
         raise SystemExit("not a sail pty host")
     conn.sendall(frame(9, text(ticket)))
     return conn, read(conn)
@@ -1847,8 +1847,8 @@ def api(method, path, body=None):
     return json.load(urllib.request.urlopen(asked, timeout=30))
 def present(ticket):
     conn = socket.create_connection((ip, 7072), timeout=30)
-    conn.sendall(b"SAILPTY9")
-    if exactly(conn, 8) != b"SAILPTY9":
+    conn.sendall(b"SAILPT10")
+    if exactly(conn, 8) != b"SAILPT10":
         raise SystemExit("not a sail pty host")
     conn.sendall(frame(9, text(ticket)))
     kind, payload = read(conn)
@@ -2001,7 +2001,7 @@ for _ in range(256):
 conn.close()'
 
 # From the client, over HOST's private door with HANDLE's token, as the app drops: today's save of
-# 20 MiB and terminal upload of 64 MiB timed first, then a drop of one 1 GiB file with the echo of
+# 20 MiB timed first, then a drop of one 1 GiB file with the echo of
 # keys typed meanwhile in a terminal of the same workspace, of 10,000 files of 4 KiB in 400 folders,
 # of 200 files of 5 MB, one cut after a whole file and resumed on a new ticket, one whose connection
 # dies without a word (its packets dropped both ways on this box) taken over by a resume on a new
@@ -2040,8 +2040,6 @@ def said(kind, payload):
         return "refused %s: %s" % (what.decode(errors="replace"), field(payload, at)[0].decode(errors="replace"))
     if kind == 31:
         return "refused: %s" % field(payload, 0)[0].decode(errors="replace")
-    if kind == 37:
-        return "refused %s" % field(payload, 4)[0].decode(errors="replace")
     return "frame %d %r" % (kind, payload[:300])
 def ticket(action):
     asked = urllib.request.Request(
@@ -2055,8 +2053,8 @@ def ticket(action):
 def opened(action):
     conn = socket.create_connection((ip, 7072), timeout=300)
     conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    conn.sendall(b"SAILPTY9")
-    if exactly(conn, 8) != b"SAILPTY9":
+    conn.sendall(b"SAILPT10")
+    if exactly(conn, 8) != b"SAILPT10":
         fail("not a sail pty host")
     conn.sendall(frame(9, text(ticket(action))))
     kind, payload = read(conn)
@@ -2194,31 +2192,6 @@ def save(size=20 * MIB, path="/home/dev/fleet-drop-save.bin"):
             fail("the save of %d bytes ended %s" % (size, said(kind, payload)))
     files.close()
     return mbs(len(body), ms(started))
-def acknowledged(what):
-    while True:
-        kind, payload = read(terminal)
-        if kind == 35:
-            return struct.unpack(">q", payload[4:12])[0]
-        if kind in (31, 37):
-            fail("the 64 MiB upload was %s %s" % (what, said(kind, payload)))
-def upload():
-    body = os.urandom(64 * MIB)
-    started = time.monotonic()
-    terminal.sendall(frame(12, struct.pack(">i", 7) + text("fleet-drop-upload.bin") + struct.pack(">q", len(body))))
-    sent, acked = 0, acknowledged("opened")
-    while acked < len(body):
-        while sent < len(body) and sent - acked < 2 * 32768:
-            terminal.sendall(frame(13, struct.pack(">iq", 7, sent) + text(body[sent:sent + 32768])))
-            sent = min(sent + 32768, len(body))
-        acked = acknowledged("taken")
-    terminal.sendall(frame(14, struct.pack(">i", 7) + text(hashlib.sha256(body).digest())))
-    while True:
-        kind, payload = read(terminal)
-        if kind == 36:
-            break
-        if kind in (31, 37):
-            fail("the 64 MiB upload was at its end %s" % said(kind, payload))
-    return mbs(len(body), ms(started))
 failed = []
 def before(what, measure):
     try:
@@ -2243,7 +2216,6 @@ except (SystemExit, OSError) as stopped:
     smalls = None
     print("before, the save today of %d files of 4 KiB: %s" % (SAMPLE, stopped))
     failed.append("before, the small saves %s" % stopped)
-uploaded = before("the terminal upload today of 64 MiB (PutBegin, its copy opened first, 32 KiB chunks, two awaiting their acknowledgement)", upload)
 idle = echoes(50)
 big = Drop("/home/dev", ["fleet-drop-big.bin"])
 big.file("fleet-drop-big.bin", GIB)
@@ -2258,7 +2230,7 @@ floor = min(link, one)
 print("P1 one 1 GiB file: %.0f MB/s in %.0f ms; the one stream of the link %.0f MB/s, the tar -x in the workspace and sync %.0f MB/s, so the floor is 80%% of %.0f MB/s" % (mbs(size, took), took, link, one, floor))
 print("P4 first byte: the ticket asked, presented and the drop staged, DropReady after %.0f ms (ceiling 250): the ticket asked and the connection welcomed %.0f ms, DropBegin to DropReady %.0f ms" % (first, admitted, first - admitted))
 print("P10 the echo of a key in a terminal of the same workspace: p95 %.0f ms idle, %.0f ms during the 1 GiB drop over %d keys (budget +20, ceiling +50)" % (p95(idle), p95(busy), len(busy)))
-print("gain: the 1 GiB drop moves %s the save today and %s the terminal upload today" % tuple("%.1fx" % (mbs(size, took) / rate) if rate else "an unmeasured multiple of" for rate in (saved, uploaded)))
+print("gain: the 1 GiB drop moves %s the save today" % ("%.1fx" % (mbs(size, took) / saved) if saved else "an unmeasured multiple of"))
 if mbs(size, took) < 0.8 * floor:
     failed.append("P1 under 80% of its floor")
 if first > 250:
@@ -3615,7 +3587,7 @@ storage() {
     link_rate "$run" main client
   check "$run" "the stages of a drop into eng's workspace on main are measured: incus exec's input, tar -x of one 1 GiB file and of 10,000 small files, one sync, sha256sum where they landed" \
     drop_stages "$run" main acme-eng-own
-  check "$run" "from client, eng drops into her workspace on main: one 1 GiB file and 200 of 5 MB at 80% or more of the slower of the link and tar -x with one sync there, 10,000 small files within 5 s of the slower, the first byte under 250 ms, a key's echo meanwhile under 50 ms more at p95, a cut connection resumed past its whole file, one that died without a word taken over by a resume, one left past 2 minutes leaving nothing, and a third refused busy while two of hers are under way, one parked, both then ended leaving no stage; today's save and terminal upload timed first" \
+  check "$run" "from client, eng drops into her workspace on main: one 1 GiB file and 200 of 5 MB at 80% or more of the slower of the link and tar -x with one sync there, 10,000 small files within 5 s of the slower, the first byte under 250 ms, a key's echo meanwhile under 50 ms more at p95, a cut connection resumed past its whole file, one that died without a word taken over by a resume, one left past 2 minutes leaving nothing, and a third refused busy while two of hers are under way, one parked, both then ended leaving no stage; today's save timed first" \
     drop_rows "$run" main client eng eng-own acme-eng-own
   check "$run" "from client, the agents route of eng's workspace on main answers 200 on 30 new connections and 30 calls on one kept connection, each at most 150 ms at p95, its p50 and p95 for each in the report beside the same route with its sign-ins read and a TCP handshake alone; the server says Keep-Alive timeout=600 and the kept connection is still open after 90 s idle" \
     agents_answer_timed "$run"

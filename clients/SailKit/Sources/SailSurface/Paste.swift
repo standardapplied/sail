@@ -1,3 +1,5 @@
+import SailTerminal
+
 /// Where a pane's session runs: on this Mac, where a pasted file's own path names it, or on another
 /// machine, where the file is uploaded first and the path it is stored at is pasted.
 public enum PastePlace: Sendable {
@@ -5,16 +7,15 @@ public enum PastePlace: Sendable {
     case remote
 }
 
-/// One file a paste or a drop names.
+/// One file or folder a paste or a drop names: where it is, and the bytes it holds itself (a
+/// folder none: what it holds is counted by the runner, which bounds the drop).
 public struct PastedFile: Equatable, Sendable {
     public var path: String
     public var size: Int64
-    public var folder: Bool
 
-    public init(path: String, size: Int64, folder: Bool) {
+    public init(path: String, size: Int64) {
         self.path = path
         self.size = size
-        self.folder = folder
     }
 }
 
@@ -48,14 +49,15 @@ public enum PasteContent: Equatable, Sendable {
     case plainText
     /// These local paths, escaped and space-joined with a space after, pasted as text.
     case paths(String)
-    /// These files, uploaded and their stored paths pasted.
+    /// These files and folders, uploaded and their stored paths pasted.
     case upload([PastedFile])
     /// The image, written as a PNG (here) or uploaded as one (remote), and its path pasted.
     case image
     case refused(PasteRefusal)
     case nothing
 
-    /// At most this many files in one paste or drop.
+    /// At most this many items in one paste or drop, as the person dropped them: a folder is one,
+    /// whatever it holds.
     public static let mostFiles = 32
     /// At most this many bytes in one paste or drop.
     public static let mostBytes: Int64 = 256 << 20
@@ -78,7 +80,6 @@ public enum PasteContent: Equatable, Sendable {
         case .thisMac:
             return .paths(files.map { ShellEscape.escape($0.path) }.joined(separator: " ") + " ")
         case .remote:
-            if files.contains(where: \.folder) { return .refused(.folders) }
             let bytes = files.reduce(Int64(0)) { $0 + $1.size }
             return bytes > mostBytes ? .refused(.tooLarge(bytes: bytes)) : .upload(files)
         }
@@ -89,53 +90,14 @@ public enum PasteContent: Equatable, Sendable {
 public enum PasteRefusal: Equatable, Sendable {
     case tooMany(count: Int)
     case tooLarge(bytes: Int64)
-    case folders
 
     /// What the pane tells the person.
     public var sentence: String {
         switch self {
         case let .tooMany(count):
-            "This paste holds \(count) files; at most \(PasteContent.mostFiles) are uploaded at once."
+            "At most \(PasteContent.mostFiles) items are uploaded at once; these are \(count)."
         case let .tooLarge(bytes):
-            "This paste holds \((bytes + (1 << 20) - 1) >> 20) MB; at most \(PasteContent.mostBytes >> 20) MB are uploaded at once."
-        case .folders:
-            "Folders are not uploaded; drop the files."
+            "At most \(PasteContent.mostBytes >> 20) MB are uploaded at once; this is \((bytes + (1 << 20) - 1) >> 20) MB."
         }
-    }
-}
-
-/// A path as a shell reads it back, every special character backslash-escaped: Ghostty's
-/// `Shell.escape`, so a dropped file pastes here as it does there.
-public enum ShellEscape {
-    private static let special = Set("\\ ()[]{}<>\"'`!#$&;|*?\t")
-
-    public static func escape(_ path: String) -> String {
-        var escaped = ""
-        for character in path {
-            if special.contains(character) { escaped.append("\\") }
-            escaped.append(character)
-        }
-        return escaped
-    }
-}
-
-/// The name a host stores an upload under: every byte outside `[A-Za-z0-9._-]` becomes `-`, at
-/// most ``longest`` bytes, and `file` when nothing, `.` or `..` is left. The host's `PtyUploads.named`,
-/// mirrored here so the pane can say what a file will be called.
-public enum UploadName {
-    public static let longest = 96
-
-    public static func reduce(_ name: String) -> String {
-        let kept = name.utf8.prefix(longest).map { byte -> UInt8 in
-            switch byte {
-            case UInt8(ascii: "a") ... UInt8(ascii: "z"), UInt8(ascii: "A") ... UInt8(ascii: "Z"),
-                 UInt8(ascii: "0") ... UInt8(ascii: "9"), UInt8(ascii: "."), UInt8(ascii: "_"), UInt8(ascii: "-"):
-                byte
-            default:
-                UInt8(ascii: "-")
-            }
-        }
-        let reduced = String(decoding: kept, as: UTF8.self)
-        return reduced.isEmpty || reduced == "." || reduced == ".." ? "file" : reduced
     }
 }

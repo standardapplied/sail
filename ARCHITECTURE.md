@@ -4074,7 +4074,7 @@ tick, never once each. An accept that fails while the listener stays bound (out 
 passed over after 100 ms and never ends the door. A presented ticket's credential is resolved
 again against the roster. The connection then keeps `TCP_NODELAY` and TCP keepalive (a vanished peer
 found dead within about a minute, its slot, attachment and write token released), speaks the unix
-socket's `SAILPTY9` frames for its ticket's one action on its one target alone (an open ticket
+socket's `SAILPT10` frames for its ticket's one action on its one target alone (an open ticket
 creates one session in its project and attaches to it), and may end that one session only while it
 holds its write token, so an observer never ends one (`PtyTickets.Ticket#refusal`, the host's
 ownership check still deciding the kill), each frame decided again as on the unix
@@ -4116,7 +4116,7 @@ code is single-use and worthless once its sign-in ends. A listing asked while th
 refused, never a short page. Attaching to one is the ticket above. The same listing names the caller's own
 chats in the workspace beside them ("A chat in its workspace's listing", below).
 
-**Whose keyboard (`PtySession#attach`, `SAILPTY9`).** An `Attach` that asks to write names its
+**Whose keyboard (`PtySession#attach`, `SAILPT10`).** An `Attach` that asks to write names its
 client, which keeps its name across its own reconnects, and says whether the person asked now
 (`takes`: an open, an explicit attach). A keyboard no client holds goes to one asked now, or to the
 session's opener; anyone else (an admin's restore) watches until it takes it. A keyboard the same
@@ -4129,79 +4129,20 @@ it types. Every
 `WriterChanged` says whether the keyboard is the receiving connection's (`yours`), so two clients
 of one person pressing Take Keyboard at once each know which of them types.
 
-**Files pasted into a session (`PtyUploads`).** A client uploads a file on the terminal connection
-it already holds, in frames 12-15 (`PutBegin`, `PutChunk`, `PutEnd`, `PutCancel`) answered by
-35-37 (`PutAck`, `PutStored`, `PutRefused`, a kind and the bound it met, or for `no_space` the
-bytes free, never a sentence: SailKit's `UploadRefusal.sentence` words each kind once). Nothing of a file is kept on
-the host: its bytes stream from the connection into the workspace. Four classes, one job each:
-`PtyUploads` answers the frames, names targets and files; `UploadAllowance` holds the bounds and a
-session's tally; `UploadCopy` is the shell that puts one file's bytes into a container, whole or not
-at all; `UploadCleanup` removes uploads from containers. Each has its tests (`PtyUploadsTest`
-through a real host, `UploadCopyTest` and `UploadCleanupTest` against a directory standing as the
-container, `UploadAllowanceTest` with no process at all); `PtyUploadIT` drives them against real
-Incus.
-- **U1. Only into the session's own workspace.** `PtyUploads.targetOf` alone names where a
-  session's files go: a session in a workspace into that workspace's own instance
-  (`<project>-<workspace>`, one person's); a session on the box itself has no container
-  (`no_container`), and one in a project's container shares it with every member's sessions
-  (`shared_container`), so nothing is stored there. The bytes never leave the connection to that host; the control plane never sees one.
-- **U3. Only the writer,** asked of the session (`PtySession.isWriter`) at `PutBegin`, at every chunk
-  and at `PutEnd`; a ticket admits the four client frames as it admits input.
-- **U4. The host names every path:** `/var/lib/sail-paste/<instanceId>/<n>-<name>`, the name reduced
-  to `[A-Za-z0-9._-]`, at most 96 bytes, `file` for nothing, `.` or `..` (`PtyUploads.named`, mirrored
-  by SailKit's `UploadName`). `/var/lib/sail-paste` is root's (`0755`), made and checked by the host
-  before every write and every delete; each session's directory is the dev user's alone (`0700`),
-  its files `0600`. `<n>` is the first number no file, link or temporary of that name takes.
-- **U5. Bounded on the host:** 64 MiB a file, 64 KiB a chunk, 256 files and 1 GiB a session
-  (`UploadAllowance`), taken from the session's allowance across its connections when an
-  upload begins and handed back by any upload that is not stored; the container checks the same
-  bounds against what the directory holds, and its disk's free space, before it opens the file. A
-  refusal is decided by a script's exit status, never by words: 11 `too_many`, 12 `session_full`,
-  28 `no_space` (no room before the file opens, or under 64 KiB free once a write failed, the
-  script printing what is free); a measurement that fails is `failed`. At most 16 uploads are
-  under way on the host (`PtyUploads.OPEN_ON_HOST`), else `busy`, which takes nothing of the
-  session's allowance; it is the only bound on uploads under way, none per person or session. Every
-  script is given up at its patience (`UploadCopy.SCRIPT`), nothing of its output read; a failed
-  commit, removal or sweep is logged with its exit status and the fixed reason that status stands
-  for (`UploadCopy.reason`), never what the script said, so no path or name reaches a log.
-- **U6. Whole or nothing.** One `incus exec` per upload (`UploadCopy.OPEN`) runs as root to make the
-  directories, then as the dev user (`setpriv`) creates `.<n>-<name>.part` with `O_EXCL` (`set -C`: a
-  link at the name to a regular file, or to nothing, is refused; dash writes through one to a device
-  or a pipe, which only the dev user's own process could plant in that moment, and the commit then
-  refuses a temporary that is not a regular file) and copies its input into it; each chunk, in order and
-  within the declared size, is written to that input and acknowledged once written. The connection's
-  thread never writes to a workspace: it hands a chunk to the upload's own thread through a queue of
-  `PtyUploads.QUEUE` (4), and a client past it (the acknowledgement window is the backpressure) is
-  refused `failed`. A chunk not taken within `WRITE_DEADLINE` (30 s) ends the copy and is
-  `stalled`, and so is a copy that does not finish within it once its input is closed at the end;
-  an upload whose client sends nothing for `IDLE` (2 min) is given up and its copy ended. The
-  deadlines run on an injected timer, so the tests that prove them use none of the clock. Whatever
-  ends the writer, an unchecked exception included, gives the upload's share back. At `PutEnd`, from
-  the writer, with every byte there and the bytes' SHA-256 the client's, `COMMIT` gives the
-  temporary its name by a hard link (`ln -T`), which never overwrites nor links into a directory, once it is a regular file of the
-  declared size. Anything else (a refusal, a cancel, a detach, a dropped connection, a failed copy)
-  removes the temporary (`ABORT`), first ending every process in the workspace that holds it open:
-  ending the host's `incus exec` does not end the copy inside, and a copy stopped there would hold
-  the file for ever. `ABORT` matches a descriptor on the temporary's whole path, or that path
-  `(deleted)`, never a longer name such as another upload's temporary; it needs no `cd`, so the
-  session's removal coming first changes nothing; it tries five times, a fifth of a second apart,
-  and a holder left then (one stuck on a stalled disk) is logged (`upload-abort-held`). A cancel
-  after `PutEnd` changes nothing: the commit's answer stands. A connection that drops loses its
-  upload: the client says nothing was kept (`connection_lost`) before the end, and that whether it
-  was saved is not known (`not_known`) after it; nothing is asked of the host.
-- **U7. Typing first.** SailKit sends 32 KiB chunks, each frame written on its own, and no more than
-  two unacknowledged, so a key waits behind at most 96 KiB
-  (`UploadTests.aKeyTypedDuringAnUploadGoesOutAheadOfEveryChunkTheHostHasNotTaken`).
-- **U8. Gone with the session.** When a session ends no upload begins in it, every copy of its
-  uploads under way is ended at once, and its directory is
-  removed as root on a thread of its own (`UploadCleanup.REMOVE`), never under the host's lock: a commit and the
-  removal take the session's lock in turn, so a file is stored before the removal or the upload is
-  answered `session_ended`. The next session made in a container removes, under that container's
-  lock, every directory there named as an instance id whose session is not live (`UploadCleanup.SWEEP`); a
-  session's first upload takes the same lock, so the sweep never removes what a live session is
-  making. No delete follows a link: each checks the root is a directory, not a link, and root's,
-  and `rm -r` removes a link as itself, walking by descriptor, so nothing in the container can turn a
-  delete outside the uploads; the dev user cannot write the root or swap its own directory.
+**Files dropped or pasted into a session.** A file, folder or image dropped on a terminal, or
+pasted into one, goes over the drop stream (D1 to D6 below) on a `files` ticket's connection of its
+own, never on the terminal's: `DropBegin.session` names the session, and the drop lands in
+`~/.sail/drops/<session>/` as the dev user, only while that session is live, in the ticket's
+workspace, and one its person may attach (`PtySessionHost.dropPlace`), at most 32 items as a person
+dropped them (a folder is one, whatever it holds) and 256 MB (`DropDeclared.SESSION_ITEMS`,
+`SESSION_BYTES`). The client names each item `<n>-<name>`, the name
+reduced to `[A-Za-z0-9._-]` (SailKit's `DropRequest.terminal`, `UploadName`), and types the stored
+paths once the drop landed (`DropRequest.typed`); the host checks every name as it does any drop's
+(`DropDeclared.name`) and keeps a taken one both. The folder goes with its session (D6). The
+terminal protocol is `SAILPT10`: the in-band upload it replaced is gone (`PutBegin` 12, `PutStored`
+36 and `PutRefused` 37 name no frame and their numbers are not used again); `PutChunk` 13, `PutEnd`
+14, `PutCancel` 15 and `PutAck` 35 carry a save's bytes (`FilesWrite`) and nothing else, on a files
+ticket alone.
 
 **A workspace's files, through its terminal door (`FilesConnection`, `FileScripts`).** A `files`
 ticket (`{"action": "files", "project", "workspace"}`) names a workspace, never the project's own
@@ -4212,7 +4153,7 @@ frames, 40-49 and 60 (lists, stats, reads, cancels, the watch, the writes, `File
 `FilesDiff`), answered by 50-59 and 61 (among them `FilesRefused`, a kind and a sentence naming
 the file), for that workspace (`PtyTickets.Ticket#refusal`). Two classes, one
 job each: `FileScripts` is the shell (four bash scripts as constants, their exit statuses, one
-`incus exec` as the dev user each, `UploadCopy.Place.asDev`), `FilesConnection` answers one
+`incus exec` as the dev user each, `FileScripts.Place.asDev`), `FilesConnection` answers one
 connection's frames.
 - **F4/F9. Under the home, by standard input.** A path travels on a script's standard input,
   NUL-terminated, never on a command line or in a log; the host refuses one not under `/home/dev`
@@ -4353,14 +4294,14 @@ connection's frames.
   given a turn when it is asked, waits for it before the lock, and passes it on once it holds the
   lock or ends without it, however it ends (refused, cancelled while running or queued, its script
   unstarted, its connection closed), so no turn is lost. A later write on a connection waits for a
-  save there still receiving its bytes, at most the upload's own idle limit; while it waits for its
+  save there still receiving its bytes, at most the save's own idle limit (`FilesConnection.SAVE_IDLE`); while it waits for its
   turn it holds none of the connection's four scripts, so a listing or a stat is never held behind
   it (F6), and when its turn comes it takes the next script free, ahead of any request not yet
   started. Reads take no turn: a client that needs a read to follow a write waits for the write's
   answer.
 - **An id is free again the moment its last answer is sent.** Every frame that answers a request
   is a `PtyMessage.Answer`, which says by its own type and flags whether it is the last (a listing
-  frame with more to come, a read's frame before its digest and an upload's acknowledgement are
+  frame with more to come, a read's frame before its digest and a save's acknowledgement are
   not); the last frees the id before it is sent, and the run's end removes the id only while it is
   still that request's. The app's clients count their ids up and never reuse one at once.
 
@@ -4513,8 +4454,8 @@ ticket for the person's own running workspace. The control plane carries no byte
   disk) is cut 2 minutes after it, never holding the drop, while each write into the workspace
   moves it, so one taking the last bytes slowly is never cut. So is one whose workspace stopped
   taking it. A frame is at most 1 MiB, the host holds at most 2 MiB of a drop on its way to the
-  workspace (`DropIntake.HELD`), a drop declares at most 100,000 items (32 items and 256 MB into a
-  session), and the Mac's cancel closes the drop's connection, so it ends a write waiting on a
+  workspace (`DropIntake.HELD`), a drop declares at most 100,000 items (32 top-level items and 256 MB into
+  a session), and the Mac's cancel closes the drop's connection, so it ends a write waiting on a
   runner that takes nothing, or a wait for the answer, at once. Each drop's frames are read and its
   bytes hashed on a platform thread of its own, at most 8 by the cap, so drops hashing flat out never hold the
   carriers terminals' virtual threads run on. The client's writes on a drop connection have no
@@ -4657,7 +4598,7 @@ interactive key only from `auth.json`, and set empty in the shell Codex starts f
 (`shell_environment_policy.set.CODEX_API_KEY`, one key by its dotted path, so a project's own policy
 stands), whose snapshot Codex writes, `0644`, with every exported variable. The file is withdrawn
 (`PtyAdmission.withdraw`, idempotent) when the hand-over fails, when the session is then refused,
-and when an agent session ends whatever happened (`ended`, beside the uploads' cleanup); every give
+and when an agent session ends whatever happened (`ended`, beside its drops' removal); every give
 removes `~/.sail/sessions`. `inside` starts the harness with nothing handed over, for a person who
 signs in with the harness's own login there; Sail never holds that one, and what each harness keeps
 of it (`Harness.storedLogins`: `~/.claude/.credentials.json`, `~/.claude.json` with the copies of

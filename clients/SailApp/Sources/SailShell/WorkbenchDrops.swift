@@ -17,7 +17,7 @@ extension WorkbenchView {
         if let made = tabDrops[tab] { return made }
         let made = Drops(quiet: .seconds(Look.Timing.dropQuiet), holds: .seconds(Look.Timing.dropSaid), start: { [weak self] request in
             let tickets: (any TicketSource)? = self.flatMap { bench in bench.signedIn().map { SignedInTickets(for: $0.handle, current: bench.signedIn) } }
-            return FileDrop(project: request.project, workspace: request.workspace, door: .runner(tickets ?? FilesPanel.Unsigned()), target: .folder(request.folder), sources: request.sources, on: .mac)
+            return FileDrop(request, door: .runner(tickets ?? FilesPanel.Unsigned()), on: .mac)
         }, sleep: dropWait)
         made.onChange = { [weak self] in self?.dropsChanged(in: tab) }
         tabDrops[tab] = made

@@ -26,7 +26,7 @@ import java.util.Set;
  */
 public final class PtyWire {
 
-  static final byte[] MAGIC = "SAILPTY9".getBytes(StandardCharsets.US_ASCII);
+  static final byte[] MAGIC = "SAILPT10".getBytes(StandardCharsets.US_ASCII);
   static final int MAX_FRAME = 1 << 20;
 
   /** The kinds a {@link PtyMessage.DropInPlace} is said in. */
@@ -55,7 +55,7 @@ public final class PtyWire {
     var peer = ByteBuffer.allocate(MAGIC.length);
     readFully(in, peer);
     if (!ByteBuffer.wrap(MAGIC).equals(peer.flip())) {
-      throw new IOException("Peer is not speaking sail pty protocol v9; refusing the connection.");
+      throw new IOException("Peer is not speaking sail pty protocol v10; refusing the connection.");
     }
   }
 
@@ -161,10 +161,6 @@ public final class PtyWire {
               .string(m.target())
               .string(m.credential())
               .string(m.workspace());
-      case PtyMessage.PutBegin m -> {
-        out.type(12).i32(m.id()).string(m.name());
-        out.i64(m.size());
-      }
       case PtyMessage.PutChunk m -> {
         out.type(13).i32(m.id()).i64(m.offset());
         out.bytes(m.bytes());
@@ -172,9 +168,6 @@ public final class PtyWire {
       case PtyMessage.PutEnd m -> out.type(14).i32(m.id()).bytes(m.sha256());
       case PtyMessage.PutCancel m -> out.type(15).i32(m.id());
       case PtyMessage.PutAck m -> out.type(35).i32(m.id()).i64(m.received());
-      case PtyMessage.PutStored m -> out.type(36).i32(m.id()).string(m.path());
-      case PtyMessage.PutRefused m ->
-          out.type(37).i32(m.id()).string(m.kind().wire()).i64(m.limit());
       case PtyMessage.Ticket m -> out.type(33).string(m.ticket());
       case PtyMessage.TicketRefused m ->
           encodeRemedy(out.type(34).string(m.kind().wire()).string(m.reason()), m.remedy());
@@ -499,15 +492,10 @@ public final class PtyWire {
       case 11 ->
           new PtyMessage.IssueTicket(
               PtyMessage.TicketAction.of(string(in)), string(in), string(in), string(in));
-      case 12 -> new PtyMessage.PutBegin(in.getInt(), string(in), in.getLong());
       case 13 -> new PtyMessage.PutChunk(in.getInt(), in.getLong(), bytes(in));
       case 14 -> new PtyMessage.PutEnd(in.getInt(), bytes(in));
       case 15 -> new PtyMessage.PutCancel(in.getInt());
       case 35 -> new PtyMessage.PutAck(in.getInt(), in.getLong());
-      case 36 -> new PtyMessage.PutStored(in.getInt(), string(in));
-      case 37 ->
-          new PtyMessage.PutRefused(
-              in.getInt(), PtyMessage.PutRefusal.of(string(in)), in.getLong());
       case 33 -> new PtyMessage.Ticket(string(in));
       case 34 ->
           new PtyMessage.TicketRefused(

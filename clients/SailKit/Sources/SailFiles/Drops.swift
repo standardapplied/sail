@@ -1,32 +1,55 @@
 import Foundation
+import SailTerminal
 import SailTerminalWire
 
-/// Items of this device to drop into a folder of a workspace: the folder as the runner knows it and
-/// as a person reads it (`place`), and where each item is on this device.
+/// Items of this device to drop into a workspace: where they land (`target`: a folder, or the drops
+/// folder of a terminal session), that place as a person reads it (`place`), where each item is on
+/// this device, and the name each is sent under.
 public struct DropRequest: Equatable, Sendable {
     public let project: String
     public let workspace: String
-    public let folder: FileName
+    public let target: FileDrop.Target
     public let place: String
     public let sources: [String]
+    public let names: [FileName]
 
+    /// Items dropped into `folder`, each under its own name.
     public init(project: String, workspace: String, folder: FileName, place: String, sources: [String]) {
-        self.project = project
-        self.workspace = workspace
-        self.folder = folder
-        self.place = place
-        self.sources = sources
+        self.init(project: project, workspace: workspace, target: .folder(folder), place: place, sources: sources, names: sources.map(Self.own))
     }
 
-    /// The name the runner is told for the item at `source`.
-    private static func name(of source: String) -> FileName {
+    /// Items dropped or pasted into terminal session `session`, the tab's terminals having taken
+    /// `taken` items before: each is sent as its number, a dash and its name reduced to what a shell
+    /// reads as it is (``UploadName``), so two items of one name both land and nothing in a name
+    /// reaches the prompt as anything but a name.
+    public static func terminal(project: String, workspace: String, session: String, sources: [String], taken: Int) -> DropRequest {
+        let names = sources.enumerated().map { FileName("\(taken + $0.offset + 1)-\(UploadName.reduce(own($0.element).shown))") }
+        return DropRequest(project: project, workspace: workspace, target: .session(session), place: workspace, sources: sources, names: names)
+    }
+
+    private init(project: String, workspace: String, target: FileDrop.Target, place: String, sources: [String], names: [FileName]) {
+        self.project = project
+        self.workspace = workspace
+        self.target = target
+        self.place = place
+        self.sources = sources
+        self.names = names
+    }
+
+    /// The name the item at `source` has on this device, as the runner takes a name.
+    private static func own(_ source: String) -> FileName {
         FileName(DropWalk.sent((source as NSString).lastPathComponent))
+    }
+
+    /// The folder it lands in, when it lands in one.
+    public var folder: FileName? {
+        if case let .folder(folder) = target { folder } else { nil }
     }
 
     /// The names of its items that the folder, listed as `listed`, holds already.
     public func clashes(in listed: [FileEntry]) -> [FileName] {
         let held = Set(listed.map(\.name))
-        return sources.map(Self.name).filter(held.contains)
+        return names.filter(held.contains)
     }
 
     /// What is asked before a drop whose items `clashes` are in the folder already.
@@ -36,8 +59,20 @@ public struct DropRequest: Equatable, Sendable {
 
     /// The drop of only its items named `rest`: what a drop partly in place may send again.
     func only(_ rest: [FileName]) -> DropRequest {
-        DropRequest(project: project, workspace: workspace, folder: folder, place: place, sources: sources.filter { rest.contains(Self.name(of: $0)) })
+        let kept = zip(sources, names).filter { rest.contains($0.1) }
+        return DropRequest(project: project, workspace: workspace, target: target, place: place, sources: kept.map(\.0), names: kept.map(\.1))
     }
+
+    /// What a terminal is given to paste once its drop landed as `names` under `home`: each stored
+    /// path escaped as a shell reads it back, a space between and after, and no newline, so nothing
+    /// runs. Nil for a drop into a folder, which types nothing.
+    public func typed(_ names: [FileName], home: String) -> String? {
+        guard case let .session(session) = target else { return nil }
+        return names.map { ShellEscape.escape("\(home)/\(Self.drops)/\(session)/\($0.shown)") + " " }.joined()
+    }
+
+    /// Where a session's drops land, under the home: the host's `DropStage.DROPS`.
+    static let drops = ".sail/drops"
 }
 
 /// What a tab's status strip says of its drops: one line, and what it offers with it.
@@ -53,30 +88,62 @@ public struct DropSaid: Equatable, Sendable {
     public let words: String
     public let kind: Kind
 
-    static func copying(_ progress: FileDrop.Progress?, to place: String, waiting: Int) -> DropSaid {
+    static func copying(_ request: DropRequest, _ progress: FileDrop.Progress?, waiting: Int) -> DropSaid {
         let more = waiting > 0 ? " · \(waiting.formatted()) more waiting" : ""
-        guard let progress else { return DropSaid(words: "Copying to \(place)" + more, kind: .copying(fraction: 0)) }
+        guard let progress else { return DropSaid(words: "\(request.doing) to \(request.place)" + more, kind: .copying(fraction: 0)) }
         let item = min(progress.items + 1, progress.totalItems)
-        let words = "Copying \(item.formatted()) of \(progress.totalItems.formatted()) to \(place) · \(OpenFile.amount(progress.bytes)) of \(OpenFile.amount(progress.totalBytes))"
+        let what = request.folder == nil ? request.doing : "Copying \(item.formatted()) of \(progress.totalItems.formatted())"
+        let words = "\(what) to \(request.place) · \(OpenFile.amount(progress.bytes)) of \(OpenFile.amount(progress.totalBytes))"
         let fraction = progress.totalBytes > 0 ? Double(progress.bytes) / Double(progress.totalBytes) : Double(progress.items) / Double(max(progress.totalItems, 1))
         return DropSaid(words: words + more, kind: .copying(fraction: fraction))
     }
 
-    static func copied(_ items: Int64?, to place: String, skipped: Int) -> DropSaid {
-        let count = items.map { $0 == 1 ? " 1 item" : " \($0.formatted()) items" } ?? ""
+    static func copied(_ request: DropRequest, _ progress: FileDrop.Progress?, skipped: Int) -> DropSaid {
         let links = skipped == 0 ? "" : skipped == 1 ? " · 1 link skipped" : " · \(skipped.formatted()) links skipped"
-        return DropSaid(words: "Copied\(count) to \(place)" + links, kind: .copied)
+        guard request.folder == nil else {
+            let count = progress.map { $0.totalItems == 1 ? " 1 item" : " \($0.totalItems.formatted()) items" } ?? ""
+            return DropSaid(words: "Copied\(count) to \(request.place)" + links, kind: .copied)
+        }
+        let size = progress.map { " (\(OpenFile.amount($0.totalBytes)))" } ?? ""
+        return DropSaid(words: "Uploaded \(request.uploaded)\(size) to \(request.place)" + links, kind: .copied)
+    }
+
+    static func lost(_ request: DropRequest) -> DropSaid {
+        let nothing = request.folder == nil ? "Nothing was uploaded." : "Nothing was added to \(request.place)."
+        return DropSaid(words: "Lost \(request.workspace) for 2 minutes. \(nothing)", kind: .failed(again: true))
     }
 }
 
-/// A tab's drops: one runs at a time and the rest wait in order, so one strip can say them
-/// truthfully. What it says (``said``) is the running drop once it has run for `quiet` (a drop that
-/// lands sooner with nothing skipped says nothing: its rows appearing are its word), else the oldest
-/// drop that did not land whole, which stays until it is closed or sent again, else the last one
-/// landed, for `holds`. Both waits are `sleep`'s, so a test owns them.
+extension DropRequest {
+    /// What a terminal's drop is said to be doing while it runs.
+    fileprivate var doing: String {
+        folder == nil ? "Uploading \(count)" : "Copying"
+    }
+
+    /// What a terminal's drop is said to have uploaded: its one item by the name it has on this
+    /// device, or how many.
+    fileprivate var uploaded: String {
+        sources.count == 1 ? Self.own(sources[0]).shown : count
+    }
+
+    private var count: String {
+        sources.count == 1 ? "1 file" : "\(sources.count.formatted()) files"
+    }
+}
+
+/// A tab's drops, into its folders and its terminals alike: one runs at a time and the rest wait in
+/// order, so one strip can say them truthfully and a terminal is given its paths in the order they
+/// were dropped, each after its own upload (``onLanded``, before the next drop starts). What it says
+/// (``said``) is the running drop once it has run for `quiet` (a drop into a folder that lands
+/// sooner with nothing skipped says nothing: its rows appearing are its word; one into a terminal
+/// always says where it went), else the oldest drop that did not land whole, which stays until it is
+/// closed or sent again, else the last one landed, for `holds`. Both waits are `sleep`'s, so a test
+/// owns them.
 @MainActor
 public final class Drops {
     public var onChange: @MainActor () -> Void = {}
+    /// A drop is in place, each of its items under the name it has now.
+    public var onLanded: @MainActor (DropRequest, [FileName]) -> Void = { _, _ in }
 
     private let start: @MainActor (DropRequest) -> FileDrop
     private let quiet: Duration
@@ -107,7 +174,7 @@ public final class Drops {
     }
 
     public var said: DropSaid? {
-        if let running, running.shown { return .copying(running.progress, to: running.request.place, waiting: waiting.count) }
+        if let running, running.shown { return .copying(running.request, running.progress, waiting: waiting.count) }
         return failed.first?.said ?? done?.said
     }
 
@@ -127,6 +194,12 @@ public final class Drops {
         guard let again = failed.first?.again else { return }
         failed.removeFirst()
         add(again)
+    }
+
+    /// Says `words` as a drop that was never sent: it stays until closed.
+    public func refuse(_ words: String) {
+        failed.append((DropSaid(words: words, kind: .failed(again: false)), nil))
+        onChange()
     }
 
     /// The failure said is read: the next thing to say takes its place.
@@ -169,17 +242,23 @@ public final class Drops {
         guard let ran = running, ran.run == run else { return }
         running = nil
         switch outcome {
-        case let .landed(_, skipped):
-            if ran.shown || skipped > 0 { hold(.copied(ran.progress?.totalItems, to: ran.request.place, skipped: skipped), run) }
-        case let .unflushed(_, _, message), let .unsure(_, _, message):
+        case let .landed(names, skipped):
+            if ran.shown || skipped > 0 || ran.request.folder == nil { hold(.copied(ran.request, ran.progress, skipped: skipped), run) }
+            onLanded(ran.request, names)
+        case let .unflushed(names, _, message):
             failed.append((DropSaid(words: message, kind: .failed(again: false)), nil))
-        case let .partly(_, _, rest, message):
+            onLanded(ran.request, names)
+        case let .unsure(_, _, message):
+            failed.append((DropSaid(words: message, kind: .failed(again: false)), nil))
+        case let .partly(_, names, rest, message):
             failed.append((DropSaid(words: message, kind: .failed(again: true)), ran.request.only(rest)))
+            onLanded(ran.request, names)
+        case let .refused(.known(.tooLarge), message):
+            failed.append((DropSaid(words: message, kind: .failed(again: false)), nil))
         case let .refused(_, message), let .failed(message):
             failed.append((DropSaid(words: message, kind: .failed(again: true)), ran.request))
         case .lost:
-            let words = "Lost \(ran.request.workspace) for 2 minutes. Nothing was added to \(ran.request.place)."
-            failed.append((DropSaid(words: words, kind: .failed(again: true)), ran.request))
+            failed.append((.lost(ran.request), ran.request))
         case .cancelled:
             break
         }

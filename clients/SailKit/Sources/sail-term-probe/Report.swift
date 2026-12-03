@@ -4,7 +4,7 @@ import SailSurface
 import SailTerminal
 
 /// What a probe run leaves as evidence: each step and how it went, the latency numbers and the
-/// budgets they are held to, each upload, and every ticket the run asked for, one per connection to
+/// budgets they are held to, and every ticket the run asked for, one per connection to
 /// the host. Never a byte of the terminal, a ticket or a token.
 struct Report: Encodable {
     var steps: [StepResult]
@@ -13,7 +13,6 @@ struct Report: Encodable {
     var budgets: [Budget]
     /// What the bench measured, frame by frame, beside its budgets: none for a scripted run.
     var samples: [BenchSeries]? = nil
-    var uploads: [UploadResult] = []
     var connections: [String] = []
 
     var passed: Bool {
@@ -21,7 +20,7 @@ struct Report: Encodable {
     }
 
     private enum Keys: String, CodingKey {
-        case passed, steps, latency, droppedInputs, budgets, samples, uploads, connections
+        case passed, steps, latency, droppedInputs, budgets, samples, connections
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -32,7 +31,6 @@ struct Report: Encodable {
         try fields.encodeIfPresent(droppedInputs, forKey: .droppedInputs)
         try fields.encode(budgets, forKey: .budgets)
         try fields.encodeIfPresent(samples, forKey: .samples)
-        try fields.encode(uploads, forKey: .uploads)
         try fields.encode(connections, forKey: .connections)
     }
 
@@ -42,16 +40,6 @@ struct Report: Encodable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(self).write(to: URL(filePath: path))
     }
-}
-
-/// One file uploaded: where the host stored it, its size and digest, how long it took, and the echo
-/// of each key typed while it went, in milliseconds.
-struct UploadResult: Encodable {
-    var path: String
-    var bytes: Int
-    var sha256: String
-    var milliseconds: Double
-    var keyEchoes: [Double]
 }
 
 struct StepResult: Encodable {

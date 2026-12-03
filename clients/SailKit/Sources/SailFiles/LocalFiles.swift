@@ -55,7 +55,7 @@ public final class LocalFiles: FilesSource {
     /// workspaces may hold one file (Home, and a folder in it).
     static let writer = DispatchQueue(label: "sh.standardapplied.sail.files.local.write")
     /// How old a save's temporary is before a later save in its folder removes it, as the runner's
-    /// (`UploadCopy.SCRIPT`'s patience): far past any save, so only one left by an app that ended
+    /// (`FileScripts.Place.CONTAINERS`' patience): far past any save, so only one left by an app that ended
     /// mid-save goes.
     static let staleSeconds: Int64 = 120
     private let state = Mutex(State())

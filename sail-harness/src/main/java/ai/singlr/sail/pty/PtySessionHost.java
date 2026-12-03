@@ -48,7 +48,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
@@ -215,7 +214,6 @@ public final class PtySessionHost implements AutoCloseable {
   private final PtyIdentity.Resolver identity;
   private final PtyAdmission admission;
   private final PtyEvents events;
-  private final PtyUploads uploads;
   private final FileScripts files;
   private final Drops drops;
   private final Set<String> droppedInto = ConcurrentHashMap.newKeySet();
@@ -426,7 +424,6 @@ public final class PtySessionHost implements AutoCloseable {
         limits,
         handoff,
         network,
-        PtyUploads.intoContainers(),
         FileScripts.ofContainers());
   }
 
@@ -441,9 +438,7 @@ public final class PtySessionHost implements AutoCloseable {
       Limits limits,
       Handoff handoff,
       Network network,
-      PtyUploads uploads,
       FileScripts files) {
-    this.uploads = uploads;
     this.drops =
         new Drops(
             Drops.RESUMABLE,
@@ -617,6 +612,9 @@ public final class PtySessionHost implements AutoCloseable {
       return e.getMessage();
     }
     sessions.put(name, PtySession.resume(meta, events, pty, journal, files, handoff.store()));
+    if (!meta.origin().workspace().isBlank()) {
+      droppedInto.add(meta.origin().instance() + "/" + name);
+    }
     log("adopted", meta.origin().ownerFde(), name, "instance " + meta.origin().instanceId());
     return null;
   }
@@ -818,8 +816,6 @@ public final class PtySessionHost implements AutoCloseable {
     var bound = admission.bound();
     var principal = who.fde();
     String opened = null;
-    PtyUploads.Upload upload = null;
-    Consumer<PtyMessage> replies = msg -> reply(channel, msg);
     var me = new Admitted(channel, admission.credential(), who);
     admitted.add(me);
     Served files;
@@ -930,39 +926,11 @@ public final class PtySessionHost implements AutoCloseable {
                 attached.takeWrite(subscriberId, who.fde());
               }
             }
-            case PtyMessage.PutBegin m -> {
-              if (attached == null) {
-                reply(channel, new PtyMessage.Err("Attach before uploading."));
-              } else if (upload != null && !upload.over()) {
-                reply(channel, new PtyMessage.PutRefused(m.id(), PtyMessage.PutRefusal.FAILED, 0));
-              } else {
-                upload = uploads.begin(m, attached, subscriberId, replies);
-              }
-            }
             case PtyMessage.PutChunk m when files != null -> files.connection().chunk(m);
             case PtyMessage.PutEnd m when files != null -> files.connection().end(m);
             case PtyMessage.PutCancel m when files != null ->
                 files.connection().cancel(new PtyMessage.FilesCancel(m.id()));
-            case PtyMessage.PutChunk m -> {
-              if (!uploads.chunk(upload, m, replies)) {
-                upload = null;
-              }
-            }
-            case PtyMessage.PutEnd m -> {
-              if (upload != null && upload.id() == m.id()) {
-                uploads.end(upload, m, replies);
-                upload = null;
-              }
-            }
-            case PtyMessage.PutCancel m -> {
-              if (upload != null && upload.id() == m.id()) {
-                uploads.discard(upload);
-                upload = null;
-              }
-            }
             case PtyMessage.Detach m -> {
-              uploads.discard(upload);
-              upload = null;
               if (attached != null) {
                 attached.detach(subscriberId);
                 attached = null;
@@ -1040,7 +1008,6 @@ public final class PtySessionHost implements AutoCloseable {
         files.connection().close();
         unserve(files);
       }
-      uploads.discard(upload);
       if (attached != null) {
         attached.detach(subscriberId);
       }
@@ -1485,8 +1452,9 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   /**
-   * Where a drop on files connection {@code files} is served: a session it lands in must be live,
-   * in the connection's workspace, and one its person may attach.
+   * Where a drop on files connection {@code files} is served: a session it lands in must be live
+   * (one that ended just now is attached still, but gets no folder nothing would remove), in the
+   * connection's workspace, and one its person may attach.
    */
   private Drops.Place dropPlace(SocketChannel channel, Served files) {
     var container = files.connection().container();
@@ -1497,13 +1465,14 @@ public final class PtySessionHost implements AutoCloseable {
           var session = sessions.get(name);
           var landed =
               session != null
+                  && session.live()
                   && session.origin().project().equals(files.project())
                   && session.origin().workspace().equals(files.workspace())
                   && attachRefusal(name, session, files.who()) == null;
           if (landed) {
             droppedInto.add(container + "/" + name);
           }
-          return landed;
+          return landed && session.live();
         },
         message -> reply(channel, message));
   }
@@ -1533,7 +1502,11 @@ public final class PtySessionHost implements AutoCloseable {
             });
   }
 
-  /** Removes session {@code origin}'s drops folder, when a drop landed in it, as the dev user. */
+  /**
+   * Removes session {@code origin}'s drops folder as the dev user, when a drop landed in it or may
+   * have before this host adopted it: what a predecessor admitted is not remembered, so an adopted
+   * session's end always asks, and a folder that was never made is no failure.
+   */
   private void forgetDrops(PtySession.Origin origin) {
     var container = origin.instance();
     if (!droppedInto.remove(container + "/" + origin.name())) {
@@ -1548,7 +1521,10 @@ public final class PtySessionHost implements AutoCloseable {
                       container,
                       FileScripts.REMOVE,
                       files.home() + "/" + DropStage.DROPS + "/" + origin.name())) {
-                var unused = removing.status();
+                var status = removing.status();
+                if (status != 0 && status != FileScripts.NOT_FOUND) {
+                  log("drops-forget-failed", origin.ownerFde(), container, "status " + status);
+                }
               } catch (IOException unreachable) {
                 log("drops-forget-failed", origin.ownerFde(), container, "unreachable");
               }
@@ -1556,13 +1532,12 @@ public final class PtySessionHost implements AutoCloseable {
   }
 
   /**
-   * What the host does as a session ends: its uploads and drops leave its container, and an agent's
-   * login file, should its wrapper never have read it (a profile that never returned, a kill, a
-   * stop in that window), is withdrawn.
+   * What the host does as a session ends: its drops leave its container, and an agent's login file,
+   * should its wrapper never have read it (a profile that never returned, a kill, a stop in that
+   * window), is withdrawn.
    */
   private void ended(PtySession.Origin origin) {
     forgetDrops(origin);
-    uploads.ended(origin);
     if (!origin.agent().none() && !origin.agent().inside()) {
       withdraw(origin.instance(), SessionLogin.file(origin.instanceId()));
     }
@@ -1692,13 +1667,6 @@ public final class PtySessionHost implements AutoCloseable {
               started == null ? folder.command(m.command()) : started.shown(),
               m.workspace(),
               m.agent());
-      uploads.sweep(
-          origin,
-          () ->
-              sessions.values().stream()
-                  .filter(PtySession::live)
-                  .map(live -> live.origin().instanceId())
-                  .toList());
       var env = childEnv(room, version);
       env.putAll(folder.env());
       var argv = new ArrayList<>(handoff.shim().apply(files.exit()));
@@ -2433,14 +2401,12 @@ public final class PtySessionHost implements AutoCloseable {
    * command ignoring its hangup is sent {@code SIGTERM} 1 s into its ending and, still ignoring
    * that, killed with everything under its shim 5 s later; the shim then has up to 5 s to exit
    * before it is killed too, 12 s into the stop; the record may wait up to 5 s on a busy database,
-   * and the senders get 1 s, so the slowest ending short of a busy database ends 13 s in. The
-   * upload removals get what is left after them, never more than {@link UploadCleanup#CLOSING}. An
-   * ending or a removal still running at the deadline is said in the log and left.
+   * and the senders get 1 s, so the slowest ending short of a busy database ends 13 s in. An ending
+   * still running at the deadline is said in the log and left.
    */
   public void stop(String reason) {
     var deadline = network.clock().getAsLong() + STOPPING.toNanos();
     endSessions(reason, deadline);
-    uploads.close(Duration.ofNanos(deadline - network.clock().getAsLong()));
   }
 
   private synchronized void endSessions(String reason, long deadline) {
@@ -2468,13 +2434,12 @@ public final class PtySessionHost implements AutoCloseable {
 
   /**
    * Closes the host, then, outside its lock, which the threads it waits for may need, ends the
-   * connections still open and waits for the upload removals its sessions started.
+   * connections still open.
    */
   @Override
   public void close() {
     closeSessions();
     endConnections();
-    uploads.close(UploadCleanup.CLOSING);
   }
 
   private synchronized void closeSessions() {

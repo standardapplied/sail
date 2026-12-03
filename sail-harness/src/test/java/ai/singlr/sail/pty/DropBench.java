@@ -138,15 +138,7 @@ final class DropBench {
               runs.add(process);
               return process;
             },
-            new UploadCopy.Place(
-                container -> List.of(),
-                container -> List.of(),
-                "/unused",
-                "0",
-                "1000",
-                "1000",
-                List.of(),
-                Duration.ofSeconds(20)),
+            new FileScripts.Place(container -> List.of(), Duration.ofSeconds(20)),
             home.toString());
     return new Drops(
         resumable,

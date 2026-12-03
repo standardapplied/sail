@@ -56,7 +56,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -208,12 +207,6 @@ class PtySessionHostTest {
 
   private PtySessionHost startHost(PtySessionHost.Limits limits, PtySessionHost.Handoff handoff)
       throws IOException {
-    return startHost(limits, handoff, PtyUploads.intoContainers());
-  }
-
-  private PtySessionHost startHost(
-      PtySessionHost.Limits limits, PtySessionHost.Handoff handoff, PtyUploads uploads)
-      throws IOException {
     host =
         new PtySessionHost(
             dir.resolve("host.sock"),
@@ -256,7 +249,6 @@ class PtySessionHostTest {
             limits,
             handoff,
             network,
-            uploads,
             FileScripts.ofContainers());
     hosts.add(host);
     host.start();
@@ -325,54 +317,6 @@ class PtySessionHostTest {
           "the host ended the connection");
     }
     ClosesWhatItOpens.assertClosed("a host and the TCP connection it served", before);
-  }
-
-  /**
-   * A stop waits for the upload removals its sessions' endings started, but only until {@link
-   * UploadCleanup#CLOSING}: one that never returns is said in the log and left, so the host still
-   * stops within the time its unit gives it.
-   */
-  @Test
-  void aStopLeavesAnUploadRemovalThatNeverReturnsOnceItsDeadlinePasses() throws Exception {
-    endingLeavesUploadRemovalsThatNeverReturn(
-        1,
-        UploadCleanup.CLOSING.plusSeconds(5),
-        ending -> ending.stop("stopping"),
-        "1 removal(s) or sweep(s) still running after 5000 ms");
-  }
-
-  /** So does a close. */
-  @Test
-  void aCloseLeavesAnUploadRemovalThatNeverReturnsOnceItsDeadlinePasses() throws Exception {
-    endingLeavesUploadRemovalsThatNeverReturn(
-        1,
-        UploadCleanup.CLOSING.plusSeconds(5),
-        PtySessionHost::close,
-        "1 removal(s) or sweep(s) still running after 5000 ms");
-  }
-
-  /**
-   * Every wait of a stop draws from one deadline, 14 s after it begins: its sessions' endings took
-   * 13 s of it (files told in a second, a session ignoring its hangup and {@code SIGTERM} 6 s, its
-   * shim not exiting 5 s more, then its senders 1 s), so the upload removals, two of them hung, get
-   * the second left between them, not {@link UploadCleanup#CLOSING} each.
-   */
-  @Test
-  void aStopDrawsEveryWaitFromOneDeadline() throws Exception {
-    var ended = new AtomicInteger();
-    whenEnded =
-        () -> {
-          if (ended.incrementAndGet() == 2) {
-            now.addAndGet(Duration.ofSeconds(13).toNanos());
-          }
-        };
-    network = clocked(now::get);
-
-    endingLeavesUploadRemovalsThatNeverReturn(
-        2,
-        UploadCleanup.CLOSING,
-        ending -> ending.stop("stopping"),
-        "2 removal(s) or sweep(s) still running after 1000 ms");
   }
 
   /**
@@ -506,37 +450,6 @@ class PtySessionHostTest {
       latch.await();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-    }
-  }
-
-  private void endingLeavesUploadRemovalsThatNeverReturn(
-      int sessions, Duration within, Consumer<PtySessionHost> ending, String left)
-      throws Exception {
-    var never = new CountDownLatch(1);
-    var copies =
-        new UploadCopy(
-            command -> {
-              if (command.contains(UploadCleanup.REMOVE)) {
-                awaitQuietly(never);
-              }
-              throw new IOException("no container here");
-            },
-            UploadCopy.Place.CONTAINERS);
-    try (var log = new LogCapture()) {
-      startHost(
-          PtySessionHost.Limits.DEFAULTS,
-          PtySessionHost.Handoff.NONE,
-          new PtyUploads(copies, origin -> PtyUploads.Target.own("box"), PtyUploads.SYSTEM_TIMER));
-      try (var channel = connect()) {
-        for (var i = 1; i <= sessions; i++) {
-          create(channel, "mine-" + i, "");
-        }
-      }
-
-      assertTimeoutPreemptively(within, () -> ending.accept(host), "it ends in time");
-      assertTrue(log.awaitLine("upload-cleanup-left").contains(left));
-    } finally {
-      never.countDown();
     }
   }
 

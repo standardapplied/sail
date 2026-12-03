@@ -9,7 +9,8 @@ import SailTerminalWire
 /// The items of a drop as this device holds them, walked depth-first, as the runner takes a tree: each
 /// top-level item, and a folder's entries right after it, in byte order. A link is skipped and
 /// counted, never followed; so is anything that is neither a file nor a folder; a `.DS_Store` is
-/// never sent; every name is sent NFC. The walk is made again for each pass (the totals, the
+/// never sent; every name is sent NFC, a top-level item under the name it was given (``names``). The
+/// walk is made again for each pass (the totals, the
 /// stream, a resume) rather than held, so a drop holds one folder's names at a time however many
 /// items it has.
 struct DropWalk: Sendable {
@@ -45,13 +46,19 @@ struct DropWalk: Sendable {
     }
 
     let sources: [String]
+    /// The name each of ``sources`` is sent under: its own on this device unless another was given.
+    let names: [String]
+
+    init(sources: [String], names: [String]? = nil) {
+        self.sources = sources
+        self.names = names ?? sources.map { Self.sent(($0 as NSString).lastPathComponent) }
+    }
 
     /// Every entry in order, `visit` asked of each until it answers false: how many were skipped.
     @discardableResult
     func walk(_ visit: (Item) throws -> Bool) throws -> Int {
         var skipped = 0
-        for source in sources {
-            let name = Self.sent((source as NSString).lastPathComponent)
+        for (source, name) in zip(sources, names) {
             guard try walk(source, as: name, top: true, skipped: &skipped, visit) else { break }
         }
         return skipped

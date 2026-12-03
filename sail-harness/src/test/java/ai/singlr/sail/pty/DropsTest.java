@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -604,11 +605,13 @@ class DropsTest {
         List.of(),
         FilesRefusal.NOT_PERMITTED,
         "A drop into a session lands in a live session of your own.");
+    var dropped =
+        IntStream.rangeClosed(0, DropDeclared.SESSION_ITEMS).mapToObj(n -> "item" + n).toList();
     bench.assertRefused(
-        new PtyMessage.DropBegin("", "mine", DropDeclared.SESSION_ITEMS + 1, 0, List.of("a")),
+        new PtyMessage.DropBegin("", "mine", dropped.size(), 0, dropped),
         List.of(),
         FilesRefusal.TOO_LARGE,
-        "A drop holds 1 to 32 items.");
+        "A drop into a session holds up to 32 items.");
     bench.assertRefused(
         new PtyMessage.DropBegin("", "mine", 1, DropDeclared.SESSION_BYTES + 1, List.of("a")),
         List.of(),
@@ -636,6 +639,14 @@ class DropsTest {
   void theDeclaredLimitsHoldAtTheirEdges() throws Exception {
     assertStaged(into(bench.workspace, DropDeclared.ITEMS, 0, "a"));
     assertStaged(new PtyMessage.DropBegin("", "mine", 1, DropDeclared.SESSION_BYTES, List.of("a")));
+    assertStaged(new PtyMessage.DropBegin("", "mine", 41, 0, List.of("a folder of forty files")));
+    assertStaged(
+        new PtyMessage.DropBegin(
+            "",
+            "mine",
+            DropDeclared.SESSION_ITEMS,
+            0,
+            IntStream.range(0, DropDeclared.SESSION_ITEMS).mapToObj(n -> "item" + n).toList()));
     assertStaged(into(bench.workspace, 1, 0, "n".repeat(DropDeclared.NAME_BYTES)));
     bench.assertRefused(
         into(bench.workspace, 0, 0, "a"),

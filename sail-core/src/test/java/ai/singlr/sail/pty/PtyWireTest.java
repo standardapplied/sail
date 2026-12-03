@@ -120,14 +120,11 @@ class PtyWireTest {
   }
 
   @Test
-  void everyUploadFrameSurvivesTheWireWithItsEdgeValues() throws Exception {
+  void everyFrameOfASavesBytesSurvivesTheWireWithItsEdgeValues() throws Exception {
     var chunk = new byte[64 << 10];
     chunk[chunk.length - 1] = (byte) 255;
     var sha = new byte[32];
     sha[0] = 1;
-    assertEquals(
-        new PtyMessage.PutBegin(0, "", Long.MAX_VALUE),
-        roundTrip(new PtyMessage.PutBegin(0, "", Long.MAX_VALUE)));
     var sent = (PtyMessage.PutChunk) roundTrip(new PtyMessage.PutChunk(-1, Long.MAX_VALUE, chunk));
     assertEquals(-1, sent.id());
     assertEquals(Long.MAX_VALUE, sent.offset());
@@ -137,12 +134,18 @@ class PtyWireTest {
     assertArrayEquals(sha, end.sha256());
     assertEquals(new PtyMessage.PutCancel(3), roundTrip(new PtyMessage.PutCancel(3)));
     assertEquals(new PtyMessage.PutAck(3, 65536), roundTrip(new PtyMessage.PutAck(3, 65536)));
-    assertEquals(
-        new PtyMessage.PutStored(3, "/tmp/sail-paste/i/1-a.png"),
-        roundTrip(new PtyMessage.PutStored(3, "/tmp/sail-paste/i/1-a.png")));
-    for (var kind : PtyMessage.PutRefusal.values()) {
-      assertEquals(
-          new PtyMessage.PutRefused(3, kind, 7), roundTrip(new PtyMessage.PutRefused(3, kind, 7)));
+  }
+
+  /**
+   * The in-band terminal upload's own frames (begin 12, stored 36, refused 37) are no frames of the
+   * wire: their numbers name nothing, whatever follows them.
+   */
+  @Test
+  void theTerminalUploadsFramesAreNoLongerFramesOfTheWire() {
+    for (var type : new byte[] {12, 36, 37}) {
+      var frame = ByteBuffer.allocate(64).put(type).putInt(7).putInt(0).putLong(0);
+      var refused = assertThrows(PtyWire.Corrupt.class, () -> readPayload(frame));
+      assertTrue(refused.getMessage().contains(Byte.toString(type)), refused.getMessage());
     }
   }
 
@@ -340,7 +343,6 @@ class PtyWireTest {
             PtyMessage.FilesCreate.class,
             PtyMessage.FilesMove.class,
             PtyMessage.FilesRemove.class,
-            PtyMessage.PutBegin.class,
             PtyMessage.PutChunk.class,
             PtyMessage.PutEnd.class,
             PtyMessage.PutCancel.class,
@@ -380,7 +382,7 @@ class PtyWireTest {
       var empty = (PtyMessage.Answer) emptyOf(type);
       assertEquals(!notLastWhenEmpty.contains(type), empty.last(), type.getSimpleName());
     }
-    assertEquals(12, answers, "every answer frame was walked");
+    assertEquals(10, answers, "every answer frame was walked");
     assertTrue(
         !new PtyMessage.FilesChangeList(1, 0, "/r", "b", "", List.of(), List.of(), false, true)
             .last());
@@ -507,22 +509,6 @@ class PtyWireTest {
     assertEquals("Corrupt pty frame: a files refusal of kind 'rude'.", refused.getMessage());
     assertEquals("not_a_folder", PtyMessage.FilesRefusal.NOT_A_FOLDER.wire());
     assertEquals("", PtyMessage.FileKind.NONE.wire());
-  }
-
-  @Test
-  void anUploadRefusalIsOneTheWireNamesOrRefused() {
-    var unknown = ByteBuffer.allocate(64);
-    unknown
-        .putInt(1 + 4 + 4 + 4 + 8)
-        .put((byte) 37)
-        .putInt(3)
-        .putInt(4)
-        .put("rude".getBytes(StandardCharsets.UTF_8))
-        .putLong(0)
-        .flip();
-    var refused = assertThrows(IOException.class, () -> PtyWire.read(channelOf(unknown)));
-    assertTrue(refused.getMessage().contains("'rude'"), refused.getMessage());
-    assertEquals("shared_container", PtyMessage.PutRefusal.SHARED_CONTAINER.wire());
   }
 
   @Test
@@ -815,13 +801,13 @@ class PtyWireTest {
 
     var v2 = pipe();
     var v2Reply = pipe();
-    v2.sink().write(ByteBuffer.wrap("SAILPTY8".getBytes(StandardCharsets.US_ASCII)));
+    v2.sink().write(ByteBuffer.wrap("SAILPTY9".getBytes(StandardCharsets.US_ASCII)));
     var skew =
         assertThrows(IOException.class, () -> PtyWire.handshake(v2.source(), v2Reply.sink()));
     assertEquals(
-        "Peer is not speaking sail pty protocol v9; refusing the connection.",
+        "Peer is not speaking sail pty protocol v10; refusing the connection.",
         skew.getMessage(),
-        "a v8 peer, which knows no drop frames, is refused by name");
+        "a v9 peer, which still sends the terminal upload's frames, is refused by name");
   }
 
   @Test

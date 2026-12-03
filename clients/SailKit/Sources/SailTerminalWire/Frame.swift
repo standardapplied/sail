@@ -1,6 +1,6 @@
 import SailAPI
 
-/// One message of the `SAILPTY9` terminal protocol, in either direction: the host's `PtyMessage`.
+/// One message of the `SAILPT10` terminal protocol, in either direction: the host's `PtyMessage`.
 /// The client sends the requests and receives the notifications; both are modelled so every frame
 /// round-trips through ``FrameCodec``.
 public enum Frame: Equatable, Sendable {
@@ -33,22 +33,15 @@ public enum Frame: Equatable, Sendable {
     /// A ticket request refused: what kind of refusal, what happened, and its remedy as words and
     /// commands, kept apart.
     case ticketRefused(kind: Open<TicketRefusal>, reason: String, remedy: [RemedyPart])
-    /// Begins upload `id` of a file of `size` bytes named `name` into the attached session; the
-    /// host chooses where it is stored, from the name reduced to characters a shell takes as they
-    /// are.
-    case putBegin(id: Int32, name: String, size: Int64)
-    /// The bytes of upload `id` from `offset`, at most 64 KiB of them: the host's bound.
+    /// The bytes of save `id` (``filesWrite(id:path:base:seen:size:)``) from `offset`, at most 64 KiB
+    /// of them: the host's bound.
     case putChunk(id: Int32, offset: Int64, bytes: [UInt8])
-    /// Upload `id` is all sent; `sha256` is the digest of its bytes, which the host checks.
+    /// Save `id` is all sent; `sha256` is the digest of its bytes, which the host checks.
     case putEnd(id: Int32, sha256: [UInt8])
-    /// Upload `id`, its end not yet sent, is abandoned: the host keeps nothing of it.
+    /// Save `id`, its end not yet sent, is abandoned: the host keeps nothing of it.
     case putCancel(id: Int32)
-    /// The host holds the first `received` bytes of upload `id`: the client's window moves on.
+    /// The host holds the first `received` bytes of save `id`: the client's window moves on.
     case putAck(id: Int32, received: Int64)
-    /// Upload `id` is stored at `path`, in the session's own workspace.
-    case putStored(id: Int32, path: String)
-    /// Upload `id` refused: its kind and the bound it met, zero when none; the client words it.
-    case putRefused(id: Int32, kind: Open<UploadRefusal.Kind>, limit: Int64)
     /// Ends every live session in workspace `workspace` of `project`, and every files connection to
     /// it; only the host's dispatch authority sends it.
     case yieldWorkspace(project: String, workspace: String, reason: String, record: String)

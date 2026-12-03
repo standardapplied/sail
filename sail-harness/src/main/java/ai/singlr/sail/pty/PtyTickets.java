@@ -55,12 +55,12 @@ final class PtyTickets {
      * Why {@code message} lies outside this ticket, on a connection that opened {@code opened} and
      * holds the write token of {@code writing} (null for none), or null when it does not: an open
      * ticket creates one session in its project and attaches to that session; an attach ticket
-     * attaches to its session; either then writes, resizes, takes the write token, uploads into the
-     * session it attached and detaches, ends its own session while it holds that session's write
-     * token, and does nothing else. A files ticket lists, stats, reads, watches, saves (its bytes
-     * sent as an upload's are), makes, moves and removes the files of its workspace, says what
-     * changed in it since {@code HEAD} and one file's change, opens or resumes a drop into it
-     * ({@link Drops}, which then reads the connection's frames itself), and does nothing else.
+     * attaches to its session; either then writes, resizes, takes the write token and detaches,
+     * ends its own session while it holds that session's write token, and does nothing else. A
+     * files ticket lists, stats, reads, watches, saves, makes, moves and removes the files of its
+     * workspace, says what changed in it since {@code HEAD} and one file's change, opens or resumes
+     * a drop into it ({@link Drops}, which then reads the connection's frames itself), and does
+     * nothing else.
      */
     @Override
     public PtyMessage.Err refusal(PtyMessage message, String opened, String writing) {
@@ -109,10 +109,6 @@ final class PtyTickets {
             case PtyMessage.Resize m -> true;
             case PtyMessage.TakeWrite m -> true;
             case PtyMessage.Detach m -> true;
-            case PtyMessage.PutBegin m -> true;
-            case PtyMessage.PutChunk m -> true;
-            case PtyMessage.PutEnd m -> true;
-            case PtyMessage.PutCancel m -> true;
             default -> false;
           };
       return covered

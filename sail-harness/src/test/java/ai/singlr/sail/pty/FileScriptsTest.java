@@ -89,14 +89,8 @@ class FileScriptsTest {
       java.util.function.UnaryOperator<String> edit,
       java.util.function.UnaryOperator<Process> started) {
     var place =
-        new UploadCopy.Place(
-            container -> List.of("incus", "exec", container, "--"),
+        new FileScripts.Place(
             container -> List.of("incus", "exec", container, "--user", "1000", "--"),
-            "/unused",
-            "0",
-            "1000",
-            "1000",
-            List.of(),
             Duration.ofSeconds(10));
     return new FileScripts(
         command -> {

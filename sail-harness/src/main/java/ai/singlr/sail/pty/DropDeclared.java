@@ -25,8 +25,12 @@ final class DropDeclared {
   /** The most items a drop into a folder makes. */
   static final long ITEMS = 100_000;
 
-  /** The most items and bytes a drop into a session's drops folder carries. */
-  static final long SESSION_ITEMS = 32;
+  /**
+   * The most top-level items, what a person dropped or pasted, and the most bytes a drop into a
+   * session's drops folder carries: a folder is one item whatever it holds, what it holds bounded
+   * by the bytes and by {@link #ITEMS}.
+   */
+  static final int SESSION_ITEMS = 32;
 
   static final long SESSION_BYTES = 256L << 20;
 
@@ -47,15 +51,18 @@ final class DropDeclared {
   }
 
   /**
-   * Checks {@code begin}'s counts and names: 1 to {@link #ITEMS} items, or {@link #SESSION_ITEMS}
-   * and {@link #SESSION_BYTES} into a session; its top-level items each a name Sail makes, none
-   * twice, no more of them than items.
+   * Checks {@code begin}'s counts and names: 1 to {@link #ITEMS} items, into a session no more than
+   * {@link #SESSION_ITEMS} of them top-level nor more than {@link #SESSION_BYTES}; its top-level
+   * items each a name Sail makes, none twice, no more of them than items.
    */
   static DropDeclared of(PtyMessage.DropBegin begin) throws Drop.Refused {
     var session = !begin.session().isBlank();
-    var most = session ? SESSION_ITEMS : ITEMS;
-    if (begin.items() < 1 || begin.items() > most || begin.bytes() < 0) {
-      throw new Drop.Refused(FilesRefusal.TOO_LARGE, "A drop holds 1 to " + most + " items.");
+    if (begin.items() < 1 || begin.items() > ITEMS || begin.bytes() < 0) {
+      throw new Drop.Refused(FilesRefusal.TOO_LARGE, "A drop holds 1 to " + ITEMS + " items.");
+    }
+    if (session && begin.tops().size() > SESSION_ITEMS) {
+      throw new Drop.Refused(
+          FilesRefusal.TOO_LARGE, "A drop into a session holds up to " + SESSION_ITEMS + " items.");
     }
     if (session && begin.bytes() > SESSION_BYTES) {
       throw new Drop.Refused(FilesRefusal.TOO_LARGE, "A drop into a session holds up to 256 MB.");

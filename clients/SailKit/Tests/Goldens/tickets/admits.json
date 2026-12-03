@@ -4,10 +4,6 @@
     "Detach",
     "Input",
     "Kill",
-    "PutBegin",
-    "PutCancel",
-    "PutChunk",
-    "PutEnd",
     "Resize",
     "TakeWrite"
   ],
@@ -35,10 +31,6 @@
     "Detach",
     "Input",
     "Kill",
-    "PutBegin",
-    "PutCancel",
-    "PutChunk",
-    "PutEnd",
     "Resize",
     "TakeWrite"
   ]
