@@ -26,15 +26,40 @@ final class ScriptedPasskey: PasskeyAuthenticator {
     }
 }
 
-/// The control planes a drive reaches: the kit's recorded one at `good`, and one at any other
-/// address that never answers.
+/// The control planes a drive reaches: the kit's recorded one at `good`, its chats answered by the
+/// kit's chat server, and one at any other address that never answers.
 enum Planes {
     static let good = "http://100.84.93.13:7443", down = "http://100.84.93.14:7443"
     static let recorded = ["health", "passkey-login-start", "passkey-login-finish", "passkey-register-start", "whoami", "projects", "workspaces-three", "workspace-sessions-chats"]
+    /// The chats dock's recorded listing names, each as the server recorded it: one whose turn
+    /// failed, one waiting on the person, one with a turn open.
+    static let failed = "00000000-0000-7000-8000-000000000017", needsYou = "00000000-0000-7000-8000-000000000019", working = "00000000-0000-7000-8000-000000000020"
 
-    static func connect() throws -> @Sendable (ControlPlane) -> any Transport {
-        let answering = RecordedServer(try recorded.map { try Exchange($0) }), silent = RecordedServer([])
+    static func chats() throws -> ChatDesk {
+        try ChatDesk("chat-items-listed-error", "chat-items-listed-your-turn", "chat-items-listed-needs-you", "chat-items-listed-working", person: "uday")
+    }
+
+    static func connect(chats: ChatDesk) throws -> @Sendable (ControlPlane) -> any Transport {
+        let answering = Answering(recorded: RecordedServer(try recorded.map { try Exchange($0) }), chats: chats), silent = RecordedServer([])
         let good = try ControlPlane(address: good)
         return { $0 == good ? answering : silent }
+    }
+}
+
+/// The recorded control plane, a chat's own calls and reads going to the chat server.
+struct Answering: Transport {
+    let recorded: RecordedServer
+    let chats: ChatDesk
+
+    private func answers(_ request: HTTPRequest) -> any Transport {
+        request.path.hasPrefix("/v1/sessions/") ? chats : recorded
+    }
+
+    func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
+        try await answers(request).send(request)
+    }
+
+    func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
+        try await answers(request).open(request)
     }
 }

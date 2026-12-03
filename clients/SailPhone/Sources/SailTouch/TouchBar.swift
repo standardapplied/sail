@@ -24,11 +24,50 @@ public enum TouchBar {
         return stack
     }
 
+    /// What a tab shows over its title, the icon the Mac's rail shows for the same place: one of
+    /// the design's line icons, or the system's symbol of that name where the rail's is a symbol.
+    public enum TabIcon: Equatable, Sendable {
+        case drawn(LineIcon)
+        case symbol(String)
+
+        @MainActor var image: UIImage? {
+            switch self {
+            case let .drawn(icon): Icon.image(icon, side: LineIcon.side)
+            case let .symbol(name): UIImage(systemName: name)
+            }
+        }
+    }
+
+    /// The screens that head the app, a tab each under the system's tab bar: its glass and its
+    /// motion are the system's own, the chosen tab is ink and never the accent, and a tab's count
+    /// of what needs the person is on the accent, as the state mark of each of them is: a call to
+    /// act, not an error.
+    public static func tabs(_ screens: [(screen: UIViewController, title: String, icon: TabIcon)]) -> UITabBarController {
+        let tabs = UITabBarController()
+        tabs.viewControllers = screens.map { tab in
+            tab.screen.tabBarItem = UITabBarItem(title: tab.title, image: tab.icon.image, selectedImage: nil)
+            tab.screen.tabBarItem.badgeColor = .ground { $0.accent }
+            tab.screen.tabBarItem.setBadgeTextAttributes([.foregroundColor: UIColor.ground { $0.onAccent }], for: .normal)
+            return tab.screen
+        }
+        tabs.tabBar.tintColor = .ink { $0.text }
+        tabs.tabBar.unselectedItemTintColor = .ink { $0.textSecondary }
+        return tabs
+    }
+
     /// `control` as an item of a bar, drawn as it is: the system lays none of its glass under it.
     public static func item(_ control: UIControl) -> UIBarButtonItem {
         let item = UIBarButtonItem(customView: control)
         item.hidesSharedBackground = true
         return item
+    }
+
+    /// The person's initial at the trailing end of `screen`'s bar, a tap on it theirs to answer;
+    /// none while no one is signed in.
+    public static func account(_ initial: String?, on screen: UIViewController, type: TouchType, tapped: @escaping @MainActor () -> Void) -> Avatar? {
+        let avatar = initial.map { Avatar($0, type: type, tapped: tapped) }
+        screen.navigationItem.rightBarButtonItem = avatar.map { item($0) }
+        return avatar
     }
 
     /// `screen` as one pushed onto a stack: its title small and centred, its own way back the

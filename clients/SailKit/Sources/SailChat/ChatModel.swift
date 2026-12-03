@@ -30,6 +30,11 @@ public struct ChatModel: Sendable {
     /// Messages this Mac sent whose item has not arrived, and whose words the log has not said
     /// meanwhile: a row already draws those.
     public var sending: [Sending] { outgoing.filter { !$0.heard } }
+    /// The words of the messages sending that wait for no turn: drawn after the rows, until the
+    /// log says them.
+    public var pending: [String] { sending.filter { !$0.queued }.map(\.text) }
+    /// Whether nothing is said yet: no row, no message sending, and the chat not gone.
+    public var blank: Bool { rows.isEmpty && sending.isEmpty && gone == nil }
     /// The rows of the requests held, oldest first.
     public private(set) var held: [Int] = []
     /// The messages this Mac sent that were not taken, in the order sent, until each is dismissed.

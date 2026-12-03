@@ -1,0 +1,188 @@
+import SailChat
+import SailDesign
+import UIKit
+
+public extension TouchType {
+    /// `words` in `font` and `ink`, its lines `line` times the font's size tall: how the
+    /// conversation sets every line it says.
+    func said(_ words: String, _ font: UIFont, _ ink: @escaping @Sendable (Look) -> Tint, line: Double) -> NSMutableAttributedString {
+        NSMutableAttributedString(string: words, attributes: [.font: font, .foregroundColor: UIColor.ink(ink), .paragraphStyle: Self.lines(font, line)])
+    }
+
+    /// Lines `line` times `font`'s size tall, as a multiple of the face's own line: it holds at
+    /// every text size the person chooses.
+    static func lines(_ font: UIFont, _ line: Double) -> NSMutableParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.lineHeightMultiple = line * font.pointSize / font.lineHeight
+        return style
+    }
+
+    /// The ink a line in `tone` is said in.
+    static func ink(_ tone: ChatWords.Tone) -> @Sendable (Look) -> Tint {
+        { look in
+            switch tone {
+            case .error: Tint(look.error)
+            case .needsYou: look.text
+            case .secondary: look.textSecondary
+            case .tertiary: look.textTertiary
+            }
+        }
+    }
+}
+
+/// A person's message: its words as typed, on a quiet card in the conversation's corner at the
+/// trailing side, at most its share of the column wide. Dim while it is sent and not yet in the
+/// chat's log. A long press copies its words.
+@MainActor
+public final class MessageBubble: UIView, UIContextMenuInteractionDelegate {
+    public let words: String
+    private let box = Box(corner: Look.Corner.surface)
+
+    public init(_ words: String, pending: Bool = false, type: TouchType) {
+        self.words = words
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        box.fill = { $0.fillHover }
+        box.edge = { $0.separator }
+        box.alpha = pending ? Look.dim : 1
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.attributedText = type.said(words, type.font(.body), { $0.text }, line: ConversationMeasure.saidLine)
+        label.adjustsFontForContentSizeCategory = true
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.setContentHuggingPriority(.required, for: .horizontal)
+        label.alpha = box.alpha
+        addSubview(box)
+        addSubview(label)
+        let padding = ConversationMeasure.saidPadding
+        NSLayoutConstraint.activate([
+            box.trailingAnchor.constraint(equalTo: trailingAnchor), box.topAnchor.constraint(equalTo: topAnchor), box.bottomAnchor.constraint(equalTo: bottomAnchor),
+            box.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor), box.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: ConversationMeasure.saidShare),
+            label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: padding.x), label.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -padding.x),
+            label.topAnchor.constraint(equalTo: box.topAnchor, constant: padding.y), label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -padding.y),
+        ])
+        addInteraction(UIContextMenuInteraction(delegate: self))
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("MessageBubble is made in code")
+    }
+
+    /// Where the card is drawn, in the bubble's own bounds.
+    public var drawn: CGRect {
+        box.frame
+    }
+
+    public func contextMenuInteraction(_: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard box.frame.contains(location) else { return nil }
+        let words = words
+        return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [UIAction(title: ChatWords.copy) { _ in UIPasteboard.general.string = words }]) })
+    }
+}
+
+/// One quiet line of the conversation: a note, a request folded, a state. Its first words may be
+/// in an ink of their own.
+@MainActor
+public final class QuietLine: UILabel {
+    public init(_ line: ChatLine, type: TouchType) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        numberOfLines = 0
+        let said = type.said(line.words, type.font(.small), TouchType.ink(line.tone), line: ConversationMeasure.quietLine)
+        said.addAttribute(.foregroundColor, value: UIColor.ink(TouchType.ink(line.leadTone)), range: NSRange(location: 0, length: (line.lead as NSString).length))
+        attributedText = said
+        adjustsFontForContentSizeCategory = true
+    }
+
+    public convenience init(_ words: String, _ tone: ChatWords.Tone, type: TouchType) {
+        self.init(ChatLine(words: words, tone: tone), type: type)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("QuietLine is made in code")
+    }
+}
+
+/// One tool call on one line: its words, what it acted on in mono, cut at its tail where the line
+/// is short, and how it ended. As tall as the rows it lists with.
+@MainActor
+public final class ToolLine: UIStackView {
+    public init(words: String, target: String, outcome: String, failed: Bool, type: TouchType) {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        spacing = Look.Space.s
+        alignment = .center
+        let said = type.words(words, .small.weighted(.medium)) { $0.text }
+        let acted = type.code(target) { $0.textSecondary }
+        let ended = type.code(outcome) { failed ? Tint($0.error) : $0.textTertiary }
+        for label in [said, acted, ended] {
+            label.numberOfLines = 1
+            addArrangedSubview(label)
+        }
+        said.setContentHuggingPriority(.required, for: .horizontal)
+        ended.setContentHuggingPriority(.required, for: .horizontal)
+        ended.setContentCompressionResistancePriority(.required, for: .horizontal)
+        acted.lineBreakMode = .byTruncatingTail
+        acted.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        ended.isHidden = outcome.isEmpty
+        let snug = heightAnchor.constraint(equalToConstant: ConversationMeasure.listedRow)
+        /// Just under the words' own resistance to being cut: larger text makes it taller.
+        snug.priority = UILayoutPriority(UILayoutPriority.defaultHigh.rawValue - 1)
+        NSLayoutConstraint.activate([snug, heightAnchor.constraint(greaterThanOrEqualToConstant: ConversationMeasure.listedRow)])
+    }
+
+    @available(*, unavailable)
+    required init(coder _: NSCoder) {
+        fatalError("ToolLine is made in code")
+    }
+}
+
+/// What the turn is doing now, under the last row: the spinner, the open step in its words, what
+/// it acts on in mono, and how long it has run.
+@MainActor
+public final class WorkingLine: UIStackView {
+    private let words: UILabel, target: UILabel, time: UILabel
+
+    public init(type: TouchType) {
+        words = type.words("", .small) { $0.textSecondary }
+        target = type.code { $0.textSecondary }
+        time = type.code { $0.textTertiary }
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        spacing = Look.Space.s
+        alignment = .center
+        addArrangedSubview(Spinner())
+        for label in [words, target, time] {
+            label.numberOfLines = 1
+            addArrangedSubview(label)
+        }
+        words.setContentHuggingPriority(.required, for: .horizontal)
+        target.lineBreakMode = .byTruncatingTail
+        target.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        target.setContentHuggingPriority(.required, for: .horizontal)
+        time.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let snug = heightAnchor.constraint(equalToConstant: ConversationMeasure.listedRow)
+        /// Just under the words' own resistance to being cut: larger text makes it taller.
+        snug.priority = UILayoutPriority(UILayoutPriority.defaultHigh.rawValue - 1)
+        NSLayoutConstraint.activate([snug, heightAnchor.constraint(greaterThanOrEqualToConstant: ConversationMeasure.listedRow)])
+    }
+
+    @available(*, unavailable)
+    required init(coder _: NSCoder) {
+        fatalError("WorkingLine is made in code")
+    }
+
+    /// Everything it says now, in order.
+    public var said: [String] {
+        [words, target, time].filter { !$0.isHidden }.compactMap(\.text)
+    }
+
+    public func show(words: String, target: String, time: String) {
+        self.words.text = words
+        self.target.text = target
+        self.target.isHidden = target.isEmpty
+        self.time.text = time
+    }
+}

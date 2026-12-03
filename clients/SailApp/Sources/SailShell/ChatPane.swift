@@ -213,7 +213,7 @@ final class ChatPane: NSView, CardHost {
         conversation.drawn()
         showBarWords()
         showComposer()
-        empty.isHidden = !model.rows.isEmpty || !model.sending.isEmpty || model.gone != nil
+        empty.isHidden = !model.blank
         rows.isHidden = !empty.isHidden
         tickWhile(working != nil)
         needsLayout = true
@@ -521,22 +521,5 @@ final class HarnessChip: NSView {
         Draw.box(bounds.insetBy(dx: 0.5, dy: 0.5), radius: Look.Corner.control, fill: ConversationPaint.chipFill(ink.look), edge: ConversationPaint.chipEdge(ink.look))
         let size = label.size()
         label.draw(at: NSPoint(x: (Double(bounds.width) - Double(size.width)) / 2, y: (Double(bounds.height) - Double(size.height)) / 2))
-    }
-}
-
-/// The one column a chat is read and written in, from its pane's width alone: the pane less its
-/// side margins, at most a reading measure, centred. The conversation, the chat box and a new
-/// chat's words stand in it, so their edges meet. 760 pt is about 115 characters of 14 pt prose.
-struct ChatColumn {
-    static let most = 760.0, margin = 24.0, narrowMargin = 16.0
-    /// At most this narrow, the pane keeps the narrow margins (4o).
-    static let narrow = 480.0
-
-    let start: Double, width: Double
-
-    init(pane: Double) {
-        let margin = pane <= Self.narrow ? Self.narrowMargin : Self.margin
-        width = max(0, min(Self.most, pane - 2 * margin))
-        start = (pane - width) / 2
     }
 }

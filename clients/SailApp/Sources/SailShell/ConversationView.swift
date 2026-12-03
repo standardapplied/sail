@@ -15,7 +15,7 @@ import SailLook
 /// scrolls and rows that grow, come or go, answers the pointer where it now is.
 @MainActor
 final class ConversationView: NSView {
-    static let top = 20.0, bottom = 6.0, gap = 12.0, toolGap = 1.0
+    static let top = 20.0, bottom = 6.0, gap = ConversationMeasure.gap
 
     static let fade = 28.0
     /// How far Jump to Latest floats above the pane's bottom edge.
@@ -59,7 +59,7 @@ final class ConversationView: NSView {
     init(ink: ChatInk) {
         self.ink = ink
         scroll = QuietScrollView(look: ink.look)
-        jump = SailButton("Jump to Latest", kind: .secondary, size: .small, icon: .down, look: ink.look, target: nil, action: nil)
+        jump = SailButton(ChatWords.jump, kind: .secondary, size: .small, icon: .down, look: ink.look, target: nil, action: nil)
         working = WorkingLine(ink: ink)
         raised = ShadowView(.raised, look: ink.look)
         raised.radius = ButtonSize.small.radius
@@ -154,8 +154,8 @@ final class ConversationView: NSView {
         }
         if let said { working.show(said, now: now) }
         working.isHidden = said == nil
-        showPending(model.sending.filter { !$0.queued }.map(\.text))
-        if pinned, let asking = (known ..< rows.count).last(where: { Self.asks(rows[$0]) }) { arriving = asking }
+        showPending(model.pending)
+        if pinned, let asking = (known ..< rows.count).last(where: { rows[$0].kind.asks }) { arriving = asking }
         relayout()
         if rowHeld, !keysInARow { host?.keysLeft() }
     }
@@ -164,10 +164,6 @@ final class ConversationView: NSView {
     private var keysInARow: Bool {
         guard let holder = KeyHolder.of(window?.firstResponder) as? NSView else { return false }
         return live.values.contains { holder.isDescendant(of: $0) }
-    }
-
-    private static func asks(_ row: ChatModel.Row) -> Bool {
-        if case let .request(request) = row.kind { request.closed == nil && request.asksOnACard } else { false }
     }
 
     /// The card just come, at the first layout with a width after: one whose top is out of sight
@@ -340,15 +336,7 @@ final class ConversationView: NSView {
 
     /// Tool rows and folded requests one after another read as one list, at the tool rows' pitch.
     private func spacing(after index: Int) -> Double {
-        index + 1 < rows.count && Self.listed(rows[index].kind) && Self.listed(rows[index + 1].kind) ? Self.toolGap : Self.gap
-    }
-
-    static func listed(_ kind: ChatModel.Kind) -> Bool {
-        switch kind {
-        case .tool: true
-        case let .request(request): request.closed != nil && !request.asksOnACard
-        default: false
-        }
+        index + 1 < rows.count && rows[index].kind.listed && rows[index + 1].kind.listed ? ConversationMeasure.listedGap : Self.gap
     }
 
     /// The rows a screen above and below what is in sight; made, shown and laid out, each view
@@ -411,8 +399,8 @@ final class ConversationView: NSView {
     private func estimate(_ row: ChatModel.Row) -> Double {
         let perLine = max(1, fitted > 0 ? fitted / 7.5 : 70)
         switch row.kind {
-        case let .said(words): return (Double(words.count) / (perLine * SaidRow.share)).rounded(.up) * 22 + 18
-        case let .text(text): return text.blocks.blocks.reduce(0.0) { $0 + Self.estimate($1, perLine: perLine) + ChatInk.gap }
+        case let .said(words): return (Double(words.count) / (perLine * ConversationMeasure.saidShare)).rounded(.up) * 22 + 18
+        case let .text(text): return text.blocks.blocks.reduce(0.0) { $0 + Self.estimate($1, perLine: perLine) + ConversationMeasure.blockGap }
         case .tool: return ToolRow.height
         case let .request(request) where request.asksOnACard: return 160
         case .failed: return 80
@@ -422,7 +410,7 @@ final class ConversationView: NSView {
     }
 
     private static func estimate(_ block: MessageBlocks.Block, perLine: Double) -> Double {
-        let line = ChatInk.body * ChatInk.bodyLine
+        let line = ChatInk.body * ConversationMeasure.bodyLine
         func lines(_ text: String) -> Double {
             max(1, (Double(text.count) / perLine).rounded(.up)) * line
         }

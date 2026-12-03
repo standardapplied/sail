@@ -5748,11 +5748,21 @@ starts.
 
 The iOS app is `clients/SailPhone`, a SwiftPM package for iOS 26 over `../SailKit` and no Xcode
 project: `SailTouch` (the touch kit: `SailDesign`'s tokens as UIKit colours, Dynamic Type fonts by
-style name, and the one button, field, link, row, list, bar and sheet, each at least 44 pt under a
-finger), `SailPhoneShell` (first run, Workspaces, a workspace's page and the account sheet: views
-alone, drawing what the kit's flows leave), and two executables: `SailPhone`, shipped, and
-`SailPhoneDrive`, the shell run in the simulator against the kit's recorded control plane, each
-scenario a checked step and each screen a frame in both looks. `ci/bundle` lays the `.app` out by
+style name, and the one button, field, link, row, list, bar, tab bar and sheet, each at least 44 pt
+under a finger; and the conversation's parts: a person's message, the agent's text in blocks, a
+code block, a tool line, a quiet line, the working line and the transcript that follows its newest
+line; the state mark of a chat that needs the person, and `Raised`, the phone's one maker of a
+shadow), `SailPhoneShell` (first run, a tab bar over Workspaces and Sessions, a workspace's page, a
+chat and the account sheet: views alone, drawing what the kit's flows leave), and two executables:
+`SailPhone`, shipped, and `SailPhoneDrive`, the shell run in the simulator against the kit's
+recorded control plane and its chat server (`ChatDesk`), each scenario a checked step and each
+screen a frame in both looks. What a conversation decides is SailKit's, shared with the Mac app:
+which form a row takes and what a quiet line says (`SailChat` `ChatModel.Kind.form`,
+`ChatWords.line`, and `ChatWords.cardLine` where a device draws no card yet), inline Markdown as runs (`InlineText`), the reading column and the
+conversation's measures (`SailDesign` `ChatColumn`, `ConversationMeasure`), and every live session
+of a person as one list (`SailChat` `SessionsList`, asked by `SessionsDesk` through the same sweep
+the Mac app lands with). A chat on the phone reads on from the last item it took when the app
+comes back in front. `ci/bundle` lays the `.app` out by
 hand from what `xcodebuild` builds of the package, with the Mac app's fonts; `ci/drive` runs the
 drive on a booted simulator and brings its frames out. The Clients workflow's "SailPhone on iOS"
 lane builds for a device, tests the touch kit on the simulator, drives the app and uploads the

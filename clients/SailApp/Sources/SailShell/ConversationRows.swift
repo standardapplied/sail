@@ -20,13 +20,13 @@ class RowView: Fitted {
     }
 
     static func make(_ row: ChatModel.Row, ink: ChatInk, host: CardHost?) -> RowView {
-        let view: RowView = switch row.kind {
+        let view: RowView = switch row.kind.form {
         case .said: SaidRow(ink: ink)
         case .text: TextRow(ink: ink)
         case .tool: ToolRow(ink: ink)
-        case let .request(request) where request.asksOnACard: RequestCard(ink: ink, host: host)
+        case .card: RequestCard(ink: ink, host: host)
         case .failed: FailedCard(ink: ink, host: host)
-        case .request, .note: LineRow(ink: ink, host: host)
+        case .line: LineRow(ink: ink, host: host)
         case .signedOut: SignedOutRow(ink: ink, host: host)
         }
         _ = view.show(row)
@@ -38,8 +38,6 @@ class RowView: Fitted {
 /// column.
 @MainActor
 final class SaidRow: RowView {
-    static let padding = (x: 12.0, y: 9.0), share = 0.8
-
     let text: MessageText
     /// The card behind the words.
     let box = NSView()
@@ -74,17 +72,17 @@ final class SaidRow: RowView {
 
     func say(_ words: String) {
         let font = ink.bodyFont
-        text.show(NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: ChatInk.said)]))
+        text.show(NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: ConversationMeasure.saidLine)]))
     }
 
     /// The card on the trailing side, as wide as its words up to its share of the column, in the
     /// chat box's corners.
     override func fit(_ width: Double) -> Double {
-        let most = (width * Self.share).rounded(.down) - 2 * Self.padding.x
+        let most = (width * ConversationMeasure.saidShare).rounded(.down) - 2 * ConversationMeasure.saidPadding.x
         let inner = max(1, min(most, text.lineWidth + 1))
         let height = text.fit(inner)
-        text.frame.origin = NSPoint(x: Self.padding.x, y: Self.padding.y)
-        box.frame = NSRect(x: width - inner - 2 * Self.padding.x, y: 0, width: inner + 2 * Self.padding.x, height: height + 2 * Self.padding.y)
+        text.frame.origin = NSPoint(x: ConversationMeasure.saidPadding.x, y: ConversationMeasure.saidPadding.y)
+        box.frame = NSRect(x: width - inner - 2 * ConversationMeasure.saidPadding.x, y: 0, width: inner + 2 * ConversationMeasure.saidPadding.x, height: height + 2 * ConversationMeasure.saidPadding.y)
         box.layer?.cornerRadius = Look.Corner.surface
         return Double(box.frame.height)
     }
@@ -140,7 +138,7 @@ final class TextRow: RowView {
 /// and how it went: failed, or what a sub-agent it started did, counted.
 @MainActor
 final class ToolRow: RowView {
-    static let height = 26.0, icon = 13.0
+    static let height = ConversationMeasure.listedRow, icon = 13.0
 
     let words = NSTextField(labelWithString: "")
     let target = NSTextField(labelWithString: "")
@@ -223,24 +221,13 @@ final class LineRow: RowView {
     }
 
     override func show(_ row: ChatModel.Row) -> Bool {
-        let font = NSFont.interface(.small), said = NSMutableAttributedString()
-        func add(_ words: String, _ tint: Tint) {
-            said.append(NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(tint), .paragraphStyle: ink.style(font, line: 1.5)]))
-        }
-        switch row.kind {
-        case let .note(note): add(ChatWords.note(note), ink.look.textTertiary)
-        case let .request(request) where request.closed == nil && !request.asksOnACard:
-            add(ChatWords.unreadableAsking, ink.look.textSecondary)
-            said.addAttribute(.foregroundColor, value: NSColor(ink.look.error), range: NSRange(location: 0, length: (ChatWords.needsYou as NSString).length))
-        case let .request(request) where !request.asksOnACard:
-            let conversation = host?.conversation
-            let folded = ChatWords.folded(request, harness: conversation?.agent.display ?? "", person: conversation?.person(), on: .mac)
-            add(folded.line, ink.look.textTertiary)
-            said.addAttribute(.foregroundColor, value: NSColor(ink.look.textSecondary), range: NSRange(location: 0, length: (folded.asked as NSString).length))
-        default: return false
-        }
+        let conversation = host?.conversation
+        guard let line = ChatWords.line(row.kind, harness: conversation?.agent.display ?? "", person: conversation?.person(), on: .mac) else { return false }
+        let font = NSFont.interface(.small)
+        let said = NSMutableAttributedString(string: line.words, attributes: [.font: font, .foregroundColor: NSColor(ink.tint(line.tone)), .paragraphStyle: ink.style(font, line: ConversationMeasure.quietLine)])
+        said.addAttribute(.foregroundColor, value: NSColor(ink.tint(line.leadTone)), range: NSRange(location: 0, length: (line.lead as NSString).length))
         text.show(said)
-        listed = ConversationView.listed(row.kind)
+        listed = row.kind.listed
         return true
     }
 

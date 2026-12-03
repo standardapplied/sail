@@ -131,9 +131,10 @@ class CiRulesTest {
           Map.entry(
               "depth",
               "A shadow is Look.Shadow.raised or .floating, drawn by"
-                  + " clients/SailApp/Sources/SailControls/ShadowView.swift: no shadowOpacity,"
-                  + " shadowRadius, shadowOffset, shadowColor, shadowPath, setShadow, NSShadow or"
-                  + " hasShadow = true anywhere else."),
+                  + " clients/SailApp/Sources/SailControls/ShadowView.swift on the Mac and"
+                  + " clients/SailPhone/Sources/SailTouch/Raised.swift on the phone: no"
+                  + " shadowOpacity, shadowRadius, shadowOffset, shadowColor, shadowPath, setShadow,"
+                  + " NSShadow or hasShadow = true anywhere else."),
           Map.entry(
               "motion",
               "A duration is a step of Look.Timing"
@@ -774,6 +775,7 @@ class CiRulesTest {
         "clients/SailApp/Sources/SailControls/Drawing.swift",
         systems + "let ink = NSColor.labelColor\n");
     write("clients/SailApp/Sources/SailControls/ShadowView.swift", "cast.shadowOpacity = 1\n");
+    write("clients/SailPhone/Sources/SailTouch/Raised.swift", "cast.shadowOpacity = 1\n");
     write("clients/SailApp/Sources/SailControls/Tooltip.swift", systems);
 
     var refused = sh("ci/rules", "run", "colours", "depth");

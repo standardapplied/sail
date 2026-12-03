@@ -85,6 +85,20 @@ public struct RowPaint: Equatable, Sendable {
     public static let creating = Self(chosen: false, strong: false, actions: true, progress: true)
 }
 
+/// The one state mark where a chat needs the person (clients/DESIGN.md): the 8 pt square in a
+/// state mark's corners, filled with the accent, a soft ring of the selection's tint round it.
+public enum NeedsYouPaint {
+    public static let side = 8.0, ring = 3.0, radius = Look.Corner.stateMark
+
+    public static func fill(_ look: Look) -> Tint {
+        Tint(look.accent)
+    }
+
+    public static func ring(_ look: Look) -> Tint {
+        look.textSelection
+    }
+}
+
 /// A project's tile, 20 pt square in a control's corners: the look's `well` for every project, an outline
 /// and a quiet letter, and `wellChosen` for the chosen project's. No project has a hue of its own
 /// (the owner, 19 Nov 2026).

@@ -1,19 +1,27 @@
 import SailAPI
+import SailChat
 import SailDesign
 import SailTouch
+import SailWorkbench
 import UIKit
 
 /// The app under its window: who is signed in decides what the window shows. No one, first run;
-/// someone, or a session held and still being checked at a launch, Workspaces under its bar. It
-/// wires the kit's flow, steps and desk to the screens and decides nothing else.
+/// someone, or a session held and still being checked at a launch, Workspaces and Sessions, a tab
+/// each. It wires the kit's flow, steps, desks and chat readers to the screens and decides nothing
+/// else.
 @MainActor
 public final class PhoneShell {
     public let window: UIWindow
     public let flow: AccountFlow
     public let steps: WelcomeFlow
     public let desk: WorkspacesDesk
+    public let sessionsDesk = SessionsDesk()
+    public let readers: ChatReaders
     public private(set) var firstRun: FirstRunScreen?
     public private(set) var workspaces: WorkspacesScreen?
+    public private(set) var sessions: SessionsScreen?
+    /// The chat in front, while one is.
+    public private(set) weak var chat: ChatScreen?
     public private(set) var account: AccountSheet?
     /// The check of the session held at a launch: what a drive awaits.
     public private(set) var checking: Task<Void, Never>?
@@ -22,8 +30,9 @@ public final class PhoneShell {
     private let type: TouchType
     private let open: OpenProjects
 
-    public init(window: UIWindow, account: Account, defaults: UserDefaults, on device: Device, type: TouchType) {
+    public init(window: UIWindow, account: Account, defaults: UserDefaults, on device: Device, type: TouchType, readers: ChatReaders = ChatReaders()) {
         self.window = window
+        self.readers = readers
         self.device = device
         self.type = type
         open = OpenProjects(defaults)
@@ -50,12 +59,17 @@ public final class PhoneShell {
         window.makeKeyAndVisible()
     }
 
-    /// Back in front: who is signed in is asked again, and the list with it.
+    /// Back in front: who is signed in is asked again, and the lists with it; the chat in front
+    /// reads on from the last item it took, so it is whole and nothing in it is twice: at once,
+    /// and again once the session is confirmed, which makes the readers anew.
     public func activated() {
         guard flow.standing != nil else { return }
+        chat?.follow()
         checking = Task {
             await flow.refresh()
-            if flow.standing != nil { desk.askProjects() }
+            guard flow.standing != nil else { return }
+            desk.askProjects()
+            sessionsDesk.ask()
         }
     }
 
@@ -69,9 +83,16 @@ public final class PhoneShell {
             desk.model.person = person
         }
         desk.client = flow.client()
+        sessionsDesk.client = desk.client
+        sessionsDesk.handle = person.handle
+        readers.signedIn(desk.client)
+        chat?.follow()
         if workspaces == nil { showWorkspaces() }
-        workspaces?.show(person: flow.menuContent.name.first.map { String($0).uppercased() })
+        let initial = flow.menuContent.name.first.map { String($0).uppercased() }
+        workspaces?.show(person: initial)
+        sessions?.show(person: initial)
         desk.askProjects()
+        sessionsDesk.ask()
         if byAPerson { UINotificationFeedbackGenerator().notificationOccurred(.success) }
     }
 
@@ -82,8 +103,11 @@ public final class PhoneShell {
         desk.era += 1
         desk.client = nil
         desk.model = WorkspacesModel(person: WorkspacesModel.Person(nil), on: device)
+        sessionsDesk.reset()
+        readers.signedIn(nil)
         account = nil
         workspaces = nil
+        sessions = nil
         guard let under = window.rootViewController, under.presentedViewController != nil else { return showSignedOut() }
         under.dismiss(animated: false) { [self] in showSignedOut() }
     }
@@ -105,9 +129,27 @@ public final class PhoneShell {
         let screen = WorkspacesScreen(desk: desk, type: type)
         screen.onAccount = { [unowned self] in showAccount() }
         screen.onRefused = { [unowned self] in activated() }
+        screen.onOpen = { [unowned self, unowned screen] line in open(line, over: screen) }
+        let all = SessionsScreen(desk: sessionsDesk, type: type)
+        all.onAccount = { [unowned self] in showAccount() }
+        all.onOpen = { [unowned self, unowned all] line in open(line, over: all) }
         firstRun = nil
         workspaces = screen
-        window.rootViewController = TouchBar.stack(screen, type: type)
+        sessions = all
+        window.rootViewController = TouchBar.tabs([
+            (TouchBar.stack(screen, type: type), WorkspacesScreen.title, .symbol(WorkspacesScreen.symbol)), (TouchBar.stack(all, type: type), SessionsScreen.title, .drawn(.chatOverTerminal)),
+        ])
+    }
+
+    /// Pushes the chat `line` lists onto the stack `screen` heads.
+    private func open(_ line: SessionLine, over screen: UIViewController) {
+        guard let listed = line.chat else { return }
+        let chat = ChatScreen(
+            line, agent: listed.agent.start.opened(as: .chat), person: desk.model.person.handle, client: { [flow] in flow.client() }, readers: readers, on: device, type: type
+        )
+        self.chat = chat
+        TouchBar.pushed(chat)
+        screen.navigationController?.pushViewController(chat, animated: true)
     }
 
     private func showAccount() {

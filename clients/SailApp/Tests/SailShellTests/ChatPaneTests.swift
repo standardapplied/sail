@@ -304,7 +304,7 @@ import Testing
         #expect(links == ["https://example.com/d", "mailto:dock@example.com"] && tips == links.map(Optional.some) + [nil, nil], "the links' tooltips say \(tips)")
         #expect(said.string == "docs mail file app")
         let loud = try #require(URL(string: "HTTPS://example.com")), script = try #require(URL(string: "javascript:alert(1)"))
-        #expect(ChatInk.opens(loud) != nil && ChatInk.opens(script) == nil)
+        #expect(InlineText.opens(loud) != nil && InlineText.opens(script) == nil)
     }
 
     /// Inline code sits on a wash around its glyphs and 4 pt of padding each side, a point taller
@@ -319,7 +319,7 @@ import Testing
             let wash = try #require(InlineCode.washes(in: text).first?.box, "no wash in “\(markdown)”")
             let start = Double(layout.location(forGlyphAt: glyphs.location).x) + Double(layout.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil).minX)
             let width = Double(NSAttributedString(string: "BerthTest", attributes: [.font: ink.codeFont]).size().width)
-            let font = ink.codeFont, line = (ChatInk.body * ChatInk.bodyLine).rounded()
+            let font = ink.codeFont, line = (ChatInk.body * ConversationMeasure.bodyLine).rounded()
             #expect(abs(start - Double(wash.minX) - InlineCode.padding) < 0.75 && abs(Double(wash.maxX) - start - width - InlineCode.padding) < 0.75, "“\(markdown)”: the wash \(wash) pads the code at \(start)…\(start + width) unevenly")
             #expect(Double(wash.minX) >= -0.5 && abs(Double(wash.height) - Double(font.ascender - font.descender) - 2) < 0.5 && Double(wash.height) < line - 3, "“\(markdown)”: the wash is \(wash.height) pt tall")
             #expect(text.textStorage?.attribute(.backgroundColor, at: code.location, effectiveRange: nil) == nil)

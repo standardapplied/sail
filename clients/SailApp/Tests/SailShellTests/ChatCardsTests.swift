@@ -235,7 +235,7 @@ import Testing
         let text = try #require(folds.last?.text.textStorage), asked = ("Run the tests" as NSString).length
         #expect(text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(Look.light.textSecondary) && text.attribute(.foregroundColor, at: asked + 3, effectiveRange: nil) as? NSColor == NSColor(Look.light.textTertiary), "a fold's words and outcome are one ink")
         let tops = folds.map { Double($0.frame.minY) }
-        #expect(zip(tops, tops.dropFirst()).allSatisfy { $1 - $0 == ToolRow.height + ConversationView.toolGap }, "folds are not at the tool rows' pitch: \(tops)")
+        #expect(zip(tops, tops.dropFirst()).allSatisfy { $1 - $0 == ToolRow.height + ConversationMeasure.listedGap }, "folds are not at the tool rows' pitch: \(tops)")
         view.stopFollowing()
     }
 
