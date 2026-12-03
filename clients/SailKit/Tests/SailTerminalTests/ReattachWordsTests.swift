@@ -67,6 +67,22 @@ import Testing
         #expect(first.said != nil && second.said == nil, "of two of one person's clients pressing at once, the one that holds it never says paused")
     }
 
+    /// A person asking to type on their phone takes the keyboard from their own other client by the
+    /// asking; from someone else, from no one, and while it is here, the asking takes nothing.
+    @Test func askingToTypeTakesTheKeyboardOnlyFromThePersonsOwnOtherClient() {
+        var keyboard = Keyboard(on: .iPhone(.faceID))
+        #expect(!keyboard.takenByAsking)
+        keyboard.writerChanged(to: "ana", yours: false, me: "ana")
+        #expect(keyboard.takenByAsking)
+        keyboard.writerChanged(to: "uday", yours: false, me: "ana")
+        #expect(!keyboard.takenByAsking)
+        keyboard.writerChanged(to: "", yours: false, me: "ana")
+        #expect(!keyboard.takenByAsking)
+        keyboard.writerChanged(to: "ana", yours: true, me: "ana")
+        #expect(!keyboard.takenByAsking)
+        #expect(Keyboard.take == "Take Keyboard" && Keyboard.notConnected.hasPrefix("This terminal is not connected"))
+    }
+
     /// A keyboard no one holds is said only to someone other than the session's opener (an admin
     /// watching), with Take Keyboard; the opener is told nothing, since typing takes it. Until the
     /// opener is known, nothing is said and it is asked for.

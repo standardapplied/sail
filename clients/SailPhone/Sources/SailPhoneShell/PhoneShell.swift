@@ -197,7 +197,7 @@ public final class PhoneShell {
     private func terminal(_ line: SessionLine) -> TerminalScreen? {
         let handle = desk.model.person.handle
         let tickets = SignedInTickets(for: handle) { [flow] in flow.client().map { (handle, $0) } }
-        guard let terminal = try? TerminalScreen(session: line.id, name: line.name, place: line.place, tickets: tickets, fonts: fonts, type: type) else { return nil }
+        guard let terminal = try? TerminalScreen(session: line.id, name: line.name, place: line.place, tickets: tickets, person: handle, on: device, fonts: fonts, type: type) else { return nil }
         terminal.onSwitch = { [unowned self, unowned terminal] in showSessions(of: terminal, in: terminal.place, showing: terminal.session) }
         self.terminal = terminal
         terminals.add(terminal)

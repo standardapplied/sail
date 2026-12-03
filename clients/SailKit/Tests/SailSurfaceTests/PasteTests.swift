@@ -40,4 +40,20 @@ import Testing
         #expect(PasteFlavor(type: "public.rtf") == .richText)
         #expect(PasteFlavor(type: "com.apple.flat-rtfd") == .other)
     }
+
+    @Test func aPasteCountsItsLines() {
+        #expect(PasteQuestion.lines(in: "one") == 1)
+        #expect(PasteQuestion.lines(in: "one\n") == 1)
+        #expect(PasteQuestion.lines(in: "one\ntwo\nthree") == 3)
+        #expect(PasteQuestion.lines(in: "one\rtwo\rthree") == 3)
+        #expect(PasteQuestion.lines(in: "one\r\ntwo\r\n") == 2)
+        #expect(PasteQuestion.lines(in: "one\n\rtwo") == 3)
+    }
+
+    @Test func aPasteThatWouldRunAsksByItsLines() {
+        #expect(PasteQuestion(pasting: "make test\n").question == "Paste this line?")
+        #expect(PasteQuestion(pasting: "cd /\nrm -rf tmp\n").question == "Paste 2 lines?")
+        #expect(PasteQuestion(lines: 3).question == "Paste 3 lines?")
+        #expect(PasteQuestion.action == "Paste" && PasteQuestion.detail.hasPrefix("The program in this terminal did not ask for pastes"))
+    }
 }

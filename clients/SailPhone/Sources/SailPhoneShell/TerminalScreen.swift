@@ -9,12 +9,21 @@ import SailWorkbench
 import UIKit
 
 /// A terminal session of a workspace, on the phone: its cells from edge to edge inside the safe
-/// area, drawn as the Mac draws them, the history under a finger. Where its connection stands is
-/// said in one line over the cells while it is not attached, and how it ended once it has: the
-/// line's box starts where the cells do, so it covers whole columns and no sliver of a glyph
-/// stands beside it. The tab bar is away while it is in front, so every row is cells. It
-/// asks for the keyboard as a restored tab does, never taking it from the person's other client,
-/// since it types nothing yet: alone on the session it holds it, and its grid is the program's.
+/// area and above the keyboard, drawn as the Mac draws them, the history under a finger. The tab
+/// bar is away while it is in front, so every row is cells.
+///
+/// It says one line. A line that passes (connecting, reconnecting) lies over the cells' first
+/// rows, on a ground that covers whole rows, so the program is told no size for a line that is
+/// about to go. A line that stays (how the session ended, that it is gone, that the keyboard is
+/// elsewhere) has room of its own above the cells and covers none of them.
+///
+/// Opening it asks for the session's keyboard as a restored tab does and never takes it from
+/// the person's other client. A tap is the person asking to type: it takes the keyboard from
+/// their own other client, as an attach they asked for does, and raises the phone's. While the
+/// keyboard is with someone else, or free and not this person's to take by typing, the line says
+/// so with Take Keyboard, as the Mac's pane does, and a tap raises nothing. A phone that watches
+/// is shown what the Mac's watching pane is: the screen at the holder's grid whenever the host
+/// says its size, from its top left, in the cells that fit.
 @MainActor
 public final class TerminalScreen: UIViewController {
     public let session: String
@@ -22,6 +31,10 @@ public final class TerminalScreen: UIViewController {
     public let terminal: TerminalView
     public let banner: TouchBanner
     public let heading: BarTitle
+    /// Who holds the session's keyboard, as the host last said.
+    public private(set) var keyboard: Keyboard
+    /// The sheet asking whether to paste text that would run, while it is up.
+    public private(set) weak var asks: AskSheet?
     /// The session as this screen reaches it, once the screen has a size to open it at.
     public private(set) var link: TerminalSession?
     /// The listing asked after a refused attach, while it is out: what a drive awaits.
@@ -30,19 +43,35 @@ public final class TerminalScreen: UIViewController {
     public var onSwitch: @MainActor () -> Void = {}
 
     private let tickets: any TicketSource
+    private let person: String
+    private let type: TouchType
     private var ended = false
+    /// What the session's phase says, and whether it stays; nil while attached.
+    private var phaseLine: (line: RunnerLine, stays: Bool)?
+    /// What a refused attach was found to be, from the workspace's listing.
+    private var gone: String?
+    /// Take Keyboard was pressed with no connection to ask over.
+    private var notConnected = false
+    private let veil = UIView()
+    private var over = NSLayoutConstraint(), under = NSLayoutConstraint(), veiled = NSLayoutConstraint()
+    private var resting = NSLayoutConstraint(), riding = NSLayoutConstraint(), kept = NSLayoutConstraint()
 
-    /// Session `session` of `place`, called `name`, reached with `tickets` and drawn in `fonts`.
-    public init(session: String, name: String, place: Place, tickets: any TicketSource, fonts: TerminalFonts, type: TouchType) throws(RenderError) {
+    /// Session `session` of `place`, called `name`, reached with `tickets` as `person` on
+    /// `device` and drawn in `fonts`.
+    public init(session: String, name: String, place: Place, tickets: any TicketSource, person: String, on device: Device, fonts: TerminalFonts, type: TouchType) throws(RenderError) {
         self.session = session
         self.place = place
         self.tickets = tickets
+        self.person = person
+        self.type = type
+        keyboard = Keyboard(on: device)
         terminal = try TerminalView(fonts: fonts)
         banner = TouchBanner(type: type)
         heading = BarTitle(name, type: type)
         super.init(nibName: nil, bundle: nil)
         title = name
         hidesBottomBarWhenPushed = true
+        terminal.row = KeyRow(type: type)
     }
 
     @available(*, unavailable)
@@ -63,19 +92,34 @@ public final class TerminalScreen: UIViewController {
     override public func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .ground { $0.palette.background }
-        view.addSubview(terminal)
-        view.addSubview(banner)
+        veil.backgroundColor = view.backgroundColor
+        veil.translatesAutoresizingMaskIntoConstraints = false
+        veil.isUserInteractionEnabled = false
+        veil.isHidden = true
+        [terminal, veil, banner].forEach(view.addSubview)
         let safe = view.safeAreaLayoutGuide, edge = CellMetrics.paddingPoints
+        over = terminal.topAnchor.constraint(equalTo: safe.topAnchor)
+        under = terminal.topAnchor.constraint(equalTo: banner.bottomAnchor, constant: edge.y)
+        veiled = veil.heightAnchor.constraint(equalToConstant: 0)
+        resting = terminal.bottomAnchor.constraint(equalTo: safe.bottomAnchor)
+        riding = terminal.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        kept = terminal.bottomAnchor.constraint(equalTo: view.topAnchor)
         NSLayoutConstraint.activate([
             terminal.leadingAnchor.constraint(equalTo: safe.leadingAnchor), terminal.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            terminal.topAnchor.constraint(equalTo: safe.topAnchor), terminal.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+            over, resting,
             banner.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: edge.x),
             banner.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -edge.x),
             banner.topAnchor.constraint(equalTo: safe.topAnchor, constant: edge.y),
+            veil.leadingAnchor.constraint(equalTo: safe.leadingAnchor), veil.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            veil.topAnchor.constraint(equalTo: safe.topAnchor), veiled,
         ])
         navigationItem.titleView = heading
         heading.addAction(UIAction { [unowned self] _ in onSwitch() }, for: .touchUpInside)
         terminal.onEvent = { [weak self] event in self?.handle(event) }
+        terminal.onTap = { [weak self] in self?.tapped() }
+        terminal.onKeys = { [weak self] in self?.ride($0) }
+        terminal.confirmPaste = { [weak self] question, answer in self?.ask(question, answer) ?? answer(false) }
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardCame), name: UIResponder.keyboardDidShowNotification, object: nil)
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (screen: TerminalScreen, _) in
             screen.terminal.recolour(screen.traitCollection.look.palette)
         }
@@ -83,6 +127,9 @@ public final class TerminalScreen: UIViewController {
 
     override public func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        veil.isHidden = banner.isHidden || under.isActive
+        let covered = veil.isHidden ? 0 : terminal.metrics.wholeRows(covering: Double(banner.frame.maxY - terminal.frame.minY))
+        if veiled.constant != covered { veiled.constant = covered }
         begin()
     }
 
@@ -129,14 +176,117 @@ public final class TerminalScreen: UIViewController {
     }
 
     private func handle(_ event: SessionEvent) {
-        guard case let .phase(phase) = event else { return }
-        if case let .ended(.ticketRefused(refusal)) = phase, refusal.code == .known(.notFound) { return askWhy(phase) }
-        show(phase)
+        switch event {
+        case let .phase(phase):
+            if case let .ended(.ticketRefused(refusal)) = phase, refusal.code == .known(.notFound) { return askWhy(phase) }
+            show(phase)
+        case let .writerChanged(writer, yours):
+            keyboard.writerChanged(to: writer, yours: yours, me: person)
+            notConnected = false
+            if keyboard.needsOpener { learnOpener() }
+            say()
+        default: break
+        }
     }
 
     private func show(_ phase: SessionPhase) {
-        guard let line = RunnerLine.of(phase, in: place.label ?? place.names.name) else { return banner.hide() }
-        banner.show(line.said, tone: line.warns ? .warning : .info, offer: line.reconnects ? RunnerLine.reconnectNow : nil) { [weak self] in self?.reconnect() }
+        var stays = false
+        if case .ended = phase { stays = true }
+        terminal.inert = stays
+        if phase == .attached { notConnected = false }
+        phaseLine = RunnerLine.of(phase, in: place.label ?? place.names.name).map { ($0, stays) }
+        say()
+    }
+
+    /// The one line, by what matters most: how the session ended; then where the connection
+    /// stands; then who holds the keyboard. A line that stays takes its own room above the cells.
+    private func say() {
+        if let gone {
+            banner.show(gone, tone: .warning)
+        } else if let phaseLine {
+            let line = phaseLine.line
+            banner.show(line.said, tone: line.warns ? .warning : .info, offer: line.reconnects ? RunnerLine.reconnectNow : nil) { [weak self] in self?.reconnect() }
+        } else if notConnected {
+            banner.show(Keyboard.notConnected, tone: .warning)
+        } else if let said = keyboard.said {
+            banner.show(said, offer: Keyboard.take) { [weak self] in self?.takeKeyboard() }
+        } else {
+            banner.hide()
+        }
+        let stays = !banner.isHidden && (gone != nil || phaseLine?.stays ?? true)
+        if stays != under.isActive {
+            (stays ? over : under).isActive = false
+            (stays ? under : over).isActive = true
+        }
+        view.setNeedsLayout()
+    }
+
+    /// While the terminal holds the keys its cells end on the keyboard; without them they end at
+    /// the safe area, whatever the keyboard's guide says of a keyboard that has gone.
+    private func ride(_ keys: Bool) {
+        end(on: keys ? riding : resting)
+    }
+
+    /// Something goes over the screen (a sheet that asks, the workspace's sessions): the system
+    /// takes the keyboard from under a terminal that holds the keys for as long as it is up, and
+    /// gives it back after. The cells keep where they end until it is back, so the program
+    /// hears no size for a question.
+    override public func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
+        if riding.isActive {
+            kept.constant = terminal.frame.maxY
+            end(on: kept)
+        }
+        super.present(viewControllerToPresent, animated: flag, completion: completion)
+    }
+
+    @objc private func keyboardCame() {
+        guard kept.isActive, presentedViewController == nil else { return }
+        end(on: riding)
+    }
+
+    private func end(on next: NSLayoutConstraint) {
+        NSLayoutConstraint.deactivate([resting, riding, kept].filter { $0 !== next })
+        next.isActive = true
+        view.setNeedsLayout()
+    }
+
+    /// The terminal was tapped: the person asks to type here. Their own other client gives the
+    /// keyboard up to them, and the phone's is raised once that was asked; anyone else's is taken
+    /// only by Take Keyboard, and nothing is raised.
+    private func tapped() {
+        if keyboard.takenByAsking { return takeKeyboard() }
+        guard keyboard.said == nil else { return }
+        _ = terminal.becomeFirstResponder()
+    }
+
+    /// Take Keyboard: asked of the host, the phone's keyboard raised for what comes; with no
+    /// connection attached, said why it cannot be yet.
+    private func takeKeyboard() {
+        notConnected = link?.takeWrite() != true
+        if notConnected { say() } else { _ = terminal.becomeFirstResponder() }
+    }
+
+    /// Who opened this session, from its workspace's listing, so a keyboard no one holds is said
+    /// to anyone else, whose typing does not take it.
+    private func learnOpener() {
+        let names = place.names
+        Task { [weak self, tickets, session] in
+            let listing = try? await tickets.sessions(in: names.project, workspace: names.name)
+            guard let self else { return }
+            if let opener = listing?.sessions.first(where: { $0.name == session })?.opener {
+                keyboard.opener = opener
+            } else {
+                keyboard.openerNotLearned()
+            }
+            say()
+        }
+    }
+
+    /// A paste that would run is asked first, in the Mac's words, on a sheet.
+    private func ask(_ question: PasteQuestion, _ answer: @escaping @MainActor (Bool) -> Void) {
+        let sheet = AskSheet(question.question, detail: PasteQuestion.detail, action: PasteQuestion.action, type: type, answer: answer)
+        asks = sheet
+        TouchSheet.present(sheet, from: self)
     }
 
     /// A session the runner would not attach is said from its workspace's listing, as the Mac
@@ -152,8 +302,8 @@ public final class TerminalScreen: UIViewController {
                 listing = .failure(error)
             }
             guard let self else { return }
-            guard let said = RunnerReturn.of(session, listing) else { return show(phase) }
-            banner.show(said.said, tone: .warning)
+            gone = RunnerReturn.of(session, listing)?.said
+            show(phase)
         }
     }
 }

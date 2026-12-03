@@ -438,7 +438,7 @@ public final class TerminalPane: NSView {
 
     private func sayKeyboard(_ wasSaid: String?) {
         if let said = keyboard.said {
-            banner.show(said, button: "Take Keyboard", returns: false) { [weak self] in
+            banner.show(said, button: Keyboard.take, returns: false) { [weak self] in
                 MainActor.assumeIsolated { self?.takeKeyboard() }
             }
         } else if let wasSaid, banner.shown == wasSaid {
@@ -463,7 +463,7 @@ public final class TerminalPane: NSView {
     /// Take Keyboard: asked of the host, or, with no connection attached, said why it cannot be yet.
     private func takeKeyboard() {
         guard session?.takeWrite() != true else { return }
-        banner.show("This terminal is not connected, so the keyboard cannot be taken yet; it reconnects on its own.", tone: .warning)
+        banner.show(Keyboard.notConnected, tone: .warning)
     }
 
     private func compose() {
