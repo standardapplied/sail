@@ -799,6 +799,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let width = Double(bounds.width), height = Double(bounds.height), pad = 12.0
         var top = 0.0
         if !note.isHidden {
@@ -928,6 +929,7 @@ final class FileHeader: NSView {
     /// the status 8 pt after the dot. Right to left, mirrored.
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let width = Double(bounds.width), middle = Double(bounds.height) / 2
         func centred(_ size: NSSize, at x: Double, width: Double? = nil) -> NSRect {
             NSRect(x: x, y: middle - Double(size.height) / 2, width: width ?? Double(size.width), height: Double(size.height))

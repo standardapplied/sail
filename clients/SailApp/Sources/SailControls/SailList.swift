@@ -116,9 +116,11 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     }
 
     /// Its look: a change redraws the rows, the chosen one still chosen, and never tells
-    /// `onChoose`, as no one chose.
+    /// `onChoose`, as no one chose. Rows whose contents take a look are given it where they stand
+    /// by ``recolour(_:look:)``.
     public var look: Look {
         didSet {
+            guard !applying else { return }
             let kept = chosen
             reloading = true
             reloadKeepingHover()
@@ -319,6 +321,32 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         if pointerNow != nil { relight() }
     }
 
+    /// The rows it shows drawn in `look`, `new` the same rows as made in it: every row it holds is
+    /// recoloured where it stands, its content given the look when it takes one (``LookedRow``) and
+    /// made over from `new`'s when not, so no row is made again, and the scroll, the choice, the
+    /// hover and a press under way stay; rows not held are made from `new` as they come into view.
+    /// `new` naming other rows, or a row being edited, the rows are filled afresh.
+    public func recolour(_ new: [Entry], look: Look) {
+        guard editing == nil, new.map(Self.id) == entries.map(Self.id) else {
+            self.look = look
+            entries = new
+            return
+        }
+        applying = true
+        self.look = look
+        entries = new
+        applying = false
+        enumerateAvailableRowViews { view, row in
+            guard let view = view as? SailRowView, view.numberOfColumns > 0 else { return }
+            let cell = view.view(atColumn: 0)
+            (cell as? HeadCell)?.look = look
+            if case let .item(item) = new[row], let cell = cell as? RowCell, !cell.recolour(as: item, look: look) {
+                cell.configure(item, actionsColumn: actionsColumn, returnKey: returnKeyShown, look: look, inPlace: true)
+            }
+            view.recolour(look)
+        }
+    }
+
     /// The rows made `new` as ``apply(_:changed:)`` says; true when rows went or came.
     private func update(to new: [Entry], changed: Set<String>) -> Bool {
         let held = editing.flatMap { id in new.contains { Self.id($0) == id } ? id : nil }
@@ -403,6 +431,7 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     override public func layout() {
         let top = visibleRect.minY
         super.layout()
+        LayoutPasses.ran(in: self)
         if visibleRect.minY != top { show(from: top) }
     }
 
@@ -836,6 +865,7 @@ final class SailRowView: NSTableRowView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         line?.frame = NSRect(x: 0, y: Double(bounds.height) - ProgressLine.height, width: Double(bounds.width), height: ProgressLine.height)
     }
 
@@ -867,6 +897,14 @@ final class SailRowView: NSTableRowView {
         hovered = false
         alphaValue = 1
         renew(item)
+    }
+
+    /// Drawn in `look` where it stands (``SailList/recolour(_:look:)``).
+    func recolour(_ look: Look) {
+        self.look = look
+        line?.look = look
+        refresh()
+        needsDisplay = true
     }
 
     /// Made over for `item` where it stands, its item changed (``SailList/apply(_:changed:)``): its
@@ -1007,10 +1045,25 @@ package final class HeadCell: NSView {
     package static let countGap = 8.0
     static let iconSide = 12.0, iconGap = 6.0, sidebarLeading = 14.0
 
-    private let title: NSAttributedString
-    private let count: NSAttributedString
+    /// A new look draws its words and icon in its ink, where they are.
+    var look: Look {
+        didSet { needsDisplay = true }
+    }
+
+    private let mono: LabelFont
+    private let counted: String
+    private var title: NSAttributedString {
+        Draw.eyebrow(whole, mono: mono, ink: ink)
+    }
+
+    private var count: NSAttributedString {
+        Draw.eyebrow(counted, mono: mono, ink: ink)
+    }
+
     private let icon: LineIcon?
-    private let ink: Tint
+    private var ink: Tint {
+        look.textTertiary
+    }
     private let hairline: Bool
     /// Where a sidebar cuts its words: in their middle (a host), or at their end (this Mac's name).
     private let cut: NSLineBreakMode
@@ -1033,9 +1086,9 @@ package final class HeadCell: NSView {
         leading = inset.leading
         trailing = inset.trailing
         self.icon = icon
-        ink = look.textTertiary
-        self.title = Draw.eyebrow(title, mono: mono, ink: look.textTertiary)
-        self.count = Draw.eyebrow(count.map { "\($0)" } ?? "", mono: mono, ink: look.textTertiary)
+        self.look = look
+        self.mono = mono
+        counted = count.map { "\($0)" } ?? ""
         self.hairline = hairline
         self.cut = cut
         whole = title
@@ -1228,7 +1281,11 @@ final class RowCell: NSView {
             more: rowStyle != .sidebar && runs.contains { !$0.action.onRow }
         )
         if inPlace, face == self.face {
-            zip(buttons, onRow).forEach { button, run in button.target = run }
+            zip(buttons, onRow).forEach { button, run in
+                button.target = run
+                button.look = look
+            }
+            more?.look = look
             more?.menu = RowMenu(item.actions, look: look)
             if more == nil, face.more { moreOwed = (item.actions, look) }
         } else {
@@ -1263,6 +1320,20 @@ final class RowCell: NSView {
         actions.alphaValue = 0
         actions.isHidden = true
         show(false, chosen: false, keys: false)
+    }
+
+    /// Drawn in `look` where it stands as `item`, the item it shows made in that look, when its
+    /// content takes a look (``LookedRow``): the content, its buttons and ⋯ given it, nothing made
+    /// again. False, untouched, when its content takes none, or it says a note, which is made in a
+    /// look.
+    func recolour(as item: SailList.Item, look: Look) -> Bool {
+        guard let content = content as? LookedRow, item.id == itemID, item.note == nil else { return false }
+        self.item = item
+        content.look = look
+        (buttons + [more].compactMap { $0 }).forEach { $0.look = look }
+        more?.menu = RowMenu(item.actions, look: look)
+        if moreOwed != nil { moreOwed = (item.actions, look) }
+        return true
     }
 
     /// A button for each of `onRow`: the first secondary with ⏎ room while the row shows Return,
@@ -1311,6 +1382,7 @@ final class RowCell: NSView {
     /// column. Mirrored right to left.
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let width = Double(bounds.width), top = rowStyle.hairline ? 1.0 : 0, room = Double(bounds.height) - top
         let leading = rowStyle.margin + rowStyle.leading, trailing = rowStyle.margin + rowStyle.trailing
         let actionsWidth = column.map { min(actions.fittingWidth, $0) } ?? actions.fittingWidth
@@ -1435,6 +1507,7 @@ final class RowActions: NSView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let shortfall = max(fittingWidth - Double(bounds.width), 0), height = Double(bounds.height)
         var end = Double(bounds.width)
         for (index, view) in views.enumerated().reversed() {
@@ -1590,8 +1663,14 @@ final class ProgressLine: NSView, Marked {
 
     let bar = CALayer()
     /// The working ink, as every wait (``SpinnerInk/working(_:)``).
-    let ink: Tint
-    private let look: Look
+    var ink: Tint {
+        SpinnerInk.working(look).arc
+    }
+
+    /// A new look gives the bar its ink where it stands.
+    var look: Look {
+        didSet { paint() }
+    }
 
     package var drawnMarks: [Mark] {
         look.marks(line: ink)
@@ -1607,10 +1686,9 @@ final class ProgressLine: NSView, Marked {
 
     init(look: Look) {
         self.look = look
-        ink = SpinnerInk.working(look).arc
         super.init(frame: .zero)
         wantsLayer = true
-        bar.backgroundColor = NSColor(ink).cgColor
+        paint()
         bar.anchorPoint = CGPoint(x: 0, y: 0.5)
         layer?.addSublayer(bar)
         setAccessibilityElement(false)
@@ -1624,10 +1702,18 @@ final class ProgressLine: NSView, Marked {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         guard Double(bounds.width) != laidWidth else { return }
         laidWidth = Double(bounds.width)
         place()
         run()
+    }
+
+    private func paint() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bar.backgroundColor = NSColor(ink).cgColor
+        CATransaction.commit()
     }
 
     private func place() {
@@ -1673,6 +1759,12 @@ extension SailRowView: Marked {
 /// under the pointer alone, never for being chosen.
 @MainActor package protocol MarkedRow: AnyObject {
     func mark(chosen: Bool, strong: Bool, offers: Bool)
+}
+
+/// A row's content that takes a new look where it stands, so a change of look makes no row again
+/// (``SailList/recolour(_:look:)``).
+@MainActor package protocol LookedRow: AnyObject {
+    var look: Look { get set }
 }
 
 /// A row's content holding a control of its own that a press can be under way on (the side panel's

@@ -37,7 +37,7 @@ public final class StatusStrip: NSView {
             guard look != oldValue else { return }
             action.look = look
             close.look = look
-            renewProgress()
+            progress?.look = look
             needsDisplay = true
         }
     }
@@ -88,7 +88,7 @@ public final class StatusStrip: NSView {
         needsDisplay = true
     }
 
-    /// The progress line in the look as it is now, while the line said has a share done.
+    /// The progress line, while the line said has a share done.
     private func renewProgress() {
         progress?.removeFromSuperview()
         progress = line?.progress.map { share in
@@ -115,6 +115,7 @@ public final class StatusStrip: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = Double(bounds.width), height = Double(bounds.height)
         progress?.frame = NSRect(x: 0, y: 0, width: width, height: ProgressLine.height)
         var end = width - Self.trailing

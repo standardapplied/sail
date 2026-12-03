@@ -407,6 +407,7 @@ final class DividerLine: NSView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         line.frame = NSRect(x: (Double(bounds.width) - 1) / 2, y: 0, width: 1, height: Double(bounds.height))
     }
 

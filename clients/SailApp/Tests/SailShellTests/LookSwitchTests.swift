@@ -1,7 +1,8 @@
 import AppKit
 import Foundation
+import SailAPI
 import SailKitTestSupport
-import SailControls
+@testable import SailControls
 import SailLook
 @testable import SailShell
 import SailVT
@@ -15,18 +16,53 @@ import Testing
         ExitWatch.install()
     }
 
-    /// Every view of the window, its frame view's included: the strip lives in the title bar.
-    static func views(under view: NSView) -> [NSView] {
-        [view] + view.subviews.flatMap { views(under: $0) }
+    /// What changes of look between looks already shown cost a window that owes them nothing, the
+    /// looks set by `apply`: each a layout pass of a view of ours (``LayoutPasses``), a stack view
+    /// declaring its constraints again, a text's storage edited, a view made again
+    /// (``RecolourWatch``, the drive's own count) or one moved.
+    /// Empty when the changes only recoloured. AppKit's own views newly owing a layout or their
+    /// constraints are printed, not judged: a button given its image for the look owes them.
+    static func laidOut(by apply: (Look) -> Void, in window: NSWindow, from look: Look) throws -> [String] {
+        let frame = try #require(window.contentView?.superview), other: Look = look == .dark ? .light : .dark
+        func settle() {
+            frame.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+        }
+        for shown in [look, other, look] {
+            apply(shown)
+            settle()
+        }
+        var found: [String] = []
+        for next in [other, look, other, look] {
+            let to = next.palette.isDark ? "dark" : "light"
+            let views = RecolourWatch.views(under: frame), frames = views.map(\.frame), passes = LayoutPasses.ran, watch = RecolourWatch(over: [frame])
+            defer { watch.stop() }
+            let owing = Set(views.filter { $0.needsUpdateConstraints || $0.needsLayout }.map { ObjectIdentifier($0) })
+            apply(next)
+            let newly = views.filter { ($0.needsUpdateConstraints || $0.needsLayout) && !owing.contains(ObjectIdentifier($0)) }
+            let stacks = newly.filter { $0 is NSStackView }
+            if !stacks.isEmpty { found.append("to \(to), stack views declare their constraints again: \(RecolourWatch.named(stacks))") }
+            print("a change of look to \(to) flags for constraints or layout: \(newly.isEmpty ? "nothing" : RecolourWatch.named(newly))")
+            settle()
+            if let laid = LayoutPasses.said(since: passes) { found.append("to \(to), laid out: \(laid)") }
+            if watch.edits > 0 { found.append("to \(to), \(watch.edits) edits of a text's storage") }
+            if !watch.made.isEmpty || RecolourWatch.views(under: frame).count != views.count { found.append("to \(to), views made again or gone: \(RecolourWatch.named(watch.made))") }
+            let moved = zip(views, frames).filter { $0.0.frame != $0.1 }.map(\.0)
+            if !moved.isEmpty { found.append("to \(to), moved: \(RecolourWatch.named(moved))") }
+        }
+        return found
     }
 
-    static func named(_ views: [NSView]) -> String {
-        views.map { "\(type(of: $0))\($0.identifier.map { " \($0.rawValue)" } ?? "")" }.joined(separator: ", ")
+    static func window(_ content: NSView, _ size: NSSize) -> NSWindow {
+        let window = KeyWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        content.frame = NSRect(origin: .zero, size: size)
+        window.contentView = content
+        window.orderFront(nil)
+        return window
     }
 
-    /// I2: with four panes in the workbench and the window laid out and drawn, a change of look
-    /// leaves no stack view to declare and diff its constraints again, and laying the window out
-    /// once more moves no view.
+    /// I1: with four panes in the workbench and its files open, a change of look between looks
+    /// shown lays out no view of the window, the tabs' panes among them.
     @Test func aChangeOfLookLaysNothingOut() throws {
         let shell = try WorkbenchLookTests.shell(.light)
         shell.select(.sessions)
@@ -39,24 +75,111 @@ import Testing
             let pane = try #require(bench.model.panes[id])
             try #require(bench.makeView(pane, start: .attach, points: 15) != nil)
         }
+        let laidOut = bench.tabLayouts
+        let found = try Self.laidOut(by: shell.apply, in: shell.window, from: .light)
+        #expect(found.isEmpty, "\(found.joined(separator: "; "))")
         let frame = try #require(shell.window.contentView?.superview)
-        for look in [Look.dark, Look.light, Look.dark] {
-            frame.layoutSubtreeIfNeeded()
-            shell.window.displayIfNeeded()
-            let views = Self.views(under: frame)
-            let flaggedBefore = Set(views.filter { $0.needsUpdateConstraints || $0.needsLayout }.map { ObjectIdentifier($0) })
-            let before = views.map(\.frame)
-            let laidOut = bench.tabLayouts
-            shell.apply(look)
-            #expect(bench.tabLayouts == laidOut, "a change of look laid the workbench's tabs out \(bench.tabLayouts - laidOut) times")
-            let newly = views.filter { ($0.needsUpdateConstraints || $0.needsLayout) && !flaggedBefore.contains(ObjectIdentifier($0)) }
-            let flagged = newly.filter { $0 is NSStackView }
-            #expect(flagged.isEmpty, "a change of look has \(flagged.count) stack views declare their constraints again: \(Self.named(flagged))")
-            print("a change of look to \(look.palette.isDark ? "dark" : "light") flags for constraints or layout: \(newly.isEmpty ? "nothing" : Self.named(newly))")
-            frame.layoutSubtreeIfNeeded()
-            let moved = zip(views, before).filter { $0.0.frame != $0.1 }.map(\.0)
-            #expect(moved.isEmpty, "a change of look moved \(Self.named(moved))")
+        func cards() -> [Card] { RecolourWatch.views(under: frame).compactMap { $0 as? Card } }
+        let saying = bench.panes.values.filter { $0.status.says != nil }.count
+        #expect(bench.bannerSays == nil && cards().count == saying, "\(cards().count) cards are in the window and \(saying) say something")
+        bench.tell("No folder is there.")
+        let told = try #require(cards().first { $0.shown == "No folder is there." }, "the workbench's card is not in the window while it shows")
+        let order = bench.subviews.firstIndex(of: told), under = bench.subviews.firstIndex(of: bench.status)
+        #expect(cards().count == saying + 1 && order.flatMap { card in under.map { card > $0 } } == true, "the card shown does not stand over the status strip")
+        #expect(bench.tabLayouts == laidOut, "changes of look laid the workbench's tabs out \(bench.tabLayouts - laidOut) times")
+    }
+
+    /// A banner with a line, a command and an action, 420 pt wide.
+    static func banner(_ look: Look) throws -> Banner {
+        let banner = Banner(
+            .error, title: "Sail could not start dock.", line: "Run sail up dock in a terminal.", command: "sail up dock",
+            action: SailButton("Try Again", kind: .secondary, size: .small, look: look, target: nil, action: nil), mono: try LabelFont(directory: LookTests.fonts), look: look
+        )
+        banner.frame = NSRect(x: 20, y: 20, width: 420, height: 80)
+        return banner
+    }
+
+    /// A card shown with a command and both its actions, 420 pt wide.
+    static func card(_ look: Look) throws -> Card {
+        let card = Card(look: look, mono: try LabelFont(directory: LookTests.fonts))
+        card.translatesAutoresizingMaskIntoConstraints = true
+        card.show("The session ended. Run sail attach dock to return.", command: "sail attach dock", tone: .warning, button: "Start Again", second: "Close")
+        card.frame = NSRect(x: 20, y: 120, width: 420, height: 110)
+        return card
+    }
+
+    /// I1 and I2, scenario 1: a banner and a card with a command and its copy icon, words on their
+    /// own, the kit's buttons, the status strip with its progress and a shadow only change colour:
+    /// no layout pass, no text set again, the words' frame and the icon's place as they were.
+    @Test func theKitOnlyRecolours() throws {
+        let banner = try Self.banner(.light), card = try Self.card(.light)
+        let said = SaidText(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        said.show(NSAttributedString(string: "Run sail ls to list them.", attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor(Look.light.text)]), command: "sail ls")
+        said.frame = NSRect(x: 20, y: 250, width: 420, height: 24)
+        let buttons = [SailButton("Open", kind: .primary, look: .light, target: nil, action: nil), SailButton(icon: .copy, label: "Copy", kind: .quiet, size: .row, look: .light, target: nil, action: nil)]
+        let strip = StatusStrip(look: .light)
+        strip.show(StatusStrip.Line(words: "Copying 3 of 12 to docs", progress: 0.25, action: "Stop"))
+        strip.frame = NSRect(x: 20, y: 290, width: 420, height: StatusStrip.height)
+        let shadow = ShadowView(.floating, look: .light)
+        shadow.frame = NSRect(x: 20, y: 340, width: 420, height: 60)
+        let content = NSView()
+        let window = Self.window(content, NSSize(width: 520, height: 520))
+        defer { window.orderOut(nil) }
+        for (index, button) in buttons.enumerated() {
+            button.frame = NSRect(origin: NSPoint(x: 20 + 120 * Double(index), y: 420), size: button.intrinsicContentSize)
         }
+        ([banner, card, said, strip, shadow] + buttons).forEach { content.addSubview($0) }
+        content.layoutSubtreeIfNeeded()
+        let found = try Self.laidOut(by: { look in
+            banner.look = look
+            banner.action?.look = look
+            card.look = look
+            said.look = look
+            buttons.forEach { $0.look = look }
+            strip.look = look
+            shadow.look = look
+        }, in: window, from: .light)
+        #expect(found.isEmpty, "\(found.joined(separator: "; "))")
+        strip.look = .dark
+        shadow.look = .dark
+        #expect(strip.progress?.bar.backgroundColor == NSColor(SpinnerInk.working(.dark).arc).cgColor, "the strip's progress kept the other look's ink")
+        #expect(shadow.cast.first?.shadowColor == NSColor(Tint(Look.Shadow.floating.layers(.dark)[0].color.rgb)).cgColor, "the shadow kept the other look's colour")
+    }
+
+    /// I2: a banner's and a card's words and the command's wash, recoloured where they stand, are
+    /// drawn to the pixel as ones made in that look, in both looks and back again.
+    @Test func wordsRecolouredAreDrawnAsWordsMadeInTheLook() throws {
+        let content = NSView()
+        let window = Self.window(content, NSSize(width: 520, height: 520))
+        defer { window.orderOut(nil) }
+        let banner = try Self.banner(.light), card = try Self.card(.light)
+        [banner, card].forEach { content.addSubview($0) }
+        for look in [Look.dark, .light, .dark] {
+            banner.look = look
+            card.look = look
+            let made: [NSView] = [try Self.banner(look), try Self.card(look)]
+            made.forEach { content.addSubview($0) }
+            content.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            for (recoloured, made) in zip([banner.said, card.said], [(made[0] as? Banner)?.said, (made[1] as? Card)?.said]) {
+                let made = try #require(made), washes = InlineCode.washes(in: recoloured.text)
+                try #require(!recoloured.text.bounds.isEmpty && !made.text.bounds.isEmpty, "words not laid out: \(recoloured.superview?.frame ?? .zero) \(recoloured.frame) \(recoloured.text.frame), made \(made.superview?.frame ?? .zero) \(made.frame) \(made.text.frame)")
+                #expect(washes.count == 1 && washes.allSatisfy { $0.wash == NSColor(look.fillHover) }, "the command's wash is \(washes.map { $0.wash })")
+                #expect(recoloured.copyControl.look == look && recoloured.frame == made.frame && recoloured.copyControl.frame == made.copyControl.frame)
+                let drawn = try ChatPaneTests.drawn(recoloured.text, scale: 2).tiffRepresentation, fresh = try ChatPaneTests.drawn(made.text, scale: 2).tiffRepresentation
+                #expect(drawn != nil && drawn == fresh, "words recoloured to \(look.palette.isDark ? "dark" : "light") are not drawn as words made in it")
+                recoloured.text.setSelectedRange(NSRange(location: 0, length: recoloured.text.string.count))
+                let selected = try ChatPaneTests.drawn(recoloured.text, scale: 2).tiffRepresentation
+                recoloured.text.setSelectedRange(NSRange(location: 0, length: 0))
+                let deselected = try ChatPaneTests.drawn(recoloured.text, scale: 2).tiffRepresentation
+                #expect(selected != fresh, "words selected are drawn as words that are not: the comparison sees no selection")
+                #expect(deselected == fresh, "words selected and let go in \(look.palette.isDark ? "dark" : "light") are not drawn as words made in it")
+            }
+            made.forEach { $0.removeFromSuperview() }
+        }
+        let dark = try ChatPaneTests.drawn(banner.said.text, scale: 2).tiffRepresentation
+        banner.look = .light
+        #expect(try ChatPaneTests.drawn(banner.said.text, scale: 2).tiffRepresentation != dark, "the words in light are drawn as in dark: the comparison sees no colour")
     }
 
     /// I3: the rail's and the strip's symbols are non-template images coloured for the look, no
@@ -125,5 +248,169 @@ import Testing
             shell.apply(look)
         }
         #expect(SymbolInk.resolutions == resolved, "four changes of look resolved \(SymbolInk.resolutions - resolved) symbols")
+    }
+
+    /// A card given where it stands is in its host only while it shows, among the host's views
+    /// where it was told and held as it was told; hidden, a change of look costs it nothing, and
+    /// shown again it is drawn, to the pixel and in every frame, as a card made in the look now. The
+    /// keys a click in its words took go back to their holder as it goes.
+    @Test func aCardStandsInItsHostOnlyWhileItShows() throws {
+        let host = NSView(), under = KeyTaker(frame: NSRect(x: 0, y: 0, width: 520, height: 520)), over = NSView()
+        let window = Self.window(host, NSSize(width: 520, height: 520))
+        defer { window.orderOut(nil) }
+        [under, over].forEach { host.addSubview($0) }
+        let mono = try LabelFont(directory: LookTests.fonts)
+        func stood(_ look: Look) -> Card {
+            let card = Card(look: look, mono: mono)
+            card.stand(in: host, .above, under, held: [card.centerXAnchor.constraint(equalTo: host.centerXAnchor), card.topAnchor.constraint(equalTo: host.topAnchor, constant: 40)])
+            return card
+        }
+        func show(_ card: Card) {
+            card.show("The session ended. Run sail attach dock to return.", command: "sail attach dock", tone: .warning, button: "Start Again", second: "Close")
+            host.layoutSubtreeIfNeeded()
+        }
+        let card = stood(.light)
+        #expect(card.superview == nil && card.shown == nil && host.subviews == [under, over], "a card that says nothing is in its host")
+        show(card)
+        let shown = card.frame
+        #expect(card.superview === host && host.subviews == [under, card, over] && card.offers == ["Start Again", "Close"] && card.returns)
+        #expect(abs(shown.midX - host.bounds.midX) < 1 && shown.maxY == host.bounds.maxY - 40 && shown.width > 100 && shown.height > 40, "the card shown stands at \(shown)")
+        #expect(window.makeFirstResponder(under))
+        card.said.text.takeKeys()
+        #expect(window.firstResponder === card.said.text, "a click in the card's words did not take the keys")
+        card.hide()
+        #expect(card.superview == nil && card.shown == nil && card.offers.isEmpty && !card.returns && host.subviews == [under, over], "a card hidden is still in its host")
+        #expect(window.firstResponder === under, "the keys did not go back to their holder as the card went: \(String(describing: window.firstResponder))")
+        let measured = WordSizes.measured, passes = LayoutPasses.ran
+        for look in [Look.dark, .light, .dark] {
+            card.look = look
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+        }
+        #expect(card.said.look == .light && WordSizes.measured == measured && LayoutPasses.said(since: passes) == nil, "a hidden card worked at a change of look")
+        show(card)
+        let made = stood(.dark)
+        show(made)
+        #expect(host.subviews == [under, made, card, over] && card.frame == shown && made.frame == shown, "shown again the card stands at \(card.frame), one made in the look at \(made.frame), first at \(shown)")
+        #expect(card.said.look == .dark && card.layer?.backgroundColor == made.layer?.backgroundColor && card.layer?.borderColor == made.layer?.borderColor)
+        let frames = RecolourWatch.views(under: card).map(\.frame), fresh = RecolourWatch.views(under: made).map(\.frame)
+        #expect(frames == fresh, "a card shown after a change of look while hidden is laid out as \(frames), one made in the look as \(fresh)")
+        for (again, new) in zip(RecolourWatch.views(under: card), RecolourWatch.views(under: made)) where again is SelectableText || again is SailButton {
+            let drawn = try ChatPaneTests.drawn(again, scale: 2).tiffRepresentation, fresh = try ChatPaneTests.drawn(new, scale: 2).tiffRepresentation
+            #expect(!again.bounds.isEmpty && drawn != nil && drawn == fresh, "\(type(of: again)) of a card shown after a change of look while hidden is not drawn as one made in the look")
+        }
+    }
+
+    /// A button given a new look measures no words, in its layout pass or as it draws, and is drawn
+    /// to the pixel as a button made in that look, its label whole or cut; new words are measured.
+    @Test func aButtonRecolouredMeasuresNothingAndIsDrawnAsOneMadeInTheLook() throws {
+        let content = NSView(), mono = try LabelFont(directory: LookTests.fonts)
+        let window = Self.window(content, NSSize(width: 520, height: 200))
+        defer { window.orderOut(nil) }
+        func buttons(_ look: Look) -> [SailButton] {
+            let made = [
+                SailButton("Open Again", kind: .primary, look: look, target: nil, action: nil), SailButton("Reconnect Now", kind: .secondary, size: .small, icon: .copy, look: look, target: nil, action: nil),
+                SailButton("a-workspace-with-a-long-name", kind: .quiet, popUp: true, look: look, target: nil, action: nil), SailButton(icon: .copy, label: "Copy", kind: .quiet, size: .row, look: look, target: nil, action: nil),
+            ]
+            made[0].shortcut("\r", mono: mono)
+            made[2].widest = 120
+            for (index, button) in made.enumerated() {
+                button.frame = NSRect(origin: NSPoint(x: 10 + 125 * Double(index), y: 20), size: button.intrinsicContentSize)
+                content.addSubview(button)
+            }
+            return made
+        }
+        let recoloured = buttons(.light)
+        #expect(recoloured[2].isCut && recoloured.allSatisfy { $0.cell?.title == "" }, "AppKit holds a title to measure: \(recoloured.map { $0.cell?.title ?? "none" })")
+        for look in [Look.dark, .light] {
+            recoloured.forEach { $0.look = look }
+            content.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+        }
+        for look in [Look.dark, .light, .dark] {
+            let measured = WordSizes.measured
+            recoloured.forEach {
+                $0.look = look
+                $0.needsLayout = true
+            }
+            content.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            #expect(WordSizes.measured == measured, "given a new look, laid out and drawn, the buttons measured words \(WordSizes.measured - measured) times")
+            let made = buttons(look)
+            for (recoloured, made) in zip(recoloured, made) {
+                #expect(recoloured.frame.size == made.frame.size && recoloured.arrangement().label == made.arrangement().label)
+                let drawn = try ChatPaneTests.drawn(recoloured, scale: 2).tiffRepresentation, fresh = try ChatPaneTests.drawn(made, scale: 2).tiffRepresentation
+                #expect(drawn != nil && drawn == fresh, "\(recoloured.title) recoloured is not drawn as one made in the look")
+            }
+            made.forEach { $0.removeFromSuperview() }
+        }
+        let dark = try ChatPaneTests.drawn(recoloured[0], scale: 2).tiffRepresentation
+        recoloured[0].look = .light
+        let light = try ChatPaneTests.drawn(recoloured[0], scale: 2).tiffRepresentation
+        #expect(dark != light, "the comparison sees no colour")
+        let fresh = WordSizes.measured
+        recoloured.forEach { button in (0 ..< 3).forEach { _ in _ = try? ChatPaneTests.drawn(button, scale: 2) } }
+        #expect(WordSizes.measured == fresh, "a button drawn again measured its words \(WordSizes.measured - fresh) times")
+        recoloured[0].title = "Open"
+        _ = recoloured[0].intrinsicContentSize
+        #expect(WordSizes.measured == fresh + 1 && recoloured[0].title == "Open", "new words were measured \(WordSizes.measured - fresh) times")
+    }
+
+    /// The side panel's rows are given a new look where they stand: no row, cell or content made
+    /// again, none filled afresh, each drawn in the look now.
+    @Test func theSidePanelsRowsAreRecolouredWhereTheyStand() throws {
+        var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "uday", admin: true, confirmed: true, controlPlane: "127.0.0.1", builds: true), on: .mac)
+        let projects = ["demo", "harbor", "quarry"].map { ProjectSummary(name: $0, containerStatus: .known(.running), template: .known(.ready)) }
+        _ = model.projectsListed(.success(ProjectList(projects: projects, total: projects.count)))
+        let panel = LeftPanel(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let window = Self.window(panel, NSSize(width: 300, height: 600))
+        defer { window.orderOut(nil) }
+        panel.render(model.panel)
+        panel.layoutSubtreeIfNeeded()
+        func cells() -> [SidebarRowCell] { RecolourWatch.views(under: panel).compactMap { $0 as? SidebarRowCell } }
+        let rows = cells(), fills = panel.list.fills, made = panel.list.rowsMade
+        try #require(rows.count >= 3, "the panel shows \(rows.count) rows")
+        let found = try Self.laidOut(by: { panel.look = $0 }, in: window, from: .light)
+        #expect(found.isEmpty, "\(found.joined(separator: "; "))")
+        #expect(panel.list.fills == fills && panel.list.rowsMade == made, "changes of look filled the list \(panel.list.fills - fills) times and made \(panel.list.rowsMade - made) rows")
+        panel.look = .dark
+        #expect(cells().count == rows.count && zip(cells(), rows).allSatisfy { $0 === $1 })
+        for cell in cells() {
+            let ink = cell.label.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+            #expect(cell.look == .dark && (ink == NSColor(Look.dark.text) || ink == NSColor(Look.dark.textTertiary)), "\(cell.label.stringValue) is drawn in \(String(describing: ink))")
+        }
+        let heads = RecolourWatch.views(under: panel).compactMap { $0 as? HeadCell }
+        #expect(!heads.isEmpty && heads.allSatisfy { $0.look == .dark }, "a head kept the other look")
+        #expect(panel.list.look == .dark)
+    }
+
+    /// A line of words measures each piece once, however often it is laid out, until its words
+    /// change.
+    @Test func aLineOfWordsMeasuresItsPiecesOnce() throws {
+        let line = WordLine(inset: 8), words = NSTextField(labelWithString: "No account yet?"), link = NSButton(title: "Enroll", target: nil, action: nil)
+        line.pieces = [WordLine.Piece(words), WordLine.Piece(link, gap: 4)]
+        line.frame = NSRect(x: 0, y: 0, width: 400, height: 24)
+        let window = Self.window(NSView(), NSSize(width: 420, height: 100))
+        defer { window.orderOut(nil) }
+        window.contentView?.addSubview(line)
+        line.layoutSubtreeIfNeeded()
+        let measured = WordLine.measured, placed = [words.frame, link.frame], size = line.intrinsicContentSize
+        for _ in 0 ..< 3 {
+            line.needsLayout = true
+            line.layoutSubtreeIfNeeded()
+            _ = line.intrinsicContentSize
+        }
+        #expect(WordLine.measured == measured && [words.frame, link.frame] == placed, "laid out again, the line measured its pieces \(WordLine.measured - measured) times")
+        words.stringValue = "No account?"
+        line.wordsChanged()
+        line.layoutSubtreeIfNeeded()
+        #expect(WordLine.measured == measured + 2 && line.intrinsicContentSize.width < size.width && link.frame != placed[1], "new words were not measured: \(WordLine.measured - measured)")
+    }
+}
+
+/// A view that takes the keys, as a terminal under a card does.
+private final class KeyTaker: NSView {
+    override var acceptsFirstResponder: Bool {
+        true
     }
 }

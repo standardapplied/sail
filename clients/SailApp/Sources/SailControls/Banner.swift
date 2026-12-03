@@ -16,7 +16,7 @@ public final class Banner: NSView {
         didSet {
             action?.look = look
             said.look = look
-            needsLayout = true
+            said.show(words, command: command)
             needsDisplay = true
         }
     }
@@ -124,6 +124,7 @@ public final class Banner: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         said.frame = reading(wordsRect(width: Double(bounds.width)))
         if let action, let box = actionBox { action.frame = action.frame(forAlignmentRect: reading(box)) }
     }

@@ -247,7 +247,7 @@ public final class WorkbenchView: NSView {
         compose()
         status.onAction = { [weak self] in self?.dropActed() }
         status.onClose = { [weak self] in self?.dropClosed() }
-        addSubview(status, positioned: .below, relativeTo: banner)
+        addSubview(status, positioned: .above, relativeTo: bar)
         addSubview(statusShadow, positioned: .below, relativeTo: status)
     }
 
@@ -314,6 +314,7 @@ public final class WorkbenchView: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         if !isHiddenOrHasHiddenAncestor { showing(model.selected) }
     }
 
@@ -587,7 +588,9 @@ public final class WorkbenchView: NSView {
         showDrops()
         panes.values.forEach { $0.begin() }
         if !model.tabs.isEmpty { empty = nil }
-        emptyLabel.isHidden = !model.tabs.isEmpty || !arranged || awaitingThisMac
+        let noTabs = model.tabs.isEmpty && arranged && !awaitingThisMac
+        if noTabs, emptyLabel.isHidden { emptyLabel.textColor = NSColor(look.textSecondary) }
+        emptyLabel.isHidden = !noTabs
         emptyButton.isHidden = emptyLabel.isHidden || emptySaid.button == nil
         emptyLabel.stringValue = emptySaid.words
         if let title = emptySaid.button, emptyButton.title != title { emptyButton.title = title }
@@ -1380,17 +1383,15 @@ public final class WorkbenchView: NSView {
         empty.orientation = .vertical
         empty.spacing = Look.Space.m
         empty.translatesAutoresizingMaskIntoConstraints = false
-        banner.translatesAutoresizingMaskIntoConstraints = false
         bannerTop = banner.topAnchor.constraint(equalTo: topAnchor, constant: WorkbenchBar.height + Look.Space.x3l)
         addSubview(empty)
         addSubview(bar)
-        addSubview(banner)
-        NSLayoutConstraint.activate([
-            empty.centerXAnchor.constraint(equalTo: centerXAnchor), empty.centerYAnchor.constraint(equalTo: centerYAnchor),
+        banner.stand(in: self, .above, status, held: [
             banner.centerXAnchor.constraint(equalTo: centerXAnchor),
             bannerTop,
             banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
         ])
+        NSLayoutConstraint.activate([empty.centerXAnchor.constraint(equalTo: centerXAnchor), empty.centerYAnchor.constraint(equalTo: centerYAnchor)])
         emptyLabel.isHidden = true
         emptyButton.isHidden = true
         strip.onSelect = { [weak self] id in self?.change { $0.select(id) } }
@@ -1411,7 +1412,7 @@ public final class WorkbenchView: NSView {
 
     private func paint() {
         layer?.backgroundColor = NSColor(look.palette.background).cgColor
-        emptyLabel.textColor = NSColor(look.textSecondary)
+        if !emptyLabel.isHidden { emptyLabel.textColor = NSColor(look.textSecondary) }
         emptyButton.look = look
         banner.look = look
         strip.look = look

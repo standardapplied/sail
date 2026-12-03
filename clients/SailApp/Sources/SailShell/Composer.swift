@@ -256,6 +256,7 @@ final class ComposerView: NSView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         _ = fit(Double(bounds.width))
     }
 
@@ -368,6 +369,7 @@ final class QueuedChip: NSView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         (layer?.sublayers?.first as? CAShapeLayer)?.path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: Look.Corner.control, cornerHeight: Look.Corner.control, transform: nil)
         layer?.sublayers?.first?.frame = bounds
         let waitsWidth = Double(waits.fittingSize.width), height = Double(words.fittingSize.height)

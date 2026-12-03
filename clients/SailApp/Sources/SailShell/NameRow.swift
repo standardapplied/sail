@@ -130,6 +130,7 @@ final class NameRow: NSView, NSTextFieldDelegate {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let width = boxWidth(in: Double(bounds.width)), x = userInterfaceLayoutDirection == .rightToLeft ? Self.margin : start
         let frame = NSRect(
             x: x - Look.controlRoom, y: Self.margin - Look.controlRoom, width: width + 2 * Look.controlRoom, height: Double(field.intrinsicContentSize.height) + 2 * Look.controlRoom

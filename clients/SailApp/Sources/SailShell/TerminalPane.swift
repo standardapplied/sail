@@ -242,6 +242,7 @@ public final class TerminalPane: NSView {
     @objc public func toggleLatency(_: Any?) {
         if latencyTimer == nil {
             latency.isHidden = false
+            inkLatency()
             updateLatency()
             latencyTimer = Timer.scheduledTimer(withTimeInterval: Look.Timing.latency, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updateLatency() }
@@ -466,8 +467,11 @@ public final class TerminalPane: NSView {
         scrim.wantsLayer = true
         scrim.isHidden = true
         addSubview(scrim)
-        banner.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(banner)
+        banner.stand(in: self, .above, scrim, held: [
+            banner.centerXAnchor.constraint(equalTo: centerXAnchor),
+            banner.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Look.Space.x3l),
+            banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
+        ])
         latency.font = .digits(.micro)
         latency.wantsLayer = true
         latency.drawsBackground = true
@@ -478,9 +482,6 @@ public final class TerminalPane: NSView {
         latency.translatesAutoresizingMaskIntoConstraints = false
         addSubview(latency)
         NSLayoutConstraint.activate([
-            banner.centerXAnchor.constraint(equalTo: centerXAnchor),
-            banner.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -Look.Space.x3l),
-            banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
             latency.topAnchor.constraint(equalTo: topAnchor, constant: Look.Space.s),
             latency.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Look.Space.m),
         ])
@@ -491,6 +492,12 @@ public final class TerminalPane: NSView {
         scrim.layer?.backgroundColor = NSColor(Look.unfocused(look.palette.background)).cgColor
         terminal.recolour(look.palette)
         banner.look = look
+        if !latency.isHidden { inkLatency() }
+    }
+
+    /// The figures' colours, given while they show: a label told a colour owes AppKit its
+    /// constraints again, and hidden it is told at every change of look for nothing.
+    private func inkLatency() {
         latency.textColor = NSColor(look.textSecondary)
         latency.backgroundColor = NSColor(look.surface)
     }

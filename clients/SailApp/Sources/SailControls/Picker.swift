@@ -283,6 +283,7 @@ package final class PickerList: NSView {
 
     package override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         scroll.frame = bounds
         let width = Double(bounds.width)
         document.frame = NSRect(x: 0, y: 0, width: width, height: contentHeight)

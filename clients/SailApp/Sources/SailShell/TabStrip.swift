@@ -196,6 +196,7 @@ public final class TabStrip: NSView {
     /// whole pixels on both of its sides.
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let before = tabs.map(\.frame)
         defer { if tabs.map(\.frame) != before { Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer)) } }
         if revealing {
@@ -632,6 +633,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         drawShape()
     }
 

@@ -148,6 +148,7 @@ package final class Segments<Choice: Equatable>: NSView {
 
     package override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         for (segment, rect) in zip(buttons, rects) {
             segment.frame = rect
         }

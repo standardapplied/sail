@@ -302,6 +302,7 @@ final class BuildCard: NSView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let laid = laid(width: Double(bounds.width), now: Date())
         mark.frame = laid.mark
         if let button = laid.again { again.frame = again.frame(forAlignmentRect: button) }

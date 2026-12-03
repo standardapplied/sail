@@ -374,6 +374,7 @@ package final class UserMenuView: NSView {
 
     package override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let width = Double(bounds.width), at = sections, text = Self.padding + (content.disc == nil ? 0 : Self.avatar + 10)
         let alone = content.detail == nil && content.disc != nil
         name.frame = mirrored(NSRect(x: text, y: alone ? 14 + (Self.avatar - 17) / 2 : 14, width: width - text - Self.padding, height: 17))

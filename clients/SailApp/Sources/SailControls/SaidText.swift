@@ -22,14 +22,16 @@ public enum InlineCode {
     }
 
     /// Each run of code's wash in `view`, line by line: its glyphs and their padding, as tall as its
-    /// font and a point more each way, never the line's height.
+    /// font and a point more each way, never the line's height; in the colour the layout draws it
+    /// with now where a change of look gave it one (``SelectableText/ink(as:)``).
     @MainActor
     public static func washes(in view: NSTextView) -> [(box: NSRect, wash: NSColor)] {
         guard let storage = view.textStorage, let layout = view.layoutManager, let container = view.textContainer else { return [] }
         var washes: [(box: NSRect, wash: NSColor)] = []
         let origin = view.textContainerOrigin
         storage.enumerateAttribute(wash, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-            guard let wash = value as? NSColor, let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont else { return }
+            let inked = layout.temporaryAttribute(wash, atCharacterIndex: range.location, effectiveRange: nil)
+            guard let wash = (inked ?? value) as? NSColor, let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont else { return }
             let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
             layout.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, line, _ in
                 let part = NSIntersectionRange(glyphs, line)
@@ -65,19 +67,21 @@ public final class SaidText: NSView {
     /// The kit's copy icon, after a command the words hold.
     public let copyControl: SailButton
     /// The command the words hold and offer to copy; nil when they hold none.
-    public private(set) var command: String?
+    public var command: String? {
+        asked.flatMap { (shown.string as NSString).range(of: $0).location == NSNotFound ? nil : $0 }
+    }
+
     let text = SelectableText()
     private let mono: LabelFont?
     private var shown = NSAttributedString()
     private var asked: String?
 
+    /// A new look gives the command's wash its colour and measures nothing: no size depends on it.
     public var look: Look {
         didSet {
             copyControl.look = look
             text.paintSelection(look)
-            let words = shown
-            shown = NSAttributedString()
-            show(words, command: asked)
+            text.ink(as: marked)
         }
     }
 
@@ -115,29 +119,45 @@ public final class SaidText: NSView {
     }
 
     /// Shows `words` as they are written, and `command`, where they hold it, as code with the copy
-    /// icon after it.
+    /// icon after it. The words it shows already, in other colours, are only drawn in those.
     public func show(_ words: NSAttributedString, command: String? = nil) {
         guard !shown.isEqual(to: words) || asked != command else { return }
+        let recoloured = asked == command && Self.shape(shown).isEqual(to: Self.shape(words))
         shown = words
         asked = command
-        let marked = NSMutableAttributedString(attributedString: words)
-        let found = command.map { (words.string as NSString).range(of: $0) } ?? NSRange(location: NSNotFound, length: 0)
-        self.command = found.location == NSNotFound ? nil : command
-        if self.command != nil {
-            let font = words.attribute(.font, at: found.location, effectiveRange: nil) as? NSFont ?? .interface(.label)
-            var room = words.attributes(at: found.upperBound - 1, effectiveRange: nil)
-            room[.font] = NSFont.spacer
-            room[.kern] = 2 * Self.copyGap + Double(copyControl.intrinsicContentSize.width)
-            room[Self.room] = true
-            marked.insert(NSAttributedString(string: "\u{202F}", attributes: room), at: found.upperBound)
-            marked.addAttributes(InlineCode.attributes(font, mono: mono, look: look), range: found)
-            InlineCode.pad(marked, at: found.location - 1)
-            InlineCode.pad(marked, at: found.upperBound - 1)
+        let marked = marked
+        if !recoloured {
+            text.textStorage?.setAttributedString(marked)
+            copyControl.isHidden = self.command == nil
+            needsLayout = true
+            invalidateIntrinsicContentSize()
         }
-        text.textStorage?.setAttributedString(marked)
-        copyControl.isHidden = self.command == nil
-        needsLayout = true
-        invalidateIntrinsicContentSize()
+        text.ink(as: marked)
+    }
+
+    /// `words` less their colour: what their lines and their size come of.
+    private static func shape(_ words: NSAttributedString) -> NSAttributedString {
+        let shape = NSMutableAttributedString(attributedString: words)
+        shape.removeAttribute(.foregroundColor, range: NSRange(location: 0, length: shape.length))
+        return shape
+    }
+
+    /// The words as the text holds them: the command as code on the look's wash, the copy icon's
+    /// room after it.
+    private var marked: NSAttributedString {
+        let marked = NSMutableAttributedString(attributedString: shown)
+        guard let command else { return marked }
+        let found = (shown.string as NSString).range(of: command)
+        let font = shown.attribute(.font, at: found.location, effectiveRange: nil) as? NSFont ?? .interface(.label)
+        var room = shown.attributes(at: found.upperBound - 1, effectiveRange: nil)
+        room[.font] = NSFont.spacer
+        room[.kern] = 2 * Self.copyGap + Double(copyControl.intrinsicContentSize.width)
+        room[Self.room] = true
+        marked.insert(NSAttributedString(string: "\u{202F}", attributes: room), at: found.upperBound)
+        marked.addAttributes(InlineCode.attributes(font, mono: mono, look: look), range: found)
+        InlineCode.pad(marked, at: found.location - 1)
+        InlineCode.pad(marked, at: found.upperBound - 1)
+        return marked
     }
 
     /// The words' height at `width`, wrapping: the copy icon sits in their line.
@@ -158,6 +178,7 @@ public final class SaidText: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let width = Double(bounds.width)
         text.frame = NSRect(x: 0, y: 0, width: width, height: text.fit(width))
         guard !copyControl.isHidden, let room = text.room, let chip = InlineCode.washes(in: text).last?.box else { return }
@@ -291,6 +312,22 @@ final class SelectableText: NSTextView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    /// Draws its words in the colours `words`, the same words, has: the layout's own to draw with,
+    /// over the storage's, so new colours leave every line where it was measured.
+    func ink(as words: NSAttributedString) {
+        guard let layout = layoutManager else { return }
+        for colour in [NSAttributedString.Key.foregroundColor, InlineCode.wash] {
+            words.enumerateAttribute(colour, in: NSRange(location: 0, length: words.length)) { value, range, _ in
+                if let value {
+                    layout.addTemporaryAttribute(colour, value: value, forCharacterRange: range)
+                } else {
+                    layout.removeTemporaryAttribute(colour, forCharacterRange: range)
+                }
+            }
+        }
+        needsDisplay = true
     }
 
     /// Its height at `width`, lines wrapping.

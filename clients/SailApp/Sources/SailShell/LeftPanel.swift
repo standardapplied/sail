@@ -175,7 +175,6 @@ package final class LeftPanel: NSView {
 
     private func relook() {
         heading.textColor = NSColor(look.text)
-        list.look = look
         scroll.look = look
         tryAgain.look = look
         createProject.look = look
@@ -184,20 +183,27 @@ package final class LeftPanel: NSView {
             tile.look = look
             name.look = look
         }
-        projects = []
-        headed = nil
-        drawnLocal = nil
-        if let shown {
-            scroll.keepingScroll { render(shown) }
+        emptyLine.textColor = NSColor(look.textTertiary)
+        if let shown, drawnLocal != nil {
+            list.recolour(rows(shown), look: look)
+        } else {
+            list.look = look
         }
         needsDisplay = true
+    }
+
+    /// `panel`'s rows as made in the look now: this Mac's group, the control plane's head, its
+    /// projects.
+    private func rows(_ panel: WorkspacesModel.Panel) -> [SailList.Entry] {
+        kinds = [:]
+        return localEntries + [.head(panel.controlPlane, count: nil, icon: .cloud, action: panel.creates ? createProject : nil)] + panel.projects.flatMap(entries)
     }
 
     /// Shows `panel`: this Mac's group, then the control plane's projects, its chosen one chosen;
     /// before they are listed, skeleton rows in their place, or why none could be with Try Again.
     /// Only rows that changed are made again (a folder added, removed, gone or back included), so a
-    /// press on another row's control goes on; the rows are filled afresh only in a new look or with
-    /// the control plane's head changed. Its scroll view, as tall as the rows up to the room it has,
+    /// press on another row's control goes on; the rows are filled afresh only with the control
+    /// plane's head changed, and in a new look they are recoloured where they stand. Its scroll view, as tall as the rows up to the room it has,
     /// is sized to new rows at once, not at the window's next layout pass, so a scroll before that
     /// pass reaches their end.
     func render(_ panel: WorkspacesModel.Panel) {
@@ -222,8 +228,7 @@ package final class LeftPanel: NSView {
             drawnRemoving = removing
             drawnChoosing = choosing
             let before = kinds
-            kinds = [:]
-            let entries = localEntries + [.head(panel.controlPlane, count: nil, icon: .cloud, action: panel.creates ? createProject : nil)] + panel.projects.flatMap(entries)
+            let entries = rows(panel)
             if head {
                 list.entries = entries
             } else {
@@ -450,6 +455,7 @@ package final class LeftPanel: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let top = Self.header + 4
         let rows = Double(list.rect(ofRow: max(list.numberOfRows - 1, 0)).maxY)
         scroll.frame = NSRect(x: 0, y: top, width: Double(bounds.width) - Look.hairline, height: min(rows, max(Double(bounds.height) - top, 0)))

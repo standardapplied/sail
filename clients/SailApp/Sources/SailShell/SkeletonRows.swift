@@ -45,6 +45,7 @@ final class SkeletonRows: NSView {
     /// two lines at the row's leading inset.
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let leading = RowStyle.list.leading, state = max(leading + 130, Double(bounds.width) - RowStyle.list.trailing - ProjectView.actionsColumn - WorkspaceLine.ownerColumn - WorkspaceLine.stateColumn)
         bars[0][0].frame = NSRect(x: leading, y: (RowStyle.list.head - 8) / 2, width: 46, height: 8)
         for (index, row) in bars.dropFirst().enumerated() {

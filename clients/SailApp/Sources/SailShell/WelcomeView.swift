@@ -528,6 +528,7 @@ final class WordLine: NSView {
 
     /// The words of a piece changed, or which are shown: called outside a layout pass.
     func wordsChanged() {
+        kept = [:]
         invalidateIntrinsicContentSize()
         needsLayout = true
     }
@@ -536,10 +537,25 @@ final class WordLine: NSView {
         true
     }
 
+    /// What each piece draws, measured once until the words change (``wordsChanged()``): AppKit
+    /// lays every view out at a change of the appearance, and no size comes of a look.
+    private var kept: [ObjectIdentifier: (lead: Double, words: Double, frame: NSSize)] = [:]
+    /// How many times any line measured a piece.
+    private(set) static var measured = 0
+
+    private func drawn(_ piece: Piece) -> (lead: Double, words: Double, frame: NSSize) {
+        let id = ObjectIdentifier(piece.view)
+        if let kept = kept[id] { return kept }
+        let measured = Self.measure(piece)
+        kept[id] = measured
+        return measured
+    }
+
     /// What a piece draws, in its frame: how far in its words start, how wide they are, and how wide
     /// and tall the frame is.
-    private static func drawn(_ piece: Piece) -> (lead: Double, words: Double, frame: NSSize) {
+    private static func measure(_ piece: Piece) -> (lead: Double, words: Double, frame: NSSize) {
         if let size = piece.size { return (0, Double(size.width), size) }
+        measured += 1
         let insets = piece.view.alignmentRectInsets
         let words: Double = if let button = piece.view as? NSButton {
             Double(button.attributedTitle.size().width)
@@ -556,25 +572,26 @@ final class WordLine: NSView {
 
     /// The words' width end to end, the gaps between them included.
     private var span: Double {
-        shown.enumerated().reduce(0) { sum, item in sum + (item.offset == 0 ? 0 : item.element.gap) + Self.drawn(item.element).words }
+        shown.enumerated().reduce(0) { sum, item in sum + (item.offset == 0 ? 0 : item.element.gap) + drawn(item.element).words }
     }
 
     /// Its words and insets, up to the next whole point: Auto Layout puts a view's edges on pixels, and
     /// a width with a fraction it rounded down left the line short of its words by that fraction,
     /// which cut the piece that shrinks though the line had its room.
     override var intrinsicContentSize: NSSize {
-        let height = shown.map { Double(Self.drawn($0).frame.height) }.max() ?? 0
+        let height = shown.map { Double(drawn($0).frame.height) }.max() ?? 0
         guard let inset else { return NSSize(width: NSView.noIntrinsicMetric, height: height) }
         return NSSize(width: (span + 2 * inset).rounded(.up), height: height)
     }
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let width = Double(bounds.width), height = Double(bounds.height), rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         let short = max(0, span - (width - 2 * (inset ?? 0)))
         var x = max(inset ?? 0, (width - span) / 2)
         for (index, piece) in shown.enumerated() {
-            var (lead, words, size) = Self.drawn(piece)
+            var (lead, words, size) = drawn(piece)
             if piece.shrinks, short > 0 {
                 words = max(0, words - short)
                 size.width = max(0, Double(size.width) - short)

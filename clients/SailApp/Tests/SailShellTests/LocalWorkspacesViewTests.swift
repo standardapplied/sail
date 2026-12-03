@@ -176,8 +176,8 @@ import Testing
 
     /// A row chosen in the list, as a click chooses it, keeps its full weight on the row drawn while
     /// the panel draws its rows again: a folder added (its row alone made), then a new look (every
-    /// row made anew), as the drive's frames go.
-    @Test func aRowChosenInTheListKeepsItsWeightAsThePanelFillsAnew() async throws {
+    /// row recoloured where it stands, none filled afresh), as the drive's frames go.
+    @Test func aRowChosenInTheListKeepsItsWeightAsThePanelDrawsItsRowsAgain() async throws {
         let locals = try Self.locals(["sail", "notes"])
         try await Self.add(["sail"], to: locals)
         let (view, window) = try await Self.view(locals)
@@ -193,8 +193,9 @@ import Testing
         try await Self.add(["notes"], to: locals)
         view.localsChanged()
         view.look = .dark
-        #expect(view.panel.list.fills > fills && view.panel.list.chosen == sail && view.panel.list.blankRows.isEmpty, "the panel filled \(view.panel.list.fills - fills) times")
-        #expect(try weight(sail) > weight(locals.home + "/notes"), "the chosen row is drawn at the rest weight once the panel filled anew")
+        #expect(view.panel.list.fills == fills && view.panel.list.chosen == sail && view.panel.list.blankRows.isEmpty, "the panel filled \(view.panel.list.fills - fills) times")
+        #expect(try PanelTreeTests.cell(sail, in: view.panel).cell.look == .dark, "the chosen row kept the other look")
+        #expect(try weight(sail) > weight(locals.home + "/notes"), "the chosen row is drawn at the rest weight once the panel drew its rows again")
     }
 
     /// Add Workspace on the head asks the chooser, its button saying Add, and lists and chooses the
