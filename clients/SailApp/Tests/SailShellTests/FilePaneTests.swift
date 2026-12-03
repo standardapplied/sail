@@ -190,7 +190,8 @@ import Testing
         if let layer = view.layer, layer.borderWidth > 0, let edge = layer.borderColor, let rgb = rgb(NSColor(cgColor: edge)) { found.append((name + " edge", rgb)) }
         if let field = view as? NSTextField, !field.stringValue.isEmpty, let rgb = rgb(field.textColor) { found.append((name + " \"\(field.stringValue.prefix(24))\"", rgb)) }
         if let text = view as? NSTextView {
-            if let rgb = rgb(text.textColor) { found.append((name + " ink", rgb)) }
+            let drawn = (text.textStorage?.length ?? 0) > 0 ? text.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: 0, effectiveRange: nil) as? NSColor : nil
+            if let rgb = rgb(drawn ?? text.textColor) { found.append((name + " ink", rgb)) }
             if text.drawsBackground, let rgb = rgb(text.backgroundColor) { found.append((name + " fill", rgb)) }
         }
         return found + view.subviews.flatMap { colours(in: $0) }

@@ -1,4 +1,5 @@
 import AppKit
+import SailControls
 import SailLook
 
 /// The content card's outline on the chrome: a 1 pt hairline round the card, its corners round,
@@ -129,6 +130,7 @@ final class CardEdge {
         /// The quarter circle in the layer's own space (y up), from one edge's line to the other's.
         override func layout() {
             super.layout()
+            LayoutPasses.ran(in: self)
             let reach = Double(bounds.width), radius = reach - 0.5
             let (start, bend, end): (CGPoint, CGPoint, CGPoint) = switch corner {
             case .bottomLeading: (CGPoint(x: 0.5, y: reach), CGPoint(x: 0.5, y: 0.5), CGPoint(x: reach, y: 0.5))

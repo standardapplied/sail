@@ -284,6 +284,8 @@ extension SidebarRowCell.Lead {
     }
 }
 
+extension SidebarRowCell: LookedRow {}
+
 extension SidebarRowCell: RenewedRow {
     /// A workspace's row made over as `new`, the same workspace with the same +, draws it: its state
     /// square and words, or this Mac's workspace's glyph while it is the same, its + in flight as `new`'s and

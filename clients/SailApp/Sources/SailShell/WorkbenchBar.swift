@@ -240,6 +240,7 @@ final class WorkbenchBar: NSView {
     /// the state stays whole. Right to left, mirrored.
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let before = [up.frame, files.frame, more.frame, fileHeader?.frame ?? .zero]
         defer { if [up.frame, files.frame, more.frame, fileHeader?.frame ?? .zero] != before { Hover.read(under: self, at: Hover.pointer(in: window, placed: pointer)) } }
         let width = Double(bounds.width), middle = Self.height / 2

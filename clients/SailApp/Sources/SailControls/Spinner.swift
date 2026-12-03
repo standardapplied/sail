@@ -107,6 +107,7 @@ public final class Spinner: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         ring.place(at: CGPoint(x: bounds.midX, y: bounds.midY), hidden: false)
     }
 

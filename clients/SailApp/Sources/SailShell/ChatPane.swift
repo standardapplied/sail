@@ -74,17 +74,14 @@ final class ChatPane: NSView, CardHost {
         wantsLayer = true
         rows.host = self
         addSubview(rows)
-        banner.translatesAutoresizingMaskIntoConstraints = false
-        banner.isHidden = true
-        addSubview(banner)
-        NSLayoutConstraint.activate([
+        scrim.wantsLayer = true
+        scrim.isHidden = true
+        addSubview(scrim)
+        banner.stand(in: self, .below, scrim, held: [
             banner.centerXAnchor.constraint(equalTo: centerXAnchor),
             banner.topAnchor.constraint(equalTo: topAnchor, constant: Look.Space.m),
             banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
         ])
-        scrim.wantsLayer = true
-        scrim.isHidden = true
-        addSubview(scrim)
         place(draft: pane.draft)
         conversation.onChange = { [weak self] in self?.changed() }
         drawNow()
@@ -108,9 +105,8 @@ final class ChatPane: NSView, CardHost {
     /// The parts placed under the banner and told what to do, the composer holding `draft`; the
     /// ground painted.
     private func place(draft: String) {
-        for view in [empty, composer] as [NSView] {
-            addSubview(view, positioned: .below, relativeTo: banner)
-        }
+        addSubview(empty, positioned: .above, relativeTo: rows)
+        addSubview(composer, positioned: .above, relativeTo: empty)
         composer.text = draft
         composer.onDraft = { [weak self] text in self?.drafted(text) }
         composer.onSend = { [weak self] text in self?.send(text) }
@@ -423,6 +419,7 @@ final class ChatPane: NSView, CardHost {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let width = Double(bounds.width), height = Double(bounds.height)
         let column = ChatColumn(pane: width), room = ComposerView.room
         let composerHeight = composer.fit(column.width + 2 * room)
@@ -472,6 +469,7 @@ final class EmptyChat: NSView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let column = ChatColumn(pane: Double(bounds.width)), start = column.start, width = column.width
         let titleHeight = Double(title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 30)
         var y = (Double(bounds.height) - HarnessChip.height - 14 - titleHeight) / 2

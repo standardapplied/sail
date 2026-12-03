@@ -167,6 +167,7 @@ final class SheetContent: NSView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let column = Sheet.width - 2 * Self.padding.sides, inset = 2.0
         let titleHeight = Self.height(title, column), bodyHeight = Self.height(body, column)
         title.frame = NSRect(x: Self.padding.sides - inset, y: Self.padding.top, width: column + 2 * inset, height: titleHeight)

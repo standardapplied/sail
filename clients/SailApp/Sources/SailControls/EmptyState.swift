@@ -121,6 +121,7 @@ public final class EmptyState: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let placed = frames(width: Double(bounds.width))
         let padding = Self.labelPadding
         title.frame = placed.title.insetBy(dx: -padding, dy: 0)

@@ -86,6 +86,7 @@ final class ListFrame: NSView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         guard let height = held else { return }
         let inside = NSRect(x: 1, y: 1, width: Double(bounds.width) - 2, height: Double(bounds.height) - 2)
         guard let scroll else {

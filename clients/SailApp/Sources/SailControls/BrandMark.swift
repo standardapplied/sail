@@ -115,6 +115,7 @@ public final class BrandMark: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         glyph.frame = backingAlignedRect(NSRect(x: (Double(bounds.width) - markSide) / 2, y: 0, width: markSide, height: markSide), options: .alignAllEdgesNearest)
         still {
             stage.frame = glyph.bounds

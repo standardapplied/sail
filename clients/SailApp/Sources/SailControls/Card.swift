@@ -9,7 +9,9 @@ import SailLook
 /// mirrored right to left; its words a ``SaidText``, selected and copied as text, the command it is
 /// given offered to copy. It lies over a terminal, so a change of look only gives its layers new
 /// colours (fill, edge, the mark's ink) and never a bitmap: nothing over the panes is painted
-/// again while the look switches.
+/// again while the look switches. Given where it stands (``stand(in:_:_:held:)``), it is in the
+/// window only while it shows: AppKit lays out, constrains and displays every view of a window at
+/// a change of the appearance, hidden ones too, and a pane's card is hidden nearly always.
 @MainActor
 public final class Card: NSView {
     public static let width = 420.0
@@ -51,9 +53,17 @@ public final class Card: NSView {
     private var primaryHandler: () -> Void = {}
     private var secondaryHandler: () -> Void = {}
 
+    /// Hidden, it only remembers the look: ``show(_:command:tone:button:returns:handler:second:secondHandler:)``
+    /// paints it in the look it has then.
     public var look: Look {
-        didSet { paint() }
+        didSet { if !isHidden { paint() } }
     }
+
+    /// Where it stands while it shows (``stand(in:_:_:held:)``).
+    private weak var host: NSView?
+    private var order = NSWindow.OrderingMode.above
+    private weak var sibling: NSView?
+    private var held: [NSLayoutConstraint] = []
 
     public init(look: Look, mono: LabelFont? = nil) {
         self.look = look
@@ -105,6 +115,24 @@ public final class Card: NSView {
         true
     }
 
+    /// Stands in `host` while it shows, `order` its `sibling` among the host's views and held by
+    /// `constraints`, and is out of it while hidden, so the views that stay are ordered around
+    /// `sibling`, never around the card.
+    public func stand(in host: NSView, _ order: NSWindow.OrderingMode, _ sibling: NSView, held constraints: [NSLayoutConstraint]) {
+        translatesAutoresizingMaskIntoConstraints = false
+        self.host = host
+        self.order = order
+        self.sibling = sibling
+        held = constraints
+        if !isHidden { enter() }
+    }
+
+    private func enter() {
+        guard let host, superview !== host else { return }
+        host.addSubview(self, positioned: order, relativeTo: sibling)
+        NSLayoutConstraint.activate(held)
+    }
+
     /// Shows `text` in `tone`, `command` in it offered to copy, with `button` running `handler` when
     /// there is something to do, and `second` running `secondHandler` beside it when there is
     /// another; `button` answers Return when `returns`.
@@ -112,6 +140,7 @@ public final class Card: NSView {
         _ text: String, command: String? = nil, tone: BannerTone = .info, button: String? = nil, returns: Bool = true, handler: @escaping () -> Void = {},
         second: String? = nil, secondHandler: @escaping () -> Void = {}
     ) {
+        enter()
         primary.isDefault = returns
         self.text = text
         self.command = command
@@ -136,6 +165,7 @@ public final class Card: NSView {
     }
 
     public func hide() {
+        if host != nil { removeFromSuperview() }
         isHidden = true
         primary.isHidden = true
         secondary.isHidden = true
@@ -194,6 +224,7 @@ public final class Card: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         mark.frame = markBox
         markShape.frame = mark.bounds
     }

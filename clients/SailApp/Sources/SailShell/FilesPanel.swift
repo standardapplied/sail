@@ -669,6 +669,7 @@ final class FilesPanel: NSView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let lineHeight = line.isHidden ? 0 : line.height(for: listWidth)
         let top = FilesLineView.top
         let leading = userInterfaceLayoutDirection == .rightToLeft ? 0 : Look.hairline
@@ -997,6 +998,7 @@ final class FilesLineView: NSView {
 
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft, width = Double(bounds.width)
         let firstLine = Self.above + firstRow(width) / 2
         let start = Self.margin + Self.inset

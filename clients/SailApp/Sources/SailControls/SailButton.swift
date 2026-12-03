@@ -84,6 +84,7 @@ public final class SailButton: NSButton {
     }
 
     private func prepare(_ title: String, target: AnyObject?, action: Selector?) {
+        super.title = ""
         self.title = title
         self.target = target
         self.action = action
@@ -187,8 +188,14 @@ public final class SailButton: NSButton {
         return Shortcut.said(keyEquivalent, control: held.contains(.control), option: held.contains(.option), shift: held.contains(.shift), command: held.contains(.command))
     }
 
+    /// Its words, kept from `NSButton`, which draws none of them: given a title, AppKit measures
+    /// it in every layout pass of the button.
+    private var words = ""
+
     override public var title: String {
-        didSet {
+        get { words }
+        set {
+            words = newValue
             guard busyWord == nil else { return }
             invalidateIntrinsicContentSize()
             needsDisplay = true
@@ -263,8 +270,20 @@ public final class SailButton: NSButton {
 
     private var label: NSAttributedString {
         let whole = wholeLabel, over = width(of: whole) - (widest ?? .infinity)
-        return over > 0 ? whole.cut(to: Double(ceil(whole.size().width)) - over, .byTruncatingTail) : whole
+        guard over > 0 else { return whole }
+        let font = labelFont, room = Double(ceil(sizes.size(of: whole).width)) - over
+        if let cut, cut.whole == whole.string, cut.font == font, cut.room == room { return Draw.text(cut.words, font, paint.label) }
+        let words = whole.cut(to: room, .byTruncatingTail)
+        cut = (whole.string, font, room, words.string)
+        return words
     }
+
+    /// Its label as last cut to fit ``widest``, by what the cut comes of: its words whole, their
+    /// font and their room. Cutting measures, and a new colour cuts nothing.
+    private var cut: (whole: String, font: NSFont, room: Double, words: String)?
+
+    /// The sizes of the words it draws, each measured once (``WordSizes``).
+    private var sizes = WordSizes()
 
     private var wholeLabel: NSAttributedString {
         Draw.text(busyWord ?? title, labelFont, paint.label)
@@ -276,8 +295,8 @@ public final class SailButton: NSButton {
     }
 
     private func width(of label: NSAttributedString) -> Double {
-        let hint: Double? = hintText.map { Double(ceil($0.size().width)) } ?? (popUp ? ButtonSize.chevron : nil)
-        return size.width(label: Double(ceil(label.size().width)), mark: busyWord != nil || icon != nil, hint: hint)
+        let hint: Double? = hintText.map { Double(ceil(sizes.size(of: $0).width)) } ?? (popUp ? ButtonSize.chevron : nil)
+        return size.width(label: Double(ceil(sizes.size(of: label).width)), mark: busyWord != nil || icon != nil, hint: hint)
     }
 
     /// The key that presses it, after the label: while it has one its room is kept whether or not it
@@ -299,9 +318,10 @@ public final class SailButton: NSButton {
     /// trailing padding, as a field reads. An icon-only button's icon is centred on the box exactly,
     /// as the design's grid centres it.
     package func arrangement() -> (mark: NSRect?, label: NSRect, hint: NSRect?) {
-        let box = self.box, labelSize = label.size()
+        let box = self.box
         guard !iconOnly else { return (box.insetBy(dx: (box.width - ButtonSize.icon) / 2, dy: (box.height - ButtonSize.icon) / 2), .zero, nil) }
-        let marked = busyWord != nil || icon != nil, hintSize = hintText?.size() ?? (popUp ? NSSize(width: ButtonSize.chevron, height: ButtonSize.chevron) : nil)
+        let label = label, labelSize = sizes.size(of: label)
+        let marked = busyWord != nil || icon != nil, hintSize = hintText.map { sizes.size(of: $0) } ?? (popUp ? NSSize(width: ButtonSize.chevron, height: ButtonSize.chevron) : nil)
         let mark: Double = marked ? ButtonSize.mark + ButtonSize.markGap : 0
         let hinted: Double = hintSize.map { ButtonSize.hintGap + Double($0.width) } ?? 0
         let total = mark + Double(labelSize.width) + hinted, inset = size.padding + Look.hairline
@@ -354,8 +374,9 @@ public final class SailButton: NSButton {
 
     override public func layout() {
         super.layout()
-        let mark = arrangement().mark ?? .zero
-        spinner.place(at: CGPoint(x: mark.midX, y: mark.midY), hidden: busyWord == nil)
+        LayoutPasses.ran(in: self)
+        guard busyWord != nil, let mark = arrangement().mark else { return spinner.place(at: .zero, hidden: true) }
+        spinner.place(at: CGPoint(x: mark.midX, y: mark.midY), hidden: false)
     }
 
     private func repaint() {
@@ -423,5 +444,35 @@ extension SailButton: Marked {
         let paint = paint
         let area = Double(box.width * box.height)
         return look.marks(fill: paint.fill, area: area) + look.marks(line: paint.edge) + look.marks(line: paint.label) + look.marks(line: paint.halo?.ring)
+    }
+}
+
+/// The sizes of the words a button draws, each measured once: a size comes of the words and their
+/// font, never of their colour, so a change of look, which AppKit answers with a layout pass and a
+/// display of every view, measures nothing. It holds the few a button draws with (its label whole
+/// and cut, its key, in the weights its states take) and starts again past them.
+struct WordSizes {
+    private struct Words: Hashable {
+        let said: String
+        let font: NSFont?
+        let tracking: Double
+    }
+
+    private static let most = 8
+    /// How many times any button measured words.
+    @MainActor private(set) static var measured = 0
+    private var sizes: [Words: NSSize] = [:]
+
+    @MainActor
+    mutating func size(of text: NSAttributedString) -> NSSize {
+        guard text.length > 0 else { return .zero }
+        let attributes = text.attributes(at: 0, effectiveRange: nil)
+        let words = Words(said: text.string, font: attributes[.font] as? NSFont, tracking: attributes[.kern] as? Double ?? 0)
+        if let size = sizes[words] { return size }
+        if sizes.count >= Self.most { sizes.removeAll(keepingCapacity: true) }
+        Self.measured += 1
+        let size = text.size()
+        sizes[words] = size
+        return size
     }
 }

@@ -192,6 +192,7 @@ package final class LocalWorkspaceView: NSView {
     /// pointer that did not move. Any other pass reads nothing.
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         skeleton.layoutSubtreeIfNeeded()
         let before = placed
         placed = [newShell, newShellIcon, more].map { $0.convert($0.bounds, to: nil) }

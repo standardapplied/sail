@@ -203,6 +203,7 @@ public final class SailTextField: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let box = self.box, height = Double(ceil(field.intrinsicContentSize.height)), padding = Self.textPadding
         let lead = prefixText.map { ceil(Double($0.size().width)) } ?? 0, width = Double(box.width) - 2 * size.textInset + 2 * padding - lead
         let frame = NSRect(

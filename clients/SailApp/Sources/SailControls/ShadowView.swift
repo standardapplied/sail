@@ -8,8 +8,9 @@ import SailLook
 public final class ShadowView: NSView {
     public let depth: Look.Shadow
 
+    /// A new look gives the layers its shadow where they lie: no layout pass.
     public var look: Look {
-        didSet { if look != oldValue { needsLayout = true } }
+        didSet { if look != oldValue { castShadows() } }
     }
 
     /// The corners of the rectangle that casts it: a rounded card's, so no square corner of shadow
@@ -37,6 +38,11 @@ public final class ShadowView: NSView {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
+        castShadows()
+    }
+
+    private func castShadows() {
         guard let layer else { return }
         let shadows = depth.layers(look)
         while (layer.sublayers?.count ?? 0) < shadows.count {

@@ -673,6 +673,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
 
     override public func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         scroll.frame = bounds
         let width = Double(scroll.contentSize.width)
         if Double(page.frame.width) != width { page.setFrameSize(NSSize(width: width, height: page.frame.height)) }
@@ -938,6 +939,7 @@ final class AccountRowView: NSView {
     /// Its words and controls as ``fit(width:)`` places them, the whole centred in its height.
     override func layout() {
         super.layout()
+        LayoutPasses.ran(in: self)
         let fit = fit(width: Double(bounds.width)), start = Self.tile + Self.gap
         let below = (Double(bounds.height) - fit.height) / 2, top = below + fit.top
         if let offered, let box = fit.controls.first {

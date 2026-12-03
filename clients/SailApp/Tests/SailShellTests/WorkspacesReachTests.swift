@@ -275,7 +275,7 @@ import Testing
     /// The line in `root` naming `host`, where it does not show whole: a line it draws wider than
     /// itself, a dot at a line's start or end, or its frame shorter than its lines.
     static func cut(naming host: String, in root: NSView) -> [String] {
-        guard let line = LookSwitchTests.views(under: root).compactMap({ $0 as? PartsLine }).first(where: { $0.words.contains(host) && !$0.isHiddenOrHasHiddenAncestor }) else {
+        guard let line = RecolourWatch.views(under: root).compactMap({ $0 as? PartsLine }).first(where: { $0.words.contains(host) && !$0.isHiddenOrHasHiddenAncestor }) else {
             return ["no line names \(host)"]
         }
         let width = Double(line.bounds.width), lines = line.lines(width: width)
