@@ -1,6 +1,6 @@
+#if canImport(CoreText)
 import CoreText
 import Foundation
-import SailDesign
 
 /// JetBrains Mono as the controls set it: Medium for eyebrows, Regular for code and key hints,
 /// SemiBold for a project tile's initial; read from the files the app ships and checked to be those
@@ -35,3 +35,4 @@ public struct LabelFont {
         descriptors[style.weight].map { CTFontCreateWithFontDescriptor($0, style.size, nil) } ?? CTFontCreateWithName("Menlo" as CFString, style.size, nil)
     }
 }
+#endif

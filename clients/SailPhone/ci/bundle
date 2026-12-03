@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Assembles an iOS .app by hand from what xcodebuild built of this package, as the Mac app's
+# ci/bundle does from swift build: the executable, Info.plist, and the Mac app's own fonts and their
+# licences (read where they are, clients/SailApp/Fonts). No Xcode project and no signing: a
+# simulator runs it as it is; a device build is signed after this, as the Mac's is by ci/sign.
+set -euo pipefail
+
+usage() {
+  echo "usage: ci/bundle PRODUCT APP PRODUCTS [IDENTIFIER]" >&2
+  echo "  PRODUCT is SailPhone (shipped) or SailPhoneDrive (CI's drive build)" >&2
+  echo "  PRODUCTS is xcodebuild's products directory: .../Build/Products/Debug-iphonesimulator" >&2
+  exit 2
+}
+
+[[ $# -ge 3 ]] || usage
+readonly product=$1 app=$2 products=$3
+readonly identifier=${4:-sh.standardapplied.sail}
+cd "$(dirname "$0")/.."
+
+case $product in
+  SailPhone | SailPhoneDrive) ;;
+  *) usage ;;
+esac
+case $products in
+  *-iphonesimulator) platform=iPhoneSimulator ;;
+  *-iphoneos) platform=iPhoneOS ;;
+  *) usage ;;
+esac
+[[ -x $products/$product ]] || { echo "ci/bundle: $products/$product is missing: build the $product scheme with xcodebuild first" >&2; exit 1; }
+[[ $(lipo -archs "$products/$product") == arm64 ]] || { echo "ci/bundle: $product is not arm64 only" >&2; exit 1; }
+if [[ -d $products/PackageFrameworks ]] && [[ -n $(ls -A "$products/PackageFrameworks") ]]; then
+  echo "ci/bundle: $products/PackageFrameworks holds a framework, and this bundle embeds none: every library is linked into the executable" >&2
+  exit 1
+fi
+
+version=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' ../../CHANGELOG.md | head -1)
+[[ -n $version ]] || { echo "ci/bundle: CHANGELOG.md names no version (a heading '## 1.2.3')" >&2; exit 1; }
+rm -rf "$app"
+mkdir -p "$app/Fonts"
+cp "$products/$product" "$app/$product"
+cp ../SailApp/Fonts/*.ttf ../SailApp/Fonts/*.txt "$app/Fonts/"
+chmod 755 "$app/$product"
+sed -e "s/@EXECUTABLE@/$product/" -e "s/@IDENTIFIER@/$identifier/" -e "s/@VERSION@/$version/" \
+  -e "s/@BUILD@/${GITHUB_RUN_NUMBER:-0}/" -e "s/@PLATFORM@/$platform/" ci/Info.plist > "$app/Info.plist"
+plutil -lint "$app/Info.plist" > /dev/null
+echo "ci/bundle: $app ($product, $identifier, $platform, version $version)"

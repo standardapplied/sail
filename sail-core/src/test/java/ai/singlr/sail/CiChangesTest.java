@@ -44,7 +44,7 @@ class CiChangesTest {
           ".github/workflows/clients.yml",
           "ci/changes");
   private static final List<String> EVERY_LANE =
-      List.of("clients=true", "kit=true", "ci=true", "terminal=true");
+      List.of("clients=true", "kit=true", "phone=true", "ci=true", "terminal=true");
 
   @TempDir Path repo;
   private String base;
@@ -58,34 +58,44 @@ class CiChangesTest {
     base = commit();
   }
 
-  @ParameterizedTest(name = "{0} changed in a {1}: ci={2}, terminal={3}, clients={4}, kit={5}")
+  @ParameterizedTest(
+      name = "{0} changed in a {1}: ci={2}, terminal={3}, clients={4}, kit={5}, phone={6}")
   @CsvSource({
-    "clients/SailApp/App.swift, pull_request, false, false, true, false",
-    "clients/SailApp/App.swift CHANGELOG.md, pull_request, false, false, true, false",
-    "ARCHITECTURE.md CHANGELOG.md, pull_request, false, false, false, false",
-    "changes/a-change.md, pull_request, false, false, false, false",
-    "clients/SailApp/App.swift changes/a-change.md, pull_request, false, false, true, false",
-    ".github/workflows/clients.yml, pull_request, false, false, true, true",
-    "clients/SailKit/Kit.swift, pull_request, false, true, true, true",
-    "clients/SailKit/Kit.swift clients/SailApp/App.swift, pull_request, false, true, true, true",
-    "clients/SailKit/Tests/Goldens/http/a.json, pull_request, true, true, true, true",
-    "sail-core/src/main/java/A.java, pull_request, true, true, true, false",
-    "sail-core/pom.xml, pull_request, true, true, true, false",
-    "pom.xml, pull_request, true, true, true, false",
-    ".github/actions/maven-cache/action.yml, pull_request, true, true, true, false",
-    ".github/actions/incus/action.yml, pull_request, true, true, false, false",
-    "sail-core/src/test/java/ATest.java, pull_request, true, true, false, false",
-    ".github/workflows/ci.yml, pull_request, true, true, false, false",
-    "README.md, pull_request, true, true, false, false",
-    "clients/SailApp/App.swift README.md, pull_request, true, true, true, false",
-    "ci/changes, pull_request, true, true, true, true",
-    "clients/SailApp/App.swift, push, true, true, true, false",
-    "sail-core/src/main/java/A.java, push, true, true, true, false",
-    "sail-core/src/test/java/ATest.java, push, true, true, false, false",
-    "sail-core/src/main/java/A.java, workflow_dispatch, true, true, true, true"
+    "clients/SailApp/App.swift, pull_request, false, false, true, false, false",
+    "clients/SailApp/App.swift CHANGELOG.md, pull_request, false, false, true, false, false",
+    "ARCHITECTURE.md CHANGELOG.md, pull_request, false, false, false, false, false",
+    "changes/a-change.md, pull_request, false, false, false, false, false",
+    "clients/SailApp/App.swift changes/a-change.md, pull_request, false, false, true, false, false",
+    "clients/SailPhone/Phone.swift, pull_request, false, false, true, false, true",
+    "clients/SailPhone/Phone.swift sail-core/src/test/java/ATest.java, pull_request, true, true, true, false, true",
+    "clients/SailApp/Fonts/Mono.ttf, pull_request, false, false, true, false, true",
+    ".github/workflows/clients.yml, pull_request, false, false, true, true, true",
+    "clients/SailKit/Kit.swift, pull_request, false, true, true, true, true",
+    "clients/SailKit/Kit.swift clients/SailApp/App.swift, pull_request, false, true, true, true, true",
+    "clients/SailKit/Tests/Goldens/http/a.json, pull_request, true, true, true, true, true",
+    "sail-core/src/main/java/A.java, pull_request, true, true, true, false, false",
+    "sail-core/pom.xml, pull_request, true, true, true, false, false",
+    "pom.xml, pull_request, true, true, true, false, false",
+    ".github/actions/maven-cache/action.yml, pull_request, true, true, true, false, false",
+    ".github/actions/incus/action.yml, pull_request, true, true, false, false, false",
+    "sail-core/src/test/java/ATest.java, pull_request, true, true, false, false, false",
+    ".github/workflows/ci.yml, pull_request, true, true, false, false, false",
+    "README.md, pull_request, true, true, false, false, false",
+    "clients/SailApp/App.swift README.md, pull_request, true, true, true, false, false",
+    "ci/changes, pull_request, true, true, true, true, true",
+    "clients/SailApp/App.swift, push, true, true, true, false, false",
+    "sail-core/src/main/java/A.java, push, true, true, true, false, false",
+    "sail-core/src/test/java/ATest.java, push, true, true, false, false, false",
+    "sail-core/src/main/java/A.java, workflow_dispatch, true, true, true, true, true"
   })
   void aChangeRunsTheLanesThatReadWhatItTouched(
-      String paths, String event, String ci, String terminal, String clients, String kit)
+      String paths,
+      String event,
+      String ci,
+      String terminal,
+      String clients,
+      String kit,
+      String phone)
       throws Exception {
     for (var path : paths.split(" ")) {
       write(path, "changed\n");
@@ -93,7 +103,12 @@ class CiChangesTest {
     commit();
 
     assertEquals(
-        List.of("clients=" + clients, "kit=" + kit, "ci=" + ci, "terminal=" + terminal),
+        List.of(
+            "clients=" + clients,
+            "kit=" + kit,
+            "phone=" + phone,
+            "ci=" + ci,
+            "terminal=" + terminal),
         lanes(event, base));
   }
 
@@ -103,7 +118,7 @@ class CiChangesTest {
     commit();
 
     assertEquals(
-        List.of("clients=true", "kit=false", "ci=true", "terminal=true"),
+        List.of("clients=true", "kit=false", "phone=false", "ci=true", "terminal=true"),
         lanes("pull_request", base));
   }
 
@@ -119,7 +134,8 @@ class CiChangesTest {
     commit();
 
     assertEquals(
-        List.of("clients=" + clients, "kit=" + kit, "ci=" + ci, "terminal=" + terminal),
+        List.of(
+            "clients=" + clients, "kit=" + kit, "phone=" + kit, "ci=" + ci, "terminal=" + terminal),
         lanes("pull_request", base));
   }
 

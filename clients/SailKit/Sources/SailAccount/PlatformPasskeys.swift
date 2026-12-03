@@ -1,19 +1,21 @@
-import AppKit
+#if canImport(AuthenticationServices)
 import AuthenticationServices
 import SailAPI
 
-/// The Mac's own passkeys: the server's options become a platform registration or assertion
+/// The device's own passkeys: the server's options become a platform registration or assertion
 /// request, shown as the system's sheet on the window `anchor` names, and the answer or the error
 /// comes back as `async`. Every `ASAuthorizationError` code ends in one `PasskeyFailure`.
 public final class PlatformPasskeys: PasskeyAuthenticator {
-    private let anchor: @MainActor @Sendable () -> NSWindow?
+    private let device: Device
+    private let anchor: @MainActor @Sendable () -> ASPresentationAnchor?
 
-    public init(anchor: @escaping @MainActor @Sendable () -> NSWindow?) {
+    public init(on device: Device, anchor: @escaping @MainActor @Sendable () -> ASPresentationAnchor?) {
+        self.device = device
         self.anchor = anchor
     }
 
     public func register(_ request: PasskeyRegistrationRequest) async throws(PasskeyFailure) -> PasskeyRegistration {
-        let answer: Result<PasskeyRegistration, PasskeyFailure> = await Sheet.run(on: anchor) {
+        let answer: Result<PasskeyRegistration, PasskeyFailure> = await Sheet.run(on: anchor, device) {
             let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: request.relyingParty)
             let asking = provider.createCredentialRegistrationRequest(challenge: request.challenge, name: request.userName, userID: request.userId)
             asking.displayName = request.displayName
@@ -26,7 +28,7 @@ public final class PlatformPasskeys: PasskeyAuthenticator {
     }
 
     public func assert(_ request: PasskeyAssertionRequest) async throws(PasskeyFailure) -> PasskeyAssertion {
-        let answer: Result<PasskeyAssertion, PasskeyFailure> = await Sheet.run(on: anchor) {
+        let answer: Result<PasskeyAssertion, PasskeyFailure> = await Sheet.run(on: anchor, device) {
             let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: request.relyingParty)
             let asking = provider.createCredentialAssertionRequest(challenge: request.challenge)
             asking.userVerificationPreference = .required
@@ -62,19 +64,22 @@ public final class PlatformPasskeys: PasskeyAuthenticator {
 final class Sheet: NSObject, @preconcurrency ASAuthorizationControllerDelegate, @preconcurrency ASAuthorizationControllerPresentationContextProviding {
     static let deadline = Duration.seconds(300)
     private static var running: Set<Sheet> = []
-    private let window: NSWindow
+    private let window: ASPresentationAnchor
+    private let system: String
     private var answer: CheckedContinuation<Result<any Sendable, PasskeyFailure>, Never>?
     private var timer: Task<Void, Never>?
 
-    private init(window: NSWindow) {
+    private init(window: ASPresentationAnchor, system: String) {
         self.window = window
+        self.system = system
     }
 
     static func run<Made: Sendable>(
-        on anchor: @MainActor () -> NSWindow?, _ request: @MainActor () -> ASAuthorizationRequest
+        on anchor: @MainActor () -> ASPresentationAnchor?, _ device: Device, _ request: @MainActor () -> ASAuthorizationRequest
     ) async -> Result<Made, PasskeyFailure> {
+        let system = device.system
         guard let window = anchor() else { return .failure(.failed("Sail has no window to show the passkey sheet on.")) }
-        let sheet = Sheet(window: window)
+        let sheet = Sheet(window: window, system: system)
         let controller = ASAuthorizationController(authorizationRequests: [request()])
         let made = await withCheckedContinuation { continuation in
             sheet.answer = continuation
@@ -86,11 +91,11 @@ final class Sheet: NSObject, @preconcurrency ASAuthorizationControllerDelegate, 
                 try? await Task.sleep(for: Sheet.deadline)
                 guard !Task.isCancelled, sheet.answer != nil else { return }
                 controller.cancel()
-                sheet.finish(.failure(.failed("macOS did not answer the passkey request within five minutes.")))
+                sheet.finish(.failure(.failed("\(system) did not answer the passkey request within five minutes.")))
             }
         }
         return made.flatMap { (made) -> Result<Made, PasskeyFailure> in
-            (made as? Made).map { .success($0) } ?? .failure(.failed("macOS answered with a passkey of the other kind"))
+            (made as? Made).map { .success($0) } ?? .failure(.failed("\(system) answered with a passkey of the other kind"))
         }
     }
 
@@ -98,7 +103,7 @@ final class Sheet: NSObject, @preconcurrency ASAuthorizationControllerDelegate, 
         switch authorization.credential {
         case let made as ASAuthorizationPlatformPublicKeyCredentialRegistration:
             guard let attestation = made.rawAttestationObject else {
-                return finish(.failure(.failed("macOS made a passkey and gave no attestation object")))
+                return finish(.failure(.failed("\(system) made a passkey and gave no attestation object")))
             }
             finish(.success(PasskeyRegistration(credentialId: made.credentialID, clientDataJSON: made.rawClientDataJSON, attestationObject: attestation)))
         case let signed as ASAuthorizationPlatformPublicKeyCredentialAssertion:
@@ -107,7 +112,7 @@ final class Sheet: NSObject, @preconcurrency ASAuthorizationControllerDelegate, 
                 signature: signed.signature, userHandle: signed.userID
             )))
         default:
-            finish(.failure(.failed("macOS answered with a credential that is not a passkey")))
+            finish(.failure(.failed("\(system) answered with a credential that is not a passkey")))
         }
     }
 
@@ -126,3 +131,4 @@ final class Sheet: NSObject, @preconcurrency ASAuthorizationControllerDelegate, 
         Self.running.remove(self)
     }
 }
+#endif

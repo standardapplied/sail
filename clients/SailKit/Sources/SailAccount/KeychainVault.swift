@@ -1,10 +1,11 @@
+#if canImport(Security)
 import Foundation
 import SailAPI
 import Security
 
 /// The session in the data-protection keychain: one generic-password item per control plane,
 /// service `sh.standardapplied.sail.session`, account the control plane's address, readable only
-/// while the Mac is unlocked, never synchronized, in the app's default access group.
+/// while the device is unlocked, never synchronized, in the app's default access group.
 public struct KeychainVault: TokenVault {
     public static let service = "sh.standardapplied.sail.session"
 
@@ -60,3 +61,4 @@ public struct KeychainVault: TokenVault {
         return VaultFailure(status: "errSecMissingEntitlement (\(status))", remedy: "This build is unsigned. Use a signed build.")
     }
 }
+#endif

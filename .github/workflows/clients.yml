@@ -282,11 +282,92 @@ jobs:
           retention-days: 7
           path: ${{ runner.temp }}/ios-*.xcresult
 
+  # The iOS app: built for a device, its touch kit tested on the simulator, then the drive, which is
+  # the app's own shell run in the simulator against the kit's recorded control plane: every
+  # scenario a step with its checks, every screen a frame in both looks, uploaded. No Xcode project:
+  # xcodebuild builds the package's executables and ci/bundle lays the .app out, unsigned, which a
+  # simulator runs as it is. The simulator is chosen and booted first, as the kit's iOS lane does
+  # and for its reason. It reads the iOS app, the kit and the fonts it bundles, so it runs when
+  # one of them, this workflow or ci/changes changed (the phone output): never for the server alone.
+  sailphone-ios:
+    name: SailPhone on iOS
+    needs: changes
+    if: needs.changes.outputs.phone == 'true' && !inputs.release
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: clients/SailPhone
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Xcode
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+
+      - name: The iPhone simulator
+        run: |
+          chosen=$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[]
+              | select(.key | test("SimRuntime\\.iOS-[0-9]+"))
+              | (.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)) as $runtime
+              | .value[] | select(.name | test("^iPhone [0-9]+$"))
+              | {runtime: $runtime, number: (.name | ltrimstr("iPhone ") | tonumber), name, udid}]
+            | sort_by(.runtime, .number) | last | select(. != null) | "\(.udid) \(.name) iOS \(.runtime | map(tostring) | join("."))"')
+          [[ -n $chosen ]] || { echo "::error::this image holds no available iPhone simulator"; xcrun simctl list devices available; exit 1; }
+          echo "Simulator: ${chosen#* }"
+          echo "SIMULATOR=${chosen%% *}" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "${chosen%% *}" -b
+
+      - name: Keep SwiftPM's downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-ios-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift') }}
+
+      - name: Build for an iOS device
+        run: |
+          xcodebuild build -scheme SailPhone -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/derived" CODE_SIGNING_ALLOWED=NO
+
+      - name: Test the touch kit on the simulator
+        run: |
+          set -o pipefail
+          xcodebuild test -scheme SailPhone-Package -destination "id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/derived" \
+            -resultBundlePath "$RUNNER_TEMP/sailphone.xcresult" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/sailphone-tests.log"
+          grep -oE 'Test run with [0-9]+ tests? in [0-9]+ suites? passed' "$RUNNER_TEMP/sailphone-tests.log"
+
+      - name: Drive the app on the simulator
+        if: success() || failure()
+        run: |
+          ci/bundle SailPhoneDrive "$RUNNER_TEMP/SailPhoneDrive.app" "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator"
+          ci/drive "$SIMULATOR" "$RUNNER_TEMP/SailPhoneDrive.app" "$RUNNER_TEMP/frames"
+
+      - name: Bundle the app as it ships
+        run: ci/bundle SailPhone "$RUNNER_TEMP/Sail.app" "$RUNNER_TEMP/derived/Build/Products/Debug-iphonesimulator"
+
+      - name: Leave the frames
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sailphone-frames-${{ github.event.pull_request.head.sha || github.sha }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: ${{ runner.temp }}/frames
+
+      - name: Leave the test results
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sailphone-ios-results
+          if-no-files-found: ignore
+          retention-days: 7
+          path: ${{ runner.temp }}/sailphone.xcresult
+
   # Whether this change can affect the client lanes, as ci/changes decides it for this workflow and
   # CI: clients/ (SailApp's one dependency is ../SailKit by path), this workflow, that script, and
   # what the darwin sail the macOS lanes test against and bundle is built from (the build files and
   # the Java modules' main sources); the iOS lane's, as its kit output: SailKit, this workflow and
-  # that script alone. A job skipped by `if:` reports success, unlike a workflow-level path filter,
+  # that script alone; the iOS app's, as its phone output: those and SailPhone and the fonts. A job skipped by `if:` reports success, unlike a workflow-level path filter,
   # so a required check is not left waiting. An unknown base (a new branch, a forced push), an
   # empty change and a dispatch run the lanes.
   changes:
@@ -296,6 +377,7 @@ jobs:
     outputs:
       clients: ${{ steps.diff.outputs.clients }}
       kit: ${{ steps.diff.outputs.kit }}
+      phone: ${{ steps.diff.outputs.phone }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:

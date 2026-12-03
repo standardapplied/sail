@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Runs the phone's drive on a booted simulator, once in each look, and brings its frames out: sets
+# the simulator's own appearance, as a person sets their phone's, installs the bundle, launches it
+# with its console attached, so a run returns when the app has ended, and copies what it drew from
+# its Documents. Fails unless each run printed its count with none failed and left its frames.
+set -euo pipefail
+
+[[ $# -eq 3 ]] || { echo "usage: ci/drive SIMULATOR_UDID APP FRAMES" >&2; exit 2; }
+readonly simulator=$1 app=$2 frames=$3
+identifier=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+readonly identifier
+
+xcrun simctl install "$simulator" "$app"
+rm -rf "$frames"
+mkdir -p "$frames"
+status=0
+for look in light dark; do
+  xcrun simctl ui "$simulator" appearance "$look"
+  log=$(mktemp)
+  xcrun simctl launch --console-pty "$simulator" "$identifier" 2>&1 | tee "$log" || true
+  container=$(xcrun simctl get_app_container "$simulator" "$identifier" data)
+  [[ -d $container/Documents/frames ]] && cp "$container/Documents/frames/"*.png "$frames/"
+  grep -E '^drive: [0-9]+ steps, 0 failed' "$log" > /dev/null || { echo "ci/drive: the drive in the $look look did not end with every step passed" >&2; status=1; }
+  [[ -n $(find "$frames" -name "*-$look.png" -print -quit) ]] || { echo "ci/drive: the drive left no frame in the $look look" >&2; status=1; }
+done
+xcrun simctl ui "$simulator" appearance light
+echo "ci/drive: $(ls "$frames" | wc -l | tr -d ' ') frames in $frames"
+exit $status

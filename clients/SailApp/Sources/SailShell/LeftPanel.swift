@@ -347,7 +347,7 @@ package final class LeftPanel: NSView {
     /// a word while it is not running, its + in the word's place, in flight while what starts in it
     /// is asked.
     private func row(_ workspace: WorkspacesModel.Workspace, in project: String) -> SailList.Item {
-        let id = Self.id(project, workspace.name), look = look, mono = mono, state = WorkspaceLine.state(of: workspace.state, busy: workspace.busy)
+        let id = Self.id(project, workspace.name), look = look, mono = mono, state = RunState.of(workspace.state, busy: workspace.busy)
         kinds[id] = .workspace(project, workspace)
         let cell = SidebarRowCell(
             workspace.name, lead: .state(state), indent: Self.nested.indent, plus: workspace.newSession ? NewSessionWords.newSession : nil, look: look, mono: mono,

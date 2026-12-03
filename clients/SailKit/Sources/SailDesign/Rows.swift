@@ -20,6 +20,9 @@ public struct RowStyle: Equatable, Sendable {
     public static let sidebar = RowStyle(height: 30, head: 30, margin: 6, leading: 6, trailing: 6, radius: Look.Corner.control, hairline: false)
     public static let list = RowStyle(height: 52, head: 34, margin: 0, leading: 20, trailing: 12, radius: 0, hairline: true)
     public static let tree = RowStyle(height: 24, head: 24, margin: 6, leading: 4, trailing: 9, radius: Look.Corner.control, hairline: false)
+    /// A row under a finger: the main list's two lines, 16 pt in from both sides of its list's frame;
+    /// with one line it is as tall as the least a finger needs, and so is a group's head.
+    public static let touch = RowStyle(height: 52, head: Look.touchTarget, margin: 0, leading: Look.Space.l, trailing: Look.Space.l, radius: 0, hairline: true)
     /// How much further in a tree's row is for each folder it is in: the disclosure's own slot.
     public static let indent = 12.0
     public static let disclosure = 12.0, gap = 7.0

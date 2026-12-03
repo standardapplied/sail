@@ -52,6 +52,8 @@ public struct ButtonSize: Equatable, Sendable {
     public static let small = ButtonSize(height: 26, padding: 10, label: .small, radius: Look.Corner.control)
     public static let regular = ButtonSize(height: 32, padding: 14, label: .label, radius: Look.Corner.control)
     public static let large = ButtonSize(height: 36, padding: 18, label: .body, radius: Look.Corner.control)
+    /// A button under a finger: as tall as the least a finger needs.
+    public static let touch = ButtonSize(height: Look.touchTarget, padding: 18, label: .body, radius: Look.Corner.control)
     /// A tree row's ⋯: 20 pt inside its 24 pt row, as the mockup's `.act`.
     public static let row = ButtonSize(height: 20, padding: 4, label: .small, radius: Look.Corner.mark)
 
@@ -145,6 +147,8 @@ public struct FieldSize: Equatable, Sendable {
     public static let small = FieldSize(height: 28, inset: 8, text: .small)
     /// The welcome's one field, as tall as a large button.
     public static let large = FieldSize(height: 36, inset: 10, text: .body)
+    /// A field under a finger: as tall as the least a finger needs.
+    public static let touch = FieldSize(height: Look.touchTarget, inset: 12, text: .body)
     /// A tree row's name field, in the row's own place: 22 pt in its 24 pt row, the name's own style.
     public static let row = FieldSize(height: 22, inset: 6, text: .label)
 
@@ -246,6 +250,27 @@ public enum RunState: CaseIterable, Sendable {
     /// The state in words where a row says it: none while running, the ordinary state.
     public var said: String? {
         self == .running ? nil : label
+    }
+}
+
+public extension RunState {
+    /// The state a workspace in `state` shows, with `busy` under way on it: what its row says,
+    /// and its square where a client draws one.
+    static func of(_ state: Open<WorkspaceState>, busy: WorkspacesModel.Action?) -> RunState {
+        switch busy {
+        case .stop?: return .stopping
+        case .delete?: return .deleting
+        case nil: break
+        }
+        return switch state {
+        case .known(.running): .running
+        case .known(.stopped): .stopped
+        case .known(.frozen): .paused
+        case .known(.notCreated): .notCreated
+        case .known(.incomplete): .incomplete
+        case .known(.error): .error
+        case .unknown: .unknown
+        }
     }
 }
 

@@ -22,7 +22,11 @@ public final class WorkspacesView: NSView {
     /// wider than the person made it (a 750 here held the card at 472 pt, not the least 416).
     static let yields = NSLayoutConstraint.Priority.defaultLow
 
-    var client: SailClient?
+    var client: SailClient? {
+        get { desk.client }
+        set { desk.client = newValue }
+    }
+
     /// Who is signed in: someone else, or another control plane, starts the section afresh; their
     /// role confirmed or changed keeps what is shown and under way.
     package var person = WorkspacesModel.Person(handle: "", admin: false, confirmed: false, controlPlane: "") {
@@ -174,13 +178,26 @@ public final class WorkspacesView: NSView {
     private(set) var tryAgain: SailButton
     private var cardSaid: [String] = []
     /// When the projects were last asked for and not listed.
-    private var triedAt: Date?
+    private var triedAt: Date? {
+        desk.triedAt
+    }
+
     private let titleFont: TitleFont
     private let mono: LabelFont
-    private var model = WorkspacesModel(person: WorkspacesModel.Person(handle: "", admin: false, confirmed: false, controlPlane: ""), on: .mac)
+    /// What asks the control plane, the kit's: it holds the model this view draws.
+    private let desk = WorkspacesDesk(model: WorkspacesModel(person: WorkspacesModel.Person(handle: "", admin: false, confirmed: false, controlPlane: ""), on: .mac))
+    private var model: WorkspacesModel {
+        get { desk.model }
+        set { desk.model = newValue }
+    }
+
     /// Which model an answer was asked by: one asked for someone signed in before is dropped, as its
     /// request numbers start again in the new model.
-    private var era = 0
+    private var era: Int {
+        get { desk.era }
+        set { desk.era = newValue }
+    }
+
     private var door = Door.signedOut
     private var overlaid = false
     /// A person's action is under way; the drive waits on it.
@@ -225,6 +242,11 @@ public final class WorkspacesView: NSView {
         newSession = NewSessionPanel(look: look, mono: mono)
         tryAgain = SailButton("Try Again", kind: .primary, look: look, target: nil, action: nil)
         super.init(frame: .zero)
+        desk.onChange = { [weak self] in self?.render() }
+        desk.onExpanded = { [weak self] open in
+            guard let self else { return }
+            keepExpanded(open, person)
+        }
         let cardWidth = card.widthAnchor.constraint(equalToConstant: Self.cardWidth)
         cardWidth.priority = Self.yields
         for view in [project, local, card, panelShadow, panel] as [NSView] {
@@ -386,87 +408,26 @@ public final class WorkspacesView: NSView {
         nameOfMac = macName()
         door = .signedIn
         if reading.ended { reading.project = nil }
-        askProjects()
+        desk.askProjects()
     }
 
     func refresh() async {
-        await askProjects().value
+        await desk.askProjects().value
     }
 
     @objc func askAgain(_: Any?) {
         guard door == .signedIn else { return }
-        askProjects()
-    }
-
-    // MARK: Asking the control plane
-
-    /// The projects asked again, and the chosen project's workspaces after them: Check Again, ⌘R,
-    /// Try Again and showing the section all ask both, so a template built meanwhile is seen.
-    @discardableResult
-    private func askProjects() -> Task<Void, Never> {
-        let asked = model.askingProjects(), era = self.era
-        render()
-        let asking = Task {
-            guard let client else { return }
-            let answer = await Self.result { () async throws(SailError) in try await client.send(.projects) }
-            guard era == self.era else { return }
-            if case .failure = answer { triedAt = Date() }
-            let open = model.expanded
-            if let request = model.projectsListed(answer, request: asked) { list(request) }
-            if model.expanded != open { keepExpanded(model.expanded.sorted(), person) }
-            model.askExpanded().forEach(list)
-            render()
-        }
-        projectsAsked = asking
-        return asking
+        desk.askProjects()
     }
 
     /// The projects asked for last: what a test awaits.
-    package private(set) var projectsAsked: Task<Void, Never>?
-
-    /// Lists the project request `request` asks for, the chosen one's rows counting their sessions.
-    private func list(_ request: Int) {
-        guard let client, let name = model.project(of: request) else { return }
-        let era = self.era
-        Task {
-            let answer = await Self.result { () async throws(SailError) in try await client.send(.workspaces(project: name)) }
-            guard era == self.era else { return }
-            model.listed(answer, request: request, at: Date())
-            render()
-            if case let .success(list) = answer, name == model.chosen { countSessions(in: list, by: client) }
-        }
-    }
-
-    /// Asks each of the person's running workspaces in `list` for its sessions, so its row says
-    /// how many of theirs run in it, drawn once all have answered; a workspace that cannot be asked
-    /// says nothing of them. The route lists one workspace's sessions, so each is its own request.
-    private func countSessions(in list: WorkspaceList, by client: SailClient) {
-        let names = list.workspaces.filter { $0.owner == model.person.handle && $0.state == .known(.running) }.map(\.name)
-        count(names, in: list.project, by: client)
-    }
-
-    /// Asks `names` of `project` for their sessions, each request numbered, and draws once.
-    private func count(_ names: [String], in project: String, by client: SailClient) {
-        guard !names.isEmpty else { return }
-        let era = self.era
-        let asked = names.map { ($0, model.askingSessions(of: $0)) }
-        Task {
-            var answers: [(String, Int, RunnerSessions)] = []
-            for (name, request) in asked {
-                if let listing = try? await client.send(.sessions(workspace: name, project: project)) { answers.append((name, request, listing)) }
-            }
-            guard era == self.era else { return }
-            for (name, request, listing) in answers {
-                model.sessionsListed(listing, project: project, workspace: name, request: request)
-            }
-            render()
-        }
+    package var projectsAsked: Task<Void, Never>? {
+        desk.projectsAsked
     }
 
     /// A runner tab in workspace `name` of `project` started or went: its row counts again.
     func recount(project: String, name: String) {
-        guard let client, model.chosen == project else { return }
-        count([name], in: project, by: client)
+        desk.recount(project: project, name: name)
     }
 
     /// Chooses `name` in the panel: a workspace of this Mac's by its folder, its page asking the
@@ -496,20 +457,12 @@ public final class WorkspacesView: NSView {
         if !shown { keepChosen(name, person) }
         render()
         guard let request else { return }
-        list(request)
+        desk.list(request)
         showQuestion()
     }
 
-    /// Opens a shut project in the panel or shuts an open one, its workspaces asked the first time;
-    /// the projects open kept for the person.
     private func toggle(_ project: String) {
-        if model.expanded.contains(project) {
-            model.collapse(project)
-        } else if let request = model.expand(project) {
-            list(request)
-        }
-        keepExpanded(model.expanded.sorted(), person)
-        render()
+        desk.toggle(project)
     }
 
     /// Runs a person's action: busy while it runs.
@@ -526,7 +479,7 @@ public final class WorkspacesView: NSView {
         guard let client else { return }
         if act == .createProject { return createProject() }
         guard let projectName = model.chosen else {
-            if act == .checkAgain || act == .listAgain { askProjects() }
+            if act == .checkAgain || act == .listAgain { desk.askProjects() }
             return
         }
         switch act {
@@ -552,7 +505,7 @@ public final class WorkspacesView: NSView {
             let era = self.era
             byAPerson { [weak self] in
                 guard let self else { return }
-                let answer = await Self.result { () async throws(SailError) in try await client.send(.createWorkspace(name, project: projectName)) }
+                let answer = await WorkspacesDesk.result { () async throws(SailError) in try await client.send(.createWorkspace(name, project: projectName)) }
                 guard era == self.era else { return }
                 let request = model.created(answer, project: projectName)
                 let claim: Keys? = switch answer {
@@ -561,7 +514,7 @@ public final class WorkspacesView: NSView {
                 case .success: .list
                 }
                 render(claim: claim)
-                if let request { list(request) }
+                if let request { desk.list(request) }
             }
         case .cancelCreate:
             model.cancelCreate()
@@ -573,7 +526,7 @@ public final class WorkspacesView: NSView {
             model.chooseRow(name)
             render()
         case .listAgain, .checkAgain:
-            askProjects()
+            desk.askProjects()
         case .buildAgain:
             let era = self.era
             byAPerson { [weak self] in await self?.build(projectName, era: era) }
@@ -593,7 +546,7 @@ public final class WorkspacesView: NSView {
         let era = self.era, handle = model.person.handle
         byAPerson { [weak self] in
             guard let self else { return }
-            let ask: @MainActor () async -> Result<KnownAgents, SailError> = { await Self.result { () async throws(SailError) in try await client.send(.knownAgents) } }
+            let ask: @MainActor () async -> Result<KnownAgents, SailError> = { await WorkspacesDesk.result { () async throws(SailError) in try await client.send(.knownAgents) } }
             let agents = await ask()
             guard era == self.era, projectSheet == nil, let window, !isHiddenOrHasHiddenAncestor else { return }
             let address = model.person.controlPlane
@@ -623,7 +576,7 @@ public final class WorkspacesView: NSView {
         byAPerson { [weak self] in
             guard let self, era == self.era else { return }
             model.projectCreated(name)
-            await askProjects().value
+            await desk.askProjects().value
             guard era == self.era else { return }
             if model.chosen == name, model.chosenLocal == nil { keepChosen(name, person) }
             await build(name, era: era)
@@ -636,7 +589,7 @@ public final class WorkspacesView: NSView {
     private func build(_ name: String, era: Int) async {
         guard let client, model.asksBuild(name) else { return }
         render()
-        let built = await Self.result { () async throws(SailError) in try await client.send(.buildTemplate(project: name)) }
+        let built = await WorkspacesDesk.result { () async throws(SailError) in try await client.send(.buildTemplate(project: name)) }
         guard era == self.era else { return }
         model.built(name, built)
         render()
@@ -662,7 +615,7 @@ public final class WorkspacesView: NSView {
                 guard let self, era == self.era, self.reads == read else { return false }
                 let listsProjects = self.model.templateRead(project, answer)
                 self.render()
-                if listsProjects { self.askProjects() }
+                if listsProjects { self.desk.askProjects() }
                 return self.model.readsAgain(project)
             }
             if let self, reads == read { reading.ended = true }
@@ -701,7 +654,7 @@ public final class WorkspacesView: NSView {
         let era = self.era
         byAPerson { [weak self] in
             guard let self else { return }
-            async let asked = Self.result { () async throws(SailError) in try await client.send(.agents(workspace: name, project: projectName)) }
+            async let asked = WorkspacesDesk.result { () async throws(SailError) in try await client.send(.agents(workspace: name, project: projectName)) }
             async let preferences = try? client.send(.preferences)
             async let full = try? client.send(.agents(workspace: name, project: projectName, signIns: true))
             let (answer, works) = await (asked, preferences)
@@ -765,7 +718,7 @@ public final class WorkspacesView: NSView {
         let era = self.era
         byAPerson { [weak self] in
             guard let self else { return }
-            let listed = await Self.result { () async throws(SailError) in try await client.send(.logins) }
+            let listed = await WorkspacesDesk.result { () async throws(SailError) in try await client.send(.logins) }
             guard era == self.era, newSession.isOpen, startingIn.map({ $0 == place }) == true, let window else { return }
             let address = model.person.controlPlane
             let logins: [StoredLogin]
@@ -777,7 +730,7 @@ public final class WorkspacesView: NSView {
             guard let asked = StoreLogin(offer.declaration, logins: logins, address: address) else { return }
             let width = project.narrow ? Double(window.contentLayoutRect.width) - 2 * LoginSheet.inset : LoginSheet.width
             let sheet = LoginSheet(asked, width: width, direction: project.userInterfaceLayoutDirection, look: look, titleFont: titleFont, mono: mono, pasteboard: pasteboard)
-            sheet.send = { endpoint in await Self.result { () async throws(SailError) in try await client.send(endpoint) } }
+            sheet.send = { endpoint in await WorkspacesDesk.result { () async throws(SailError) in try await client.send(endpoint) } }
             sheet.onStored = { [weak self] stored in self?.loginStored(stored, in: place, era: era) }
             newSession.present(sheet)
         }
@@ -798,7 +751,7 @@ public final class WorkspacesView: NSView {
             guard let self else { return }
             let inUse = await useStored(stored, by: client)
             guard era == self.era else { return }
-            let answer = await Self.result { () async throws(SailError) in try await client.send(.agents(workspace: place.name, project: place.project, signIns: true)) }
+            let answer = await WorkspacesDesk.result { () async throws(SailError) in try await client.send(.agents(workspace: place.name, project: place.project, signIns: true)) }
             guard era == self.era, newSession.isOpen, startingIn.map({ $0 == place }) == true else { return }
             newSession.show(said(answer), memory: memory, stored: inUse ? line : notUsed, harness: stored.harness, inUse: inUse)
         }
@@ -924,7 +877,7 @@ public final class WorkspacesView: NSView {
         let era = self.era
         byAPerson { [weak self] in
             guard let self else { return }
-            let answer = await Self.result { () async throws(SailError) in
+            let answer = await WorkspacesDesk.result { () async throws(SailError) in
                 switch action {
                 case .stop: try await client.send(.stopWorkspace(name, project: project))
                 case let .delete(force): try await client.send(.deleteWorkspace(name, project: project, force: force))
@@ -932,7 +885,7 @@ public final class WorkspacesView: NSView {
             }
             guard era == self.era else { return }
             let request = model.changed(action, name, project: project, answer)
-            if let request { list(request) }
+            if let request { desk.list(request) }
             showQuestion()
         }
     }
@@ -946,14 +899,6 @@ public final class WorkspacesView: NSView {
     /// to the list (a create done or cancelled, so ⏎ opens).
     private enum Keys {
         case field, list
-    }
-
-    private static func result<Value>(_ work: () async throws(SailError) -> Value) async -> Result<Value, SailError> {
-        do throws(SailError) {
-            return .success(try await work())
-        } catch {
-            return .failure(error)
-        }
     }
 
     // MARK: Drawing

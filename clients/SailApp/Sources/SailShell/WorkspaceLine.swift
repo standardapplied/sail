@@ -92,26 +92,7 @@ final class WorkspaceLine: NSStackView {
     /// The state a row shows: Creating only for the create under way here; each state the server
     /// sends by its own word, and Unknown for one this app does not know.
     static func state(_ line: WorkspacesModel.Line) -> RunState {
-        line.creating ? .creating : state(of: line.state, busy: line.busy)
-    }
-
-    /// The state a workspace in `state` shows, with `busy` under way on it: its page row's words, and
-    /// its square in the left panel.
-    static func state(of state: Open<WorkspaceState>, busy: WorkspacesModel.Action?) -> RunState {
-        switch busy {
-        case .stop?: return .stopping
-        case .delete?: return .deleting
-        case nil: break
-        }
-        return switch state {
-        case .known(.running): .running
-        case .known(.stopped): .stopped
-        case .known(.frozen): .paused
-        case .known(.notCreated): .notCreated
-        case .known(.incomplete): .incomplete
-        case .known(.error): .error
-        case .unknown: .unknown
-        }
+        line.creating ? .creating : RunState.of(line.state, busy: line.busy)
     }
 
     /// Whose a row is in its owner's 104 pt column ("ana", "inactive", "no one"): an owner whose

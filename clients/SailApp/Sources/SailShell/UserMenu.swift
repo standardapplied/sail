@@ -176,7 +176,7 @@ final class MenuKeys: NSView {
 /// edge and a panel's corners, a hairline between its sections.
 @MainActor
 package final class UserMenuView: NSView {
-    static let row = MenuRow.height, appearanceRow = 36.0, padding = 16.0, sectionPad = 4.0, avatar = 32.0
+    static let row = MenuRow.height, appearanceRow = 36.0, padding = 16.0, sectionPad = 4.0, avatar = Look.avatarSide
 
     var look: Look {
         didSet { repaint() }
