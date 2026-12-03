@@ -1,6 +1,8 @@
 import SailAPI
 import SailChat
 import SailDesign
+import SailRenderer
+import SailTerminal
 import SailTouch
 import SailWorkbench
 import UIKit
@@ -22,8 +24,13 @@ public final class PhoneShell {
     public private(set) var sessions: SessionsScreen?
     /// The chat in front, while one is.
     public private(set) weak var chat: ChatScreen?
+    /// The terminal in front, while one is.
+    public private(set) weak var terminal: TerminalScreen?
+    /// Every terminal screen there is: the one owner of the connections they hold, ended with the
+    /// root they stand in.
+    private let terminals = NSHashTable<TerminalScreen>.weakObjects()
     public private(set) var account: AccountSheet?
-    /// The workspace's sessions, in a sheet, while the chat's title has them up.
+    /// The workspace's sessions, in a sheet, while a chat's or a terminal's title has them up.
     public private(set) weak var switcher: PickerSheet?
     /// What the person typed and did not send, by chat, while they are signed in.
     public let drafts: ChatDrafts
@@ -34,13 +41,15 @@ public final class PhoneShell {
 
     private let device: Device
     private let type: TouchType
+    private let fonts: TerminalFonts
     private let open: OpenProjects
 
-    public init(window: UIWindow, account: Account, defaults: UserDefaults, on device: Device, type: TouchType, readers: ChatReaders = ChatReaders()) {
+    public init(window: UIWindow, account: Account, defaults: UserDefaults, on device: Device, type: TouchType, fonts: TerminalFonts, readers: ChatReaders = ChatReaders()) {
         self.window = window
         self.readers = readers
         self.device = device
         self.type = type
+        self.fonts = fonts
         open = OpenProjects(defaults)
         drafts = ChatDrafts(defaults)
         flow = AccountFlow(account: account, memory: SignInMemory(defaults))
@@ -68,16 +77,23 @@ public final class PhoneShell {
 
     /// Back in front: who is signed in is asked again, and the lists with it; the chat in front
     /// reads on from the last item it took, so it is whole and nothing in it is twice: at once,
-    /// and again once the session is confirmed, which makes the readers anew.
+    /// and again once the session is confirmed, which makes the readers anew. The terminal in
+    /// front proves its connection, which iOS may have closed while the app was away.
     public func activated() {
         guard flow.standing != nil else { return }
         chat?.follow()
+        terminal?.reconnect()
         checking = Task {
             await flow.refresh()
             guard flow.standing != nil else { return }
             desk.askProjects()
             sessionsDesk.ask()
         }
+    }
+
+    /// The network changed and reaches somewhere: the terminal in front tries now, not after its wait.
+    public func reached() {
+        terminal?.reconnect()
     }
 
     private func standing(_ signedIn: SignedIn?, byAPerson: Bool) {
@@ -130,6 +146,15 @@ public final class PhoneShell {
     private func showFirstRun() {
         let screen = FirstRunScreen(steps: steps, type: type)
         firstRun = screen
+        root(screen)
+    }
+
+    /// `screen` is what the window shows from now on. A terminal in the root it replaces is never
+    /// popped, so nothing else would close its connection: a phone no one is signed in on would
+    /// stay attached to the runner.
+    private func root(_ screen: UIViewController) {
+        terminals.allObjects.forEach { $0.end() }
+        terminals.removeAllObjects()
         window.rootViewController = screen
     }
 
@@ -148,15 +173,36 @@ public final class PhoneShell {
         firstRun = nil
         workspaces = screen
         sessions = all
-        window.rootViewController = TouchBar.tabs([
+        root(TouchBar.tabs([
             (TouchBar.stack(screen, type: type), WorkspacesScreen.title, .symbol(WorkspacesScreen.symbol)), (TouchBar.stack(all, type: type), SessionsScreen.title, .drawn(.chatOverTerminal)),
-        ])
+        ]))
     }
 
-    /// Pushes the chat `line` lists onto the stack `screen` heads.
+    /// Pushes the chat or the terminal `line` lists onto the stack `screen` heads, unless a session
+    /// heads it already: a second tap that lands before the first one's screen covers the row
+    /// opens nothing more, so a session is not attached twice.
     private func open(_ line: SessionLine, over screen: UIViewController) {
-        guard let listed = line.chat, let stack = screen.navigationController else { return }
-        stack.pushViewController(chat(line.id, named: line.name, in: line.place, with: listed.agent.start.opened(as: .chat)), animated: true)
+        guard let stack = screen.navigationController, stack.topViewController.map(Self.isASession) != true, let next = self.screen(of: line) else { return }
+        stack.pushViewController(next, animated: true)
+    }
+
+    /// The screen of the session `line` lists: its chat, or its terminal.
+    private func screen(of line: SessionLine) -> UIViewController? {
+        guard let listed = line.chat else { return terminal(line) }
+        return chat(line.id, named: line.name, in: line.place, with: listed.agent.start.opened(as: .chat))
+    }
+
+    /// The screen of the terminal `line` lists, reached as whoever is signed in at each ticket:
+    /// never as someone who signed out since. None where the renderer cannot start.
+    private func terminal(_ line: SessionLine) -> TerminalScreen? {
+        let handle = desk.model.person.handle
+        let tickets = SignedInTickets(for: handle) { [flow] in flow.client().map { (handle, $0) } }
+        guard let terminal = try? TerminalScreen(session: line.id, name: line.name, place: line.place, tickets: tickets, fonts: fonts, type: type) else { return nil }
+        terminal.onSwitch = { [unowned self, unowned terminal] in showSessions(of: terminal, in: terminal.place, showing: terminal.session) }
+        self.terminal = terminal
+        terminals.add(terminal)
+        TouchBar.pushed(terminal)
+        return terminal
     }
 
     /// The screen of chat `id` in `place`, a new chat where nil, holding the words left in it;
@@ -179,7 +225,7 @@ public final class PhoneShell {
             guard let id = conversation?.chat else { return }
             drafts.giveBack(words, because: reason, to: id, for: person)
         }
-        chat.onSwitch = { [unowned self, unowned chat] in showSessions(of: chat) }
+        chat.onSwitch = { [unowned self, unowned chat] in showSessions(of: chat, in: chat.conversation.place, showing: chat.conversation.chat) }
         chat.onActed = { [unowned self] in sessionsDesk.ask() }
         self.chat = chat
         TouchBar.pushed(chat)
@@ -200,44 +246,46 @@ public final class PhoneShell {
             guard let stack, let asked, stack.topViewController === asked, asked.viewIfLoaded?.window != nil else { return nil }
             guard case let .start(agent) = NewSession(agents, memory: ModeMemory(), preference: .chat).readiness else { return ChatWords.nothingChats }
             let chat = chat(nil, named: Workbench.newChat, in: place, with: agent)
-            stack.setViewControllers(stack.viewControllers.filter { !($0 is ChatScreen) } + [chat], animated: true)
+            stack.setViewControllers(stack.viewControllers.filter { !Self.isASession($0) } + [chat], animated: true)
             return nil
         } catch {
             return ChatWords.refusal(error) ?? error.description
         }
     }
 
-    /// The chats of `chat`'s workspace in a sheet, the one in front checked, New Chat after them:
-    /// a pick takes the chat's place on its stack. A new chat that could not open says why above
-    /// the chat box.
-    private func showSessions(of chat: ChatScreen) {
-        guard chat.presentedViewController == nil, let stack = chat.navigationController else { return }
-        let place = chat.conversation.place, lines = sessionsDesk.list.lines(in: place), chats = lines.filter { $0.chat != nil }
+    /// The sessions of `place` in a sheet over `screen`, the one it shows checked, New Chat after
+    /// them: a pick takes the screen's place on its stack. A new chat that could not open says why
+    /// above the chat box it was asked from.
+    private func showSessions(of screen: UIViewController, in place: Place, showing current: String?) {
+        guard screen.presentedViewController == nil, let stack = screen.navigationController else { return }
+        let lines = sessionsDesk.list.lines(in: place)
         let sheet = PickerSheet(title: place.names.name, type: type)
-        let rows = chats.map { line -> TouchRow.Content in
+        let rows = lines.map { line -> TouchRow.Content in
             var row = SessionsScreen.content(of: line)
             row.detail = line.told
             row.opens = false
-            row.checked = line.id == chat.conversation.chat
+            row.checked = line.id == current
             return row
         }
-        sheet.show(rows + [TouchRow.Content(name: ChatWords.newChat)], words: chats.count < lines.count ? [SessionLine.terminalsOnTheMac] : [], apart: 1)
-        sheet.onPick = { [unowned self, weak chat, weak stack] index in
-            guard let chat, let stack else { return }
-            guard chats.indices.contains(index) else {
-                asking = Task { [weak chat] in
-                    guard let chat, let refused = await newChat(in: place, over: chat) else { return }
-                    chat.conversation.moveRefused(refused)
+        sheet.show(rows + [TouchRow.Content(name: ChatWords.newChat)], apart: 1)
+        sheet.onPick = { [unowned self, weak screen, weak stack] index in
+            guard let screen, let stack else { return }
+            guard lines.indices.contains(index) else {
+                asking = Task { [weak screen] in
+                    guard let screen, let refused = await newChat(in: place, over: screen) else { return }
+                    (screen as? ChatScreen)?.conversation.moveRefused(refused)
                 }
                 return
             }
-            let line = chats[index]
-            guard line.id != chat.conversation.chat, let listed = line.chat else { return }
-            let next = self.chat(line.id, named: line.name, in: line.place, with: listed.agent.start.opened(as: .chat))
-            stack.setViewControllers(stack.viewControllers.filter { !($0 is ChatScreen) } + [next], animated: false)
+            guard lines[index].id != current, let next = self.screen(of: lines[index]) else { return }
+            stack.setViewControllers(stack.viewControllers.filter { !Self.isASession($0) } + [next], animated: false)
         }
         switcher = sheet
-        TouchSheet.present(sheet, from: chat)
+        TouchSheet.present(sheet, from: screen)
+    }
+
+    private static func isASession(_ screen: UIViewController) -> Bool {
+        screen is ChatScreen || screen is TerminalScreen
     }
 
     private func showAccount() {

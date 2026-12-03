@@ -1,6 +1,10 @@
 import Foundation
 import SailAPI
 import SailKitTestSupport
+import SailTerminal
+import SailTerminalWire
+import SailVT
+import SailWorkbench
 import Synchronization
 
 /// A passkey that answers as told, with no sheet: the simulator has no passkey of its own.
@@ -44,8 +48,33 @@ enum Planes {
         try ChatDesk("chat-items-listed-error", "chat-items-listed-your-turn", "chat-items-listed-needs-you", "chat-items-listed-working", person: "uday")
     }
 
-    static func connect(chats: ChatDesk) throws -> @Sendable (ControlPlane) -> any Transport {
-        let answering = Answering(recorded: RecordedServer(try recorded.map { try Exchange($0) }), chats: chats), silent = RecordedServer([])
+    /// Dock's terminal, as its recorded listing names it.
+    static let terminal = "app-1f2e3d4c"
+
+    /// A runner's door holding dock's terminal as the Mac that opened it left it: running, with no
+    /// one attached. The opener's connection is closed and seen gone before the door is given out:
+    /// the door does not answer a detach, and a connection left on it would be counted as the
+    /// phone's.
+    static func door() async throws -> FakeRunnerDoor {
+        let door = try FakeRunnerDoor(person: "uday")
+        let grid = GridSize(columns: 80, rows: 24), size = TerminalSize(columns: Int32(grid.columns), rows: Int32(grid.rows))
+        let opener = TerminalSession(
+            open: Place.workspace(project: "harbor", name: "dock").sessionCreate(session: terminal, size: size), door: .runner(DoorTickets(door)),
+            screen: try Screen(size: grid, scrollbackBytes: TerminalSession.historyBytes, palette: .dark)
+        )
+        opener.start()
+        for await event in opener.events {
+            if case .phase(.attached) = event { break }
+            if case .phase(.ended) = event { break }
+        }
+        opener.close()
+        while door.attached(terminal) { await Task.yield() }
+        return door
+    }
+
+    static func connect(chats: ChatDesk, door: FakeRunnerDoor? = nil) throws -> @Sendable (ControlPlane) -> any Transport {
+        let answering = Answering(recorded: RecordedServer(try recorded.map { try Exchange($0) }), chats: chats, door: door, ticket: try Exchange("terminal-ticket"))
+        let silent = RecordedServer([])
         let good = try ControlPlane(address: good)
         return { $0 == good ? answering : silent }
     }
@@ -55,6 +84,10 @@ enum Planes {
 struct Answering: Transport {
     let recorded: RecordedServer
     let chats: ChatDesk
+    /// The runner's door a terminal ticket names, where the drive has one.
+    let door: FakeRunnerDoor?
+    /// The API's recorded answer to a ticket request.
+    let ticket: Exchange
 
     private func answers(_ request: HTTPRequest) -> any Transport {
         let path = request.path.split(separator: "?").first ?? ""
@@ -63,7 +96,8 @@ struct Answering: Transport {
 
     func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
         await Planes.gate.pass(request.path.split(separator: "?").first ?? "")
-        return try await answers(request).send(request)
+        guard request.route == "POST /v1/terminal/tickets", let door else { return try await answers(request).send(request) }
+        return door.ticket(answering: request, as: HTTPResponse(status: ticket.status, headers: ticket.headers, body: ticket.body))
     }
 
     func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {

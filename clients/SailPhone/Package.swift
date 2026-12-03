@@ -17,19 +17,33 @@ let package = Package(
     ],
     dependencies: [.package(path: "../SailKit")],
     targets: [
-        .target(name: "SailTouch", dependencies: [kit("SailChat"), kit("SailDesign"), kit("SailVT")], swiftSettings: strict),
         .target(
-            name: "SailPhoneShell", dependencies: ["SailTouch", kit("SailAccount"), kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailWorkbench")],
+            name: "SailTouch", dependencies: [kit("SailChat"), kit("SailDesign"), kit("SailRenderer"), kit("SailSurface"), kit("SailTerminal"), kit("SailVT")],
+            swiftSettings: strict
+        ),
+        .target(
+            name: "SailPhoneShell",
+            dependencies: [
+                "SailTouch", kit("SailAccount"), kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailRenderer"), kit("SailSurface"), kit("SailTerminal"), kit("SailVT"),
+                kit("SailWorkbench"),
+            ],
             swiftSettings: strict
         ),
         .executableTarget(name: "SailPhone", dependencies: ["SailPhoneShell"], swiftSettings: strict),
         .executableTarget(
             name: "SailPhoneDrive",
-            dependencies: ["SailPhoneShell", "SailTouch", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailKitTestSupport"), kit("SailWorkbench")],
+            dependencies: [
+                "SailPhoneShell", "SailTouch", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailKitTestSupport"), kit("SailRenderer"), kit("SailSurface"),
+                kit("SailTerminal"), kit("SailTerminalWire"), kit("SailVT"), kit("SailWorkbench"),
+            ],
             swiftSettings: strict
         ),
         .testTarget(
-            name: "SailTouchTests", dependencies: ["SailTouch", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailKitTestSupport")], swiftSettings: strict
+            name: "SailTouchTests",
+            dependencies: [
+                "SailTouch", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailKitTestSupport"), kit("SailRenderer"), kit("SailSurface"), kit("SailTerminal"), kit("SailVT"),
+            ],
+            swiftSettings: strict
         ),
     ],
     swiftLanguageModes: [.v6]

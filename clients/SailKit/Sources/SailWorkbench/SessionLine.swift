@@ -6,8 +6,6 @@ import SailAPI
 public struct SessionLine: Equatable, Sendable, Identifiable {
     public static let chat = "Chat", terminal = "Terminal"
     public static let none = "No sessions"
-    /// Said once where terminals are listed and none opens: on a phone, until its terminal ships.
-    public static let terminalsOnTheMac = "Terminals open on the Mac for now."
 
     /// The session's own name: a chat's id, a terminal's session.
     public let id: String

@@ -1,7 +1,7 @@
+#if canImport(Metal)
 import CoreGraphics
 import CoreText
 import Foundation
-import SailLook
 import SailSurface
 
 /// Draws one grapheme cluster with Core Text into a slot one or two cells wide, on the cell's
@@ -89,3 +89,4 @@ final class GlyphRasterizer {
         CTLineDraw(line, context)
     }
 }
+#endif

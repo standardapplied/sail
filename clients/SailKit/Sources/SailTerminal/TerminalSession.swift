@@ -38,6 +38,8 @@ public final class TerminalSession: Sendable {
     public static let eventBacklog = 256
     /// The largest grid a session takes, from the app or from its host.
     public static let largestGrid = GridSize(columns: 1000, rows: 500)
+    /// The history a session's screen keeps for scrolling back, in bytes.
+    public static let historyBytes = 10 << 20
     /// How many inputs not yet confirmed applied are kept to be accounted for after a drop.
     public static let unconfirmedLimit = 4096
     /// What the host answers input from a connection that does not hold the write token. The host's

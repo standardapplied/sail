@@ -3,10 +3,13 @@
 # the simulator's own appearance, as a person sets their phone's, installs the bundle, launches it
 # with its console attached, so a run returns when the app has ended, and copies what it drew from
 # its Documents. Fails unless each run printed its count with none failed and left its frames.
+# The drive asks for what only the simulator can do to an app, a line each: at "the app goes behind"
+# Settings is opened over it, and at "the app is behind" the app is opened again. A drive that has
+# not ended after its limit is ended, so its frames and its log still come out.
 set -euo pipefail
 
 [[ $# -eq 3 ]] || { echo "usage: ci/drive SIMULATOR_UDID APP FRAMES" >&2; exit 2; }
-readonly simulator=$1 app=$2 frames=$3
+readonly simulator=$1 app=$2 frames=$3 limit=300
 identifier=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 readonly identifier
 
@@ -17,7 +20,16 @@ status=0
 for look in light dark; do
   xcrun simctl ui "$simulator" appearance "$look"
   log=$(mktemp)
-  xcrun simctl launch --console-pty "$simulator" "$identifier" 2>&1 | tee "$log" || true
+  ( exec > /dev/null 2>&1; trap 'kill $!; exit 0' TERM; sleep "$limit" & wait $!; xcrun simctl terminate "$simulator" "$identifier" ) &
+  watchdog=$!
+  xcrun simctl launch --console-pty "$simulator" "$identifier" 2>&1 | tee "$log" | while IFS= read -r line; do
+    printf '%s\n' "$line"
+    case $line in
+      'drive: the app goes behind'*) xcrun simctl launch "$simulator" com.apple.Preferences > /dev/null 2>&1 || true ;;
+      'drive: the app is behind'*) xcrun simctl launch "$simulator" "$identifier" > /dev/null 2>&1 || true ;;
+    esac
+  done || true
+  kill "$watchdog" 2> /dev/null || true
   container=$(xcrun simctl get_app_container "$simulator" "$identifier" data)
   [[ -d $container/Documents/frames ]] && cp "$container/Documents/frames/"*.png "$frames/"
   grep -E '^drive: [0-9]+ steps, 0 failed' "$log" > /dev/null || { echo "ci/drive: the drive in the $look look did not end with every step passed" >&2; status=1; }

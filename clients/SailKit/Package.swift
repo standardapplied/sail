@@ -23,6 +23,7 @@ let package = Package(
         .library(name: "SailTerminal", targets: ["SailTerminal"]),
         .library(name: "SailFiles", targets: ["SailFiles"]),
         .library(name: "SailSurface", targets: ["SailSurface"]),
+        .library(name: "SailRenderer", targets: ["SailRenderer"]),
         .library(name: "SailWorkbench", targets: ["SailWorkbench"]),
         .library(name: "SailMeasures", targets: ["SailMeasures"]),
         .library(name: "SailDesign", targets: ["SailDesign"]),
@@ -56,6 +57,7 @@ let package = Package(
         ),
         .target(name: "SailFiles", dependencies: ["SailAPI", "SailTerminal", "SailTerminalWire"], swiftSettings: strict),
         .target(name: "SailSurface", dependencies: ["SailVT", "SailTerminal"], swiftSettings: strict),
+        .target(name: "SailRenderer", dependencies: ["SailDesign", "SailSurface", "SailVT"], swiftSettings: strict),
         .target(name: "SailWorkbench", dependencies: ["SailAPI", "SailTerminalWire"], swiftSettings: strict),
         .target(name: "SailMeasures", dependencies: ["SailSurface", "SailTerminal"], swiftSettings: strict),
         .target(name: "SailDesign", dependencies: ["SailAPI", "SailVT"], swiftSettings: strict),
@@ -68,7 +70,7 @@ let package = Package(
         ),
         .target(
             name: "SailKitTestSupport",
-            dependencies: ["SailAPI", "SailTerminal", "SailTerminalWire"],
+            dependencies: ["SailAPI", "SailRenderer", "SailSurface", "SailTerminal", "SailTerminalWire", "SailVT"],
             path: "Tests/SailKitTestSupport",
             swiftSettings: strict
         ),

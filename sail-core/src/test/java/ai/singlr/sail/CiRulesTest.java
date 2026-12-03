@@ -871,14 +871,14 @@ class CiRulesTest {
     for (var maker : List.of("LabelFont", "TitleFont")) {
       write("clients/SailKit/Sources/SailDesign/" + maker + ".swift", made);
     }
-    write("clients/SailApp/Sources/SailLook/TerminalFonts.swift", made);
+    write("clients/SailKit/Sources/SailRenderer/TerminalFonts.swift", made);
 
     var held = sh("ci/rules", "run", "type");
 
     assertEquals(0, held.exit(), held.out() + held.err());
 
     write(
-        "clients/SailApp/Sources/SailLook/TerminalFonts.swift",
+        "clients/SailKit/Sources/SailRenderer/TerminalFonts.swift",
         made + "let other = NSFont.systemFont(ofSize: 12)\n");
     write("clients/SailApp/Sources/SailLook/Colours.swift", made);
 
@@ -886,7 +886,7 @@ class CiRulesTest {
 
     assertEquals(1, found.exit(), found.out() + found.err());
     assertTrue(
-        found.out().contains("SailLook/TerminalFonts.swift:2: type: systemFont(ofSize: 12"),
+        found.out().contains("SailRenderer/TerminalFonts.swift:2: type: systemFont(ofSize: 12"),
         found.out());
     assertTrue(
         found.out().contains("SailLook/Colours.swift:1: type: CTFontCreateWithFontDescriptor"),

@@ -63,6 +63,9 @@ public final class FakeRunnerDoor: Sendable {
         var ended: [String: String] = [:]
         /// The connections attached to each session.
         var attached: [String: [Int32]] = [:]
+        /// How many attaches to each session were accepted, and every size each was told, in order.
+        var attaches: [String: Int] = [:]
+        var resizes: [String: [TerminalSize]] = [:]
         /// What every ListSessions is refused with, as this Mac's host refuses one it cannot answer.
         var listingRefused: HostRefusal?
         /// Whether a ListSessions waits, unanswered, and those waiting.
@@ -941,6 +944,22 @@ public final class FakeRunnerDoor: Sendable {
         state.withLock { !($0.attached[session] ?? []).isEmpty }
     }
 
+    /// How many attaches to `session` the door accepted in all.
+    public func attaches(to session: String) -> Int {
+        state.withLock { $0.attaches[session] ?? 0 }
+    }
+
+    /// Every size the connections of `session` told the door, in order.
+    public func resizes(of session: String) -> [TerminalSize] {
+        state.withLock { $0.resizes[session] ?? [] }
+    }
+
+    /// Cuts every connection attached to `session`, as a network that went away does: the session
+    /// lives on and can be attached again.
+    public func cut(_ session: String) {
+        state.withLock { $0.attached[session] ?? [] }.forEach { shutdown($0, Int32(SHUT_RDWR)) }
+    }
+
     /// The live sessions made to run a harness's own sign-in, oldest first.
     public var signIns: [String] {
         let made = creates.withLock { $0.made }
@@ -1122,6 +1141,9 @@ public final class FakeRunnerDoor: Sendable {
                 case true?: if let person { announce(session, writer: person, holder: connection) }
                 case false?: continue
                 }
+            case let .resize(size):
+                guard let session = opened ?? Self.session(of: ticket) else { continue }
+                state.withLock { $0.resizes[session, default: []].append(size) }
             default:
                 continue
             }
@@ -1144,6 +1166,7 @@ public final class FakeRunnerDoor: Sendable {
                 answer(.writerChanged(fde: writer == 0 ? state.holders[session] ?? "someone" : person, yours: writer == number), on: connection)
             }
             state.attached[session, default: []].append(connection)
+            state.attaches[session, default: 0] += 1
             return true
         }
     }

@@ -18,8 +18,8 @@ final class Drive {
     static let passkey = ScriptedPasskey()
     static let phone = Device.iPhone(.faceID)
 
-    private let window: UIWindow
-    private var shell: PhoneShell
+    let window: UIWindow
+    private(set) var shell: PhoneShell
     private var steps = 0, failed = 0
     /// What a hand would have felt, in order.
     private var felt: [UINotificationFeedbackGenerator.FeedbackType] = []
@@ -36,6 +36,8 @@ final class Drive {
     private static var vault = MemoryVault(), defaults = UserDefaults.standard
     /// The chat server the shell made last reads its chats from.
     private static var chats: ChatDesk!
+    /// The runner's door the shell made next reaches its terminals through.
+    static var door: FakeRunnerDoor?
 
     /// The shell a launch starts with: no one signed in, nothing remembered.
     static func shell(_ window: UIWindow) throws -> PhoneShell {
@@ -57,9 +59,9 @@ final class Drive {
         }
         passkey.fail(nil)
         chats = try Planes.chats()
-        let account = Account(authenticator: passkey, vault: vault, on: phone, connect: try Planes.connect(chats: chats))
+        let account = Account(authenticator: passkey, vault: vault, on: phone, connect: try Planes.connect(chats: chats, door: door))
         /// A read that failed is asked again at once: the drive waits on no clock.
-        return PhoneShell(window: window, account: account, defaults: defaults, on: phone, type: try PhoneApp.type(), readers: ChatReaders(pause: { _ in }))
+        return PhoneShell(window: window, account: account, defaults: defaults, on: phone, type: try PhoneApp.type(), fonts: try PhoneApp.terminalFonts(), readers: ChatReaders(pause: { _ in }))
     }
 
     func run() async {
@@ -69,6 +71,7 @@ final class Drive {
             try await kitSheet()
             try await firstRun()
             try await signedIn()
+            try await terminal()
         } catch {
             check("the drive ran to its end", false, "\(error)")
         }
@@ -180,8 +183,7 @@ final class Drive {
         check("a workspace's page lists the person's live sessions", page.text.contains("Sessions") && page.text.contains("hi · Claude Code · Chat"), "\(page.text)")
         let lines = page.list.groups.first { $0.head == WorkspaceScreen.sessions }?.rows ?? []
         check("New Chat stands after the sessions", page.list.groups.last?.rows.map(\.content.name) == [ChatWords.newChat], "\(page.text)")
-        check("a chat's row opens and a terminal's does not", lines.filter(\.isEnabled).count == 5 && lines.filter { !$0.isEnabled }.map(\.content.detail) == [SessionLine.terminal], "\(lines.map { "\($0.content.name) \($0.isEnabled)" })")
-        check("the page says once where terminals open for now", page.list.groups.flatMap(\.words) == [SessionLine.terminalsOnTheMac], "\(page.text)")
+        check("every session's row opens, a terminal's too", lines.count == 6 && lines.allSatisfy { $0.isEnabled && $0.content.opens } && lines.last?.content.detail == SessionLine.terminal, "\(lines.map { "\($0.content.name) \($0.isEnabled)" })")
         let back = backControl(of: stack)
         check("a pushed screen's way back is in the bar, where a finger lands", back.map(shows) == true, tree(stack.navigationBar))
         check("the system's back swipe is on", stack.interactivePopGestureRecognizer?.isEnabled == true, "")
@@ -254,7 +256,7 @@ final class Drive {
         let marks = groups.flatMap(\.rows).flatMap { Self.all(NeedsYouMark.self, in: $0) }
         check("what needs the person wears the one state mark: the square in the accent, in its ring", marks.count == 1 && marks.first.map { $0.square.bounds.size == CGSize(width: NeedsYouPaint.side, height: NeedsYouPaint.side) && $0.bounds.width == NeedsYouPaint.side + 2 * NeedsYouPaint.ring } == true, "\(marks.map(\.frame))")
         check("a session says where it runs", groups.first?.rows.first?.content.detail == "dock · harbor", "\(screen.text)")
-        check("a terminal is listed, opens nothing, and its group says where it opens for now", groups.last?.rows.allSatisfy { !$0.isEnabled } == true && groups.last?.words == [SessionLine.terminalsOnTheMac], "\(screen.text)")
+        check("a terminal is listed and opens", groups.last?.rows.allSatisfy { $0.isEnabled && $0.content.opens } == true && groups.last?.words == [], "\(screen.text)")
         try await shot("sessions")
 
         guard let waiting = groups.first?.rows.first else { return }
@@ -599,8 +601,9 @@ final class Drive {
         await until("the title opens the workspace's sessions") { self.shell.switcher?.viewIfLoaded?.window != nil }
         guard let sheet = shell.switcher else { return }
         let rows = sheet.list.groups.flatMap(\.rows)
-        check("it lists the workspace's chats, the one in front checked, then New Chat", rows.count >= 3 && sheet.list.groups.last?.rows.map(\.content.name) == [ChatWords.newChat] && sheet.list.groups.count == 2 && rows.filter(\.content.checked).count == 1 && sheet.text.first == "dock", "\(sheet.text)")
-        let chats = rows.dropLast()
+        check("it lists the workspace's sessions, the one in front checked, then New Chat", rows.count >= 3 && sheet.list.groups.last?.rows.map(\.content.name) == [ChatWords.newChat] && sheet.list.groups.count == 2 && rows.filter(\.content.checked).count == 1 && sheet.text.first == "dock", "\(sheet.text)")
+        let chats = rows.dropLast().filter { $0.content.detail != SessionLine.terminal }
+        check("its terminal is listed after its chats", rows.dropLast().last?.content.detail == SessionLine.terminal && chats.count == rows.count - 2, "\(sheet.text)")
         check("each chat says its agent and when it began under its name, and one working shows it", chats.allSatisfy { $0.content.detail?.hasPrefix("Claude Code · Chat · started ") == true } && chats.allSatisfy { $0.content.lead != .working || Self.all(Spinner.self, in: $0).count == 1 }, "\(sheet.text)")
         try await shot("chat-switcher")
         guard let other = rows.dropLast().first(where: { !$0.content.checked }) else { return }
@@ -792,12 +795,12 @@ final class Drive {
         await arrived(stack)
     }
 
-    private var tabs: UITabBarController? {
+    var tabs: UITabBarController? {
         window.rootViewController as? UITabBarController
     }
 
     /// Whether the tab bar is where a person sees it: shown, and on the screen.
-    private var tabBarInSight: Bool {
+    var tabBarInSight: Bool {
         guard let bar = tabs?.tabBar else { return false }
         return shows(bar) && bar.convert(bar.bounds, to: window).intersects(window.bounds)
     }
@@ -837,7 +840,7 @@ final class Drive {
         try await shot("signed-out-from-the-sheet")
     }
 
-    private func restart(signedIn: Bool = false, again: Bool = false) throws {
+    func restart(signedIn: Bool = false, again: Bool = false) throws {
         shell = try Self.fresh(window, signedIn: signedIn, again: again)
         shell.start()
     }
@@ -902,14 +905,14 @@ final class Drive {
     }
 
     /// What is under `view`, a line each: said when a step that looks for something there fails.
-    private func tree(_ view: UIView, depth: Int = 0) -> String {
+    func tree(_ view: UIView, depth: Int = 0) -> String {
         let said = (view as? UILabel)?.text.map { " “\($0)”" } ?? ""
         let line = String(repeating: " ", count: depth) + "\(Swift.type(of: view)) \(view.frame.integral) alpha \(view.alpha)\(view.isHidden ? " hidden" : "")\(said)"
         return ([line] + view.subviews.map { tree($0, depth: depth + 1) }).joined(separator: "\n")
     }
 
     /// A push or a pop under way has ended: told by the transition itself, never by the clock.
-    private func arrived(_ stack: UINavigationController) async {
+    func arrived(_ stack: UINavigationController) async {
         await settle()
         if let moving = stack.transitionCoordinator {
             await withCheckedContinuation { done in
@@ -921,7 +924,7 @@ final class Drive {
 
     /// A tap where a finger lands: the window's own hit test at the control's centre must find the
     /// control, enabled, before its action is sent.
-    private func tap(_ control: UIControl) {
+    func tap(_ control: UIControl) {
         window.layoutIfNeeded()
         let centre = control.convert(CGPoint(x: control.bounds.midX, y: control.bounds.midY), to: window)
         let hit = window.hitTest(centre, with: nil)
@@ -949,7 +952,7 @@ final class Drive {
     /// The main queue has run what was waiting on it, the screen has drawn two frames, and the
     /// window is laid out. The frames are the screen's own, not a time: UIKit carries a change of
     /// text size into a bar on the screen's next update, which hops of the main queue never reach.
-    private func settle() async {
+    func settle() async {
         for _ in 0 ..< 3 { await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } } }
         for _ in 0 ..< 2 { await ScreenFrame().next() }
         window.layoutIfNeeded()
@@ -957,7 +960,7 @@ final class Drive {
 
     /// Waits, a turn of the main queue at a time and never by the clock, until `holds`; the step
     /// fails when it still does not after `Self.turns` turns.
-    private func until(_ what: String, _ holds: () -> Bool) async {
+    func until(_ what: String, _ holds: () -> Bool) async {
         let turns = await reached(holds)
         check(what, holds(), "not after \(turns) turns of the main queue")
     }
@@ -976,7 +979,7 @@ final class Drive {
     /// How long an open turn has run in every frame, whenever the drive runs: 1:12.
     private static let turnRan = 72.0
 
-    private func check(_ what: String, _ passed: Bool, _ found: String) {
+    func check(_ what: String, _ passed: Bool, _ found: String) {
         steps += 1
         if !passed { failed += 1 }
         print("drive: \(passed ? "ok" : "FAILED") \(what)\(passed ? "" : ": \(found)")")
@@ -987,7 +990,7 @@ final class Drive {
     /// alone never reached what the system hosts in a bar: its title, its way back and the avatar
     /// kept the look before, and a frame of it showed what no phone does.) Each frame is of a
     /// screen laid out one way, with its bar in the look it shows.
-    private func shot(_ name: String) async throws {
+    func shot(_ name: String) async throws {
         await settle()
         let style = window.traitCollection.userInterfaceStyle, word = style == .dark ? "dark" : "light", look = style == .dark ? Look.dark : Look.light
         let title = front?.topViewController?.title

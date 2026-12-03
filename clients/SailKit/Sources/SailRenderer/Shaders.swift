@@ -1,3 +1,4 @@
+#if canImport(Metal)
 /// The two pipelines' shaders, compiled when the renderer starts: SwiftPM builds no `.metal`.
 /// Instances are pixel rectangles; glyphs read their atlas slot texel for texel, so a glyph drawn
 /// on whole pixels is exactly what was rasterized.
@@ -57,3 +58,4 @@ enum Shaders {
     }
     """
 }
+#endif

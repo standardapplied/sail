@@ -287,7 +287,8 @@ jobs:
   # scenario a step with its checks, every screen a frame in both looks, uploaded. No Xcode project:
   # xcodebuild builds the package's executables and ci/bundle lays the .app out, unsigned, which a
   # simulator runs as it is. The simulator is chosen and booted first, as the kit's iOS lane does
-  # and for its reason. It reads the iOS app, the kit and the fonts it bundles, so it runs when
+  # and for its reason. It reads the iOS app, the kit, the fonts it bundles and the Mac's terminal
+  # goldens, which its own terminal is held to on the simulator, so it runs when
   # one of them, this workflow or ci/changes changed (the phone output): never for the server alone.
   sailphone-ios:
     name: SailPhone on iOS
@@ -332,6 +333,7 @@ jobs:
       - name: Test the touch kit on the simulator
         run: |
           set -o pipefail
+          TEST_RUNNER_SAIL_FRAMES_OUT="$RUNNER_TEMP/terminal-frames" \
           xcodebuild test -scheme SailPhone-Package -destination "id=$SIMULATOR" -derivedDataPath "$RUNNER_TEMP/derived" \
             -resultBundlePath "$RUNNER_TEMP/sailphone.xcresult" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO | tee "$RUNNER_TEMP/sailphone-tests.log"
           grep -oE 'Test run with [0-9]+ tests? in [0-9]+ suites? passed' "$RUNNER_TEMP/sailphone-tests.log"
@@ -354,6 +356,15 @@ jobs:
           retention-days: 14
           path: ${{ runner.temp }}/frames
 
+      - name: Leave the terminal's pictures, as the simulator drew each fixture
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sailphone-terminal-${{ github.event.pull_request.head.sha || github.sha }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: ${{ runner.temp }}/terminal-frames
+
       - name: Leave the test results
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -367,7 +378,7 @@ jobs:
   # CI: clients/ (SailApp's one dependency is ../SailKit by path), this workflow, that script, and
   # what the darwin sail the macOS lanes test against and bundle is built from (the build files and
   # the Java modules' main sources); the iOS lane's, as its kit output: SailKit, this workflow and
-  # that script alone; the iOS app's, as its phone output: those and SailPhone and the fonts. A job skipped by `if:` reports success, unlike a workflow-level path filter,
+  # that script alone; the iOS app's, as its phone output: those and SailPhone, the fonts and the terminal's goldens. A job skipped by `if:` reports success, unlike a workflow-level path filter,
   # so a required check is not left waiting. An unknown base (a new branch, a forced push), an
   # empty change and a dispatch run the lanes.
   changes:

@@ -20,16 +20,15 @@ let package = Package(
     targets: [
         .target(name: "SailLook", dependencies: [kit("SailDesign"), kit("SailSurface"), kit("SailVT")], swiftSettings: strict),
         .target(name: "SailControls", dependencies: ["SailLook", kit("SailAPI")], swiftSettings: strict),
-        .target(name: "SailRenderer", dependencies: ["SailLook", kit("SailSurface"), kit("SailVT")], swiftSettings: strict),
         .target(
             name: "SailTerminalView",
-            dependencies: ["SailRenderer", "SailLook", kit("SailSurface"), kit("SailTerminal"), kit("SailVT")],
+            dependencies: [kit("SailRenderer"), "SailLook", kit("SailSurface"), kit("SailTerminal"), kit("SailVT")],
             swiftSettings: strict
         ),
         .target(
             name: "SailShell",
             dependencies: [
-                kit("SailAccount"), "SailControls", "SailLook", "SailTerminalView", kit("SailAPI"), kit("SailChat"), kit("SailFiles"), kit("SailSurface"), kit("SailTerminal"),
+                kit("SailAccount"), "SailControls", "SailLook", "SailTerminalView", kit("SailAPI"), kit("SailChat"), kit("SailFiles"), kit("SailRenderer"), kit("SailSurface"), kit("SailTerminal"),
                 kit("SailTerminalWire"), kit("SailVT"), kit("SailWorkbench"),
             ],
             swiftSettings: strict
@@ -39,26 +38,26 @@ let package = Package(
         .executableTarget(
             name: "SailDrive",
             dependencies: [
-                "SailShell", kit("SailAccount"), "SailControls", "SailLook", "SailTestPasskey", "SailTerminalView", "SailRenderer", kit("SailAPI"), kit("SailMeasures"), kit("SailSurface"),
+                "SailShell", kit("SailAccount"), "SailControls", "SailLook", "SailTestPasskey", "SailTerminalView", kit("SailRenderer"), kit("SailAPI"), kit("SailMeasures"), kit("SailSurface"),
                 kit("SailTerminal"), kit("SailVT"), kit("SailWorkbench"), kit("SailKitTestSupport"), kit("SailFiles"), kit("SailTerminalWire"),
             ],
             swiftSettings: strict
         ),
         .testTarget(
             name: "SailRendererTests",
-            dependencies: ["SailRenderer", "SailLook", kit("SailSurface"), kit("SailVT"), kit("SailKitTestSupport")],
+            dependencies: [kit("SailRenderer"), "SailLook", kit("SailSurface"), kit("SailVT"), kit("SailKitTestSupport")],
             swiftSettings: strict
         ),
         .testTarget(
             name: "SailTerminalViewTests",
-            dependencies: ["SailTerminalView", "SailShell", "SailRenderer", "SailLook", kit("SailSurface"), kit("SailTerminal"), kit("SailTerminalWire"), kit("SailVT"), kit("SailKitTestSupport")],
+            dependencies: ["SailTerminalView", "SailShell", kit("SailRenderer"), "SailLook", kit("SailSurface"), kit("SailTerminal"), kit("SailTerminalWire"), kit("SailVT"), kit("SailKitTestSupport")],
             swiftSettings: strict
         ),
-        .testTarget(name: "SailControlsTests", dependencies: ["SailControls", "SailLook", kit("SailKitTestSupport")], swiftSettings: strict),
+        .testTarget(name: "SailControlsTests", dependencies: ["SailControls", "SailLook", kit("SailKitTestSupport"), kit("SailRenderer")], swiftSettings: strict),
         .testTarget(
             name: "SailShellTests",
             dependencies: [
-                "SailShell", kit("SailAccount"), "SailControls", "SailLook", "SailTerminalView", "SailTestPasskey", kit("SailAPI"), kit("SailChat"), kit("SailVT"), kit("SailWorkbench"),
+                "SailShell", kit("SailAccount"), "SailControls", "SailLook", "SailTerminalView", "SailTestPasskey", kit("SailAPI"), kit("SailChat"), kit("SailRenderer"), kit("SailVT"), kit("SailWorkbench"),
                 kit("SailTerminal"), kit("SailTerminalWire"), kit("SailKitTestSupport"), kit("SailFiles"),
             ],
             swiftSettings: strict

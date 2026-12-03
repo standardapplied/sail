@@ -1,7 +1,7 @@
 import Foundation
 import Metal
 @testable import SailRenderer
-import SailLook
+import SailKitTestSupport
 import SailSurface
 import SailVT
 
@@ -34,7 +34,7 @@ func device() throws -> any MTLDevice {
     return device
 }
 
-func makeRenderer(points: Double = 15, scale: Double = 2, sides: AtlasSides = AtlasSides()) throws -> TerminalRenderer {
+func makeRenderer(points: Double = RenderedGolden.points, scale: Double = RenderedGolden.scale, sides: AtlasSides = AtlasSides()) throws -> TerminalRenderer {
     try TerminalRenderer(device: device(), fonts: TerminalFonts(directory: Paths.fonts), points: points, scale: scale, sides: sides)
 }
 
@@ -47,9 +47,7 @@ func makeScreen(_ columns: Int, _ rows: Int, palette: Palette = .dark, _ text: S
 extension TerminalRenderer {
     /// The pixels a grid of `size` fills, padding included.
     func pixels(of size: GridSize) -> PixelSize {
-        PixelSize(
-            width: 2 * metrics.padding.width + size.columns * metrics.width, height: 2 * metrics.padding.height + size.rows * metrics.height
-        )
+        metrics.pixels(of: size)
     }
 
     func image(of screen: Screen, overlay: Overlay = Overlay()) throws -> RenderedImage {

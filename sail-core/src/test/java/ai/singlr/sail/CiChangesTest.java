@@ -69,6 +69,7 @@ class CiChangesTest {
     "clients/SailPhone/Phone.swift, pull_request, false, false, true, false, true",
     "clients/SailPhone/Phone.swift sail-core/src/test/java/ATest.java, pull_request, true, true, true, false, true",
     "clients/SailApp/Fonts/Mono.ttf, pull_request, false, false, true, false, true",
+    "clients/SailApp/Tests/Goldens/frames/vim-dark.png, pull_request, false, false, true, false, true",
     ".github/workflows/clients.yml, pull_request, false, false, true, true, true",
     "clients/SailKit/Kit.swift, pull_request, false, true, true, true, true",
     "clients/SailKit/Kit.swift clients/SailApp/App.swift, pull_request, false, true, true, true, true",

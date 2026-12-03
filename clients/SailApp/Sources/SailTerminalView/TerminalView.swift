@@ -38,7 +38,7 @@ public final class TerminalView: NSView {
     /// semaphore signal, with no request for a worker thread made from the main thread (``WorkThread``).
     private let fetcher = WorkThread(name: "sh.standardapplied.sail.terminal.drawable")
     var makeClock: @MainActor (TerminalView) -> any FrameClock = { view in
-        DisplayLinkClock(view: view) { [weak view] target in
+        DisplayLinkClock(make: view.displayLink(target:selector:)) { [weak view] target in
             view?.linkFires += 1
             _ = view?.refresh(target: target)
         }
@@ -380,10 +380,7 @@ public final class TerminalView: NSView {
     /// that crosses a column only now and then still gives the program one size, at its end.
     func layoutGrid(sizeChanging: Bool = false) {
         guard let link else { return }
-        let fitted = metrics.grid(fitting: pixelSize)
-        let size = GridSize(
-            columns: min(fitted.columns, TerminalSession.largestGrid.columns), rows: min(fitted.rows, TerminalSession.largestGrid.rows)
-        )
+        let size = metrics.sessionGrid(fitting: pixelSize)
         guard size != grid else {
             if sizeChanging { input.async { try? link.resize(size) } }
             return
@@ -505,8 +502,7 @@ public final class TerminalView: NSView {
             pacer.pause()
             return refreshed(.noFrame, false)
         }
-        let screenChanged = frame.changed != .nothing || frame.cursor != lastFrame?.cursor || frame.colors != lastFrame?.colors
-            || frame.size != lastFrame?.size
+        let screenChanged = frame.isChanged(since: lastFrame)
         guard needsDraw || screenChanged, let metalLayer else {
             marks.unchanged(read: read)
             pacer.pause()

@@ -1,5 +1,5 @@
+#if canImport(Metal)
 import Metal
-import SailLook
 import SailSurface
 
 /// How large an atlas starts and how far it grows, both in pixels a side.
@@ -165,3 +165,4 @@ final class GlyphStore: GlyphSource {
         return GlyphPlace(slot: slot, colour: isColour)
     }
 }
+#endif

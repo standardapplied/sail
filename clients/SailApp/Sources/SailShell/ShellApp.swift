@@ -3,6 +3,7 @@ import SailAccount
 import SailAPI
 import SailControls
 import SailLook
+import SailRenderer
 import SailTerminal
 import SailTerminalView
 import SailWorkbench

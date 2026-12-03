@@ -230,16 +230,8 @@ actor GoldenDesk: Transport {
             return HTTPResponse(status: 200, headers: [:], body: Self.encoded(door.listing))
         }
         guard let answer = answers[request.route] ?? answers[Self.withoutSignIns(request.route)] else { throw .unreachable("no golden answers \(request.route)") }
-        guard request.route == "POST /v1/terminal/tickets", answer.status == 201, let door = Self.door,
-              var body = (try? JSONSerialization.jsonObject(with: answer.body)) as? [String: Any] else { return answer }
-        let asked = Self.ticketRequest(request)
-        if case let .attach(session) = asked, !door.sessions.contains(session), let gone = try? Exchange("refusal-not-found-session") {
-            return HTTPResponse(status: gone.status, headers: gone.headers, body: gone.body)
-        }
-        let ticket = door.issue(for: asked)
-        body["ticket"] = ticket.ticket
-        body["address"] = ticket.address
-        return HTTPResponse(status: answer.status, headers: answer.headers, body: (try? JSONSerialization.data(withJSONObject: body)) ?? answer.body)
+        guard request.route == "POST /v1/terminal/tickets", answer.status == 201, let door = Self.door else { return answer }
+        return door.ticket(answering: request, as: answer)
     }
 
     /// A workspace's agents asked with its sign-ins are answered as a step set its agents, so the
@@ -260,18 +252,6 @@ actor GoldenDesk: Transport {
             try value.encode(instant.string(from: date))
         }
         return (try? encoder.encode(listing)) ?? Data()
-    }
-
-    /// What a ticket request asks, read from its body as the API reads it: a door's ticket covers
-    /// that and nothing else.
-    static func ticketRequest(_ request: HTTPRequest) -> TicketRequest {
-        let asked = (request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
-        let project = asked["project"] as? String ?? "", workspace = asked["workspace"] as? String ?? ""
-        switch asked["action"] as? String {
-        case "attach": return .attach(session: asked["session"] as? String ?? "")
-        case "files": return .files(project: project, workspace: workspace)
-        default: return .open(project: project, workspace: workspace)
-        }
     }
 
     func open(_ request: HTTPRequest) throws(SailError) -> HTTPStream {

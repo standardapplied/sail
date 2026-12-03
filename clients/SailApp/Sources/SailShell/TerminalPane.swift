@@ -3,6 +3,7 @@ import SailAPI
 import SailControls
 import SailFiles
 import SailLook
+import SailRenderer
 import SailSurface
 import SailTerminal
 import SailTerminalView
@@ -141,7 +142,7 @@ public final class TerminalPane: NSView {
         ))
         let screen: Screen
         do {
-            screen = try Screen(size: grid, scrollbackBytes: 10 << 20, palette: look.palette)
+            screen = try Screen(size: grid, scrollbackBytes: TerminalSession.historyBytes, palette: look.palette)
         } catch {
             banner.show(Said.sentence("the terminal screen could not be made: \(error)"), tone: .error)
             return
@@ -159,7 +160,7 @@ public final class TerminalPane: NSView {
         if let agent, start == .open, let label = place.label {
             banner.show(NewSessionWords.starting(agent, in: label))
         } else {
-            banner.show(place.label.map { "Connecting to \($0) on the runner" } ?? "Connecting to this Mac's terminal host")
+            banner.show(place.label.map(RunnerLine.connecting) ?? "Connecting to this Mac's terminal host")
         }
         terminal.onEvent = { [weak self] event in self?.handle(event) }
         terminal.recolour(look.palette)
@@ -333,13 +334,13 @@ public final class TerminalPane: NSView {
             refusedSaid = true
             beep()
         case .phase(.reconnecting) where place.onRunner:
-            banner.show("Reconnecting to \(place.label ?? "the runner")…", button: "Reconnect Now") { [weak self] in
+            banner.show(RunnerLine.reconnecting(to: place.label), button: RunnerLine.reconnectNow) { [weak self] in
                 MainActor.assumeIsolated { self?.session?.reconnectNow() }
             }
         case .phase(.reconnecting):
             banner.show("Reconnecting to this Mac's terminal host")
         case let .phase(.parked(reason)) where place.onRunner:
-            banner.show(Said.sentence(reason), tone: .warning, button: "Reconnect Now") { [weak self] in MainActor.assumeIsolated { self?.session?.reconnectNow() } }
+            banner.show(Said.sentence(reason), tone: .warning, button: RunnerLine.reconnectNow) { [weak self] in MainActor.assumeIsolated { self?.session?.reconnectNow() } }
         case let .phase(.parked(reason)):
             banner.show(host.endedBy ?? Said.sentence("this Mac's terminal host does not answer: \(reason)"), tone: .warning, button: "Try Again") { [weak self] in
                 Task { await self?.tryAgain() }
@@ -367,7 +368,7 @@ public final class TerminalPane: NSView {
         case .closed:
             return
         case .hostRestarted:
-            banner.show("The runner restarted, which ends every session it held.", tone: .warning, button: "Open Again", handler: again)
+            banner.show(RunnerLine.restarted, tone: .warning, button: "Open Again", handler: again)
         case let .ended(reason):
             banner.show(Said.sentence(reason), tone: .warning, button: "Open Again", handler: again)
         case let .ticketRefused(refusal) where refusal.code == .known(.notFound) && (start != .open || attachedOnce):

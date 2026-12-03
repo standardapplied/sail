@@ -3,6 +3,7 @@ import Foundation
 import SailAPI
 import SailKitTestSupport
 import SailLook
+import SailRenderer
 @testable import SailShell
 import SailTerminal
 import SailTerminalWire

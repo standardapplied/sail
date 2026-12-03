@@ -99,6 +99,9 @@ public struct CellMetrics: Equatable, Sendable {
 public enum FontLadder {
     public static let sizes: [Double] = [10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 28, 32]
     public static let standard = 15.0
+    /// The size a terminal opens at on a phone, where a column is worth more than on a desk: about
+    /// 48 columns across an iPhone held upright.
+    public static let touch = 13.0
 
     public static func larger(than size: Double) -> Double {
         sizes.first { $0 > size } ?? sizes[sizes.count - 1]

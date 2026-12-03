@@ -92,7 +92,7 @@ import Testing
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources")
         var read = 0
-        for target in ["SailLook", "SailShell", "../../SailKit/Sources/SailAccount", "Sail", "SailTerminalView", "SailRenderer", "SailControls"] {
+        for target in ["SailLook", "SailShell", "../../SailKit/Sources/SailAccount", "Sail", "SailTerminalView", "../../SailKit/Sources/SailRenderer", "SailControls"] {
             let directory = sources.appending(path: target)
             for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) where name.hasSuffix(".swift") {
                 let text = try String(contentsOf: directory.appending(path: name), encoding: .utf8)
@@ -131,7 +131,7 @@ import Testing
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Sources")
         var read = 0
-        for target in ["SailLook", "SailShell", "../../SailKit/Sources/SailAccount", "Sail", "SailTerminalView", "SailRenderer", "SailControls"] {
+        for target in ["SailLook", "SailShell", "../../SailKit/Sources/SailAccount", "Sail", "SailTerminalView", "../../SailKit/Sources/SailRenderer", "SailControls"] {
             let directory = sources.appending(path: target)
             for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) where name.hasSuffix(".swift") && name != "MarkImage.swift" {
                 let text = try String(contentsOf: directory.appending(path: name), encoding: .utf8)

@@ -3,6 +3,7 @@ import Foundation
 import SailKitTestSupport
 @testable import SailControls
 import SailLook
+import SailRenderer
 import Testing
 
 /// Each control as AppKit draws it, at 1x and 2x, against swatches AppKit composes the same way:
