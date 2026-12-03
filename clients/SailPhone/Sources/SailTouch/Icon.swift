@@ -47,6 +47,21 @@ public final class Icon: UIView {
         layer.sublayerTransform = mirrored ? CATransform3DMakeAffineTransform(CGAffineTransform(translationX: side, y: 0).scaledBy(x: -1, y: 1)) : CATransform3DIdentity
     }
 
+    /// The icon as a picture the system tints itself: a tab's.
+    public static func image(_ icon: LineIcon, side: Double) -> UIImage {
+        let (strokes, fills) = paths(icon, side: side)
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { drawing in
+            let context = drawing.cgContext
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.setLineWidth(LineIcon.width * side / LineIcon.side)
+            context.addPath(strokes)
+            context.strokePath()
+            context.addPath(fills)
+            context.fillPath()
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
     /// The icon's strokes, and what of it is filled (a dot, a block), at `side` points.
     static func paths(_ icon: LineIcon, side: Double) -> (strokes: CGPath, fills: CGPath) {
         let scale = side / LineIcon.side

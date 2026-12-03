@@ -10,6 +10,8 @@ import UIKit
 @MainActor
 public final class WorkspacesScreen: UIViewController {
     public static let title = "Workspaces"
+    /// The system's symbol the Mac's rail shows for Workspaces, so the tab's too.
+    public static let symbol = "shippingbox"
 
     public let desk: WorkspacesDesk
     public let list: TouchList
@@ -18,6 +20,8 @@ public final class WorkspacesScreen: UIViewController {
     public private(set) var avatar: Avatar?
     /// A workspace's sessions were asked for and not listed: who is signed in is worth asking again.
     public var onRefused: @MainActor () -> Void = {}
+    /// A chat's row on a workspace's page was tapped.
+    public var onOpen: @MainActor (SessionLine) -> Void = { _ in }
 
     private let type: TouchType
     private let spinner = Spinner()
@@ -57,8 +61,7 @@ public final class WorkspacesScreen: UIViewController {
 
     /// Who is signed in changed: their initial in the bar.
     public func show(person initial: String?) {
-        avatar = initial.map { Avatar($0, type: type) { [unowned self] in onAccount() } }
-        navigationItem.rightBarButtonItem = avatar.map { TouchBar.item($0) }
+        avatar = TouchBar.account(initial, on: self, type: type) { [unowned self] in onAccount() }
     }
 
     private func render() {
@@ -115,6 +118,7 @@ public final class WorkspacesScreen: UIViewController {
             }
         }
         page.onPull = { [desk] in await desk.askProjects().value }
+        page.onOpen = { [unowned self] line in onOpen(line) }
         self.page = page
         TouchBar.pushed(page)
         navigationController?.pushViewController(page, animated: true)
@@ -123,8 +127,8 @@ public final class WorkspacesScreen: UIViewController {
 
 /// A workspace's page: its name in the bar, its project and its state when it is not running, and
 /// the person's live sessions in it as a list. Its state is the list's own, told again whenever the
-/// list hears of it; a pull asks the list and the sessions again. Nothing opens yet: chat and
-/// terminal come next.
+/// list hears of it; a pull asks the list and the sessions again. A chat's row opens the chat; a
+/// terminal is listed, and the page says once where terminals open for now.
 @MainActor
 public final class WorkspaceScreen: UIViewController {
     public struct Place: Equatable, Sendable {
@@ -140,6 +144,7 @@ public final class WorkspaceScreen: UIViewController {
     public private(set) var asked: Task<Void, Never>?
     /// Asks the list its workspaces again, before a pull asks the sessions.
     public var onPull: @MainActor () async -> Void = {}
+    public var onOpen: @MainActor (SessionLine) -> Void = { _ in }
 
     private var state: RunState
     private let handle: String
@@ -196,11 +201,16 @@ public final class WorkspaceScreen: UIViewController {
         let about = TouchList.Group(head: place.project, words: [state.said].compactMap { $0 })
         guard state == .running, asked else { return list.show([about]) }
         guard let listing else { return list.show([about, TouchList.Group(head: Self.sessions, words: [Self.unlisted])]) }
-        let rows = SessionLine.lines(listing, for: handle).map { line in
+        let lines = SessionLine.lines(listing, in: .workspace(project: place.project, name: place.name), for: handle)
+        let rows = lines.map { line -> TouchRow in
             var content = TouchRow.Content(name: line.name)
             content.detail = line.detail
-            return TouchRow(content, type: type)
+            content.opens = line.chat != nil
+            var tapped: (@MainActor () -> Void)?
+            if line.chat != nil { tapped = { [unowned self] in onOpen(line) } }
+            return TouchRow(content, type: type, tapped: tapped)
         }
-        list.show([about, TouchList.Group(head: Self.sessions, rows: rows, words: rows.isEmpty ? [SessionLine.none] : [])])
+        let said = rows.isEmpty ? [SessionLine.none] : lines.contains { $0.chat == nil } ? [SessionLine.terminalsOnTheMac] : []
+        list.show([about, TouchList.Group(head: Self.sessions, rows: rows, words: said)])
     }
 }

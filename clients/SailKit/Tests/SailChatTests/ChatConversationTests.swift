@@ -468,6 +468,31 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         #expect(watched.conversation.model.gone?.code == .known(.notFound) && watched.conversation.composer.verb == nil)
     }
 
+    /// Back in front, the session confirmed again: every reader is made anew and the conversation
+    /// follows again, as the phone's shell has it do, at once and after. What was written while
+    /// the app was away comes once, after what was there.
+    @Test func followingAgainOnceTheReadersAreMadeAnewTakesEachItemOnce() async throws {
+        let desk = try ChatDesk("chat-items"), readers = ChatReaders(), client = client(desk)
+        readers.signedIn(client)
+        let watched = Watched(ChatConversation(chat: five, place: dock, agent: claude) { client })
+        watched.conversation.follow(readers)
+        await watched.until { $0.model.last == 5 }
+        await desk.holding(1)
+        let before = watched.conversation.model.rows.map(\.id)
+        watched.conversation.follow(readers)
+        readers.signedIn(client)
+        let seq = try desk.append("text", to: five, ["text": "Written while the app was away."])
+        watched.conversation.follow(readers)
+        await watched.until { $0.model.last == seq }
+        let after = watched.conversation.model.rows.map(\.id)
+        let written = watched.conversation.model.rows.flatMap { row -> [MessageBlocks.Block] in
+            if case let .text(text) = row.kind { text.blocks.blocks } else { [] }
+        }
+        #expect(Set(after).count == after.count && after.starts(with: before), "\(after), were \(before)")
+        #expect(written.filter { $0 == .paragraph("Written while the app was away.") }.count == 1, "\(written)")
+        watched.conversation.stopFollowing()
+    }
+
     /// The working line names the open step in its words, else Working; none between turns.
     @Test func theWorkingLineNamesTheOpenStep() async throws {
         let desk = try ChatDesk(), readers = ChatReaders()

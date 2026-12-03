@@ -13,6 +13,10 @@ public final class TouchRow: UIControl {
         case none
         /// A disclosure's chevron, turned down while open.
         case disclosure(open: Bool)
+        /// The row waits for the person: the state mark in the accent, its soft ring round it.
+        case needsYou
+        /// Work is under way in it: the spinner.
+        case working
     }
 
     public struct Content: Equatable, Sendable {
@@ -61,10 +65,14 @@ public final class TouchRow: UIControl {
         line.spacing = Look.Space.m
         line.alignment = .center
         line.isUserInteractionEnabled = false
-        if case let .disclosure(open) = content.lead {
+        switch content.lead {
+        case .none: break
+        case let .disclosure(open):
             let chevron = Icon(.right, side: RowStyle.disclosure)
             chevron.turned = open
             line.addArrangedSubview(chevron)
+        case .needsYou: line.addArrangedSubview(NeedsYouMark())
+        case .working: line.addArrangedSubview(Spinner())
         }
         if let letter = content.letter { line.addArrangedSubview(Self.tile(letter, type: type)) }
         let name = type.words(content.name, content.strong ? .body.weighted(.semibold) : .body) { $0.text }

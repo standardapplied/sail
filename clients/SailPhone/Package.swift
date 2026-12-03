@@ -17,15 +17,18 @@ let package = Package(
     ],
     dependencies: [.package(path: "../SailKit")],
     targets: [
-        .target(name: "SailTouch", dependencies: [kit("SailDesign"), kit("SailVT")], swiftSettings: strict),
+        .target(name: "SailTouch", dependencies: [kit("SailChat"), kit("SailDesign"), kit("SailVT")], swiftSettings: strict),
         .target(
-            name: "SailPhoneShell", dependencies: ["SailTouch", kit("SailAccount"), kit("SailAPI"), kit("SailDesign"), kit("SailWorkbench")], swiftSettings: strict
+            name: "SailPhoneShell", dependencies: ["SailTouch", kit("SailAccount"), kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailWorkbench")],
+            swiftSettings: strict
         ),
         .executableTarget(name: "SailPhone", dependencies: ["SailPhoneShell"], swiftSettings: strict),
         .executableTarget(
-            name: "SailPhoneDrive", dependencies: ["SailPhoneShell", "SailTouch", kit("SailAPI"), kit("SailDesign"), kit("SailKitTestSupport")], swiftSettings: strict
+            name: "SailPhoneDrive",
+            dependencies: ["SailPhoneShell", "SailTouch", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailKitTestSupport"), kit("SailWorkbench")],
+            swiftSettings: strict
         ),
-        .testTarget(name: "SailTouchTests", dependencies: ["SailTouch", kit("SailDesign")], swiftSettings: strict),
+        .testTarget(name: "SailTouchTests", dependencies: ["SailTouch", kit("SailChat"), kit("SailDesign")], swiftSettings: strict),
     ],
     swiftLanguageModes: [.v6]
 )

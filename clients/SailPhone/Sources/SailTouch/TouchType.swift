@@ -41,6 +41,13 @@ public struct TouchType {
         Self.scaled(mono.font(style) as UIFont, text, traits)
     }
 
+    /// A style's font, slanted where the words are stressed: what the agent says in emphasis.
+    public func font(_ style: TextStyle<TextFace.Sans>, slanted: Bool, in traits: UITraitCollection? = nil) -> UIFont {
+        let upright = font(style, in: traits)
+        guard slanted, let slant = upright.fontDescriptor.withSymbolicTraits(upright.fontDescriptor.symbolicTraits.union(.traitItalic)) else { return upright }
+        return UIFont(descriptor: slant, size: 0)
+    }
+
     /// Words in the interface's face: as many lines as they need, so the largest text size cuts none.
     public func words(_ text: String = "", _ style: TextStyle<TextFace.Sans>, _ ink: @escaping @Sendable (Look) -> Tint) -> UILabel {
         Self.label(text, font(style), ink)

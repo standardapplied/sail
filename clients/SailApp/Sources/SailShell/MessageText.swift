@@ -11,7 +11,7 @@ struct ChatInk {
     let look: Look
     let mono: LabelFont
 
-    static let body = TextStyle.body.size, bodyLine = 1.6, said = 1.55, gap = 8.0, listIndent = 20.0
+    static let body = TextStyle.body.size
     /// How far past its frame's edge a label's cell draws its first glyph, and short of its far edge
     /// its last: its padding.
     static let labelPadding = 2.0
@@ -41,7 +41,7 @@ struct ChatInk {
     /// The ink a line in `tone` is said in.
     func tint(_ tone: ChatWords.Tone) -> Tint {
         switch tone {
-        case .error: Tint(look.error)
+        case .error, .needsYou: Tint(look.error)
         case .secondary: look.textSecondary
         case .tertiary: look.textTertiary
         }
@@ -57,32 +57,29 @@ struct ChatInk {
     /// `markdown`'s inline Markdown in `font`: strong, emphasis, strikethrough, code, and a link only
     /// to `http`, `https` or `mailto`, its address in its tooltip; an image is its link, never
     /// fetched; nothing is read as HTML. Code is on its wash, or plain mono in `code` where given.
-    func inline(_ markdown: String, _ font: NSFont, ink: Tint, line: Double = ChatInk.bodyLine, code plain: Tint? = nil) -> NSAttributedString {
+    func inline(_ markdown: String, _ font: NSFont, ink: Tint, line: Double = ConversationMeasure.bodyLine, code plain: Tint? = nil) -> NSAttributedString {
         let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(ink), .paragraphStyle: style(font, line: line)]
-        let options = AttributedString.MarkdownParsingOptions(allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
-        guard let parsed = try? AttributedString(markdown: markdown, options: options) else { return NSAttributedString(string: markdown, attributes: base) }
         let out = NSMutableAttributedString()
-        for run in parsed.runs {
+        for run in InlineText.runs(markdown) {
             var attributes = base
-            let intent = run.inlinePresentationIntent ?? []
-            if intent.contains(.code), let plain {
+            if run.code, let plain {
                 attributes[.font] = codeFont
                 attributes[.foregroundColor] = NSColor(plain)
-            } else if intent.contains(.code) {
+            } else if run.code {
                 attributes.merge(InlineCode.attributes(font, mono: mono, look: look)) { $1 }
                 InlineCode.pad(out, at: out.length - 1)
             } else {
-                attributes[.font] = font.stressed(strong: intent.contains(.stronglyEmphasized), emphasis: intent.contains(.emphasized))
+                attributes[.font] = font.stressed(strong: run.strong, emphasis: run.emphasis)
             }
-            if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            if let url = (run.link ?? run.imageURL).flatMap(Self.opens) {
+            if run.struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if let url = run.link {
                 attributes[.link] = url
                 attributes[.foregroundColor] = NSColor(look.accentText)
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
                 attributes[.underlineColor] = NSColor(ConversationPaint.linkUnderline(look))
             }
-            out.append(NSAttributedString(string: String(parsed[run.range].characters), attributes: attributes))
-            if intent.contains(.code), plain == nil { InlineCode.pad(out, at: out.length - 1) }
+            out.append(NSAttributedString(string: run.text, attributes: attributes))
+            if run.code, plain == nil { InlineCode.pad(out, at: out.length - 1) }
         }
         if out.length > 0, out.attribute(InlineCode.wash, at: 0, effectiveRange: nil) != nil {
             let indented = style(font, line: line).mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
@@ -90,11 +87,6 @@ struct ChatInk {
             out.addAttribute(.paragraphStyle, value: indented, range: NSRange(location: 0, length: out.length))
         }
         return out
-    }
-
-    /// A link the conversation opens: `http`, `https` or `mailto` alone.
-    static func opens(_ url: URL) -> URL? {
-        ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") ? url : nil
     }
 }
 
@@ -117,7 +109,7 @@ class Fitted: NSView {
 
     /// Below it, before the next block of the same message.
     var after: Double {
-        ChatInk.gap
+        ConversationMeasure.blockGap
     }
 }
 
@@ -235,7 +227,7 @@ final class MessageText: ArrowTextView {
 
 extension MessageText: NSTextViewDelegate {
     func textView(_: NSTextView, clickedOnLink link: Any, at _: Int) -> Bool {
-        guard let url = (link as? URL).flatMap(ChatInk.opens) else { return true }
+        guard let url = (link as? URL).flatMap(InlineText.opens) else { return true }
         NSWorkspace.shared.open(url)
         return true
     }
@@ -373,7 +365,7 @@ final class Paragraph: Fitted {
     }
 
     override var after: Double {
-        level > 0 ? 4 : ChatInk.gap
+        level > 0 ? 4 : ConversationMeasure.blockGap
     }
 
     override func fit(_ width: Double) -> Double {
@@ -389,7 +381,7 @@ final class Paragraph: Fitted {
 /// never set or laid out again.
 @MainActor
 final class CodeBlock: Fitted {
-    static let head = 28.0, padding = (x: 12.0, y: 9.0), line = 1.6
+    static let head = 28.0, padding = ConversationMeasure.saidPadding, line = ConversationMeasure.codeLine
 
     private(set) var code = ""
     let copy: SailButton
@@ -407,7 +399,7 @@ final class CodeBlock: Fitted {
         self.language = language
         self.ink = ink
         text = MessageText(NSAttributedString(), look: ink.look)
-        copy = SailButton("Copy", kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
+        copy = SailButton(ChatWords.copy, kind: .quiet, size: .small, look: ink.look, target: nil, action: nil)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Look.Corner.panel
@@ -484,7 +476,7 @@ final class CodeBlock: Fitted {
     }
 
     override var after: Double {
-        ChatInk.gap + 4
+        ConversationMeasure.blockGap + 4
     }
 }
 
@@ -560,11 +552,11 @@ final class ListBlock: Fitted {
 
     override func fit(_ width: Double) -> Double {
         var y = 0.0
-        let line = (ChatInk.body * ChatInk.bodyLine).rounded()
+        let line = (ChatInk.body * ConversationMeasure.bodyLine).rounded()
         for (marker, item) in zip(markers, items) {
-            let height = item.fit(max(0, width - ChatInk.listIndent))
-            item.frame = NSRect(x: ChatInk.listIndent, y: y, width: max(0, width - ChatInk.listIndent), height: height)
-            marker.frame = NSRect(x: 0, y: y + (line - markerHeight) / 2, width: ChatInk.listIndent - 6, height: markerHeight)
+            let height = item.fit(max(0, width - ConversationMeasure.listIndent))
+            item.frame = NSRect(x: ConversationMeasure.listIndent, y: y, width: max(0, width - ConversationMeasure.listIndent), height: height)
+            marker.frame = NSRect(x: 0, y: y + (line - markerHeight) / 2, width: ConversationMeasure.listIndent - 6, height: markerHeight)
             y += max(height, line) + 2
         }
         return max(0, y - 2)

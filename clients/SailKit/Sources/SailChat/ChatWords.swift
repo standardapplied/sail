@@ -4,9 +4,10 @@ import SailAPI
 /// What a chat says in its own words: its rows, its working line, its header and the line above
 /// its composer. Kept here, away from the views, so the words are tested where the model is.
 public enum ChatWords {
-    /// The ink a line is said in.
+    /// The ink a line is said in. `needsYou` is the words that call the person to act: ink by the
+    /// contract (clients/DESIGN.md), where the accent is the mark's beside them.
     public enum Tone: Equatable, Sendable {
-        case error, secondary, tertiary
+        case error, secondary, tertiary, needsYou
     }
 
     public static let clipped = "Cut for length"
@@ -35,6 +36,8 @@ public enum ChatWords {
     /// The composer's mode control where the chat's modes could not be read.
     public static let modesUnread = "Couldn’t read the modes"
     public static let cancel = "Cancel"
+    public static let copy = "Copy"
+    public static let jump = "Jump to Latest"
 
     /// A note row's one line.
     public static func note(_ note: ChatModel.Note) -> String {
