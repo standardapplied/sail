@@ -338,12 +338,12 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         applying = false
         enumerateAvailableRowViews { view, row in
             guard let view = view as? SailRowView, view.numberOfColumns > 0 else { return }
-            let cell = view.view(atColumn: 0)
+            let cell = view.view(atColumn: 0), item = item(at: row)
             (cell as? HeadCell)?.look = look
-            if case let .item(item) = new[row], let cell = cell as? RowCell, !cell.recolour(as: item, look: look) {
+            if let item, let cell = cell as? RowCell, !cell.recolour(as: item, look: look) {
                 cell.configure(item, actionsColumn: actionsColumn, returnKey: returnKeyShown, look: look, inPlace: true)
             }
-            view.recolour(look)
+            view.recolour(as: item, look: look)
         }
     }
 
@@ -899,9 +899,11 @@ final class SailRowView: NSTableRowView {
         renew(item)
     }
 
-    /// Drawn in `look` where it stands (``SailList/recolour(_:look:)``).
-    func recolour(_ look: Look) {
+    /// Drawn in `look` where it stands as `item`, the item it shows made in that look
+    /// (``SailList/recolour(_:look:)``).
+    func recolour(as item: SailList.Item?, look: Look) {
         self.look = look
+        self.item = item
         line?.look = look
         refresh()
         needsDisplay = true

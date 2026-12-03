@@ -127,6 +127,8 @@ package final class LeftPanel: NSView {
         createProject.target = self
         createProject.action = #selector(create(_:))
         emptyLine.isHidden = true
+        emptyLine.font = .interface(.small)
+        emptyLine.textColor = NSColor(look.textTertiary)
         addSubview(emptyLine)
         tryAgain.isHidden = true
         tryAgain.target = self
@@ -212,9 +214,7 @@ package final class LeftPanel: NSView {
         loading(!panel.listed && !failed)
         tryAgain.isHidden = !panel.tryAgain || panel.chosen.map(WorkspacesModel.isLocal) != true
         emptyLine.isHidden = panel.emptyLine == nil
-        emptyLine.attributedStringValue = NSAttributedString(string: panel.emptyLine ?? "", attributes: [
-            .font: NSFont.interface(.small), .foregroundColor: NSColor(look.textTertiary),
-        ])
+        emptyLine.stringValue = panel.emptyLine ?? ""
         let was = list.chosen
         drawing = true
         defer { drawing = false }
