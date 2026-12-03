@@ -141,14 +141,14 @@ import UIKit
     final class Chat {
         var model = ChatModel()
         let views: RowViews, transcript: Transcript
-        private let host: UIView
+        let host: UIWindow
         private var seq: Int64 = 0
 
         init(height: Double = 700) throws {
             let type = try TouchType(directory: TouchTests.fonts)
             views = RowViews(type: type) { _ in ChatLine(words: "A quiet line", tone: .tertiary) }
             transcript = Transcript(views: views, type: type)
-            host = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: height))
+            host = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: height))
             host.addSubview(transcript)
             transcript.fill(host)
         }
@@ -169,8 +169,8 @@ import UIKit
             lay()
         }
 
-        /// The layout a display's next frame would make. Out of a window, a layout asked of the
-        /// screen it fills does not reach a transcript that asked for its own.
+        /// The layout a display's next frame would make, in the window it fills: there a
+        /// paragraph is as tall as its words wrapped.
         func lay() {
             host.layoutIfNeeded()
             transcript.layoutIfNeeded()
@@ -255,7 +255,7 @@ import UIKit
     @Test func aLongChatOpensAndStreamsAtTheCostOfWhatIsInSight() throws {
         let chat = try Self.long(), transcript = chat.transcript, views = chat.views
         let made = views.made, measured = transcript.measured, last = try #require(transcript.view(of: 1999)), foot = transcript.foot
-        #expect(chat.model.rows.count == 2000 && made < 60 && transcript.rows.count <= made && measured < 60, "\(made) views made, \(transcript.rows.count) held, \(measured) measured")
+        #expect(chat.model.rows.count == 2000 && made < 40 && transcript.rows.count <= made && measured < 40, "\(made) views made, \(transcript.rows.count) held, \(measured) measured")
         #expect(chat.atFoot && transcript.pinned && last.frame.maxY <= transcript.scroll.contentOffset.y + 700 && last.frame.height > 0, "\(last.frame) at \(transcript.scroll.contentOffset.y)")
         #expect(transcript.view(of: 0) == nil && transcript.view(of: 1000) == nil)
         try chat.take([Self.reply(" " + Self.paragraph, more: true)])
@@ -268,8 +268,8 @@ import UIKit
 
     /// Scrolled up, the person stays where they read: rows that come at the foot move nothing,
     /// and neither do the rows above, measured for the first time as they come near. The whole
-    /// trip to the top is made in the views of a few screens. (That the scroll bar keeps its length
-    /// is the drive's to show: out of a window a paragraph is measured before its words wrap.)
+    /// trip to the top is made in the views of a few screens, and the scroll bar keeps its length:
+    /// the rows measured on the way are within a tenth of what they were estimated.
     @Test func scrolledUpALongChatStaysWhereThePersonReadsAndReusesItsViews() throws {
         let chat = try Self.long(), transcript = chat.transcript, scroll = transcript.scroll
         let whole = scroll.contentSize.height
@@ -286,9 +286,11 @@ import UIKit
             chat.drag(to: max(0, scroll.contentOffset.y - 1000))
             most = max(most, transcript.rows.count)
         }
-        #expect(transcript.view(of: 0) != nil && abs((chat.place(of: 0) ?? -1) - Look.Space.l) <= 0.5 && most < 90 && chat.views.made < 90, "at most \(most) views held, \(chat.views.made) made in all")
+        let length = scroll.contentSize.height / 2050 / (whole / 2000)
+        #expect(abs(length - 1) < 0.1, "measured, the conversation is \(length) of its estimate")
+        #expect(transcript.view(of: 0) != nil && abs((chat.place(of: 0) ?? -1) - Look.Space.l) <= 0.5 && most < 50 && chat.views.made < 50, "at most \(most) views held, \(chat.views.made) made in all")
         transcript.jump.sendActions(for: .touchUpInside)
-        #expect(transcript.pinned && chat.atFoot && transcript.view(of: 2049) != nil && chat.views.made < 90)
+        #expect(transcript.pinned && chat.atFoot && transcript.view(of: 2049) != nil && chat.views.made < 50)
     }
 
     /// A view a row left behind shows the next row only: no words, selection, code block scrolled

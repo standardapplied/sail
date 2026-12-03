@@ -55,27 +55,6 @@ import Testing
         #expect(ChatWords.line(.said("hi"), harness: "Claude Code", person: nil, on: .mac) == nil)
     }
 
-    /// A card's request on one line says that it needs the person once, then what the agent asks,
-    /// for each thing asked; closed, it folds as an answered request does and needs no one.
-    @Test func aCardOnOneLineSaysNeedsYouOnceAndFoldsOnceClosed() throws {
-        var model = ChatModel()
-        model.take(try page("chat-items-answered").items, ended: false)
-        let asks = ["wants to run a command": Int64(6), "has a question": 12, "has a plan": 14]
-        for (what, seq) in asks {
-            var request = try #require(model.card(seq))
-            request.closed = nil
-            let line = ChatWords.cardLine(request, harness: "Claude Code", person: "dana", on: .iPhone(.faceID))
-            #expect(line == ChatLine(words: "Needs you · Claude Code \(what)", tone: .secondary, lead: "Needs you", leadTone: .needsYou))
-            #expect(line.words.components(separatedBy: ChatWords.needsYou).count == 2, "\(line.words)")
-            request.closed = .refused
-            let closed = ChatWords.cardLine(request, harness: "Claude Code", person: "dana", on: .iPhone(.faceID)), folded = ChatWords.folded(request, harness: "Claude Code", person: "dana", on: .iPhone(.faceID))
-            #expect(closed == ChatLine(words: folded.line, tone: .tertiary, lead: folded.asked, leadTone: .secondary) && !closed.words.contains(ChatWords.needsYou), "\(closed.words)")
-        }
-        let waiting = try #require(try Self.rows("chat-items-listed-needs-you").first { $0.kind.asks })
-        guard case let .request(open) = waiting.kind else { return }
-        #expect(ChatWords.cardLine(open, harness: "Claude Code", person: "uday", on: .iPhone(.faceID)).words == "Needs you · Claude Code wants to run a command")
-    }
-
     @Test func whatIsSendingAndNotQueuedIsPendingAndAChatWithNothingSaidIsBlank() {
         var model = ChatModel()
         #expect(model.blank && model.pending.isEmpty)

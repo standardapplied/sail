@@ -190,7 +190,7 @@ final class RequestCard: CardRow {
     private(set) var always: Disclosure?
     private var keeps: MessageText?
     private(set) var choices: [ChoiceRow] = []
-    private var answerButton: SailButton?
+    private var offered: [CardButton] = []
     private var chosen: [ChatDecision: SailButton] = [:]
 
     override init(ink: ChatInk, host: CardHost?) {
@@ -215,8 +215,8 @@ final class RequestCard: CardRow {
         foot.isHidden = !open
         for (kind, button) in chosen {
             button.held = request.sending?.decision == kind
-            button.isEnabled = request.sending == nil || button.held
         }
+        offerButtons()
         let answerable = open && request.sending == nil
         if !answerable, choices.contains(where: { $0.field.map(KeyHolder.isFirst) == true }) {
             window?.makeFirstResponder(nil)
@@ -251,7 +251,7 @@ final class RequestCard: CardRow {
             views.append(view)
             room.append(space)
         }
-        (choices, chosen, answerButton, always, keeps) = ([], [:], nil, nil, nil)
+        (choices, chosen, always, keeps) = ([], [:], nil, nil)
         switch request.asked {
         case let .permission(permission):
             add(said(permission.words, titleFont, ink.look.text))
@@ -266,7 +266,6 @@ final class RequestCard: CardRow {
                 add(line)
                 add(words, below: 4)
             }
-            foot.show(leading: [button("Allow", .primary, .allow)] + (request.offersAlways ? [button("Always Allow", .secondary, .allowAlways)] : []), trailing: [button("Don’t Allow", .quiet, .deny)])
         case let .question(question):
             for (index, asked) in question.questions.enumerated() {
                 let header = asked.header.flatMap { $0 == asked.question ? nil : $0 }
@@ -280,14 +279,13 @@ final class RequestCard: CardRow {
                 }
                 choices += rows
             }
-            let answer = button("Answer", .primary, .answer)
-            answerButton = answer
-            foot.show(leading: [], trailing: [answer])
         case let .plan(plan):
             add(BlockStack(MessageBlocks(plan.plan).blocks, ink: ink))
-            foot.show(leading: [button("Approve", .primary, .allow)], trailing: [button("Keep Planning", .quiet, .deny)])
         case .unreadable: break
         }
+        offered = request.buttons
+        let buttons = offered.map { (card: $0, button: button($0)) }
+        foot.show(leading: buttons.filter { !$0.card.trailing }.map(\.button), trailing: buttons.filter(\.card.trailing).map(\.button))
         let refused = MessageText(NSAttributedString(), look: ink.look)
         refusal = refused
         add(refused)
@@ -301,25 +299,30 @@ final class RequestCard: CardRow {
         host.resized(self)
     }
 
-    private func button(_ title: String, _ kind: ButtonKind, _ answer: ChatDecision) -> SailButton {
-        let button = SailButton(title, kind: kind, size: .small, look: ink.look, target: self, action: #selector(pressed(_:)))
-        button.identifier = NSUserInterfaceItemIdentifier(answer.rawValue)
-        chosen[answer] = button
+    private func button(_ card: CardButton) -> SailButton {
+        let button = SailButton(card.title, kind: card.kind, size: .small, look: ink.look, target: self, action: #selector(pressed(_:)))
+        button.identifier = NSUserInterfaceItemIdentifier(card.decision.rawValue)
+        chosen[card.decision] = button
         return button
     }
 
     @objc func pressed(_ button: SailButton) {
-        guard let request, request.sending == nil, let id = request.id, let kind = button.identifier.flatMap({ ChatDecision(rawValue: $0.rawValue) }), let host else { return }
-        let answer: ChatAnswer
-        switch kind {
-        case .allow: answer = .allow
-        case .allowAlways: answer = .allowAlways
-        case .deny: return host.deny(id)
-        case .answer:
-            guard case let .question(question) = request.asked, let given = host.conversation.drafts[id]?.answer(question) else { return }
-            answer = given
+        guard let request, let id = request.id, let kind = button.identifier.flatMap({ ChatDecision(rawValue: $0.rawValue) }), let host else { return }
+        switch host.conversation.press(kind, on: request) {
+        case let .answer(answer)?: Task { await host.conversation.answer(id, with: answer) }
+        case .deny?: host.deny(id)
+        case nil: break
         }
-        Task { await host.conversation.answer(id, with: answer) }
+    }
+
+    /// Each button takes a press as the request and the draft stand; the one being sent stays lit.
+    private func offerButtons() {
+        guard let request else { return }
+        let draft = request.id.flatMap { host?.conversation.drafts[$0] }
+        for card in offered {
+            guard let button = chosen[card.decision] else { continue }
+            button.isEnabled = request.offers(card, draft: draft) || button.held
+        }
     }
 
     private func change(_ id: String, _ edit: (inout QuestionDraft) -> Void) {
@@ -339,7 +342,7 @@ final class RequestCard: CardRow {
             }
             at += asked.choices.count + 1
         }
-        answerButton?.isEnabled = draft.answer(question) != nil
+        offerButtons()
     }
 
     /// Under the eyebrow, 10 pt from the card's top and 6 pt above the parts (`.chd`, `.cbd`).
@@ -407,7 +410,7 @@ final class ChoiceRow: Fitted {
         self.multiple = multiple
         self.ink = ink
         let font = NSFont.interface(.labelStrong), small = NSFont.interface(.small)
-        name = MessageText(NSAttributedString(string: label ?? "Other", attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: 1.4)]), look: ink.look)
+        name = MessageText(NSAttributedString(string: label ?? ChatWords.other, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: 1.4)]), look: ink.look)
         self.about = about.map { MessageText(NSAttributedString(string: $0, attributes: [.font: small, .foregroundColor: NSColor(ink.look.textSecondary), .paragraphStyle: ink.style(small, line: 1.4)]), look: ink.look) }
         field = label == nil ? Self.ownWords(ink) : nil
         super.init(frame: .zero)
@@ -438,7 +441,7 @@ final class ChoiceRow: Fitted {
         field.focusRingType = .none
         field.font = font
         field.textColor = NSColor(ink.look.text)
-        field.placeholderAttributedString = NSAttributedString(string: "Type your own answer", attributes: [.font: font, .foregroundColor: NSColor(ink.look.textSecondary)])
+        field.placeholderAttributedString = NSAttributedString(string: ChatWords.ownAnswer, attributes: [.font: font, .foregroundColor: NSColor(ink.look.textSecondary)])
         field.cell?.usesSingleLineMode = true
         field.cell?.isScrollable = true
         return field
@@ -642,7 +645,7 @@ final class FailedCard: CardRow {
     let again: SailButton
 
     override init(ink: ChatInk, host: CardHost?) {
-        again = SailButton("Try Again", kind: .secondary, size: .small, look: ink.look, target: nil, action: nil)
+        again = SailButton(ChatWords.tryAgain, kind: .secondary, size: .small, look: ink.look, target: nil, action: nil)
         super.init(ink: ink, host: host)
         again.target = self
         again.action = #selector(tryAgain)

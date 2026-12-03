@@ -12,6 +12,7 @@ public final class Spinner: UIView {
     }
 
     private let track = CAShapeLayer(), arc = CAShapeLayer()
+    private var wide = NSLayoutConstraint(), tall = NSLayoutConstraint()
 
     public init() {
         super.init(frame: .zero)
@@ -27,9 +28,29 @@ public final class Spinner: UIView {
             layer.strokeEnd = end
             self.layer.addSublayer(layer)
         }
-        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: Self.side), heightAnchor.constraint(equalToConstant: Self.side)])
+        (wide, tall) = (widthAnchor.constraint(equalToConstant: Self.side), heightAnchor.constraint(equalToConstant: Self.side))
+        NSLayoutConstraint.activate([wide, tall])
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (spinner: Spinner, _) in spinner.paint() }
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (spinner: Spinner, _) in spinner.size() }
+        size()
         paint()
+    }
+
+    /// As large beside the words as an icon is, at every text size: the ring is drawn at its one
+    /// size about the view's middle and scaled from there.
+    private func size() {
+        let side = Icon.scaled(Self.side, in: traitCollection)
+        wide.constant = side
+        tall.constant = side
+        layer.sublayerTransform = CATransform3DMakeScale(side / Self.side, side / Self.side, 1)
+        setNeedsLayout()
+    }
+
+    override public func layoutSubviews() {
+        super.layoutSubviews()
+        for ring in [track, arc] {
+            ring.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        }
     }
 
     @available(*, unavailable)

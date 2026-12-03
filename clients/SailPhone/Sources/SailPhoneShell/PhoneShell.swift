@@ -23,8 +23,14 @@ public final class PhoneShell {
     /// The chat in front, while one is.
     public private(set) weak var chat: ChatScreen?
     public private(set) var account: AccountSheet?
+    /// The workspace's sessions, in a sheet, while the chat's title has them up.
+    public private(set) weak var switcher: PickerSheet?
+    /// What the person typed and did not send, by chat, while they are signed in.
+    public let drafts: ChatDrafts
     /// The check of the session held at a launch: what a drive awaits.
     public private(set) var checking: Task<Void, Never>?
+    /// The switcher's New Chat, while its workspace's agents are asked: what a drive awaits.
+    public private(set) var asking: Task<Void, Never>?
 
     private let device: Device
     private let type: TouchType
@@ -36,6 +42,7 @@ public final class PhoneShell {
         self.device = device
         self.type = type
         open = OpenProjects(defaults)
+        drafts = ChatDrafts(defaults)
         flow = AccountFlow(account: account, memory: SignInMemory(defaults))
         steps = WelcomeFlow(flow: flow, on: device)
         desk = WorkspacesDesk(model: WorkspacesModel(person: WorkspacesModel.Person(nil), on: device))
@@ -104,6 +111,7 @@ public final class PhoneShell {
         desk.client = nil
         desk.model = WorkspacesModel(person: WorkspacesModel.Person(nil), on: device)
         sessionsDesk.reset()
+        drafts.forget()
         readers.signedIn(nil)
         account = nil
         workspaces = nil
@@ -130,6 +138,10 @@ public final class PhoneShell {
         screen.onAccount = { [unowned self] in showAccount() }
         screen.onRefused = { [unowned self] in activated() }
         screen.onOpen = { [unowned self, unowned screen] line in open(line, over: screen) }
+        screen.onNewChat = { [unowned self, weak screen] place in
+            guard let screen else { return nil }
+            return await newChat(in: place, over: screen)
+        }
         let all = SessionsScreen(desk: sessionsDesk, type: type)
         all.onAccount = { [unowned self] in showAccount() }
         all.onOpen = { [unowned self, unowned all] line in open(line, over: all) }
@@ -143,13 +155,89 @@ public final class PhoneShell {
 
     /// Pushes the chat `line` lists onto the stack `screen` heads.
     private func open(_ line: SessionLine, over screen: UIViewController) {
-        guard let listed = line.chat else { return }
+        guard let listed = line.chat, let stack = screen.navigationController else { return }
+        stack.pushViewController(chat(line.id, named: line.name, in: line.place, with: listed.agent.start.opened(as: .chat)), animated: true)
+    }
+
+    /// The screen of chat `id` in `place`, a new chat where nil, holding the words left in it;
+    /// where a send gave them back while the chat was away, it says they were not sent. The
+    /// chat's draft is kept by its conversation's id, not by its screen: a send that ends after
+    /// the screen has gone still has where to put its words.
+    private func chat(_ id: String?, named name: String, in place: Place, with agent: AgentStart) -> ChatScreen {
+        let person = desk.model.person, left = id.flatMap { drafts.draft(of: $0, for: person) }
         let chat = ChatScreen(
-            line, agent: listed.agent.start.opened(as: .chat), person: desk.model.person.handle, client: { [flow] in flow.client() }, readers: readers, on: device, type: type
+            chat: id, name: name, place: place, agent: agent, draft: left?.words ?? "", person: person.handle, client: { [flow] in flow.client() },
+            readers: readers, on: device, type: type
         )
+        let conversation = chat.conversation
+        if let left, !left.notSent.isEmpty { conversation.notSent(because: left.reason) }
+        chat.onDraft = { [drafts, weak conversation] words in
+            guard let id = conversation?.chat else { return }
+            drafts.keep(words, of: id, for: person)
+        }
+        conversation.onLeft = { [drafts, weak conversation] words, reason in
+            guard let id = conversation?.chat else { return }
+            drafts.giveBack(words, because: reason, to: id, for: person)
+        }
+        chat.onSwitch = { [unowned self, unowned chat] in showSessions(of: chat) }
+        chat.onActed = { [unowned self] in sessionsDesk.ask() }
         self.chat = chat
         TouchBar.pushed(chat)
-        screen.navigationController?.pushViewController(chat, animated: true)
+        return chat
+    }
+
+    /// A new chat in `place` with the agent its workspace chats with, pushed onto the stack
+    /// `screen` is on, in `screen`'s place where that is a chat; why not, in words, where none
+    /// opens. The workspace's agents are asked first: if the person left `screen` meanwhile the
+    /// answer is dropped, since a chat opening over wherever they went would be one they did not
+    /// ask for there, and nothing was opened on the server yet.
+    private func newChat(in place: Place, over screen: UIViewController) async -> String? {
+        guard let client = flow.client(), case let .workspace(project, name) = place else { return nil }
+        weak var stack = screen.navigationController
+        weak var asked = stack?.topViewController
+        do throws(SailError) {
+            let agents = try await client.send(.agents(workspace: name, project: project))
+            guard let stack, let asked, stack.topViewController === asked, asked.viewIfLoaded?.window != nil else { return nil }
+            guard case let .start(agent) = NewSession(agents, memory: ModeMemory(), preference: .chat).readiness else { return ChatWords.nothingChats }
+            let chat = chat(nil, named: Workbench.newChat, in: place, with: agent)
+            stack.setViewControllers(stack.viewControllers.filter { !($0 is ChatScreen) } + [chat], animated: true)
+            return nil
+        } catch {
+            return ChatWords.refusal(error) ?? error.description
+        }
+    }
+
+    /// The chats of `chat`'s workspace in a sheet, the one in front checked, New Chat after them:
+    /// a pick takes the chat's place on its stack. A new chat that could not open says why above
+    /// the chat box.
+    private func showSessions(of chat: ChatScreen) {
+        guard chat.presentedViewController == nil, let stack = chat.navigationController else { return }
+        let place = chat.conversation.place, lines = sessionsDesk.list.lines(in: place), chats = lines.filter { $0.chat != nil }
+        let sheet = PickerSheet(title: place.names.name, type: type)
+        let rows = chats.map { line -> TouchRow.Content in
+            var row = SessionsScreen.content(of: line)
+            row.detail = line.told
+            row.opens = false
+            row.checked = line.id == chat.conversation.chat
+            return row
+        }
+        sheet.show(rows + [TouchRow.Content(name: ChatWords.newChat)], words: chats.count < lines.count ? [SessionLine.terminalsOnTheMac] : [], apart: 1)
+        sheet.onPick = { [unowned self, weak chat, weak stack] index in
+            guard let chat, let stack else { return }
+            guard chats.indices.contains(index) else {
+                asking = Task { [weak chat] in
+                    guard let chat, let refused = await newChat(in: place, over: chat) else { return }
+                    chat.conversation.moveRefused(refused)
+                }
+                return
+            }
+            let line = chats[index]
+            guard line.id != chat.conversation.chat, let listed = line.chat else { return }
+            let next = self.chat(line.id, named: line.name, in: line.place, with: listed.agent.start.opened(as: .chat))
+            stack.setViewControllers(stack.viewControllers.filter { !($0 is ChatScreen) } + [next], animated: false)
+        }
+        switcher = sheet
+        TouchSheet.present(sheet, from: chat)
     }
 
     private func showAccount() {

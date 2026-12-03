@@ -18,6 +18,7 @@ import Testing
         #expect(lines.count == listing.liveChats(for: "uday").count + listing.live(for: "uday").count)
         #expect(lines.first == SessionLine(id: first.name, place: Self.dock, name: "hi", detail: "Claude Code · Chat", chat: first))
         #expect(lines.first?.spot == "dock · harbor")
+        #expect(lines.first?.told.hasPrefix("Claude Code · Chat · started ") == true && lines.last?.told == lines.last?.detail)
         #expect(listing.chats.contains { !$0.live })
     }
 

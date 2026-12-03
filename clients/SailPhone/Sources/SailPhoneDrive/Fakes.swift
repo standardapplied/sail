@@ -37,6 +37,9 @@ enum Planes {
     /// The chat whose turn is the person's: the drive writes two thousand messages into it.
     static let long = "00000000-0000-7000-8000-000000000018"
 
+    /// Holds the calls a drive acts in the middle of.
+    static let gate = Gate()
+
     static func chats() throws -> ChatDesk {
         try ChatDesk("chat-items-listed-error", "chat-items-listed-your-turn", "chat-items-listed-needs-you", "chat-items-listed-working", person: "uday")
     }
@@ -54,14 +57,55 @@ struct Answering: Transport {
     let chats: ChatDesk
 
     private func answers(_ request: HTTPRequest) -> any Transport {
-        request.path.hasPrefix("/v1/sessions/") ? chats : recorded
+        let path = request.path.split(separator: "?").first ?? ""
+        return path.hasPrefix("/v1/sessions/") || path.hasSuffix("/agents") || path.hasSuffix("/chats") ? chats : recorded
     }
 
     func send(_ request: HTTPRequest) async throws(SailError) -> HTTPResponse {
-        try await answers(request).send(request)
+        await Planes.gate.pass(request.path.split(separator: "?").first ?? "")
+        return try await answers(request).send(request)
     }
 
     func open(_ request: HTTPRequest) async throws(SailError) -> HTTPStream {
         try await answers(request).open(request)
+    }
+}
+
+/// Holds every call whose path ends as it was told, until it lets them go: how a drive acts while
+/// a request is out, in an order it chooses and by no clock.
+final class Gate: Sendable {
+    private struct State {
+        var suffix: String?
+        var held: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    /// How many calls it holds now.
+    var held: Int {
+        state.withLock { $0.held.count }
+    }
+
+    func hold(_ suffix: String) {
+        state.withLock { $0.suffix = suffix }
+    }
+
+    func release() {
+        let held = state.withLock { state in
+            defer { state = State() }
+            return state.held
+        }
+        held.forEach { $0.resume() }
+    }
+
+    func pass(_ path: Substring) async {
+        await withCheckedContinuation { (call: CheckedContinuation<Void, Never>) in
+            let through = state.withLock { state in
+                guard let suffix = state.suffix, path.hasSuffix(suffix) else { return true }
+                state.held.append(call)
+                return false
+            }
+            if through { call.resume() }
+        }
     }
 }

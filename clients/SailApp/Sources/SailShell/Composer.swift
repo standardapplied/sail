@@ -250,8 +250,8 @@ final class ComposerView: NSView {
     /// Send takes a message only when the verb lets one go and the field holds words: then it is the
     /// accent's one fill in the box, unless a card waits; else it is neutral, dimmed.
     private func offerSend() {
-        send.isEnabled = sendAllowed && !field.string.allSatisfy(\.isWhitespace)
-        send.kind = send.isEnabled && !answering ? .primary : .secondary
+        send.isEnabled = sendAllowed && ComposerBox.hasWords(field.string)
+        send.kind = ComposerBox.primary(sends: send.isEnabled, answering: answering) ? .primary : .secondary
     }
 
     override func layout() {
@@ -337,7 +337,7 @@ final class QueuedChip: NSView {
     static let height = 30.0
 
     let words = NSTextField(labelWithString: "")
-    let waits = NSTextField(labelWithString: "Queued")
+    let waits = NSTextField(labelWithString: ChatWords.queued)
 
     init(words said: String, ink: ChatInk) {
         super.init(frame: .zero)
@@ -348,7 +348,7 @@ final class QueuedChip: NSView {
         edge.lineDashPattern = [3, 2]
         edge.lineWidth = Look.hairline
         layer?.addSublayer(edge)
-        words.stringValue = "“\(said.split(whereSeparator: \.isNewline).joined(separator: " "))”"
+        words.stringValue = ChatWords.queued(said)
         words.font = .interface(.small)
         words.textColor = NSColor(ink.look.textSecondary)
         words.lineBreakMode = .byTruncatingTail

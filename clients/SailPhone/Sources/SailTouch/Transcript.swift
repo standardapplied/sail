@@ -37,6 +37,7 @@ public final class Transcript: UIView, UIScrollViewDelegate {
     private let page = UIView()
     private let column = UILayoutGuide()
     private let tall: NSLayoutConstraint
+    private var jumpFoot = NSLayoutConstraint()
     private var model: [ChatModel.Row] = []
     private var heights = ConversationHeights()
     private var live: [Int: Placed] = [:]
@@ -53,9 +54,11 @@ public final class Transcript: UIView, UIScrollViewDelegate {
         jump = TouchButton(ChatWords.jump, .secondary, size: .small, icon: .down, type: type)
         tall = page.heightAnchor.constraint(equalToConstant: 0)
         super.init(frame: .zero)
+        jumpFoot = jump.bottomAnchor.constraint(equalTo: bottomAnchor)
         translatesAutoresizingMaskIntoConstraints = false
         scroll.alwaysBounceVertical = true
         scroll.keyboardDismissMode = .interactive
+        scroll.topEdgeEffect.style = .hard
         scroll.delegate = self
         addSubview(scroll)
         scroll.fill(self)
@@ -76,7 +79,7 @@ public final class Transcript: UIView, UIScrollViewDelegate {
         addSubview(jump)
         raised.fill(jump)
         offer(false)
-        NSLayoutConstraint.activate([jump.centerXAnchor.constraint(equalTo: centerXAnchor), jump.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -Look.Space.l)])
+        NSLayoutConstraint.activate([jump.centerXAnchor.constraint(equalTo: centerXAnchor), jumpFoot])
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (transcript: Transcript, _) in transcript.setNeedsLayout() }
     }
 
@@ -109,11 +112,26 @@ public final class Transcript: UIView, UIScrollViewDelegate {
             shownAgain += 1
             let view = views.view(of: rows[index], in: had.view)
             if view !== had.view {
-                release(index)
                 live[index] = place(view)
+                retire(had.view)
             }
         }
         keep(foot)
+        setNeedsLayout()
+    }
+
+    /// Row `index` is as tall as its view lays out now: a card the person opened a fold of, or
+    /// chose Other on. What they read stays where it is.
+    public func remeasure(_ index: Int) {
+        guard index < heights.count, model.indices.contains(index) else { return }
+        heights.forget(index, listed: model[index].kind.listed)
+        setNeedsLayout()
+    }
+
+    /// In a window, its rows are laid out for the room it has there: out of one a paragraph
+    /// measures a line tall, and nothing measured then would be measured again.
+    override public func didMoveToWindow() {
+        super.didMoveToWindow()
         setNeedsLayout()
     }
 
@@ -172,7 +190,8 @@ public final class Transcript: UIView, UIScrollViewDelegate {
         defer { settling = false }
         scroll.layoutIfNeeded()
         let now = Fit(width: column.layoutFrame.width, size: traitCollection.preferredContentSizeCategory)
-        guard now.width > 0 else { return }
+        guard window != nil, now.width > 0 else { return }
+        jumpFoot.constant = -(scroll.adjustedContentInset.bottom + Look.Space.l)
         let reading = following ? nil : heights.anchor(at: scroll.contentOffset.y - top - Look.Space.l)
         if now != fit {
             fit = now
@@ -222,7 +241,7 @@ public final class Transcript: UIView, UIScrollViewDelegate {
     private func realize() -> Bool {
         let shown = scroll.bounds, reach = shown.height
         let wanted = following ? heights.rowsFromTheEnd(covering: shown.height + reach) : heights.rows(from: shown.minY - reach - Look.Space.l, to: shown.maxY + reach - Look.Space.l)
-        for index in live.keys where !wanted.contains(index) || index == heights.held {
+        for (index, row) in live where (!wanted.contains(index) || index == heights.held) && !views.keeps(row.view) {
             release(index)
         }
         var fresh: [Int] = []
@@ -248,9 +267,15 @@ public final class Transcript: UIView, UIScrollViewDelegate {
     }
 
     private func release(_ index: Int) {
-        guard let row = live.removeValue(forKey: index) else { return }
-        row.view.removeFromSuperview()
-        views.give(row.view)
+        live.removeValue(forKey: index).map { retire($0.view) }
+    }
+
+    /// `view` leaves the page, its row already without it or with another: a card that goes
+    /// holding the keys lets them go, the keyboard's going lays the page out there and then, and
+    /// a row found with no view at that moment would be given a second one.
+    private func retire(_ view: UIView) {
+        view.removeFromSuperview()
+        views.give(view)
     }
 
     /// `lines` are the foot: one it holds already keeps its place in the page.
@@ -268,6 +293,12 @@ public final class Transcript: UIView, UIScrollViewDelegate {
     public func scrollViewDidScroll(_ scroll: UIScrollView) {
         guard !settling else { return }
         if scroll.adjustedContentInset == insets { settle() }
+        setNeedsLayout()
+    }
+
+    /// The bars or the keyboard changed the room: the newest line stays above them while it
+    /// follows, and Jump to Latest above them.
+    public func scrollViewDidChangeAdjustedContentInset(_: UIScrollView) {
         setNeedsLayout()
     }
 

@@ -1,4 +1,5 @@
 import SailAPI
+import SailChat
 import SailDesign
 import SailTouch
 import SailWorkbench
@@ -22,6 +23,8 @@ public final class WorkspacesScreen: UIViewController {
     public var onRefused: @MainActor () -> Void = {}
     /// A chat's row on a workspace's page was tapped.
     public var onOpen: @MainActor (SessionLine) -> Void = { _ in }
+    /// Opens a new chat in a workspace; why not, in words, where none opens.
+    public var onNewChat: @MainActor (Place) async -> String? = { _ in nil }
 
     private let type: TouchType
     private let spinner = Spinner()
@@ -119,6 +122,7 @@ public final class WorkspacesScreen: UIViewController {
         }
         page.onPull = { [desk] in await desk.askProjects().value }
         page.onOpen = { [unowned self] line in onOpen(line) }
+        page.onNewChat = { [unowned self] in await onNewChat(.workspace(project: place.project, name: place.name)) }
         self.page = page
         TouchBar.pushed(page)
         navigationController?.pushViewController(page, animated: true)
@@ -145,7 +149,13 @@ public final class WorkspaceScreen: UIViewController {
     /// Asks the list its workspaces again, before a pull asks the sessions.
     public var onPull: @MainActor () async -> Void = {}
     public var onOpen: @MainActor (SessionLine) -> Void = { _ in }
+    /// Opens a new chat here; why not, in words, where none opens.
+    public var onNewChat: @MainActor () async -> String? = { nil }
+    /// The new chat asked for last: what a drive awaits.
+    public private(set) var opening: Task<Void, Never>?
 
+    private var listing: RunnerSessions?
+    private var refusal: String?
     private var state: RunState
     private let handle: String
     private let type: TouchType
@@ -200,6 +210,7 @@ public final class WorkspaceScreen: UIViewController {
     private func show(_ listing: RunnerSessions?, asked: Bool) {
         let about = TouchList.Group(head: place.project, words: [state.said].compactMap { $0 })
         guard state == .running, asked else { return list.show([about]) }
+        self.listing = listing
         guard let listing else { return list.show([about, TouchList.Group(head: Self.sessions, words: [Self.unlisted])]) }
         let lines = SessionLine.lines(listing, in: .workspace(project: place.project, name: place.name), for: handle)
         let rows = lines.map { line -> TouchRow in
@@ -211,6 +222,22 @@ public final class WorkspaceScreen: UIViewController {
             return TouchRow(content, type: type, tapped: tapped)
         }
         let said = rows.isEmpty ? [SessionLine.none] : lines.contains { $0.chat == nil } ? [SessionLine.terminalsOnTheMac] : []
-        list.show([about, TouchList.Group(head: Self.sessions, rows: rows, words: said)])
+        var new = TouchRow.Content(name: ChatWords.newChat)
+        new.opens = true
+        let start = TouchRow(new, type: type) { [unowned self] in newChat() }
+        list.show([about, TouchList.Group(head: Self.sessions, rows: rows, words: said), TouchList.Group(rows: [start], words: [refusal].compactMap { $0 })])
+    }
+
+    /// New Chat, once at a time; a refusal is said under it until the next try.
+    private func newChat() {
+        guard opening == nil else { return }
+        opening = Task { [weak self] in
+            let words = await self?.onNewChat()
+            guard let self else { return }
+            opening = nil
+            guard words != refusal else { return }
+            refusal = words
+            show(listing, asked: true)
+        }
     }
 }

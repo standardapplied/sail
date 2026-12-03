@@ -68,13 +68,6 @@ extension ChatWords {
         }
     }
 
-    /// A card's request on one line, where a device draws no card for it yet: while it waits, that
-    /// it needs the person and what the agent asks, each said once; closed, folded as any request.
-    public static func cardLine(_ request: ChatModel.Request, harness: String, person: String?, on device: Device) -> ChatLine {
-        guard request.closed == nil else { return foldedLine(request, harness: harness, person: person, on: device) }
-        return ChatLine(words: asking(request.asked, harness: harness), tone: .secondary, lead: needsYou, leadTone: .needsYou)
-    }
-
     private static func foldedLine(_ request: ChatModel.Request, harness: String, person: String?, on device: Device) -> ChatLine {
         let folded = folded(request, harness: harness, person: person, on: device)
         return ChatLine(words: folded.line, tone: .tertiary, lead: folded.asked, leadTone: .secondary)

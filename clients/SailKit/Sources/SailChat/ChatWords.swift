@@ -38,6 +38,29 @@ public enum ChatWords {
     public static let cancel = "Cancel"
     public static let copy = "Copy"
     public static let jump = "Jump to Latest"
+    /// A card's buttons, and a question's own-words row.
+    public static let allow = "Allow", alwaysAllow = "Always Allow", dontAllow = "Don’t Allow"
+    public static let answer = "Answer", approve = "Approve", keepPlanning = "Keep Planning"
+    public static let other = "Other", ownAnswer = "Type your own answer"
+    public static let newChat = "New Chat"
+    /// The modes' sheet's title.
+    public static let mode = "Mode"
+    /// Beside a message waiting for the open turn to end.
+    public static let queued = "Queued"
+
+    /// A queued message's words on one line, as said.
+    public static func queued(_ said: String) -> String {
+        "“\(said.split(whereSeparator: \.isNewline).joined(separator: " "))”"
+    }
+
+    /// Under the signed-out line where this device runs no sign-in: the harness's own sign-in
+    /// needs a terminal, which only the Mac app has for now.
+    public static func signInOnTheMac(_ display: String) -> String {
+        "Sign in to \(display) from the Mac for now."
+    }
+
+    /// Why New Chat opened nothing in a workspace whose agents chat with none.
+    public static let nothingChats = "No agent here chats yet."
 
     /// A note row's one line.
     public static func note(_ note: ChatModel.Note) -> String {
@@ -102,6 +125,13 @@ public enum ChatWords {
     public static func place(harness: String, workspace: String, project: String, started: Date?) -> String {
         let since = started.map { " · started " + $0.formatted(Date.FormatStyle(date: .omitted, time: .shortened)) } ?? ""
         return "\(harness) · \(workspace) · \(project)\(since)"
+    }
+}
+
+extension ChatWords {
+    /// What a chat says of words its draft was given back while it was away, and why where known.
+    public static func notSent(_ reason: String?) -> String {
+        reason.map { "Not sent. \($0)" } ?? "Not sent."
     }
 }
 

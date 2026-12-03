@@ -16,7 +16,7 @@ final class ModeMenu: NSObject {
     var onOpen: @MainActor () -> Void = {}
     var onChoose: @MainActor (String) -> Void = { _ in }
     var onRetry: @MainActor () -> Void = {}
-    private var shown: (modes: [AgentMode], mode: String, unread: Bool)?
+    private var shown = ModeControl([], mode: "", changes: false, unread: false)
 
     init(ink: ChatInk) {
         button = SailButton("", kind: .quiet, size: ComposerView.control, popUp: true, look: ink.look, target: nil, action: nil)
@@ -28,33 +28,34 @@ final class ModeMenu: NSObject {
     /// `modes`, `mode` in force, offered while `changes`; nothing while the chat has no modes;
     /// `unread`, that they could not be read, with Try Again.
     func show(_ modes: [AgentMode], mode: String, changes: Bool, unread: Bool) {
-        button.isEnabled = changes || unread
-        button.why = changes || unread ? nil : ChatWords.modeWaits
-        shown = (modes, mode, unread)
-        button.title = unread ? ChatWords.modesUnread : modes.first { $0.mode == mode }?.label ?? mode
+        shown = ModeControl(modes, mode: mode, changes: changes, unread: unread)
+        button.isEnabled = shown.enabled
+        button.why = shown.why
+        button.title = shown.title
     }
 
     /// The modes it offers; none while the chat has none.
     var offers: [AgentMode] {
-        shown?.modes ?? []
+        shown.modes
     }
 
     /// Whether it shows: the chat has modes, or they could not be read.
     var shows: Bool {
-        !offers.isEmpty || shown?.unread == true
+        shown.shows
     }
 
     /// What its picker lists: the modes, or Try Again alone where they could not be read.
     var items: [Picker.Item] {
-        guard shown?.unread != true else { return [Picker.Item(MenuRow.Content(ChatWords.tryAgain))] }
-        return offers.map { Picker.Item(MenuRow.Content($0.label, detail: $0.mode, about: $0.about.isEmpty ? nil : $0.about, current: $0.mode == shown?.mode)) }
+        shown.rows.map { Picker.Item(MenuRow.Content($0.label, detail: $0.detail, about: $0.about, current: $0.current)) }
     }
 
     /// The row at `index` of ``items`` chosen.
     func choose(_ index: Int) {
-        guard shown?.unread != true else { return onRetry() }
-        guard offers.indices.contains(index) else { return }
-        onChoose(offers[index].mode)
+        switch shown.pick(index) {
+        case let .mode(mode)?: onChoose(mode)
+        case .retry?: onRetry()
+        case nil: break
+        }
     }
 
     @objc func pressed() {

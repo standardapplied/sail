@@ -37,6 +37,8 @@ public extension TouchType {
 @MainActor
 public final class MessageBubble: UIView, UIContextMenuInteractionDelegate {
     public private(set) var words = ""
+    /// Its menu is up: the conversation keeps it where it is until the menu has gone.
+    public private(set) var menuUp = false
     private let box = Box(corner: Look.Corner.surface)
     private let label = UILabel()
     private let type: TouchType
@@ -85,6 +87,20 @@ public final class MessageBubble: UIView, UIContextMenuInteractionDelegate {
         guard box.frame.contains(location) else { return nil }
         let words = words
         return UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: [UIAction(title: ChatWords.copy) { _ in UIPasteboard.general.string = words }]) })
+    }
+
+    public func contextMenuInteraction(_: UIContextMenuInteraction, willDisplayMenuFor _: UIContextMenuConfiguration, animator _: (any UIContextMenuInteractionAnimating)?) {
+        menuUp = true
+    }
+
+    public func contextMenuInteraction(_: UIContextMenuInteraction, willEndFor _: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+        guard let animator else { return menuGone() }
+        animator.addCompletion { [weak self] in self?.menuGone() }
+    }
+
+    private func menuGone() {
+        menuUp = false
+        sequence(first: superview, next: { $0?.superview }).prefix { $0 != nil }.forEach { $0?.setNeedsLayout() }
     }
 }
 

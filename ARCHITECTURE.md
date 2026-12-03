@@ -5699,7 +5699,8 @@ chat and the account sheet: views alone, drawing what the kit's flows leave), an
 recorded control plane and its chat server (`ChatDesk`), each scenario a checked step and each
 screen a frame in both looks. What a conversation decides is SailKit's, shared with the Mac app:
 which form a row takes and what a quiet line says (`SailChat` `ChatModel.Kind.form`,
-`ChatWords.line`, and `ChatWords.cardLine` where a device draws no card yet), inline Markdown as runs (`InlineText`), the reading column and the
+`ChatWords.line`), what a composer, its mode control and a card's foot show and do
+(`SailChat` `ComposerBox`, `ModeControl`, `CardButton`, `ChatConversation.press`), inline Markdown as runs (`InlineText`), the reading column and the
 conversation's measures (`SailDesign` `ChatColumn`, `ConversationMeasure`), and every live session
 of a person as one list (`SailChat` `SessionsList`, asked by `SessionsDesk` through the same sweep
 the Mac app lands with), and a conversation's rows as heights (`SailChat` `ConversationHeights`,
@@ -5709,7 +5710,13 @@ apps keep views only for the rows near what is in sight over those heights (the 
 `ConversationView`, the phone's `Transcript`, whose `RowViews` hands a view a row left behind to
 the next row of its form), so a chat of two thousand messages opens, streams and scrolls at the
 cost of a screen of them. A chat on the phone reads on from the last item it took when the app
-comes back in front. `ci/bundle` lays the `.app` out by
+comes back in front, and rests while its screen is away (`ChatConversation.rest`: what it was
+sending still goes, and words not sent then are the conversation's to hand to the chat's draft,
+`onLeft`, since no screen is there to take them). Drafts are kept by chat in the device's defaults
+for the person signed in (`SailChat` `ChatDrafts`) and go at sign-out. Its chat box rides the keyboard's guide; a request that waits is a card, a
+row of the transcript like any other; the modes and the workspace's sessions open in the touch
+kit's picker sheet. The harness's own sign-in runs in a terminal, so until the phone has one a
+signed-out chat says to sign in from the Mac. `ci/bundle` lays the `.app` out by
 hand from what `xcodebuild` builds of the package, with the Mac app's fonts; `ci/drive` runs the
 drive on a booted simulator and brings its frames out. The Clients workflow's "SailPhone on iOS"
 lane builds for a device, tests the touch kit on the simulator, drives the app and uploads the

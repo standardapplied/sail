@@ -1,3 +1,4 @@
+import Foundation
 import SailAPI
 
 /// One of a person's live sessions in a workspace as a list names it, where no tab of it is open:
@@ -27,6 +28,13 @@ public struct SessionLine: Equatable, Sendable, Identifiable {
     /// Where it runs, as a list of every workspace's sessions says it: "dock · harbor".
     public var spot: String {
         "\(place.names.name) · \(place.names.project)"
+    }
+
+    /// What tells it from its workspace's other sessions, where the workspace is already said: its
+    /// agent and form, and for a chat when it began.
+    public var told: String {
+        guard let chat else { return detail }
+        return "\(detail) · started \(chat.createdAt.formatted(Date.FormatStyle().day().month(.abbreviated).hour().minute()))"
     }
 
     /// The live sessions `handle` opened in `listing`, the listing of `place`: chats before
