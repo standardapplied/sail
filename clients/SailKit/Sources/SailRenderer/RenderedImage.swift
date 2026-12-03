@@ -1,3 +1,4 @@
+#if canImport(Metal)
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -75,3 +76,4 @@ public struct RenderedImage: Equatable, Sendable {
         return (differing, width * height, RenderedImage(width: width, height: height, bgra: picture))
     }
 }
+#endif

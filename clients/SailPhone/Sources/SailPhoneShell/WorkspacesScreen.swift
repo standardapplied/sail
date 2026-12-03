@@ -216,12 +216,10 @@ public final class WorkspaceScreen: UIViewController {
         let rows = lines.map { line -> TouchRow in
             var content = TouchRow.Content(name: line.name)
             content.detail = line.detail
-            content.opens = line.chat != nil
-            var tapped: (@MainActor () -> Void)?
-            if line.chat != nil { tapped = { [unowned self] in onOpen(line) } }
-            return TouchRow(content, type: type, tapped: tapped)
+            content.opens = true
+            return TouchRow(content, type: type) { [unowned self] in onOpen(line) }
         }
-        let said = rows.isEmpty ? [SessionLine.none] : lines.contains { $0.chat == nil } ? [SessionLine.terminalsOnTheMac] : []
+        let said = rows.isEmpty ? [SessionLine.none] : []
         var new = TouchRow.Content(name: ChatWords.newChat)
         new.opens = true
         let start = TouchRow(new, type: type) { [unowned self] in newChat() }

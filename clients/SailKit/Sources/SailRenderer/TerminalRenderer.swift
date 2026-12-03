@@ -1,8 +1,9 @@
+#if canImport(Metal)
 import Darwin
 import Dispatch
 import Metal
 import QuartzCore
-import SailLook
+import SailDesign
 import SailSurface
 import SailVT
 import Synchronization
@@ -124,8 +125,9 @@ public final class TerminalRenderer {
 
     /// Draws `frame` into the drawable `next` gives (a layer's next one) and presents it, asking
     /// for it only once a buffer is free; `presented` is told the frame's number and when it
-    /// reached the display (zero when it was dropped), `completed` the number and whether its
-    /// commands completed without error.
+    /// reached the display (zero when it was dropped; never on the iOS simulator, whose drawables
+    /// tell no one when they were presented), `completed` the number and whether its commands
+    /// completed without error.
     public func draw(
         _ frame: ScreenFrame, overlay: Overlay, from next: () -> (any CAMetalDrawable)?,
         presented: @escaping @Sendable (UInt64, Double) -> Void, completed: @escaping @Sendable (UInt64, Bool) -> Void
@@ -143,7 +145,9 @@ public final class TerminalRenderer {
             ledger.complete(number)
             completed(number, buffer.status == .completed)
         }
+        #if !targetEnvironment(simulator)
         drawable.addPresentedHandler { drawable in presented(number, drawable.presentedTime) }
+        #endif
         commandBuffer.present(drawable)
         commandBuffer.commit()
         return .drawn(number)
@@ -409,3 +413,4 @@ extension Duration {
         .nanoseconds(Int64(clamping: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)))
     }
 }
+#endif

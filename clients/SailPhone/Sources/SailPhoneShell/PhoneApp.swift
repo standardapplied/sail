@@ -1,7 +1,9 @@
 import LocalAuthentication
+import Network
 import SailAccount
 import SailAPI
 import SailDesign
+import SailRenderer
 import SailTouch
 import UIKit
 
@@ -14,6 +16,7 @@ public final class PhoneApp: UIResponder, UIApplicationDelegate, UIWindowSceneDe
 
     public var window: UIWindow?
     public private(set) var shell: PhoneShell?
+    private let network = NWPathMonitor()
     /// Told once the shell is up: a drive begins here.
     public static var onStarted: @MainActor (PhoneShell) -> Void = { _ in }
 
@@ -35,6 +38,11 @@ public final class PhoneApp: UIResponder, UIApplicationDelegate, UIWindowSceneDe
             let shell = try Self.make(window)
             self.shell = shell
             shell.start()
+            network.pathUpdateHandler = { [weak shell] path in
+                guard path.status == .satisfied else { return }
+                Task { @MainActor in shell?.reached() }
+            }
+            network.start(queue: .main)
             Self.onStarted(shell)
         } catch {
             fatalError("Sail cannot start: \(error)")
@@ -45,9 +53,18 @@ public final class PhoneApp: UIResponder, UIApplicationDelegate, UIWindowSceneDe
         shell?.activated()
     }
 
+    public func application(_: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        TerminalScreen.orientations(over: window)
+    }
+
     /// The fonts the bundle ships, beside its executable.
     public static func type() throws(LookError) -> TouchType {
         try TouchType(directory: Bundle.main.bundleURL.appending(path: "Fonts"))
+    }
+
+    /// The terminal's faces, from the same fonts.
+    public static func terminalFonts() throws(LookError) -> TerminalFonts {
+        try TerminalFonts(directory: Bundle.main.bundleURL.appending(path: "Fonts"))
     }
 
     /// The device as the kit's words name it: an iPhone or an iPad, and what unlocks it.
@@ -61,6 +78,6 @@ public final class PhoneApp: UIResponder, UIApplicationDelegate, UIWindowSceneDe
     private static func shipped(_ window: UIWindow) throws -> PhoneShell {
         let device = device()
         let passkeys = PlatformPasskeys(on: device) { [weak window] in window }
-        return PhoneShell(window: window, account: Account(authenticator: passkeys, vault: KeychainVault(), on: device), defaults: .standard, on: device, type: try type())
+        return PhoneShell(window: window, account: Account(authenticator: passkeys, vault: KeychainVault(), on: device), defaults: .standard, on: device, type: try type(), fonts: try terminalFonts())
     }
 }

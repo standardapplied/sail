@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import SailKitTestSupport
 import SailLook
+import SailRenderer
 @testable import SailShell
 import SailTerminal
 import SailWorkbench

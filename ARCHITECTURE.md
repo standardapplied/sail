@@ -5677,8 +5677,9 @@ checksum; it re-exports SailKit's `SailDesign`, the Sail look's tokens, type ste
 what each control is in each state, pure Swift tested on Linux, with the makers of the title and
 label faces from those files where Core Text is, which the iOS app shares), `SailControls` (the controls every
 pane is drawn from, each a thin AppKit view over `SailDesign`'s tables; the drive's `kit` run shoots
-each in every state and look), `SailRenderer` (Metal and Core Text,
-no AppKit), `SailTerminalView` (the `NSView`), `SailShell` (the app: window, rail, Workspaces with the welcome, Terminals and the account; who is signed in, the welcome's steps and what Workspaces asks of the control plane are SailKit's `AccountFlow`, `WelcomeFlow` and `WorkspacesDesk`, and the platform's passkeys and the Keychain its `SailAccount`, all shared with the iOS app), `SailTestPasskey` (a
+each in every state and look), `SailTerminalView` (the `NSView` over SailKit's `SailRenderer`: Metal and Core
+Text with no AppKit or UIKit, the terminal's four faces, the frame pacer and the display-link clock, built
+where Metal is, so both apps draw a screen with the same code and are held to the same goldens), `SailShell` (the app: window, rail, Workspaces with the welcome, Terminals and the account; who is signed in, the welcome's steps and what Workspaces asks of the control plane are SailKit's `AccountFlow`, `WelcomeFlow` and `WorkspacesDesk`, and the platform's passkeys and the Keychain its `SailAccount`, all shared with the iOS app), `SailTestPasskey` (a
 software passkey, never shipped), and two executables: `Sail`, shipped, and `SailDrive`, the drive
 harness, never shipped. `ci/bundle` assembles a `.app` from `swift build -c release` (the bundled
 `sail` in `Contents/Helpers`), `ci/sign` signs with the hardened runtime (Developer ID from a
@@ -5693,8 +5694,10 @@ style name, and the one button, field, link, row, list, bar, tab bar and sheet, 
 under a finger; and the conversation's parts: a person's message, the agent's text in blocks, a
 code block, a tool line, a quiet line, the working line and the transcript that follows its newest
 line; the state mark of a chat that needs the person, and `Raised`, the phone's one maker of a
-shadow), `SailPhoneShell` (first run, a tab bar over Workspaces and Sessions, a workspace's page, a
-chat and the account sheet: views alone, drawing what the kit's flows leave), and two executables:
+shadow; the banner; and `TerminalView`, a `CAMetalLayer` and a `CADisplayLink` over `SailRenderer`, which
+draws only in a window of an app in front and scrolls the history by the system's own scroll physics),
+`SailPhoneShell` (first run, a tab bar over Workspaces and Sessions, a workspace's page, a
+chat, a terminal and the account sheet: views alone, drawing what the kit's flows leave), and two executables:
 `SailPhone`, shipped, and `SailPhoneDrive`, the shell run in the simulator against the kit's
 recorded control plane and its chat server (`ChatDesk`), each scenario a checked step and each
 screen a frame in both looks. What a conversation decides is SailKit's, shared with the Mac app:

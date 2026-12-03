@@ -1,6 +1,7 @@
 import AppKit
 import QuartzCore
 import SailLook
+import SailRenderer
 import SailSurface
 import SailTerminal
 @testable import SailTerminalView

@@ -1,6 +1,8 @@
+#if canImport(Metal)
 import CoreGraphics
 import CoreText
 import Foundation
+import SailDesign
 import SailSurface
 
 /// JetBrains Mono's four faces, read from the files the app ships (`Fonts/` in the package,
@@ -87,3 +89,4 @@ public struct TerminalFaces {
         fonts[style] ?? regular
     }
 }
+#endif

@@ -3,6 +3,7 @@ import Foundation
 import SailControls
 import SailKitTestSupport
 import SailLook
+import SailRenderer
 import SailVT
 @testable import SailShell
 import SailTerminalView

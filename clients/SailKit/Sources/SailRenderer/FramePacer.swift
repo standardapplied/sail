@@ -1,4 +1,5 @@
-import AppKit
+#if canImport(Metal)
+import Foundation
 import QuartzCore
 
 /// A clock that calls the view once per display refresh while not paused, with the time that
@@ -9,19 +10,20 @@ public protocol FrameClock: AnyObject {
     func invalidate()
 }
 
-/// The view's display link (`NSView.displayLink(target:selector:)`), which follows the display the
-/// view is on and calls nothing while the view is hidden. It is made, paused, resumed and ended
-/// on the main thread only: Ghostty's app froze when a display link was changed from another
-/// thread during display sleep and hot-plug.
+/// A view's display link, made by `make` for the target and selector it is given: on the Mac the
+/// view's own (`NSView.displayLink(target:selector:)`), which follows the display the view is on
+/// and calls nothing while the view is hidden; on iOS the screen's (`CADisplayLink`). It is made,
+/// paused, resumed and ended on the main thread only: Ghostty's app froze when a display link was
+/// changed from another thread during display sleep and hot-plug.
 @MainActor
-final class DisplayLinkClock: NSObject, FrameClock {
+public final class DisplayLinkClock: NSObject, FrameClock {
     private var link: CADisplayLink?
     private let tick: @MainActor (Double) -> Void
 
-    init(view: NSView, tick: @escaping @MainActor (Double) -> Void) {
+    public init(make: (_ target: Any, _ selector: Selector) -> CADisplayLink, tick: @escaping @MainActor (Double) -> Void) {
         self.tick = tick
         super.init()
-        let link = view.displayLink(target: self, selector: #selector(fire(_:)))
+        let link = make(self, #selector(fire(_:)))
         link.isPaused = true
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -31,12 +33,12 @@ final class DisplayLinkClock: NSObject, FrameClock {
         tick(link.targetTimestamp)
     }
 
-    var isPaused: Bool {
+    public var isPaused: Bool {
         get { link?.isPaused ?? true }
         set { link?.isPaused = newValue }
     }
 
-    func invalidate() {
+    public func invalidate() {
         link?.invalidate()
         link = nil
     }
@@ -46,44 +48,46 @@ final class DisplayLinkClock: NSObject, FrameClock {
 /// draw, resumed by output, input or any change of the view. Each change is recorded with whether
 /// it ran on the main thread, so a test proves that every one did (V3).
 @MainActor
-final class FramePacer {
-    enum Change: Equatable, Sendable {
+public final class FramePacer {
+    public enum Change: Equatable, Sendable {
         case start, pause, resume, stop
     }
 
-    struct Record: Equatable, Sendable {
-        let change: Change
-        let onMainThread: Bool
+    public struct Record: Equatable, Sendable {
+        public let change: Change
+        public let onMainThread: Bool
     }
 
-    private(set) var records: [Record] = []
+    public private(set) var records: [Record] = []
     private var clock: (any FrameClock)?
 
+    public init() {}
+
     /// The view has a clock and it is paused: a refresh found nothing to draw, or no drawable.
-    var isIdle: Bool {
+    public var isIdle: Bool {
         clock?.isPaused == true
     }
 
-    func start(_ clock: any FrameClock) {
+    public func start(_ clock: any FrameClock) {
         stop()
         record(.start)
         self.clock = clock
         clock.isPaused = false
     }
 
-    func resume() {
+    public func resume() {
         guard let clock, clock.isPaused else { return }
         record(.resume)
         clock.isPaused = false
     }
 
-    func pause() {
+    public func pause() {
         guard let clock, !clock.isPaused else { return }
         record(.pause)
         clock.isPaused = true
     }
 
-    func stop() {
+    public func stop() {
         guard let clock else { return }
         record(.stop)
         clock.invalidate()
@@ -95,3 +99,4 @@ final class FramePacer {
         if records.count > 1024 { records.removeFirst(records.count - 1024) }
     }
 }
+#endif

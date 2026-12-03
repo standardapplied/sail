@@ -21,3 +21,20 @@ public protocol TerminalLink: AnyObject, Sendable {
 }
 
 extension TerminalSession: TerminalLink {}
+
+extension CellMetrics {
+    /// The grid a view of `pixels` asks its session for: what fits, and never more than a session
+    /// takes (``TerminalSession/largestGrid``).
+    public func sessionGrid(fitting pixels: PixelSize) -> GridSize {
+        let fitted = grid(fitting: pixels)
+        return GridSize(columns: min(fitted.columns, TerminalSession.largestGrid.columns), rows: min(fitted.rows, TerminalSession.largestGrid.rows))
+    }
+}
+
+extension ScreenFrame {
+    /// Whether a view that drew `last` owes the display this frame: its cells, cursor, colours or
+    /// size are not `last`'s.
+    public func isChanged(since last: ScreenFrame?) -> Bool {
+        changed != .nothing || cursor != last?.cursor || colors != last?.colors || size != last?.size
+    }
+}

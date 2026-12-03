@@ -168,7 +168,7 @@ BEGIN {
   SAY["corners"] = "A corner is a step of the one scale, written Look.Corner.* (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md): never a number, and no arithmetic on one but an offset added or taken."
   SAY["type"] = "Text is set by a style's name, TextStyle.* (clients/SailKit/Sources/SailDesign/TextStyle.swift, the contract in clients/DESIGN.md): never a system font, a font by name or from a descriptor, a Core Text font or a font resized, and never a size written as a number."
   FACES = "^clients/(SailApp/Sources/SailLook/InterfaceFont|SailPhone/Sources/SailTouch/TouchType)[.]swift$"
-  MAKERS = "^clients/(SailKit/Sources/SailDesign/(LabelFont|TitleFont)|SailApp/Sources/SailLook/TerminalFonts)[.]swift$"
+  MAKERS = "^clients/(SailKit/Sources/(SailDesign/(LabelFont|TitleFont)|SailRenderer/TerminalFonts))[.]swift$"
   GLYPHS = "^clients/(SailKit/Sources/SailDesign/(Look|LineIcon|BrandGlyph)|SailApp/Sources/SailControls/(BrandMark|Spinner)|SailKit/Sources/SailSurface/BoxDrawing)[.]swift$"
   SAY["function-lines"] = "A function is at most 80 code lines (lines that are not blank and not only a comment): split it."
   SAY["parameters"] = "A func or subscript takes at most 6 parameters (an init takes its type's stored properties): pass a value that groups them."

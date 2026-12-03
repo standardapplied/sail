@@ -3,7 +3,8 @@ set -euo pipefail
 
 # Which lanes a change can affect, as lines for GITHUB_OUTPUT: clients for the Clients workflow;
 # kit for its iOS lane, which reads SailKit alone (neither the app nor a darwin sail); phone for
-# the iOS app's lane, which reads SailPhone, SailKit and the fonts it bundles; terminal for
+# the iOS app's lane, which reads SailPhone, SailKit, the fonts it bundles and the terminal's
+# goldens it is held to; terminal for
 # CI's native build and terminal end to end; ci for CI's other lanes. EVENT is the GitHub event,
 # BASE the commit the change is measured from (a pull request's base, a push's before), in the
 # repository of the working directory.
@@ -20,7 +21,7 @@ readonly CLIENTS='^(clients/|\.github/workflows/clients\.yml$|ci/changes$|pom\.x
 readonly NO_CI_LANE='^(clients/SailApp/|clients/SailPhone/|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
 readonly SAILKIT='^clients/SailKit/'
 readonly KIT='^(clients/SailKit/|\.github/workflows/clients\.yml$|ci/changes$)'
-readonly PHONE='^(clients/SailPhone/|clients/SailKit/|clients/SailApp/Fonts/|\.github/workflows/clients\.yml$|ci/changes$)'
+readonly PHONE='^(clients/SailPhone/|clients/SailKit/|clients/SailApp/Fonts/|clients/SailApp/Tests/Goldens/|\.github/workflows/clients\.yml$|ci/changes$)'
 readonly GOLDENS='^clients/SailKit/Tests/Goldens/'
 
 everything() {

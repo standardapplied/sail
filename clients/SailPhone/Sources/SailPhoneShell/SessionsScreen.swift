@@ -65,7 +65,7 @@ public final class SessionsScreen: UIViewController {
         navigationController?.tabBarItem.badgeValue = sessions.needsYou > 0 ? "\(sessions.needsYou)" : nil
         guard isViewLoaded else { return }
         let groups = sessions.groups.map { group in
-            TouchList.Group(head: "\(group.head) \(group.lines.count)", rows: group.lines.map(row), words: group.head == SessionsList.terminals ? [SessionLine.terminalsOnTheMac] : [])
+            TouchList.Group(head: "\(group.head) \(group.lines.count)", rows: group.lines.map(row))
         }
         list.show(groups + (sessions.words.map { [TouchList.Group(words: [$0])] } ?? []))
     }
@@ -75,7 +75,7 @@ public final class SessionsScreen: UIViewController {
     static func content(of line: SessionLine) -> TouchRow.Content {
         var content = TouchRow.Content(name: line.name)
         content.detail = line.spot
-        content.opens = line.chat != nil
+        content.opens = true
         switch line.chat?.state {
         case .known(.needsYou)?: content.lead = .needsYou
         case .known(.working)?: content.lead = .working
@@ -85,9 +85,6 @@ public final class SessionsScreen: UIViewController {
     }
 
     private func row(_ line: SessionLine) -> TouchRow {
-        let content = Self.content(of: line)
-        var tapped: (@MainActor () -> Void)?
-        if line.chat != nil { tapped = { [unowned self] in onOpen(line) } }
-        return TouchRow(content, type: type, tapped: tapped)
+        TouchRow(Self.content(of: line), type: type) { [unowned self] in onOpen(line) }
     }
 }
