@@ -35,7 +35,7 @@ import Testing
         var found: [String] = []
         for next in [other, look, other, look] {
             let to = next.palette.isDark ? "dark" : "light"
-            let views = RecolourWatch.views(under: frame), frames = views.map(\.frame), passes = LayoutPasses.ran, watch = RecolourWatch(over: [frame])
+            let views = RecolourWatch.views(under: frame), passes = LayoutPasses.ran, watch = RecolourWatch(over: [frame])
             defer { watch.stop() }
             let owing = Set(views.filter { $0.needsUpdateConstraints || $0.needsLayout }.map { ObjectIdentifier($0) })
             apply(next)
@@ -47,8 +47,7 @@ import Testing
             if let laid = LayoutPasses.said(since: passes) { found.append("to \(to), laid out: \(laid)") }
             if watch.edits > 0 { found.append("to \(to), \(watch.edits) edits of a text's storage") }
             if !watch.made.isEmpty || RecolourWatch.views(under: frame).count != views.count { found.append("to \(to), views made again or gone: \(RecolourWatch.named(watch.made))") }
-            let moved = zip(views, frames).filter { $0.0.frame != $0.1 }.map(\.0)
-            if !moved.isEmpty { found.append("to \(to), moved: \(RecolourWatch.named(moved))") }
+            if !watch.moved.isEmpty { found.append("to \(to), moved: \(RecolourWatch.named(watch.moved))") }
         }
         return found
     }
@@ -382,6 +381,68 @@ import Testing
         let heads = RecolourWatch.views(under: panel).compactMap { $0 as? HeadCell }
         #expect(!heads.isEmpty && heads.allSatisfy { $0.look == .dark }, "a head kept the other look")
         #expect(panel.list.look == .dark)
+    }
+
+    /// The line a listing that failed leaves, given a new look where it stands, is drawn to the
+    /// pixel as one made in that look.
+    @Test func theLineOfAListingThatFailedIsDrawnInTheLookNow() throws {
+        var model = WorkspacesModel(person: WorkspacesViewTests.uday, on: .mac)
+        _ = model.projectsListed(.failure(.unreachable("lost")))
+        let mono = try LabelFont(directory: LookTests.fonts), failed = model.panel
+        func shown(_ look: Look) -> LeftPanel {
+            let panel = LeftPanel(look: look, mono: mono)
+            panel.frame = NSRect(x: 0, y: 0, width: 300, height: 600)
+            panel.render(failed)
+            return panel
+        }
+        func drawn(_ panel: LeftPanel) throws -> Data? { try ChatPaneTests.drawn(panel.emptyLine, scale: 2).tiffRepresentation }
+        let panel = shown(.light), made = shown(.dark)
+        try #require(!panel.emptyLine.isHidden && panel.emptyLine.stringValue == "Can’t reach the control plane.", "the panel says \(panel.emptyLine.stringValue)")
+        let light = try drawn(panel)
+        panel.look = .dark
+        let dark = try drawn(panel), fresh = try drawn(made)
+        #expect(dark != nil && dark == fresh, "the line recoloured to dark is not drawn as one made in it")
+        #expect(dark != light, "the line in dark is drawn as in light: the comparison sees no colour")
+        #expect(panel.emptyLine.frame == made.emptyLine.frame)
+    }
+
+    /// A list's row recoloured where it stands is drawn as the item made in the new look says, not
+    /// as the one it was made for.
+    @Test func aRowRecolouredTakesTheNewItem() throws {
+        let list = SailList(rowStyle: .list, look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let item = { (paint: RowPaint?) in SailList.Entry.item(SailList.Item(id: "pier", name: "pier", voice: "pier", content: NSTextField(labelWithString: "pier"), paint: paint)) }
+        list.entries = [item(nil)]
+        list.frame = NSRect(x: 0, y: 0, width: 440, height: 160)
+        list.layoutSubtreeIfNeeded()
+        let row = try #require(list.rowView(atRow: 0, makeIfNecessary: true) as? SailRowView), chosen = RowPaint(RowState(chosen: true))
+        try #require(row.paint != chosen)
+        list.recolour([item(chosen)], look: .dark)
+        #expect(list.rowView(atRow: 0, makeIfNecessary: false) === row && row.look == .dark && row.paint == chosen, "the row recoloured is drawn as \(row.paint)")
+    }
+
+    /// The watch the drive judges a switch by counts each view by itself: one laid out more than
+    /// its share is said though another of its kind was laid out less, a view of any kind that
+    /// moved is said, and nothing after it stopped.
+    @Test func theWatchOfASwitchCountsEachViewByItself() throws {
+        let content = NSView(), label = NSTextField(labelWithString: "Moved")
+        let buttons = (0 ..< 2).map { _ in SailButton("Open", kind: .quiet, size: .small, look: .light, target: nil, action: nil) }
+        (buttons + [label]).forEach { $0.frame = NSRect(x: 10, y: 10, width: 80, height: 24) }
+        (buttons + [label]).forEach(content.addSubview)
+        let window = Self.window(content, NSSize(width: 300, height: 200))
+        defer { window.orderOut(nil) }
+        content.layoutSubtreeIfNeeded()
+        let watch = RecolourWatch(over: [content])
+        for _ in 0 ..< 2 {
+            buttons[0].needsLayout = true
+            content.layoutSubtreeIfNeeded()
+        }
+        label.frame.origin.x += 1
+        #expect(watch.laidOut(over: 1) == [buttons[0]] && watch.laidOut(over: 2).isEmpty, "laid out more than once: \(RecolourWatch.named(watch.laidOut(over: 1)))")
+        #expect(watch.moved == [label], "moved: \(RecolourWatch.named(watch.moved))")
+        watch.stop()
+        buttons[0].needsLayout = true
+        content.layoutSubtreeIfNeeded()
+        #expect(watch.laidOut(over: 1) == [buttons[0]] && watch.laidOut(over: 2).isEmpty)
     }
 
     /// A line of words measures each piece once, however often it is laid out, until its words

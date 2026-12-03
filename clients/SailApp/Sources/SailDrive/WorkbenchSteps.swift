@@ -954,10 +954,12 @@ extension Driver {
     /// the step's end; no symbol resolved by switches 2 to 4, between looks already shown
     /// (``SymbolInk/resolutions``); no layout of the workbench's tabs during any switch
     /// (``WorkbenchView/tabLayouts``); from the second switch on, between looks already shown, which
-    /// only change colours, no text's storage edited, no view of the app's made again
-    /// (``RecolourWatch``) and no kind of view laid out more often than it has views in the app's
-    /// windows (``LayoutPasses``: AppKit lays every view out once at a change of the appearance, so
-    /// a pass more is an invalidation of ours; the spec `sail-app-a-change-of-look-lays-nothing-out`);
+    /// only change colours, in the app's windows as this step shows them: no text's storage
+    /// edited, no view of the app's, nor one of any kind standing in one of the app's, there after
+    /// them that was not before, no view of any kind moved, and no view of the app's laid out more
+    /// than once a switch (``RecolourWatch``: AppKit lays every view out once at a change of the
+    /// appearance, so a pass more is an invalidation of ours; the spec
+    /// `sail-app-a-change-of-look-lays-nothing-out`);
     /// the median of switches 2 to 4's main-thread holds at most
     /// ``lookSwitchHold``, counted as ours and clipped to each, every switch measured by a main
     /// thread still ticking after it, the worst always said; the median of the four switches' worst
@@ -981,7 +983,7 @@ extension Driver {
         var resolvedFirst = 0
         let keptBefore = SymbolInk.kept
         let laidOut = workbench.tabLayouts
-        var passesBeforeLater = LayoutPasses.ran, recolours: RecolourWatch?, once: [ObjectIdentifier: Int] = [:]
+        var passesBeforeLater = LayoutPasses.ran, recolours: RecolourWatch?
         var figures: [[LatencyFigures]] = []
         let overWatch = OverWatch(), root = shell.window.contentView?.superview
         overWatch.check(grid, in: root, edged: shell.look.cardEdge != nil, "before the switches, in \(shell.look == .dark ? "dark" : "light")")
@@ -990,10 +992,8 @@ extension Driver {
             let other: NSAppearance.Name = shell.look == .dark ? .aqua : .darkAqua
             let resolved = SymbolInk.resolutions
             if index == 1 {
-                let frames = NSApp.windows.compactMap { $0.contentView?.superview }
                 passesBeforeLater = LayoutPasses.ran
-                once = LayoutPasses.each(of: frames.flatMap(RecolourWatch.views), times: times - 1)
-                recolours = RecolourWatch(over: frames)
+                recolours = RecolourWatch(over: NSApp.windows.compactMap { $0.contentView?.superview })
             }
             let began = ContinuousClock.now
             let at = CACurrentMediaTime()
@@ -1018,8 +1018,9 @@ extension Driver {
             overWatch.check(grid, in: root, edged: shell.look.cardEdge != nil, "after switch \(index + 1), in \(shell.look == .dark ? "dark" : "light")")
         }
         recolours?.stop()
-        let laidOutLater = LayoutPasses.said(since: passesBeforeLater) ?? "none", laidOutTwice = LayoutPasses.said(since: passesBeforeLater, over: once)
-        let edits = recolours?.edits ?? 0, made = (recolours?.made ?? []).filter { !Bundle(for: type(of: $0)).bundlePath.hasPrefix("/System/") }
+        let laidOutLater = LayoutPasses.said(since: passesBeforeLater) ?? "none", laidOutTwice = recolours?.laidOut(over: times - 1) ?? []
+        let edits = recolours?.edits ?? 0, moved = recolours?.moved ?? []
+        let made = (recolours?.made ?? []).filter { Self.ours($0) || $0.superview.map(Self.ours) == true }
         overWatch.stop()
         let layouts = workbench.tabLayouts - laidOut
         let lastEnd = switches.last?.span.end ?? 0
@@ -1119,11 +1120,17 @@ extension Driver {
                 + "\(overWatch.broken.isEmpty ? "nothing broke the rule" : overWatch.broken.joined(separator: "; ")))",
              overWatch.broken.isEmpty && overWatch.paints == 0 && overWatch.checks == times + 1),
             ("9: switches 2 to \(times), between looks already shown, only recoloured: \(edits) edits of a text's storage, "
-                + "\(made.isEmpty ? "no view of the app's made again" : "made again: \(RecolourWatch.named(made))"), "
-                + "\(laidOutTwice.map { "laid out more often than they have views: \($0)" } ?? "no kind laid out more often than it has views") "
-                + "(laid out once a view by AppKit: \(laidOutLater))",
-             recolours != nil && edits == 0 && made.isEmpty && laidOutTwice == nil),
+                + "\(made.isEmpty ? "no view made again in the app's" : "made again: \(RecolourWatch.named(made))"), "
+                + "\(moved.isEmpty ? "no view moved" : "moved: \(RecolourWatch.named(moved))"), "
+                + "\(laidOutTwice.isEmpty ? "no view of the app's laid out more than once a switch" : "laid out more than once a switch: \(RecolourWatch.named(laidOutTwice))") "
+                + "(laid out once a view by AppKit, by kind: \(laidOutLater))",
+             recolours != nil && edits == 0 && made.isEmpty && moved.isEmpty && laidOutTwice.isEmpty),
         ] + (byMenu ? [("10: the user menu opened over the panes, switched each look, chose Auto and closed (\(closed.1))", opened.0 && closed.0)] : [])
+    }
+
+    /// Whether `view`'s kind is the app's own, not AppKit's.
+    private static func ours(_ view: NSView) -> Bool {
+        !Bundle(for: type(of: view)).bundlePath.hasPrefix("/System/")
     }
 
     /// How long a pane waited to show a switch's change, ours, in ms: its longest output to shown
