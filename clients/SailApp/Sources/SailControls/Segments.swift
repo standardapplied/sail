@@ -4,8 +4,8 @@ import SailLook
 /// A segmented control, the app's one. In a pane (`.seg`, `.fsw`): a 2 pt inset track on the
 /// canvas in a 1 pt edge, equal segments in medium type, the chosen one, if any, on a surface thumb
 /// in its own edge. In a menu (the user menu's Appearance): the track only outlined, its edge in
-/// the secondary ink while the keys are on it, each segment its word's width with 9 pt each side,
-/// the chosen one turned over to ink. Another segment under the pointer (``Hover``), or pressed
+/// the secondary ink while the keys are on it, the chosen one turned over to ink. Its segments
+/// share the width it is given, in either. Another segment under the pointer (``Hover``), or pressed
 /// while the pointer stays on it, has its word one step brighter, as Mast's `.toggle-option:hover`,
 /// and nothing else. A click chooses while it is enabled; disabled, its words are in the tertiary
 /// ink and it answers the pointer not at all. VoiceOver hears a radio group of its choices.
@@ -111,11 +111,11 @@ package final class Segments<Choice: Equatable>: NSView {
         NSSize(width: widths.reduce(0, +) + 2 * Self.pad, height: height)
     }
 
-    /// Each choice's segment, the first at the leading end: in a pane sharing the width it is given.
+    /// Each choice's segment, the first at the leading end, sharing the width it is given.
     package var rects: [NSRect] {
         let share = (Double(bounds.width) - 2 * Self.pad) / Double(max(choices.count, 1))
         var x = Self.pad
-        let laid = (style == .pane ? choices.map { _ in share } : widths).map { width in
+        let laid = choices.map { _ in share }.map { width in
             defer { x += width }
             return NSRect(x: x, y: Self.pad, width: width, height: Double(bounds.height) - 2 * Self.pad)
         }
@@ -196,9 +196,20 @@ package final class Segments<Choice: Equatable>: NSView {
         pressing = nil
         guard isEnabled, let index = segment(at: event), index == from else { return }
         let choice = choices[index]
+        choose(choice)
+    }
+
+    private func choose(_ choice: Choice) {
         guard choice != chosen else { return }
         chosen = choice
         onChoose(choice)
+    }
+
+    /// The choice `by` after the chosen one chosen, as a click chooses it; none past either end.
+    package func step(_ by: Int) {
+        guard isEnabled, !choices.isEmpty else { return }
+        let at = chosen.flatMap(choices.firstIndex(of:)) ?? 0
+        choose(choices[min(max(at + by, 0), choices.count - 1)])
     }
 }
 

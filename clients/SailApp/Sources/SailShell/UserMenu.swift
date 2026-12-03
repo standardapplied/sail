@@ -3,27 +3,23 @@ import SailAPI
 import SailControls
 import SailLook
 
-/// The menu behind the rail's user button (`calm-accent-mockup.html`, in Paper and ink): who is
-/// signed in; Account (⌘,), Keys (the Account view at its keys), Appearance Light / Dark / Auto, and
-/// Sign Out apart; signed out, Not signed in, Sign In and Appearance. It never names the control
-/// plane: its address is the Account view's. It is drawn by us, not an `NSMenu`, whose highlight is
-/// the system's accent: 260 pt, its leading edge on the button's, its foot 8 pt above it, on the
-/// popover's surface and shadow.
-/// Opened by the pointer it highlights nothing, as a Mac menu does; opened by the keys or VoiceOver
-/// its first item. The item under the keys or the pointer sits on the neutral chosen fill; the
-/// avatar and the chosen Appearance are turned over to ink. The window keeps the keys: while it is open a key catcher there, which
-/// VoiceOver reads as the menu, takes ↑ ↓ Tab ← → Return and Escape, and the keys go back where
-/// they were when it closes (to the button, when it was opened by anything but the pointer), or,
-/// when that view has left the window, to the shown pane's own. It closes on Escape, a click
-/// outside it, the button again, a choice (but Appearance), or the window resigning key.
+/// The menu behind the rail's user button: who is signed in; Account (⌘,), Keys (the Account view
+/// at its keys), Appearance Light / Dark / Auto filling its width, and Sign Out apart; signed out,
+/// Not signed in, Sign In and Appearance. It never names the control plane: its address is the
+/// Account view's. It is the app's picker, 260 pt wide over the button: opened by the pointer it
+/// highlights nothing, as a Mac menu does; opened by the keys or VoiceOver its first item; ↑ ↓
+/// and Tab stop at each item and at Appearance, which ← → step. The avatar and the chosen
+/// Appearance are turned over to ink. It closes on Escape, a click outside it, the button again, a
+/// choice (but Appearance), or the window resigning key.
 @MainActor
 package final class UserMenu: NSObject {
-    static let width = 260.0, gap = 8.0
+    static let width = 260.0
 
     var look: Look {
         didSet {
-            view.look = look
-            popover.look = look
+            picker.look = look
+            identity.look = look
+            segments.look = look
         }
     }
 
@@ -32,198 +28,99 @@ package final class UserMenu: NSObject {
     /// Told when it closes, so the button stops being drawn open.
     var onClose: @MainActor () -> Void = {}
 
-    package let view: UserMenuView
-    package let popover: Popover
-    private let keys = MenuKeys()
-    private weak var anchor: NSView?
+    package let picker: Picker
+    package let identity: UserIdentity
+    package let segments: Segments<Appearance>
+    package private(set) var content = UserMenuContent.signedOut
 
     init(look: Look, mono: LabelFont) {
         self.look = look
-        view = UserMenuView(look: look, mono: mono)
-        popover = Popover(view, keys: keys, look: look)
+        picker = Picker(look: look, mono: mono)
+        identity = UserIdentity(look: look)
+        segments = Segments(Appearance.allCases, chosen: .auto, height: ButtonSize.small.height, style: .menu, voice: "Appearance", look: look, said: \.said)
         super.init()
-        popover.onDismiss = { [weak self] in self?.close() }
-        keys.owner = self
-        keys.box = view
-        view.onHighlight = { [weak self] element in
-            guard let self, isOpen, let element else { return }
-            NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
-        }
-        view.onChoose = { [weak self] item in self?.choose(item) }
-        view.onChanged = { [weak self] in
-            guard let self, isOpen, let anchor else { return }
-            popover.place(box(over: anchor))
-        }
-        view.onAppearance = { [weak self] appearance in self?.onAppearance(appearance) }
+        picker.width = Self.width
+        picker.list.top = identity
+        picker.keys.setAccessibilityLabel("Account")
+        picker.onClose = { [weak self] in self?.onClose() }
+        segments.onChoose = { [weak self] appearance in self?.onAppearance(appearance) }
     }
 
     package var isOpen: Bool {
-        popover.isOpen
+        picker.isOpen
+    }
+
+    package var popover: Popover {
+        picker.popover
     }
 
     /// Opens from `button` saying `content`, `appearance` chosen; `withKeys` when the keys opened it.
     func open(from button: NSView, saying content: UserMenuContent, appearance: Appearance, withKeys: Bool) {
-        guard let window = button.window, !isOpen else { return }
-        anchor = button
-        view.direction = button.userInterfaceLayoutDirection
-        view.show(content, appearance: appearance, fresh: true, highlightingFirst: withKeys)
-        popover.open(over: window, anchor: button, at: box(over: button), withKeys: withKeys)
-        keys.setAccessibilityElement(true)
-        NSAccessibility.post(element: keys, notification: NSAccessibility.Notification(rawValue: "AXMenuOpened"))
+        guard !isOpen else { return }
+        identity.direction = button.userInterfaceLayoutDirection
+        say(content, appearance: appearance)
+        picker.open(items, from: button, withKeys: withKeys) { [weak self] index in self?.chose(index) }
     }
 
     /// Says `content` while open: who is signed in changed.
     func update(_ content: UserMenuContent, appearance: Appearance) {
         guard isOpen else { return }
-        view.show(content, appearance: appearance, fresh: false, highlightingFirst: false)
+        say(content, appearance: appearance)
+        picker.relist(items)
     }
 
     package func close() {
-        guard isOpen else { return }
-        view.letGo()
-        popover.close()
-        NSAccessibility.post(element: keys, notification: NSAccessibility.Notification(rawValue: "AXMenuClosed"))
-        keys.setAccessibilityElement(false)
-        onClose()
+        picker.close()
     }
 
-    /// The box over `button` on screen: its leading edge on the button's, its foot `gap` above it.
-    private func box(over button: NSView) -> NSRect {
-        let height = Double(view.fittingSize.height)
-        guard let window = button.window else { return .zero }
-        let square = window.convertToScreen(button.convert(button.alignmentRect(forFrame: button.bounds), to: nil))
-        let rightToLeft = button.userInterfaceLayoutDirection == .rightToLeft
-        return NSRect(x: rightToLeft ? square.maxX - Self.width : square.minX, y: square.maxY + Self.gap, width: Self.width, height: height)
+    private func say(_ content: UserMenuContent, appearance: Appearance) {
+        self.content = content
+        identity.show(content)
+        segments.chosen = appearance
+        picker.list.control = PickerList.Control(segments, head: "Appearance", before: content.items.firstIndex(of: .signOut) ?? content.items.count)
+    }
+
+    /// The items under the identity's divider, Sign Out apart under Appearance.
+    private var items: [Picker.Item] {
+        content.items.enumerated().map { index, item in
+            Picker.Item(MenuRow.Content(item.rawValue, key: item.key.map { "⌘" + $0 }), divided: index == 0 || item == .signOut)
+        }
+    }
+
+    /// The row chosen, by its words: the rows listed may be those said before the last change,
+    /// held back under a press.
+    private func chose(_ index: Int) {
+        guard let item = UserMenuContent.Item(rawValue: picker.list.items[index].row.title) else { return }
+        onChoose(item)
     }
 
     /// The box on screen, for the tests and the drive.
     var box: NSRect {
         popover.frame
     }
-
-    /// A press let go after the menu closed (Escape or another app while the mouse was held) chooses
-    /// nothing: Sign Out acts at once.
-    private func choose(_ item: UserMenuContent.Item) {
-        guard isOpen else { return }
-        close()
-        onChoose(item)
-    }
-
-    /// A key while open: ↑ ↓ and Tab move (Tab never takes the keys out of the menu), ← → choose the
-    /// Appearance, Return or Space chooses, Escape closes.
-    fileprivate func key(_ event: NSEvent) -> Bool {
-        switch event.keyCode {
-        case 125: view.move(1)
-        case 126: view.move(-1)
-        case 48: view.move(event.modifierFlags.contains(.shift) ? -1 : 1)
-        case 123: view.stepAppearance(view.userInterfaceLayoutDirection == .rightToLeft ? 1 : -1)
-        case 124: view.stepAppearance(view.userInterfaceLayoutDirection == .rightToLeft ? -1 : 1)
-        case 36, 76, 49: view.chooseHighlighted()
-        case 53: close()
-        default: return false
-        }
-        return true
-    }
-
-    fileprivate func cancel() {
-        close()
-    }
 }
 
-/// Takes the window's keys while the menu is open; VoiceOver reads it as the menu, its children the
-/// menu's items and Appearance, its focus the one highlighted, only while it is open: closed, it is
-/// no element and has no children.
+/// Who a user menu is for, over its items: the avatar's disc, the name, and a line under it.
 @MainActor
-final class MenuKeys: NSView {
-    weak var owner: UserMenu?
-    weak var box: UserMenuView?
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        setAccessibilityElement(false)
-        setAccessibilityRole(.menu)
-        setAccessibilityLabel("Account")
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override func accessibilityChildren() -> [Any]? {
-        guard owner?.isOpen == true else { return nil }
-        return box.map { $0.items as [Any] + [$0.segments] }
-    }
-
-    override var accessibilityFocusedUIElement: Any? {
-        box?.highlightedElement ?? self
-    }
-
-    override var acceptsFirstResponder: Bool {
-        true
-    }
-
-    override func keyDown(with event: NSEvent) {
-        if owner?.key(event) != true { super.keyDown(with: event) }
-    }
-
-    override func cancelOperation(_: Any?) {
-        owner?.cancel()
-    }
-}
-
-/// The menu's box: identity, the items, Appearance; drawn on `surfacePop` with a `separatorStrong`
-/// edge and a panel's corners, a hairline between its sections.
-@MainActor
-package final class UserMenuView: NSView {
-    static let row = MenuRow.height, appearanceRow = 36.0, padding = 16.0, sectionPad = 4.0, avatar = Look.avatarSide
+package final class UserIdentity: NSView {
+    static let padding = MenuRow.leading, top = 10.0, foot = 12.0, avatar = Look.avatarSide
 
     var look: Look {
         didSet { repaint() }
     }
 
-    var onChoose: @MainActor (UserMenuContent.Item) -> Void = { _ in }
-    var onAppearance: @MainActor (Appearance) -> Void = { _ in }
-    /// Told when what it says changed while open, so the box is sized again.
-    var onChanged: @MainActor () -> Void = {}
-    /// Told the element highlighted (an item, or Appearance), for VoiceOver to follow.
-    var onHighlight: @MainActor (NSView?) -> Void = { _ in }
-
-    private let mono: LabelFont
-    /// What it is to say once the item being pressed is let go: an item is never taken from under
-    /// a press (at launch, who is signed in is learnt while the menu may be open).
-    private var waiting: (content: UserMenuContent, appearance: Appearance)?
     package private(set) var content = UserMenuContent.signedOut
-    package private(set) var chosenLook = Appearance.auto
-    package private(set) var items: [MenuRow] = []
-    package private(set) var segments: Segments<Appearance>
     private let name = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
-    private let appearanceLabel = NSTextField(labelWithString: "Appearance")
-    /// What the keys move through: the items, then Appearance.
-    package private(set) var highlighted: Int?
 
-    init(look: Look, mono: LabelFont) {
+    init(look: Look) {
         self.look = look
-        self.mono = mono
-        segments = Segments(Appearance.allCases, chosen: .auto, height: ButtonSize.small.height, style: .menu, voice: "Appearance", look: look, said: \.said)
         super.init(frame: .zero)
         for label in [name, detail] {
             label.lineBreakMode = .byTruncatingTail
             label.maximumNumberOfLines = 1
             addSubview(label)
         }
-        appearanceLabel.lineBreakMode = .byTruncatingTail
-        appearanceLabel.maximumNumberOfLines = 1
-        addSubview(appearanceLabel)
-        addSubview(segments)
-        segments.onChoose = { [weak self] appearance in
-            self?.chosenLook = appearance
-            self?.onAppearance(appearance)
-        }
-        setAccessibilityElement(true)
-        setAccessibilityRole(.menu)
-        setAccessibilityLabel("Account")
     }
 
     @available(*, unavailable)
@@ -235,130 +132,22 @@ package final class UserMenuView: NSView {
         true
     }
 
-    /// The direction it is laid out in, its button's: its rows and segments with it.
+    /// The direction it is laid out in, its button's.
     var direction: NSUserInterfaceLayoutDirection {
         get { userInterfaceLayoutDirection }
         set {
             userInterfaceLayoutDirection = newValue
-            segments.userInterfaceLayoutDirection = newValue
-            items.forEach { $0.userInterfaceLayoutDirection = newValue }
             needsLayout = true
         }
     }
 
-    /// Where Sign Out is among the items, when it is offered.
-    private var signOut: Int? {
-        content.items.firstIndex(of: .signOut)
-    }
-
-    /// The rows the keys stop at, top to bottom: the items above Appearance, Appearance (index
-    /// `items.count`), then Sign Out under it.
-    private var stops: [Int] {
-        let last = signOut
-        return items.indices.filter { $0 != last } + [items.count] + (last.map { [$0] } ?? [])
-    }
-
-    /// Says `content` with `appearance` chosen: `fresh`, just opened, its first item highlighted when
-    /// `highlightingFirst` (opened by the keys) and none when not (by the pointer, as a Mac menu);
-    /// else with what was highlighted when it is still there.
-    func show(_ content: UserMenuContent, appearance: Appearance, fresh: Bool, highlightingFirst: Bool) {
-        if !fresh, items.contains(where: \.pressed) {
-            waiting = (content, appearance)
-            return
-        }
-        waiting = nil
-        let before = highlighted.flatMap { self.content.items.indices.contains($0) ? self.content.items[$0] : nil }, onAppearance = highlighted == items.count
+    func show(_ content: UserMenuContent) {
         self.content = content
-        self.chosenLook = appearance
-        items.forEach { $0.removeFromSuperview() }
-        items = content.items.map { item in
-            let row = MenuRow(MenuRow.Content(item.rawValue, key: item.key), look: look, mono: mono)
-            row.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            row.onChoose = { [weak self] in self?.onChoose(item) }
-            row.onRelease = { [weak self] in
-                guard let self, let waiting else { return }
-                show(waiting.content, appearance: waiting.appearance, fresh: false, highlightingFirst: false)
-            }
-            row.followPointer(over: { [weak self, weak row] in
-                guard let self, let row, let index = items.firstIndex(where: { $0 === row }) else { return }
-                highlight(index)
-            }, off: { [weak self, weak row] in
-                guard let self, let row, items.firstIndex(where: { $0 === row }) == highlighted else { return }
-                highlight(nil)
-            })
-            addSubview(row)
-            return row
-        }
-        segments.chosen = appearance
-        if fresh {
-            highlight(highlightingFirst ? stops.first : nil)
-        } else {
-            highlight(onAppearance ? items.count : before.flatMap { content.items.firstIndex(of: $0) })
-        }
         repaint()
-        needsLayout = true
-        if !fresh { onChanged() }
-    }
-
-    private func highlight(_ index: Int?) {
-        highlighted = index
-        for (at, row) in items.enumerated() {
-            row.highlighted = at == index
-            row.setAccessibilitySelected(at == index)
-        }
-        segments.highlighted = index == items.count
-        segments.setAccessibilitySelected(index == items.count)
-        onHighlight(highlightedElement)
-    }
-
-    /// The element highlighted, for VoiceOver: an item, Appearance, or none.
-    var highlightedElement: NSView? {
-        guard let highlighted else { return nil }
-        return items.indices.contains(highlighted) ? items[highlighted] : highlighted == items.count ? segments : nil
-    }
-
-    /// A press under way is dropped as the menu closes, with what was waiting on it.
-    func letGo() {
-        waiting = nil
-        items.forEach { $0.cancelPress() }
-    }
-
-    func move(_ by: Int) {
-        let stops = stops
-        guard !stops.isEmpty else { return }
-        let at = highlighted.flatMap { stops.firstIndex(of: $0) } ?? (by > 0 ? -1 : stops.count)
-        highlight(stops[(at + by + stops.count) % stops.count])
-    }
-
-    func stepAppearance(_ by: Int) {
-        guard highlighted == items.count else { return }
-        let all = Appearance.allCases, at = all.firstIndex(of: chosenLook) ?? 0
-        let next = all[min(max(at + by, 0), all.count - 1)]
-        guard next != chosenLook else { return }
-        segments.chosen = next
-        chosenLook = next
-        onAppearance(next)
-    }
-
-    func chooseHighlighted() {
-        guard let highlighted, items.indices.contains(highlighted) else { return }
-        onChoose(content.items[highlighted])
-    }
-
-    // MARK: Drawing and layout
-
-    /// Section tops, measured as the mockup does (`.um-id`, `.um-sec`).
-    private var sections: (items: Double, appearance: Double, signOut: Double?, end: Double) {
-        let itemsTop = content.disc == nil ? 14 + 18 + 12 : 14 + Self.avatar + 12
-        let main = content.items.filter { $0 != .signOut }
-        let appearanceTop = itemsTop + Self.sectionPad * 2 + Double(main.count) * Self.row
-        let signOut: Double? = content.items.contains(.signOut) ? appearanceTop + Self.sectionPad * 2 + Self.appearanceRow : nil
-        let end = (signOut.map { $0 + Self.sectionPad * 2 + Self.row } ?? appearanceTop + Self.sectionPad * 2 + Self.appearanceRow)
-        return (itemsTop, appearanceTop, signOut, end)
     }
 
     package override var fittingSize: NSSize {
-        NSSize(width: UserMenu.width, height: sections.end)
+        NSSize(width: UserMenu.width, height: Self.top + (content.disc == nil ? 18 : Self.avatar) + Self.foot)
     }
 
     /// `rect` laid out left to right, turned about the middle in a right-to-left layout.
@@ -369,66 +158,36 @@ package final class UserMenuView: NSView {
 
     /// Where the avatar's disc is drawn.
     var avatarDisc: NSRect {
-        mirrored(NSRect(x: Self.padding, y: 14, width: Self.avatar, height: Self.avatar))
+        mirrored(NSRect(x: Self.padding, y: Self.top, width: Self.avatar, height: Self.avatar))
     }
 
     package override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let width = Double(bounds.width), at = sections, text = Self.padding + (content.disc == nil ? 0 : Self.avatar + 10)
+        let width = Double(bounds.width), text = Self.padding + (content.disc == nil ? 0 : Self.avatar + 10)
         let alone = content.detail == nil && content.disc != nil
-        name.frame = mirrored(NSRect(x: text, y: alone ? 14 + (Self.avatar - 17) / 2 : 14, width: width - text - Self.padding, height: 17))
-        detail.frame = mirrored(NSRect(x: text, y: 31, width: width - text - Self.padding, height: 15))
-        var y = at.items + Self.sectionPad
-        for (index, row) in items.enumerated() where index != signOut {
-            row.frame = NSRect(x: 6, y: y, width: width - 12, height: Self.row)
-            y += Self.row
-        }
-        let seg = segments.fittingSize
-        let segTop = at.appearance + Self.sectionPad + (Self.appearanceRow - Double(seg.height)) / 2
-        segments.frame = mirrored(NSRect(x: width - 16 - Double(seg.width), y: segTop, width: Double(seg.width), height: Double(seg.height)))
-        appearanceLabel.frame = mirrored(NSRect(x: 16, y: at.appearance + Self.sectionPad + 10, width: width - 32 - Double(seg.width) - 8, height: 16))
-        if let top = at.signOut, let signOut {
-            items[signOut].frame = NSRect(x: 6, y: top + Self.sectionPad, width: width - 12, height: Self.row)
-        }
+        name.frame = mirrored(NSRect(x: text, y: alone ? Self.top + (Self.avatar - 17) / 2 : Self.top, width: width - text - Self.padding, height: 17))
+        detail.frame = mirrored(NSRect(x: text, y: Self.top + 17, width: width - text - Self.padding, height: 15))
         detail.isHidden = content.detail == nil
     }
 
-    /// `words` on one line in `font` and `ink`, cut at `cut` with an ellipsis, set to the layout's
-    /// leading edge (or its trailing one).
-    private func line(_ words: String, _ font: NSFont, _ ink: Tint, cut: NSLineBreakMode = .byTruncatingTail, trailing: Bool = false) -> NSAttributedString {
+    /// `words` on one line in `font` and `ink`, cut at its end with an ellipsis, set to the
+    /// layout's leading edge.
+    private func line(_ words: String, _ font: NSFont, _ ink: Tint) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
-        style.lineBreakMode = cut
-        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
-        style.alignment = rightToLeft != trailing ? .right : .left
+        style.lineBreakMode = .byTruncatingTail
+        style.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
         return NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(ink), .paragraphStyle: style])
     }
 
     private func repaint() {
         name.attributedStringValue = line(content.name, .interface(.body.weighted(.semibold)), look.text)
         detail.attributedStringValue = line(content.detail ?? "", .interface(.small), look.textTertiary)
-        appearanceLabel.attributedStringValue = line("Appearance", .interface(.label), look.text)
-        items.forEach { $0.look = look }
-        segments.look = look
         needsLayout = true
         needsDisplay = true
     }
 
-    package override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        repaint()
-    }
-
     package override func draw(_: NSRect) {
-        let box = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let shape = NSBezierPath(roundedRect: box, xRadius: Look.Corner.panel - 0.5, yRadius: Look.Corner.panel - 0.5)
-        NSColor(look.surfacePop).setFill()
-        shape.fill()
-        let at = sections, width = Double(bounds.width)
-        NSColor(look.separator).setFill()
-        for line in [at.items, at.appearance, at.signOut].compactMap({ $0 }) {
-            NSRect(x: 0, y: line, width: width, height: Look.hairline).fill()
-        }
         switch content.disc {
         case let .initial(initial)?:
             let mark = look.menuAvatar, disc = avatarDisc
@@ -446,13 +205,10 @@ package final class UserMenuView: NSView {
         case nil:
             break
         }
-        NSColor(look.separatorStrong).setStroke()
-        shape.lineWidth = 1
-        shape.stroke()
     }
 }
 
-extension UserMenuView {
+extension UserIdentity {
     /// No one signed in: the disc an outline in the strong hairline, a person's head and shoulders in
     /// the secondary ink, as the mockup's 16 pt person icon.
     fileprivate func drawPerson(in disc: NSRect) {
@@ -472,7 +228,7 @@ extension UserMenuView {
     }
 }
 
-extension UserMenuView: Marked {
+extension UserIdentity: Marked {
     package var drawnMarks: [Mark] {
         if case .initial? = content.disc { return look.marks(fill: look.menuAvatar.fill, area: .pi * Self.avatar * Self.avatar / 4) }
         return []

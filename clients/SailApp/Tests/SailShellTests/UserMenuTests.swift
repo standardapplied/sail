@@ -72,9 +72,9 @@ import Testing
         shell.window.sendEvent(try key(code, code == enter ? "\r" : code == escape ? "\u{1b}" : " "))
     }
 
-    static func highlighted(_ view: UserMenuView) -> String {
+    static func highlighted(_ view: PickerList) -> String {
         guard let index = view.highlighted else { return "nothing" }
-        return index == view.items.count ? "Appearance" : view.items[index].content.title
+        return index == view.rows.count ? "Appearance" : view.rows[index].content.title
     }
 
     /// At every window size and in either direction the menu is 260 pt wide, its leading edge on the
@@ -93,18 +93,19 @@ import Testing
             shell.window.layoutIfNeeded()
             for content in [Self.uday, .signedOut, Self.long] {
                 try Self.open(shell, content)
-                let box = shell.userMenu.box, menu = shell.userMenu.view
+                let box = shell.userMenu.box, menu = shell.userMenu.picker.list
                 let square = shell.window.convertToScreen(button.convert(button.alignmentRect(forFrame: button.bounds), to: nil))
                 let said = "\(size.width)×\(size.height), \(content.name.prefix(12)): the menu at \(box), its button at \(square), the window \(shell.window.frame)"
-                #expect(near(box.width, UserMenu.width) && near(box.height, menu.fittingSize.height), "\(said)")
-                let leading = direction == .rightToLeft ? near(box.maxX, square.maxX) : near(box.minX, square.minX)
-                #expect(leading && near(box.minY, square.maxY + UserMenu.gap), "\(said)")
-                if direction == .leftToRight { #expect(shell.window.frame.insetBy(dx: -0.5, dy: -0.5).contains(box), "\(said): out of the window") }
+                #expect(near(box.width, UserMenu.width) && near(box.height, menu.contentHeight + 2 * Popover.padding), "\(said)")
+                let inside = shell.window.convertToScreen(shell.window.contentLayoutRect).insetBy(dx: Picker.margin, dy: Picker.margin)
+                let leading = direction == .rightToLeft ? near(box.maxX, max(square.maxX, inside.minX + UserMenu.width)) : near(box.minX, square.minX)
+                #expect(leading && near(box.minY, square.maxY + Picker.gap), "\(said)")
+                #expect(shell.window.frame.insetBy(dx: -0.5, dy: -0.5).contains(box), "\(said): out of the window")
                 #expect(near(shell.userMenu.popover.panel.frame.width, box.width + 2 * Popover.room) && shell.window.childWindows?.contains(shell.userMenu.popover.panel) == true, "\(said)")
-                #expect(near(menu.frame.width, UserMenu.width) && menu.userInterfaceLayoutDirection == direction, "\(said): the box is laid out \(menu.frame)")
+                #expect(near(menu.frame.width, UserMenu.width - 2 * Popover.padding) && menu.userInterfaceLayoutDirection == direction, "\(said): the box is laid out \(menu.frame)")
                 // Each opening makes its rows anew; a click must find them laid out at once, the
                 // first opening (which draws the panel at once) or any later one.
-                let unlaid = menu.items.filter { !near($0.frame.height, UserMenuView.row) }.map(\.content.title)
+                let unlaid = menu.rows.filter { !near($0.frame.height, MenuRow.height) }.map(\.content.title)
                 #expect(unlaid.isEmpty, "\(said): \(unlaid) not laid out as the menu opens")
                 shell.userMenu.close()
                 #expect(!shell.userMenu.popover.panel.isVisible && shell.window.childWindows?.contains(shell.userMenu.popover.panel) != true, "\(said): still shown closed")
@@ -113,14 +114,16 @@ import Testing
     }
 
     /// What the menu shows, top to bottom: its words and its items.
-    static func rows(_ view: UserMenuView) -> [String] {
+    static func rows(_ view: PickerList) -> [String] {
         view.layoutSubtreeIfNeeded()
         let words = WorkspacesViewTests.found(NSTextField.self, in: view).filter { !$0.isHiddenOrHasHiddenAncestor }.map { (view.convert($0.bounds, from: $0).minY, $0.stringValue) }
-        return (words + view.items.map { ($0.frame.minY, $0.content.title) }).sorted { $0.0 < $1.0 }.map(\.1)
+        let control = view.control.map { [($0.view.frame.minY - 1, $0.head)] } ?? []
+        return (words + control + view.rows.map { ($0.frame.minY, $0.content.title) }).sorted { $0.0 < $1.0 }.map(\.1)
     }
 
-    /// The mockup's measures: identity 14 pt in with a 32 pt disc and the name in 13 semibold over
-    /// `@handle · Role` in mono 11; 28 pt items 6 pt in; the 36 pt Appearance row; Sign Out in a
+    /// The contract's measures: who it is at the rows' leading inset, a 32 pt disc and the name in
+    /// 13 semibold over `@handle · Role` in mono 11; 28 pt rows as wide as the list, 4 pt inside
+    /// the box; Appearance under a divider and its eyebrow; Sign Out under a divider, in a
     /// section of its own. In every state exactly the person, then what can be done, and the menu as
     /// tall as those rows: no control plane's address, whether it answers, is asked again or is out
     /// of reach, signed out, or while who is signed in is checked.
@@ -129,28 +132,30 @@ import Testing
         let shell = try Self.shell(look)
         defer { shell.window.orderOut(nil) }
         try Self.open(shell)
-        let view = shell.userMenu.view
-        #expect(view.items.map(\.content.title) == ["Account", "Sign Out"] && view.items.allSatisfy { near($0.frame.height, UserMenuView.row) && near($0.frame.minX, 6) })
-        #expect(near(view.avatarDisc.width, 32) && near(view.avatarDisc.minX, 16))
-        let signOut = try #require(view.items.last), account = try #require(view.items.first { $0.content.title == "Account" })
-        #expect(signOut.frame.minY - account.frame.maxY > UserMenuView.appearanceRow, "Sign Out is not in a section apart: \(signOut.frame) after \(account.frame)")
+        let view = shell.userMenu.picker.list
+        #expect(view.rows.map(\.content.title) == ["Account", "Sign Out"] && view.rows.allSatisfy { near($0.frame.height, MenuRow.height) && near($0.frame.minX, 0) && near($0.frame.width, UserMenu.width - 2 * Popover.padding) })
+        #expect(near(shell.userMenu.identity.avatarDisc.width, 32) && near(shell.userMenu.identity.avatarDisc.minX, MenuRow.leading))
+        let signOut = try #require(view.rows.last), account = try #require(view.rows.first { $0.content.title == "Account" })
+        #expect(signOut.frame.minY - account.frame.maxY > PickerList.head, "Sign Out is not in a section apart: \(signOut.frame) after \(account.frame)")
         let signedIn = ["Uday Chandra", "@uday · Admin", "Account", "Appearance", "Sign Out"]
         let states: [(String, UserMenuContent, [String], Double)] = [
-            ("connected", Self.uday, signedIn, 174),
-            ("reconnecting", .signedIn(handle: "uday", whoami: Self.whoami, unreachable: true, refreshing: true), signedIn, 174),
-            ("out of reach", .signedIn(handle: "uday", whoami: Self.whoami, unreachable: true, refreshing: false), signedIn, 174),
-            ("signed out", .signedOut, ["Not signed in", "Sign In", "Appearance"], 138),
-            ("checking", .checking, ["Checking", "Account", "Appearance"], 124),
+            ("connected", Self.uday, signedIn, 3),
+            ("reconnecting", .signedIn(handle: "uday", whoami: Self.whoami, unreachable: true, refreshing: true), signedIn, 3),
+            ("out of reach", .signedIn(handle: "uday", whoami: Self.whoami, unreachable: true, refreshing: false), signedIn, 3),
+            ("signed out", .signedOut, ["Not signed in", "Sign In", "Appearance"], 2),
+            ("checking", .checking, ["Checking", "Account", "Appearance"], 2),
         ]
-        for (state, content, rows, height) in states {
+        for (state, content, rows, dividers) in states {
             shell.userMenu.update(content, appearance: .auto)
-            #expect(Self.rows(view) == rows && near(view.fittingSize.height, height), "\(state): the menu shows \(Self.rows(view)), \(view.fittingSize.height) pt tall")
+            let appearance = PickerList.head + Double(shell.userMenu.segments.fittingSize.height) + PickerList.inset
+            let height = Double(shell.userMenu.identity.fittingSize.height) + Double(view.rows.count) * MenuRow.height + dividers * PickerList.divider + appearance
+            #expect(Self.rows(view) == rows && view.dividers.count == Int(dividers) && near(view.contentHeight, height) && near(shell.userMenu.box.height, height + 2 * Popover.padding), "\(state): the menu shows \(Self.rows(view)) under \(view.dividers.count) dividers, \(view.contentHeight) pt tall, not \(height)")
             let name = try #require(WorkspacesViewTests.found(NSTextField.self, in: view).first { $0.stringValue == content.name })
-            let top = content.detail == nil && content.disc != nil ? view.avatarDisc.midY - name.frame.height / 2 : view.avatarDisc.minY
-            #expect(near(name.frame.minY, top), "\(state): the name is at \(name.frame) beside the disc at \(view.avatarDisc)")
+            let top = content.detail == nil && content.disc != nil ? shell.userMenu.identity.avatarDisc.midY - name.frame.height / 2 : shell.userMenu.identity.avatarDisc.minY
+            #expect(near(name.frame.minY, top), "\(state): the name is at \(name.frame) beside the disc at \(shell.userMenu.identity.avatarDisc)")
         }
         shell.userMenu.update(.signedOut, appearance: .auto)
-        #expect(view.content.disc == .person && near(view.avatarDisc.width, 32), "signed out, no person's disc")
+        #expect(shell.userMenu.content.disc == .person && near(shell.userMenu.identity.avatarDisc.width, 32), "signed out, no person's disc")
     }
 
     /// Opened by the keys the first item is highlighted, by the pointer none (as a Mac menu); ↓, ↑
@@ -160,7 +165,7 @@ import Testing
     @Test func theKeysWorkTheMenu() throws {
         let shell = try Self.shell()
         defer { shell.window.orderOut(nil) }
-        let view = shell.userMenu.view, button = try #require(shell.rail.button(.account))
+        let view = shell.userMenu.picker.list, button = try #require(shell.rail.button(.account))
         let had = KeyHolder.of(shell.window.firstResponder)
         try Self.open(shell, withKeys: true)
         var walked = [Self.highlighted(view)]
@@ -171,13 +176,13 @@ import Testing
         #expect(walked == ["Account", "Appearance", "Sign Out", "Appearance"], "the keys walk \(walked), not top to bottom")
         try Self.press(Self.down, in: shell)
         shell.window.sendEvent(try Self.key(48, "\t"))
-        #expect(Self.highlighted(view) == "Account" && shell.userMenu.isOpen && shell.window.firstResponder is MenuKeys, "Tab left the menu, or moved to \(Self.highlighted(view))")
+        #expect(Self.highlighted(view) == "Account" && shell.userMenu.isOpen && shell.window.firstResponder is PickerKeys, "Tab left the menu, or moved to \(Self.highlighted(view))")
         try Self.press(Self.down, in: shell)
         try Self.press(Self.left, in: shell)
-        #expect(view.chosenLook == .dark && Appearance.stored(in: shell.defaults) == .dark && Self.appearance(of: shell) == .darkAqua && shell.userMenu.isOpen)
+        #expect(shell.userMenu.segments.chosen == .dark && Appearance.stored(in: shell.defaults) == .dark && Self.appearance(of: shell) == .darkAqua && shell.userMenu.isOpen)
         try Self.press(Self.right, in: shell)
         try Self.press(Self.right, in: shell)
-        #expect(view.chosenLook == .auto && Self.appearance(of: shell) == nil, "→ twice from Dark is \(view.chosenLook)")
+        #expect(shell.userMenu.segments.chosen == .auto && Self.appearance(of: shell) == nil, "→ twice from Dark is \(shell.userMenu.segments.chosen)")
         try Self.press(Self.escape, in: shell)
         // The rail's button takes the keys on this Mac with Keyboard Navigation off as well (CI's
         // runner gave them to it); where it refuses them, they go back where they were.
@@ -203,7 +208,7 @@ import Testing
     @Test func thePointerWorksTheMenu() throws {
         let shell = try Self.shell()
         defer { shell.window.orderOut(nil) }
-        let button = try #require(shell.rail.button(.account)), view = shell.userMenu.view
+        let button = try #require(shell.rail.button(.account)), view = shell.userMenu.picker.list
         button.performClick(nil)
         #expect(shell.userMenu.isOpen && shell.rail.menuOpen, "the button did not open the menu")
         button.performClick(nil)
@@ -219,12 +224,12 @@ import Testing
         NotificationCenter.default.post(name: shell.userMenu.popover.keysLeft, object: shell.window)
         #expect(!shell.userMenu.isOpen, "the window giving up the keys left it open")
         try Self.open(shell)
-        let account = try #require(view.items.first { $0.content.title == "Account" })
-        Hover.put(over: account, true)
+        let account = try #require(view.rows.first { $0.content.title == "Account" })
+        view.point(at: account.convert(NSPoint(x: account.bounds.midX, y: account.bounds.midY), to: nil))
         #expect(account.highlighted && account.fill == shell.look.fillChosen, "pointing at Account did not highlight it")
-        let dark = view.segments.rects[1]
-        view.segments.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: dark.midX, y: dark.midY), in: view.segments))
-        view.segments.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: dark.midX, y: dark.midY), in: view.segments))
+        let dark = shell.userMenu.segments.rects[1]
+        shell.userMenu.segments.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: dark.midX, y: dark.midY), in: shell.userMenu.segments))
+        shell.userMenu.segments.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: dark.midX, y: dark.midY), in: shell.userMenu.segments))
         #expect(shell.userMenu.isOpen && Appearance.stored(in: shell.defaults) == .dark && Self.appearance(of: shell) == .darkAqua)
         account.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: account.bounds.midX, y: account.bounds.midY), in: account))
         #expect(!shell.userMenu.isOpen && shell.rail.selected == .account, "Account showed \(shell.rail.selected?.rawValue ?? "nothing")")
@@ -237,21 +242,21 @@ import Testing
     @Test func anItemIsNeverTakenFromUnderAPress() throws {
         let shell = try Self.shell()
         defer { shell.window.orderOut(nil) }
-        let view = shell.userMenu.view
+        let view = shell.userMenu.picker.list
         try Self.open(shell, .signedOut)
-        var signIn = try #require(view.items.first)
+        var signIn = try #require(view.rows.first)
         signIn.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: signIn.bounds.midX, y: signIn.bounds.midY), in: signIn))
         shell.userMenu.update(Self.uday, appearance: .auto)
-        #expect(view.items.map(\.content.title) == ["Sign In"] && view.items.first === signIn, "the pressed Sign In was taken: \(view.items.map(\.content.title))")
+        #expect(view.rows.map(\.content.title) == ["Sign In"] && view.rows.first === signIn, "the pressed Sign In was taken: \(view.rows.map(\.content.title))")
         signIn.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: signIn.bounds.midX, y: signIn.bounds.midY), in: signIn))
         #expect(!shell.userMenu.isOpen && shell.rail.selected == .workspaces, "the click on Sign In did not open Workspaces")
         try Self.open(shell, .signedOut)
-        signIn = try #require(view.items.first)
+        signIn = try #require(view.rows.first)
         signIn.mouseDown(with: try Self.mouse(.leftMouseDown, at: NSPoint(x: signIn.bounds.midX, y: signIn.bounds.midY), in: signIn))
         shell.userMenu.update(Self.uday, appearance: .auto)
         signIn.mouseUp(with: try Self.mouse(.leftMouseUp, at: NSPoint(x: -10, y: -10), in: signIn))
-        #expect(shell.userMenu.isOpen && view.items.map(\.content.title) == ["Account", "Sign Out"], "let go outside, the menu says \(view.items.map(\.content.title))")
-        #expect(near(shell.userMenu.box.height, view.fittingSize.height) && view.items.allSatisfy { near($0.frame.height, UserMenuView.row) }, "the box was not sized again")
+        #expect(shell.userMenu.isOpen && view.rows.map(\.content.title) == ["Account", "Sign Out"], "let go outside, the menu says \(view.rows.map(\.content.title))")
+        #expect(near(shell.userMenu.box.height, view.contentHeight + 2 * Popover.padding) && view.rows.allSatisfy { near($0.frame.height, MenuRow.height) }, "the box was not sized again")
         shell.userMenu.close()
     }
 
@@ -301,7 +306,7 @@ import Testing
         let shell = try Self.shell()
         defer { shell.window.orderOut(nil) }
         try Self.open(shell)
-        let keys = try #require(shell.window.firstResponder as? MenuKeys)
+        let keys = try #require(shell.window.firstResponder as? PickerKeys)
         #expect(keys.isAccessibilityElement() && (keys.accessibilityChildren()?.count ?? 0) > 0, "open, the menu is no element")
         shell.userMenu.close()
         #expect(!keys.isAccessibilityElement() && (keys.accessibilityChildren() ?? []).isEmpty, "closed, the menu is still an element with children")
@@ -311,21 +316,21 @@ import Testing
         let shell = try Self.shell()
         defer { shell.window.orderOut(nil) }
         try Self.open(shell)
-        let view = shell.userMenu.view
-        #expect(view.accessibilityRole() == .menu && view.accessibilityLabel() == "Account")
-        #expect(view.items.allSatisfy { $0.accessibilityRole() == .menuItem && $0.accessibilityLabel() == $0.content.title && $0.isAccessibilityEnabled() })
-        let segments = view.segments
+        let view = shell.userMenu.picker.list
+        #expect(shell.userMenu.picker.keys.accessibilityRole() == .menu && shell.userMenu.picker.keys.accessibilityLabel() == "Account")
+        #expect(view.rows.allSatisfy { $0.accessibilityRole() == .menuItem && $0.accessibilityLabel() == $0.content.title && $0.isAccessibilityEnabled() })
+        let segments = shell.userMenu.segments
         #expect(segments.accessibilityRole() == .radioGroup && segments.accessibilityLabel() == "Appearance")
         let said = segments.buttons.map { "\($0.accessibilityLabel() ?? "?")=\($0.accessibilityValue() as? Int ?? -1)" }
         #expect(said == ["Light=0", "Dark=0", "Auto=1"], "Appearance says \(said)")
         let button = try #require(shell.rail.button(.account))
         #expect(button.accessibilityRole() == .menuButton && button.accessibilityHelp()?.contains("Opens a menu") == true, "the rail's button does not say it opens a menu")
-        let keys = try #require(shell.window.firstResponder as? MenuKeys)
+        let keys = try #require(shell.window.firstResponder as? PickerKeys)
         #expect(keys.isAccessibilityElement() && keys.accessibilityRole() == .menu && keys.accessibilityLabel() == "Account")
-        #expect((keys.accessibilityChildren() as? [NSView])?.count == view.items.count + 1, "the menu's children are not its items and Appearance")
-        #expect(view.items.allSatisfy { !$0.isAccessibilitySelected() } && keys.accessibilityFocusedUIElement as? MenuKeys === keys, "opened by the pointer, something is selected")
+        #expect((keys.accessibilityChildren() as? [NSView])?.count == view.rows.count + 1, "the menu's children are not its items and Appearance")
+        #expect(view.rows.allSatisfy { !$0.isAccessibilitySelected() } && keys.accessibilityFocusedUIElement as? PickerKeys === keys, "opened by the pointer, something is selected")
         try Self.press(Self.down, in: shell)
-        let account = try #require(view.items.first { $0.content.title == "Account" })
+        let account = try #require(view.rows.first { $0.content.title == "Account" })
         #expect(account.isAccessibilitySelected() && keys.accessibilityFocusedUIElement as? MenuRow === account, "the highlight is not the selected, focused element")
         try Self.press(Self.down, in: shell)
         #expect(!account.isAccessibilitySelected() && segments.isAccessibilitySelected() && keys.accessibilityFocusedUIElement as? Segments<Appearance> === segments)
@@ -340,7 +345,7 @@ import Testing
     @Test func howTheButtonWasPressedDecides() throws {
         let shell = try Self.shell()
         defer { shell.window.orderOut(nil) }
-        let button = try #require(shell.rail.button(.account)), view = shell.userMenu.view
+        let button = try #require(shell.rail.button(.account)), view = shell.userMenu.picker.list
         #expect(!shell.rail.pressedByPointer, "no click is under way, yet the rail says the pointer pressed")
         let shown = Set(NSApp.windows.filter(\.isVisible).map(\.windowNumber))
         #expect(button.accessibilityPerformPress() && shell.userMenu.isOpen && Self.highlighted(view) != "nothing", "VoiceOver's press highlighted nothing")
@@ -366,24 +371,24 @@ import Testing
         Self.own(shell)
         shell.window.orderFront(nil)
         defer { shell.window.orderOut(nil) }
-        let view = shell.userMenu.view
+        let view = shell.userMenu.picker.list
         try Self.open(shell, shell.flow.menuContent)
         #expect(Self.rows(view) == ["Not signed in", "Sign In", "Appearance"], "signed out, the menu shows \(Self.rows(view))")
-        let said = { "the menu \(shell.userMenu.isOpen ? "open" : "closed (its window gave up the keys)") says \(view.content.name), \(view.content.plane.map { "\($0)" } ?? "no state"); the account \(shell.flow.standing == nil ? "knows no one" : "knows uday"), \(shell.flow.checks) checks" }
+        let said = { "the menu \(shell.userMenu.isOpen ? "open" : "closed (its window gave up the keys)") says \(shell.userMenu.content.name), \(shell.userMenu.content.plane.map { "\($0)" } ?? "no state"); the account \(shell.flow.standing == nil ? "knows no one" : "knows uday"), \(shell.flow.checks) checks" }
         let check = Task { await shell.flow.refresh() }
         await transport.arrived(1, during: check)
         #expect(shell.userMenu.isOpen && Self.rows(view) == ["Checking", "Account", "Appearance"], "during the first check \(said()): \(Self.rows(view))")
         transport.answer()
         await check.value
-        #expect(shell.userMenu.isOpen && view.content.plane == .unreachable && Self.rows(view) == ["uday", "@uday", "Account", "Appearance", "Sign Out"], "the check ended: \(said()): \(Self.rows(view))")
-        #expect(view.content == shell.flow.menuContent, "the menu and the account disagree: \(view.content) against \(shell.flow.menuContent)")
+        #expect(shell.userMenu.isOpen && shell.userMenu.content.plane == .unreachable && Self.rows(view) == ["uday", "@uday", "Account", "Appearance", "Sign Out"], "the check ended: \(said()): \(Self.rows(view))")
+        #expect(shell.userMenu.content == shell.flow.menuContent, "the menu and the account disagree: \(shell.userMenu.content) against \(shell.flow.menuContent)")
         let again = Task { await shell.flow.refresh() }
         await transport.arrived(2, during: again)
-        #expect(shell.userMenu.isOpen && view.content.plane == .reconnecting, "asking again: \(said())")
-        #expect(view.content == shell.flow.menuContent, "the menu and the account disagree asking again")
+        #expect(shell.userMenu.isOpen && shell.userMenu.content.plane == .reconnecting, "asking again: \(said())")
+        #expect(shell.userMenu.content == shell.flow.menuContent, "the menu and the account disagree asking again")
         transport.answer()
         await again.value
-        #expect(shell.userMenu.isOpen && view.content.plane == .unreachable, "asked again: \(said())")
+        #expect(shell.userMenu.isOpen && shell.userMenu.content.plane == .unreachable, "asked again: \(said())")
         shell.userMenu.close()
     }
 
@@ -410,7 +415,7 @@ import Testing
         gone.removeFromSuperview()
         try Self.press(Self.escape, in: shell)
         let now = KeyHolder.of(shell.window.firstResponder)
-        #expect(!(shell.window.firstResponder is MenuKeys) && now === field, "the keys went to \(String(describing: shell.window.firstResponder)), not the welcome's field")
+        #expect(!(shell.window.firstResponder is PickerKeys) && now === field, "the keys went to \(String(describing: shell.window.firstResponder)), not the welcome's field")
     }
 
     /// Minor 2: a press let go after the menu closed (Escape while the mouse was held) chooses
@@ -419,8 +424,8 @@ import Testing
         let shell = try Self.shell()
         defer { shell.window.orderOut(nil) }
         try Self.open(shell)
-        let view = shell.userMenu.view, selected = shell.rail.selected
-        let account = try #require(view.items.first { $0.content.title == "Account" })
+        let view = shell.userMenu.picker.list, selected = shell.rail.selected
+        let account = try #require(view.rows.first { $0.content.title == "Account" })
         let middle = NSPoint(x: account.bounds.midX, y: account.bounds.midY)
         account.mouseDown(with: try Self.mouse(.leftMouseDown, at: middle, in: account))
         try Self.press(Self.escape, in: shell)
@@ -453,25 +458,32 @@ import Testing
         let before = CalmTests.Count(marks(in: shell.window))
         for (withKeys, highlighted) in [(false, 0), (true, 1)] {
             try Self.open(shell, withKeys: withKeys)
-            let menu = CalmTests.Count(marks(in: shell.userMenu.view)), whole = CalmTests.Count(marks(in: shell.window))
+            let menu = CalmTests.Count(marks(in: shell.userMenu.picker.list)), whole = CalmTests.Count(marks(in: shell.window))
             let said = "\(withKeys ? "by the keys" : "by the pointer"): the menu \(menu); the window \(whole), before \(before)"
             #expect(menu.accent == 0 && menu.neutral == 0 && menu.error == 0 && menu.inverse == 2 && menu.chosen == highlighted, "\(said)")
             #expect(whole.accent == before.accent && whole.neutral == before.neutral && whole.inverse == before.inverse + 2 && whole.chosen == before.chosen + highlighted, "\(said)")
             shell.userMenu.close()
         }
-        #expect(shell.userMenu.view.segments.trackFill == nil && look.marks(fill: Tint(look.canvas), area: 100, inControl: true) == [.neutralFill(100)])
+        #expect(shell.userMenu.segments.trackFill == nil && look.marks(fill: Tint(look.canvas), area: 100, inControl: true) == [.neutralFill(100)])
     }
 
     /// The menu's marks read from its own pixels at 2x: the highlighted item is on the neutral
-    /// chosen fill, never turned over to ink; the chosen segment's middle is `inverse`.
+    /// chosen fill, never turned over to ink; the chosen segment's middle is `inverse`; a row at rest shows the pop surface.
     @Test(arguments: [Look.light, .dark])
     func theHighlightIsNeutralAndTheChosenAppearanceInkByPixels(_ look: Look) throws {
         let shell = try Self.shell(look)
         defer { shell.window.orderOut(nil) }
         try Self.open(shell, withKeys: true)
-        let view = shell.userMenu.view
+        let view = shell.userMenu.picker.list
         view.displayIfNeeded()
         let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        // The list draws no ground of its own: the popover's box is under it, so its surface is
+        // laid into the bitmap first.
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+        NSColor(Tint(look.surfacePop)).setFill()
+        NSRect(origin: .zero, size: image.size).fill()
+        NSGraphicsContext.restoreGraphicsState()
         view.cacheDisplay(in: view.bounds, to: image)
         let scale = Double(image.pixelsWide) / Double(view.bounds.width)
         func channels(_ drawn: NSColor?) -> [Double] {
@@ -497,13 +509,13 @@ import Testing
             let reference = channels(swatch.colorAt(x: 1, y: 1))
             return drawn.count == 3 && reference.count == 3 && zip(drawn, reference).allSatisfy { abs($0 - $1) <= 3 }
         }
-        let account = try #require(view.items.first)
+        let account = try #require(view.rows.first)
         let corner = view.convert(NSPoint(x: account.bounds.maxX - 4, y: account.bounds.midY), from: account)
         #expect(near(colour(corner), look.surfacePop, under: look.fillChosen) && !near(colour(corner), look.surfacePop) && !near(colour(corner), look.inverse), "the highlighted Account is \(colour(corner)) at \(corner)")
-        let chosen = view.segments.rects[2]
-        let middle = view.convert(NSPoint(x: chosen.minX + 2, y: chosen.midY), from: view.segments)
+        let chosen = shell.userMenu.segments.rects[2]
+        let middle = view.convert(NSPoint(x: chosen.minX + 2, y: chosen.midY), from: shell.userMenu.segments)
         #expect(near(colour(middle), look.inverse), "the chosen Auto is \(colour(middle))")
-        let paper = NSPoint(x: 3, y: account.frame.midY)
+        let rest = try #require(view.rows.last), paper = view.convert(NSPoint(x: 3, y: rest.bounds.midY), from: rest)
         #expect(near(colour(paper), look.surfacePop), "the menu's ground is \(colour(paper))")
     }
 
@@ -517,7 +529,7 @@ import Testing
         var faults: [String] = []
         for content in [Self.uday, Self.long, .signedOut] {
             try Self.open(shell, content, withKeys: true)
-            faults += WorkspacesReachTests.outOfReach(in: shell.userMenu.view).map { "\(content.name.prefix(12)): \($0)" }
+            faults += WorkspacesReachTests.outOfReach(in: shell.userMenu.picker.list).map { "\(content.name.prefix(12)): \($0)" }
             shell.userMenu.close()
         }
         #expect(faults.isEmpty, "\(faults.count) faults: \(faults.joined(separator: "\n"))")
@@ -530,17 +542,17 @@ import Testing
         defer { shell.window.orderOut(nil) }
         try #require(shell.rail.button(.account)).userInterfaceLayoutDirection = .rightToLeft
         try Self.open(shell, withKeys: true)
-        let view = shell.userMenu.view, width = Double(view.bounds.width)
+        let view = shell.userMenu.picker.list, width = Double(view.bounds.width)
         let name = try #require(WorkspacesViewTests.found(NSTextField.self, in: view).first { $0.stringValue == "Uday Chandra" })
-        #expect(near(view.avatarDisc.maxX, width - 16) && near(name.frame.maxX, width - 16 - UserMenuView.avatar - 10) && name.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil).map { ($0 as? NSParagraphStyle)?.alignment == .right } == true, "the disc is at \(view.avatarDisc), the name at \(name.frame)")
-        let rects = view.segments.rects
+        #expect(near(shell.userMenu.identity.avatarDisc.maxX, width - MenuRow.leading) && near(name.frame.maxX, width - MenuRow.leading - Look.avatarSide - 10) && name.attributedStringValue.attribute(.paragraphStyle, at: 0, effectiveRange: nil).map { ($0 as? NSParagraphStyle)?.alignment == .right } == true, "the disc is at \(shell.userMenu.identity.avatarDisc), the name at \(name.frame)")
+        let rects = shell.userMenu.segments.rects
         try #require(rects.count == 3, "the segments are \(rects)")
         #expect(rects[0].minX > rects[1].minX && rects[1].minX > rects[2].minX, "the segments run \(rects)")
         try Self.press(Self.down, in: shell)
         try Self.press(Self.left, in: shell)
-        #expect(view.chosenLook == .auto, "← at Auto, the last, moved to \(view.chosenLook)")
+        #expect(shell.userMenu.segments.chosen == .auto, "← at Auto, the last, moved to \(shell.userMenu.segments.chosen)")
         try Self.press(Self.right, in: shell)
-        #expect(view.chosenLook == .dark, "→ right to left did not go back to Dark: \(view.chosenLook)")
+        #expect(shell.userMenu.segments.chosen == .dark, "→ right to left did not go back to Dark: \(shell.userMenu.segments.chosen)")
         shell.choose(.auto)
     }
 }

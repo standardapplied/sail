@@ -109,12 +109,16 @@ import Testing
         try editor(of: panel).doCommand(by: command)
     }
 
-    /// The user menu opened by a click on `button`, as the shell's: the keys are its own while it
-    /// is open.
-    static func menu(from button: NSView, look: Look) throws -> UserMenu {
+    /// The user menu opened from a button in `view`'s corner, as the shell's is from the rail's (a
+    /// view as large as its window leaves a picker no room, and it lists nothing): the keys are
+    /// its own while it is open.
+    static func menu(from view: NSView, look: Look) throws -> UserMenu {
         let menu = UserMenu(look: look, mono: try LabelFont(directory: LookTests.fonts))
         menu.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
+        let button = NSView(frame: NSRect(x: 8, y: 8, width: 28, height: 28))
+        view.addSubview(button)
         menu.open(from: button, saying: UserMenuTests.uday, appearance: .auto, withKeys: false)
+        try #require(menu.isOpen && KeyHolder.isFirst(menu.picker.keys), "the user menu did not open over \(view.bounds) and take the keys")
         return menu
     }
 

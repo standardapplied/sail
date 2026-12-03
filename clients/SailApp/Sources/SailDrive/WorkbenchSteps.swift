@@ -1240,14 +1240,14 @@ extension Driver {
             said = Self.said(menu.items)
             tracked = MenuTracked(menu) { menu in
                 said = Self.said(menu.items)
-                if let choosing, menu.items.indices.contains(choosing - 1) { menu.performActionForItem(at: choosing - 1) }
+                return choosing.flatMap { menu.items.indices.contains($0 - 1) ? $0 - 1 : nil }
             }
             return menu
         }
         defer { strip.onCount = make }
         _ = await click(count, at: NSPoint(x: count.bounds.midX, y: count.bounds.midY))
-        let up = await waitUntil(seconds) { tracked?.done == true }
-        if !up { tracked?.abandon() }
+        _ = await waitUntil(seconds) { tracked != nil }
+        let up = await tracked?.chosen(within: seconds, by: self) ?? false
         let lists = up && said.count == listed && said == wanted
         var detail = (up ? "the menu opened, listing " : "no menu opened; it would list ") + said.joined(separator: " | ") + (said == wanted ? "" : "; the tabs': " + wanted.joined(separator: " | "))
         guard let choosing else { return (lists, detail) }

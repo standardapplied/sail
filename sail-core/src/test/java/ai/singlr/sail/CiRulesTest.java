@@ -79,9 +79,9 @@ class CiRulesTest {
       }
       """;
   private static final String HELD =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -147,6 +147,14 @@ class CiRulesTest {
                   + " (clients/SailKit/Sources/SailDesign/TextStyle.swift, the contract in"
                   + " clients/DESIGN.md): never a system font, a font by name or from a descriptor,"
                   + " a Core Text font or a font resized, and never a size written as a number."),
+          Map.entry(
+              "menus",
+              "A system menu is made by the one builder,"
+                  + " clients/SailApp/Sources/SailControls/SystemMenu.swift, and a floating box is the"
+                  + " kit's Popover (clients/SailApp/Sources/SailControls/Popover.swift; the tooltip, a"
+                  + " component of its own, floats in"
+                  + " clients/SailApp/Sources/SailControls/Tooltip.swift): no NSMenu(, NSMenuItem(,"
+                  + " NSPanel( or NSPopover( anywhere else."),
           Map.entry(
               "function-lines",
               "A function is at most 80 code lines (lines that are not blank and not only a comment):"
@@ -625,6 +633,34 @@ class CiRulesTest {
             /// A panel's corner is 10 pt: cornerRadius = 10.
             """),
         Arguments.of(
+            "menus",
+            PANE,
+            """
+            let menu = NSMenu(), item = NSMenuItem(title: "Open", action: nil, keyEquivalent: "")
+            let bar = NSMenu.init(title: "File"), holder: NSMenuItem = .init()
+            let box = NSPanel(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)
+            let other = AppKit.NSMenu(title: "Edit")
+            let bubble = NSPopover(), second: NSPopover = .init()
+            """,
+            List.of(
+                "1: NSMenu(",
+                "1: NSMenuItem(",
+                "2: NSMenu.init(",
+                "2: NSMenuItem = .init(",
+                "3: NSPanel(",
+                "4: AppKit.NSMenu(",
+                "5: NSPopover(",
+                "5: NSPopover = .init("),
+            """
+            let menu = SystemMenu.menu(groups: [[SystemMenu.item("Open", action: nil)]])
+            menu.addItem(NSMenuItem.separator())
+            func validateMenuItem(_ item: NSMenuItem) -> Bool { true }
+            final class RowMenu: NSMenu {}
+            let said = "NSMenu()"
+            /// Never an NSMenu(), an NSPanel() or an NSPopover() of a screen's own.
+            func shown(_ popover: NSPopover) -> Bool { popover.isShown }
+            """),
+        Arguments.of(
             "type",
             PANE,
             """
@@ -852,6 +888,40 @@ class CiRulesTest {
       assertTrue(found.out().contains("SailPhoneShell/" + finding), finding + "\n" + found.out());
     }
     assertFalse(found.out().contains("Held.swift"), found.out());
+  }
+
+  @Test
+  void onlyTheBuilderMakesAMenuAndOnlyThePopoverAndTheTooltipAPanel() throws Exception {
+    var menu = "let menu = NSMenu(), item = NSMenuItem()\n";
+    var panel =
+        "let panel = NSPanel(contentRect: .zero, styleMask: [], backing: .buffered, defer: true)\n";
+    write("clients/SailApp/Sources/SailControls/SystemMenu.swift", menu);
+    write("clients/SailApp/Sources/SailControls/Popover.swift", panel);
+    write("clients/SailApp/Sources/SailControls/Tooltip.swift", panel);
+
+    var held = sh("ci/rules", "run", "menus");
+
+    assertEquals(0, held.exit(), held.out() + held.err());
+
+    write("clients/SailApp/Sources/SailControls/SystemMenu.swift", menu + panel);
+    write("clients/SailApp/Sources/SailControls/Popover.swift", panel + menu);
+    write("clients/SailApp/Sources/SailControls/SailList.swift", menu);
+
+    var found = sh("ci/rules", "run", "menus");
+
+    assertEquals(1, found.exit(), found.out() + found.err());
+    assertEquals(
+        Stream.of(
+                "Popover.swift:2: menus: NSMenu(",
+                "Popover.swift:2: menus: NSMenuItem(",
+                "SailList.swift:1: menus: NSMenu(",
+                "SailList.swift:1: menus: NSMenuItem(",
+                "SystemMenu.swift:2: menus: NSPanel(")
+            .map(
+                line ->
+                    "clients/SailApp/Sources/SailControls/" + line + ": " + SAY.get("menus") + "\n")
+            .collect(Collectors.joining()),
+        found.out());
   }
 
   @Test
@@ -1171,6 +1241,7 @@ class CiRulesTest {
                     "depth (on)",
                     "motion (on)",
                     "type (on)",
+                    "menus (on)",
                     "changes (on)",
                     "comments (not yet on)",
                     "sleeps (not yet on)",

@@ -47,8 +47,8 @@ import Testing
         defer { shell.window.orderOut(nil) }
         for (round, content) in [UserMenuTests.uday, .signedOut, UserMenuTests.uday].enumerated() {
             try UserMenuTests.open(shell, content)
-            let menu = shell.userMenu.view
-            faults += (menu.items as [NSView] + [menu.segments]).compactMap { Self.missesAClick($0).map { "the user menu, opening \(round + 1): \($0)" } }
+            let menu = shell.userMenu
+            faults += (menu.picker.list.rows as [NSView] + [menu.segments]).compactMap { Self.missesAClick($0).map { "the user menu, opening \(round + 1): \($0)" } }
             shell.userMenu.close()
         }
         shell.select(.workspaces)

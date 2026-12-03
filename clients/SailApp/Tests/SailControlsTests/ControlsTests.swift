@@ -682,9 +682,18 @@ import Testing
     /// A menu item keeps a plain title, its key held with ⌘ unless it says otherwise.
     @Test func aMenuItemKeepsAPlainTitleAndItsKey() {
         let opener = MenuOpener.shared
-        let delete = NSMenuItem("Delete", key: "\u{8}", action: #selector(MenuOpener.open(_:)), target: opener)
+        let delete = SystemMenu.item("Delete", key: "\u{8}", action: #selector(MenuOpener.open(_:)), target: opener)
         #expect(delete.attributedTitle == nil && delete.title == "Delete" && delete.target === opener && delete.keyEquivalent == "\u{8}" && delete.keyEquivalentModifierMask == .command)
-        #expect(NSMenuItem("Rename", key: "r", modifiers: [.command, .option], action: #selector(MenuOpener.open(_:)), target: opener).keyEquivalentModifierMask == [.command, .option])
+        #expect(SystemMenu.item("Rename", key: "r", modifiers: [.command, .option], action: #selector(MenuOpener.open(_:)), target: opener).keyEquivalentModifierMask == [.command, .option])
+    }
+
+    /// A menu of groups has a separator of its own between each two that hold an item: one
+    /// separator given to a menu twice is refused by AppKit, and a tab's ⋯ then opened nothing.
+    @Test func aMenuOfGroupsHasASeparatorBetweenEachTwo() {
+        let groups = [["Rename"], [], ["Close", "Close Others"], ["New Tab"]].map { $0.map { SystemMenu.item($0, action: nil) } }
+        let items = SystemMenu.menu(groups: groups).items
+        #expect(items.map { $0.isSeparatorItem ? "-" : $0.title } == ["Rename", "-", "Close", "Close Others", "-", "New Tab"], "the menu holds \(items.map(\.title))")
+        #expect(SystemMenu.menu(groups: [[], []]).items.isEmpty)
     }
 
     /// A destructive menu item (Delete, Remove) says its words at rest, in the error ink, and

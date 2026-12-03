@@ -35,7 +35,7 @@ public final class TabStrip: NSView {
     /// A tab's context menu, for the tab it names.
     var onMenu: @MainActor (TabID) -> NSMenu? = { _ in nil }
     /// The menu the count opens: every tab.
-    package var onCount: @MainActor () -> NSMenu = { NSMenu() }
+    package var onCount: @MainActor () -> NSMenu = { SystemMenu.menu() }
     /// Where the pointer is in the window, when the one holding the strip knows better than the
     /// window server (a test); nil, the window server says.
     var pointer: (@MainActor () -> NSPoint?)?

@@ -73,21 +73,19 @@ import Testing
         #expect(Self.corner(CodeBlock(language: "swift", text: "let a = 1", ink: ink)) == Look.Corner.panel)
         #expect(Self.corner(DetailBox("ls -la", ink: ink)) == Look.Corner.panel)
         #expect(Self.corner(Card(look: .light)) == Look.Corner.panel)
-        #expect(Self.corner(Picker(look: .light, mono: ink.mono).list) == Look.Corner.panel)
+        #expect(Picker(look: .light, mono: ink.mono).popover.ground.corner == Look.Corner.panel)
         #expect(Self.corner(ChoiceRow(label: "One", about: nil, multiple: false, ink: ink)) == Look.Corner.control)
     }
 
-    /// A banner and the user menu draw a panel's corner, in both looks.
+    /// A banner draws a panel's corner and the one floating box has it, in both looks.
     @Test(arguments: [Look.light, .dark])
-    func aBannerAndTheUserMenuAreDrawnAsPanels(_ look: Look) throws {
+    func aBannerAndThePopoverAreDrawnAsPanels(_ look: Look) throws {
         let banner = Banner(.error, title: "Sail could not reach dock.", line: "It is stopped.", look: look)
         banner.frame.size = NSSize(width: 480, height: 64)
-        let menu = UserMenuView(look: look, mono: try LabelFont(directory: LookTests.fonts))
-        menu.frame.size = NSSize(width: 260, height: 200)
-        for (name, view) in [("a banner", banner as NSView), ("the user menu", menu)] {
-            let drawn = try Self.drawnCorner(view)
-            #expect(abs(drawn - Look.Corner.panel) < 1, "\(name) draws a \(drawn) pt corner, a panel's is \(Look.Corner.panel)")
-        }
+        let drawn = try Self.drawnCorner(banner)
+        #expect(abs(drawn - Look.Corner.panel) < 1, "a banner draws a \(drawn) pt corner, a panel's is \(Look.Corner.panel)")
+        let box = Popover(NSView(), keys: NSView(), look: look).ground
+        #expect(box.corner == Look.Corner.panel && box.fill == NSColor(Tint(look.surfacePop)).cgColor && box.edge == NSColor(look.separatorStrong).cgColor, "the popover's box is \(box)")
     }
 
     /// A tab's 16 pt close button washes in a mark's corner, where a control's would make a disc

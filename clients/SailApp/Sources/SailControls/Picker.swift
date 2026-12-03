@@ -2,8 +2,9 @@ import AppKit
 import SailLook
 
 /// The one way to choose a value from a list: menu rows under their eyebrows in the floating box,
-/// hung over what opened it (under it where no row fits over it), its leading edge on the opener's,
-/// never past its window's edges and never taller than the room there: past that it scrolls. A button that opened it is
+/// hung on its ``side`` of what opened it where all of it shows there, else on the other where all of it shows
+/// there, else on the roomier, its leading edge on the opener's, never past its window's edges and
+/// never taller than the room there: past that it scrolls. A button that opened it is
 /// shown pressed while it is open. ↑ ↓ and Tab move, Return or Space chooses, Escape closes, and
 /// the keys go back where they were; a list a field opens as it is typed in leaves the keys with
 /// the field, which hands it the keys that are the list's. It closes on a choice, a click outside
@@ -14,18 +15,30 @@ package final class Picker: NSObject {
         package var row: MenuRow.Content
         /// The eyebrow over it and the rows after it that share it.
         package var head: String?
+        /// A divider over it, and over its eyebrow: it starts a group apart.
+        package var divided: Bool
 
-        package init(_ row: MenuRow.Content, head: String? = nil) {
+        package init(_ row: MenuRow.Content, head: String? = nil, divided: Bool = false) {
             self.row = row
             self.head = head
+            self.divided = divided
         }
+    }
+
+    package enum Side {
+        case over, under
     }
 
     /// Its least and most widths, how far over its opener it hangs, and the room it keeps from its
     /// window's edges.
     package static let least = 240.0, most = 360.0, gap = 4.0, margin = 8.0
     /// The least height it opens at: one row inside its padding.
-    package static let leastHeight = MenuRow.height + 2 * PickerList.padding
+    package static let leastHeight = MenuRow.height + 2 * Popover.padding
+
+    /// The side of its opener it hangs on where all of it shows there.
+    package var side = Side.over
+    /// Its width where it is not its rows': a menu of one width whatever it says.
+    package var width: Double?
 
     package var look: Look {
         didSet {
@@ -36,7 +49,7 @@ package final class Picker: NSObject {
 
     package let list: PickerList
     package let popover: Popover
-    private let keys = PickerKeys()
+    package let keys = PickerKeys()
     /// What opened it, while it is open.
     package private(set) weak var anchor: NSView?
     private var onChoose: @MainActor (Int) -> Void = { _ in }
@@ -52,6 +65,11 @@ package final class Picker: NSObject {
         popover.onDismiss = { [weak self] in self?.close() }
         keys.owner = self
         list.onChoose = { [weak self] index in self?.choose(index) }
+        list.onResized = { [weak self] in self?.place() }
+        list.onHighlight = { [weak self] element in
+            guard let self, isOpen, let element else { return }
+            NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
+        }
     }
 
     package var isOpen: Bool {
@@ -63,7 +81,7 @@ package final class Picker: NSObject {
     /// `takingKeys`, the keys stay where they are. Open over `anchor` already, it lists `items` in
     /// place.
     package func open(_ items: [Item], from anchor: NSView, withKeys: Bool, takingKeys: Bool = true, onChoose: @escaping @MainActor (Int) -> Void) {
-        guard let window = anchor.window, !items.isEmpty else { return close() }
+        guard let window = anchor.window.map({ $0.parent ?? $0 }), !items.isEmpty else { return close() }
         if isOpen, self.anchor !== anchor { shut() }
         list.userInterfaceLayoutDirection = anchor.userInterfaceLayoutDirection
         if !isOpen || items != list.items { list.show(items, highlightingOne: withKeys) }
@@ -73,11 +91,21 @@ package final class Picker: NSObject {
         guard !isOpen else { return popover.place(box) }
         (anchor as? SailButton)?.held = true
         popover.open(over: window, anchor: anchor, at: box, withKeys: withKeys, takingKeys: takingKeys)
+        keys.setAccessibilityElement(takingKeys)
+        if takingKeys { NSAccessibility.post(element: keys, notification: NSAccessibility.Notification(rawValue: "AXMenuOpened")) }
+    }
+
+    /// Says `items` while open, what was highlighted still highlighted where it is still there; a
+    /// row being pressed is never taken from under its press: they are said when it is let go.
+    package func relist(_ items: [Item]) {
+        guard isOpen else { return }
+        list.relist(items)
+        place()
     }
 
     /// By its opener again, where that now stands; closed where no row would show.
     package func place() {
-        guard isOpen, let anchor, let window = anchor.window else { return }
+        guard isOpen, let anchor, let window = anchor.window.map({ $0.parent ?? $0 }) else { return close() }
         guard let box = box(by: anchor, in: window) else { return close() }
         popover.place(box)
     }
@@ -91,6 +119,10 @@ package final class Picker: NSObject {
     private func shut() {
         list.letGo()
         popover.close()
+        if keys.isAccessibilityElement() {
+            NSAccessibility.post(element: keys, notification: NSAccessibility.Notification(rawValue: "AXMenuClosed"))
+            keys.setAccessibilityElement(false)
+        }
         (anchor as? SailButton)?.held = false
         anchor = nil
     }
@@ -112,27 +144,41 @@ package final class Picker: NSObject {
         chosen(index)
     }
 
-    /// The box on screen: `gap` over `anchor`, its leading edge on the anchor's, inside the window's
-    /// content by `margin`, as tall as its rows up to the room over the anchor; under the anchor
-    /// where the room over it shows no row; nil where neither side shows one.
+    /// Where a list `needed` tall hangs, and how tall: on the `preferred` side where all of it
+    /// shows in the room there, else on the other where all of it shows there, else on the roomier
+    /// (the preferred when they are level), as tall as the room; nil where that shows no row.
+    package static func hang(_ needed: Double, preferring preferred: Side, over: Double, under: Double) -> (side: Side, height: Double)? {
+        let sides = preferred == .over ? [(Side.over, over), (.under, under)] : [(.under, under), (.over, over)]
+        let (side, room) = sides.first { $0.1 >= needed } ?? (sides[0].1 >= sides[1].1 ? sides[0] : sides[1])
+        return room >= leastHeight ? (side, min(needed, room)) : nil
+    }
+
+    /// The box on screen: `gap` from `anchor` on the side ``hang(_:preferring:over:under:)`` says,
+    /// its leading edge on the anchor's, inside the content of `window` by `margin`; nil where
+    /// neither side shows a row.
     private func box(by anchor: NSView, in window: NSWindow) -> NSRect? {
-        let opener = window.convertToScreen(anchor.convert(anchor.alignmentRect(forFrame: anchor.bounds), to: nil))
+        guard let own = anchor.window else { return nil }
+        let opener = own.convertToScreen(anchor.convert(anchor.alignmentRect(forFrame: anchor.bounds), to: nil))
         let within = window.convertToScreen(window.contentLayoutRect).insetBy(dx: Self.margin, dy: Self.margin)
         let over = Double(within.maxY - opener.maxY) - Self.gap, under = Double(opener.minY - within.minY) - Self.gap
-        guard let room = [over, under].first(where: { $0 >= Self.leastHeight }) else { return nil }
-        let width = min(max(list.fittingWidth, Self.least), Self.most, Double(within.width)), height = min(list.contentHeight, room)
+        guard let (hung, height) = Self.hang(list.contentHeight + 2 * Popover.padding, preferring: side, over: over, under: under) else { return nil }
+        let fitting = width ?? min(max(list.fittingWidth + 2 * Popover.padding, Self.least), Self.most)
+        let width = min(fitting, Double(within.width))
         let leading = anchor.userInterfaceLayoutDirection == .rightToLeft ? Double(opener.maxX) - width : Double(opener.minX)
-        let y = room == over ? Double(opener.maxY) + Self.gap : Double(opener.minY) - Self.gap - height
+        let y = hung == .over ? Double(opener.maxY) + Self.gap : Double(opener.minY) - Self.gap - height
         return NSRect(x: min(max(leading, Double(within.minX)), Double(within.maxX) - width), y: y, width: width, height: height)
     }
 
-    /// A key while it holds the keys: Tab never takes them out of it, and any other key is
-    /// swallowed, as a menu swallows it.
-    fileprivate func key(_ event: NSEvent) {
+    /// A key while it holds the keys: Tab never takes them out of it, ← → step the control they
+    /// are on, and any other key is swallowed, as a menu swallows it.
+    package func key(_ event: NSEvent) {
+        let forward = list.userInterfaceLayoutDirection == .rightToLeft ? -1 : 1
         switch event.keyCode {
         case 125: move(1)
         case 126: move(-1)
         case 48: move(event.modifierFlags.contains(.shift) ? -1 : 1)
+        case 123: list.step(-forward)
+        case 124: list.step(forward)
         case 36, 76, 49: chooseHighlighted()
         case 53: close()
         default: break
@@ -140,59 +186,116 @@ package final class Picker: NSObject {
     }
 }
 
-/// Holds the window's keys while a picker that takes them is open.
+/// A control among a list's rows that the keys stop at, as the user menu's Appearance: lit while
+/// they are on it, stepped by ← →.
 @MainActor
-final class PickerKeys: NSView {
+package protocol PickerStop: NSView {
+    var highlighted: Bool { get set }
+    func step(_ by: Int)
+}
+
+extension Segments: PickerStop {}
+
+/// Holds the window's keys while a picker that takes them is open; VoiceOver reads it as the menu,
+/// its children the rows and the control, its focus the one highlighted, only while it is open.
+@MainActor
+package final class PickerKeys: NSView {
     weak var owner: Picker?
 
-    override var acceptsFirstResponder: Bool {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(false)
+        setAccessibilityRole(.menu)
+    }
+
+    @available(*, unavailable)
+    package required init?(coder: NSCoder) {
+        nil
+    }
+
+    package override func accessibilityChildren() -> [Any]? {
+        guard let owner, owner.isOpen else { return nil }
+        return owner.list.rows as [Any] + [owner.list.control?.view].compactMap { $0 }
+    }
+
+    package override var accessibilityFocusedUIElement: Any? {
+        owner?.list.highlightedElement ?? self
+    }
+
+    package override var acceptsFirstResponder: Bool {
         true
     }
 
-    override func keyDown(with event: NSEvent) {
+    package override func keyDown(with event: NSEvent) {
         owner?.key(event)
     }
 
-    override func cancelOperation(_: Any?) {
+    package override func cancelOperation(_: Any?) {
         owner?.close()
     }
 }
 
-/// A picker's box: its rows under their eyebrows on the pop surface inside the strong hairline,
-/// scrolling where it is given less than their height. One row is highlighted, by the keys or by
+/// What a picker's box holds: its rows under their eyebrows, a divider over a group apart, a view
+/// of its owner's over them all and a control among them where its owner has one; scrolling where
+/// it is given less than their height. One row or the control is highlighted, by the keys or by
 /// the pointer as it moves: a pointer at rest where the list comes up takes no row from the keys.
 @MainActor
 package final class PickerList: NSView {
-    package static let padding = 4.0, head = 24.0
+    /// An eyebrow's height, a divider's with the room around its hairline, the room under an
+    /// eyebrow's words, and a control's room at each side and under it.
+    package static let head = 24.0, divider = 9.0, foot = 4.0, inset = Look.Space.s
 
-    var look: Look {
+    /// A control among the rows, under a divider and its eyebrow, over the row at `before`.
+    package struct Control {
+        package let view: any PickerStop
+        package let head: String
+        package let before: Int
+
+        package init(_ view: any PickerStop, head: String, before: Int) {
+            self.view = view
+            self.head = head
+            self.before = before
+        }
+    }
+
+    package var look: Look {
         didSet { paint() }
     }
 
     package private(set) var items: [Picker.Item] = []
     package private(set) var rows: [MenuRow] = []
+    /// The row highlighted, or `rows.count` for the control.
     package private(set) var highlighted: Int?
     /// The height that shows every row.
     package private(set) var contentHeight = 0.0
     package let scroll: QuietScrollView
-    var onChoose: @MainActor (Int) -> Void = { _ in }
+    /// Over the rows, as tall as it fits: who a menu is for. Read as the rows are listed.
+    package var top: NSView?
+    /// Read as the rows are listed.
+    package var control: Control?
+    package var onChoose: @MainActor (Int) -> Void = { _ in }
+    /// A list that stays on its page and no keys lead: its highlight is the pointer's alone, gone
+    /// as the pointer leaves it, and its rows are ``MenuRow/standing``.
+    package var pointerOnly = false
+    /// Told when rows held back under a press were listed: its height may have changed.
+    var onResized: @MainActor () -> Void = {}
+    /// Told the element highlighted, for VoiceOver to follow.
+    var onHighlight: @MainActor (NSView?) -> Void = { _ in }
+    /// The rows to list once the one being pressed is let go.
+    private var waiting: [Picker.Item]?
     private let document: PickerRows
     private let mono: LabelFont
 
-    init(look: Look, mono: LabelFont) {
+    package init(look: Look, mono: LabelFont) {
         self.look = look
         self.mono = mono
         scroll = QuietScrollView(look: look)
         document = PickerRows(look: look, mono: mono)
         super.init(frame: .zero)
-        wantsLayer = true
-        layer?.cornerRadius = Look.Corner.panel
-        layer?.borderWidth = Look.hairline
-        layer?.masksToBounds = true
         scroll.documentView = document
         scroll.drawsBackground = false
         addSubview(scroll)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self, userInfo: nil))
         paint()
     }
 
@@ -212,70 +315,153 @@ package final class PickerList: NSView {
         }
     }
 
+    /// Where each divider's hairline is, from its top.
+    package var dividers: [Double] {
+        document.dividers
+    }
+
     /// The width that shows every row's words.
     var fittingWidth: Double {
-        (rows.map(\.fittingWidth).max() ?? 0) + 2 * Self.padding
+        rows.map(\.fittingWidth).max() ?? 0
+    }
+
+    /// What the keys stop at, top to bottom: the rows, the control in its place.
+    private var stops: [Int] {
+        guard let control else { return Array(rows.indices) }
+        return rows.indices.filter { $0 < control.before } + [rows.count] + rows.indices.filter { $0 >= control.before }
+    }
+
+    /// The element highlighted, for VoiceOver: a row, the control, or none.
+    var highlightedElement: NSView? {
+        guard let highlighted else { return nil }
+        return rows.indices.contains(highlighted) ? rows[highlighted] : control?.view
     }
 
     /// Lists `items`; `highlightingOne`, the value in force is highlighted, else the first row.
-    func show(_ items: [Picker.Item], highlightingOne: Bool) {
+    package func show(_ items: [Picker.Item], highlightingOne: Bool) {
+        waiting = nil
+        build(items)
+        highlight(highlightingOne ? stops.first { rows.indices.contains($0) && items[$0].row.current == true } ?? stops.first : nil)
+    }
+
+    /// Lists `items` in place of those shown, what was highlighted still highlighted where it is
+    /// still there; while a row is pressed, once it is let go.
+    func relist(_ items: [Picker.Item]) {
+        guard !rows.contains(where: \.pressed) else { return waiting = items }
+        waiting = nil
+        let title = highlighted.flatMap { rows.indices.contains($0) ? self.items[$0].row.title : nil }, onControl = highlighted == rows.count
+        build(items)
+        highlight(onControl && control != nil ? rows.count : title.flatMap { title in stops.first { rows.indices.contains($0) && items[$0].row.title == title } })
+    }
+
+    private func build(_ items: [Picker.Item]) {
         self.items = items
-        rows.forEach { $0.removeFromSuperview() }
+        document.subviews.forEach { $0.removeFromSuperview() }
         document.heads = []
-        var y = Self.padding
+        document.dividers = []
+        var y = 0.0
+        if let top {
+            document.addSubview(top)
+            y = Double(top.fittingSize.height)
+        }
         rows = items.enumerated().map { index, item in
-            if let head = item.head, index == 0 || head != items[index - 1].head {
-                document.heads.append((head, y))
-                y += Self.head
-            }
+            if let control, control.before == index { y = stand(control, at: y) }
+            if item.divided { y = divide(at: y) }
+            if let head = item.head, index == 0 || head != items[index - 1].head { y = say(head, at: y) }
             let row = MenuRow(item.row, look: look, mono: mono)
+            row.standing = pointerOnly
             row.userInterfaceLayoutDirection = userInterfaceLayoutDirection
             row.frame.origin.y = y
             row.onChoose = { [weak self, weak row] in
                 guard let self, rows.indices.contains(index), rows[index] === row else { return }
                 onChoose(index)
             }
+            row.onRelease = { [weak self] in
+                guard let self, let waiting else { return }
+                relist(waiting)
+                onResized()
+            }
             document.addSubview(row)
             y += row.height
             return row
         }
-        contentHeight = y + Self.padding
+        if let control, control.before >= items.count { y = stand(control, at: y) }
+        contentHeight = y
         document.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         document.needsDisplay = true
-        highlight(highlightingOne ? items.firstIndex { $0.row.current == true } ?? 0 : nil)
         needsLayout = true
+    }
+
+    /// A divider at `top`, where there is anything over it; where what is under it starts.
+    private func divide(at top: Double) -> Double {
+        guard top > 0 else { return top }
+        document.dividers.append(top + (Self.divider - Look.hairline) / 2)
+        return top + Self.divider
+    }
+
+    private func say(_ head: String, at top: Double) -> Double {
+        document.heads.append((head, top))
+        return top + Self.head
+    }
+
+    private func stand(_ control: Control, at top: Double) -> Double {
+        let y = say(control.head, at: divide(at: top))
+        control.view.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        control.view.frame.origin.y = y
+        document.addSubview(control.view)
+        return y + Double(control.view.fittingSize.height) + Self.inset
     }
 
     private func highlight(_ index: Int?) {
         highlighted = index
         for (at, row) in rows.enumerated() {
             row.highlighted = at == index
+            row.setAccessibilitySelected(at == index)
         }
+        control?.view.highlighted = index == rows.count
+        control?.view.setAccessibilitySelected(index == rows.count)
+        onHighlight(highlightedElement)
     }
 
-    /// The highlight moved by the keys, round from the last row to the first, and into sight.
+    /// The highlight moved by the keys, round from the last stop to the first, and into sight.
     func move(_ by: Int) {
-        guard !rows.isEmpty else { return }
-        let next = ((highlighted ?? (by > 0 ? -1 : rows.count)) + by + rows.count) % rows.count
+        let stops = stops
+        guard !stops.isEmpty else { return }
+        let at = highlighted.flatMap { stops.firstIndex(of: $0) } ?? (by > 0 ? -1 : stops.count)
+        let next = stops[(at + by + stops.count) % stops.count]
         highlight(next)
-        let row = rows[next].frame
-        document.scrollToVisible(next == 0 ? NSRect(x: 0, y: 0, width: 1, height: row.maxY) : row.insetBy(dx: 0, dy: -Self.padding))
+        guard let shown = highlightedElement?.frame else { return }
+        document.scrollToVisible(next == stops.first ? NSRect(x: 0, y: 0, width: 1, height: shown.maxY) : shown)
     }
 
-    /// A press under way is dropped as the picker closes.
+    /// The control stepped, while the keys are on it.
+    func step(_ by: Int) {
+        if highlighted == rows.count { control?.view.step(by) }
+    }
+
+    /// A press under way is dropped as the picker closes, with what was waiting on it.
     func letGo() {
+        waiting = nil
         rows.forEach { $0.cancelPress() }
     }
 
     package override func mouseMoved(with event: NSEvent) {
-        let at = document.convert(event.locationInWindow, from: nil)
-        guard let index = rows.firstIndex(where: { $0.frame.contains(at) }) else { return }
-        highlight(index)
+        point(at: event.locationInWindow)
+    }
+
+    package override func mouseExited(with _: NSEvent) {
+        if pointerOnly { highlight(nil) }
+    }
+
+    /// The row showing under `point`, in its window, highlighted; over no row, the highlight
+    /// stays unless it is the pointer's alone.
+    package func point(at point: NSPoint) {
+        let at = document.convert(point, from: nil), inside = bounds.contains(convert(point, from: nil))
+        let index = inside ? rows.firstIndex { $0.frame.contains(at) } : nil
+        if index != nil || pointerOnly { highlight(index) }
     }
 
     private func paint() {
-        layer?.borderColor = NSColor(look.separatorStrong).cgColor
-        layer?.backgroundColor = NSColor(Tint(look.surfacePop)).cgColor
         scroll.look = look
         document.look = look
         rows.forEach { $0.look = look }
@@ -288,15 +474,20 @@ package final class PickerList: NSView {
         let width = Double(bounds.width)
         document.frame = NSRect(x: 0, y: 0, width: width, height: contentHeight)
         for row in rows {
-            row.frame = NSRect(x: Self.padding, y: Double(row.frame.minY), width: width - 2 * Self.padding, height: row.height)
+            row.frame = NSRect(x: 0, y: Double(row.frame.minY), width: width, height: row.height)
         }
+        if let stop = control?.view {
+            stop.frame = NSRect(x: Self.inset, y: Double(stop.frame.minY), width: width - 2 * Self.inset, height: Double(stop.fittingSize.height))
+        }
+        top?.frame = NSRect(x: 0, y: 0, width: width, height: Double(top?.fittingSize.height ?? 0))
     }
 }
 
-/// The rows' ground, laid from its top, drawing the eyebrow over each group.
+/// The rows' ground, laid from its top, drawing the eyebrow over each group and the dividers.
 @MainActor
 private final class PickerRows: NSView {
     var heads: [(words: String, top: Double)] = []
+    var dividers: [Double] = []
     var look: Look {
         didSet { needsDisplay = true }
     }
@@ -319,11 +510,14 @@ private final class PickerRows: NSView {
     }
 
     override func draw(_: NSRect) {
-        let inset = PickerList.padding + MenuRow.leading
+        NSColor(look.separator).setFill()
+        for divider in dividers {
+            NSRect(x: 0, y: divider, width: Double(bounds.width), height: Look.hairline).fill()
+        }
         for head in heads {
             let words = Draw.eyebrow(head.words, mono: mono, ink: look.textTertiary), size = words.size()
-            let x = userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - inset - Double(size.width) : inset
-            words.draw(at: NSPoint(x: x, y: head.top + PickerList.head - Double(size.height) - 4))
+            let x = userInterfaceLayoutDirection == .rightToLeft ? Double(bounds.width) - MenuRow.leading - Double(size.width) : MenuRow.leading
+            words.draw(at: NSPoint(x: x, y: head.top + PickerList.head - Double(size.height) - PickerList.foot))
         }
     }
 }

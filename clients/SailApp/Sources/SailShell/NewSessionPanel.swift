@@ -74,10 +74,6 @@ package final class NewSessionPanel: NSObject {
     package var onOpen: @MainActor () -> Void = {}
     /// Told Store a Key was chosen on the chosen harness.
     var onStoreKey: @MainActor (AgentOffer) -> Void = { _ in }
-    /// Shows a pop-up's menu, the mode's or Sign in's: the library's opener, whose menu tracks the
-    /// pointer; a unit test, which runs no menu tracking, reads the menu instead.
-    var popUp: @MainActor (SailButton) -> Void = { MenuOpener.shared.open($0) }
-
     package let view: NewSessionView
     package let popover: Popover
     private let keys = NewSessionKeys()
@@ -155,7 +151,7 @@ package final class NewSessionPanel: NSObject {
         let atRow = covering - tallest >= lowest && covering <= ceiling ? covering : lowest + tallest
         top = hanging ? under : min(beside ? atRow : under - tallest >= lowest ? under : over + tallest <= ceiling ? over + tallest : atRow, ceiling)
         draw(width: width)
-        placed = NSRect(x: x, y: top - view.height, width: width, height: view.height)
+        placed = NSRect(x: x, y: top - height, width: width, height: height)
         popover.open(over: window, anchor: anchor, at: placed, withKeys: false)
         view.pointed()
         keys.setAccessibilityElement(true)
@@ -168,6 +164,7 @@ package final class NewSessionPanel: NSObject {
 
     package func close() {
         guard isOpen else { return }
+        view.picker.close()
         loginSheet?.withdraw()
         line = nil
         if let resizeWatch { NotificationCenter.default.removeObserver(resizeWatch) }
@@ -260,18 +257,24 @@ package final class NewSessionPanel: NSObject {
     /// Built `width` wide showing `shown`, what it shows by default, no taller than its top leaves.
     private func draw(width: Double, showing shown: NewSessionView.Content? = nil, cap: Double? = nil) {
         guard let content = shown ?? content else { return }
-        view.show(content, workspace: workspace, line: line, veiled: loginSheet != nil, holder: holder, keys: keys, width: width, cap: cap ?? top - lowest)
+        let padding = 2 * Popover.padding
+        view.show(content, workspace: workspace, line: line, veiled: loginSheet != nil, holder: holder, keys: keys, width: width - padding, cap: (cap ?? top - lowest) - padding)
+    }
+
+    /// The box's height: what it shows inside the popover's padding.
+    private var height: Double {
+        view.height + 2 * Popover.padding
     }
 
     /// The height of the tallest of its kinds whole, `width` wide, each harness in each of its modes.
     private func tallest(width: Double) -> Double {
         guard case let .offered(panel) = content else {
             draw(width: width, cap: .infinity)
-            return view.height
+            return height
         }
         return Self.everyLook(panel).map { each in
             draw(width: width, showing: .offered(each), cap: .infinity)
-            return view.height
+            return height
         }.max() ?? 0
     }
 
@@ -297,7 +300,7 @@ package final class NewSessionPanel: NSObject {
     private func redraw() {
         guard isOpen else { return }
         draw(width: Double(placed.width))
-        placed = NSRect(x: placed.minX, y: top - view.height, width: placed.width, height: view.height)
+        placed = NSRect(x: placed.minX, y: top - height, width: placed.width, height: height)
         popover.place(placed)
     }
 
@@ -368,8 +371,12 @@ package final class NewSessionPanel: NSObject {
 
     /// The chosen harness's mode menu, ⌘M; none for a harness of one mode.
     private func openModes() {
-        guard let button = view.modes else { return }
-        popUp(button)
+        view.openModes(withKeys: true)
+    }
+
+    /// Escape closes the list a pop-up of its opened, then it.
+    fileprivate func cancel() {
+        view.picker.isOpen ? view.picker.close() : close()
     }
 
     /// ⇥: Sign in takes the keys, or gives them back to the rows; nothing where none shows.
@@ -400,9 +407,14 @@ package final class NewSessionPanel: NSObject {
 
     /// A key while open: ↑ ↓ choose, Home and End the first and the last, or ↑ ↓ open Sign in's
     /// menu while it holds the keys, as Space does; ⇥ moves between them; ⌘M the modes, Return
-    /// presses the primary, Escape closes; past seven rows, typing narrows them.
+    /// presses the primary, Escape closes; past seven rows, typing narrows them. While a pop-up's
+    /// list is open every key is the list's.
     fileprivate func key(_ event: NSEvent) -> Bool {
         guard isOpen else { return false }
+        if view.picker.isOpen {
+            view.picker.key(event)
+            return true
+        }
         let held = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if held == .command, event.charactersIgnoringModifiers?.lowercased() == "m" {
             openModes()
@@ -414,8 +426,8 @@ package final class NewSessionPanel: NSObject {
         }
         if narrow(event, held: held) { return true }
         guard held.isEmpty else { return false }
-        if signInFocused, [49, 125, 126].contains(event.keyCode), let button = view.signIn {
-            popUp(button)
+        if signInFocused, [49, 125, 126].contains(event.keyCode), view.signIn != nil {
+            view.openSignIn(withKeys: true)
             return true
         }
         switch event.keyCode {
@@ -429,7 +441,7 @@ package final class NewSessionPanel: NSObject {
         case 36, 76:
             start()
         case 53:
-            close()
+            cancel()
         default:
             return false
         }
@@ -485,11 +497,11 @@ final class NewSessionKeys: NSView {
     }
 
     override func cancelOperation(_: Any?) {
-        owner?.close()
+        owner?.cancel()
     }
 }
 
-/// The panel's box, on the popover's surface with a strong hairline edge and a panel's corners: its
+/// What the panel's popover holds: its
 /// title, the stopped workspace's line, the kinds as equal rows, the chosen harness's options under
 /// its name, a key just stored said in Sign in's place, and the foot with the keys and the primary; or,
 /// where nothing starts for the person, why, and one button. The rows scroll where the box would
@@ -498,7 +510,13 @@ final class NewSessionKeys: NSView {
 /// so no layout pass changes what it shows; mirrored right to left.
 @MainActor
 package final class NewSessionView: NSView {
-    static let padding = 14.0, row = 46.0, rowGap = 2.0, listInset = 6.0, gap = 10.0, about = 17.0, labelWidth = 62.0
+    static let padding = MenuRow.leading, row = MenuRow.twoLine, gap = 10.0, about = 17.0, labelWidth = 62.0
+
+    /// A value a pop-up's list offers, and what choosing it does.
+    private struct Choice {
+        let item: Picker.Item
+        let act: Act
+    }
 
     /// What it shows: the route's harnesses and the Shell, or why no agent starts and whether the
     /// workspace still opens as a shell for the person.
@@ -512,7 +530,11 @@ package final class NewSessionView: NSView {
     }
 
     var look: Look {
-        didSet { needsDisplay = true }
+        didSet {
+            kinds.look = look
+            picker.look = look
+            needsDisplay = true
+        }
     }
 
     var on: @MainActor (Act) -> Void = { _ in }
@@ -520,8 +542,14 @@ package final class NewSessionView: NSView {
 
     private let mono: LabelFont
     package private(set) var height = 0.0
-    /// The rows, top to bottom, the chosen one marked.
-    package private(set) var rows: [NewSessionRow] = []
+    /// The kinds as two-line menu rows, the chosen one checked, the one under the pointer
+    /// highlighted; kept across builds so a scroll is kept as it is drawn again.
+    package let kinds: PickerList
+    /// The list a pop-up of its opens under it, the mode's or Sign in's: one at a time, the keys
+    /// left with the panel, which hands it its own.
+    package let picker: Picker
+    private var choices: [NewSession.Choice] = []
+    private var modeChoices: [Choice] = [], wayChoices: [Choice] = []
     /// The primary, which names the choice, nil where the chosen harness does not start; or Open
     /// Shell or Close where nothing starts for the person.
     package private(set) var primary: SailButton?
@@ -546,8 +574,6 @@ package final class NewSessionView: NSView {
     private var holder = NewSessionWords.Holder.none
     /// The veil drawn over it while its sheet asks.
     private var veil: NSView?
-    /// The rows' scroll view, kept across builds so a scroll is kept as it is drawn again.
-    package let list: QuietScrollView
     /// Where the pointer is in its window while the app is active and its window key; nil, not
     /// known. The tests and the drive place it.
     package var pointer: (@MainActor () -> NSPoint?)?
@@ -573,10 +599,27 @@ package final class NewSessionView: NSView {
     init(look: Look, mono: LabelFont) {
         self.look = look
         self.mono = mono
-        list = QuietScrollView(look: look)
+        kinds = PickerList(look: look, mono: mono)
+        picker = Picker(look: look, mono: mono)
         super.init(frame: .zero)
+        picker.side = .under
+        kinds.pointerOnly = true
+        kinds.onChoose = { [weak self] index in
+            guard let self, choices.indices.contains(index) else { return }
+            on(.choose(choices[index]))
+        }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
+    }
+
+    /// The rows, top to bottom, the chosen one checked.
+    package var rows: [MenuRow] {
+        kinds.rows
+    }
+
+    /// The rows' scroll view.
+    package var list: QuietScrollView {
+        kinds.scroll
     }
 
     @available(*, unavailable)
@@ -594,7 +637,8 @@ package final class NewSessionView: NSView {
     }
 
     private static func texts(_ view: NSView) -> [String] {
-        ((view as? NSTextField).map { [$0.stringValue] } ?? (view as? NSButton).map { [$0.title] } ?? []) + view.subviews.flatMap(texts)
+        let own = (view as? NSTextField).map { [$0.stringValue] } ?? (view as? NSButton).map { [$0.title] } ?? (view as? MenuRow).map { [$0.content.title, $0.content.about].compactMap(\.self) } ?? []
+        return own + view.subviews.flatMap(texts)
     }
 
     /// Builds it for `content` in workspace `workspace`, `width` wide and no taller than `cap`, its
@@ -607,10 +651,11 @@ package final class NewSessionView: NSView {
     /// rows keep their scroll, the chosen one scrolled into view, and the one under the pointer is
     /// hovered.
     func show(_ content: Content, workspace: String, line: Line?, veiled: Bool, holder: NewSessionWords.Holder, keys: NSView, width: Double, cap: Double) {
+        picker.close()
         let scrolled = Double(list.contentView.bounds.minY)
         build(content, workspace: workspace, line: line, veiled: veiled, holder: holder, keys: keys, width: width, rows: .infinity)
-        if height > cap, list.superview === self {
-            build(content, workspace: workspace, line: line, veiled: veiled, holder: holder, keys: keys, width: width, rows: max(Double(list.frame.height) - (height - cap), Self.row + 2 * Self.listInset))
+        if height > cap, kinds.superview === self {
+            build(content, workspace: workspace, line: line, veiled: veiled, holder: holder, keys: keys, width: width, rows: max(Double(kinds.frame.height) - (height - cap), Self.row))
         }
         reveal(scrolled: scrolled)
     }
@@ -619,7 +664,6 @@ package final class NewSessionView: NSView {
         self.veiled = veiled
         self.holder = holder
         subviews.forEach { $0.removeFromSuperview() }
-        rows = []
         primary = nil
         secondary = nil
         modes = nil
@@ -630,12 +674,12 @@ package final class NewSessionView: NSView {
         warned = nil
         hairlines = []
         boxWidth = width
-        let edge = Look.hairline, inner = width - 2 * (Self.padding + edge)
+        let inner = width - 2 * Self.padding
         let title = NSMutableAttributedString(attributedString: Self.text(NewSessionWords.title(workspace).lead, .interface(.labelStrong), look.text, direction: direction))
         title.append(Self.text(" " + NewSessionWords.title(workspace).place, .interface(.label), look.textTertiary, direction: direction))
         setAccessibilityLabel(title.string)
-        var y = edge + 12
-        y = place(Self.label(title.cut(.byTruncatingTail)), x: edge + Self.padding, y: y, width: inner) + 10
+        var y = 8.0
+        y = place(Self.label(title.cut(.byTruncatingTail)), x: Self.padding, y: y, width: inner) + 10
         switch content {
         case let .offered(panel):
             if !panel.agents.running {
@@ -661,9 +705,9 @@ package final class NewSessionView: NSView {
         case let .refused(sentence, remedy, shell):
             hairlines.append(y)
             y += 12
-            y = place(Self.wrapping(sentence, .interface(.label), look.text, width: inner, direction: direction), x: edge + Self.padding, y: y, width: inner)
+            y = place(Self.wrapping(sentence, .interface(.label), look.text, width: inner, direction: direction), x: Self.padding, y: y, width: inner)
             if let remedy {
-                y = place(Self.wrapping(remedy, .interface(.small), look.textTertiary, width: inner, direction: direction), x: edge + Self.padding, y: y + 10, width: inner)
+                y = place(Self.wrapping(remedy, .interface(.small), look.textTertiary, width: inner, direction: direction), x: Self.padding, y: y + 10, width: inner)
             }
             y += 12
             said(line, y: &y, width: width)
@@ -672,7 +716,7 @@ package final class NewSessionView: NSView {
             secondary = button
             y = foot(button, hint: nil, y: y, width: width)
         }
-        height = y + edge
+        height = y
         veil = veiled ? addVeil() : nil
         needsDisplay = true
     }
@@ -681,7 +725,7 @@ package final class NewSessionView: NSView {
     /// sheet inside the window itself, which a child panel floats over, so the panel lays the
     /// scrim over itself and falls back with its window; it takes no click.
     private func addVeil() -> NSView {
-        let veil = Veil(frame: NSRect(x: 0, y: 0, width: boxWidth, height: height))
+        let veil = Veil(frame: NSRect(x: 0, y: 0, width: boxWidth, height: height).insetBy(dx: -Popover.padding, dy: -Popover.padding))
         veil.wantsLayer = true
         veil.layer?.backgroundColor = NSColor(look.scrim).cgColor
         veil.layer?.cornerRadius = Look.Corner.panel
@@ -689,58 +733,39 @@ package final class NewSessionView: NSView {
         return veil
     }
 
-    /// The rows from `y` in their scroll view, `room` tall at most and all of them where they fit;
-    /// where it ends.
+    /// The kinds from `y`, `room` tall at most and all of them where they fit; where they end.
+    /// The chosen kind is the place, on the chosen fill, which ↑ ↓ take with them; the row under
+    /// the pointer is on the hover fill (``MenuRow/standing``).
     private func list(_ panel: NewSession, workspace: String, y: Double, width: Double, room: Double) -> Double {
-        let edge = Look.hairline, inner = width - 2 * edge
-        let document = FlippedView()
-        var top = Self.listInset
-        for choice in panel.choices {
+        choices = panel.choices
+        kinds.userInterfaceLayoutDirection = direction
+        kinds.show(panel.choices.map { choice in
             let offer: AgentOffer? = if case let .harness(harness) = choice { panel.offer(harness) } else { nil }
             let line = offer.map { NewSessionWords.line($0, way: panel.way(of: $0.harness) ?? .signIn) } ?? NewSessionWords.shellLine(workspace)
-            let tile: NewSessionRow.Tile = offer.map { .monogram(NewSessionWords.monogram($0.display)) } ?? .icon(.terminal)
-            let chosen = panel.chosen == choice
-            let row = NewSessionRow(
-                choice, name: panel.name(of: choice), line: line, tile: tile, chosen: chosen, off: offer?.refusal != nil, look: look, mono: mono, direction: direction,
-                pointer: { [weak self] in self?.pointerNow }
-            )
-            row.onChoose = { [weak self] in self?.on(.choose(choice)) }
-            row.frame = NSRect(x: Self.listInset, y: top, width: inner - 2 * Self.listInset, height: Self.row)
-            row.lay()
-            document.addSubview(row)
-            rows.append(row)
-            top += Self.row + Self.rowGap
-        }
-        document.frame = NSRect(x: 0, y: 0, width: inner, height: top - Self.rowGap + Self.listInset)
-        list.look = look
-        list.userInterfaceLayoutDirection = direction
-        list.documentView = document
-        list.frame = NSRect(x: edge, y: y, width: inner, height: min(Double(document.frame.height), room))
-        addSubview(list)
-        return y + Double(list.frame.height)
+            var row = MenuRow.Content(panel.name(of: choice), lead: offer.map { .monogram(NewSessionWords.monogram($0.display)) } ?? .icon(.terminal), about: line, current: panel.chosen == choice)
+            row.dimmed = offer?.refusal != nil
+            return Picker.Item(row)
+        }, highlightingOne: false)
+        kinds.frame = NSRect(x: 0, y: y, width: width, height: min(kinds.contentHeight, room))
+        addSubview(kinds)
+        return y + Double(kinds.frame.height)
     }
 
     /// The rows scrolled back to `scrolled` as far as they still reach, the chosen one into view;
     /// the row under the pointer hovered.
     private func reveal(scrolled: Double) {
-        guard list.superview === self, let document = list.documentView else { return }
-        list.contentView.scroll(to: NSPoint(x: 0, y: min(scrolled, max(Double(document.frame.height) - Double(list.contentSize.height), 0))))
+        guard kinds.superview === self else { return }
+        kinds.layoutSubtreeIfNeeded()
+        list.contentView.scroll(to: NSPoint(x: 0, y: min(scrolled, max(kinds.contentHeight - Double(list.contentSize.height), 0))))
         list.reflectScrolledClipView(list.contentView)
-        if let chosen = rows.first(where: \.chosen) { chosen.scrollToVisible(chosen.bounds.insetBy(dx: 0, dy: -Self.listInset)) }
+        if let chosen = rows.first(where: { $0.content.current == true }) { chosen.scrollToVisible(chosen.bounds) }
         pointed()
     }
 
-    private var pointerNow: NSPoint? {
-        Hover.pointer(in: window, placed: pointer)
-    }
-
-    /// The row under the pointer hovered and no other, where the pointer is known.
+    /// The row under the pointer highlighted, where the pointer is known.
     package func pointed() {
-        guard let point = pointerNow, let window else { return }
-        let hit = Hover.hit(in: window, at: point)
-        for row in rows {
-            row.hovered = hit.map { $0 === row || $0.isDescendant(of: row) } ?? false
-        }
+        guard let point = Hover.pointer(in: window, placed: pointer) else { return }
+        kinds.point(at: point)
     }
 
     /// The chosen harness's options under its name, from `y`: its Mode and Sign in with their
@@ -749,7 +774,7 @@ package final class NewSessionView: NSView {
     private func options(_ panel: NewSession, line: Line?, y top: Double, width: Double) -> Double {
         guard case let .harness(harness) = panel.chosen, let offer = panel.offer(harness) else { return top }
         hairlines.append(top)
-        let edge = Look.hairline, x = edge + Self.padding, inner = width - 2 * x
+        let x = Self.padding, inner = width - 2 * x
         let eyebrow = Self.label(Draw.eyebrow(offer.display, mono: mono, ink: look.textTertiary).cut(.byTruncatingTail))
         var y = place(eyebrow, x: x, y: top + 12, width: min(Double(eyebrow.fittingSize.width), inner)) + Self.gap
         if case let .refused(refusal) = panel.readiness {
@@ -848,12 +873,10 @@ package final class NewSessionView: NSView {
         NSRect(x: x, y: y, width: room, height: ButtonSize.small.height)
     }
 
-    /// A small pop-up titled `title`, of `menu`, at `x` and `y` spanning `room`, named `name` to
-    /// VoiceOver with its title as its value; with no menu, shown off.
-    private func popUp(_ title: String, menu: NSMenu?, name: String, x: Double, y: Double, room: Double) -> SailButton {
-        let button = SailButton(title, kind: .secondary, size: .small, popUp: menu != nil, look: look, target: MenuOpener.shared, action: #selector(MenuOpener.open(_:)))
-        button.menu = menu
-        button.isEnabled = menu != nil
+    /// A small pop-up titled `title`, whose press does `action`, at `x` and `y` spanning `room`,
+    /// named `name` to VoiceOver with its title as its value.
+    private func popUp(_ title: String, action: Selector, name: String, x: Double, y: Double, room: Double) -> SailButton {
+        let button = SailButton(title, kind: .secondary, size: .small, popUp: true, look: look, target: self, action: action)
         button.setAccessibilityLabel(name)
         button.setAccessibilityValue(title)
         button.userInterfaceLayoutDirection = direction
@@ -877,15 +900,8 @@ package final class NewSessionView: NSView {
             modeValue = value
             return y + ButtonSize.small.height
         }
-        let menu = NSMenu()
-        for each in offered {
-            let item = NSMenuItem(title: each.label, action: #selector(choseMode(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = each.mode
-            item.state = each.mode == mode ? .on : .off
-            menu.addItem(item)
-        }
-        modes = popUp(title, menu: menu, name: name, x: after, y: y, room: room)
+        modeChoices = offered.map { Choice(item: Picker.Item(MenuRow.Content($0.label, current: $0.mode == mode)), act: .mode($0.mode)) }
+        modes = popUp(title, action: #selector(pressedModes(_:)), name: name, x: after, y: y, room: room)
         return y + ButtonSize.small.height
     }
 
@@ -903,24 +919,16 @@ package final class NewSessionView: NSView {
     }
 
     /// "Sign in" and its pop-up, titled by how the harness starts now: its own sign-in, the person's
-    /// key where they have one, a separator and Store a Key; where the line ends.
+    /// key where they have one, and Store a Key apart; where the line ends.
     private func signInLine(_ offer: AgentOffer, way: Way, x: Double, after: Double, y: Double, room: Double) -> Double {
         placeLabel(NewSessionWords.signIn, x: x, y: y)
         let account = offer.signIn?.name, key = NewSessionWords.key(offer)
-        let menu = NSMenu()
-        for (title, chose) in [(account, Way.signIn), (key, Way.key)] {
-            guard let title, !title.isEmpty else { continue }
-            let item = NSMenuItem(title: title, action: #selector(choseWay(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = chose.rawValue
-            item.state = chose == way ? .on : .off
-            menu.addItem(item)
+        let ways = [(account, Way.signIn), (key, Way.key)].compactMap { title, chose -> Choice? in
+            guard let title, !title.isEmpty else { return nil }
+            return Choice(item: Picker.Item(MenuRow.Content(title, current: chose == way)), act: .way(chose))
         }
-        menu.addItem(.separator())
-        let store = NSMenuItem(title: NewSessionWords.storeKey, action: #selector(choseStoreKey(_:)), keyEquivalent: "")
-        store.target = self
-        menu.addItem(store)
-        let button = popUp(NewSessionWords.way(offer, way), menu: menu, name: NewSessionWords.signIn, x: after, y: y, room: room)
+        wayChoices = ways + [Choice(item: Picker.Item(MenuRow.Content(NewSessionWords.storeKey, current: false), divided: true), act: .storeKey)]
+        let button = popUp(NewSessionWords.way(offer, way), action: #selector(pressedSignIn(_:)), name: NewSessionWords.signIn, x: after, y: y, room: room)
         button.holdsKeys = holder == .signIn
         signIn = button
         return y + ButtonSize.small.height
@@ -935,7 +943,7 @@ package final class NewSessionView: NSView {
     /// A quiet line across the box at `y`, under a hairline: a fact said, not a refusal, in crimson
     /// where it `failed`. `y` moves past it.
     private func quietLine(_ said: String, failed: Bool = false, y: inout Double, width: Double) {
-        let edge = Look.hairline, start = edge + Self.padding, room = width - 2 * start
+        let start = Self.padding, room = width - 2 * start
         hairlines.append(y)
         let words = Self.wrapping(said, .interface(.small), failed ? Tint(look.error) : look.textSecondary, width: room, direction: direction)
         y = place(words, x: start, y: y + 7, width: room) + 8
@@ -949,20 +957,20 @@ package final class NewSessionView: NSView {
     /// The foot at `y`: the keys, as `hint` words them for the room the button leaves, at its leading
     /// end, its button, if any, at the trailing; a small button tall either way; where it ends.
     private func foot(_ button: SailButton?, hint: ((Double) -> NSTextField)?, y: Double, width: Double) -> Double {
-        let edge = Look.hairline, size = button?.intrinsicContentSize ?? .zero, room = Look.controlRoom
-        let box = NSRect(x: width - edge - 12 - Double(size.width), y: y + 10, width: Double(size.width), height: ButtonSize.small.height)
+        let size = button?.intrinsicContentSize ?? .zero, room = Look.controlRoom
+        let box = NSRect(x: width - Self.padding - Double(size.width), y: y + 10, width: Double(size.width), height: ButtonSize.small.height)
         if let button {
             button.frame = mirrored(box.insetBy(dx: -room, dy: -room))
             button.userInterfaceLayoutDirection = direction
             addSubview(button)
         }
         if let worded = hint {
-            let room = Double(box.minX) - edge - 12 - 12, hint = worded(room), hintSize = hint.fittingSize
+            let room = Double(box.minX) - 2 * Self.padding, hint = worded(room), hintSize = hint.fittingSize
             let hintWidth = min(Double(hintSize.width), room)
-            hint.frame = mirrored(NSRect(x: edge + 12, y: Double(box.midY) - Double(hintSize.height) / 2, width: max(hintWidth, 0), height: Double(hintSize.height)))
+            hint.frame = mirrored(NSRect(x: Self.padding, y: Double(box.midY) - Double(hintSize.height) / 2, width: max(hintWidth, 0), height: Double(hintSize.height)))
             addSubview(hint)
         }
-        return Double(box.maxY) + 10
+        return Double(box.maxY) + 6
     }
 
     /// `view` added at `x`, `y`, `width` wide at its own height for that width; where it ends.
@@ -1033,201 +1041,45 @@ package final class NewSessionView: NSView {
         on(.close)
     }
 
-    @objc private func choseStoreKey(_: NSMenuItem) {
-        on(.storeKey)
-    }
-
     @objc private func pressedLearnMore(_: Any?) {
         on(.learnMore)
     }
 
-    @objc private func choseWay(_ item: NSMenuItem) {
-        guard let way = (item.representedObject as? String).flatMap(Way.init(rawValue:)) else { return }
-        on(.way(way))
+    @objc private func pressedModes(_: Any?) {
+        openModes(withKeys: false)
     }
 
-    @objc private func choseMode(_ item: NSMenuItem) {
-        guard let mode = item.representedObject as? String else { return }
-        on(.mode(mode))
+    @objc private func pressedSignIn(_: Any?) {
+        openSignIn(withKeys: false)
+    }
+
+    /// The modes listed under their pop-up, the one in force checked; `withKeys`, it highlighted.
+    func openModes(withKeys: Bool) {
+        if let modes { open(modeChoices, from: modes, withKeys: withKeys) }
+    }
+
+    /// The ways in listed under Sign in's pop-up, Store a Key apart.
+    func openSignIn(withKeys: Bool) {
+        if let signIn { open(wayChoices, from: signIn, withKeys: withKeys) }
+    }
+
+    /// `choices` listed under `button`, or the list closed where it is the one open: its opener's
+    /// press toggles it.
+    private func open(_ choices: [Choice], from button: SailButton, withKeys: Bool) {
+        if picker.anchor === button { return picker.close() }
+        picker.open(choices.map(\.item), from: button, withKeys: withKeys, takingKeys: false) { [weak self] index in self?.on(choices[index].act) }
+    }
+
+    /// The values the open list offers, top to bottom; none while none is open.
+    package var listed: [String] {
+        picker.isOpen ? picker.list.items.map(\.row.title) : []
     }
 
     package override func draw(_: NSRect) {
-        let box = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let shape = NSBezierPath(roundedRect: box, xRadius: Look.Corner.panel - 0.5, yRadius: Look.Corner.panel - 0.5)
-        NSColor(look.surfacePop).setFill()
-        shape.fill()
         NSColor(look.separator).setFill()
         for line in hairlines {
-            NSRect(x: Look.hairline, y: line, width: Double(bounds.width) - 2 * Look.hairline, height: Look.hairline).fill()
+            NSRect(x: 0, y: line, width: Double(bounds.width), height: Look.hairline).fill()
         }
-        NSColor(look.separatorStrong).setStroke()
-        shape.lineWidth = 1
-        shape.stroke()
-    }
-}
-
-/// One kind as a row of the panel, 46 pt: its tile (a monogram, or the Shell's terminal), its name
-/// and one line under it; the chosen one on a list row's chosen tile, its name at full weight, its
-/// tile outlined in ink and an ink check at its end, as the accent marks only where input goes and
-/// the primary action; a kind that does not start dimmed. The pointer over it, through its tracking
-/// area, puts it on the hover fill and sets its name at full weight, as a list row's is, and
-/// outlines its tile in ink as the chosen one's is, with no check. A press held on it lays the
-/// pressed fill over that, so even the chosen tile darkens; a click chooses it.
-@MainActor
-package final class NewSessionRow: NSView {
-    /// What its tile shows.
-    package enum Tile: Equatable {
-        case monogram(String), icon(LineIcon)
-    }
-
-    static let tile = 28.0, check = 15.0, inset = 8.0, gap = 10.0
-
-    package let choice: NewSession.Choice
-    package let name: NSTextField
-    package let line: NSTextField
-    var onChoose: @MainActor () -> Void = {}
-    private let words: String
-    package let tile: Tile
-    private let off: Bool
-    private let look: Look
-    private let mono: LabelFont
-    private let direction: NSUserInterfaceLayoutDirection
-    private var hover: Hover?
-    /// Under the pointer: on the hover fill, its name at full weight, its tile outlined in ink. Its
-    /// panel sets it where it knows the pointer is.
-    package var hovered: Bool {
-        get { hover?.inside == true }
-        set { Hover.put(over: self, newValue) }
-    }
-
-    /// `pointer`, where its panel knows the pointer is.
-    init(
-        _ choice: NewSession.Choice, name words: String, line said: String, tile: Tile, chosen: Bool, off: Bool, look: Look, mono: LabelFont, direction: NSUserInterfaceLayoutDirection,
-        pointer: (@MainActor () -> NSPoint?)? = nil
-    ) {
-        self.choice = choice
-        self.words = words
-        self.tile = tile
-        self.off = off
-        self.look = look
-        self.mono = mono
-        self.direction = direction
-        name = NewSessionView.label(NSAttributedString())
-        line = NewSessionView.label(NewSessionView.text(said, .interface(.small), look.textTertiary, direction: direction).cut(.byTruncatingTail))
-        super.init(frame: .zero)
-        addSubview(name)
-        addSubview(line)
-        setAccessibilityElement(true)
-        setAccessibilityRole(.radioButton)
-        setAccessibilityLabel(said.isEmpty ? words : "\(words), \(said)")
-        setAccessibilityValue(chosen ? 1 : 0)
-        named()
-        hover = Hover(over: self, pointer: pointer) { [weak self] in
-            self?.named()
-            self?.lay()
-            self?.needsDisplay = true
-        }
-    }
-
-    @available(*, unavailable)
-    package required init?(coder: NSCoder) {
-        nil
-    }
-
-    package override var isFlipped: Bool {
-        true
-    }
-
-    package var chosen: Bool {
-        accessibilityValue() as? Int == 1
-    }
-
-    /// Its tile's paint: in ink while it is chosen or under the pointer, else the quiet well.
-    package var well: InkMark {
-        chosen || hovered ? look.wellChosen : look.well
-    }
-
-    private func named() {
-        let strong = RowPaint(RowState(chosen: chosen, hovered: hovered)).strong
-        name.attributedStringValue = NewSessionView.text(words, .interface(strong ? .labelStrong : .label.weighted(.medium)), off ? look.textTertiary : look.text, direction: direction).cut(.byTruncatingTail)
-    }
-
-    /// The tile 8 pt in, the name over its line after it, the check's room at the end; mirrored
-    /// right to left.
-    func lay() {
-        let width = Double(bounds.width), height = Double(bounds.height)
-        let start = Self.inset + Self.tile + Self.gap, room = max(width - start - Self.gap - Self.check - Self.gap, 0)
-        let nameHeight = Double(name.fittingSize.height), lineHeight = Double(line.fittingSize.height), top = (height - nameHeight - 2 - lineHeight) / 2
-        name.frame = mirrored(NSRect(x: start, y: top, width: min(Double(name.fittingSize.width), room), height: nameHeight))
-        line.frame = mirrored(NSRect(x: start, y: top + nameHeight + 2, width: min(Double(line.fittingSize.width), room), height: lineHeight))
-    }
-
-    private func mirrored(_ rect: NSRect) -> NSRect {
-        guard direction == .rightToLeft else { return rect }
-        return NSRect(x: Double(bounds.width) - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
-    }
-
-    /// A press is held on it, the pointer still over it.
-    package private(set) var pressed = false {
-        didSet { if pressed != oldValue { needsDisplay = true } }
-    }
-
-    /// Its fill, a list row's: the chosen tile, or the hover fill under the pointer.
-    package var fill: Tint? {
-        RowPaint(RowState(chosen: chosen, hovered: hovered)).fill(look)
-    }
-
-    /// The pressed fill laid over its fill while a press is held on it.
-    package var press: Tint? {
-        pressed ? look.fillPressed : nil
-    }
-
-    package override func draw(_: NSRect) {
-        for fill in [fill, press].compactMap(\.self) {
-            Draw.box(bounds, radius: Look.Corner.control, fill: fill, edge: nil)
-        }
-        let ink = off ? look.textTertiary : well.ink
-        let box = mirrored(NSRect(x: Self.inset, y: (Double(bounds.height) - Self.tile) / 2, width: Self.tile, height: Self.tile))
-        Draw.box(box, radius: Look.Corner.control, fill: well.fill, edge: well.edge)
-        switch tile {
-        case let .monogram(letters):
-            let text = Draw.text(letters, mono.font(TilePaint.letter) as NSFont, ink), size = text.size()
-            text.draw(at: NSPoint(x: Double(box.midX) - Double(size.width) / 2, y: Double(box.midY) - Double(size.height) / 2))
-        case let .icon(icon):
-            Draw.icon(icon, in: box.insetBy(dx: (Self.tile - Self.check) / 2, dy: (Self.tile - Self.check) / 2), ink: ink)
-        }
-        guard chosen else { return }
-        Draw.icon(.check, in: mirrored(NSRect(x: Double(bounds.width) - Self.gap - Self.check, y: (Double(bounds.height) - Self.check) / 2, width: Self.check, height: Self.check)), ink: look.text)
-    }
-
-    package override func mouseDown(with event: NSEvent) {
-        pressed = bounds.contains(convert(event.locationInWindow, from: nil))
-    }
-
-    package override func mouseDragged(with event: NSEvent) {
-        pressed = bounds.contains(convert(event.locationInWindow, from: nil))
-    }
-
-    package override func mouseUp(with event: NSEvent) {
-        pressed = false
-        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        onChoose()
-    }
-
-    package override func acceptsFirstMouse(for _: NSEvent?) -> Bool {
-        true
-    }
-
-    package override func accessibilityPerformPress() -> Bool {
-        onChoose()
-        return true
-    }
-}
-
-extension NewSessionRow: Marked {
-    package var drawnMarks: [Mark] {
-        let area = Double(bounds.width * bounds.height)
-        return look.marks(fill: fill, area: area) + look.marks(fill: press, area: area)
     }
 }
 

@@ -1,26 +1,37 @@
 import AppKit
 import SailLook
 
-/// One row of a menu or a picker: its title; at its end a quiet word, ⌘ and its key in a cap, and
-/// an ink check while it is the value in force; a line under the title saying what it does makes
-/// it two lines high. Under the pointer or the keys, the same thing in a menu, it sits on the
-/// neutral chosen fill: the accent never marks a row.
+/// One row of a menu or a picker: what it leads with (a tile or a picture), its title, in the error
+/// ink where it destroys something; at its end a quiet word, its keys in a cap, and an ink check
+/// while it is the value in force; a line under the title saying what it does, or why it does
+/// nothing, makes it two lines high. Under the pointer or the keys, the same thing in a menu, it
+/// sits on the neutral chosen fill, its tile in ink: the accent never marks a row. One that does
+/// nothing now is dimmed but for that line; one that cannot be chosen takes no press either.
 @MainActor
 package final class MenuRow: NSView {
+    /// What a row leads with: letters or an icon in a tile, or a picture of its owner's as it is.
+    package enum Lead: Equatable {
+        case monogram(String), icon(LineIcon)
+    }
+
     package struct Content: Equatable {
         package var title: String
+        package var lead: Lead?
         /// A quiet word at its end: a harness's own name for a mode.
         package var detail: String?
-        /// Its key, said after ⌘ in a cap at its end.
+        /// Its keys, as said in a cap at its end (⌘,).
         package var key: String?
         /// What it does, on a line under its title.
         package var about: String?
         /// Whether it is the value in force; nil in a menu that has none, which keeps no room for
         /// the check.
         package var current: Bool?
+        /// It does nothing now, and is chosen to read why (a kind that does not start).
+        package var dimmed = false
 
-        package init(_ title: String, detail: String? = nil, key: String? = nil, about: String? = nil, current: Bool? = nil) {
+        package init(_ title: String, lead: Lead? = nil, detail: String? = nil, key: String? = nil, about: String? = nil, current: Bool? = nil) {
             self.title = title
+            self.lead = lead
             self.detail = detail
             self.key = key
             self.about = about
@@ -30,7 +41,10 @@ package final class MenuRow: NSView {
 
     package static let height = 28.0, twoLine = 52.0
     /// From its edge to its words, between its words and what its end holds, and the check's side.
-    static let leading = 10.0, gap = 12.0, check = 12.0
+    package static let leading = 10.0
+    static let gap = 12.0, check = 12.0
+    /// A two-line row's tile; a one-line row's is the list tile's.
+    package static let tile = 28.0
     /// A two-line row's lines: the title's middle, the top of the line under it and its height.
     static let titleMiddle = 17.0, aboutTop = 28.0, aboutHeight = 16.0
 
@@ -43,6 +57,12 @@ package final class MenuRow: NSView {
         didSet { if highlighted != oldValue { needsDisplay = true } }
     }
 
+    /// A row of a list that stays on its page, not of a menu: the value in force is a place, on
+    /// the chosen fill, and the row under the pointer is on the hover fill.
+    package var standing = false {
+        didSet { if standing != oldValue { needsDisplay = true } }
+    }
+
     package var onChoose: @MainActor () -> Void = {}
     /// Told when a press on it ends, chosen or not.
     package var onRelease: @MainActor () -> Void = {}
@@ -51,7 +71,6 @@ package final class MenuRow: NSView {
     /// Pressed: a mouse-down taken and its mouse-up not yet.
     package private(set) var pressed = false
     private let mono: LabelFont
-    private var hover: Hover?
 
     package init(_ content: Content, look: Look, mono: LabelFont) {
         self.content = content
@@ -73,29 +92,49 @@ package final class MenuRow: NSView {
         true
     }
 
-    /// Tells its owner as the pointer comes `over` it and goes `off` it: a menu whose highlight
-    /// follows the pointer wherever it rests. A list the keys lead tracks the pointer itself.
-    package func followPointer(over: @escaping @MainActor () -> Void, off: @escaping @MainActor () -> Void) {
-        hover = Hover(over: self) { [weak self] in
-            self?.hover?.inside == true ? over() : off()
-        }
-    }
-
     /// Two lines high with a line under its title.
     package var height: Double {
         content.about == nil ? Self.height : Self.twoLine
+    }
+
+    package override var fittingSize: NSSize {
+        NSSize(width: fittingWidth, height: height)
     }
 
     /// The width that shows all of its words.
     package var fittingWidth: Double {
         let end = [detail.map { Self.gap + Double($0.size().width) }, cap.map { Self.gap + Self.capWidth($0) }, content.current.map { _ in Self.gap + Self.check }].compactMap { $0 }.reduce(0, +)
         let lines = [Double(title.size().width) + end, about.map { Double($0.size().width) } ?? 0]
-        return (lines.max() ?? 0).rounded(.up) + 2 * Self.leading
+        return (lines.max() ?? 0).rounded(.up) + wordsLeading + Self.leading
     }
 
-    /// The highlight's fill: the chosen tile, under the pointer or the keys.
+    /// The box of the tile it leads with, left to right.
+    package var leadBox: NSRect? {
+        guard content.lead != nil else { return nil }
+        let side = content.about == nil ? TilePaint.side : Self.tile
+        return NSRect(x: Self.leading, y: (height - side) / 2, width: side, height: side)
+    }
+
+    /// Where its words start: after what it leads with.
+    private var wordsLeading: Double {
+        leadBox.map { Double($0.maxX) + Look.Space.s } ?? Self.leading
+    }
+
+    /// Its tile's paint: in ink while it is the value in force, or highlighted in a menu.
+    package var tilePaint: TilePaint {
+        TilePaint(look: look, chosen: content.current == true || highlighted && !standing)
+    }
+
+    /// How much of their ink its tile, title and end show: dimmed while it does nothing.
+    package var strength: Double {
+        content.dimmed ? Look.dim : 1
+    }
+
+    /// Its fill: in a menu the chosen tile under the pointer or the keys; ``standing``, the chosen
+    /// tile on the value in force and the hover fill under the pointer.
     package var fill: Tint? {
-        highlighted ? look.fillChosen : nil
+        guard standing else { return highlighted ? look.fillChosen : nil }
+        return content.current == true ? look.fillChosen : highlighted ? look.fillHover : nil
     }
 
     /// The check's ink, while it is the value in force.
@@ -116,7 +155,7 @@ package final class MenuRow: NSView {
     }
 
     private var cap: NSAttributedString? {
-        content.key.map { words("⌘" + $0, mono.font(.key) as NSFont, look.textSecondary) }
+        content.key.map { words($0, mono.font(.key) as NSFont, look.textSecondary) }
     }
 
     private static func capWidth(_ cap: NSAttributedString) -> Double {
@@ -149,12 +188,14 @@ package final class MenuRow: NSView {
             NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.control, yRadius: Look.Corner.control).fill()
         }
         let width = Double(bounds.width), middle = content.about == nil ? Double(bounds.height) / 2 : Self.titleMiddle
+        if let about { draw(about, from: wordsLeading, width: width - wordsLeading - Self.leading, middle: Self.aboutTop + Self.aboutHeight / 2) }
         var end = width - Self.leading
         if content.current != nil {
             end -= Self.check
             if let checkInk { Draw.icon(.check, in: mirrored(NSRect(x: end, y: middle - Self.check / 2, width: Self.check, height: Self.check)), ink: checkInk) }
             end -= Self.gap
         }
+        NSGraphicsContext.current?.cgContext.setAlpha(strength)
         if let cap {
             end -= Self.capWidth(cap)
             drawCap(cap, in: mirrored(NSRect(x: end, y: middle - 8, width: Self.capWidth(cap), height: 16)))
@@ -166,8 +207,22 @@ package final class MenuRow: NSView {
             draw(detail, from: end, width: detailWidth, middle: middle)
             end -= Self.gap
         }
-        draw(title, from: Self.leading, width: end - Self.leading, middle: middle)
-        if let about { draw(about, from: Self.leading, width: width - 2 * Self.leading, middle: Self.aboutTop + Self.aboutHeight / 2) }
+        draw(title, from: wordsLeading, width: end - wordsLeading, middle: middle)
+        if let lead = content.lead, let box = leadBox { draw(lead, in: mirrored(box)) }
+    }
+
+    private func draw(_ lead: Lead, in box: NSRect) {
+        let paint = tilePaint
+        switch lead {
+        case let .monogram(letters):
+            Draw.box(box, radius: TilePaint.radius, fill: paint.fill, edge: paint.ring)
+            let text = Draw.text(letters, mono.font(TilePaint.letter) as NSFont, paint.ink), size = text.size()
+            text.draw(at: NSPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2))
+        case let .icon(icon):
+            Draw.box(box, radius: TilePaint.radius, fill: paint.fill, edge: paint.ring)
+            let inset = (Double(box.width) * (1 - TilePaint.icon / TilePaint.side) / 2).rounded()
+            Draw.icon(icon, in: box.insetBy(dx: inset, dy: inset), ink: paint.ink)
+        }
     }
 
     private func drawCap(_ cap: NSAttributedString, in box: NSRect) {

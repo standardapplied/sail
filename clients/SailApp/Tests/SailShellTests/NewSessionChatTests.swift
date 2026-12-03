@@ -79,7 +79,7 @@ import Testing
                 let panel = try await NewSessionPanelTests.open("dock", in: view), box = panel.view
                 let at = "\(look == .light ? "light" : "dark") \(direction == .rightToLeft ? "right to left" : "left to right")"
                 let form = try #require(box.formSwitch, "\(at): no Form"), mode = try #require(box.modes, "\(at): no Mode pop-up"), signIn = try #require(box.signIn, "\(at): no Sign in")
-                let edge = Look.hairline + NewSessionView.padding, width = Double(box.bounds.width)
+                let edge = NewSessionView.padding, width = Double(box.bounds.width)
                 let start = edge + NewSessionView.labelWidth + 10, end = width - edge
                 func column(_ rect: NSRect) -> (Double, Double) {
                     direction == .rightToLeft ? (width - Double(rect.maxX), width - Double(rect.minX)) : (Double(rect.minX), Double(rect.maxX))

@@ -791,24 +791,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func menu() -> NSMenu {
-        let bar = NSMenu()
-        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
-            let menu = NSMenu(title: title)
-            items.forEach(menu.addItem)
-            let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            holder.submenu = menu
-            return holder
-        }
+        let submenu = SystemMenu.submenu, hidden = SystemMenu.hidden
         func item(_ title: String, _ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            item.keyEquivalentModifierMask = modifiers
-            item.target = target
-            return item
-        }
-        func hidden(_ item: NSMenuItem) -> NSMenuItem {
-            item.isHidden = true
-            item.allowsKeyEquivalentWhenHidden = true
-            return item
+            SystemMenu.item(title, key: key, modifiers: modifiers, action: action, target: target)
         }
         func arrow(_ key: Int) -> String {
             UnicodeScalar(UInt16(key)).map { String(Character($0)) } ?? ""
@@ -867,14 +852,9 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ]
         windowShipped = windows.count
         windows += listed()
-        bar.addItem(submenu(Self.title, app))
-        bar.addItem(submenu("File", file))
-        bar.addItem(submenu("Edit", edit))
-        bar.addItem(submenu("View", view))
         let windowItem = submenu("Window", windows)
         windowMenu = windowItem.submenu
-        bar.addItem(windowItem)
-        return bar
+        return SystemMenu.menu("", [submenu(Self.title, app), submenu("File", file), submenu("Edit", edit), submenu("View", view), windowItem])
     }
 
     /// The Window menu of the menu bar made last, and how many of its items come before the tabs.

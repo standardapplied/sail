@@ -156,24 +156,6 @@ import Testing
         #expect(rail.wash(.sessions)?.layer?.backgroundColor == NSColor.clear.cgColor)
     }
 
-    /// A New Session row under the pointer stands on the hover fill with a row's rounded corners,
-    /// as a sidebar's row does: its corner bare, its middle filled.
-    @Test func aNewSessionRowUnderThePointerStandsOnTheHoverFill() throws {
-        let look = Look.light
-        let row = NewSessionRow(.shell, name: "Shell", line: "", tile: .icon(.terminal), chosen: false, off: false, look: look, mono: try LabelFont(directory: LookTests.fonts), direction: .leftToRight)
-        row.frame = NSRect(x: 0, y: 0, width: 240, height: NewSessionView.row)
-        #expect(row.fill == nil)
-        Hover.put(over: row, true)
-        #expect(row.fill == look.fillHover)
-        let image = try #require(row.bitmapImageRepForCachingDisplay(in: row.bounds))
-        row.cacheDisplay(in: row.bounds, to: image)
-        let scale = Double(image.pixelsWide) / Double(row.bounds.width)
-        func alpha(_ x: Double, _ y: Double) -> Double {
-            Double(image.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? 0)
-        }
-        #expect(alpha(0, 0) == 0 && alpha(200, NewSessionView.row / 2) > 0, "the fill's corner is \(alpha(0, 0)) opaque, its middle \(alpha(200, NewSessionView.row / 2))")
-    }
-
     /// The + saying "Asking" is in flight and does not answer the pointer.
     @Test func aPlusInFlightDoesNotAnswerThePointer() {
         let plus = SailButton(icon: .plus, label: "New Session", kind: .quiet, size: .row, look: .light, target: nil, action: nil)
@@ -182,14 +164,12 @@ import Testing
         #expect(plus.paint.fill == nil && plus.paint.label == Look.light.textSecondary, "the + in flight took \(plus.paint)")
     }
 
-    /// An agent's check and a New Session row take the pressed fill while a press is held on them,
-    /// as a button does, give it up dragged off and take it again dragged back; let go, they are
-    /// at rest.
-    @Test func anAgentsCheckAndANewSessionRowShowTheirPress() throws {
+    /// An agent's check takes the pressed fill while a press is held on it, as a button does,
+    /// gives it up dragged off and takes it again dragged back; let go, it is at rest.
+    @Test func anAgentsCheckShowsItsPress() throws {
         let look = Look.light, window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
         let check = AgentCheck("Claude Code", look: look)
-        let row = NewSessionRow(.shell, name: "Shell", line: "", tile: .icon(.terminal), chosen: false, off: false, look: look, mono: try LabelFont(directory: LookTests.fonts), direction: .leftToRight)
-        for (view, fill) in [(check as NSView, { check.paint.fill }), (row, { row.press })] {
+        for (view, fill) in [(check as NSView, { check.paint.fill })] {
             view.frame = NSRect(x: 0, y: 0, width: 240, height: NewSessionView.row)
             window.contentView?.addSubview(view)
             defer { view.removeFromSuperview() }
@@ -203,36 +183,6 @@ import Testing
             view.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: middle, in: view))
             #expect(fill() != look.fillPressed, "\(type(of: view)) let go kept its press")
         }
-    }
-
-    /// The chosen New Session row, in both looks: on the chosen tile, its check at the end in ink
-    /// and not one accent pixel in the row; a press held on it lays the pressed fill over the tile,
-    /// so the row takes more ink than at rest rather than less.
-    @Test(arguments: [("light", Look.light), ("dark", Look.dark)])
-    func aChosenNewSessionRowHasAnInkCheckAndItsPressShows(_ name: String, _ look: Look) throws {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
-        let row = NewSessionRow(.shell, name: "Shell", line: "", tile: .icon(.terminal), chosen: true, off: false, look: look, mono: try LabelFont(directory: LookTests.fonts), direction: .leftToRight)
-        row.frame = NSRect(x: 0, y: 0, width: 240, height: NewSessionView.row)
-        window.contentView?.addSubview(row)
-        #expect(row.fill == look.fillChosen && row.drawnMarks == [.chosenTile], "\(name): the chosen row counts \(row.drawnMarks)")
-        let scale = 2.0, rest = try FilesChangeTests.drawn(row, scale: scale)
-        let ink = try #require(NSColor(look.text).usingColorSpace(.sRGB))
-        var accented = 0, inked = 0
-        for x in 0 ..< rest.pixelsWide {
-            for y in 0 ..< rest.pixelsHigh {
-                guard let pixel = rest.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.alphaComponent > 0.3 else { continue }
-                if pixel.redComponent - pixel.greenComponent > 0.25 && pixel.redComponent - pixel.blueComponent > 0.3 { accented += 1 }
-                let near = abs(pixel.redComponent - ink.redComponent) + abs(pixel.greenComponent - ink.greenComponent) + abs(pixel.blueComponent - ink.blueComponent) < 0.3
-                if near && Double(x) / scale > 240 - NewSessionRow.gap - NewSessionRow.check { inked += 1 }
-            }
-        }
-        #expect(accented == 0 && inked > 0, "\(name): \(accented) accent pixels in the chosen row, \(inked) ink pixels in its check")
-        let middle = NSPoint(x: 160, y: row.bounds.midY)
-        row.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: middle, in: row))
-        let held = try FilesChangeTests.drawn(row, scale: scale)
-        row.mouseUp(with: try UserMenuTests.mouse(.leftMouseUp, at: middle, in: row))
-        let alpha = { (image: NSBitmapImageRep) in Double(image.colorAt(x: Int(160 * scale), y: Int(Double(row.bounds.midY) * scale))?.alphaComponent ?? 0) }
-        #expect(alpha(held) > alpha(rest) + 0.05, "\(name): the chosen row pressed is \(alpha(held)) ink, at rest \(alpha(rest))")
     }
 
     /// What a chat's card offers to click answers the pointer: a choice stands on a row's hover

@@ -654,9 +654,7 @@ extension Driver {
         guard let (list, id) = workbench.filesRow(named: name), await clickRow(id, in: list) else { return (false, "no row \(name) to click") }
         let more = { Self.more(id, holding: title, in: list) }
         guard more() != nil else { return (false, "\(name)'s ⋯ menu has no \(title)") }
-        let tracked = MenuTracked(titled: title) { menu in
-            menu.items.firstIndex { $0.title == title }.map(menu.performActionForItem)
-        }
+        let tracked = MenuTracked(titled: title)
         guard await click(on: { more().map { ($0, NSPoint(x: $0.bounds.midX, y: $0.bounds.midY)) } }) else {
             tracked.abandon()
             return (false, "\(name)'s ⋯ could not be clicked")

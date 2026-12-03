@@ -311,12 +311,12 @@ extension Driver {
     /// What the user menu shows, as one line: closed, and whether its button has the keys; or open,
     /// whom it says, what is highlighted, the Appearance chosen.
     var menuSaid: String {
-        let menu = shell.userMenu, view = menu.view
+        let menu = shell.userMenu, list = menu.picker.list
         guard menu.isOpen else { return "closed" + (shell.window.firstResponder === shell.rail.button(.account) ? ", the keys on its button" : "") }
-        let content: UserMenuContent = view.content
+        let content: UserMenuContent = menu.content
         var highlighted = "nothing"
-        if let index = view.highlighted { highlighted = index == view.items.count ? "Appearance" : view.items[index].content.title }
-        return "open: " + content.name + "; " + highlighted + " highlighted; " + view.chosenLook.said + " chosen"
+        if let index = list.highlighted { highlighted = index == list.rows.count ? "Appearance" : list.rows[index].content.title }
+        return "open: " + content.name + "; " + highlighted + " highlighted; " + (menu.segments.chosen?.said ?? "nothing") + " chosen"
     }
 
     /// The Account pane through the user menu, as a person reaches it: the button, then Account
@@ -324,7 +324,8 @@ extension Driver {
     private func accountByTheMenu() async -> (Bool, String) {
         let (opened, said) = await openMenu("click")
         guard opened else { return (false, said) }
-        let item = shell.userMenu.view.content.items.first { $0 == .account || $0 == .signIn } ?? .account
+        let offered: [UserMenuContent.Item] = shell.userMenu.content.items
+        let item = offered.first { $0 == .account || $0 == .signIn } ?? .account
         let (chosen, detail) = await clickInMenu(item.rawValue, Step())
         return (chosen && shell.rail.selected == (item == .signIn ? .workspaces : .account), "\(detail); the rail shows \(shell.rail.selected?.rawValue ?? "nothing")")
     }
@@ -354,7 +355,7 @@ extension Driver {
     }
 
     private func clickInMenu(_ title: String, _ step: Step) async -> (Bool, String) {
-        let menu = shell.userMenu, view = menu.view
+        let menu = shell.userMenu
         guard menu.isOpen else { return (false, "the menu is closed") }
         if title == "outside" {
             let rail = shell.rail
@@ -367,7 +368,7 @@ extension Driver {
             let drawn = await lookDrawn()
             return (taken && drawn && menu.isOpen, "\(menuSaid); the app's look \(shell.look == .dark ? "dark" : "light")\(drawn ? "" : ", not drawn by every terminal shown")")
         }
-        guard let item = UserMenuContent.Item(rawValue: title), let row = view.items.first(where: { $0.content.title == title }) else { return (false, "the menu has no \(title): \(menuSaid)") }
+        guard let item = UserMenuContent.Item(rawValue: title), let row = menu.picker.list.rows.first(where: { $0.content.title == title }) else { return (false, "the menu has no \(title): \(menuSaid)") }
         let began = shell.flow.actions
         let before = (row.downs, row.ups), clickedAt = ContinuousClock.now
         let at = NSPoint(x: row.bounds.midX, y: row.bounds.midY)
@@ -413,7 +414,7 @@ extension Driver {
 
     /// A click on the open user menu's `appearance` segment as a person makes it.
     func clickAppearance(_ appearance: Appearance) async -> Bool {
-        let segments = shell.userMenu.view.segments
+        let segments = shell.userMenu.segments
         guard let index = Appearance.allCases.firstIndex(of: appearance), segments.rects.indices.contains(index) else { return false }
         let rect = segments.rects[index]
         return await click(segments, at: NSPoint(x: rect.midX, y: rect.midY))
