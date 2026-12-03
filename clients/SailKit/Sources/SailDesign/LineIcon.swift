@@ -24,8 +24,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case copy
     /// A chat's tab, where a terminal's tab shows ``terminal``.
     case chat
-    /// A candidate for the rail's Sessions icon, beside ``chat`` and today's symbol: a chat before
-    /// a terminal. It goes unless the owner picks it.
+    /// The rail's Sessions: a chat before a terminal.
     case chatOverTerminal
 
     public static let side = 24.0, width = 1.75

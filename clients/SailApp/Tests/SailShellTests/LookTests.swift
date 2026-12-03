@@ -247,6 +247,11 @@ import Testing
         #expect(walked >= 4)
     }
 
+    /// The rail's Sessions icon as drawn in `ink`: the design's chat over a terminal, at the rail's size.
+    @MainActor static func chatOverTerminal(_ ink: Tint) -> Data? {
+        MarkImage.image(.chatOverTerminal, side: Rail.drawn, ink: ink, scale: 2).tiffRepresentation
+    }
+
     /// How wide `image` draws: the columns holding ink, read at 2 px a point.
     static func inkWidth(_ image: NSImage) -> Double {
         let size = image.size, scale = 2.0
@@ -295,7 +300,9 @@ import Testing
                 #expect(rail.selected == item && filled == [item], "\(name) \(item): the chosen tile is under \(filled)")
                 for each in Rail.Item.allCases {
                     let ink = each == item || each == other ? look.text : look.textSecondary
-                    #expect(rail.button(each)?.image === SymbolInk.image(each.symbol, points: each.points, weight: .regular, colour: ink, accessibility: each.title), "\(name) \(item): \(each)'s icon is not in its ink")
+                    let image = rail.button(each)?.image
+                    let inked = each.symbol.map { image === SymbolInk.image($0, points: Rail.points, weight: .regular, colour: ink, accessibility: each.title) }
+                    #expect(inked ?? (image?.tiffRepresentation == Self.chatOverTerminal(ink)), "\(name) \(item): \(each)'s icon is not in its ink")
                 }
                 let chosen = try #require(rail.wash(item)).frame
                 #expect(near(chosen.minX, Rail.air) && near(Rail.width - Double(chosen.maxX), Rail.air), "\(name) \(item) \(direction): the tile \(chosen) keeps no \(Rail.air) pt of chrome from the rail's sides")
@@ -359,8 +366,8 @@ import Testing
             #expect(near(shell.rail.frame.width, Rail.width), "\(name) full \(full): the rail is \(shell.rail.frame.width) pt wide, not 60, under a \(row) pt title row")
         }
         let sessions = try #require(shell.rail.button(.sessions))
-        #expect(sessions.tip == "Sessions" && NSImage(systemSymbolName: "apple.terminal.on.rectangle", accessibilityDescription: nil) != nil, "\(name): the rail's second item is \(sessions.tip ?? "")")
-        #expect(sessions.image === SymbolInk.image("apple.terminal.on.rectangle", points: 17, weight: .regular, colour: look.text, accessibility: "Sessions"), "\(name): Sessions is not the stacked terminals")
+        #expect(sessions.tip == "Sessions", "\(name): the rail's second item is \(sessions.tip ?? "")")
+        #expect(sessions.image?.tiffRepresentation == Self.chatOverTerminal(look.text), "\(name): Sessions is not the chat over a terminal")
         let widths = Rail.Item.allCases.compactMap { shell.rail.button($0)?.image.map(Self.inkWidth) }
         let neighbours = [widths.first, widths.last].compactMap(\.self), drawn = widths.count == 3 ? widths[1] : 0
         #expect(drawn <= (neighbours.max() ?? 0) + 0.5 && drawn >= (neighbours.min() ?? 0) - 0.5, "\(name): the rail's icons draw \(widths) pt wide")

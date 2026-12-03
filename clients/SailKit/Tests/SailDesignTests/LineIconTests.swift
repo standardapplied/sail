@@ -100,10 +100,10 @@ import Testing
         #expect(LineIcon.terminal.strokes.suffix(2) == [Self.line((7.5, 9.5), (10.5, 12), (7.5, 14.5)), Self.line((12.5, 15), (16.5, 15))])
     }
 
-    /// The Sessions icon's candidate, a chat before a terminal: the bubble whole, the terminal's
+    /// The rail's Sessions icon, a chat before a terminal: the bubble whole, the terminal's
     /// prompt beside it. The terminal behind is one open line that ends clear of the bubble, by
     /// more than the line is wide, so the two never run into each other.
-    @Test func theSessionsCandidateIsAChatBeforeATerminal() {
+    @Test func theRailsSessionsIsAChatBeforeATerminal() {
         let both = LineIcon.chatOverTerminal.strokes, terminal = both.prefix(7), chat = both.dropFirst(7).prefix(6)
         #expect(Self.isOneLine(terminal, closed: false) && Self.isOneLine(chat, closed: true), "\(Self.ends(both))")
         #expect(both.last == Self.line((5.5, 7), (8, 9.5), (5.5, 12)))
