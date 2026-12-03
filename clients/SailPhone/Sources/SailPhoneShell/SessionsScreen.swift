@@ -70,7 +70,9 @@ public final class SessionsScreen: UIViewController {
         list.show(groups + (sessions.words.map { [TouchList.Group(words: [$0])] } ?? []))
     }
 
-    private func row(_ line: SessionLine) -> TouchRow {
+    /// What a row says of `line`, here and wherever sessions are listed: its name, where it
+    /// runs under it, and before it the mark of a chat that needs the person or is working.
+    static func content(of line: SessionLine) -> TouchRow.Content {
         var content = TouchRow.Content(name: line.name)
         content.detail = line.spot
         content.opens = line.chat != nil
@@ -79,6 +81,11 @@ public final class SessionsScreen: UIViewController {
         case .known(.working)?: content.lead = .working
         default: break
         }
+        return content
+    }
+
+    private func row(_ line: SessionLine) -> TouchRow {
+        let content = Self.content(of: line)
         var tapped: (@MainActor () -> Void)?
         if line.chat != nil { tapped = { [unowned self] in onOpen(line) } }
         return TouchRow(content, type: type, tapped: tapped)

@@ -28,7 +28,9 @@ let package = Package(
             dependencies: ["SailPhoneShell", "SailTouch", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailKitTestSupport"), kit("SailWorkbench")],
             swiftSettings: strict
         ),
-        .testTarget(name: "SailTouchTests", dependencies: ["SailTouch", kit("SailAPI"), kit("SailChat"), kit("SailDesign")], swiftSettings: strict),
+        .testTarget(
+            name: "SailTouchTests", dependencies: ["SailTouch", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailKitTestSupport")], swiftSettings: strict
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

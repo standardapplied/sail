@@ -18,6 +18,9 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case house, folder
     /// The files panel's Up One Level and the composer's Send.
     case up
+    /// The phone composer's Queue, where Send's arrow would say the message goes now: the arrow
+    /// stopped under a bar, a message that waits its turn.
+    case queue
     /// The composer's Stop: the design's `i-stop`, filled.
     case stop
     /// A banner's Copy after its command: a sheet over another, as Lucide's `copy` draws it.
@@ -63,6 +66,7 @@ public enum LineIcon: String, CaseIterable, Sendable {
         case .hammer: return [line((14.5, 4.5), (19.5, 9.5), (17, 12), (12, 7), closed: true), line((12, 7), (4, 15), (7, 18), (15, 10))]
         case .plus: return [line((12, 5), (12, 19)), line((5, 12), (19, 12))]
         case .up: return [line((5, 12), (12, 5), (19, 12)), line((12, 5), (12, 19))]
+        case .queue: return [line((6, 5), (18, 5)), line((6.5, 14.5), (12, 9), (17.5, 14.5)), line((12, 9), (12, 19.5))]
         case .close: return [line((7, 7), (17, 17)), line((17, 7), (7, 17))]
         case .box:
             return [

@@ -39,8 +39,13 @@ public final class ChatConversation {
     /// The end asked of the server, which a second close waits for rather than asking again.
     private var ending: Task<SailError?, Never>?
     /// Why the last change asked between turns was not taken (a mode, or a new chat's workspace),
-    /// until the next is asked or a message sent.
+    /// or that the words its draft was given back were not sent, until the next is asked or a
+    /// message sent.
     private var refusal: String?
+    /// Its screen is away (``rest()``) until it is followed again.
+    private var away = false
+    /// Try Again is sending: a second press before the message is on its way sends nothing.
+    private var retrying = false
     /// The mode a new chat opens in, chosen before its first message.
     private var opensIn: String?
     /// The modes its workspace's agents read listed for its harness (``readModes()``): nil until
@@ -77,6 +82,9 @@ public final class ChatConversation {
     /// and the message is then kept unsent, its sign-in ended: only a pane a sign-out removed
     /// comes back to say so.
     public var onOpened: @MainActor (String) -> Bool = { _ in true }
+    /// A send or a denial ended while its screen was away: every word not sent, oldest first, and
+    /// why, for whoever keeps the chat's draft. No screen is there to take them back.
+    public var onLeft: @MainActor (String, String?) -> Void = { _, _ in }
 
     public init(chat: String?, place: Place, agent: AgentStart, client: @escaping @MainActor () -> SailClient?) {
         precondition(place.onRunner, "a chat is in a workspace on the runner")
@@ -169,6 +177,7 @@ public final class ChatConversation {
     /// Reads the chat from its last seq taken, by its one reader among `readers`; a reader before
     /// it is cancelled. A new chat follows once it is opened.
     public func follow(_ readers: ChatReaders) {
+        away = false
         self.readers = readers
         guard let chat else { return }
         following?.cancel()
@@ -187,6 +196,14 @@ public final class ChatConversation {
         following = nil
         letQueueGo(Self.signInEnded)
         signIn?.leave(self)
+    }
+
+    /// Reads no more while its screen is away; what it is sending still goes, in order, and
+    /// ``follow(_:)`` reads on from the last item it took.
+    public func rest() {
+        away = true
+        following?.cancel()
+        following = nil
     }
 
     private static let signInEnded = SailError.unsendable(ChatWords.signInEnded)
@@ -283,6 +300,28 @@ public final class ChatConversation {
     /// The harness's sign-in word is never sent and nothing comes back for it; a message waiting
     /// for the sign-in comes back to wait in the draft.
     public func send(_ text: String, following readers: ChatReaders) async -> String? {
+        left(await post(text, following: readers))
+    }
+
+    /// `back`, the words a send or a denial gives back to the screen that shows the chat. While
+    /// that screen is away they go to ``onLeft`` with every message not sent, and nothing comes
+    /// back: the model owns what was not sent, so leaving the chat loses none of it.
+    func left(_ back: String?) -> String? {
+        guard away else { return back }
+        let unsent = model.unsent.filter { !$0.maybeSent }
+        let words = [back].compactMap(\.self) + unsent.map(\.text)
+        if !words.isEmpty { onLeft(words.joined(separator: "\n"), unsent.first?.reason.description) }
+        return nil
+    }
+
+    /// The chat is shown again with words its draft was given back while it was away: it says
+    /// they were not sent, and why where a reason was kept.
+    public func notSent(because reason: String?) {
+        refusal = ChatWords.notSent(reason)
+        onChange()
+    }
+
+    private func post(_ text: String, following readers: ChatReaders) async -> String? {
         guard !text.allSatisfy(\.isWhitespace), chat != nil || !opening else { return text }
         refusal = nil
         switch redirect {
@@ -457,8 +496,17 @@ public final class ChatConversation {
     /// second press while the first is sent would run the turn twice.
     public func retry(_ row: ChatModel.Row) -> String? {
         let rows = model.rows
-        guard model.state == .error, !model.selfStarted, model.sending.isEmpty, let last = rows.lastIndex(where: { if case .failed = $0.kind { true } else { false } }), rows[last].id == row.id else { return nil }
+        guard !retrying, model.state == .error, !model.selfStarted, model.sending.isEmpty, let last = rows.lastIndex(where: { if case .failed = $0.kind { true } else { false } }), rows[last].id == row.id else { return nil }
         return rows[..<last].lazy.reversed().compactMap { if case let .said(text) = $0.kind { text } else { nil } }.first
+    }
+
+    /// Try Again on failed turn `row`: the message that began it sent again, once however often it
+    /// is pressed.
+    public func tryAgain(_ row: ChatModel.Row, following readers: ChatReaders) async {
+        guard let words = retry(row) else { return }
+        retrying = true
+        defer { retrying = false }
+        _ = await send(words, following: readers)
     }
 
     /// What "/" lists for `typed`: the session's skills, then its other commands, those whose name

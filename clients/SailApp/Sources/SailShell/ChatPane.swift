@@ -336,11 +336,11 @@ final class ChatPane: NSView, CardHost {
     /// Denies request `id` with the composer's words, none when it is blank; they leave the field,
     /// and come back to it, still empty, when the denial was not taken.
     func deny(_ id: String) {
-        let words = composer.text.allSatisfy(\.isWhitespace) ? nil : composer.text
+        let words = ChatConversation.denial(composer.text)
         if words != nil { composer.text = "" }
         Task { [weak self] in
-            guard let self, !(await conversation.answer(id, with: .deny(words))), let words, composer.text.isEmpty else { return }
-            composer.text = words
+            guard let self, let back = await conversation.deny(id, saying: words), composer.text.isEmpty else { return }
+            composer.text = back
         }
     }
 
@@ -366,22 +366,11 @@ final class ChatPane: NSView, CardHost {
     private func showComposer() {
         let draft = conversation.draft(composer.text)
         if draft != composer.text { composer.text = draft }
-        let model = conversation.model
-        let ended = model.gone.map(\.message) ?? (model.ended ? ChatWords.ended : nil)
-        let queued = model.queued.map(\.text) + model.sending.filter(\.queued).map(\.text)
-        let offers = conversation.composer
-        composer.show(offers, placeholder: conversation.placeholder, answering: !model.held.isEmpty, queued: queued, line: line(), ended: ended)
-        composer.mode.show(conversation.modes, mode: conversation.mode, changes: offers.changesMode, unread: conversation.modesUnread)
+        let box = conversation.box
+        composer.show(box.offers, placeholder: box.placeholder, answering: box.answering, queued: box.queued, line: box.line.map { ($0.words, ink.tint($0.tone), $0.tip) }, ended: box.ended)
+        composer.mode.show(conversation.modes, mode: conversation.mode, changes: box.offers.changesMode, unread: conversation.modesUnread)
         closeStaleModes()
         listSkills()
-    }
-
-    /// The notices as one quiet line each, in the error ink while one says a refusal.
-    private func line() -> (words: String, tone: Tint, tip: String?)? {
-        let notices = conversation.notices, tips = notices.compactMap(\.tip)
-        guard let first = notices.first else { return nil }
-        let tone = notices.contains { $0.tone == .error } ? ChatWords.Tone.error : first.tone
-        return (notices.map(\.words).joined(separator: "\n"), ink.tint(tone), tips.isEmpty ? nil : tips.joined(separator: "\n"))
     }
 
     /// Sends `text`; words that come back go into the field only while it is still empty. The pane

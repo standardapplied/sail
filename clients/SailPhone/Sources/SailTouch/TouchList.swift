@@ -68,6 +68,11 @@ public final class TouchList: UIScrollView {
 
     public private(set) var groups: [Group] = []
 
+    /// How tall everything it lists is in `width`, whether or not it has been laid out there.
+    public func height(in width: Double) -> Double {
+        Double(column.systemLayoutSizeFitting(CGSize(width: width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height)
+    }
+
     public func show(_ groups: [Group]) {
         self.groups = groups
         column.arrangedSubviews.forEach { $0.removeFromSuperview() }

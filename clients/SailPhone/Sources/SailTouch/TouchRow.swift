@@ -29,8 +29,13 @@ public final class TouchRow: UIControl {
         public var detail: String?
         /// Words at the row's end: a count, a state.
         public var end: String?
+        /// The end's words are a machine's own (a harness's name for a mode): in the code face
+        /// and the tertiary ink, as the Mac's menu row sets them.
+        public var endIsCode = false
         /// A tap goes somewhere: the chevron at its end.
         public var opens = false
+        /// It is the one chosen: an ink check at its end.
+        public var checked = false
         /// One level in: under the row that discloses it.
         public var nested = false
 
@@ -83,11 +88,12 @@ public final class TouchRow: UIControl {
         if let detail = content.detail { words.addArrangedSubview(type.words(detail, .small) { $0.textSecondary }) }
         line.addArrangedSubview(words)
         if let end = content.end {
-            let said = type.words(end, .small) { $0.textSecondary }
+            let said = content.endIsCode ? type.code(end) { $0.textTertiary } : type.words(end, .small) { $0.textSecondary }
             said.setContentHuggingPriority(.required, for: .horizontal)
             said.setContentCompressionResistancePriority(.required, for: .horizontal)
             line.addArrangedSubview(said)
         }
+        if content.checked { line.addArrangedSubview(Icon(.check, side: ButtonSize.mark) { $0.text }) }
         if content.opens { line.addArrangedSubview(Icon(.right, side: RowStyle.disclosure) { $0.textTertiary }) }
         addSubview(line)
         line.translatesAutoresizingMaskIntoConstraints = false

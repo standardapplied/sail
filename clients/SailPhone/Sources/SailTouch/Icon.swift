@@ -1,31 +1,61 @@
 import SailDesign
 import UIKit
 
-/// One of the app's line icons, drawn from its strokes in the ink of the words beside it.
+/// One of the app's line icons, drawn from its strokes in the ink of the words beside it, and as
+/// large beside them at every text size: its side grows with the person's text as the words do.
 @MainActor
 public final class Icon: UIView {
-    private let icon: LineIcon
-    private let side: Double
-    private let ink: @Sendable (Look) -> Tint
+    public var icon: LineIcon {
+        didSet {
+            (shape.path, solid.path) = Self.paths(icon, side: side)
+            paint()
+        }
+    }
+
+    /// `side` points at the standard text size, as large as the body text is in `traits`.
+    public static func scaled(_ side: Double, in traits: UITraitCollection) -> Double {
+        Double(UIFontMetrics(forTextStyle: .body).scaledValue(for: side, compatibleWith: traits))
+    }
+
+    /// Its side now, at the person's text size.
+    public private(set) var side: Double
+
+    public var ink: @Sendable (Look) -> Tint {
+        didSet { paint() }
+    }
+
+    private let base: Double
+    private var wide = NSLayoutConstraint(), tall = NSLayoutConstraint()
     private let shape = CAShapeLayer()
     private let solid = CAShapeLayer()
 
     public init(_ icon: LineIcon, side: Double, ink: @escaping @Sendable (Look) -> Tint = { $0.textSecondary }) {
         self.icon = icon
+        base = side
         self.side = side
         self.ink = ink
         super.init(frame: .zero)
+        (wide, tall) = (widthAnchor.constraint(equalToConstant: side), heightAnchor.constraint(equalToConstant: side))
+        NSLayoutConstraint.activate([wide, tall])
         translatesAutoresizingMaskIntoConstraints = false
         isUserInteractionEnabled = false
         shape.fillColor = nil
         shape.lineCap = .round
         shape.lineJoin = .round
-        shape.lineWidth = LineIcon.width * side / LineIcon.side
-        (shape.path, solid.path) = Self.paths(icon, side: side)
         layer.addSublayer(shape)
         layer.addSublayer(solid)
-        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: side), heightAnchor.constraint(equalToConstant: side)])
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (icon: Icon, _) in icon.paint() }
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (icon: Icon, _) in icon.size() }
+        size()
+    }
+
+    private func size() {
+        side = Self.scaled(base, in: traitCollection)
+        wide.constant = side
+        tall.constant = side
+        shape.lineWidth = LineIcon.width * side / LineIcon.side
+        (shape.path, solid.path) = Self.paths(icon, side: side)
+        invalidateIntrinsicContentSize()
         paint()
     }
 

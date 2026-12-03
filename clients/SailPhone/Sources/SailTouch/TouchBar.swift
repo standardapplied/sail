@@ -78,6 +78,43 @@ public enum TouchBar {
     }
 }
 
+/// A pushed screen's title where a tap on it goes somewhere: the bar's own title, centred, and the
+/// chevron that says it opens. Pressed, it dims.
+@MainActor
+public final class BarTitle: UIControl {
+    private let label: UILabel
+
+    public init(_ words: String, type: TouchType) {
+        label = type.words(words, .labelStrong) { $0.text }
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        label.font = type.font(.labelStrong, scaledAs: .largeTitle)
+        label.numberOfLines = 1
+        label.lineBreakMode = .byTruncatingTail
+        let line = UIStackView(arrangedSubviews: [label, Icon(.down, side: RowStyle.disclosure)])
+        line.spacing = ButtonSize.markGap
+        line.alignment = .center
+        line.isUserInteractionEnabled = false
+        addSubview(line)
+        line.fill(self)
+        heightAnchor.constraint(greaterThanOrEqualToConstant: Look.touchTarget).isActive = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) {
+        fatalError("BarTitle is made in code")
+    }
+
+    public var words: String {
+        get { label.text ?? "" }
+        set { label.text = newValue }
+    }
+
+    override public var isHighlighted: Bool {
+        didSet { alpha = isHighlighted ? Look.dim : 1 }
+    }
+}
+
 /// The system's sheet in the Sail look: it rises to half the screen or all of it, shows its grabber
 /// and goes with a swipe down; what is in it is the kit's.
 @MainActor

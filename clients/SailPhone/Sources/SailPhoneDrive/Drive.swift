@@ -21,6 +21,8 @@ final class Drive {
     private let window: UIWindow
     private var shell: PhoneShell
     private var steps = 0, failed = 0
+    /// What a hand would have felt, in order.
+    private var felt: [UINotificationFeedbackGenerator.FeedbackType] = []
     private let frames: URL
 
     init(_ window: UIWindow) {
@@ -176,7 +178,8 @@ final class Drive {
         await page.asked?.value
         await settle()
         check("a workspace's page lists the person's live sessions", page.text.contains("Sessions") && page.text.contains("hi · Claude Code · Chat"), "\(page.text)")
-        let lines = page.list.groups.flatMap(\.rows)
+        let lines = page.list.groups.first { $0.head == WorkspaceScreen.sessions }?.rows ?? []
+        check("New Chat stands after the sessions", page.list.groups.last?.rows.map(\.content.name) == [ChatWords.newChat], "\(page.text)")
         check("a chat's row opens and a terminal's does not", lines.filter(\.isEnabled).count == 5 && lines.filter { !$0.isEnabled }.map(\.content.detail) == [SessionLine.terminal], "\(lines.map { "\($0.content.name) \($0.isEnabled)" })")
         check("the page says once where terminals open for now", page.list.groups.flatMap(\.words) == [SessionLine.terminalsOnTheMac], "\(page.text)")
         let back = backControl(of: stack)
@@ -216,6 +219,16 @@ final class Drive {
         try await shot("chat-turn-failed")
         await back(on: stack)
         check("the way back from a chat returns to its workspace's page", stack.topViewController === page, "\(Swift.type(of: stack.topViewController))")
+        if let new = page.list.groups.last?.rows.first(where: { $0.content.name == ChatWords.newChat }) {
+            tap(new)
+            await page.opening?.value
+            await arrived(stack)
+            let begun = stack.topViewController as? ChatScreen
+            check("New Chat on a workspace's page opens a chat not yet begun, with Claude Code", begun.map { $0.conversation.chat == nil && $0.conversation.agent.display == "Claude Code" && !$0.box.send.isEnabled && $0.box.stop.isHidden } == true, "\(Swift.type(of: stack.topViewController))")
+            check("its box says what its words do", begun?.box.hint.text == "Ask Claude Code to change, explain or build something in harbor", begun?.box.hint.text ?? "")
+            try await shot("chat-new-from-workspace")
+            if begun != nil { await back(on: stack) }
+        }
         await back(on: stack)
     }
 
@@ -249,8 +262,8 @@ final class Drive {
         await arrived(stack)
         guard let asked = stack.topViewController as? ChatScreen else { return check("the row that needs the person opens its chat", false, "") }
         let asking = "Needs you · Claude Code wants to run a command"
-        await until("its chat says what it waits for") { self.said(asked).contains(asking) }
-        check("it says that it needs the person once, in one whole line", said(asked).filter { $0.contains(ChatWords.needsYou) } == [asking], "\(said(asked))")
+        await until("its chat says what it waits for, on a card") { self.card(in: asked)?.said.first == asking }
+        check("it says that it needs the person once, in one whole line", said(asked).filter { $0.localizedCaseInsensitiveContains(ChatWords.needsYou) } == [asking.uppercased()], "\(said(asked))")
         check("the chat opened is the one that needs the person", asked.conversation.chat == Planes.needsYou && asked.conversation.model.state == .needsYou, "\(asked.conversation.chat ?? "")")
         try await shot("chat-needs-you")
         let listed = shell.sessionsDesk.asked
@@ -288,9 +301,324 @@ final class Drive {
             await back(on: stack)
         }
         window.traitOverrides.preferredContentSizeCategory = .large
+        try await talking(from: screen, on: stack)
+        try await tryingAgain(from: screen, on: stack)
         try await longChat(from: screen, on: stack)
+        try await relaunched(from: screen, on: stack)
         tabs.selectedIndex = 0
         await settle()
+    }
+
+    /// Words typed and not sent outlive the app: launched again on the same device, they are in
+    /// their chat's box.
+    private func relaunched(from screen: SessionsScreen, on stack: UINavigationController) async throws {
+        guard let chat = await open(Planes.working, from: screen, on: stack) else { return }
+        write("kept through a launch", in: chat)
+        try restart(signedIn: true, again: true)
+        await shell.checking?.value
+        guard let tabs, let screen = shell.sessions, let stack = screen.navigationController else { return check("Sessions is a tab after a launch", false, "") }
+        tabs.selectedIndex = 1
+        screen.loadViewIfNeeded()
+        await settle()
+        guard let again = await open(Planes.working, from: screen, on: stack) else { return }
+        check("a draft is in its chat's box after the app is launched again", again.box.text == "kept through a launch", again.box.text)
+        await back(on: stack)
+    }
+
+    /// The card that waits in `chat`, where a person sees it.
+    private func card(in chat: ChatScreen) -> ChatCard? {
+        Self.all(ChatCard.self, in: chat.transcript).last { $0.content?.request.closed == nil && shows($0) }
+    }
+
+    /// The card of request `id`, once it is in sight.
+    private func card(_ id: String, in chat: ChatScreen) async -> ChatCard? {
+        await until("the card of \(id) comes into sight") { self.card(in: chat)?.content?.request.id == id }
+        return card(in: chat)
+    }
+
+    /// The person's hands on the chat box's field.
+    private func write(_ text: String, in chat: ChatScreen) {
+        chat.box.field.text = text
+        chat.box.textViewDidChange(chat.box.field)
+    }
+
+    /// The window at the largest text size, framed, then back at the usual one.
+    private func largest(_ name: String, _ whole: () -> Bool) async throws {
+        window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+        await settle()
+        check("at the largest text size nothing of \(name) is cut", whole(), "")
+        try await shot("\(name)-largest")
+        window.traitOverrides.preferredContentSizeCategory = .large
+        await settle()
+    }
+
+    /// Whether every word of `card` is whole and every button inside it.
+    private func uncut(_ card: ChatCard) -> Bool {
+        Self.all(UILabel.self, in: card).filter { $0.numberOfLines == 0 && shows($0) }.allSatisfy(whole) && card.buttons.allSatisfy { $0.button.frame.maxX <= card.bounds.maxX + 1 && $0.button.frame.minX >= -1 }
+    }
+
+    /// A person talks to the agent in the chat that waits for them: they answer each kind of card,
+    /// queue a message while the turn is open, stop it, change the mode, send, are refused in
+    /// words, leave a draft and find it again, and switch among the workspace's sessions.
+    private func talking(from screen: SessionsScreen, on stack: UINavigationController) async throws {
+        let desk: ChatDesk = Self.chats, session = Planes.needsYou
+        guard let chat = await open(session, from: screen, on: stack) else { return }
+        let box = chat.box
+        func above(_ card: ChatCard) -> Bool { card.convert(card.bounds, to: chat.view).maxY <= box.frame.minY + 0.5 }
+        func folded(_ words: String) -> Bool { self.said(chat).contains { $0.contains(words) } && self.card(in: chat) == nil }
+        try await permissions(chat, desk, above: above, folded: folded)
+        try await questions(chat, desk, folded: folded)
+        try await plans(chat, desk, folded: folded)
+        try await turns(chat, desk)
+        try await modesAndSending(chat, desk)
+
+        write("half a thought", in: chat)
+        try desk.append("signed_out", to: session)
+        await until("a harness signed out says where to sign in for now, in one plain line") { self.said(chat).contains(ChatWords.signInOnTheMac("Claude Code")) }
+        await back(on: stack)
+        guard let again = await open(session, from: screen, on: stack) else { return }
+        check("the words left in a chat are in its box on coming back", again.box.text == "half a thought", again.box.text)
+        guard let returned = try await leftWhileSending(again, desk, from: screen, on: stack) else { return }
+        try await switching(returned, desk, on: stack)
+    }
+
+    private func permissions(_ chat: ChatScreen, _ desk: ChatDesk, above: (ChatCard) -> Bool, folded: (String) -> Bool) async throws {
+        let box = chat.box, session = Planes.needsYou
+        await until("a chat that waits shows what is asked as a card") { self.card(in: chat) != nil }
+        guard let first = card(in: chat) else { return }
+        let guide = chat.view.keyboardLayoutGuide.layoutFrame, resting = box.frame.maxY, room = Double(chat.transcript.scroll.adjustedContentInset.bottom)
+        check("the card wears the one mark, Allow leads as the one primary and no is quiet", Self.all(NeedsYouMark.self, in: first).count == 1 && first.buttons.first.map { $0.card.title == ChatWords.allow && $0.button.kind == .primary } == true && first.buttons.last.map { $0.card.title == ChatWords.dontAllow && $0.button.kind == .quiet } == true, "\(first.said)")
+        check("the chat box stands on the keyboard's guide and the card ends above it", abs(box.frame.maxY - guide.minY) <= 0.5 && above(first) && chat.transcript.pinned, "the box \(box.frame.integral), the guide \(guide.integral)")
+        check("its words would answer the card; Stop stands by a Send that waits for words", box.hint.text == "Or tell Claude Code what to do instead" && !box.stop.isHidden && !box.send.isEnabled && box.send.kind == .secondary, box.hint.text ?? "")
+        try await shot("chat-card-permission")
+        try await largest("chat-card-permission") { self.card(in: chat).map(self.uncut) == true && box.frame.maxX <= chat.view.bounds.maxX && self.whole(box.hint) }
+
+        _ = box.field.becomeFirstResponder()
+        await settle()
+        let keys = chat.view.keyboardLayoutGuide.layoutFrame
+        print("drive: measured the keyboard's guide at \(Int(keys.minY)) of \(Int(chat.view.bounds.height)) with the keys in the box")
+        let rose = Double(guide.minY - keys.minY), grew = Double(chat.transcript.scroll.adjustedContentInset.bottom) - room
+        check("with the keys in it the keyboard's guide moved up and the box went with it, the card still above it", box.field.isFirstResponder && rose > 100 && abs(Double(resting - box.frame.maxY) - rose) <= 0.5 && self.card(in: chat).map(above) == true, "the box \(box.frame.integral), the guide went from \(guide.integral) to \(keys.integral)")
+        check("the conversation's room under its last line grew by what the keyboard took, set by the system's inset", abs(grew - rose) <= 1 && chat.transcript.pinned, "the inset grew \(grew), the guide rose \(rose)")
+        write("use the wrapper", in: chat)
+        check("words typed while a card waits do not make Send the primary", box.send.isEnabled && box.send.kind == .secondary, "")
+        guard let no = card(in: chat)?.buttons.last?.button else { return }
+        tap(no)
+        await until("Don't Allow says no in the person's words, and the card folds to one line") { folded("Not allowed: use the wrapper") && box.text.isEmpty }
+        _ = box.field.resignFirstResponder()
+        await settle()
+
+        felt = []
+        let listed = shell.sessionsDesk.asked
+        try desk.append("permission", to: session, ["id": "req-drive-1"])
+        guard let second = await card("req-drive-1", in: chat) else { return }
+        check("a card that arrives is felt once, in sight above the box", felt == [.warning] && above(second), "\(felt)")
+        if let fold = second.fold {
+            tap(fold)
+            await until("What Always Allow keeps opens under a tap, the card growing in place") { second.said.contains("Allow ./gradlew test from now on.") && above(second) }
+        } else {
+            check("a permission the harness words a rule for folds what Always Allow keeps", false, "\(second.said)")
+        }
+        guard let allow = second.buttons.first?.button else { return }
+        tap(allow)
+        allow.sendActions(for: .touchUpInside)
+        await until("Allow answers it and it folds") { folded("Allowed") }
+        let answers = desk.requests.filter { $0.path.hasSuffix("/requests/req-drive-1") }.count
+        check("a card pressed twice is answered once", answers == 1, "\(answers) answers were sent")
+        check("an answer has the sessions asked again", shell.sessionsDesk.asked != listed, "")
+    }
+
+    private func questions(_ chat: ChatScreen, _ desk: ChatDesk, folded: (String) -> Bool) async throws {
+        let session = Planes.needsYou
+        try desk.append("question", to: session, ["id": "req-drive-2"])
+        guard let one = await card("req-drive-2", in: chat) else { return }
+        check("a question lists its choices and Other; Answer waits for one", one.choices.map(\.content.name) == ["Small", "Large", ChatWords.other] && one.buttons.map(\.button.isEnabled) == [false] && chat.box.hint.text == "Or answer in your own words", "\(one.said)")
+        tap(one.choices[0])
+        await settle()
+        check("a choice tapped is checked and Answer wakes", one.choices.first?.content.checked == true && one.buttons.first?.button.isEnabled == true, "\(one.choices.map(\.content.checked))")
+        try await shot("chat-card-question")
+        try await largest("chat-card-question") { self.uncut(one) }
+        guard let answer = one.buttons.first?.button else { return }
+        tap(answer)
+        await until("Answer sends the choice and the card folds") { folded("Which size?: Small") }
+
+        let colours: [String: any Sendable] = [
+            "choices": [["about": "As the harbor office’s signs", "clipped": false, "label": "Red"], ["about": "As the harbor map", "clipped": false, "label": "Blue"]] as [[String: any Sendable]],
+            "clipped": false, "multi_select": true, "question": "Which colours should the pier signs use?", "header": "Colours",
+        ]
+        try desk.append("question", to: session, ["id": "req-drive-3", "questions": [colours]])
+        guard let several = await card("req-drive-3", in: chat) else { return }
+        for index in 0 ..< 3 where several.choices.indices.contains(index) {
+            tap(several.choices[index])
+            await settle()
+        }
+        guard let own = several.own[0] else { return check("Other opens a line to type in", false, "\(several.said)") }
+        own.input.text = "teal"
+        own.input.sendActions(for: .editingChanged)
+        await settle()
+        check("several choices and Other's own words are all chosen, the field kept as it is typed in", several.choices.map(\.content.checked) == [true, true, true] && several.own[0] === own && several.buttons.first?.button.isEnabled == true, "\(several.choices.map(\.content.checked))")
+        try await shot("chat-card-question-several")
+        guard let send = several.buttons.first?.button else { return }
+        tap(send)
+        await until("Answer sends the labels and the words, and the card folds") { folded("Colours: Red, Blue, teal") }
+        await settle()
+        let lines = Self.all(QuietLine.self, in: chat.transcript.scroll).filter { $0.text?.contains("Colours: Red, Blue, teal") == true }
+        check("a card that folds holding the keys leaves one line, in the ink of the line folded before it", lines.count == 1, "\(lines.count) lines say it")
+    }
+
+    private func plans(_ chat: ChatScreen, _ desk: ChatDesk, folded: (String) -> Bool) async throws {
+        let session = Planes.needsYou, plan = "1. Add a **Pier 4** section to `berth.md` with its six berths.\n2. Add them to the harbor map on the welcome page.\n3. Run the berth tests."
+        try desk.append("plan", to: session, ["id": "req-drive-4", "plan": plan])
+        guard let first = await card("req-drive-4", in: chat) else { return }
+        check("a plan offers Approve, the one primary, and Keep Planning", first.buttons.map(\.card.title) == [ChatWords.approve, ChatWords.keepPlanning] && first.buttons.map(\.button.kind) == [.primary, .quiet], "\(first.said)")
+        try await shot("chat-card-plan")
+        try await largest("chat-card-plan") { self.uncut(first) }
+        write("smaller steps", in: chat)
+        guard let keep = first.buttons.last?.button else { return }
+        tap(keep)
+        await until("Keep Planning sends the plan back with the person's words") { folded("Kept planning: smaller steps") && chat.box.text.isEmpty }
+        try desk.append("plan", to: session, ["id": "req-drive-5", "plan": plan])
+        guard let approve = await card("req-drive-5", in: chat)?.buttons.first?.button else { return }
+        tap(approve)
+        await until("Approve answers the plan") { folded("Plan approved") }
+    }
+
+    private func turns(_ chat: ChatScreen, _ desk: ChatDesk) async throws {
+        let box = chat.box, session = Planes.needsYou
+        desk.turnOpen(session, true)
+        await until("while a turn is open the box offers Stop, and Queue once there are words; the mode in force stands in its foot") { !box.stop.isHidden && box.send.glyph == .queue && !box.send.isEnabled && !box.mode.isHidden && box.mode.title == "Asks first" }
+        tap(box.mode)
+        await until("the mode opens the modes in a sheet") { chat.modes?.viewIfLoaded?.window != nil }
+        check("while a turn is open no mode can be chosen, and the sheet says why", chat.modes.map { $0.text.last == ChatWords.modeWaits && $0.list.groups.flatMap(\.rows).allSatisfy { !$0.isEnabled } } == true, "\(chat.modes?.text ?? [])")
+        chat.dismiss(animated: false)
+        await settle()
+        write("and the piers", in: chat)
+        check("with words, Queue is the one primary", box.send.isEnabled && box.send.kind == .primary && box.send.glyph == .queue, "")
+        tap(box.send)
+        await until("a message sent while a turn is open is queued, and shown over the box") { box.chips.map(\.said) == ["and the piers"] && box.text.isEmpty && desk.queued(in: session).count == 1 }
+        try await shot("chat-queued")
+        try await largest("chat-queued") { box.frame.maxX <= chat.view.bounds.maxX && box.send.frame.width >= Look.touchTarget && box.convert(box.send.bounds, from: box.send).maxX <= box.bounds.maxX }
+        tap(box.stop)
+        await until("Stop asks the server once and says it is stopping") { box.stop.busy && desk.requests.filter { $0.path.hasSuffix(":interrupt") }.count == 1 }
+        try desk.append("interrupted", to: session)
+        try desk.append("turn_ended", to: session)
+        desk.turnOpen(session, false)
+        await until("the turn closed: Stop is gone and the box sends again") { box.stop.isHidden && box.send.glyph == .up }
+    }
+
+    private func modesAndSending(_ chat: ChatScreen, _ desk: ChatDesk) async throws {
+        let box = chat.box, session = Planes.needsYou
+        tap(box.mode)
+        await until("between turns the modes open again") { chat.modes?.viewIfLoaded?.window != nil }
+        guard let sheet = chat.modes else { return }
+        let rows = sheet.list.groups.flatMap(\.rows)
+        check("each mode in the person's words with the harness's own, the one in force checked in ink", rows.map(\.content.name) == ["Asks first", "Edits freely", "Plans first"] && rows.map(\.content.end) == ["default", "acceptEdits", "plan"] && rows.map(\.content.checked) == [true, false, false] && rows.allSatisfy { $0.content.detail?.isEmpty == false }, "\(sheet.text)")
+        let code = try PhoneApp.type().font(.code).fontName, ends = rows.compactMap { row in Self.all(UILabel.self, in: row).first { $0.text == row.content.end } }
+        check("the harness's own word is in the code face, as the Mac's picker sets it", ends.count == 3 && ends.allSatisfy { $0.font.fontName == code }, "\(ends.map(\.font.fontName)) for \(code)")
+        let top = Double(sheet.view.convert(CGPoint.zero, to: window).y)
+        check("the sheet is as tall as its rows: every row in sight and no half of it empty", top > Double(window.bounds.height) / 2 + 20 && rows.allSatisfy(shows) && rows.last.map { $0.convert($0.bounds, to: window).maxY <= window.bounds.maxY } == true && sheet.height > 0, "its top at \(Int(top)) of \(Int(window.bounds.height)), \(Int(sheet.height)) pt of rows")
+        try await shot("chat-modes")
+        if rows.count == 3 { tap(rows[2]) }
+        await until("a mode picked is the chat's mode, said in the box's foot, the sheet gone") { chat.conversation.mode == "plan" && box.mode.title == "Plans first" && chat.presentedViewController == nil }
+
+        write("hello there", in: chat)
+        check("between turns, with words, Send is the one primary", box.send.isEnabled && box.send.kind == .primary && box.send.glyph == .up, "")
+        tap(box.send)
+        await until("Send says the message once and empties the box") { desk.messages(in: session).last == "hello there" && self.said(chat).filter { $0 == "hello there" }.count == 1 && box.text.isEmpty }
+        try desk.append("turn_ended", to: session)
+        await until("its turn over, the box sends again") { box.send.glyph == .up && box.stop.isHidden }
+        felt = []
+        desk.refuse(.send, as: "refusal-chat-ended")
+        write("again", in: chat)
+        tap(box.send)
+        await until("a send refused is said in words, felt, and its words are back in the box") {
+            box.text == "again" && self.felt.contains(.error) && chat.conversation.notices.first.map { notice in self.said(chat).contains(notice.words) } == true
+        }
+        try await shot("chat-send-refused")
+    }
+
+    /// Send, leave, fail: the words are the chat's draft, and it says they were not sent when it
+    /// is shown again. A hardware keyboard's Return sends them then; Shift-Return does not.
+    private func leftWhileSending(_ chat: ChatScreen, _ desk: ChatDesk, from screen: SessionsScreen, on stack: UINavigationController) async throws -> ChatScreen? {
+        let session = Planes.needsYou, person = shell.desk.model.person
+        desk.refuse(.send, as: "refusal-chat-ended")
+        Planes.gate.hold("/messages")
+        write("lost at sea", in: chat)
+        tap(chat.box.send)
+        await until("the message is on its way") { Planes.gate.held == 1 }
+        await back(on: stack)
+        Planes.gate.release()
+        await until("a send refused after the person left the chat is that chat's draft") { self.shell.drafts.draft(of: session, for: person)?.notSent == "lost at sea" }
+        guard let again = await open(session, from: screen, on: stack) else { return nil }
+        await until("shown again, its words are in the box and the chat says they were not sent") { again.box.text == "lost at sea" && self.said(again).contains { $0.hasPrefix("Not sent.") } }
+        try await shot("chat-not-sent-after-leaving")
+        let sent = desk.messages(in: session).count
+        check("Shift-Return on a keyboard with keys is a new line's, not a send", !again.box.field.onReturn(true) && desk.messages(in: session).count == sent && again.box.text == "lost at sea", again.box.text)
+        check("Return on a keyboard with keys sends", again.box.field.onReturn(false) && again.box.text.isEmpty, again.box.text)
+        await until("and the message is said once") { desk.messages(in: session).count == sent + 1 && desk.messages(in: session).last == "lost at sea" }
+        try desk.append("turn_ended", to: session)
+        await until("its turn over, nothing is kept for the chat") { again.box.send.glyph == .up && again.box.stop.isHidden && self.shell.drafts.draft(of: session, for: person) == nil }
+        return again
+    }
+
+    /// New Chat asked from the switcher, and the person gone back before the workspace answered:
+    /// nothing opens behind them and nothing is read of the screen they left.
+    private func leftWhileANewChatOpens(_ chat: ChatScreen, on stack: UINavigationController) async throws {
+        tap(chat.heading)
+        await until("the title opens the sessions once more") { self.shell.switcher?.viewIfLoaded?.window != nil }
+        guard let new = shell.switcher?.list.groups.flatMap(\.rows).last else { return }
+        Planes.gate.hold("/agents")
+        tap(new)
+        await until("the workspace's agents are asked") { Planes.gate.held == 1 }
+        await until("the sheet has gone") { stack.presentedViewController == nil }
+        await back(on: stack)
+        let count = stack.viewControllers.count
+        Planes.gate.release()
+        await shell.asking?.value
+        await settle()
+        check("a new chat asked for and then left opens nothing behind the person", stack.viewControllers.count == count && !(stack.topViewController is ChatScreen), "\(stack.viewControllers.map { Swift.type(of: $0) })")
+    }
+
+    /// The chat whose turn failed offers Try Again under the failure: pressed twice it sends the
+    /// message that began the turn once, and is offered no more while that is sent.
+    private func tryingAgain(from screen: SessionsScreen, on stack: UINavigationController) async throws {
+        let desk: ChatDesk = Self.chats, session = Planes.failed
+        guard let chat = await open(session, from: screen, on: stack) else { return }
+        await until("a failed turn offers Try Again under what it says") { Self.all(FailedLine.self, in: chat.transcript).last.map { !$0.again.isHidden && self.shows($0.again) } == true }
+        guard let line = Self.all(FailedLine.self, in: chat.transcript).last else { return }
+        try await shot("chat-turn-failed-try-again")
+        let sent = desk.messages(in: session)
+        tap(line.again)
+        line.again.sendActions(for: .touchUpInside)
+        await until("Try Again sends the same words once, and is offered no more") { desk.messages(in: session) == sent + sent.suffix(1) && line.again.isHidden }
+        await back(on: stack)
+    }
+
+    private func switching(_ chat: ChatScreen, _ desk: ChatDesk, on stack: UINavigationController) async throws {
+        tap(chat.heading)
+        await until("the title opens the workspace's sessions") { self.shell.switcher?.viewIfLoaded?.window != nil }
+        guard let sheet = shell.switcher else { return }
+        let rows = sheet.list.groups.flatMap(\.rows)
+        check("it lists the workspace's chats, the one in front checked, then New Chat", rows.count >= 3 && sheet.list.groups.last?.rows.map(\.content.name) == [ChatWords.newChat] && sheet.list.groups.count == 2 && rows.filter(\.content.checked).count == 1 && sheet.text.first == "dock", "\(sheet.text)")
+        let chats = rows.dropLast()
+        check("each chat says its agent and when it began under its name, and one working shows it", chats.allSatisfy { $0.content.detail?.hasPrefix("Claude Code · Chat · started ") == true } && chats.allSatisfy { $0.content.lead != .working || Self.all(Spinner.self, in: $0).count == 1 }, "\(sheet.text)")
+        try await shot("chat-switcher")
+        guard let other = rows.dropLast().first(where: { !$0.content.checked }) else { return }
+        tap(other)
+        await until("a pick takes the chat's place") { (stack.topViewController as? ChatScreen).map { $0 !== chat && $0.conversation.chat != nil && $0.conversation.chat != Planes.needsYou } == true && stack.viewControllers.count == 2 && stack.presentedViewController == nil }
+        guard let next = stack.topViewController as? ChatScreen else { return }
+        tap(next.heading)
+        await until("the next chat's title opens them too") { self.shell.switcher?.viewIfLoaded?.window != nil && self.shell.switcher !== sheet }
+        guard let new = shell.switcher?.list.groups.flatMap(\.rows).last else { return }
+        tap(new)
+        await until("New Chat takes its place: a chat not yet begun") { (stack.topViewController as? ChatScreen).map { $0.conversation.chat == nil && $0.viewIfLoaded?.window != nil } == true && stack.presentedViewController == nil }
+        await arrived(stack)
+        guard let begun = stack.topViewController as? ChatScreen else { return }
+        try await shot("chat-new")
+        write("Start here", in: begun)
+        tap(begun.box.send)
+        await until("its first message opens the chat and is said in it") { begun.conversation.chat.map { desk.messages(in: $0) == ["Start here"] } == true && self.said(begun).contains("Start here") }
+        try await leftWhileANewChatOpens(begun, on: stack)
     }
 
     /// A chat of two thousand messages: it opens at its newest line in a screen's worth of views,
@@ -311,7 +639,7 @@ final class Drive {
         let turns = await reached { chat.conversation.model.rows.count >= Self.messages && self.said(chat).last?.hasPrefix("Reply \(Self.messages / 2).") == true && atFoot() }
         let opened = clock.now - tapped, made = views.made
         check("a chat of \(Self.messages) messages opens at its newest line", turns < Self.turns, "not after \(turns) turns of the main queue: \(said(chat).suffix(2))")
-        check("it opens in a screen's worth of views", made < Self.screenful, "\(made) views made for \(chat.conversation.model.rows.count) rows")
+        check("it opens in a screen's worth of views", made < Self.opens, "\(made) views made for \(chat.conversation.model.rows.count) rows")
         try await shot("chat-long-foot")
 
         let measured = transcript.measured, shown = transcript.shownAgain
@@ -345,7 +673,7 @@ final class Drive {
         check("what comes at the foot moves nothing under the person", reading().map { $0.row == read.row && abs($0.above - read.above) <= 1 } == true, "\(String(describing: reading())), was \(read)")
         await up(to: -scroll.adjustedContentInset.top)
         let length = scroll.contentSize.height / estimated
-        check("the way to the top is made in the views of a few screens", most < Self.screenful && views.made < 2 * Self.screenful && said(chat).first == "hi", "at most \(most) views held, \(views.made) made in all; the first line is \(said(chat).first ?? "none")")
+        check("the way to the top is made in the views of a few screens", most < Self.holds && views.made < 2 * Self.holds && said(chat).first == "hi", "at most \(most) views held, \(views.made) made in all; the first line is \(said(chat).first ?? "none")")
         check("the scroll bar keeps its length: the chat measured is within a tenth of the chat estimated", abs(length - 1) < Self.steady, "\(scroll.contentSize.height) pt measured, \(estimated) pt estimated")
         scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + 2 * scroll.bounds.height), animated: false)
         await settle()
@@ -370,7 +698,7 @@ final class Drive {
     /// The long chat: how many messages, how many words stream into it, the most views a few
     /// screens of it take, how far its measured length may be from its estimate, and the most
     /// memory it may add, in MB.
-    private static let messages = 2000, words = 100, screenful = 90, steady = 0.1, megabytes = 80.0
+    private static let messages = 2000, words = 100, opens = 30, holds = 45, steady = 0.1, megabytes = 80.0
 
     /// The reply as it streams: a row grows in place, then its blocks, a tool call and Copy; the
     /// person scrolls up and stays there until Jump to Latest.
@@ -452,6 +780,7 @@ final class Drive {
         let chat = stack.topViewController as? ChatScreen
         check("the row opens its chat", chat?.conversation.chat == session, "\(chat?.conversation.chat ?? "none")")
         chat?.now = { [weak chat] in (chat?.conversation.working?.since ?? Date()).addingTimeInterval(Self.turnRan) }
+        chat?.feel = { [unowned self] in felt.append($0) }
         return chat
     }
 
@@ -502,7 +831,9 @@ final class Drive {
         await until("the account sheet is up") { self.shell.account?.viewIfLoaded?.window != nil }
         check("the account sheet says who is signed in and this iPhone", shell.account?.text.contains("This iPhone") == true, "\(shell.account?.text ?? [])")
         try await shot("account")
+        let person = shell.desk.model.person, kept = shell.drafts.draft(of: Planes.working, for: person)?.words
         _ = try await signOut()
+        check("signing out removes the words left in every chat", kept == "kept through a launch" && shell.drafts.draft(of: Planes.working, for: person) == nil, kept ?? "none was kept")
         try await shot("signed-out-from-the-sheet")
     }
 

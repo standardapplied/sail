@@ -77,9 +77,15 @@ public final class TouchField: UIView, UITextFieldDelegate {
         didSet { paint() }
     }
 
+    /// With the keys its edge stays as at rest and its caret is the mark, as the chat box: a
+    /// field in a card whose edge and one button already say what to do.
+    public var quiet = false {
+        didSet { paint() }
+    }
+
     /// What it is doing, as the design's states name it.
     public var doing: FieldState {
-        FieldState(enabled: isEnabled, editing: input.isFirstResponder, failed: !refusal.isEmpty)
+        FieldState(enabled: isEnabled, editing: input.isFirstResponder && !quiet, failed: !refusal.isEmpty)
     }
 
     public func textFieldDidBeginEditing(_: UITextField) {
