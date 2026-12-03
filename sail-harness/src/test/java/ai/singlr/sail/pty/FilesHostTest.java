@@ -188,14 +188,8 @@ class FilesHostTest {
   /** Files read in {@code home} as {@code acme-dock}, with this test's knobs. */
   private FileScripts files() {
     var place =
-        new UploadCopy.Place(
-            container -> List.of("incus", "exec", container, "--"),
+        new FileScripts.Place(
             container -> List.of("incus", "exec", container, "--user", "1000", "--"),
-            "/unused",
-            "0",
-            "1000",
-            "1000",
-            List.of(),
             Duration.ofSeconds(10));
     return new FileScripts(
         command -> {
@@ -259,7 +253,14 @@ class FilesHostTest {
   @BeforeEach
   void setUp() throws IOException {
     home = Files.createDirectory(dir.toRealPath().resolve("home"));
-    host =
+    host = host(Map.of());
+  }
+
+  /**
+   * A host of this test's knobs, started, adopting the sessions whose {@code masters} it is given.
+   */
+  private PtySessionHost host(Map<String, Integer> masters) throws IOException {
+    var made =
         new PtySessionHost(
             dir.resolve("host.sock"),
             dir.resolve("sessions"),
@@ -271,13 +272,13 @@ class FilesHostTest {
             PtySessionHost.Limits.DEFAULTS,
             new PtySessionHost.Handoff(
                 SdNotify.NONE,
-                Map.of(),
+                masters,
                 exit -> PtyChildShimTest.shim(exit, "sh", "-c", "read a", "--")),
             PtySessionHost.Network.listening(
                 new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), now::get, holders),
-            PtyUploads.intoContainers(),
             files());
-    host.start();
+    made.start();
+    return made;
   }
 
   @AfterEach
@@ -434,10 +435,8 @@ class FilesHostTest {
    */
   @Test
   void aDropLandsInTheTreeOrInALiveSessionsDropsFolderWhichLeavesWithTheSession() throws Exception {
+    create("tok-mady", "in-dock");
     try (var mady = unix("tok-mady")) {
-      PtyWire.write(
-          mady, new PtyMessage.Create("in-dock", List.of(), "/tmp", "acme", "", 80, 24, "dock"));
-      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
       PtyWire.write(
           mady, new PtyMessage.Create("in-spare", List.of(), "/tmp", "acme", "", 80, 24, "spare"));
       assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
@@ -450,19 +449,91 @@ class FilesHostTest {
     var drops = home.resolve(DropStage.DROPS).resolve("in-dock");
     assertEquals("abc", Files.readString(drops.resolve("shot.png")));
     for (var session : List.of("in-spare", "nowhere")) {
-      assertEquals(
-          new PtyMessage.FilesRefused(
-              0,
-              PtyMessage.FilesRefusal.NOT_PERMITTED,
-              "A drop into a session lands in a live session of your own."),
-          dropped("", session, "shot.png"));
+      assertEquals(NOT_A_SESSION_OF_YOURS, dropped("", session, "shot.png"));
     }
-    try (var mady = unix("tok-mady")) {
-      PtyWire.write(mady, new PtyMessage.Kill("in-dock"));
-      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
-    }
+    kill("tok-mady", "in-dock");
     DropBench.awaitSeen(() -> !Files.exists(drops), "the session's drops folder to be removed");
     assertTrue(Files.exists(home.resolve("a.txt")), "a drop into the tree stays");
+  }
+
+  /**
+   * What a host remembers of its drops does not survive it, and a session does: a session its
+   * successor adopted loses its drops folder at its end all the same.
+   */
+  @Test
+  void aSessionAdoptedByASuccessorLosesItsDropsFolderAtItsEnd() throws Exception {
+    create("tok-mady", "in-dock");
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("shot.png")), dropped("", "in-dock", "shot.png"));
+    var drops = home.resolve(DropStage.DROPS).resolve("in-dock");
+    assertTrue(Files.exists(drops.resolve("shot.png")));
+
+    var masters = host.handoff();
+    host = host(masters);
+    kill("tok-mady", "in-dock");
+
+    DropBench.awaitSeen(() -> !Files.exists(drops), "the adopted session's drops folder to go");
+  }
+
+  /**
+   * A session that ended just now is attached still, for what it printed; a drop into it is refused
+   * before anything is staged, so no folder is made that no end would remove.
+   */
+  @Test
+  void aSessionThatJustEndedTakesNoDrop() throws Exception {
+    create("tok-mady", "in-dock");
+    try (var owner = unix("tok-mady")) {
+      PtyWire.write(owner, new PtyMessage.Attach("in-dock", true));
+      PtyWire.write(owner, new PtyMessage.Input(1, "\n".getBytes(StandardCharsets.UTF_8)));
+      while (!(PtyWire.read(owner) instanceof PtyMessage.SessionEnded)) {
+        Thread.onSpinWait();
+      }
+    }
+    try (var late = unix("tok-mady")) {
+      PtyWire.write(late, new PtyMessage.Attach("in-dock", false));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(late), "ended just now: attached still");
+    }
+
+    assertEquals(NOT_A_SESSION_OF_YOURS, dropped("", "in-dock", "shot.png"));
+
+    assertFalse(started.contains("stage"), "nothing was staged");
+    assertFalse(Files.exists(home.resolve(DropStage.DROPS).resolve("in-dock")));
+  }
+
+  /**
+   * The person a drop's session must be attachable by is the ticket's: another person's session in
+   * the same workspace takes none of hers, though her ticket reads and writes that workspace.
+   */
+  @Test
+  void aDropIntoAnotherPersonsSessionOfTheSameWorkspaceIsRefused() throws Exception {
+    create("tok-root", "roots");
+
+    assertEquals(NOT_A_SESSION_OF_YOURS, dropped("", "roots", "shot.png"));
+
+    assertFalse(started.contains("stage"), "nothing was staged");
+    assertFalse(Files.exists(home.resolve(DropStage.DROPS).resolve("roots")));
+  }
+
+  private static final PtyMessage NOT_A_SESSION_OF_YOURS =
+      new PtyMessage.FilesRefused(
+          0,
+          PtyMessage.FilesRefusal.NOT_PERMITTED,
+          "A drop into a session lands in a live session of your own.");
+
+  /** A session {@code name} in workspace dock of acme, opened by {@code token}'s person. */
+  private void create(String token, String name) throws IOException {
+    try (var owner = unix(token)) {
+      PtyWire.write(
+          owner, new PtyMessage.Create(name, List.of(), "/tmp", "acme", "", 80, 24, "dock"));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(owner));
+    }
+  }
+
+  private void kill(String token, String name) throws IOException {
+    try (var owner = unix(token)) {
+      PtyWire.write(owner, new PtyMessage.Kill(name));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(owner));
+    }
   }
 
   /**
@@ -791,10 +862,8 @@ class FilesHostTest {
 
   @Test
   void aStopEndsTheWorkspacesFilesConnectionsInItsSentenceAndItsSessionsToo() throws Exception {
+    create("tok-mady", "in-dock");
     try (var mady = unix("tok-mady")) {
-      PtyWire.write(
-          mady, new PtyMessage.Create("in-dock", List.of(), "/tmp", "acme", "", 80, 24, "dock"));
-      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
       PtyWire.write(
           mady, new PtyMessage.Create("in-spare", List.of(), "/tmp", "acme", "", 80, 24, "spare"));
       assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(mady));
@@ -1244,9 +1313,9 @@ class FilesHostTest {
   }
 
   /**
-   * A files ticket's connection changes its workspace's files: a save's bytes travel as an
-   * upload's, each acknowledged, and it is answered the version the file has now; a create, a move
-   * and a remove are each answered done. A connection no files ticket admitted changes nothing.
+   * A files ticket's connection changes its workspace's files: a save's bytes travel in chunks,
+   * each acknowledged, and it is answered the version the file has now; a create, a move and a
+   * remove are each answered done. A connection no files ticket admitted changes nothing.
    */
   @Test
   void aConnectionItAdmitsSavesMakesMovesAndRemovesItsWorkspacesFiles() throws Exception {

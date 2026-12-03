@@ -1,4 +1,4 @@
-/// SHA-256 (FIPS 180-4), fed in pieces: the digest an upload ends with, which the host checks
+/// SHA-256 (FIPS 180-4), fed in pieces: the digest a save or a dropped file ends with, which the host checks
 /// against the bytes it received. Written here because the Linux toolchain has no CryptoKit and
 /// SailKit takes no dependency for one hash.
 public struct SHA256: Sendable {

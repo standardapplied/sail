@@ -1,6 +1,6 @@
 import SailAPI
 
-/// The `SAILPTY9` framing, byte for byte as the host's `PtyWire` writes it: a big-endian `Int32`
+/// The `SAILPT10` framing, byte for byte as the host's `PtyWire` writes it: a big-endian `Int32`
 /// length, then the payload, a type byte and its fields. Integers are big-endian; strings and byte
 /// blobs are an `Int32` length and the bytes; a list is an `Int32` count and its entries.
 public enum FrameCodec {
@@ -82,7 +82,6 @@ private extension Frame {
         case .hello: 9
         case .yield: 10
         case .issueTicket: 11
-        case .putBegin: 12
         case .putChunk: 13
         case .putEnd: 14
         case .putCancel: 15
@@ -102,8 +101,6 @@ private extension Frame {
         case .ticket: 33
         case .ticketRefused: 34
         case .putAck: 35
-        case .putStored: 36
-        case .putRefused: 37
         case .yieldWorkspace: 16
         case .filesList: 40
         case .filesStat: 41
@@ -162,13 +159,10 @@ private extension Frame {
         case let .ticket(ticket): [.string(ticket)]
         case let .ticketRefused(kind, reason, remedy):
             [.string(kind.rawValue), .string(reason), .count(remedy.count)] + remedy.flatMap(\.fields)
-        case let .putBegin(id, name, size): [.int32(id), .string(name), .int64(size)]
         case let .putChunk(id, offset, bytes): [.int32(id), .int64(offset), .blob(bytes)]
         case let .putEnd(id, sha256): [.int32(id), .blob(sha256)]
         case let .putCancel(id): [.int32(id)]
         case let .putAck(id, received): [.int32(id), .int64(received)]
-        case let .putStored(id, path): [.int32(id), .string(path)]
-        case let .putRefused(id, kind, limit): [.int32(id), .string(kind.rawValue), .int64(limit)]
         case let .output(lastInputSequence, bytes): [.int64(lastInputSequence), .blob(bytes)]
         case let .replayBegin(safe): [.bool(safe)]
         case let .writerChanged(fde, yours): [.string(fde), .bool(yours)]
@@ -320,13 +314,10 @@ private struct Cursor {
                 action: Open(rawValue: try string()), target: try string(), credential: try string(),
                 workspace: try string()
             )
-        case 12: .putBegin(id: try int32(), name: try string(), size: try int64())
         case 13: .putChunk(id: try int32(), offset: try int64(), bytes: try blob())
         case 14: .putEnd(id: try int32(), sha256: try blob())
         case 15: .putCancel(id: try int32())
         case 35: .putAck(id: try int32(), received: try int64())
-        case 36: .putStored(id: try int32(), path: try string())
-        case 37: .putRefused(id: try int32(), kind: Open(rawValue: try string()), limit: try int64())
         case 33: .ticket(try string())
         case 34:
             .ticketRefused(

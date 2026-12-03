@@ -161,10 +161,11 @@ struct RealRunnerTests {
             try file.write(contentsOf: mebibyte)
         }
         try file.close()
-        let drop = FileDrop(
-            project: try #require(RealRunner.project), workspace: try #require(RealRunner.workspace), door: .runner(runner.counter),
-            target: .folder("/home/dev/workspace"), sources: [path], on: .mac
+        let request = DropRequest(
+            project: try #require(RealRunner.project), workspace: try #require(RealRunner.workspace), folder: "/home/dev/workspace", place: "workspace",
+            sources: [path]
         )
+        let drop = FileDrop(request, door: .runner(runner.counter), on: .mac)
         let before = try Resident.resetPeak()
         let started = ContinuousClock.now
         let outcome = await drop.run()

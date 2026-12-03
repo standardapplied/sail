@@ -26,10 +26,7 @@ import Testing
         _ door: FakeRunnerDoor, _ waits: HeldWaits, desk: FilesSessionTests.Desk? = nil, now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
     ) -> Drops {
         Drops(quiet: quiet, holds: holds, start: { request in
-            FileDrop(
-                project: request.project, workspace: request.workspace, door: .runner(desk ?? FilesSessionTests.Desk(door)), target: .folder(request.folder),
-                sources: request.sources, on: .mac, timeout: Patience.answer, retry: .zero, now: now
-            ) { _ in }
+            FileDrop(request, door: .runner(desk ?? FilesSessionTests.Desk(door)), on: .mac, timeout: Patience.answer, retry: .zero, now: now) { _ in }
         }, sleep: { await waits.sleep($0) })
     }
 

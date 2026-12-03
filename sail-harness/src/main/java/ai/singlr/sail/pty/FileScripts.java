@@ -16,16 +16,18 @@ import java.io.OutputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /**
  * The shell that reads a workspace's files, sent with each {@code incus exec} as the dev user
- * ({@link UploadCopy.Place#asDev}), so nothing is installed in the workspace: {@link #LIST} lists a
- * folder, {@link #STAT} says what a path is, {@link #READ} reads a file's bytes, and {@link #WATCH}
- * stats a watch set every 250 ms until its input closes. A path reaches a script on its standard
- * input, never as an argument; each script resolves it first and refuses one that leaves the home,
- * a link's target included, saying what it refused by its exit status alone. Every version is one
+ * ({@link Place#asDev}), so nothing is installed in the workspace: {@link #LIST} lists a folder,
+ * {@link #STAT} says what a path is, {@link #READ} reads a file's bytes, and {@link #WATCH} stats a
+ * watch set every 250 ms until its input closes. A path reaches a script on its standard input,
+ * never as an argument; each script resolves it first and refuses one that leaves the home, a
+ * link's target included, saying what it refused by its exit status alone. Every version is one
  * {@code stat -L} of the resolved file: device, inode, size, and modification and change times in
  * nanoseconds. Nothing here knows a frame or a connection.
  */
@@ -924,11 +926,29 @@ final class FileScripts {
           """
               .formatted(DropStage.DROPS);
 
-  private final UploadCopy.Processes processes;
-  private final UploadCopy.Place place;
+  /**
+   * How the scripts reach a workspace: production's runs them by {@code incus exec} as the dev user
+   * ({@code asDev}), each run's end waited for at most {@code patience}. A test runs them here.
+   */
+  record Place(Function<String, List<String>> asDev, Duration patience) {
+
+    static final Place CONTAINERS =
+        new Place(
+            container -> ContainerExec.asDevUser(container, "/", Map.of(), List.of()),
+            Duration.ofMinutes(2));
+  }
+
+  /** Starts a command, its input to write and its output to read. */
+  @FunctionalInterface
+  interface Processes {
+    Process start(List<String> command) throws IOException;
+  }
+
+  private final Processes processes;
+  private final Place place;
   private final String home;
 
-  FileScripts(UploadCopy.Processes processes, UploadCopy.Place place, String home) {
+  FileScripts(Processes processes, Place place, String home) {
     this.processes = processes;
     this.place = place;
     this.home = home;
@@ -941,7 +961,7 @@ final class FileScripts {
     return new FileScripts(
         command ->
             new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start(),
-        UploadCopy.Place.CONTAINERS,
+        Place.CONTAINERS,
         ContainerExec.DEV_HOME);
   }
 

@@ -72,6 +72,15 @@ final class FilesConnection {
   static final int LISTING_BYTES = 512 << 10;
 
   /**
+   * The chunks a save holds on the host while its script takes them: the client's window of two
+   * unacknowledged chunks, the one it is sending, and its end. A client that sends more breaks it.
+   */
+  static final int SAVE_QUEUE = 4;
+
+  /** How long a save may wait for the client's next chunk or its end before it is given up. */
+  static final Duration SAVE_IDLE = Duration.ofMinutes(2);
+
+  /**
    * A request naming {@code paths}, the first the one its answers name and the last a taken name's
    * (a move names two), which Sail could not {@code verb} when it fails; {@code body} is a save's.
    */
@@ -197,7 +206,7 @@ final class FilesConnection {
   }
 
   /**
-   * A save's bytes as the client sends them, at most {@link PtyUploads#QUEUE} chunks held until its
+   * A save's bytes as the client sends them, at most {@link #SAVE_QUEUE} chunks held until its
    * script takes them, then its SHA-256; {@code broken} says how the client's frames broke it.
    */
   private static final class Body {
@@ -481,7 +490,7 @@ final class FilesConnection {
     if (m.offset() != body.received
         || body.sha256 != null
         || body.received + m.bytes().length > body.size
-        || body.chunks.size() >= PtyUploads.QUEUE) {
+        || body.chunks.size() >= SAVE_QUEUE) {
       body.broken = "its bytes did not arrive in order and within its size";
     } else {
       body.chunks.addLast(m.bytes());
@@ -1164,12 +1173,12 @@ final class FilesConnection {
   }
 
   /**
-   * The next bytes of {@code body}, waiting at most {@link PtyUploads#IDLE} for them; null once it
-   * is whole, broken, cancelled or closed, once its {@code script} has ended (a stop, an exec cut
+   * The next bytes of {@code body}, waiting at most {@link #SAVE_IDLE} for them; null once it is
+   * whole, broken, cancelled or closed, once its {@code script} has ended (a stop, an exec cut
    * off), whose status then says why, or when the client sent nothing for that long.
    */
   private synchronized byte[] next(Body body, Running running, FileScripts.Script script) {
-    var idle = System.nanoTime() + PtyUploads.IDLE.toNanos();
+    var idle = System.nanoTime() + SAVE_IDLE.toNanos();
     while (body.chunks.isEmpty()
         && !body.whole()
         && body.broken == null
@@ -1177,7 +1186,7 @@ final class FilesConnection {
         && script.alive()) {
       var left = idle - System.nanoTime();
       if (left <= 0) {
-        body.broken = "its bytes stopped coming for " + PtyUploads.IDLE.toMinutes() + " minutes";
+        body.broken = "its bytes stopped coming for " + SAVE_IDLE.toMinutes() + " minutes";
         return null;
       }
       hungry++;

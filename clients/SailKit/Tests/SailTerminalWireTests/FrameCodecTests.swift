@@ -6,7 +6,7 @@ import Testing
 @Suite struct FrameCodecTests {
     @Test func everyFrameTheHostWritesDecodesAsItsTypeAndEncodesToTheSameBytes() throws {
         let frames = try Goldens.frames()
-        #expect(frames.count == 67)
+        #expect(frames.count == 64)
         for (name, wire) in frames {
             let frame = try FrameCodec.decode(payload: wire.dropFirst(4))
             #expect(messageName(of: frame) == name)
@@ -50,7 +50,6 @@ import Testing
         ))
         #expect(frames["Ticket"] == .ticket("tkt_harbor"))
         let chunk = (0 ..< 64 * 1024).map { UInt8(truncatingIfNeeded: $0) }
-        #expect(frames["PutBegin"] == .putBegin(id: 7, name: "", size: 64 << 20))
         #expect(frames["PutChunk"] == .putChunk(id: 7, offset: .max, bytes: chunk))
         if case let .putEnd(id, sha256) = frames["PutEnd"] {
             #expect(id == 7 && sha256.count == 32)
@@ -59,8 +58,6 @@ import Testing
         }
         #expect(frames["PutCancel"] == .putCancel(id: .max))
         #expect(frames["PutAck"] == .putAck(id: 7, received: 65536))
-        #expect(frames["PutStored"] == .putStored(id: 7, path: "/var/lib/sail-paste/inst-1/1-shot.png"))
-        #expect(frames["PutRefused"] == .putRefused(id: -1, kind: .known(.tooLarge), limit: 64 << 20))
         #expect(frames["TicketRefused"] == .ticketRefused(kind: .known(.notFound), reason: "Project 'harbor' is not in the catalog.", remedy: [
             .words("Run '"),
             .command(run: .known(.sail), verb: "sync", args: []),
@@ -303,6 +300,11 @@ import Testing
 
     @Test func aTypeTheHostNeverWritesIsUnknown() {
         #expect(throws: TerminalWireError.unknownType(99)) { try FrameCodec.decode(payload: [99]) }
+        for retired: UInt8 in [12, 36, 37] {
+            #expect(throws: TerminalWireError.unknownType(retired), "the terminal upload's frame \(retired) is no frame") {
+                try FrameCodec.decode(payload: [retired, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+            }
+        }
         #expect(throws: TerminalWireError.truncated) { try FrameCodec.decode(payload: []) }
     }
 
@@ -322,7 +324,7 @@ import Testing
     @Test func theHandshakeIsTheHostsMagicAndAnyOtherIsAnotherProtocol() throws {
         #expect(Handshake.magic == (try Goldens.magic()))
         try Handshake.check(peer: Goldens.magic())
-        for other in ["SAILPTY8", "SAILPTY10", "SAIL"] {
+        for other in ["SAILPTY9", "SAILPT11", "SAIL"] {
             #expect(throws: TerminalWireError.otherProtocol) { try Handshake.check(peer: Array(other.utf8)) }
         }
         #expect(throws: TerminalWireError.otherProtocol) { try Handshake.check(peer: Goldens.magic() + [0x33]) }

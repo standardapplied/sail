@@ -557,9 +557,6 @@ class ClientGoldensTest {
             .toList());
     vocabulary.put("roles", Arrays.stream(Role.values()).map(Role::attribute).toList());
     vocabulary.put(
-        "upload_refusals",
-        Arrays.stream(PtyMessage.PutRefusal.values()).map(PtyMessage.PutRefusal::wire).toList());
-    vocabulary.put(
         "file_kinds",
         Arrays.stream(PtyMessage.FileKind.values()).map(PtyMessage.FileKind::wire).toList());
     vocabulary.put(
@@ -904,13 +901,10 @@ class ClientGoldensTest {
         new PtyMessage.Yield("lounge", "a dispatch took the repos", "A dispatch took the repos."),
         new PtyMessage.IssueTicket(PtyMessage.TicketAction.OPEN, PROJECT, "sail_uday", "dock"),
         new PtyMessage.Ticket("tkt_harbor"),
-        new PtyMessage.PutBegin(7, "", 64L << 20),
         new PtyMessage.PutChunk(7, Long.MAX_VALUE, chunk()),
         new PtyMessage.PutEnd(7, sha256(chunk())),
         new PtyMessage.PutCancel(Integer.MAX_VALUE),
         new PtyMessage.PutAck(7, 65536),
-        new PtyMessage.PutStored(7, "/var/lib/sail-paste/inst-1/1-shot.png"),
-        new PtyMessage.PutRefused(-1, PtyMessage.PutRefusal.TOO_LARGE, 64L << 20),
         new PtyMessage.TicketRefused(
             PtyMessage.TicketRefusal.NOT_FOUND,
             "Project 'harbor' is not in the catalog.",
@@ -1043,7 +1037,7 @@ class ClientGoldensTest {
         new PtyMessage.DropResume("0123456789abcdef0123456789abcdef"));
   }
 
-  /** The largest chunk an upload carries, every byte value in turn. */
+  /** The largest chunk a save carries, every byte value in turn. */
   private static byte[] chunk() {
     var chunk = new byte[64 << 10];
     for (var i = 0; i < chunk.length; i++) {

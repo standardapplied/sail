@@ -464,8 +464,8 @@ public final class FakeRunnerDoor: Sendable {
     }
 
     /// Every drop ended from now on is answered `answer`, as a runner whose landing was cut is, in
-    /// place of landed.
-    public func answerLandings(_ answer: Frame) {
+    /// place of landed; nil, as it landed again.
+    public func answerLandings(_ answer: Frame?) {
         files.withLock { $0.landingAnswer = answer }
     }
 

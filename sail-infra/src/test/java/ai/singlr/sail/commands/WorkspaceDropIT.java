@@ -30,6 +30,8 @@ import ai.singlr.sail.store.Sqlite;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
 import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -44,11 +46,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Drops into a real Incus workspace on a ZFS pool through the terminal door, admitted as production
- * admits them: a drop lands whole, byte for byte; a drop whose disk fills while it streams is
- * refused as having no room and leaves nothing, the disk's room given back; a workspace stopped
- * mid-drop adds nothing, and what its stop left on disk is gone once its files are next opened.
- * Each ends with no stage in the folder and no files script left. Self-cleaning: the instance and
- * its pool are removed.
+ * admits them: a drop lands whole, byte for byte; a drop into a terminal session lands in that
+ * session's drops folder as the dev user, and the folder goes when the session ends; a drop whose
+ * disk fills while it streams is refused as having no room and leaves nothing, the disk's room
+ * given back; a workspace stopped mid-drop adds nothing, and what its stop left on disk is gone
+ * once its files are next opened. Each ends with no stage in the folder and no files script left.
+ * Self-cleaning: the instance and its pool are removed.
  */
 class WorkspaceDropIT extends AbstractIncusIT {
 
@@ -58,6 +61,7 @@ class WorkspaceDropIT extends AbstractIncusIT {
   private static final String POOL = "sail-it-drops";
   private static final String FOLDER = "/home/dev/workspace";
   private static final int CHUNK = PtyMessage.DROP_CHUNK;
+  private static final String SESSION = "drops";
 
   @TempDir Path dir;
 
@@ -231,6 +235,7 @@ class WorkspaceDropIT extends AbstractIncusIT {
       assertTrue(prepared.ok(), prepared.stderr());
       try (var host = startHost(dbPath)) {
         landsWhole(host);
+        aSessionsDropLandsInItsFolderAndGoesWithIt(host);
         aFullDiskLeavesNothing(host);
         aStoppedWorkspaceLeavesNothing(host);
       }
@@ -256,6 +261,66 @@ class WorkspaceDropIT extends AbstractIncusIT {
         inInstance("sha256sum " + FOLDER + "/whole.bin | cut -d ' ' -f 1"),
         "it landed byte for byte");
     assertEquals(List.of(), stages());
+    awaitNoScripts();
+  }
+
+  /**
+   * A drop into a live terminal session of the person's own lands in that session's drops folder,
+   * the dev user's, byte for byte; one into a session that is not live is refused and makes
+   * nothing; and once the session ends, its folder is gone.
+   */
+  private void aSessionsDropLandsInItsFolderAndGoesWithIt(PtySessionHost host) throws Exception {
+    var folder = "/home/dev/.sail/drops/" + SESSION;
+    var bytes = randomBytes(CHUNK + 7);
+    try (var terminal = SocketChannel.open(StandardProtocolFamily.UNIX)) {
+      terminal.connect(UnixDomainSocketAddress.of(dir.resolve("h.sock")));
+      PtyWire.handshake(terminal, terminal);
+      PtyWire.write(terminal, new PtyMessage.Hello(""));
+      assertInstanceOf(PtyMessage.Welcome.class, PtyWire.read(terminal));
+      PtyWire.write(
+          terminal,
+          new PtyMessage.Create(
+              SESSION, List.of("sh", "-c", "read line"), "/tmp", PROJECT, "", 80, 24, WORKSPACE));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(terminal), "the session opened");
+      PtyWire.write(terminal, new PtyMessage.Attach(SESSION, true));
+      assertInstanceOf(PtyMessage.Ok.class, PtyWire.read(terminal), "the session attached");
+
+      try (var drop = open(host)) {
+        PtyWire.write(
+            drop, new PtyMessage.DropBegin("", "no-such-session", 1, 1, List.of("1-shot.png")));
+        var refused = assertInstanceOf(PtyMessage.FilesRefused.class, PtyWire.read(drop));
+        assertEquals(PtyMessage.FilesRefusal.NOT_PERMITTED, refused.kind());
+      }
+      try (var drop = open(host)) {
+        PtyWire.write(
+            drop, new PtyMessage.DropBegin("", SESSION, 1, bytes.length, List.of("1-shot.png")));
+        var ready = PtyWire.read(drop);
+        assertInstanceOf(PtyMessage.DropReady.class, ready, () -> "" + ready);
+        send(drop, "1-shot.png", bytes);
+        PtyWire.write(drop, new PtyMessage.DropEnd());
+        assertEquals(new PtyMessage.DropLanded(List.of("1-shot.png")), answer(drop));
+      }
+      assertEquals(
+          "1000 1000 " + bytes.length,
+          inInstance("stat -c '%u %g %s' " + folder + "/1-shot.png"),
+          "it landed as the dev user");
+      assertEquals(
+          HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
+          inInstance("sha256sum " + folder + "/1-shot.png | cut -d ' ' -f 1"),
+          "it landed byte for byte");
+      assertEquals(SESSION, inInstance("ls /home/dev/.sail/drops"), "and nowhere else");
+
+      PtyWire.write(terminal, new PtyMessage.Input(1, new byte[] {'\n'}));
+      PtyMessage frame;
+      while (!((frame = PtyWire.read(terminal)) instanceof PtyMessage.SessionEnded)) {
+        continue;
+      }
+    }
+    var deadline = System.nanoTime() + 30_000_000_000L;
+    while (!inInstance("[ -e " + folder + " ] && echo kept || echo gone").equals("gone")) {
+      assertTrue(
+          System.nanoTime() < deadline, "the ended session's drops folder was never removed");
+    }
     awaitNoScripts();
   }
 

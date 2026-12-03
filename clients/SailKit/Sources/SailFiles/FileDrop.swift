@@ -91,24 +91,30 @@ public final class FileDrop: Sendable {
         var connection: Connection?
     }
 
-    public convenience init(
-        project: String, workspace: String, door: Door, target: Target, sources: [String], on device: Device, timeout: Int = FilesSession.timeout
+    public convenience init(_ request: DropRequest, door: Door, on device: Device, timeout: Int = FilesSession.timeout) {
+        self.init(request, door: door, on: device, timeout: timeout, retry: .seconds(1)) { try await Task.sleep(for: $0) }
+    }
+
+    package convenience init(
+        _ request: DropRequest, door: Door, on device: Device, timeout: Int, retry: Duration,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }, sleep: @escaping @Sendable (Duration) async throws -> Void
     ) {
-        self.init(project: project, workspace: workspace, door: door, target: target, sources: sources, on: device, timeout: timeout, retry: .seconds(1)) {
-            try await Task.sleep(for: $0)
-        }
+        self.init(
+            project: request.project, workspace: request.workspace, door: door, target: request.target, sources: request.sources,
+            names: request.names.map(\.shown), on: device, timeout: timeout, retry: retry, now: now, sleep: sleep
+        )
     }
 
     package init(
-        project: String, workspace: String, door: Door, target: Target, sources: [String], on device: Device, timeout: Int, retry: Duration,
-        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }, sleep: @escaping @Sendable (Duration) async throws -> Void
+        project: String, workspace: String, door: Door, target: Target, sources: [String], names: [String]? = nil, on device: Device, timeout: Int,
+        retry: Duration, now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }, sleep: @escaping @Sendable (Duration) async throws -> Void
     ) {
         self.project = project
         self.workspace = workspace
         self.door = door
         self.target = target
         self.device = device
-        walk = DropWalk(sources: sources)
+        walk = DropWalk(sources: sources, names: names)
         self.timeout = timeout
         self.retry = retry
         alarm = Alarm(sleep: sleep)

@@ -286,14 +286,8 @@ class FileWritesTest {
           processes.add(process);
           return process;
         },
-        new UploadCopy.Place(
-            container -> List.of("incus", "exec", container, "--"),
+        new FileScripts.Place(
             container -> List.of("incus", "exec", container, "--user", "1000", "--"),
-            "/unused",
-            "0",
-            "1000",
-            "1000",
-            List.of(),
             java.time.Duration.ofSeconds(10)),
         home.toString());
   }

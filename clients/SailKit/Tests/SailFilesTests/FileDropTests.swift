@@ -497,10 +497,8 @@ import Testing
     /// A drop to this Mac's own host is not offered yet: it fails at once, nothing asked.
     @Test func aDropIntoAWorkspaceOnThisMacIsNotOfferedYet() async throws {
         let disk = try Disk()
-        let drop = FileDrop(
-            project: "harbor", workspace: "dock", door: .local(.unix(path: "/nonexistent/sail.sock")), target: .folder("/home/dev/workspace"),
-            sources: [try disk.file("a", [1])], on: .mac
-        )
+        let request = DropRequest(project: "harbor", workspace: "dock", folder: "/home/dev/workspace", place: "workspace", sources: [try disk.file("a", [1])])
+        let drop = FileDrop(request, door: .local(.unix(path: "/nonexistent/sail.sock")), on: .mac)
         #expect(await drop.run() == .failed("Dropping into a workspace on this Mac comes later; nothing was added."))
     }
 
