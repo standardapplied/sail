@@ -11,6 +11,23 @@ import SailShell
 extension Driver {
     static let dropSaid = Duration.seconds(Look.Timing.dropSaid)
 
+    /// Why `step` is skipped: it drags for real on a macOS whose drag loop does not follow mouse
+    /// events on the app's queue, or it is a later step of that drag's group, the steps whose
+    /// names begin as the drag's does through `-drag-`: they set the drag up or read what it did,
+    /// and the group is run whole or not at all. macOS 27 follows the events (the build Macs);
+    /// macOS 15 ends the drag where it began (CI's runner, 4 December 2026); nothing between was
+    /// seen, so only 27 and later are said to. The system's version decides, never how a drag
+    /// ended: a drag the app left unfinished must fail, not skip.
+    func unled(_ step: Step, named name: String) -> String? {
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        guard system.majorVersion < 27 else { return nil }
+        if step.filesDrag != nil || step.terminalDrag != nil {
+            unledGroups.insert(name.range(of: "-drag-").map { String(name[..<$0.upperBound]) } ?? name)
+        }
+        guard unledGroups.contains(where: name.hasPrefix) else { return nil }
+        return "skipped: a real drag cannot be led on macOS \(system.majorVersion).\(system.minorVersion); proven by the unit sequence tests here and by the drive on the build Macs"
+    }
+
     /// A file of `name` and 600 KiB made on this Mac to be dropped: where it is, nil when it could
     /// not be made.
     private static func dropFile(_ name: String) -> String? {
@@ -37,6 +54,12 @@ extension Driver {
         if let drop = step.filesDropFile, drop.count == 2 {
             guard let file = Self.dropFile(drop[0]) else { return (false, "\(drop[0]) could not be made on this Mac") }
             return (workbench.filesDrop(files: [file], on: drop[1]), "\(drop[0]) dropped on \(drop[1].isEmpty ? "the empty area" : drop[1])")
+        }
+        if let drag = step.filesDrag, drag.count >= 2 {
+            return await filesDrag(drag[0], over: drag[1], taken: drag.count == 2, within: step.seconds ?? 10)
+        }
+        if let name = step.terminalDrag {
+            return await terminalDrag(name, within: step.seconds ?? 10)
         }
         if let name = step.terminalTarget {
             guard let dragged = Self.dropFile("dragged.png") else { return (false, "no file to drag could be made on this Mac") }
@@ -67,8 +90,21 @@ extension Driver {
                 dropPause = nil
                 return (true, "the door reads on")
             }
-            await dropWaits.end(Self.dropSaid)
-            return (true, "a drop said done is said no longer")
+            let waits = dropWaits, said = Self.dropSaid, within = Duration.seconds(step.seconds ?? 10)
+            let ended = await withTaskGroup(of: Bool.self) { group in
+                group.addTask {
+                    await waits.end(said)
+                    return true
+                }
+                group.addTask {
+                    try? await Task.sleep(for: within)
+                    return false
+                }
+                let first = await group.next() ?? false
+                group.cancelAll()
+                return first
+            }
+            return (ended, ended ? "a drop said done is said no longer" : "no drop is said done: none to let go on")
         }
         if let words = step.dropRefused {
             guard let door = GoldenDesk.door else { return (false, "the drive's runner door could not listen") }
@@ -84,5 +120,151 @@ extension Driver {
             return (await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)), "clicked \(title)")
         }
         return nil
+    }
+
+    /// `name` dragged for real over the tree's `row` ("" past the rows) and let go there: taken,
+    /// or taken by nothing, as `taken` says it must be.
+    private func filesDrag(_ name: String, over row: String, taken: Bool, within seconds: Double) async -> (Bool, String) {
+        guard let list = filesShown?.list else { return (false, "no files panel on screen") }
+        var target = NSPoint(x: list.visibleRect.midX, y: list.visibleRect.maxY - 6)
+        if row.isEmpty {
+            guard list.row(at: target) < 0 else { return (false, "the rows fill the tree: no empty area to drop on") }
+        } else {
+            guard let found = workbench.filesRow(named: row), let index = list.entries.firstIndex(where: { if case let .item(item) = $0 { item.id == found.id } else { false } }) else {
+                return (false, "no row \(row)")
+            }
+            let rect = list.rect(ofRow: index)
+            target = NSPoint(x: rect.midX, y: rect.midY)
+            guard list.visibleRect.contains(target) else { return (false, "row \(row) is not in sight") }
+        }
+        let (ended, failed) = await realDrag(of: name, to: target, in: list, within: seconds)
+        guard let ended else { return (false, failed) }
+        return ((ended == .copy) == taken, "\(name) dragged over \(row.isEmpty ? "the empty area" : row) and let go: \(ended == .copy ? "taken" : "taken by nothing")")
+    }
+
+    /// `name` dragged for real over the middle of the focused terminal and let go there.
+    private func terminalDrag(_ name: String, within seconds: Double) async -> (Bool, String) {
+        guard let pane else { return (false, "no terminal focused") }
+        let (ended, failed) = await realDrag(of: name, to: NSPoint(x: pane.bounds.midX, y: pane.bounds.midY), in: pane, within: seconds)
+        guard let ended else { return (false, failed) }
+        return (ended == .copy, "\(name) dragged over the terminal and let go: \(ended == .copy ? "taken" : "taken by nothing")")
+    }
+
+    /// A real dragging session, as a drag from Finder is one: begun in a small window of the
+    /// drive's own, led to `target` of `view` by mouse events on the app's own queue, which
+    /// AppKit's drag loop follows, and let go there (``DragSource``). AppKit finds the view under
+    /// it, asks it as the drag moves, drops, and ends the drag in every view it touched. How it
+    /// ended; nil, with why, for a drag that never ended, as none begins while an earlier one was
+    /// left unfinished, and for one that was not led to the target, so that a drop some other view
+    /// took is never read as the target's.
+    private func realDrag(of name: String, to target: NSPoint, in view: NSView, within seconds: Double) async -> (ended: NSDragOperation?, failed: String) {
+        guard let shell = view.window else { return (nil, "nothing on screen to drag over") }
+        guard let file = Self.dropFile(name) else { return (nil, "\(name) could not be made on this Mac") }
+        let onScreen = shell.convertPoint(toScreen: view.convert(target, to: nil))
+        let window = NSWindow(contentRect: NSRect(x: shell.frame.minX, y: shell.frame.minY, width: 24, height: 24), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.unregisterDraggedTypes()
+        window.orderFront(nil)
+        defer { window.close() }
+        func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent? {
+            NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            )
+        }
+        let start = NSPoint(x: 12, y: 12), end = NSPoint(x: onScreen.x - window.frame.minX, y: onScreen.y - window.frame.minY)
+        let way = (1 ... 4).map { step -> NSPoint in
+            let part = CGFloat(step) / 4
+            return NSPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part)
+        }
+        let moves = way.compactMap { mouse(.leftMouseDragged, at: $0) }
+        guard let down = mouse(.leftMouseDown, at: start), let there = mouse(.leftMouseDragged, at: end), let up = mouse(.leftMouseUp, at: end), moves.count == way.count else {
+            return (nil, "AppKit gave no mouse events")
+        }
+        let source = DragSource(frame: NSRect(x: 0, y: 0, width: 24, height: 24), way: moves, there: there, up: up, target: onScreen)
+        window.contentView = source
+        let item = NSDraggingItem(pasteboardWriter: URL(filePath: file) as NSURL)
+        item.setDraggingFrame(source.bounds, contents: NSImage(size: source.bounds.size))
+        source.beginDraggingSession(with: [item], event: down, source: source)
+        if !(await waitUntil(seconds, { source.ended != nil })) {
+            source.letGo()
+            guard await waitUntil(3, { source.ended != nil }) else { return (nil, "the drag never ended: none can begin while an earlier one was left unfinished; \(source.said)") }
+        }
+        guard let ended = source.ended, source.arrived, DragSource.near(ended.at, onScreen) else { return (nil, "the drag was not led to its target: \(source.said)") }
+        return (ended.operation, "")
+    }
+}
+
+/// Where a real drag of the drive begins, and what leads it once it began: one mouse event at a
+/// time while the drag's own loop runs, along `way`, then `there`, at the target, again and again
+/// until the session says the drag moved there, and only then the button's release, so that a
+/// drag is never let go before it is where the step lets it go. Queued before the session began,
+/// the app's own loop takes the events.
+@MainActor
+private final class DragSource: NSView, NSDraggingSource {
+    private var way: [NSEvent]
+    private let there: NSEvent, up: NSEvent, target: NSPoint
+    private var moved = 0, last: NSPoint?
+    private(set) var arrived = false
+    private var reached = false
+    private(set) var ended: (operation: NSDragOperation, at: NSPoint)?
+
+    init(frame: NSRect, way: [NSEvent], there: NSEvent, up: NSEvent, target: NSPoint) {
+        self.way = way
+        self.there = there
+        self.up = up
+        self.target = target
+        super.init(frame: frame)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    /// Whether two places the session tells of are one: it may tell the drag image's corner, which
+    /// is within the image of the pointer.
+    static func near(_ point: NSPoint, _ other: NSPoint) -> Bool {
+        abs(point.x - other.x) <= 24 && abs(point.y - other.y) <= 24
+    }
+
+    private static func place(_ point: NSPoint?) -> String {
+        point.map { "\(Int($0.x)),\(Int($0.y))" } ?? "nowhere"
+    }
+
+    /// What the session told of the drag, for a step that failed.
+    var said: String {
+        let end = ended.map { "ended at \(Self.place($0.at)) \($0.operation == .copy ? "taken" : "taken by nothing")" } ?? "not ended"
+        return "led to \(Self.place(target)), it moved \(moved) times, last to \(Self.place(last)), \(end); the pointer is at \(Self.place(NSEvent.mouseLocation))"
+    }
+
+    /// The button's release comes next, for a drag never told to have reached its target: no
+    /// drag is left held.
+    func letGo() {
+        way = []
+        reached = true
+    }
+
+    func draggingSession(_: NSDraggingSession, willBeginAt _: NSPoint) {
+        Timer.onMain(every: 0.01) { [weak self] in
+            guard let self, ended == nil else { return true }
+            let lettingGo = way.isEmpty && reached
+            NSApp.postEvent(lettingGo ? up : way.isEmpty ? there : way.removeFirst(), atStart: false)
+            return lettingGo
+        }
+    }
+
+    func draggingSession(_: NSDraggingSession, movedTo point: NSPoint) {
+        moved += 1
+        last = point
+        if way.isEmpty, Self.near(point, target) { (arrived, reached) = (true, true) }
+    }
+
+    func draggingSession(_: NSDraggingSession, sourceOperationMaskFor _: NSDraggingContext) -> NSDragOperation {
+        .copy
+    }
+
+    func draggingSession(_: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation) {
+        ended = (operation, point)
     }
 }
