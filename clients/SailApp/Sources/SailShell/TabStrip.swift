@@ -501,9 +501,9 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     }
 
     let zoomMark = NSImageView()
-    private lazy var titleStart = label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Self.titleInset)
-    /// A chat's icon, in the close button's place until the pointer is over the tab.
-    let icon = NSImageView()
+    /// The glyph of its kind it leads with, a terminal's or a chat's, in the slot the close button
+    /// takes while the pointer is over the tab.
+    let icon = KindGlyph()
     /// Its chats' state, at its trailing end where the zoom mark goes.
     let glyph: StateGlyph
     private(set) var mark = TabMark.none
@@ -523,7 +523,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
     /// The rename's pill: a field holding the keys (`FieldPaint`), as tall as a strip button's box.
     let pill = CALayer()
     private var hover: Hover?
-    /// The pointer is over it: its × shows.
+    /// The pointer is over it: its × shows, in its glyph's place.
     var hovering: Bool {
         hover?.inside == true
     }
@@ -559,17 +559,15 @@ public final class TabButton: NSView, NSTextFieldDelegate {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        NSLayoutConstraint.activate([
-            close.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4), close.centerYAnchor.constraint(equalTo: centerYAnchor),
-            close.widthAnchor.constraint(equalToConstant: 16),
-            icon.centerXAnchor.constraint(equalTo: close.centerXAnchor), icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+        let ends = [close, icon].map { $0.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.edge) }
+            + [zoomMark, unendedMark].map { $0.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.edge) }
+        let slots = [close, icon, zoomMark, unendedMark].flatMap { [$0.centerYAnchor.constraint(equalTo: centerYAnchor), $0.widthAnchor.constraint(equalToConstant: Self.slot)] }
+        NSLayoutConstraint.activate(ends + slots + [
+            icon.heightAnchor.constraint(equalToConstant: Self.slot),
             glyph.centerXAnchor.constraint(equalTo: zoomMark.centerXAnchor), glyph.centerYAnchor.constraint(equalTo: centerYAnchor),
             glyph.widthAnchor.constraint(equalToConstant: glyph.side), glyph.heightAnchor.constraint(equalToConstant: glyph.side),
-            zoomMark.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4), zoomMark.centerYAnchor.constraint(equalTo: centerYAnchor),
-            zoomMark.widthAnchor.constraint(equalToConstant: 16),
-            unendedMark.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4), unendedMark.centerYAnchor.constraint(equalTo: centerYAnchor),
-            unendedMark.widthAnchor.constraint(equalToConstant: 16),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor), label.centerXAnchor.constraint(equalTo: centerXAnchor), titleStart,
+            label.centerYAnchor.constraint(equalTo: centerYAnchor), label.centerXAnchor.constraint(equalTo: centerXAnchor),
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Self.titleInset),
             sign.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: TabMark.signGap), sign.firstBaselineAnchor.constraint(equalTo: label.firstBaselineAnchor),
         ])
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -587,17 +585,21 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         nil
     }
 
-    /// The title is centred in its tab at every width, and kept this far from both edges: room for
-    /// the close button on the leading edge and the zoom mark or state mark on the trailing one
-    /// (each 4 pt in and 16 pt wide), so a long title is cut between them. A tab at its narrowest
+    /// How far what stands at a tab's ends is in from the tab's own edges, the same at both ends
+    /// and in every tab, so nothing reads as touching the tab's corner.
+    public static let edge = Look.Space.s
+    /// The slot at each end of a tab: in the leading one the glyph of its kind or, under the
+    /// pointer, its close button; in the trailing one its state's mark or its zoom mark.
+    public static let slot = 16.0
+    /// The title is centred in its tab at every width, and kept this far from both edges: a slot
+    /// and a step after it, so the titles of every kind start on one line and a long one is cut
+    /// between the two slots, which keep their places. A tab at its narrowest
     /// shows "Home 12" whole.
-    public static let titleInset = 20.0
-    /// A chat's title's inset on both sides: its icon in the close button's slot and 7 pt (1b's
-    /// `gap:7px`), so a centred title is never nearer its icon or its mark than 1b sets it.
-    public static let chatTitleInset = 27.0
+    public static let titleInset = edge + slot + Look.Space.s
 
-    private var inset: Double {
-        chat ? Self.chatTitleInset : Self.titleInset
+    /// The glyph of what the tab holds in front: a chat's bubble, else a terminal's prompt.
+    package var kind: LineIcon {
+        chat ? .chat : .terminal
     }
 
     /// How far the tab's shape reaches past each side of its frame: its foot, a quarter circle of
@@ -617,7 +619,6 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         label.lineBreakMode = item.chat ? .byTruncatingTail : .byTruncatingMiddle
         tip = item.title
         chat = item.chat
-        titleStart.constant = inset
         mark = item.mark
         glyph.mark = item.unended ? .none : item.mark
         glyph.isHidden = item.unended || !item.mark.drawnInTheStrip
@@ -697,7 +698,7 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.delegate = self
-        field.frame = NSRect(x: inset, y: label.frame.minY, width: max(0, bounds.width - 2 * inset), height: label.frame.height)
+        field.frame = NSRect(x: Self.titleInset, y: label.frame.minY, width: max(0, bounds.width - 2 * Self.titleInset), height: label.frame.height)
         self.field = field
         cancelled = false
         label.isHidden = true
@@ -778,8 +779,8 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         zoomMark.image = Self.symbol("arrow.up.left.and.arrow.down.right", accessibility: "Zoomed", colour: look.textSecondary)
         unendedMark.image = Self.symbol("exclamationmark.triangle", accessibility: "May still be running", colour: Tint(look.warning))
         close.isHidden = !hovering || renaming
-        icon.image = Self.symbol("bubble.left", accessibility: "Chat", colour: isSelected ? look.textSecondary : look.textTertiary)
-        icon.isHidden = !chat || !close.isHidden || renaming
+        icon.isHidden = !close.isHidden
+        icon.shown = KindGlyph.Shown(icon: kind, ink: isSelected ? look.text : look.textSecondary)
         glyph.look = look
         field?.textColor = NSColor(look.text)
     }
@@ -832,6 +833,24 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         }
         path.closeSubpath()
         return path
+    }
+}
+
+/// A tab's glyph of its kind: a line icon in the ink it is given, drawn again only when either
+/// changes, so a tab repainted for its title or the pointer draws nothing anew.
+@MainActor
+final class KindGlyph: NSView {
+    struct Shown: Equatable {
+        let icon: LineIcon, ink: Tint
+    }
+
+    var shown: Shown? {
+        didSet { if shown != oldValue { needsDisplay = true } }
+    }
+
+    override func draw(_: NSRect) {
+        guard let shown else { return }
+        Draw.icon(shown.icon, in: bounds, ink: shown.ink)
     }
 }
 

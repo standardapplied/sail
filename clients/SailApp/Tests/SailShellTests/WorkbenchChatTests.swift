@@ -126,7 +126,7 @@ import Testing
         tab.setFrameSize(NSSize(width: TabRow.widest, height: TabStrip.tall(in: ShellApp.titleRow)))
         tab.layoutSubtreeIfNeeded()
         let title = tab.label.alignmentRect(forFrame: tab.label.frame), gap = Double(title.minX - tab.icon.frame.maxX)
-        #expect(gap >= 6.5 && abs(title.midX - tab.bounds.midX) <= 0.5, "the chat's title \(title) is \(gap) pt from its icon (1b's 7 at least), centred in \(tab.bounds)")
+        #expect(gap >= Look.Space.s - 0.5 && abs(title.midX - tab.bounds.midX) <= 0.5, "the chat's title \(title) is \(gap) pt from its glyph (a step at least), centred in \(tab.bounds)")
         try desk.append("permission", to: ChatPaneTests.five)
         #expect(await RunnerTabTests.until { bench.strip.tabs.last?.mark == .needsYou })
         #expect(tab.label.font == NSFont.interface(.labelStrong))

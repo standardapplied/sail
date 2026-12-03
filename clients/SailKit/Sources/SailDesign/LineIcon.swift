@@ -22,6 +22,11 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case stop
     /// A banner's Copy after its command: a sheet over another, as Lucide's `copy` draws it.
     case copy
+    /// A chat's tab, where a terminal's tab shows ``terminal``.
+    case chat
+    /// A candidate for the rail's Sessions icon, beside ``chat`` and today's symbol: a chat before
+    /// a terminal. It goes unless the owner picks it.
+    case chatOverTerminal
 
     public static let side = 24.0, width = 1.75
 
@@ -105,6 +110,19 @@ public enum LineIcon: String, CaseIterable, Sendable {
             return Self.box(9, 9, 11.5, 11.5, corner: 2) + [
                 .arc(Point(5.5, 13), radius: 2, from: 90, to: 180), line((3.5, 13), (3.5, 5.5)), .arc(Point(5.5, 5.5), radius: 2, from: 180, to: 270),
                 line((5.5, 3.5), (13, 3.5)), .arc(Point(13, 5.5), radius: 2, from: -90, to: 0),
+            ]
+        case .chat:
+            return [
+                line((6, 4.5), (18, 4.5)), .arc(Point(18, 7), radius: 2.5, from: -90, to: 0), line((20.5, 7), (20.5, 14)), .arc(Point(18, 14), radius: 2.5, from: 0, to: 90),
+                line((18, 16.5), (8, 16.5), (3.5, 20), (3.5, 7)), .arc(Point(6, 7), radius: 2.5, from: 180, to: 270),
+            ]
+        case .chatOverTerminal:
+            return [
+                line((8, 15.5), (5, 15.5)), .arc(Point(5, 13), radius: 2.5, from: 90, to: 180), line((2.5, 13), (2.5, 6)), .arc(Point(5, 6), radius: 2.5, from: 180, to: 270),
+                line((5, 3.5), (16, 3.5)), .arc(Point(16, 6), radius: 2.5, from: -90, to: 0), line((18.5, 6), (18.5, 7.5)),
+                line((12.5, 10), (19.5, 10)), .arc(Point(19.5, 12), radius: 2, from: -90, to: 0), line((21.5, 12), (21.5, 20.5), (18.5, 18), (12.5, 18)),
+                .arc(Point(12.5, 16), radius: 2, from: 90, to: 180), line((10.5, 16), (10.5, 12)), .arc(Point(12.5, 12), radius: 2, from: 180, to: 270),
+                line((5.5, 7), (8, 9.5), (5.5, 12)),
             ]
         case .folder:
             return [
