@@ -69,7 +69,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// `Contents/Helpers/sail`, the look the appearance names. `passkeys` makes the authenticator,
     /// given the window its sheets show on.
     public convenience init(
-        bundle: Bundle, passkeys: (@escaping @MainActor @Sendable () -> NSWindow?) -> any PasskeyAuthenticator = { PlatformPasskeys(anchor: $0) },
+        bundle: Bundle, passkeys: (@escaping @MainActor @Sendable () -> NSWindow?) -> any PasskeyAuthenticator = { PlatformPasskeys(on: .mac, anchor: $0) },
         connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) },
         longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) },
         vault: any TokenVault = KeychainVault()
@@ -634,7 +634,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Runs the app, `configure` given it before it launches; a bundle missing its fonts or host
     /// says so in an alert and quits.
     public static func run(
-        passkeys: (@escaping @MainActor @Sendable () -> NSWindow?) -> any PasskeyAuthenticator = { PlatformPasskeys(anchor: $0) },
+        passkeys: (@escaping @MainActor @Sendable () -> NSWindow?) -> any PasskeyAuthenticator = { PlatformPasskeys(on: .mac, anchor: $0) },
         connect: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport(base: $0.url) },
         longPoll: @escaping @Sendable (ControlPlane) -> any Transport = { URLSessionTransport.longPoll(base: $0.url) },
         vault: any TokenVault = KeychainVault(), configure: @MainActor (ShellApp) -> Void = { _ in }
@@ -767,8 +767,8 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         account.useStored = { [weak self] stored, client in await self?.workspaces.useStored(stored, by: client) ?? false }
         workspaces.lastChosen = { [defaults] person in defaults.string(forKey: Self.chosenKey(person)) }
         workspaces.keepChosen = { [defaults] name, person in defaults.set(name, forKey: Self.chosenKey(person)) }
-        workspaces.lastExpanded = { [defaults] person in defaults.stringArray(forKey: Self.chosenKey(person, "sail.expanded")) ?? [] }
-        workspaces.keepExpanded = { [defaults] names, person in defaults.set(names, forKey: Self.chosenKey(person, "sail.expanded")) }
+        workspaces.lastExpanded = { [defaults] person in OpenProjects(defaults).last(of: person) }
+        workspaces.keepExpanded = { [defaults] names, person in OpenProjects(defaults).keep(names, of: person) }
         workspaces.onStart = { [weak self] start, project, name in
             self?.thisMac.startSession(start, project: project, name: name)
         }
@@ -783,11 +783,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// Where a person's last project is kept, or with `kind` "sail.expanded" the projects they have
-    /// open in the left panel: one person on one control plane, the parts joined by the unit
-    /// separator, which neither an address nor a handle holds.
+    /// Where a person's last project is kept, or another `kind` of theirs: one person on one control
+    /// plane, as the kit keys them (the projects they have open are the kit's `OpenProjects`).
     static func chosenKey(_ person: WorkspacesModel.Person, _ kind: String = "sail.project") -> String {
-        [kind, person.controlPlane, person.handle].joined(separator: "\u{1F}")
+        person.key(kind)
     }
 
     func menu() -> NSMenu {

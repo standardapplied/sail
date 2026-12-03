@@ -2,29 +2,32 @@
 set -euo pipefail
 
 # Which lanes a change can affect, as lines for GITHUB_OUTPUT: clients for the Clients workflow;
-# kit for its iOS lane, which reads SailKit alone (neither the app nor a darwin sail); terminal for
+# kit for its iOS lane, which reads SailKit alone (neither the app nor a darwin sail); phone for
+# the iOS app's lane, which reads SailPhone, SailKit and the fonts it bundles; terminal for
 # CI's native build and terminal end to end; ci for CI's other lanes. EVENT is the GitHub event,
 # BASE the commit the change is measured from (a pull request's base, a push's before), in the
 # repository of the working directory.
 #
 # The client lanes read clients/ (SailApp's one dependency is ../SailKit by path), the Clients
 # workflow, this script, and what the darwin sail they test against and bundle is built from: the
-# build files, the Java modules' main sources, and the Maven cache action its build job uses. No CI lane reads the app, the changelog or its changes/,
+# build files, the Java modules' main sources, and the Maven cache action its build job uses. No CI lane reads either app, the changelog or its changes/,
 # ARCHITECTURE.md or the Clients workflow (README.md and install.sh are read by unit tests). Of
 # SailKit, the terminal lane builds all of it and the unit lanes read only its goldens
 # (ClientGoldensTest). A rename counts as both of its paths. CI narrows only a pull request; a
 # push, a dispatch, an empty change or one that cannot be computed runs every lane.
 
 readonly CLIENTS='^(clients/|\.github/workflows/clients\.yml$|ci/changes$|pom\.xml$|sail-[^/]+/(pom\.xml$|src/main/)|\.github/actions/maven-cache/)'
-readonly NO_CI_LANE='^(clients/SailApp/|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
+readonly NO_CI_LANE='^(clients/SailApp/|clients/SailPhone/|CHANGELOG\.md$|changes/|ARCHITECTURE\.md$|\.github/workflows/clients\.yml$)'
 readonly SAILKIT='^clients/SailKit/'
 readonly KIT='^(clients/SailKit/|\.github/workflows/clients\.yml$|ci/changes$)'
+readonly PHONE='^(clients/SailPhone/|clients/SailKit/|clients/SailApp/Fonts/|\.github/workflows/clients\.yml$|ci/changes$)'
 readonly GOLDENS='^clients/SailKit/Tests/Goldens/'
 
 everything() {
   echo "ci/changes: $1; every lane runs." >&2
   echo clients=true
   echo kit=true
+  echo phone=true
   echo ci=true
   echo terminal=true
   exit 0
@@ -38,6 +41,7 @@ changed=$(git diff --no-renames --name-only "$base" HEAD 2> /dev/null) || everyt
 
 clients=false
 kit=false
+phone=false
 ci=false
 terminal=false
 while IFS= read -r path; do
@@ -46,6 +50,9 @@ while IFS= read -r path; do
   fi
   if [[ $path =~ $KIT ]]; then
     kit=true
+  fi
+  if [[ $path =~ $PHONE ]]; then
+    phone=true
   fi
   if [[ $event == push ]]; then
     ci=true
@@ -60,5 +67,6 @@ done <<< "$changed"
 
 echo "clients=$clients"
 echo "kit=$kit"
+echo "phone=$phone"
 echo "ci=$ci"
 echo "terminal=$terminal"

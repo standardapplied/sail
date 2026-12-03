@@ -21,8 +21,16 @@ import SailLook
 public final class WelcomeView: NSView, NSTextFieldDelegate {
     static let columnWidth = 380.0
 
-    public private(set) var welcome: Welcome
-    public let flow: AccountFlow
+    public var welcome: Welcome {
+        steps.welcome
+    }
+
+    public var flow: AccountFlow {
+        steps.flow
+    }
+
+    /// The welcome's steps, the kit's: this view draws what they leave.
+    private let steps: WelcomeFlow
     /// Terminals, from the welcome's quiet line.
     var onTerminals: @MainActor () -> Void = {}
 
@@ -85,11 +93,10 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
     private lazy var chipUnderRow = Self.holding(chipUnder, centred: true)
 
     init(flow: AccountFlow, look: Look, title: TitleFont, mono: LabelFont, version: String?) {
-        self.flow = flow
+        steps = WelcomeFlow(flow: flow, on: .mac)
         self.look = look
         titleFont = title
         self.mono = mono
-        welcome = flow.memory.welcome(on: .mac)
         mark = BrandMark(.still, look: look, mono: mono)
         chip = PlaneChip(look: look, mono: mono)
         chipUnder = PlaneChip(look: look, mono: mono)
@@ -105,6 +112,7 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         toEnroll = LinkButton(Welcome.link(.back), look: look, target: nil, action: nil)
         self.version = NSTextField(labelWithString: Welcome.version(version))
         super.init(frame: .zero)
+        steps.onChange = { [weak self] claim in self?.render(claim: claim) }
         compose()
         render()
     }
@@ -160,87 +168,44 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
 
     /// Signed out again: the screen this Mac's memory chooses, the field holding the keys.
     package func reset() {
-        welcome = flow.memory.welcome(on: .mac)
-        render(claim: true)
+        steps.reset()
     }
 
     /// A check's answer that left no one: an ended session's banner on Welcome back, or its refusal
     /// under the primary there.
     func checked(_ answer: Result<SignedIn?, AccountRefusal>, endedOn: Date?) {
-        guard case let .failure(refusal) = answer, flow.standing == nil else { return }
-        welcome = flow.memory.welcome(on: .mac)
-        if let endedOn {
-            welcome.ended(on: endedOn)
-        } else {
-            welcome.signInInstead()
-            welcome.refused(refusal)
-        }
-        render()
+        steps.checked(answer, endedOn: endedOn)
     }
 
     /// The drive's frames: any state, drawn as the flow would leave it.
     package func show(_ state: Welcome) {
-        welcome = state
-        render()
+        steps.show(state)
     }
 
     /// Continue: the control plane typed, reached.
     @objc func reach(_: Any?) {
-        guard !flow.isActing else { return }
-        let typed = addressField.field.stringValue
-        welcome.began(.connecting)
-        render()
-        flow.reach(typed) { [weak self] result in
-            guard let self else { return }
-            switch result {
-            case let .success(plane): welcome.reached(plane, person: flow.memory.signIn(at: plane))
-            case let .failure(refusal): welcome.refused(refusal)
-            }
-            render(claim: true)
-        }
+        steps.reach(addressField.field.stringValue)
     }
 
     /// Create Passkey: the ticket is read and cleared from the field at once.
     @objc func createPasskey(_: Any?) {
-        guard !flow.isActing, let plane = welcome.plane else { return }
-        let pasted = ticketField.field.stringValue
-        ticketField.field.stringValue = ""
-        welcome.began(.creating)
-        render()
-        flow.enroll(ticket: pasted, at: plane) { [weak self] handle in
-            self?.welcome.began(.signingAfterEnrolling(handle: handle))
-            self?.render()
-        } refused: { [weak self] refusal in
-            self?.welcome.refused(refusal)
-            self?.render(claim: true)
+        steps.createPasskey { [field = ticketField.field] in
+            defer { field.stringValue = "" }
+            return field.stringValue
         }
     }
 
-    /// Sign In with Passkey, the primary of Welcome back or the link of Enroll: the sign-in runs at
-    /// once, on Welcome back.
     @objc func signInWithPasskey(_: Any?) {
-        guard !flow.isActing, let plane = welcome.plane else { return }
-        if welcome.screen != .back { welcome.signInInstead() }
-        welcome.began(.signingIn)
-        render()
-        flow.signIn(at: plane) { [weak self] refusal in
-            self?.welcome.refused(refusal)
-            self?.render()
-        }
+        steps.signInWithPasskey()
     }
 
     @objc func enrollInstead(_: Any?) {
-        guard !flow.isActing else { return }
-        welcome.enrollInstead()
-        render(claim: true)
+        steps.enrollInstead()
     }
 
     /// Change: Welcome, the field holding the control plane, selected.
     @objc func change(_: Any?) {
-        guard !flow.isActing else { return }
-        let typed = welcome.typed
-        welcome.change()
-        render()
+        guard let typed = steps.change() else { return }
         addressField.field.stringValue = typed
         if window?.makeFirstResponder(addressField.field) == true { addressField.field.selectText(nil) }
     }
@@ -249,13 +214,9 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         onTerminals()
     }
 
-    /// The address edited while Continue's check is under way: the check stops, and the welcome
-    /// asks again.
     public func controlTextDidChange(_ note: Notification) {
-        guard note.object as? NSTextField === addressField.field, welcome.stage == .connecting else { return }
-        flow.stopReaching()
-        welcome.change()
-        render()
+        guard note.object as? NSTextField === addressField.field else { return }
+        steps.addressEdited()
     }
 
     /// Draws `welcome`; `claim`, its field takes the keys when the window is key.

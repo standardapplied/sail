@@ -5733,11 +5733,11 @@ drawing, blocks, underline styles and cursors drawn as pixel sprites, the Mac ke
 the typing rules, pointer and wheel gestures, and the latency marks. `SailApp` holds the rest:
 `SailLook` (JetBrains Mono 2.304 and Newsreader 500, vendored with their OFLs and pinned by
 checksum; it re-exports SailKit's `SailDesign`, the Sail look's tokens, type steps and spacing and
-what each control is in each state, pure Swift tested on Linux), `SailControls` (the controls every
+what each control is in each state, pure Swift tested on Linux, with the makers of the title and
+label faces from those files where Core Text is, which the iOS app shares), `SailControls` (the controls every
 pane is drawn from, each a thin AppKit view over `SailDesign`'s tables; the drive's `kit` run shoots
 each in every state and look), `SailRenderer` (Metal and Core Text,
-no AppKit), `SailTerminalView` (the `NSView`), `SailAccount` (the platform's passkeys and the
-Keychain), `SailShell` (the app: window, rail, Workspaces with the welcome, Terminals and the account), `SailTestPasskey` (a
+no AppKit), `SailTerminalView` (the `NSView`), `SailShell` (the app: window, rail, Workspaces with the welcome, Terminals and the account; who is signed in, the welcome's steps and what Workspaces asks of the control plane are SailKit's `AccountFlow`, `WelcomeFlow` and `WorkspacesDesk`, and the platform's passkeys and the Keychain its `SailAccount`, all shared with the iOS app), `SailTestPasskey` (a
 software passkey, never shipped), and two executables: `Sail`, shipped, and `SailDrive`, the drive
 harness, never shipped. `ci/bundle` assembles a `.app` from `swift build -c release` (the bundled
 `sail` in `Contents/Helpers`), `ci/sign` signs with the hardened runtime (Developer ID from a
@@ -5745,6 +5745,18 @@ keychain made for the run and deleted after it, the provisioning profile embedde
 `ci/Sail.entitlements` claimed by the app alone, or ad hoc with neither without the secrets),
 `ci/notarize` notarizes and staples, `ci/drive` runs the drive scripts against two control planes it
 starts.
+
+The iOS app is `clients/SailPhone`, a SwiftPM package for iOS 26 over `../SailKit` and no Xcode
+project: `SailTouch` (the touch kit: `SailDesign`'s tokens as UIKit colours, Dynamic Type fonts by
+style name, and the one button, field, link, row, list, bar and sheet, each at least 44 pt under a
+finger), `SailPhoneShell` (first run, Workspaces, a workspace's page and the account sheet: views
+alone, drawing what the kit's flows leave), and two executables: `SailPhone`, shipped, and
+`SailPhoneDrive`, the shell run in the simulator against the kit's recorded control plane, each
+scenario a checked step and each screen a frame in both looks. `ci/bundle` lays the `.app` out by
+hand from what `xcodebuild` builds of the package, with the Mac app's fonts; `ci/drive` runs the
+drive on a booted simulator and brings its frames out. The Clients workflow's "SailPhone on iOS"
+lane builds for a device, tests the touch kit on the simulator, drives the app and uploads the
+frames. Nothing is signed yet: a device build is a later slice.
 
 - **V1. Output shows on the next frame.** Output that finds the view idle (its display link
   paused) is drawn at once and the link resumed, so an echo meets the next display refresh;

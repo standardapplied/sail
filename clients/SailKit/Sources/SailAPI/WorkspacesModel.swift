@@ -147,6 +147,14 @@ public struct WorkspacesModel: Sendable {
 
     /// What the panel says under a project whose workspaces could not be listed.
     public static let unlisted = "Couldn’t list its workspaces"
+    /// Said where a list has no room for a dimmed head: what is shown was listed before the control
+    /// plane stopped answering.
+    public static let stale = "Can’t reach the control plane. This list may be old."
+
+    /// A project with no workspace of the person's or anyone's.
+    public static func noWorkspaces(in project: String) -> String {
+        "No workspaces in \(project) yet"
+    }
 
     /// A project's template when no version is current, as its row says it.
     public enum Mark: Equatable, Sendable {
@@ -1067,7 +1075,7 @@ public struct WorkspacesModel: Sendable {
                 body = notCurrent(project, unready)
             } else if rows.isEmpty, create == nil {
                 body = .empty(Empty(
-                    title: "No workspaces in \(name) yet",
+                    title: Self.noWorkspaces(in: name),
                     body: "A workspace is your own copy of \(name) on the runner, created from its template in about 3 s. Open it and it becomes a terminal tab.",
                     line: nil, action: .newWorkspace, missing: false
                 ))

@@ -1,7 +1,6 @@
 import Foundation
-import SailAPI
 
-/// Who is signed in on this Mac, and every action that changes it: a check of the session it holds
+/// Who is signed in on this device, and every action that changes it: a check of the session it holds
 /// (at launch and each time the app is activated), Continue, Create Passkey (which signs in at once
 /// after `register/finish`), Sign In with Passkey and Sign Out. The welcome, the Account pane and
 /// the user menu draw it; nothing else decides it. Only a person's action holds the buttons (#462):
@@ -28,17 +27,17 @@ public final class AccountFlow {
         acting > 0
     }
 
-    /// What this Mac remembers: the control plane reached and the sign-ins made there.
+    /// What this device remembers: the control plane reached and the sign-ins made there.
     public let memory: SignInMemory
     /// The person's action under way, or the last one: what a test awaits.
-    package private(set) var underWay: Task<Void, Never>?
+    public private(set) var underWay: Task<Void, Never>?
     /// Told whenever anything above changes.
-    var onChange: @MainActor () -> Void = {}
+    public var onChange: @MainActor () -> Void = {}
     /// Who is signed in now, nil for no one, and whether a person's sign-in set it.
-    var onStanding: @MainActor (SignedIn?, _ byAPerson: Bool) -> Void = { _, _ in }
+    public var onStanding: @MainActor (SignedIn?, _ byAPerson: Bool) -> Void = { _, _ in }
     /// A check's answer once shown: who, or the refusal that left no one, with the day an ended
     /// session ended.
-    var onChecked: @MainActor (Result<SignedIn?, AccountRefusal>, _ endedOn: Date?) -> Void = { _, _ in }
+    public var onChecked: @MainActor (Result<SignedIn?, AccountRefusal>, _ endedOn: Date?) -> Void = { _, _ in }
 
     private let account: Account
     private let now: @MainActor () -> Date
@@ -56,16 +55,16 @@ public final class AccountFlow {
     /// A check's answer that came while a person's action was under way, taken once it ends.
     private var heldAnswer: (@MainActor () -> Void)?
 
-    init(account: Account, memory: SignInMemory, now: @escaping @MainActor () -> Date = { Date() }) {
+    public init(account: Account, memory: SignInMemory, now: @escaping @MainActor () -> Date = { Date() }) {
         self.account = account
         self.memory = memory
         self.now = now
     }
 
-    /// Whether this Mac holds a session for the control plane it last reached: a launch then waits
+    /// Whether this device holds a session for the control plane it last reached: a launch then waits
     /// for the check, else it shows the welcome at once. One the vault could not read is gone once
     /// read, so it is told as a check's answer.
-    func holdsASession() -> Bool {
+    public func holdsASession() -> Bool {
         guard let plane = memory.plane else { return false }
         do throws(AccountRefusal) {
             return try account.heldUntil(at: plane) != nil
@@ -79,7 +78,7 @@ public final class AccountFlow {
     /// What the user menu says: who is signed in and whether the control plane answers; while a
     /// check asks at the control plane last reached and knows no one, that it is checking, never
     /// "Not signed in".
-    var menuContent: UserMenuContent {
+    public var menuContent: UserMenuContent {
         guard let standing else { return checks > 0 && memory.plane != nil ? .checking : .signedOut }
         let whoami = try? standing.whoami.get()
         let unreachable: Bool = if case let .failure(refusal) = standing.whoami { refusal.reason == .unreachable } else { false }
@@ -88,14 +87,14 @@ public final class AccountFlow {
 
     /// The API as the person signed in, nil when no one is or the vault cannot say. Whichever of its
     /// calls finds the session ended has who is signed in asked (``sessionEnded(_:)``).
-    func client() -> SailClient? {
+    public func client() -> SailClient? {
         signedIn(account.client(at:ended:))
     }
 
     /// What reads a chat as the person signed in, on the long-poll transport, nil as for
     /// ``client()``: a held read that finds the session ended joins the calls that found it in one
     /// hand-over.
-    func reader() -> SailClient? {
+    public func reader() -> SailClient? {
         signedIn(account.reader(at:ended:))
     }
 
@@ -110,7 +109,7 @@ public final class AccountFlow {
     }
 
     /// The check a call that found the session ended asked: what a test awaits.
-    package private(set) var ending: Task<Void, Never>?
+    public private(set) var ending: Task<Void, Never>?
 
     /// A call asked under the `signIn`-th sign-in found the session ended: who is signed in is asked
     /// while that sign-in stands, once however many calls found it together. A check or a person's
@@ -136,7 +135,7 @@ public final class AccountFlow {
         sessionEnded(signIn)
     }
 
-    /// Asks the server who this Mac is signed in as at the control plane it last reached, when it
+    /// Asks the server who this device is signed in as at the control plane it last reached, when it
     /// holds a session there. The check holds no button. An answer that comes during a person's
     /// action waits for it to end, so nothing changes under a passkey sheet.
     public func refresh() async {
@@ -191,7 +190,7 @@ public final class AccountFlow {
     /// remembered only once it answered. False when another action is under way. Stopped
     /// (``stopReaching()``), it says and remembers nothing.
     @discardableResult
-    func reach(_ typed: String, then done: @escaping @MainActor (Result<ControlPlane, AccountRefusal>) -> Void) -> Bool {
+    public func reach(_ typed: String, then done: @escaping @MainActor (Result<ControlPlane, AccountRefusal>) -> Void) -> Bool {
         act { () async throws(AccountRefusal) in
             self.reached(try await self.account.reach(typed), then: done)
         } refused: { done(.failure($0)) }
@@ -199,21 +198,21 @@ public final class AccountFlow {
 
     /// Continue's answer, `plane`, remembered and said unless the check was stopped before it was
     /// taken: an edit handled while the answer came back to the main actor stops it too.
-    func reached(_ plane: ControlPlane, then done: @MainActor (Result<ControlPlane, AccountRefusal>) -> Void) {
+    public func reached(_ plane: ControlPlane, then done: @MainActor (Result<ControlPlane, AccountRefusal>) -> Void) {
         guard !Task.isCancelled else { return }
         memory.reached(plane)
         done(.success(plane))
     }
 
     /// The person changed the address while Continue's check was under way: it stops at once.
-    func stopReaching() {
+    public func stopReaching() {
         underWay?.cancel()
     }
 
     /// Create Passkey: enrolls with `ticket`, says whose passkey was made (`created`), then signs in
     /// with it at once, a second Touch ID.
     @discardableResult
-    func enroll(ticket: String, at plane: ControlPlane, created: @escaping @MainActor (String) -> Void, refused: @escaping @MainActor (AccountRefusal) -> Void) -> Bool {
+    public func enroll(ticket: String, at plane: ControlPlane, created: @escaping @MainActor (String) -> Void, refused: @escaping @MainActor (AccountRefusal) -> Void) -> Bool {
         act { () async throws(AccountRefusal) in
             let enrolled = try await self.account.enroll(ticket: ticket, at: plane)
             created(enrolled.fde)
@@ -223,21 +222,21 @@ public final class AccountFlow {
 
     /// Sign In with Passkey.
     @discardableResult
-    func signIn(at plane: ControlPlane, refused: @escaping @MainActor (AccountRefusal) -> Void) -> Bool {
+    public func signIn(at plane: ControlPlane, refused: @escaping @MainActor (AccountRefusal) -> Void) -> Bool {
         act { () async throws(AccountRefusal) in try await self.signIn(at: plane) } refused: { refused($0) }
     }
 
     /// Sign In Again, from the Account view: the ceremony at the control plane signed in to, the
     /// view left where it is. False when no one is signed in or another action is under way.
     @discardableResult
-    func signInAgain(refused: @escaping @MainActor (AccountRefusal) -> Void) -> Bool {
+    public func signInAgain(refused: @escaping @MainActor (AccountRefusal) -> Void) -> Bool {
         guard let plane = standing?.controlPlane else { return false }
         return act { () async throws(AccountRefusal) in try await self.signIn(at: plane, landing: false) } refused: { refused($0) }
     }
 
     /// Signs out at once, asking nothing: what the sign-in opened on the runner lives on there, for
     /// the same person's next sign-in. The refusal when the vault would not forget it.
-    func signOut() -> AccountRefusal? {
+    public func signOut() -> AccountRefusal? {
         guard let plane = standing?.controlPlane, acting == 0 else { return nil }
         begin()
         defer {
@@ -326,7 +325,7 @@ public final class AccountFlow {
     }
 
     /// Shows who is signed in. The drive shows one of its own for the frames of long words.
-    package func show(_ signedIn: SignedIn?, byAPerson: Bool = false) {
+    public func show(_ signedIn: SignedIn?, byAPerson: Bool = false) {
         shown += 1
         standing = signedIn
         onStanding(signedIn, byAPerson)

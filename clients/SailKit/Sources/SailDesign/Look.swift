@@ -265,6 +265,15 @@ public struct Look: Equatable, Sendable {
     /// of its own clip it; a field, which has no halo, keeps the same, so layouts frame every
     /// control alike.
     public static let controlRoom = 4.0
+    /// The least side of what a finger taps, on an iPhone or an iPad: a control drawn smaller keeps
+    /// its box and takes its touches from this much room.
+    public static let touchTarget = 44.0
+    /// The disc a person's initial stands on where it opens their account: the user menu's on the
+    /// Mac, a bar's on an iPhone or an iPad.
+    public static let avatarSide = 32.0
+    /// The widest a column of words or a list is read comfortably: an iPad shows an iPhone's layout
+    /// at this width.
+    public static let readableWidth = 480.0
     /// The edge every bordered control has, transparent or not: its padding is measured inside it,
     /// as the design's `border-box` measures it.
     public static let hairline = 1.0

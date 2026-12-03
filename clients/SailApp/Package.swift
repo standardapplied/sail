@@ -26,11 +26,10 @@ let package = Package(
             dependencies: ["SailRenderer", "SailLook", kit("SailSurface"), kit("SailTerminal"), kit("SailVT")],
             swiftSettings: strict
         ),
-        .target(name: "SailAccount", dependencies: [kit("SailAPI")], swiftSettings: strict),
         .target(
             name: "SailShell",
             dependencies: [
-                "SailAccount", "SailControls", "SailLook", "SailTerminalView", kit("SailAPI"), kit("SailChat"), kit("SailFiles"), kit("SailSurface"), kit("SailTerminal"),
+                kit("SailAccount"), "SailControls", "SailLook", "SailTerminalView", kit("SailAPI"), kit("SailChat"), kit("SailFiles"), kit("SailSurface"), kit("SailTerminal"),
                 kit("SailTerminalWire"), kit("SailVT"), kit("SailWorkbench"),
             ],
             swiftSettings: strict
@@ -40,7 +39,7 @@ let package = Package(
         .executableTarget(
             name: "SailDrive",
             dependencies: [
-                "SailShell", "SailAccount", "SailControls", "SailLook", "SailTestPasskey", "SailTerminalView", "SailRenderer", kit("SailAPI"), kit("SailMeasures"), kit("SailSurface"),
+                "SailShell", kit("SailAccount"), "SailControls", "SailLook", "SailTestPasskey", "SailTerminalView", "SailRenderer", kit("SailAPI"), kit("SailMeasures"), kit("SailSurface"),
                 kit("SailTerminal"), kit("SailVT"), kit("SailWorkbench"), kit("SailKitTestSupport"), kit("SailFiles"), kit("SailTerminalWire"),
             ],
             swiftSettings: strict
@@ -59,7 +58,7 @@ let package = Package(
         .testTarget(
             name: "SailShellTests",
             dependencies: [
-                "SailShell", "SailAccount", "SailControls", "SailLook", "SailTerminalView", "SailTestPasskey", kit("SailAPI"), kit("SailChat"), kit("SailVT"), kit("SailWorkbench"),
+                "SailShell", kit("SailAccount"), "SailControls", "SailLook", "SailTerminalView", "SailTestPasskey", kit("SailAPI"), kit("SailChat"), kit("SailVT"), kit("SailWorkbench"),
                 kit("SailTerminal"), kit("SailTerminalWire"), kit("SailKitTestSupport"), kit("SailFiles"),
             ],
             swiftSettings: strict

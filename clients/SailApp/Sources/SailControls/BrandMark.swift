@@ -17,10 +17,10 @@ public final class BrandMark: NSView {
         case drawing(label: String?)
     }
 
-    public static let side = 44.0
-    static let box = 100.0, sigmaStroke = 15.0, lineStroke = 7.0, tileBox = 150.0, tileRadius = 34.0
-    static let sigmaPoints: [CGPoint] = [CGPoint(x: 80, y: 28), CGPoint(x: 14, y: 28), CGPoint(x: 50, y: 58), CGPoint(x: 14, y: 88), CGPoint(x: 80, y: 88)]
-    static let linePoints: [CGPoint] = [CGPoint(x: 32, y: 8), CGPoint(x: 68, y: 8)]
+    public static let side = BrandGlyph.side
+    static let box = BrandGlyph.box, sigmaStroke = BrandGlyph.sigmaStroke, lineStroke = BrandGlyph.lineStroke, tileBox = BrandGlyph.tileBox, tileRadius = BrandGlyph.tileRadius
+    static let sigmaPoints = BrandGlyph.sigma.map { CGPoint(x: $0.x, y: $0.y) }
+    static let linePoints = BrandGlyph.line.map { CGPoint(x: $0.x, y: $0.y) }
     static let drawKey = "draw"
 
     public var look: Look {

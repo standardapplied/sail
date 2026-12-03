@@ -167,9 +167,9 @@ BEGIN {
   SAY["tooltips"] = "A view says what it is on hover with the app's tooltip (view.tip, " CONTROLS "Tooltip.swift), never AppKit's toolTip; only a menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."
   SAY["corners"] = "A corner is a step of the one scale, written Look.Corner.* (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md): never a number, and no arithmetic on one but an offset added or taken."
   SAY["type"] = "Text is set by a style's name, TextStyle.* (clients/SailKit/Sources/SailDesign/TextStyle.swift, the contract in clients/DESIGN.md): never a system font, a font by name or from a descriptor, a Core Text font or a font resized, and never a size written as a number."
-  FACES = "^clients/SailApp/Sources/SailLook/InterfaceFont[.]swift$"
-  MAKERS = "^clients/SailApp/Sources/SailLook/(LabelFont|TitleFont|TerminalFonts)[.]swift$"
-  GLYPHS = "^clients/(SailKit/Sources/SailDesign/(Look|LineIcon)|SailApp/Sources/SailControls/(BrandMark|Spinner)|SailKit/Sources/SailSurface/BoxDrawing)[.]swift$"
+  FACES = "^clients/(SailApp/Sources/SailLook/InterfaceFont|SailPhone/Sources/SailTouch/TouchType)[.]swift$"
+  MAKERS = "^clients/(SailKit/Sources/SailDesign/(LabelFont|TitleFont)|SailApp/Sources/SailLook/TerminalFonts)[.]swift$"
+  GLYPHS = "^clients/(SailKit/Sources/SailDesign/(Look|LineIcon|BrandGlyph)|SailApp/Sources/SailControls/(BrandMark|Spinner)|SailKit/Sources/SailSurface/BoxDrawing)[.]swift$"
   SAY["function-lines"] = "A function is at most 80 code lines (lines that are not blank and not only a comment): split it."
   SAY["parameters"] = "A func or subscript takes at most 6 parameters (an init takes its type's stored properties): pass a value that groups them."
   SAY["nesting"] = "A function's body nests at most 4 blocks deep: extract the inner ones."
@@ -199,7 +199,7 @@ function start(path) {
   scope_tokens = on["tokens"] && views
   scope_colours = on["colours"] && views
   scope_depth = on["depth"] && views && path !~ SHADOWS
-  scope_motion = on["motion"] && views && index(path, "clients/SailApp/") == 1
+  scope_motion = on["motion"] && views && path ~ /^clients\/(SailApp|SailPhone)\//
   outside = views && index(path, CONTROLS) != 1
   scope_components = on["components"] && outside
   scope_lists = on["lists"] && outside
@@ -489,11 +489,11 @@ function numbered(value, fraction,    number) {
 # and what an alpha, an opacity, a dimming, a fraction or a blend is given when it holds a number
 # between 0 and 1; a shadow's are the depth rule's.
 function colours(code,    rest, before, name, value, plain) {
-  each(code, "(^|[^A-Za-z0-9_])((NSColor|CGColor|Color)\\([ \t]*(named|red|srgbRed|calibratedRed|deviceRed|displayP3Red|white|calibratedWhite|deviceWhite|genericGamma22White|hue|calibratedHue|deviceHue|gray|genericGrayGamma2_2Gray)[ \t]*:|#colorLiteral)", "colours")
+  each(code, "(^|[^A-Za-z0-9_])((NSColor|UIColor|CGColor|Color)\\([ \t]*(named|red|srgbRed|calibratedRed|deviceRed|displayP3Red|white|calibratedWhite|deviceWhite|genericGamma22White|hue|calibratedHue|deviceHue|gray|genericGrayGamma2_2Gray)[ \t]*:|#colorLiteral)", "colours")
   plain = code
   if (file ~ DRAWN_BY_APPKIT) gsub(SYSTEMS, "", plain)
   gsub("[.](" KEYS ")([^A-Za-z0-9_]|$)", " ", plain)
-  each(plain, "(^|[^A-Za-z0-9_])(NSColor|CGColor)\\.(black|white|red|green|blue|gray|darkGray|lightGray|orange|yellow|purple|brown|cyan|magenta|system[A-Z][A-Za-z]*|[a-z][A-Za-z]*Color)([^A-Za-z0-9_]|$)", "colours")
+  each(plain, "(^|[^A-Za-z0-9_])(NSColor|UIColor|CGColor)\\.(black|white|red|green|blue|gray|darkGray|lightGray|orange|yellow|purple|brown|cyan|magenta|system[A-Z][A-Za-z]*|[a-z][A-Za-z]*Color)([^A-Za-z0-9_]|$)", "colours")
   each(plain, "(^|[^A-Za-z0-9_.)\\]?!\\\\])[.](system(" HUES ")[A-Za-z0-9]*|[a-z][A-Za-z]*Color)([^A-Za-z0-9_]|$)", "colours")
   each(code, "(^|[^A-Za-z0-9_])(RGB|Tint)\\([ \t]*(0[xX][0-9A-Fa-f]+|red[ \t]*:[ \t]*[0-9])", "colours")
   each(code, "(^|[^A-Za-z0-9_.)\\]])[.](white|black)([^A-Za-z0-9_(]|$)", "colours")
@@ -554,7 +554,7 @@ function corners(code,    rest, name, value, flat) {
 # called points, pointSize or ofSize written as a number.
 function type(code,    rest, found, zero) {
   rest = code
-  while (match(rest, /[A-Za-z]*Font[ \t]*[(][ \t]*ofSize:[ \t]*[^ \t,)]*|[sS]ystemFont[ \t]*[(]|NSFont[ \t]*([.]init)?[ \t]*[(][ \t]*(name|descriptor)[ \t]*:|CTFontCreate(With|Copy|UIFont)[A-Za-z]*[ \t]*[(]|[.]withSize[ \t]*[(]|toSize:|[.]system[ \t]*[(][ \t]*size:|(codeFont|[.]font)[(][ \t]*[0-9][0-9.]*|(points|pointSize|ofSize):[ \t]*[0-9][0-9.]*/)) {
+  while (match(rest, /[A-Za-z]*Font[ \t]*[(][ \t]*ofSize:[ \t]*[^ \t,)]*|[sS]ystemFont[ \t]*[(]|(NS|UI)Font[ \t]*([.]init)?[ \t]*[(][ \t]*(name|descriptor)[ \t]*:|CTFontCreate(With|Copy|UIFont)[A-Za-z]*[ \t]*[(]|[.]withSize[ \t]*[(]|toSize:|[.]system[ \t]*[(][ \t]*size:|(codeFont|[.]font)[(][ \t]*[0-9][0-9.]*|(points|pointSize|ofSize):[ \t]*[0-9][0-9.]*/)) {
     found = substr(rest, RSTART, RLENGTH)
     rest = substr(rest, RSTART + RLENGTH)
     zero = found ~ /[0-9]$/ && substr(found, match(found, /[0-9][0-9.]*$/)) + 0 == 0
