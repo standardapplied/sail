@@ -11,7 +11,8 @@ import SailWorkbench
 /// terminal under it keeps its whole frame, covered at its foot, so a drop never resizes one under
 /// a running program; a chat, an open file and the files panel end above it while it shows
 /// (``clear(_:of:)``), so nothing of theirs is covered: laying them out again costs nothing. A
-/// tab's drops run on whichever tab is selected, and end with the tab.
+/// tab's drops run on whichever tab is selected, and end with the tab. A drop into a terminal's
+/// session is typed at that terminal's prompt once it landed.
 extension WorkbenchView {
     func drops(of tab: TabID) -> Drops {
         if let made = tabDrops[tab] { return made }
@@ -20,8 +21,17 @@ extension WorkbenchView {
             return FileDrop(request, door: .runner(tickets ?? FilesPanel.Unsigned()), on: .mac)
         }, sleep: dropWait)
         made.onChange = { [weak self] in self?.dropsChanged(in: tab) }
+        made.onLanded = { [weak self] request, names in
+            guard let paths = request.typed(names) else { return }
+            self?.panes.values.first { $0.holds(request) }?.type(paths)
+        }
         tabDrops[tab] = made
         return made
+    }
+
+    /// The drops of the tab that holds pane `id` now, where its uploads run and are said.
+    func drops(holding id: PaneID) -> Drops? {
+        model.tab(holding: id).map { drops(of: $0.id) }
     }
 
     /// `frame`, in `tab`'s view, ending above the strip while it says the tab's drops: where a chat,
@@ -73,6 +83,31 @@ extension WorkbenchView {
     }
 
     // MARK: What the drive reads
+
+    /// The focused terminal with a drag of the files at `paths` over it, or (none) with the drag
+    /// gone: whether its edge then shows as a drag there has it.
+    package func terminalTarget(files paths: [String]) -> Bool {
+        guard let pane = model.selectedTab.flatMap({ panes[$0.focused] }) else { return false }
+        let board = Self.dragged(paths)
+        defer { board.releaseGlobally() }
+        _ = pane.drag(over: paths.isEmpty ? nil : board)
+        return pane.dropEdge.isHidden == paths.isEmpty
+    }
+
+    /// Files of this Mac at `paths` dropped on the focused terminal, as a drag from Finder drops
+    /// them.
+    package func terminalDrop(files paths: [String]) -> Bool {
+        let board = Self.dragged(paths)
+        defer { board.releaseGlobally() }
+        return model.selectedTab.flatMap { panes[$0.focused] }?.take(board, dropped: true) ?? false
+    }
+
+    private static func dragged(_ paths: [String]) -> NSPasteboard {
+        let board = NSPasteboard(name: NSPasteboard.Name("sail-drop-\(UUID().uuidString)"))
+        board.clearContents()
+        board.writeObjects(paths.map { URL(filePath: $0) as NSURL })
+        return board
+    }
 
     /// What the strip says now; nil while it is hidden.
     package var statusSaid: String? {

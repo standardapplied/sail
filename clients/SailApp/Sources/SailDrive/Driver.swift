@@ -332,7 +332,7 @@ final class Driver {
     /// which is up, rather than every step after failing under it.
     static let underASheet: Set<String> = [
         "confirm", "sheet", "asking", "sheetShows", "answeredWhileSheetShows", "sheetClick", "fileSheet", "fileSheetUp", "fileSheetSays", "fileCompare", "fileSave", "fileWrite", "fileTheirs", "fileHolds",
-        "filesShot", "filesAct", "filesName", "filesNameSays", "filesNameClick", "filesDropInto", "filesHover", "filesMenu", "filesAsks", "filesAnswer", "filesDropFile", "dropHeld", "stripSays", "terminalTyped", "shot", "shotScreen", "deletesAsked", "questionsWaiting", "releaseAnswers", "relistAs", "golden", "proxyFails",
+        "filesShot", "filesAct", "filesName", "filesNameSays", "filesNameClick", "filesDropInto", "filesHover", "filesMenu", "filesAsks", "filesAnswer", "filesDropFile", "terminalTarget", "terminalDropFile", "dropHeld", "stripSays", "terminalTyped", "shot", "shotScreen", "deletesAsked", "questionsWaiting", "releaseAnswers", "relistAs", "golden", "proxyFails",
         "press", "modifiers", "menuItem", "contextMenu", "choose", "arrangement", "at", "fontPoints", "items", "seconds", "name",
         "pasteLogin", "loginSheetSays", "loginSheetIs", "loginSheetClick", "pasteboardHolds", "setPasteboard", "holdAnswers", "unreachable", "pauseHost",
         "projectSheetType", "projectSheetClick", "projectSheetIs", "projectSheetReturnTwice", "goldenRenamed", "createAsked", "projects", "noRows", "templateRead", "window", "leastWindow",

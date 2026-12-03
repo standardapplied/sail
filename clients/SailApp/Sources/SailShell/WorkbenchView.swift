@@ -757,6 +757,8 @@ public final class WorkbenchView: NSView {
             self?.remove(view)
             self?.apply()
         }
+        view.onDrop = { [weak self, id = pane.id] request in self?.drops(holding: id)?.add(request) }
+        view.onRefused = { [weak self, id = pane.id] words in self?.drops(holding: id)?.refuse(words) }
         view.terminal.contextMenu = { [weak self] in self?.paneMenu() }
         view.terminal.onFocus = { [weak self, id = pane.id] in self?.focusClicked(id) }
         if pane.place.onRunner {

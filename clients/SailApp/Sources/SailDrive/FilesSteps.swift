@@ -638,6 +638,7 @@ extension Driver {
         }
         if let text = step.terminalTyped, let door = GoldenDesk.door {
             guard let terminal = pane else { return (false, "no workspace terminal focused") }
+            let text = text.replacingOccurrences(of: "<session>", with: terminal.name)
             let wanted = Array(text.utf8)
             let typed = await waitForState(step.seconds ?? 10) { door.typed(into: terminal.name).suffix(wanted.count).elementsEqual(wanted) }
             let all = door.typed(into: terminal.name), broken = all.contains(0x0A) || all.contains(0x0D)

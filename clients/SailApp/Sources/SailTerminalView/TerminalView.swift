@@ -64,6 +64,11 @@ public final class TerminalView: NSView {
     var focusingClick = false
     /// The right button's press went to the program, so its release does too.
     var rightReported = false
+    /// What of a pasteboard ⌘V takes: text, and whatever else the app's pane takes itself (`takes`).
+    public var pasteTypes: [NSPasteboard.PasteboardType] = [.string]
+    /// ⌘V asks this first: true once the app took the pasteboard itself (files, an image), and its
+    /// text is then not pasted. Nothing unless the app gives it.
+    public var takes: @MainActor (NSPasteboard) -> Bool = { _ in false }
     /// The menu a right-click or a control-click offers; none unless the app gives one.
     public var contextMenu: @MainActor () -> NSMenu? = { nil }
     /// The characters a link of the app's own takes in a row's text, given that text and the
