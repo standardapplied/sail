@@ -318,8 +318,9 @@ extension Driver {
                 await self.drawnAndCommitted()
                 await self.capture(.window(self.shell.window.windowNumber), to: file)
                 let last = list.rows.count - 1, inSight = list.rows.last.map { list.scroll.documentVisibleRect.contains($0.frame) } == true
-                walked.append(list.highlighted == last && inSight && bench.chatHoldsKeys)
-                seen.append("row \(list.highlighted.map { "\($0)" } ?? "none") of \(list.rows.count) highlighted, \(inSight ? "in sight" : "out of sight"), the list scrolled \(Int(list.scroll.documentVisibleRect.minY)) pt; \(self.whereKeysGo)")
+                let tall = Double(picker.popover.frame.height), tenRows = abs(tall - list.restingHeight - 2 * Popover.padding) < 0.5
+                walked.append(list.highlighted == last && inSight && tenRows && bench.chatHoldsKeys)
+                seen.append("row \(list.highlighted.map { "\($0)" } ?? "none") of \(list.rows.count) highlighted, \(inSight ? "in sight" : "out of sight"), the list \(Int(tall)) pt tall, \(tenRows ? "its ten rows whole" : "not its ten rows' height"), and scrolled \(Int(list.scroll.documentVisibleRect.minY)) pt; \(self.whereKeysGo)")
                 self.press("arrowDown", [])
             }
             return (taken && walked == [true, true], said + "; " + seen.joined(separator: " | "))

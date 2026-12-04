@@ -107,7 +107,7 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 | Rename something in place | TextField, row size, inside its row | a field the screen builds |
 | Write to an agent | ChatBox | |
 | Choose 2 to 4 values, all visible | Segments | radio buttons in a row |
-| Choose one value from a list | a pop-up Button that opens a Picker | a system pop-up menu; a custom list |
+| Choose one value from a list | a pop-up Button that opens a Picker: never more than ten whole rows of choices under the eyebrows and dividers over them, ending on a row's edge and scrolling past that | a system pop-up menu; a custom list; a height of a screen's own |
 | Tick several, or answer a question | option rows with Checks | a row with an accent edge |
 | Run a command on a thing | its ⋯ or a right-click: a system menu from the one builder | a custom-drawn menu |
 | Show a list of things to pick | Rows: tree 24, side 28, two-line 52 | a row height of your own |
