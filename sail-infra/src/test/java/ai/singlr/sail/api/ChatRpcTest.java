@@ -12,6 +12,7 @@ import static ai.singlr.sail.api.RpcChat.request;
 import static ai.singlr.sail.api.RpcChat.response;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.config.SyncConfig;
@@ -146,7 +147,8 @@ class ChatRpcTest {
               });
         });
     var session =
-        as("sam", () -> host.open("acme", "try", "claude-code", "default", false, true)).session();
+        as("sam", () -> host.open("acme", "try", "claude-code", "default", null, false, true))
+            .session();
 
     var sent = as("sam", () -> host.send(session, "What day is it?", null, null));
     opened.countDown();
@@ -169,6 +171,13 @@ class ChatRpcTest {
             "{\"jsonrpc\": \"2.0\", \"id\": \"ask-1\", \"result\": {\"outcome\": \"allow\"}}"),
         fake.written,
         "opened first, prompted once the session was named, answered by the request's id");
+    assertEquals(
+        "model is the name of one of the models this chat lists.",
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> as("sam", () -> host.answers().model(session, Map.of("model", "any"))))
+            .getMessage(),
+        "a harness that lists no models has none to choose");
     assertEquals(
         List.of(
             "message",

@@ -192,7 +192,9 @@ class ChatEdgesTest {
             () ->
                 as(
                     "ghost",
-                    () -> bench.host.open("acme", "try", "claude-code", "default", true, true)));
+                    () ->
+                        bench.host.open(
+                            "acme", "try", "claude-code", "default", null, true, true)));
 
     assertEquals("forbidden", refused.code());
   }

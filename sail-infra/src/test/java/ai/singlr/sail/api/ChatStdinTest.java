@@ -90,7 +90,7 @@ class ChatStdinTest {
   }
 
   private String chat() {
-    return as("sam", () -> host.open("acme", "try", "claude-code", "default", false, true))
+    return as("sam", () -> host.open("acme", "try", "claude-code", "default", null, false, true))
         .session();
   }
 

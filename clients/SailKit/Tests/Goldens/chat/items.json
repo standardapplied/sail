@@ -362,6 +362,39 @@
       "at": "2026-11-11T09:00:00.656Z",
       "seq": 32,
       "type": "signed_out"
+    },
+    {
+      "at": "2026-11-11T09:00:00.656Z",
+      "by": "dana",
+      "model": "swift",
+      "request": "req-2",
+      "seq": 33,
+      "type": "model_set"
+    },
+    {
+      "at": "2026-11-11T09:00:00.656Z",
+      "models": [
+        {
+          "about": "Fastest for quick answers",
+          "clipped": false,
+          "label": "Swift 2",
+          "name": "swift",
+          "resolved": "swift-2"
+        },
+        {
+          "clipped": false,
+          "label": "deep",
+          "name": "deep"
+        }
+      ],
+      "seq": 34,
+      "type": "models"
+    },
+    {
+      "at": "2026-11-11T09:00:00.656Z",
+      "model": "swift",
+      "seq": 35,
+      "type": "model_changed"
     }
   ]
 }

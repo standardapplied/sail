@@ -14,11 +14,12 @@ import java.util.regex.Pattern;
 
 /**
  * A harness a person chats with ({@link Harness#chat}): how a process of it is started for a chat
- * ({@link #argv}) and spoken with ({@link #wire}), the modes a person may choose, and what of its
- * own names a person is shown in a chat's items, in words no client has to know the harness to
- * read. It is handed a person's messages a turn at a time, asks that person before what its mode
- * does not allow, and says what it does; how it is written to and read, and where a turn begins and
- * ends, are its wire's alone, so a host knows nothing of them.
+ * ({@link #argv}) and spoken with ({@link #wire}), the modes a person may choose, the models too
+ * where it has any (its wire lists them, {@link ChatItem.Models}, and one that lists none has none
+ * to choose), and what of its own names a person is shown in a chat's items, in words no client has
+ * to know the harness to read. It is handed a person's messages a turn at a time, asks that person
+ * before what its mode does not allow, and says what it does; how it is written to and read, and
+ * where a turn begins and ends, are its wire's alone, so a host knows nothing of them.
  */
 public interface HarnessChat {
 
@@ -73,10 +74,10 @@ public interface HarnessChat {
   /**
    * One process's side of a chat's pipes, the only way a host speaks to the harness: the lines
    * written before any other, what each line it writes says, and the lines that hand it a message,
-   * stop its turn, change its mode and, through {@link Asked}, answer what it asked. A host writes
-   * each line whole, in the order it is given them, and calls a wire under its process's guard, one
-   * call at a time, so a wire keeps what its exchange needs between lines (an id it sent, a message
-   * held until its harness is ready) with no lock of its own.
+   * stop its turn, change its mode or its model and, through {@link Asked}, answer what it asked. A
+   * host writes each line whole, in the order it is given them, and calls a wire under its
+   * process's guard, one call at a time, so a wire keeps what its exchange needs between lines (an
+   * id it sent, a message held until its harness is ready) with no lock of its own.
    */
   interface Wire {
 
@@ -98,6 +99,15 @@ public interface HarnessChat {
 
     /** The line that puts the process in {@code mode} between turns, asked as {@code id}. */
     String mode(String id, String mode);
+
+    /**
+     * The line that puts the process on {@code model} between turns, asked as {@code id}: one of
+     * the models the harness listed ({@link ChatItem.Models}), by its name there. Its harness then
+     * says the chat is on it ({@link ChatItem.ModelChanged}) or refuses it ({@link
+     * ChatItem.Refused}). Never called for a harness that lists no models, which has none to
+     * choose.
+     */
+    String model(String id, String model);
   }
 
   /**
@@ -125,7 +135,13 @@ public interface HarnessChat {
 
     private static final Pattern SAFE_MODE = Pattern.compile("[A-Za-z][A-Za-z0-9_-]{0,63}");
 
-    private static final Pattern SAFE_MODEL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:\\[\\]-]*");
+    private static final Pattern SAFE_MODEL =
+        Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:\\[\\]-]{0,63}");
+
+    /** Whether {@code name} is a model's name a launch may pass on: never one read as an option. */
+    public static boolean isModel(String name) {
+      return name != null && SAFE_MODEL.matcher(name).matches();
+    }
 
     /**
      * @throws IllegalArgumentException for a mode that is not a mode's name, a model that is not a
@@ -138,7 +154,7 @@ public interface HarnessChat {
         throw new IllegalArgumentException(
             "A chat's mode is a mode's name, such as 'default' or 'acceptEdits'.");
       }
-      if (model != null && !SAFE_MODEL.matcher(model).matches()) {
+      if (model != null && !isModel(model)) {
         throw new IllegalArgumentException(
             "A chat's model is a model's name, such as 'sonnet' or 'claude-sonnet-5-5'.");
       }

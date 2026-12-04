@@ -184,6 +184,16 @@ public final class ChatStore {
         params.toArray());
   }
 
+  /** The chat's last item of {@code kind}, read through its items of that kind alone. */
+  public Optional<Item> last(String session, String kind) {
+    return db.queryOne(
+        "SELECT seq, kind, payload, at FROM chat_items WHERE session = ? AND kind = ?"
+            + " ORDER BY seq DESC LIMIT 1",
+        ChatStore::item,
+        session,
+        kind);
+  }
+
   /**
    * The chat's first item of {@code kind} that carries the id its client made, {@code clientId}:
    * read from its log, through the chat's items of that kind alone.

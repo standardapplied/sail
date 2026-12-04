@@ -145,6 +145,21 @@
     "allRecordComponents": true
   },
   {
+    "name": "ai.singlr.sail.engine.ChatItem$Model",
+    "allDeclaredMethods": true,
+    "allRecordComponents": true
+  },
+  {
+    "name": "ai.singlr.sail.engine.ChatItem$ModelChanged",
+    "allDeclaredMethods": true,
+    "allRecordComponents": true
+  },
+  {
+    "name": "ai.singlr.sail.engine.ChatItem$Models",
+    "allDeclaredMethods": true,
+    "allRecordComponents": true
+  },
+  {
     "name": "ai.singlr.sail.engine.ChatItem$Permission",
     "allDeclaredMethods": true,
     "allRecordComponents": true
@@ -236,6 +251,11 @@
   },
   {
     "name": "ai.singlr.sail.engine.ChatWire$ModeSet",
+    "allDeclaredMethods": true,
+    "allRecordComponents": true
+  },
+  {
+    "name": "ai.singlr.sail.engine.ChatWire$ModelSet",
     "allDeclaredMethods": true,
     "allRecordComponents": true
   },

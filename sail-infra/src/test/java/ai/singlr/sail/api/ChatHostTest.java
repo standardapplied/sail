@@ -115,7 +115,7 @@ class ChatHostTest {
                       who,
                       () ->
                           bench.host.open(
-                              project, workspace, "claude-code", "default", false, true)));
+                              project, workspace, "claude-code", "default", null, false, true)));
       var pty =
           assertThrows(
               Remedied.Io.class,
@@ -139,7 +139,7 @@ class ChatHostTest {
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
   void aPersonWhoSignsInInsideOpensAChatWithNoStoredLogin() {
     var session =
-        as("tom", () -> bench.host.open("acme", "tom", "claude-code", "default", true, true))
+        as("tom", () -> bench.host.open("acme", "tom", "claude-code", "default", null, true, true))
             .session();
 
     assertTrue(bench.store.find(session).orElseThrow().inside());
@@ -154,7 +154,8 @@ class ChatHostTest {
             () ->
                 as(
                     "sam",
-                    () -> bench.host.open("acme", "try", "codex", "full-access", false, true)));
+                    () ->
+                        bench.host.open("acme", "try", "codex", "full-access", null, false, true)));
     var risky =
         assertThrows(
             IllegalArgumentException.class,
@@ -163,7 +164,7 @@ class ChatHostTest {
                     "sam",
                     () ->
                         bench.host.open(
-                            "acme", "try", "claude-code", "bypassPermissions", false, true)));
+                            "acme", "try", "claude-code", "bypassPermissions", null, false, true)));
 
     assertEquals("Codex CLI has no chat form; start it in a terminal.", codex.getMessage());
     assertEquals(
@@ -328,7 +329,7 @@ class ChatHostTest {
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
   void aTurnOnItsPersonsOwnSignInThatFindsNoneIsSignedOutAndTheSameProcessTakesTheNext() {
     var session =
-        as("sam", () -> bench.host.open("acme", "try", "claude-code", "default", true, true))
+        as("sam", () -> bench.host.open("acme", "try", "claude-code", "default", null, true, true))
             .session();
     bench.send(session, "hi");
     bench.says(INIT, NOT_LOGGED_IN);
@@ -921,7 +922,10 @@ class ChatHostTest {
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
   void aModeSaidThatALaunchMayNotPassOnResumesInTheFirstChatMode() {
     var session =
-        as("sam", () -> bench.host.open("acme", "try", "claude-code", "acceptEdits", false, true))
+        as(
+                "sam",
+                () ->
+                    bench.host.open("acme", "try", "claude-code", "acceptEdits", null, false, true))
             .session();
     bench.send(session, "hi");
     var fake =

@@ -139,6 +139,28 @@ class ChatItemTest {
   }
 
   @Test
+  void aModelsWordsAreClippedAndItSaysSo() {
+    var label = "l".repeat(LiveStream.SUMMARY_CODE_POINTS);
+    var whole = new ChatItem.Model("m", label, label, NAME, false);
+
+    assertFalse(whole.clipped());
+    assertEquals(
+        List.of(
+            new ChatItem.Model("m", label, label, NAME, true),
+            new ChatItem.Model("m", label, label, NAME, true),
+            new ChatItem.Model("m", label, label, NAME, true)),
+        List.of(
+            new ChatItem.Model("m", label + "x", label, NAME, false),
+            new ChatItem.Model("m", label, label + "x", NAME, false),
+            new ChatItem.Model("m", label, label, over(NAME), false)));
+    assertFalse(new ChatItem.Model("m", "m", null, null, false).clipped());
+    var listed = new ArrayList<>(List.of(whole));
+    var models = new ChatItem.Models(listed);
+    listed.clear();
+    assertEquals(List.of(whole), models.models());
+  }
+
+  @Test
   void textAtItsBoundIsWholeAndUnmarked() {
     assertEquals(CONTENT, new Detail.Command(CONTENT, false, false).line());
     assertFalse(new Detail.Command(CONTENT, false, false).clipped());

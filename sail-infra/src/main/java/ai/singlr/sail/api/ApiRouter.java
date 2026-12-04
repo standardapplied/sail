@@ -259,6 +259,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
         route(POST, SESSION + "/chat/requests/{request}", enterWorkspace, this::answerChat),
         route(POST, SESSION + "/chat:interrupt", enterWorkspace, this::interruptChat),
         route(PUT, SESSION + "/chat/mode", enterWorkspace, this::setChatMode),
+        route(PUT, SESSION + "/chat/model", enterWorkspace, this::setChatModel),
         route(Route.ANY, "/v1/sessions/{rest...}", unserved, ApiRouter::absent),
         route(GET, "/v1/runs", reads, this::runs),
         route(
@@ -826,9 +827,10 @@ public final class ApiRouter implements HttpHandler, RouteTable {
   }
 
   /**
-   * {@code POST …/workspaces/{w}/chats} with {@code {"harness", "mode", "inside"}}: a chat of the
-   * caller's in their workspace, started as a pty agent is; a harness with no chat is sent to a
-   * terminal only where this runner has its door.
+   * {@code POST …/workspaces/{w}/chats} with {@code {"harness", "mode", "inside"}} and, where the
+   * person chose one for the harness before, {@code "model"}: a chat of the caller's in their
+   * workspace, started as a pty agent is; a harness with no chat is sent to a terminal only where
+   * this runner has its door.
    */
   private ApiResponse openChat(Call call) throws IOException {
     var body = call.body();
@@ -843,6 +845,7 @@ public final class ApiRouter implements HttpHandler, RouteTable {
                 call.param("workspace"),
                 text(body, "harness"),
                 text(body, "mode"),
+                text(body, "model"),
                 inside,
                 terminal.isPresent()));
   }
@@ -896,6 +899,11 @@ public final class ApiRouter implements HttpHandler, RouteTable {
   /** {@code POST /v1/sessions/{id}/chat:interrupt}: the open turn stopped. */
   private ApiResponse interruptChat(Call call) {
     return ApiResponse.ok(operations.chats().answers().interrupt(call.param("session")));
+  }
+
+  /** {@code PUT /v1/sessions/{id}/chat/model} with {@code {"model"}}, between turns. */
+  private ApiResponse setChatModel(Call call) throws IOException {
+    return ApiResponse.ok(operations.chats().answers().model(call.param("session"), call.body()));
   }
 
   /** {@code PUT /v1/sessions/{id}/chat/mode} with {@code {"mode"}}, between turns. */

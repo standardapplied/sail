@@ -5,6 +5,7 @@
 
 package ai.singlr.sail.api;
 
+import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.Harnesses;
@@ -21,12 +22,12 @@ import java.util.function.Supplier;
 
 /**
  * What a chat's person tells its agent besides a message: an answer to a request it made, a stop of
- * its turn, and a change of its mode. Each reaches the chat only through its host's {@link Held}
- * seam, the chat's lock and the process its host holds for it, if any, so nothing here starts a
- * process or waits on one; each decides under the process's monitor, inside the chat's lock, as the
- * host's own writers do, and waits for what it wrote once the lock is let go. An answer reaches its
- * request once: only a request its process holds is answered, and every other is refused from what
- * the log says of it.
+ * its turn, and a change of its mode or its model. Each reaches the chat only through its host's
+ * {@link Held} seam, the chat's lock and the process its host holds for it, if any, so nothing here
+ * starts a process or waits on one; each decides under the process's monitor, inside the chat's
+ * lock, as the host's own writers do, and waits for what it wrote once the lock is let go. An
+ * answer reaches its request once: only a request its process holds is answered, and every other is
+ * refused from what the log says of it.
  */
 final class ChatAnswers {
 
@@ -151,11 +152,43 @@ final class ChatAnswers {
           var harness = Harnesses.of(chat.harness());
           Harness.Mode.named(harness.chat().orElseThrow().modes(), mode, harness.displayName());
           if (process != null) {
-            var logged = new Logged(process.setMode(mode, by, turnOpen(harness)));
+            var logged = new Logged(process.setMode(mode, by, turnOpen(harness, "mode")));
             return () -> written(process, logged);
           }
           log.said(null, mode);
           var logged = new Logged(log.log(new ChatWire.ModeSet(mode, null, by)));
+          return () -> logged;
+        });
+  }
+
+  /**
+   * Puts the caller's chat {@code session} on the model {@code body} names, one of those its
+   * harness last listed for it, between turns: asked of the process that holds it, or, with none,
+   * kept as the model the next one starts on. A chat whose harness listed none takes none. Answers
+   * the seq it was logged as.
+   */
+  Mappable model(String session, Map<String, Object> body) {
+    if (!Set.of("model").containsAll(body.keySet())) {
+      throw new IllegalArgumentException("A change of model names only its model.");
+    }
+    var by = Actor.current().handle();
+    return held.under(
+        session,
+        (chat, log, process) -> {
+          if (chat.ended()) {
+            throw ended(chat, "change of model");
+          }
+          if (!(body.get("model") instanceof String model) || !log.models().contains(model)) {
+            throw new IllegalArgumentException(
+                "model is the name of one of the models this chat lists.");
+          }
+          if (process != null) {
+            var harness = Harnesses.of(chat.harness());
+            var logged = new Logged(process.setModel(model, by, turnOpen(harness, "model")));
+            return () -> written(process, logged);
+          }
+          var logged = new Logged(log.log(new ChatWire.ModelSet(model, null, by)));
+          log.log(new ChatItem.ModelChanged(model));
           return () -> logged;
         });
   }
@@ -268,10 +301,12 @@ final class ChatAnswers {
         "Make a new client_id for each new message.");
   }
 
-  private static ApiException turnOpen(Harness harness) {
+  private static ApiException turnOpen(Harness harness, String what) {
     return new ApiException(
         ErrorCode.TURN_OPEN,
         harness.displayName()
-            + " is working on a turn; change its mode when the turn ends, or stop it first.");
+            + " is working on a turn; change its "
+            + what
+            + " when the turn ends, or stop it first.");
   }
 }

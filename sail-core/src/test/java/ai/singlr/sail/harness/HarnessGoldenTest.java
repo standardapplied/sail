@@ -571,6 +571,13 @@ class HarnessGoldenTest {
             .argv(new HarnessChat.Launch("default", "claude-opus-5-5[1m]", null))
             .subList(11, 13),
         "one argument, never a shell's pattern: the argv is run as a list");
+    assertEquals(
+        List.of(true, false, false),
+        List.of(
+            HarnessChat.Launch.isModel("m".repeat(64)),
+            HarnessChat.Launch.isModel("m".repeat(65)),
+            HarnessChat.Launch.isModel(null)),
+        "a model's name is short: a harness's list holds only names a launch may pass on");
   }
 
   @Test

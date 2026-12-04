@@ -1174,6 +1174,7 @@ public final class LiveMembers implements RoomWakeReactor.Live, AutoCloseable {
             LiveStream.Step.Shown _,
             LiveStream.Step.Status _,
             LiveStream.Step.Unreadable _,
+            LiveStream.Step.Done _,
             LiveStream.Step.Other _ -> {}
       }
     }

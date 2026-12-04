@@ -1,15 +1,18 @@
 import Foundation
 
-/// The agent a chat opens with: its harness, the chat mode it starts in, and whether it signs in
-/// inside instead of with the person's stored key.
+/// The agent a chat opens with: its harness, the chat mode it starts in, the model the person last
+/// chose for that harness (nil for the harness's own), and whether it signs in inside instead of
+/// with the person's stored key.
 public struct ChatAgent: Encodable, Equatable, Sendable {
     public let harness: String
     public let mode: String
+    public let model: String?
     public let inside: Bool
 
-    public init(harness: String, mode: String, inside: Bool) {
+    public init(harness: String, mode: String, model: String? = nil, inside: Bool) {
         self.harness = harness
         self.mode = mode
+        self.model = model
         self.inside = inside
     }
 }
@@ -25,7 +28,7 @@ public struct ChatSent: Decodable, Equatable, Sendable {
     public let queued: Bool
 }
 
-/// What a chat logged for an answer or a change of mode: its seq.
+/// What a chat logged for an answer or a change of mode or model: its seq.
 public struct ChatLogged: Decodable, Equatable, Sendable {
     public let seq: Int64
 }
@@ -124,6 +127,11 @@ extension Endpoint where Response == ChatLogged {
     /// Puts the caller's chat `session` in `mode`, one of its harness's chat modes, between turns.
     public static func setMode(_ mode: String, chat session: String) throws(SailError) -> Self {
         Self(.put, Route.chat(session) + ["mode"], body: try SailJSON.encode(["mode": mode]))
+    }
+
+    /// Puts the caller's chat `session` on `model`, one its harness listed for it, between turns.
+    public static func setModel(_ model: String, chat session: String) throws(SailError) -> Self {
+        Self(.put, Route.chat(session) + ["model"], body: try SailJSON.encode(["model": model]))
     }
 }
 

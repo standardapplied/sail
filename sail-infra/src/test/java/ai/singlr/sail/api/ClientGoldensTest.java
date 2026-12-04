@@ -483,6 +483,7 @@ class ClientGoldensTest {
           dana,
           Map.of("value", reposAtOnePath()));
       box.recordChatSentAgain(http, dana);
+      box.recordChatModel(http, dana);
 
       assertAll(
           () -> GoldenFiles.check(GOLDENS.resolve("http"), http),
@@ -711,7 +712,14 @@ class ClientGoldensTest {
             "Sail could not hand over your login.", new LoginOutcome.Undelivered(), false),
         new ChatItem.Failed("The model stopped.", null, false),
         new ChatItem.TurnEnded(null, 100, 20, 900),
-        new ChatItem.SignedOut());
+        new ChatItem.SignedOut(),
+        new ChatWire.ModelSet("swift", "req-2", "dana"),
+        new ChatItem.Models(
+            List.of(
+                new ChatItem.Model(
+                    "swift", "Swift 2", "Fastest for quick answers", "swift-2", false),
+                new ChatItem.Model("deep", "deep", null, null, false))),
+        new ChatItem.ModelChanged("swift"));
   }
 
   /** {@code value} as a golden holds it: its keys sorted, one to a line. */
@@ -2208,10 +2216,57 @@ class ClientGoldensTest {
     }
 
     /**
+     * Records what a person's choice of model leaves in a chat's log: a chat opened on the model
+     * she chose before, the models its harness then lists, a model that list does not hold refused,
+     * and one it holds set between turns. Recorded after every other chat, so the ids it makes
+     * rename none another golden holds.
+     */
+    void recordChatModel(Map<String, String> goldens, String dana) throws Exception {
+      Acting.system(
+          () ->
+              new ProjectStore(db)
+                  .upsert(
+                      TestDefinitions.yaml(
+                          "name: harbor\nagent:\n  type: claude-code\n  install: [claude-code]\n")));
+      lists(workspace("berth", "Running", "dana", idOf("dana")));
+      @SuppressWarnings("unchecked")
+      var listed =
+          (String)
+              ((Map<String, Object>) Recorded.parsed("17a-set-model", 1).get("request"))
+                  .get("model");
+      var opened =
+          record(
+              goldens,
+              "chat-opened-on-model",
+              "POST",
+              "/v1/projects/" + PROJECT + "/workspaces/berth/chats",
+              dana,
+              Map.of(
+                  "harness", "claude-code", "mode", "default", "model", listed, "inside", false));
+      var session = "/v1/sessions/" + opened.get("session");
+      var model = session + "/chat/model";
+      send("POST", session + "/chat/messages", dana, Map.of("text", "hi"));
+      said(
+          Recorded.line("17-initialize-models", 2),
+          Recorded.line("04b-set-permission-mode-and-background-task", 148),
+          Recorded.line("02b-relay-stdio", 138));
+      record(
+          goldens,
+          "refusal-chat-model-not-listed",
+          "PUT",
+          model,
+          dana,
+          Map.of("model", "not-listed"));
+      record(goldens, "chat-model-set", "PUT", model, dana, Map.of("model", listed));
+      record(goldens, "chat-items-model", "GET", session + "/chat?after=0", dana, null);
+      Acting.system(() -> new ProjectStore(db).upsert(HARBOR));
+    }
+
+    /**
      * Records a message dana sends under the id her client made for it, and sends again under that
      * id, answered as the first time with nothing logged; her chat's log, its one message carrying
      * the id; an id that is no UUID, and one the chat took for other words, refused; then the turn
-     * Claude Code takes for it, and one it begins itself, said so as it begins. Recorded last, so
+     * Claude Code takes for it, and one it begins itself, said so as it begins. Recorded late, so
      * the ids it makes rename none another golden holds; then a message with attachments ({@link
      * #attached}).
      */

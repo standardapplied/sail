@@ -7,6 +7,8 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.engine.AgentProcess;
+import ai.singlr.sail.harness.HarnessChat;
+import ai.singlr.sail.harness.Harnesses;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -163,9 +165,30 @@ final class FakeAgentProcess implements AgentProcess {
 
     private static final long PATIENCE_SECONDS = 20;
 
+    private static final String OPENING =
+        Harnesses.of("claude-code")
+            .chat()
+            .orElseThrow()
+            .wire(new HarnessChat.Launch("default", null, null))
+            .opening()
+            .getFirst();
+
     final String runId;
     private final String pidFile;
     final List<String> written = new CopyOnWriteArrayList<>();
+
+    /**
+     * Claude Code's opening as the process was written it, kept apart from {@link #written}: every
+     * process of its chat is written it first, so a test of what a message, an answer or a stop
+     * writes names only that. It is taken however the test left the process's stdin, broken or
+     * unread from its start: the line such a test means to fail is the first it hands, which would
+     * else race the opening its writer hands before it.
+     */
+    final List<String> opening = new CopyOnWriteArrayList<>();
+
+    /** How many lines the process had been written when its opening came: none, it being first. */
+    volatile int writtenBeforeItsOpening;
+
     final List<Signal> signals = new CopyOnWriteArrayList<>();
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition moved = lock.newCondition();
@@ -462,6 +485,11 @@ final class FakeAgentProcess implements AgentProcess {
     public void write(String line) throws IOException {
       if (endedUnwrapped()) {
         throw new IOException("Broken pipe");
+      }
+      if (OPENING.equals(line)) {
+        writtenBeforeItsOpening = written.size();
+        opening.add(line);
+        return;
       }
       if (stdinBroken) {
         exits(1);

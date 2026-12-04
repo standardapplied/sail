@@ -20,6 +20,15 @@ public struct ChatModel: Sendable {
     /// Stop was asked, until the turn closes.
     public private(set) var stopping = false
     public private(set) var mode: String?
+    /// The models the chat's harness last listed for its sign-in: none where it lists none, which
+    /// has none to choose.
+    public private(set) var models: [ChatItem.Model] = []
+    /// The model in force: the one last chosen, by its name among ``models``, else the one the
+    /// harness last said a turn ran on.
+    public private(set) var model: String?
+    /// Why the harness did not take the model last asked for, in its words, until another is asked
+    /// for or a message said.
+    public private(set) var modelRefused: String?
     /// The last turn was begun by the agent itself, not by a message of the person's.
     public private(set) var selfStarted = false
     public private(set) var session: ChatItem.Session?
@@ -45,9 +54,8 @@ public struct ChatModel: Sendable {
     private var drawnRows = 0
     private var endings: [ChatItemType] = []
     private var requests: [String: Int] = [:]
-    /// The changes of mode asked of the chat's process, in order, each with the mode before it,
-    /// until each answers.
-    private var modesAsked: [(request: String, before: String?)] = []
+    private var modesAsked = Asked()
+    private var modelsAsked = Asked()
     var tools: [String: Slot] = [:]
     private var sends = 0
     private var spoke = false
@@ -222,12 +230,29 @@ public struct ChatModel: Sendable {
         if row < drawnRows { changed.insert(row) }
     }
 
-    /// A change of mode refused: the mode before it is in force again or, while a later change
-    /// waits, the mode that later change goes back to if it is refused too.
-    private mutating func refuseMode(_ id: String?) {
-        guard let at = modesAsked.firstIndex(where: { $0.request == id }) else { return }
-        let before = modesAsked.remove(at: at).before
-        if at < modesAsked.count { modesAsked[at].before = before } else { mode = before }
+    /// The changes of one kind (a mode, a model) asked of the chat's process, in order, each with
+    /// what was in force before it, until each answers.
+    private struct Asked: Sendable {
+        private var waiting: [(request: String, before: String?)] = []
+
+        /// A change asked as `request` over `before`; one asked of no process waits for no answer,
+        /// and none before it matters.
+        mutating func ask(_ request: String?, over before: String?) {
+            if let request { waiting.append((request, before)) } else { waiting = [] }
+        }
+
+        mutating func settle() {
+            waiting = []
+        }
+
+        /// Whether `id` is one of these, refused: what was before it is `inForce` again or, while
+        /// a later change waits, what that later change goes back to if it is refused too.
+        mutating func refuse(_ id: String?, _ inForce: inout String?) -> Bool {
+            guard let at = waiting.firstIndex(where: { $0.request == id }) else { return false }
+            let before = waiting.remove(at: at).before
+            if at < waiting.count { waiting[at].before = before } else { inForce = before }
+            return true
+        }
     }
 
     private mutating func apply(_ item: ChatItem) {
@@ -243,17 +268,30 @@ public struct ChatModel: Sendable {
         case let .answered(answered): close(answered.request, .answered(answered))
         case let .withdrawn(withdrawn): close(withdrawn.id, .withdrawn)
         case let .modeSet(set):
-            if let request = set.request { modesAsked.append((request, mode)) } else { modesAsked = [] }
+            modesAsked.ask(set.request, over: mode)
             mode = set.mode
         case let .modeChanged(changed):
-            modesAsked = []
+            modesAsked.settle()
             mode = changed.mode
+        case let .modelSet(set):
+            modelsAsked.ask(set.request, over: model)
+            model = set.model
+            modelRefused = nil
+        case let .modelChanged(changed):
+            modelsAsked.settle()
+            model = changed.model
+        case let .models(listed): models = listed.models
         case let .refused(refused):
-            refuseMode(refused.id)
-            draw(item)
+            if modelsAsked.refuse(refused.id, &model) {
+                modelRefused = refused.words
+            } else {
+                _ = modesAsked.refuse(refused.id, &mode)
+                draw(item)
+            }
         case let .session(session):
             self.session = session
             mode = session.mode ?? mode
+            if let said = session.model, models.first(where: { $0.name == model })?.resolved != said { model = said }
         case .text, .tool:
             turnOpen = true
             draw(item)
@@ -277,6 +315,7 @@ public struct ChatModel: Sendable {
     }
 
     private mutating func said(_ message: ChatItem.Message, _ item: ChatItem) {
+        modelRefused = nil
         if !spoke { title = Self.title(message.text) }
         spoke = true
         if let at = outgoing.firstIndex(where: { $0.seq == item.seq }) {

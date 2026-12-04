@@ -492,6 +492,37 @@ import Testing
         conversation.stopFollowing()
     }
 
+    /// The models a harness lists are the chat's to choose from; one asked for is in force at once
+    /// and stays through a turn that names the model it stands for; one the harness refuses goes
+    /// back to the one before, in the harness's words and with no row, until a message is said; a
+    /// turn that ran on another model says that one.
+    @Test func aModelAskedForIsInForceUntilTheHarnessRefusesItInItsWords() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 19)
+        let (watched, _) = Self.following(desk)
+        let conversation = watched.conversation
+        await watched.until { $0.model.last == 19 }
+        #expect(conversation.model.models.isEmpty, "a chat whose harness listed no models has none to choose")
+        try desk.append("models", to: six)
+        try desk.append("model_set", to: six, ["model": "swift", "request": "m-1"])
+        await watched.until { $0.model.last == 21 }
+        #expect(conversation.model.models.map(\.name) == ["swift", "deep"] && conversation.model.model == "swift")
+        try desk.append("model_changed", to: six, ["model": "swift"])
+        try desk.append("session", to: six, ["model": "swift-2"])
+        try desk.append("model_set", to: six, ["model": "deep", "request": "m-2"])
+        await watched.until { $0.model.last == 24 }
+        #expect(conversation.model.model == "deep" && conversation.model.modelRefused == nil)
+        let rows = conversation.model.rows.count, refused = "Model 'deep' not found"
+        try desk.append("refused", to: six, ["id": "m-2", "words": refused])
+        await watched.until { $0.model.last == 25 }
+        #expect(conversation.model.model == "swift", "a turn on the model the choice stands for keeps the choice")
+        #expect(conversation.model.modelRefused == refused && conversation.model.rows.count == rows)
+        try desk.append("message", to: six)
+        try desk.append("session", to: six, ["model": "other"])
+        await watched.until { $0.model.last == 27 }
+        #expect(conversation.model.modelRefused == nil && conversation.model.model == "other")
+        conversation.stopFollowing()
+    }
+
     /// Two changes of mode asked one after the other, both refused, leave the mode in force before
     /// them; the later refused first, the same.
     @Test(arguments: [false, true]) func twoRefusedModesGoBackToTheModeInForce(laterFirst: Bool) async throws {

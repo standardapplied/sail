@@ -140,7 +140,7 @@ class ChatListingTest {
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
   void aTurnThatFoundTheSignInMissingNeedsThePerson() {
     var session =
-        as("sam", () -> bench.host.open("acme", "try", "claude-code", "default", true, true))
+        as("sam", () -> bench.host.open("acme", "try", "claude-code", "default", null, true, true))
             .session();
     bench.send(session, "hi");
     bench.says(INIT, NOT_LOGGED_IN);
@@ -380,7 +380,7 @@ class ChatListingTest {
   void aChatIsListedToItsOpenerAloneInItsOwnWorkspace() {
     var sams = bench.samsChat();
     var toms =
-        as("tom", () -> bench.host.open("acme", "tom", "claude-code", "default", true, true))
+        as("tom", () -> bench.host.open("acme", "tom", "claude-code", "default", null, true, true))
             .session();
     var tomId = bench.fdes.byHandle("tom").orElseThrow().id();
     var at = Instant.parse("2026-11-27T09:00:00Z");

@@ -153,6 +153,13 @@ public final class ChatWire {
    */
   public record ModeSet(String mode, String request, String by) implements Own {}
 
+  /**
+   * The person {@code by} chose {@code model} for the chat, one its harness listed, asked of its
+   * process as {@code request}, or, with no process to ask (null), kept as the model the next one
+   * starts on.
+   */
+  public record ModelSet(String model, String request, String by) implements Own {}
+
   private ChatWire() {}
 
   /**

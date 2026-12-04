@@ -1048,5 +1048,22 @@ class LiveChatTest {
         "mode must not be blank.",
         assertThrows(IllegalArgumentException.class, () -> LiveChat.setMode("m1", null))
             .getMessage());
+    assertEquals(
+        "model must not be blank.",
+        assertThrows(IllegalArgumentException.class, () -> LiveChat.setModel("m1", " "))
+            .getMessage());
+  }
+
+  @Test
+  void theOpeningAndAChangeOfModelAreWrittenAsRecorded() {
+    @SuppressWarnings("unchecked")
+    var asked = (Map<String, Object>) Recorded.parsed("17a-set-model", 1).get("request");
+
+    assertWritten("17-initialize-models", 1, LiveChat.initialize("i1"));
+    assertWritten("17a-set-model", 1, LiveChat.setModel("m1", (String) asked.get("model")));
+    assertEquals(
+        List.of(),
+        LiveChat.items(LiveStream.read(Recorded.line("17a-set-model", 2)), CLAUDE_CODE),
+        "a request done says nothing a person is shown");
   }
 }

@@ -1,0 +1,1 @@
+{"type":"control_response","response":{"subtype":"error","request_id":"m2","error":"Model 'bogus-model-9' not found","error_code":"not_found","model":"claude-haiku-5-5"}}

@@ -1,0 +1,16 @@
+{
+  "request": {
+    "body": {
+      "model": "haiku"
+    },
+    "method": "PUT",
+    "path": "/v1/sessions/00000000-0000-7000-8000-000000000025/chat/model"
+  },
+  "response": {
+    "body": {
+      "schema_version": 1,
+      "seq": 6
+    },
+    "status": 200
+  }
+}
