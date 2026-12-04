@@ -113,17 +113,17 @@ import Testing
     /// the strip across the title row, its first tab `tabsIn` past the card's leading edge; a click
     /// on a tab chooses it, as the workbench answers one.
     static func scene(_ look: Look, tabs: Int, direction: NSUserInterfaceLayoutDirection) throws -> (host: NSView, strip: TabStrip, card: NSView) {
-        let width = 1000.0, height = 120.0, side = Rail.width + ShellApp.cardMargin
+        let width = 1000.0, height = 120.0, side = Rail.width + Look.cardMargin
         let host = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor(look.chrome).cgColor
-        let card = NSView(frame: NSRect(x: direction == .rightToLeft ? ShellApp.cardMargin : side, y: ShellApp.cardMargin, width: width - side - ShellApp.cardMargin, height: height - ShellApp.bandHeight - ShellApp.cardMargin))
+        let card = NSView(frame: NSRect(x: direction == .rightToLeft ? Look.cardMargin : side, y: Look.cardMargin, width: width - side - Look.cardMargin, height: height - ShellApp.bandHeight - Look.cardMargin))
         card.wantsLayer = true
         card.layer?.backgroundColor = NSColor(look.canvas).cgColor
         card.layer?.cornerRadius = Look.Corner.control
         host.addSubview(card)
         CardEdge(look: look).place(around: card, in: host)
-        let strip = TabStrip(look: look, mono: try LabelFont(directory: LookTests.fonts))
+        let strip = TabStrip(look: look)
         strip.userInterfaceLayoutDirection = direction
         strip.frame = NSRect(x: 0, y: height - ShellApp.titleRow, width: width, height: ShellApp.titleRow)
         strip.leading = (direction == .rightToLeft ? width - Double(card.frame.maxX) : Double(card.frame.minX)) + ShellApp.tabsIn
@@ -248,7 +248,7 @@ import Testing
         for (direction, card, buttons, start) in windows {
             let rightToLeft = direction == .rightToLeft, label = "\(name) \(scale)x \(rightToLeft ? "rtl" : "ltr, the accessory at \(start)")"
             let fit = ShellApp.stripFit(card: card, buttons: buttons, start: start, width: width, rightToLeft: rightToLeft)
-            let strip = TabStrip(look: look, mono: try LabelFont(directory: LookTests.fonts))
+            let strip = TabStrip(look: look)
             strip.userInterfaceLayoutDirection = direction
             strip.frame = NSRect(x: start, y: 0, width: fit.end - start, height: ShellApp.titleRow)
             strip.leading = fit.leading
@@ -354,7 +354,7 @@ import Testing
     /// and the tab that needs you in view, the count has no dot, either way.
     @Test func theCountHasNoDotForATabThatNeedsYouInView() throws {
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
-            let strip = TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+            let strip = TabStrip(look: .light)
             strip.userInterfaceLayoutDirection = direction
             strip.frame = NSRect(x: 0, y: 0, width: Double(ShellApp.leastFrame.width) - 86, height: ShellApp.titleRow)
             var items = TitleBarAndMarkTests.items(4)
@@ -372,7 +372,7 @@ import Testing
     @Test func theCountKeepsItsNumberBesideItsDot() throws {
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             for tabs in [4, 100] {
-                let strip = TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+                let strip = TabStrip(look: .light)
                 strip.userInterfaceLayoutDirection = direction
                 strip.frame = NSRect(x: 0, y: 0, width: Double(ShellApp.leastFrame.width) - 86, height: ShellApp.titleRow)
                 var items = TitleBarAndMarkTests.items(tabs)
@@ -392,10 +392,9 @@ import Testing
     /// three digits, and the tabs give up those 15 pt; that tab chosen and scrolled into view takes
     /// the dot and the 15 pt away again. At the least window and CI's 1024 pt one, both directions.
     @Test func theCountIsWiderOnlyForItsDot() throws {
-        let mono = try LabelFont(directory: LookTests.fonts)
         for (window, tabs) in [(Double(ShellApp.leastFrame.width), 4), (1024, 12)] {
             for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
-                let strip = TabStrip(look: .light, mono: mono), label = "\(window) pt, \(direction == .rightToLeft ? "right to left" : "left to right")"
+                let strip = TabStrip(look: .light), label = "\(window) pt, \(direction == .rightToLeft ? "right to left" : "left to right")"
                 strip.userInterfaceLayoutDirection = direction
                 strip.frame = NSRect(x: 0, y: 0, width: window - 86, height: ShellApp.titleRow)
                 var items = TitleBarAndMarkTests.items(tabs)
@@ -423,14 +422,14 @@ import Testing
     /// you, the third selected at the end and the first needing you, then the dot going away; both
     /// directions.
     @Test func aTabStartingToNeedYouKeepsTheSelectedTabInView() throws {
-        let mono = try LabelFont(directory: LookTests.fonts), start = 72.0
+        let start = 72.0
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             for (selected, from, needing) in [(5, 0, 6), (5, 0, 7), (2, 7, 0)] {
-                let strip = TabStrip(look: .light, mono: mono)
+                let strip = TabStrip(look: .light)
                 let label = "\(direction == .rightToLeft ? "right to left" : "left to right"), tab \(selected) selected from \(from), tab \(needing) needing you"
                 strip.userInterfaceLayoutDirection = direction
                 strip.frame = NSRect(x: 0, y: 0, width: 1024 - start, height: ShellApp.titleRow)
-                strip.leading = Rail.width + ShellApp.cardMargin + ShellApp.tabsIn - start
+                strip.leading = Rail.width + Look.cardMargin + ShellApp.tabsIn - start
                 var items = TitleBarAndMarkTests.items(8)
                 for chosen in [from, selected] {
                     strip.show(items, selected: items[chosen].id)
@@ -452,17 +451,17 @@ import Testing
         }
     }
 
-    /// T7: the needs-you dot stands 6 pt before the count's number, as the page draws it, drawn and
+    /// T7: the needs-you dot stands 4 pt before the count's number, as the page draws it, drawn and
     /// measured: on the count in a window of 1 and of 2 pixels a point, drawn offscreen at 4 pixels
     /// a point, from the dot's core (its error ink, whole) to the number's nearest ink is 6 pt and
     /// the digit's own side bearing, within half a point, and the dot is on the number's leading
     /// side; both looks, both directions, two and three digits.
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
-    func theCountsDotStandsSixPointsBeforeItsNumber(_ named: (String, Look), _ scale: Double) throws {
-        let (name, look) = named, mono = try LabelFont(directory: LookTests.fonts), window = ScaledWindow(scale: scale)
+    func theCountsDotStandsFourPointsBeforeItsNumber(_ named: (String, Look), _ scale: Double) throws {
+        let (name, look) = named, window = ScaledWindow(scale: scale)
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             for tabs in [24, 100] {
-                let strip = TabStrip(look: look, mono: mono), rightToLeft = direction == .rightToLeft
+                let strip = TabStrip(look: look), rightToLeft = direction == .rightToLeft
                 strip.userInterfaceLayoutDirection = direction
                 strip.frame = NSRect(x: 0, y: 0, width: Double(ShellApp.leastFrame.width) - 86, height: ShellApp.titleRow)
                 window.contentView?.addSubview(strip)
@@ -478,8 +477,8 @@ import Testing
                 let drawn = try #require(number, "\(label): no number drawn after the dot")
                 #expect(rightToLeft ? !grey.contains { $0 > dot.upperBound } : !grey.contains { $0 < dot.lowerBound }, "\(label): ink stands before the dot")
                 let gap = rightToLeft ? (dot.lowerBound - drawn - 1) / Self.countScale : (drawn - dot.upperBound - 1) / Self.countScale
-                let digit = String(rightToLeft ? String(tabs).last! : String(tabs).first!), wanted = 6 + Self.bearing(of: digit, mono.font(.key), trailing: rightToLeft)
-                #expect(abs(gap - wanted) <= 0.5, "\(label): the dot's core is \(gap) pt from the number's ink, not 6 pt and the digit's \(wanted - 6) pt bearing")
+                let digit = String(rightToLeft ? String(tabs).last! : String(tabs).first!), wanted = 4 + Self.bearing(of: digit, NSFont.digits(.micro), trailing: rightToLeft)
+                #expect(abs(gap - wanted) <= 0.5, "\(label): the dot's core is \(gap) pt from the number's ink, not 4 pt and the digit's \(wanted - 4) pt bearing")
             }
         }
     }
@@ -510,11 +509,9 @@ import Testing
 
     /// The room `character` leaves in its advance before its ink in `font`, or after it when
     /// `trailing`.
-    static func bearing(of character: String, _ font: CTFont, trailing: Bool) -> Double {
-        var glyph = CGGlyph(), character = character.utf16.first!
-        CTFontGetGlyphsForCharacters(font, &character, &glyph, 1)
-        let box = CTFontGetBoundingRectsForGlyphs(font, .horizontal, &glyph, nil, 1)
-        let advance = CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, nil, 1)
+    static func bearing(of character: String, _ font: NSFont, trailing: Bool) -> Double {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: character, attributes: [.font: font]))
+        let box = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds), advance = CTLineGetTypographicBounds(line, nil, nil, nil)
         return trailing ? advance - Double(box.maxX) : Double(box.minX)
     }
 
@@ -526,7 +523,7 @@ import Testing
     /// 40 on macOS 26) down to its foot, + and the count in their middle.
     @Test func theTabsStandTwoPointsUnderAnyRowsTop() throws {
         for row in [38.0, 40.0] {
-            let strip = TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+            let strip = TabStrip(look: .light)
             strip.frame = NSRect(x: 0, y: 0, width: 600, height: row)
             strip.show(TitleBarAndMarkTests.items(2), selected: TabID(1))
             strip.layoutSubtreeIfNeeded()
@@ -538,7 +535,7 @@ import Testing
 
     @Test func theLeastWindowKeepsItsSqueezedTabsFadeAndCount() throws {
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
-            let strip = TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+            let strip = TabStrip(look: .light)
             strip.userInterfaceLayoutDirection = direction
             strip.frame = NSRect(x: 0, y: 0, width: Double(ShellApp.leastFrame.width) - 86, height: ShellApp.titleRow)
             var items = TitleBarAndMarkTests.items(4)

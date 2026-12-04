@@ -257,7 +257,7 @@ public final class WorkspacesView: NSView {
             panel.leadingAnchor.constraint(equalTo: leadingAnchor), panel.topAnchor.constraint(equalTo: topAnchor), panel.bottomAnchor.constraint(equalTo: bottomAnchor),
             project.topAnchor.constraint(equalTo: topAnchor), project.bottomAnchor.constraint(equalTo: bottomAnchor), project.trailingAnchor.constraint(equalTo: trailingAnchor),
             card.centerXAnchor.constraint(equalTo: project.centerXAnchor), card.centerYAnchor.constraint(equalTo: project.centerYAnchor), cardWidth,
-            card.widthAnchor.constraint(lessThanOrEqualTo: project.widthAnchor, constant: -32),
+            card.widthAnchor.constraint(lessThanOrEqualTo: project.widthAnchor, constant: -2 * Look.Space.l),
             panelShadow.leadingAnchor.constraint(equalTo: panel.leadingAnchor), panelShadow.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
             panelShadow.topAnchor.constraint(equalTo: panel.topAnchor), panelShadow.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
             local.leadingAnchor.constraint(equalTo: project.leadingAnchor), local.trailingAnchor.constraint(equalTo: project.trailingAnchor),

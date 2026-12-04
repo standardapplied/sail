@@ -13,7 +13,7 @@ import Testing
     /// trailing end (its ⋯ under the bar's).
     @Test func theTreeRowIsTheFilesMockups() {
         let tree = RowStyle.tree
-        #expect([tree.height, tree.head, tree.margin, tree.leading, tree.trailing, tree.radius] == [24, 24, 6, 4, 9, 6] && !tree.hairline)
+        #expect([tree.height, tree.head, tree.margin, tree.leading, tree.trailing, tree.radius] == [24, 24, 6, 4, 10, 6] && !tree.hairline)
         #expect(RowStyle.indent == 12)
     }
 
@@ -46,9 +46,9 @@ import Testing
 
     @Test func theTwoRowStylesAreTheSheets() {
         let sidebar = RowStyle.sidebar, list = RowStyle.list
-        #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius] == [30, 6, 6, 6])
-        #expect(list.head == 34 && sidebar.head == 30)
-        #expect(sidebar.trailing == 6 && RowStyle.disclosure == 12 && RowStyle.gap == 7)
+        #expect([sidebar.height, sidebar.margin, sidebar.leading, sidebar.radius] == [28, 6, 6, 6])
+        #expect(list.head == 34 && sidebar.head == 28)
+        #expect(sidebar.trailing == 6 && RowStyle.disclosure == 12 && RowStyle.gap == 8 && RowStyle.actionGap == 4)
         #expect([list.height, list.margin, list.leading, list.trailing, list.radius] == [52, 0, 20, 12, 0])
         #expect(list.hairline && !sidebar.hairline)
     }
@@ -60,7 +60,7 @@ import Testing
         let tile = TilePaint(look: look), chosen = TilePaint(look: look, chosen: true)
         #expect(tile.fill == nil && tile.ring == look.separatorStrong && tile.ink == look.textSecondary, "\(name)")
         #expect(chosen.fill == nil && chosen.ring == look.text && chosen.ink == look.text, "\(name): the chosen well")
-        #expect([TilePaint.side, TilePaint.radius] == [20, 6] && TilePaint.letter == TextStyle.code.weighted(.semibold))
+        #expect([TilePaint.side, TilePaint.large, TilePaint.radius] == [20, 28, 6] && TilePaint.letter == TextStyle.code.weighted(.semibold))
     }
 
     @Test(arguments: [("light", Look.light), ("dark", Look.dark)])

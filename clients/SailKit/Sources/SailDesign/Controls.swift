@@ -42,23 +42,26 @@ public enum ButtonKind: CaseIterable, Sendable {
     case primary, secondary, quiet, destructive, destructiveQuiet
 }
 
-/// Height, side padding, the label's style and corners, small to large.
+/// Height, side padding, the label's style and corners, small to large. The side padding is the
+/// component's own and no step of the layout scale: it grows with the label, 10, 14 and 18 pt, so
+/// a button's sides stay in one proportion to its height (28, 32, 36) at every size.
 public struct ButtonSize: Equatable, Sendable {
     public let height: Double
     public let padding: Double
     public let label: TextStyle<TextFace.Sans>
     public let radius: Double
 
-    public static let small = ButtonSize(height: 26, padding: 10, label: .small, radius: Look.Corner.control)
-    public static let regular = ButtonSize(height: 32, padding: 14, label: .label, radius: Look.Corner.control)
-    public static let large = ButtonSize(height: 36, padding: 18, label: .body, radius: Look.Corner.control)
+    public static let small = ButtonSize(height: Look.Size.controlSmall, padding: 10, label: .small, radius: Look.Corner.control)
+    public static let regular = ButtonSize(height: Look.Size.controlRegular, padding: 14, label: .label, radius: Look.Corner.control)
+    public static let large = ButtonSize(height: Look.Size.controlLarge, padding: 18, label: .body, radius: Look.Corner.control)
     /// A button under a finger: as tall as the least a finger needs.
     public static let touch = ButtonSize(height: Look.touchTarget, padding: 18, label: .body, radius: Look.Corner.control)
     /// A tree row's ⋯: 20 pt inside its 24 pt row, as the mockup's `.act`.
-    public static let row = ButtonSize(height: 20, padding: 4, label: .small, radius: Look.Corner.mark)
+    public static let row = ButtonSize(height: Look.Size.controlRow, padding: Look.Space.xs, label: .small, radius: Look.Corner.mark)
 
-    /// A leading icon or the spinner, and the gaps after them and before a shortcut hint.
-    public static let mark = 14.0, markGap = 6.0, hintGap = 8.0
+    /// A leading icon or the spinner, and the gaps after them and before a shortcut hint: a mark
+    /// stands 6 pt before its label, nearer than two controls do, so the two read as one thing.
+    public static let mark = 14.0, markGap = 6.0, hintGap = Look.Space.s
 
     /// An icon-only button's SF Symbol, and the ⋯ drawn as three dots: their size and their pitch.
     public static let icon = 15.0
@@ -137,22 +140,25 @@ public struct ButtonPaint: Equatable, Sendable {
     }
 }
 
-/// A text field's two sizes: the small one is the sidebar's search, on the canvas.
+/// A text field's sizes: the small one is the sidebar's search, on the canvas. The inset is the
+/// component's own and no step of the layout scale: 10 pt where the field stands in a form, and
+/// 6 pt in a row, where the name it holds must start where the row's name did.
 public struct FieldSize: Equatable, Sendable {
     public let height: Double
     public let inset: Double
     public let text: TextStyle<TextFace.Sans>
 
-    public static let regular = FieldSize(height: 32, inset: 10, text: .label)
-    public static let small = FieldSize(height: 28, inset: 8, text: .small)
+    public static let regular = FieldSize(height: Look.Size.controlRegular, inset: 10, text: .label)
+    public static let small = FieldSize(height: Look.Size.controlSmall, inset: Look.Space.s, text: .small)
     /// The welcome's one field, as tall as a large button.
-    public static let large = FieldSize(height: 36, inset: 10, text: .body)
+    public static let large = FieldSize(height: Look.Size.controlLarge, inset: 10, text: .body)
     /// A field under a finger: as tall as the least a finger needs.
-    public static let touch = FieldSize(height: Look.touchTarget, inset: 12, text: .body)
-    /// A tree row's name field, in the row's own place: 22 pt in its 24 pt row, the name's own style.
-    public static let row = FieldSize(height: 22, inset: 6, text: .label)
+    public static let touch = FieldSize(height: Look.touchTarget, inset: Look.Space.m, text: .body)
+    /// A tree row's name field, in the row's own place: a row's control in its row, the name's own style.
+    public static let row = FieldSize(height: Look.Size.controlRow, inset: 6, text: .label)
 
-    /// The gap between the eyebrow, the box and the line under it.
+    /// The gap between the eyebrow, the box and the line under it: nearer than two controls
+    /// stand, so the three read as one field.
     public static let gap = 6.0
     /// The glyph before the host in the welcome's chip: its room and the size it is drawn at.
     public static let mark = 14.0
@@ -355,4 +361,54 @@ public enum ScrollerStyle {
     public static func ink(_ look: Look, active: Bool) -> Tint {
         Tint(look.text.rgb, alpha: active ? Self.active : rest)
     }
+}
+
+/// A keycap, the design's `kbd`: a 10 pt line of `key` with 3 pt above and below it, 5 pt before
+/// and after it inside a hairline, and a 2 pt foot that makes it a key.
+public enum KeycapSize {
+    public static let height = 19.0, padding = 5.0 + Look.hairline, foot = 2.0
+}
+
+/// A segment's room either side of its word: in a pane every segment is as wide as the longest
+/// word and a small box's padding; in a menu each is its own word's, a point more so three words
+/// fill the menu's column.
+public enum SegmentsSize {
+    public static let pane = Look.Space.s, menu = 9.0
+}
+
+/// A link's underline: a hairline, as far under the words' baseline as leaves their descenders
+/// clear at `small`.
+public enum LinkStyle {
+    public static let drop = 3.0, line = Look.hairline
+}
+
+/// A check box's check, this far inside its box: the stroke's weight clear of the box's corners.
+public enum CheckBoxSize {
+    public static let inset = 1.5
+}
+
+/// A menu's own measures. `systemPadding`: the system menu's own padding over its first item, 5 pt,
+/// which AppKit says nowhere a program can read. `edge`: the one inset of a list of choices: a
+/// row's words, a head's avatar and an eyebrow start this far inside the list, and a row's key and
+/// a control among the rows end this far inside it; with a popover's 4 pt padding that is 14 pt
+/// from the box's edge. `cap`: a row's key hint's box, 16 pt in a 28 pt row. `twoLine`: a two-line
+/// row's title's middle and where the line under it starts. `head` and `divider`: an eyebrow's
+/// row, and a hairline with 4 pt over and under it.
+public enum MenuMeasure {
+    public static let systemPadding = 5.0, edge = 10.0, cap = 16.0
+    public static let twoLine = (titleMiddle: 17.0, aboutTop: 28.0)
+    public static let head = 24.0, divider = 9.0
+}
+
+/// The user menu's head, as its mockup measures it: the avatar 10 pt under the menu's top, the name
+/// 10 pt after it on a 17 pt line, the detail under the name on a 15 pt line.
+public enum UserMenuHead {
+    public static let top = 10.0, textGap = 10.0, nameLine = 17.0, detailLine = 15.0
+}
+
+/// The New Session box, as its mockup measures it: 10 pt under its title, between a refusal and
+/// its remedy, between a line's label and its control and over its foot's button, and 6 pt under
+/// that button; 14 pt under a kind's settings; a quiet line 7 pt under its hairline.
+public enum NewSessionMeasure {
+    public static let part = 10.0, settingsFoot = 14.0, quietTop = 7.0, footUnder = 6.0
 }

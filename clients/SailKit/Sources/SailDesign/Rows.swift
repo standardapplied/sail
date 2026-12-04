@@ -1,13 +1,13 @@
 import SailVT
 
-/// The two kinds of list row the app draws: the sidebar's, which is the left panel's project row
-/// (30 pt, 6 pt in from both sides, rounded, no gap between rows, its content after a 12 pt
-/// disclosure slot with 7 pt gaps), and the main list's (52 pt, edge to edge, a hairline between
-/// rows). A group head is the mono eyebrow
-/// alone: 34 pt in the main list, under a hairline, and 30 pt in the sidebar. A workspace's files
-/// tree is the sidebar's, denser: 24 pt, its content 4 pt in and ``indent`` further each level,
-/// and 9 pt from its trailing end, so a row's 20 pt ⋯ stands on one vertical line with the 26 pt
-/// ⋯ of the bar heading the tree, 12 pt in.
+/// The kinds of list row the app draws, each at the height the design gives it (`Look.Size`): the
+/// sidebar's, which is the left panel's project row (6 pt in from both sides, rounded, no gap
+/// between rows, its content after a 12 pt disclosure slot and a row's inner gap), and the main
+/// list's (two lines, edge to edge, a hairline between rows). A group head is the mono eyebrow
+/// alone: 34 pt in the main list, under a hairline, and a row's height in the sidebar. A
+/// workspace's files tree is the sidebar's, denser: its content 4 pt in and ``indent`` further each
+/// level, and so far from its trailing end that a row's ⋯ stands on one vertical line with the ⋯ of
+/// the bar heading the tree, 12 pt in.
 public struct RowStyle: Equatable, Sendable {
     public let height: Double
     public let head: Double
@@ -17,15 +17,33 @@ public struct RowStyle: Equatable, Sendable {
     public let radius: Double
     public let hairline: Bool
 
-    public static let sidebar = RowStyle(height: 30, head: 30, margin: 6, leading: 6, trailing: 6, radius: Look.Corner.control, hairline: false)
-    public static let list = RowStyle(height: 52, head: 34, margin: 0, leading: 20, trailing: 12, radius: 0, hairline: true)
-    public static let tree = RowStyle(height: 24, head: 24, margin: 6, leading: 4, trailing: 9, radius: Look.Corner.control, hairline: false)
+    public static let sidebar = RowStyle(height: Look.Size.rowSide, head: Look.Size.rowSide, margin: 6, leading: 6, trailing: 6, radius: Look.Corner.control, hairline: false)
+    public static let list = RowStyle(height: Look.Size.rowTwoLine, head: 34, margin: 0, leading: Look.Space.xl, trailing: Look.Space.m, radius: 0, hairline: true)
+    public static let tree = RowStyle(height: Look.Size.rowTree, head: Look.Size.rowTree, margin: 6, leading: Look.Space.xs, trailing: Look.Space.m + (ButtonSize.small.height - ButtonSize.row.height) / 2 - 6, radius: Look.Corner.control, hairline: false)
     /// A row under a finger: the main list's two lines, 16 pt in from both sides of its list's frame;
     /// with one line it is as tall as the least a finger needs, and so is a group's head.
-    public static let touch = RowStyle(height: 52, head: Look.touchTarget, margin: 0, leading: Look.Space.l, trailing: Look.Space.l, radius: 0, hairline: true)
+    public static let touch = RowStyle(height: Look.Size.rowTwoLine, head: Look.touchTarget, margin: 0, leading: Look.Space.l, trailing: Look.Space.l, radius: 0, hairline: true)
     /// How much further in a tree's row is for each folder it is in: the disclosure's own slot.
     public static let indent = 12.0
-    public static let disclosure = 12.0, gap = 7.0
+    public static let disclosure = 12.0, gap = Look.Space.s
+    /// How far inside a row's content its disclosure's chevron is inked: the chevron's own bearing
+    /// in its slot.
+    public static let disclosureInk = 2.0
+    /// Where a sidebar's group head starts, and the heading of the bar over it: on its rows'
+    /// chevrons, so the panel has one leading line.
+    public static let sidebarHead = sidebar.margin + sidebar.leading + disclosureInk
+    /// A file's gutter: a line's number ends a row's inner gap before the gutter's edge, where a
+    /// changed line's 2 pt bar stands.
+    public static let gutter = (numberEnd: Look.Space.s, bar: 2.0)
+    /// A file's name in its bar keeps 14 pt clear of what ends the bar, and its unsaved dot stands
+    /// 6 pt after it, as a mark before its label.
+    public static let fileName = (clear: 14.0, dotGap: 6.0)
+    /// A header bar's line: the state's glyph stands 10 pt after the place's words, a hairline
+    /// more than a row's inner gap, and a files panel's root starts 15 pt past the panel's
+    /// separator, on its rows' names.
+    public static let bar = (stateGap: 10.0, rootStart: 15.0)
+    /// Between a row's actions at its end: one cluster.
+    public static let actionGap = Look.Space.xs
 }
 
 /// What a row is doing: chosen, under the pointer. The keys move the choice itself, so no row is
@@ -103,7 +121,7 @@ public enum NeedsYouPaint {
 /// and a quiet letter, and `wellChosen` for the chosen project's. No project has a hue of its own
 /// (the owner, 19 Nov 2026).
 public struct TilePaint: Equatable, Sendable {
-    public static let side = 20.0, icon = 12.0, radius = Look.Corner.control
+    public static let side = Look.Size.tileS, large = Look.Size.tileM, icon = 12.0, radius = Look.Corner.control
     /// The tile's letter.
     public static let letter = TextStyle.code.weighted(.semibold)
 

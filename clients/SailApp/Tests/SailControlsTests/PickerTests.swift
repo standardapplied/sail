@@ -448,9 +448,9 @@ extension ControlsTests {
         list.layoutSubtreeIfNeeded()
         segments.layoutSubtreeIfNeeded()
         let inside = 260 - 2 * Popover.padding
-        #expect(PickerList.inset == 8 && Double(list.bounds.width) == inside && Double(segments.frame.width) == inside - 2 * PickerList.inset && Double(segments.frame.minX) == PickerList.inset, "the control is \(segments.frame) in a list \(inside) wide")
+        #expect(PickerList.inset == 8 && Double(list.bounds.width) == inside && Double(segments.frame.width) == inside - 2 * MenuRow.leading && Double(segments.frame.minX) == MenuRow.leading, "the control is \(segments.frame) in a list \(inside) wide")
         let widths = segments.rects.map { Double($0.width) }
-        #expect(widths.count == 3 && widths.allSatisfy { abs($0 - (inside - 2 * PickerList.inset - 2 * Segments<String>.pad) / 3) < 0.01 }, "its segments are \(widths)")
+        #expect(widths.count == 3 && widths.allSatisfy { abs($0 - (inside - 2 * MenuRow.leading - 2 * Segments<String>.pad) / 3) < 0.01 }, "its segments are \(widths)")
         #expect(list.dividers.count == 2 && Double(segments.frame.minY) == 56 + PickerList.divider + PickerList.head && Double(list.rows[2].frame.minY) == Double(segments.frame.maxY) + PickerList.inset + PickerList.divider)
         #expect(list.highlighted == nil && !segments.highlighted)
         var walked: [Int?] = []

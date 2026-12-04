@@ -225,17 +225,17 @@ import Testing
         agrees("at rest")
         #expect(bar.place.stringValue == "dock · harbor" && files.title == "Show Files" && bar.panel == nil, "the line says \(bar.place.stringValue)")
         let parts = bench.barShown.parts
-        #expect(parts.count == 3 && parts.dropFirst().allSatisfy { $0.width == 26 && $0.height == 26 } && parts.allSatisfy { bar.bounds.contains($0) }
-            && zip(parts, parts.dropFirst()).allSatisfy { !$0.intersects($1) }, "the drive reads the line, Files and ⋯ at \(parts), not apart 26 pt boxes in \(bar.bounds)")
+        #expect(parts.count == 3 && parts.dropFirst().allSatisfy { $0.width == 28 && $0.height == 28 } && parts.allSatisfy { bar.bounds.contains($0) }
+            && zip(parts, parts.dropFirst()).allSatisfy { !$0.intersects($1) }, "the drive reads the line, Files and ⋯ at \(parts), not apart 28 pt boxes in \(bar.bounds)")
         try #require(parts.count == 3, "the drive reads \(parts.count) parts")
-        #expect(near(Double(parts[2].minX - parts[1].maxX), 10) && near(Double(bar.bounds.maxX - parts[2].maxX), 12), "closed, Files is \(parts[2].minX - parts[1].maxX) pt before ⋯, not the bar's 10")
+        #expect(near(Double(parts[2].minX - parts[1].maxX), 12) && near(Double(bar.bounds.maxX - parts[2].maxX), 12), "closed, Files is \(parts[2].minX - parts[1].maxX) pt before ⋯, not the bar's 12")
         let workspace = try #require(bench.focused).frame
         try press()
         #expect(bench.filesPanelShown && Self.panel(bench)?.isHidden == false && bar.panel == FilesPanel.width.standard, "pressed, the files do not show under their header")
         let open = bench.barShown.parts
         try #require(open.count == 4, "open, the drive reads \(open.count) parts: the line, Up One Level, Files and ⋯")
-        #expect(near(Double(open[3].minX - open[2].maxX), 6) && near(Double(open[2].minX - open[1].maxX), 6) && near(Double(bar.bounds.maxX - open[3].maxX), 12),
-                "open, Up is \(open[2].minX - open[1].maxX) pt before Files and Files \(open[3].minX - open[2].maxX) pt before ⋯, not the panel header's 6")
+        #expect(near(Double(open[3].minX - open[2].maxX), 8) && near(Double(open[2].minX - open[1].maxX), 8) && near(Double(bar.bounds.maxX - open[3].maxX), 12),
+                "open, Up is \(open[2].minX - open[1].maxX) pt before Files and Files \(open[3].minX - open[2].maxX) pt before ⋯, not the panel header's 8")
         let tree = try #require(Self.panel(bench)).tree
         #expect(!bar.root.isHidden && bar.root.stringValue == tree.rootName, "the panel's header names \(bar.root.stringValue), its tree \(tree.rootName)")
         agrees("shown")

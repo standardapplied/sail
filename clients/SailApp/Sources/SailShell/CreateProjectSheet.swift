@@ -16,9 +16,8 @@ import SailLook
 /// sheet acts. Built whole by ``show()``, every frame set there; mirrored right to left.
 @MainActor
 package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
-    static let width = 600.0, inset = 12.0
-    static let padding = (top: 22.0, sides: 24.0, bottom: 18.0), gap = 14.0, inner = 7.0, rowGap = 8.0, sizesHeight = 30.0
-    static let footer = (vertical: 14.0, sides: 16.0), buttonGap = 8.0
+    static let width = 600.0, inset = Look.Space.m
+    static let inner = Look.Space.s, rowGap = Look.Space.s, sizesHeight = ButtonSize.small.height
     /// A column narrower than this puts each path under its URL.
     static let sideBySide = 480.0
 
@@ -155,16 +154,16 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
 
     /// Draws what the model says, every frame set here.
     func show() {
-        let column = sheetWidth - 2 * Self.padding.sides, x = Self.padding.sides, layout = self.layout
+        let column = sheetWidth - 2 * SheetMeasure.padding, x = SheetMeasure.padding, layout = self.layout
         heading.attributedStringValue = layout.titled("New project")
-        var y = layout.place(heading, x: x, y: Self.padding.top, width: column) + Self.gap
+        var y = layout.place(heading, x: x, y: SheetMeasure.padding, width: column) + SheetMeasure.gap
         name.error = model.nameRefused?.said
         name.remedy = model.nameRefused?.remedy
-        y = layout.place(name, x: x, y: y, width: column) + Self.gap
-        y = repositories(x: x, y: y, width: column) + Self.gap
-        y = agents(x: x, y: y, width: column) + Self.gap
+        y = layout.place(name, x: x, y: y, width: column) + SheetMeasure.gap
+        y = repositories(x: x, y: y, width: column) + SheetMeasure.gap
+        y = agents(x: x, y: y, width: column) + SheetMeasure.gap
         y = size(x: x, y: y, width: column)
-        y = footRefusal(x: x, y: y, width: column) + Self.padding.bottom
+        y = footRefusal(x: x, y: y, width: column) + SheetMeasure.padding
         let acts = !model.underWay
         for field in [name] + urls + paths + custom.map(\.field) {
             field.isEnabled = acts
@@ -208,7 +207,7 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
             let size = removes[at].intrinsicContentSize
             let box = NSRect(x: x + width - Double(size.width), y: top + (FieldSize.regular.height - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height))
             removes[at].frame = layout.mirrored(box).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
-            y += wide ? Self.rowGap : Self.gap
+            y += wide ? Self.rowGap : SheetMeasure.gap
         }
         let link = addRepo.intrinsicContentSize
         addRepo.frame = layout.mirrored(NSRect(x: x, y: y, width: Double(link.width), height: Double(link.height)))
@@ -319,16 +318,16 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         banner.userInterfaceLayoutDirection = direction
         body.addSubview(banner)
         refusal = banner
-        return layout.place(banner, x: x, y: y + Self.gap, width: width)
+        return layout.place(banner, x: x, y: y + SheetMeasure.gap, width: width)
     }
 
     /// The foot's height: the help taking the room the buttons leave, wrapped there.
     private func footer() -> Double {
-        let buttons = Double(cancel.intrinsicContentSize.width + create.intrinsicContentSize.width) + Self.buttonGap
-        let room = max(sheetWidth - 2 * Self.footer.sides - buttons - Self.footer.sides, 1)
+        let buttons = Double(cancel.intrinsicContentSize.width + create.intrinsicContentSize.width) + SheetMeasure.buttonGap
+        let room = max(sheetWidth - 2 * SheetMeasure.footer - buttons - SheetMeasure.footer, 1)
         footHelp.attributedStringValue = layout.text(NewProject.footHelp, .small, look.textTertiary, wraps: true)
         let help = SheetLayout.height(footHelp, room), button = Double(create.intrinsicContentSize.height)
-        return max(help, button) + 2 * Self.footer.vertical
+        return max(help, button) + 2 * SheetMeasure.footer
     }
 
     private func placeFooter(top: Double) {
@@ -336,15 +335,15 @@ package final class CreateProjectSheet: NSPanel, NSTextFieldDelegate {
         create.fly(model.underWay ? "Creating" : nil)
         create.isEnabled = model.creates || model.underWay
         cancel.isEnabled = !model.underWay
-        var trailing = sheetWidth - Self.footer.sides
+        var trailing = sheetWidth - SheetMeasure.footer
         for button in [create, cancel] {
             let size = button.intrinsicContentSize
             let box = NSRect(x: trailing - Double(size.width), y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))
             button.frame = layout.mirrored(box).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
-            trailing = Double(box.minX) - Self.buttonGap
+            trailing = Double(box.minX) - SheetMeasure.buttonGap
         }
-        let room = max(trailing - Self.footer.sides - Self.footer.sides + Self.buttonGap, 1), help = SheetLayout.height(footHelp, room)
-        footHelp.frame = layout.mirrored(NSRect(x: Self.footer.sides, y: middle - help / 2, width: room, height: help))
+        let room = max(trailing - SheetMeasure.footer - SheetMeasure.footer + SheetMeasure.buttonGap, 1), help = SheetLayout.height(footHelp, room)
+        footHelp.frame = layout.mirrored(NSRect(x: SheetMeasure.footer, y: middle - help / 2, width: room, height: help))
     }
 
     /// Tab: the name, each repository's URL and path, Add Repository, the agents' Try Again while
@@ -495,7 +494,7 @@ final class SheetBody: NSView {
 /// the pressed fill, as a secondary button's.
 @MainActor
 package final class AgentCheck: NSView {
-    static let height = 34.0, box = 14.0, padding = 10.0
+    static let height = Look.Size.controlRegular, box = 14.0, padding = Look.Space.s
 
     var look: Look {
         didSet { needsDisplay = true }

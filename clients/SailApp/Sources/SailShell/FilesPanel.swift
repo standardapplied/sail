@@ -706,7 +706,7 @@ final class FilesPanel: NSView {
 /// a folder (its refusal, or that it holds more than is shown) is 12 pt `textTertiary`, wrapped.
 @MainActor
 final class TreeRowCell: NSView {
-    static let slot = 12.0, triangle = 11.0, gap = 4.0, fresh = 5.0, dot = 6.0, notePoints = TextStyle.small.size
+    static let slot = 12.0, triangle = 11.0, gap = Look.Space.xs, fresh = 5.0, dot = 6.0, notePoints = TextStyle.small.size
 
     let row: FileTree.Row
     let new: Bool
@@ -745,7 +745,7 @@ final class TreeRowCell: NSView {
     static func noteHeight(_ words: String, depth: Int, width: Double) -> Double {
         let room = max(width - Double(depth) * RowStyle.indent - slot - gap, 40)
         let box = note(words, ink: Look.light.textTertiary).boundingRect(with: NSSize(width: room, height: 1000), options: [.usesLineFragmentOrigin])
-        return max(RowStyle.tree.height, ceil(Double(box.height)) + 8)
+        return max(RowStyle.tree.height, ceil(Double(box.height)) + 2 * Look.Space.xs)
     }
 
     private static func note(_ words: String, ink: Tint) -> NSAttributedString {
@@ -827,7 +827,7 @@ final class TreeRowCell: NSView {
         let start = Double(row.depth) * RowStyle.indent + Self.slot + Self.gap
         if row.kind == .note {
             let words = Self.note(row.name, ink: look.textTertiary)
-            let room = max(width - start, 0), box = NSRect(x: rightToLeft ? 0 : start, y: 4, width: room, height: Double(bounds.height) - 8)
+            let room = max(width - start, 0), box = NSRect(x: rightToLeft ? 0 : start, y: Look.Space.xs, width: room, height: Double(bounds.height) - 2 * Look.Space.xs)
             let style = NSMutableParagraphStyle()
             style.alignment = rightToLeft ? .right : .left
             let aligned = NSMutableAttributedString(attributedString: words)
@@ -842,7 +842,7 @@ final class TreeRowCell: NSView {
         let baseline = TextLine.baseline(top: (Double(bounds.height) - points) / 2, points: points, lineHeight: points)
         let x = rightToLeft ? width - start - drawn : start
         let font = name.length > 0 ? name.attribute(.font, at: 0, effectiveRange: nil) as? NSFont : nil
-        name.draw(with: NSRect(x: x, y: baseline - Double(font?.ascender ?? 0), width: drawn, height: points * 1.5), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        name.draw(with: NSRect(x: x, y: baseline - Double(font?.ascender ?? 0), width: drawn, height: TextStyle.label.lineHeight), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         var after = rightToLeft ? x : x + drawn
         if new {
             let at = rightToLeft ? after - Self.gap - Self.fresh : after + Self.gap
@@ -886,7 +886,7 @@ extension TreeRowCell: MarkedRow {
 /// and its action at the trailing end: Try Again, or Start in the accent.
 @MainActor
 final class FilesLineView: NSView {
-    static let top = 6.0, margin = 6.0, inset = 8.0, above = 4.0, below = 6.0, under = 4.0, gap = 8.0, points = TextStyle.small.size
+    static let top = RowStyle.tree.margin, margin = RowStyle.tree.margin, inset = Look.Space.s, above = Look.Space.xs, below = RowStyle.tree.margin, under = Look.Space.xs, gap = Look.Space.s, line = TextStyle.small.lineHeight
 
     var look: Look {
         didSet { show(shown, starting: starting) }
@@ -947,9 +947,7 @@ final class FilesLineView: NSView {
 
     private var words: NSAttributedString {
         let ink = shown?.mark == .bad ? Tint(look.error) : look.textSecondary
-        let style = NSMutableParagraphStyle()
-        style.alignment = userInterfaceLayoutDirection == .rightToLeft ? .right : .left
-        return NSAttributedString(string: shown?.words ?? "", attributes: [.font: NSFont.interface(.small), .foregroundColor: NSColor(ink), .paragraphStyle: style])
+        return TextSetting.interface(.small).said(shown?.words ?? "", ink, alignment: userInterfaceLayoutDirection == .rightToLeft ? .right : .left)
     }
 
     private var markWidth: Double {
@@ -988,12 +986,12 @@ final class FilesLineView: NSView {
 
     /// The first row's height: a line of words, or the button's beside them, whichever is taller.
     private func firstRow(_ width: Double) -> Double {
-        max(Self.points * 1.25, button.isHidden || actionUnder(width) ? 0 : Double(button.intrinsicContentSize.height))
+        max(Self.line, button.isHidden || actionUnder(width) ? 0 : Double(button.intrinsicContentSize.height))
     }
 
     /// How far the words start below the line's top padding: centred on the first row.
     private func wordsTop(_ width: Double) -> Double {
-        (firstRow(width) - Self.points * 1.25) / 2
+        (firstRow(width) - Self.line) / 2
     }
 
     override func layout() {

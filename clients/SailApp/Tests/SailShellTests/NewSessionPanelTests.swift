@@ -1061,6 +1061,32 @@ import Testing
         #expect(near(box.minX, page.minX + NewSessionPanel.inset) && near(box.maxX, page.maxX - NewSessionPanel.inset), "the panel is \(box) on the page \(page)")
     }
 
+    /// The box has one leading line, left to right and right to left: its title's label starts
+    /// where its kinds' tiles do (``NewSessionView/padding`` is the rows' own inset).
+    @Test(arguments: [false, true])
+    func theTitleStartsWhereTheTilesDo(_ rightToLeft: Bool) async throws {
+        let (view, window, _) = try await Self.listed(["workspace-agents-dock"])
+        defer { window.orderOut(nil) }
+        if rightToLeft {
+            for each in [view.project] + WorkspacesViewTests.found(NSView.self, in: view.project) {
+                each.userInterfaceLayoutDirection = .rightToLeft
+            }
+            view.project.list.reloadData()
+        }
+        let panel = try await Self.open("dock", in: view)
+        let title = try #require(WorkspacesViewTests.found(NSTextField.self, in: panel.view).first { $0.stringValue.hasPrefix("New session in") }, "the box has no title")
+        panel.view.layoutSubtreeIfNeeded()
+        let rows = panel.view.kinds.rows
+        try #require(!rows.isEmpty, "the box lists no kind")
+        for row in rows {
+            let lead = try #require(row.leadBox, "\(row.content.title) has no tile")
+            let laid = rightToLeft ? NSRect(x: row.bounds.width - lead.maxX, y: lead.minY, width: lead.width, height: lead.height) : lead
+            let tile = row.convert(laid, to: panel.view)
+            let (titled, tiled) = rightToLeft ? (Double(title.frame.maxX) - NSTextField.labelPadding, Double(tile.maxX)) : (Double(title.frame.minX) + NSTextField.labelPadding, Double(tile.minX))
+            #expect(abs(titled - tiled) < 0.5, "the title's words start at \(titled), a kind's tile at \(tiled)")
+        }
+    }
+
     /// Right to left the panel hangs from ⋯'s edge at the row's left, and its rows, bar and foot
     /// are mirrored.
     @Test func rightToLeftThePanelIsMirrored() async throws {
@@ -1117,7 +1143,7 @@ import Testing
         let drawn = panel.view.height + 2 * Popover.padding
         if abs(box.height - drawn) > 0.5 { faults.append("\(said): the box is \(box.height) pt for \(drawn) pt drawn and padded") }
         guard let chosen = panel.view.rows.first(where: \.chosen) else { return faults + ["\(said): no row chosen"] }
-        if !shown.insetBy(dx: -0.5, dy: -0.5).contains(chosen.frame) { faults.append("\(said): the chosen row at \(chosen.frame), the rows show \(shown)") }
+        if !shown.insetBy(dx: -0.5, dy: -0.5).contains(chosen.frame) { faults.append("\(said): the chosen row at \(chosen.frame), the rows show \(shown) in their box \(panel.view.list.frame) of the list \(panel.view.kinds.frame), the box \(box) for \(drawn) pt drawn in the page \(page) at \(window.backingScaleFactor)x; the rows' clip \(panel.view.list.contentView.bounds) over \(panel.view.kinds.contentHeight) pt of rows") }
         return faults
     }
 

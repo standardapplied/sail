@@ -103,7 +103,7 @@ package final class UserMenu: NSObject {
 /// Who a user menu is for, over its items: the avatar's disc, the name, and a line under it.
 @MainActor
 package final class UserIdentity: NSView {
-    static let padding = MenuRow.leading, top = 10.0, foot = 12.0, avatar = Look.avatarSide
+    static let padding = MenuRow.leading, top = UserMenuHead.top, foot = Look.Space.m, avatar = Look.avatarSide
 
     var look: Look {
         didSet { repaint() }
@@ -164,10 +164,10 @@ package final class UserIdentity: NSView {
     package override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let width = Double(bounds.width), text = Self.padding + (content.disc == nil ? 0 : Self.avatar + 10)
+        let width = Double(bounds.width), text = Self.padding + (content.disc == nil ? 0 : Self.avatar + UserMenuHead.textGap)
         let alone = content.detail == nil && content.disc != nil
-        name.frame = mirrored(NSRect(x: text, y: alone ? Self.top + (Self.avatar - 17) / 2 : Self.top, width: width - text - Self.padding, height: 17))
-        detail.frame = mirrored(NSRect(x: text, y: Self.top + 17, width: width - text - Self.padding, height: 15))
+        name.frame = mirrored(NSRect(x: text, y: alone ? Self.top + (Self.avatar - UserMenuHead.nameLine) / 2 : Self.top, width: width - text - Self.padding, height: UserMenuHead.nameLine))
+        detail.frame = mirrored(NSRect(x: text, y: Self.top + UserMenuHead.nameLine, width: width - text - Self.padding, height: UserMenuHead.detailLine))
         detail.isHidden = content.detail == nil
     }
 
@@ -216,7 +216,7 @@ extension UserIdentity {
         let ring = NSBezierPath(ovalIn: disc.insetBy(dx: 0.5, dy: 0.5))
         ring.lineWidth = 1
         ring.stroke()
-        let unit = 16.0 / 24, x = Double(disc.midX) - 8, y = Double(disc.midY) - 8
+        let side = 16.0, unit = side / 24, x = Double(disc.midX) - side / 2, y = Double(disc.midY) - side / 2
         let person = NSBezierPath()
         person.appendOval(in: NSRect(x: x + 8 * unit, y: y + 4 * unit, width: 8 * unit, height: 8 * unit))
         person.move(to: NSPoint(x: x + 5 * unit, y: y + 20 * unit))

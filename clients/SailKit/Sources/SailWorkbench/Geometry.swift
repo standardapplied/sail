@@ -143,10 +143,12 @@ public struct TabRow: Equatable, Sendable {
     public static let widest = 240.0
     public static let gap = 4.0
     public static let addSide = 24.0
+    /// How tall the hairline between two tabs is, in the band's middle.
+    public static let divider = 16.0
     public static let stretch = 40.0
     /// The count's room at the strip's end, its box and the space after it: three digits fit.
     public static let countSide = 48.0
-    /// The count's room while it carries the needs-you dot (8 pt in its 2 pt halo, and 6 pt after
+    /// The count's room while it carries the needs-you dot (8 pt in its 2 pt halo, and its gap after
     /// the dot) for a tab that needs you out of sight: three digits still fit after it, so the
     /// number is never cut for it.
     public static let dottedCountSide = 63.0

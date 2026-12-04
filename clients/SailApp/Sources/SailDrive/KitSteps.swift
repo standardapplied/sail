@@ -85,7 +85,7 @@ extension Driver {
     /// The window stands at the top of the screen, at its leading side's far edge (its right right to
     /// left, where ⋯ is at the window's left), so the menu has room under the button and beside it;
     /// a menu without room would be moved by macOS, so that is checked first. The chip
-    /// must be gone as the menu opens, and the menu must hang 2 pt under the button's box (within
+    /// must be gone as the menu opens, and the menu must hang 4 pt under the button's box (within
     /// 1 pt) from its leading edge: its left at the box's left, its right at the box's right right to
     /// left. The screen is shot while the menu is up.
     private func moreClick(mono: LabelFont, title: TitleFont) async -> (Bool, String) {
@@ -133,7 +133,7 @@ extension Driver {
         guard let frame = watch.frame else { return (false, "the menu opened, but AppKit listed no menu window to measure") }
         let gap = Double(box.minY - frame.maxY), edge = rightToLeft ? Double(frame.maxX - box.maxX) : Double(frame.minX - box.minX)
         let said = String(format: "the %.0f pt wide menu's top %.1f pt under the box, its %@ edge %.1f pt from the box's", Double(frame.width), gap, rightToLeft ? "right" : "left", edge)
-        guard abs(gap - 2) <= 1, abs(edge) <= 1 else { return (false, said + ", not 2 pt under it from its leading edge") }
+        guard abs(gap - Look.Space.xs) <= 0.5, abs(edge) <= 1 else { return (false, said + ", not 4 pt under it from its leading edge") }
         return (shot != nil, "the click opened ⋯'s menu with its tooltip gone; " + said + "; shot more-click-light.png")
     }
 

@@ -15,7 +15,7 @@ package final class Popover: NSObject {
     /// Clear room around the box, as far as the floating shadow reaches in either look.
     package static let room = Look.Shadow.floating.reach
     /// Between its edge and what it holds.
-    package static let padding = 4.0
+    package static let padding = Look.Space.xs
 
     package let panel: NSPanel
     private let shadow: ShadowView

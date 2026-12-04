@@ -91,7 +91,7 @@ import Testing
     /// A tab's 16 pt close button washes in a mark's corner, where a control's would make a disc
     /// of it; the strip's own 24 pt buttons keep a control's.
     @Test func aTabsCloseButtonIsAMarkAndTheStripsButtonsAreControls() throws {
-        let strip = TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        let strip = TabStrip(look: .light)
         #expect(Self.corner(TabButton(id: TabID(1), look: .light).close) == Look.Corner.mark)
         #expect([strip.add, strip.count].map(Self.corner) == [Look.Corner.control, Look.Corner.control])
     }

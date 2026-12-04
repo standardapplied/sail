@@ -133,7 +133,6 @@ public final class SailTextField: NSView {
     }
 
     /// The text cell's own inset before its first glyph, taken off so the text starts at the inset.
-    static let textPadding = 2.0
 
     private var eyebrow: NSAttributedString? {
         label.map { Draw.eyebrow($0, mono: mono, ink: paint.eyebrow) }
@@ -150,14 +149,10 @@ public final class SailTextField: NSView {
     }
 
     private func words(_ text: String, _ ink: Tint) -> NSAttributedString {
-        let style = NSMutableParagraphStyle(), font = NSFont.interface(.small)
-        style.alignment = rightToLeft ? .right : .left
-        style.minimumLineHeight = TextStyle.small.size * 1.4
-        style.maximumLineHeight = style.minimumLineHeight
-        return NSAttributedString(string: text, attributes: [
-            .font: font, .paragraphStyle: style, .foregroundColor: NSColor(ink),
-            .baselineOffset: TextLine.centring(lineHeight: Double(style.minimumLineHeight), ascent: Double(font.ascender), descent: -Double(font.descender)),
-        ])
+        let small = TextSetting.interface(.small), font = small.font
+        var attributes = small.attributes(ink, alignment: rightToLeft ? .right : .left)
+        attributes[.baselineOffset] = TextLine.centring(lineHeight: small.lineHeight, ascent: Double(font.ascender), descent: -Double(font.descender))
+        return NSAttributedString(string: text, attributes: attributes)
     }
 
     private var rightToLeft: Bool {
@@ -204,7 +199,7 @@ public final class SailTextField: NSView {
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let box = self.box, height = Double(ceil(field.intrinsicContentSize.height)), padding = Self.textPadding
+        let box = self.box, height = Double(ceil(field.intrinsicContentSize.height)), padding = NSTextField.labelPadding
         let lead = prefixText.map { ceil(Double($0.size().width)) } ?? 0, width = Double(box.width) - 2 * size.textInset + 2 * padding - lead
         let frame = NSRect(
             x: Double(box.minX) + size.textInset - padding + lead, y: (Double(box.midY) - height / 2).rounded(), width: max(width, 0), height: height

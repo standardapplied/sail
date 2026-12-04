@@ -29,7 +29,7 @@ public final class StatusStrip: NSView {
         }
     }
 
-    public static let height = 32.0
+    public static let height = Look.Size.strip
     static let leading = Look.Space.l, trailing = Look.Space.m, gap = Look.Space.s
 
     public var look: Look {

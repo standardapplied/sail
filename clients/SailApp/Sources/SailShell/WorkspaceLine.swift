@@ -67,7 +67,7 @@ final class WorkspaceLine: NSStackView {
         let words = NSStackView(views: [title, place])
         words.orientation = .vertical
         words.alignment = .leading
-        words.spacing = 3
+        words.spacing = Look.Space.xs
         words.setHuggingPriority(.defaultLow, for: .horizontal)
         stated?.setContentHuggingPriority(.required, for: .horizontal)
         let shown: [NSView] = narrow ? [words, stated].compactMap { $0 } : [words, Self.column(stated, width: saidWidth), whose].compactMap { $0 }
@@ -76,7 +76,7 @@ final class WorkspaceLine: NSStackView {
         for view in shown {
             addArrangedSubview(view)
         }
-        spacing = narrow ? 8 : 0
+        spacing = narrow ? Look.Space.s : 0
         alignment = .centerY
     }
 
@@ -132,11 +132,11 @@ final class WorkspaceLine: NSStackView {
     }
 
     /// The actions column a list of these rows keeps clear at its end: `buttons`, the widest a row
-    /// shows, side by side the design's 6 pt apart, and the design system's 8 pt between the row's
+    /// shows, side by side a cluster's gap apart, and the design system's 8 pt between the row's
     /// words and them, as the narrow frame's row sets its columns apart.
     static func actionsColumn(_ buttons: [SailButton]) -> Double {
         let boxes = buttons.map { Double($0.alignmentRect(forFrame: NSRect(origin: .zero, size: $0.fittingSize)).width) }
-        return (boxes.reduce(0, +) + Double(max(buttons.count - 1, 0)) * PageColumn.buttonGap + Look.Space.s).rounded(.up)
+        return (boxes.reduce(0, +) + Double(max(buttons.count - 1, 0)) * RowStyle.actionGap + Look.Space.s).rounded(.up)
     }
 
     /// How wide a state said as `words` is drawn whole: the square, its gap and the words.
@@ -196,7 +196,7 @@ final class WorkspaceLine: NSStackView {
         var views: [NSView] = person.map { [Initial($0, look: look)] } ?? []
         views.append(name)
         let row = NSStackView(views: views)
-        row.spacing = 7
+        row.spacing = Look.Space.s
         row.alignment = .centerY
         row.setClippingResistancePriority(.defaultLow, for: .horizontal)
         return (row, name.tooltip)

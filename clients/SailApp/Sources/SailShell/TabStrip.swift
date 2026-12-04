@@ -62,8 +62,6 @@ public final class TabStrip: NSView {
     package private(set) var needsYouHidden = false {
         didSet { if needsYouHidden != oldValue { count.attributedTitle = countTitle } }
     }
-    private let mono: LabelFont
-
     var showsTabs = true {
         didSet {
             needsLayout = true
@@ -75,9 +73,8 @@ public final class TabStrip: NSView {
         tabs.contains { $0.field != nil }
     }
 
-    init(look: Look, mono: LabelFont) {
+    init(look: Look) {
         self.look = look
-        self.mono = mono
         add = RingedButton(symbol: "plus", tip: "New Session", look: look)
         count = RingedButton(symbol: "chevron.down", tip: "All Tabs", look: look)
         super.init(frame: NSRect(x: 0, y: 0, width: 600, height: ShellApp.titleRow))
@@ -309,12 +306,13 @@ public final class TabStrip: NSView {
         count.pointerChanged()
     }
 
-    /// The number of tabs, in the strip's mono label; after needs-you's 8 pt dot, 6 pt before the
-    /// number, while a tab that needs the person is out of sight. The 6 pt are in the dot's image,
+    /// The number of tabs, in `micro` (a count beside something else) with digits of one width;
+    /// after needs-you's 8 pt dot, 4 pt before the number, while a tab that needs the person is out
+    /// of sight. The 4 pt are in the dot's image,
     /// on its side toward the number, since a button's title does not draw a kern after an
     /// attachment; the title runs in the strip's direction, so the dot leads the number either way.
     private var countTitle: NSAttributedString {
-        let font = mono.font(.key) as NSFont
+        let font = NSFont.digits(.micro)
         let number = NSAttributedString(string: String(tabs.count), attributes: [.font: font, .foregroundColor: NSColor(look.textSecondary)])
         guard needsYouHidden else { return number }
         let image = StateGlyph.needsYou(side: Self.countDot, room: Self.countDotGap - StateGlyph.reach(Self.countDot), rightToLeft: rightToLeft, look: look)
@@ -329,7 +327,7 @@ public final class TabStrip: NSView {
         return title
     }
 
-    static let countDot = 8.0, countDotGap = 6.0
+    static let countDot = 8.0, countDotGap = Look.Space.xs
 
     private func paint() {
         add.paint(look)
@@ -346,7 +344,7 @@ public final class TabStrip: NSView {
 /// middle, laid on whole pixels; it takes no click.
 @MainActor
 final class TabDividers: NSView {
-    static let height = 16.0
+    static let height = TabRow.divider
     private let shape = CAShapeLayer()
 
     var lines: [NSRect] = [] {
@@ -442,6 +440,7 @@ final class StripFade: NSView {
 /// its form's icon, one template image AppKit inks as the menu's text, drawn when it is made.
 @MainActor
 enum TabIcon {
+    /// The side of the image a system menu draws before a tab's name: an icon's size, no spacing.
     static let slot = 10.0
     static let terminal = listed("terminal")
 
@@ -805,11 +804,13 @@ public final class TabButton: NSView, NSTextFieldDelegate {
         shape.path = isSelected ? whole : whole.intersection(Self.above(base + hairline, width: width, height: height))
         let traced = Self.outline(width: width, height: height, base: base, inset: hairline / 2, closed: false)
         outline.path = traced.copy(strokingWithWidth: hairline, lineCap: .butt, lineJoin: .miter, miterLimit: 10).intersection(Self.above(hairline, width: width, height: height))
-        pill.frame = CGRect(x: Self.pillInset, y: (height - TabRow.addSide - 2) / 2, width: max(0, width - 2 * Self.pillInset), height: TabRow.addSide + 2)
+        pill.frame = CGRect(x: Self.pillInset, y: (height - TabRow.addSide) / 2 - Self.pillRise, width: max(0, width - 2 * Self.pillInset), height: TabRow.addSide + 2 * Self.pillRise)
     }
 
     /// How far the rename's pill stands in from the tab's sides, so it reads as a field in the tab.
-    static let pillInset = 4.0
+    static let pillInset = Look.Space.xs
+    /// How far over and under the + the hovered tab's pill stands.
+    static let pillRise = 1.0
 
     /// The tab's room from `y` up, its feet's reach on both sides.
     private static func above(_ y: Double, width: Double, height: Double) -> CGPath {

@@ -229,8 +229,8 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
             each.show(welcome.host)
             each.change.isEnabled = !busy
         }
-        heading.attributedStringValue = Self.words(welcome.title, titleFont.font(.display) as NSFont, look.text, lineHeight: 1.1, tracking: -0.012)
-        lede.attributedStringValue = Self.words(welcome.lede, .interface(.label), look.textSecondary, lineHeight: 1.5)
+        heading.attributedStringValue = TextSetting.title(.display, titleFont).said(welcome.title, look.text)
+        lede.attributedStringValue = TextSetting.interface(.label).said(welcome.lede, look.textSecondary)
         for (field, shown) in [(addressField, screen == .address), (ticketField, screen == .ticket)] {
             field.isHidden = !shown
             guard shown, let words = welcome.field else { continue }
@@ -327,14 +327,6 @@ public final class WelcomeView: NSView, NSTextFieldDelegate {
         version.font = .interface(.micro)
         version.textColor = NSColor(look.textTertiary)
         render()
-    }
-
-    static func words(_ text: String, _ font: NSFont, _ ink: Tint, lineHeight: Double, tracking: Double = 0) -> NSAttributedString {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .natural
-        style.minimumLineHeight = (lineHeight * Double(font.pointSize)).rounded()
-        style.maximumLineHeight = style.minimumLineHeight
-        return NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor(ink), .paragraphStyle: style, .kern: tracking * Double(font.pointSize)])
     }
 
     /// `view` as wide as the column.

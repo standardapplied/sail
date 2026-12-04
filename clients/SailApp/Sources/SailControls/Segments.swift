@@ -102,8 +102,8 @@ package final class Segments<Choice: Equatable>: NSView {
         switch style {
         case .pane:
             let widest = choices.map(width).max() ?? 0
-            return choices.map { _ in widest + 16 }
-        case .menu: return choices.map { width($0) + 18 }
+            return choices.map { _ in widest + 2 * SegmentsSize.pane }
+        case .menu: return choices.map { width($0) + 2 * SegmentsSize.menu }
         }
     }
 

@@ -3,18 +3,18 @@ import SailDesign
 import UIKit
 
 public extension TouchType {
-    /// `words` in `font` and `ink`, its lines `line` times the font's size tall: how the
-    /// conversation sets every line it says.
-    func said(_ words: String, _ font: UIFont, _ ink: @escaping @Sendable (Look) -> Tint, line: Double) -> NSMutableAttributedString {
-        NSMutableAttributedString(string: words, attributes: [.font: font, .foregroundColor: UIColor.ink(ink), .paragraphStyle: Self.lines(font, line)])
+    /// `words` in `font` and `ink`, its lines as tall as `style` says: how the conversation sets
+    /// every line it says.
+    func said<Face>(_ words: String, _ font: UIFont, _ ink: @escaping @Sendable (Look) -> Tint, in style: TextStyle<Face>) -> NSMutableAttributedString {
+        NSMutableAttributedString(string: words, attributes: [.font: font, .foregroundColor: UIColor.ink(ink), .paragraphStyle: Self.lines(font, in: style)])
     }
 
-    /// Lines `line` times `font`'s size tall, as a multiple of the face's own line: it holds at
-    /// every text size the person chooses.
-    static func lines(_ font: UIFont, _ line: Double) -> NSMutableParagraphStyle {
-        let style = NSMutableParagraphStyle()
-        style.lineHeightMultiple = line * font.pointSize / font.lineHeight
-        return style
+    /// Lines of `font` as tall for its size as `style`'s line is for the style's, as a multiple of
+    /// the face's own line: it holds at every text size the person chooses.
+    static func lines<Face>(_ font: UIFont, in style: TextStyle<Face>) -> NSMutableParagraphStyle {
+        let lines = NSMutableParagraphStyle()
+        lines.lineHeightMultiple = style.lineHeight / style.size * font.pointSize / font.lineHeight
+        return lines
     }
 
     /// The ink a line in `tone` is said in.
@@ -76,10 +76,10 @@ public final class MessageBubble: UIView, UIContextMenuInteractionDelegate {
     /// Its words, and under them the names of the files sent with it, one a line.
     public func show(_ words: String, attached: [String] = []) {
         self.words = words
-        let said = type.said(words, type.font(.body), { $0.text }, line: ConversationMeasure.saidLine)
+        let said = type.said(words, type.font(.body), { $0.text }, in: TextStyle.body)
         if !attached.isEmpty {
             let names = (words.isEmpty ? "" : "\n") + attached.joined(separator: "\n")
-            said.append(type.said(names, type.font(.small), { $0.textSecondary }, line: ConversationMeasure.saidLine))
+            said.append(type.said(names, type.font(.small), { $0.textSecondary }, in: TextStyle.small))
         }
         label.attributedText = said
     }
@@ -126,7 +126,7 @@ public final class QuietLine: UILabel {
     }
 
     public func show(_ line: ChatLine) {
-        let said = type.said(line.words, type.font(.small), TouchType.ink(line.tone), line: ConversationMeasure.quietLine)
+        let said = type.said(line.words, type.font(.small), TouchType.ink(line.tone), in: TextStyle.small)
         said.addAttribute(.foregroundColor, value: UIColor.ink(TouchType.ink(line.leadTone)), range: NSRange(location: 0, length: (line.lead as NSString).length))
         attributedText = said
     }

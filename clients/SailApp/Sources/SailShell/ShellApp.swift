@@ -501,7 +501,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// The row the window buttons and the tabs are centred in: the compact unified title bar–toolbar
     /// area's height in a window (AppKit sets that one), and the strip's in full screen.
-    package static let titleRow = 38.0
+    package static let titleRow = NSWindow.titleRow
     /// The chrome over the card: the title row less its last line, which is the card's top edge, so
     /// the tabs stand on the card and the selected one, drawn over that line, opens into it.
     package static let bandHeight = titleRow - Look.hairline
@@ -526,8 +526,6 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         return frames.dropFirst().reduce(frames.first) { $0?.union($1) }
     }
-    /// The chrome around the pane's card (Mast's `.cockpit-main` margin).
-    static let cardMargin = 2.0
 
     /// `frame` no larger than `visible` in either direction. AppKit constrains a window's frame to its
     /// screen only vertically (`constrainFrameRect(_:to:)`), so the window's designed 1180 pt is not
@@ -696,10 +694,10 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSLayoutConstraint.activate([
             rail.leadingAnchor.constraint(equalTo: root.leadingAnchor), rail.topAnchor.constraint(equalTo: content.topAnchor),
             rail.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            content.leadingAnchor.constraint(equalTo: rail.trailingAnchor, constant: Self.cardMargin),
-            content.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Self.cardMargin), underTheRow,
+            content.leadingAnchor.constraint(equalTo: rail.trailingAnchor, constant: Look.cardMargin),
+            content.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Look.cardMargin), underTheRow,
             content.topAnchor.constraint(greaterThanOrEqualTo: root.topAnchor, constant: Self.bandHeight),
-            content.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Self.cardMargin),
+            content.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -Look.cardMargin),
         ])
         cardEdge.place(around: content, in: root)
         thisMac.strip.postsFrameChangedNotifications = true

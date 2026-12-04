@@ -117,7 +117,7 @@ import Testing
                     let primary = naming ? sheet.done : sheet.store
                     let start = Double(primary.alignmentRect(forFrame: primary.frame).minX), end = Double(primary.alignmentRect(forFrame: primary.frame).maxX)
                     let wanted = rightToLeft ? start : width - end
-                    if abs(wanted - LoginSheet.footer.sides) > 0.5 { faults.append("\(scene): \(primary.title) is \(wanted) pt from the trailing edge") }
+                    if abs(wanted - SheetMeasure.footer) > 0.5 { faults.append("\(scene): \(primary.title) is \(wanted) pt from the trailing edge") }
                 }
             }
         }

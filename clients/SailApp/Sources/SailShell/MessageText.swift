@@ -3,18 +3,13 @@ import SailChat
 import SailControls
 import SailLook
 
-/// The conversation's type, from the approved chat (4a): SF 14 on 1.6 for the agent's text, its
-/// inline code in `code` on the hover fill, links in the accent's text ink; headings in three
-/// sizes; code blocks in mono 12 on 1.6.
+/// The conversation's type, from the approved chat (4a): `body` for the agent's text, its inline
+/// code in `code` on the hover fill, links in the accent's text ink; headings in the body's size;
+/// code blocks in `code`. Every line is as tall as its style says.
 @MainActor
 struct ChatInk {
     let look: Look
     let mono: LabelFont
-
-    static let body = TextStyle.body.size
-    /// How far past its frame's edge a label's cell draws its first glyph, and short of its far edge
-    /// its last: its padding.
-    static let labelPadding = 2.0
 
     var bodyFont: NSFont {
         .interface(.body)
@@ -26,16 +21,13 @@ struct ChatInk {
 
     /// A heading in what the agent says, at any level: the body's size at the weight of a title in
     /// a line, since the conversation's sizes are `body`, `label`, `small` and `code` alone.
-    var headingFont: NSFont {
+    var heading: TextSetting {
         .interface(.body.weighted(.semibold))
     }
 
-    /// Lines `font` tall at `line` times its size.
-    func style(_ font: NSFont, line: Double) -> NSParagraphStyle {
-        let style = NSMutableParagraphStyle()
-        style.minimumLineHeight = (Double(font.pointSize) * line).rounded()
-        style.maximumLineHeight = style.minimumLineHeight
-        return style
+    /// Code as a block sets it.
+    var code: TextSetting {
+        .mono(.code, mono)
     }
 
     /// The ink a line in `tone` is said in.
@@ -47,18 +39,12 @@ struct ChatInk {
         }
     }
 
-    /// `text` centred, lines `line` times its size.
-    func centred(_ text: String, _ font: NSFont, _ ink: Tint, line: Double) -> NSAttributedString {
-        let centred = style(font, line: line).mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
-        centred.alignment = .center
-        return NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor(ink), .paragraphStyle: centred])
-    }
-
-    /// `markdown`'s inline Markdown in `font`: strong, emphasis, strikethrough, code, and a link only
-    /// to `http`, `https` or `mailto`, its address in its tooltip; an image is its link, never
-    /// fetched; nothing is read as HTML. Code is on its wash, or plain mono in `code` where given.
-    func inline(_ markdown: String, _ font: NSFont, ink: Tint, line: Double = ConversationMeasure.bodyLine, code plain: Tint? = nil) -> NSAttributedString {
-        let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(ink), .paragraphStyle: style(font, line: line)]
+    /// `markdown`'s inline Markdown in `text`'s font and lines: strong, emphasis, strikethrough,
+    /// code, and a link only to `http`, `https` or `mailto`, its address in its tooltip; an image is
+    /// its link, never fetched; nothing is read as HTML. Code is on its wash, or plain mono in
+    /// `code` where given.
+    func inline(_ markdown: String, _ text: TextSetting, ink: Tint, code plain: Tint? = nil) -> NSAttributedString {
+        let font = text.font, base = text.attributes(ink)
         let out = NSMutableAttributedString()
         for run in InlineText.runs(markdown) {
             var attributes = base
@@ -82,7 +68,7 @@ struct ChatInk {
             if run.code, plain == nil { InlineCode.pad(out, at: out.length - 1) }
         }
         if out.length > 0, out.attribute(InlineCode.wash, at: 0, effectiveRange: nil) != nil {
-            let indented = style(font, line: line).mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+            let indented = text.lines()
             indented.firstLineHeadIndent = InlineCode.padding
             out.addAttribute(.paragraphStyle, value: indented, range: NSRange(location: 0, length: out.length))
         }
@@ -354,10 +340,10 @@ final class Paragraph: Fitted {
         switch block {
         case let .paragraph(words):
             level = 0
-            text.show(ink.inline(words, ink.bodyFont, ink: ink.look.text))
+            text.show(ink.inline(words, .interface(.body), ink: ink.look.text))
         case let .heading(level, words):
             self.level = level
-            text.show(ink.inline(words, ink.headingFont, ink: ink.look.text, line: 1.4))
+            text.show(ink.inline(words, ink.heading, ink: ink.look.text))
         default:
             return false
         }
@@ -369,7 +355,7 @@ final class Paragraph: Fitted {
     }
 
     override func fit(_ width: Double) -> Double {
-        let top = level > 0 ? 4.0 : 0
+        let top = level > 0 ? Look.Space.xs : 0
         let height = text.fit(width)
         text.frame.origin = NSPoint(x: 0, y: top)
         return height + top
@@ -381,7 +367,7 @@ final class Paragraph: Fitted {
 /// never set or laid out again.
 @MainActor
 final class CodeBlock: Fitted {
-    static let head = 28.0, padding = ConversationMeasure.saidPadding, line = ConversationMeasure.codeLine
+    static let head = Look.Size.controlSmall, padding = ConversationMeasure.saidPadding
 
     private(set) var code = ""
     let copy: SailButton
@@ -450,8 +436,7 @@ final class CodeBlock: Fitted {
     }
 
     private func said(_ code: String) -> NSAttributedString {
-        let font = ink.codeFont
-        return NSAttributedString(string: code, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: Self.line)])
+        ink.code.said(code, ink.look.text)
     }
 
     @objc func copyCode() {
@@ -460,14 +445,14 @@ final class CodeBlock: Fitted {
     }
 
     override func fit(_ width: Double) -> Double {
-        let body = Double(lines) * (12 * Self.line).rounded() + 2 * Self.padding.y
-        text.frame = NSRect(x: 0, y: 0, width: max(width - 2, text.laidWidth + 2 * Self.padding.x), height: body)
-        sideways.frame = NSRect(x: 1, y: Self.head, width: width - 2, height: body)
+        let body = Double(lines) * TextStyle.code.lineHeight + 2 * Self.padding.y
+        text.frame = NSRect(x: 0, y: 0, width: max(width - 2 * Look.hairline, text.laidWidth + 2 * Self.padding.x), height: body)
+        sideways.frame = NSRect(x: Look.hairline, y: Self.head, width: width - 2 * Look.hairline, height: body)
         let copyWidth = Double(copy.fittingSize.width)
-        copy.frame = NSRect(x: width - 6 - copyWidth, y: (Self.head - Double(copy.fittingSize.height)) / 2, width: copyWidth, height: Double(copy.fittingSize.height))
+        copy.frame = NSRect(x: width - ConversationMeasure.codeHead.copyEnd - copyWidth, y: (Self.head - Double(copy.fittingSize.height)) / 2, width: copyWidth, height: Double(copy.fittingSize.height))
         let titleHeight = Double(title.fittingSize.height)
-        title.frame = NSRect(x: 10, y: (Self.head - titleHeight) / 2, width: max(0, width - 26 - copyWidth), height: titleHeight)
-        return Self.head + body + 1
+        title.frame = NSRect(x: ConversationMeasure.codeHead.title, y: (Self.head - titleHeight) / 2, width: max(0, width - 2 * ConversationMeasure.codeHead.title - ConversationMeasure.codeHead.copyEnd - copyWidth), height: titleHeight)
+        return Self.head + body + Look.hairline
     }
 
     override func draw(_: NSRect) {
@@ -476,7 +461,7 @@ final class CodeBlock: Fitted {
     }
 
     override var after: Double {
-        ConversationMeasure.blockGap + 4
+        ConversationMeasure.blockGap + ConversationMeasure.codeAfter
     }
 }
 
@@ -552,14 +537,14 @@ final class ListBlock: Fitted {
 
     override func fit(_ width: Double) -> Double {
         var y = 0.0
-        let line = (ChatInk.body * ConversationMeasure.bodyLine).rounded()
+        let line = TextStyle.body.lineHeight
         for (marker, item) in zip(markers, items) {
             let height = item.fit(max(0, width - ConversationMeasure.listIndent))
             item.frame = NSRect(x: ConversationMeasure.listIndent, y: y, width: max(0, width - ConversationMeasure.listIndent), height: height)
-            marker.frame = NSRect(x: 0, y: y + (line - markerHeight) / 2, width: ConversationMeasure.listIndent - 6, height: markerHeight)
-            y += max(height, line) + 2
+            marker.frame = NSRect(x: 0, y: y + (line - markerHeight) / 2, width: ConversationMeasure.listIndent - ConversationMeasure.markerGap, height: markerHeight)
+            y += max(height, line) + ConversationMeasure.itemLead
         }
-        return max(0, y - 2)
+        return max(0, y - ConversationMeasure.itemLead)
     }
 }
 
@@ -588,8 +573,8 @@ final class QuoteBlock: Fitted {
     }
 
     override func fit(_ width: Double) -> Double {
-        let height = blocks.fit(max(0, width - 14))
-        blocks.frame = NSRect(x: 14, y: 0, width: max(0, width - 14), height: height)
+        let height = blocks.fit(max(0, width - ConversationMeasure.quoteIndent))
+        blocks.frame = NSRect(x: ConversationMeasure.quoteIndent, y: 0, width: max(0, width - ConversationMeasure.quoteIndent), height: height)
         return height
     }
 
@@ -619,12 +604,12 @@ final class RuleBlock: Fitted {
     }
 
     override func fit(_: Double) -> Double {
-        9
+        ConversationMeasure.rule.height
     }
 
     override func draw(_: NSRect) {
         NSColor(ink.look.separator).setFill()
-        NSRect(x: 0, y: 4, width: bounds.width, height: Look.hairline).fill()
+        NSRect(x: 0, y: ConversationMeasure.rule.drop, width: bounds.width, height: Look.hairline).fill()
     }
 }
 
@@ -635,7 +620,7 @@ final class RuleBlock: Fitted {
 /// widened.
 @MainActor
 final class TableBlock: Fitted {
-    static let cell = (x: 8.0, head: ConversationMeasure.tableRow.head, row: ConversationMeasure.tableRow.body), lines = (head: 13.0, row: 16.0)
+    static let cell = (x: Look.Space.s, head: ConversationMeasure.tableRow.head, row: ConversationMeasure.tableRow.body), lines = (head: TextStyle.eyebrow.lineHeight, row: TextStyle.label.lineHeight)
     /// A head cell's words as written, under the capitals it is drawn in.
     static let written = NSAttributedString.Key("SailTableWritten")
 
@@ -702,7 +687,7 @@ final class TableBlock: Fitted {
         var widened = false
         for row in all.dropFirst(from) {
             last = at + tail.length
-            tail.append(line(row.map { ink.inline(Self.oneLine($0), .interface(.label), ink: ink.look.text, line: 1) }, first: false, widened: &widened))
+            tail.append(line(row.map { ink.inline(Self.oneLine($0), .interface(.label), ink: ink.look.text) }, first: false, widened: &widened))
         }
         storage.replaceCharacters(in: NSRange(location: at, length: storage.length - at), with: tail)
         rows = all

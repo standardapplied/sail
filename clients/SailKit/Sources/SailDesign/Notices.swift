@@ -49,6 +49,8 @@ public struct BannerPaint: Equatable, Sendable {
 /// empty and dashed in the strong separator when something is missing.
 public struct EmptyTilePaint: Equatable, Sendable {
     public static let size = 56.0, grid = 8.0
+    /// How far inside its frame, over and under, an empty list's words stand.
+    public static let around = 52.0
 
     public let fill: Tint
     public let edge: Tint
@@ -71,7 +73,9 @@ public struct EmptyTilePaint: Equatable, Sendable {
 /// upright, at the label's size in the text colour, a key after them as a key hint in the quiet colour,
 /// 10 pt on, the capitals of both centred on the card's middle; 4 pt from its control. It shows
 /// after the pointer rests `Look.Timing.tooltipDelay`, at once for another control within
-/// `tooltipWarm` of the last going, fading in over `fade` as it rises 2 pt.
+/// `tooltipWarm` of the last going, fading in over `fade` as it rises 2 pt. Its paddings are its
+/// own and no steps of the layout scale: 11 beside the line and 10 before a key, as the design's
+/// card measures them.
 public enum TooltipStyle {
     public static let radius = Look.Corner.control, vertical = 8.0, horizontal = 11.0, gap = 4.0
     public static let words = TextStyle.label, key = TextStyle.key, hintGap = 10.0

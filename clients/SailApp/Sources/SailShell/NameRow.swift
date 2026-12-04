@@ -45,7 +45,7 @@ struct Naming: Equatable {
 /// field's. VoiceOver calls the field `voice`.
 @MainActor
 final class NameRow: NSView, NSTextFieldDelegate {
-    static let margin = 1.0
+    static let margin = Look.hairline
 
     let field: SailTextField
     private let depth: Int

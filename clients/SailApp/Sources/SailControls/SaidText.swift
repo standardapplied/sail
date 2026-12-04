@@ -8,7 +8,7 @@ public enum InlineCode {
     /// The wash's colour, on the code's characters.
     public static let wash = NSAttributedString.Key("SailInlineCode")
     /// The wash's room before and after the code's glyphs.
-    public static let padding = 4.0
+    public static let padding = Look.Space.xs
 
     /// Code among words in `font`: in `mono` where there is one, on the look's hover fill.
     public static func attributes(_ font: NSFont, mono: LabelFont?, look: Look) -> [NSAttributedString.Key: Any] {
@@ -24,6 +24,9 @@ public enum InlineCode {
     /// Each run of code's wash in `view`, line by line: its glyphs and their padding, as tall as its
     /// font and a point more each way, never the line's height; in the colour the layout draws it
     /// with now where a change of look gave it one (``SelectableText/ink(as:)``).
+    /// How far above and below its glyphs a wash stands.
+    static let rise = 1.0
+
     @MainActor
     public static func washes(in view: NSTextView) -> [(box: NSRect, wash: NSColor)] {
         guard let storage = view.textStorage, let layout = view.layoutManager, let container = view.textContainer else { return [] }
@@ -38,8 +41,8 @@ public enum InlineCode {
                 guard part.length > 0 else { return }
                 let box = layout.boundingRect(forGlyphRange: part, in: container), baseline = Double(fragment.minY) + Double(layout.location(forGlyphAt: part.location).y)
                 washes.append((NSRect(
-                    x: Double(box.minX) - padding + Double(origin.x), y: baseline - Double(font.ascender) - 1 + Double(origin.y),
-                    width: Double(box.width) + padding, height: Double(font.ascender - font.descender) + 2
+                    x: Double(box.minX) - padding + Double(origin.x), y: baseline - Double(font.ascender) - rise + Double(origin.y),
+                    width: Double(box.width) + padding, height: Double(font.ascender - font.descender) + 2 * rise
                 ), wash))
             }
         }
@@ -60,7 +63,7 @@ public enum InlineCode {
 /// line, which puts exactly the command on the pasteboard; the words are drawn as they are written.
 @MainActor
 public final class SaidText: NSView {
-    static let copyGap = 4.0
+    static let copyGap = Look.Space.xs
     /// Holds the copy icon's room after the command, kept out of what ⌘C copies.
     static let room = NSAttributedString.Key("SailCopyRoom")
 

@@ -21,9 +21,9 @@ import SailWorkbench
 /// It is 236 pt by default; its trailing edge drags it between 200 and 360 pt, remembered on this Mac.
 @MainActor
 package final class LeftPanel: NSView {
-    static let width = (standard: 236.0, least: 200.0, most: 360.0), header = 46.0, edge = 6.0
-    /// A row under a project: 28 pt, 14 pt in, as the design's `.lr.w`.
-    static let nested = (height: 28.0, indent: 14.0)
+    static let width = (standard: 236.0, least: 200.0, most: 360.0), header = Look.Size.bar
+    /// The strip at its trailing edge that drags it, and the scroller's room there: its rows' margin.
+    static let edge = RowStyle.sidebar.margin
     static let remembered = "leftPanel.width"
 
     /// A project chosen, or a workspace of this Mac's by its folder; also a project's row of other
@@ -151,7 +151,7 @@ package final class LeftPanel: NSView {
         let width = UserDefaults.standard.object(forKey: Self.remembered) as? Double ?? Self.width.standard
         widthConstraint = widthAnchor.constraint(equalToConstant: Self.clamped(width))
         NSLayoutConstraint.activate([
-            widthConstraint, heading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            widthConstraint, heading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: RowStyle.sidebarHead),
             heading.centerYAnchor.constraint(equalTo: topAnchor, constant: Self.header / 2),
         ])
         list.onChoose = { [weak self] id in if let id { self?.chose(id) } }
@@ -355,12 +355,12 @@ package final class LeftPanel: NSView {
         let id = Self.id(project, workspace.name), look = look, mono = mono, state = RunState.of(workspace.state, busy: workspace.busy)
         kinds[id] = .workspace(project, workspace)
         let cell = SidebarRowCell(
-            workspace.name, lead: .state(state), indent: Self.nested.indent, plus: workspace.newSession ? NewSessionWords.newSession : nil, look: look, mono: mono,
+            workspace.name, lead: .state(state), indent: RowStyle.indent, plus: workspace.newSession ? NewSessionWords.newSession : nil, look: look, mono: mono,
             onPlus: { [weak self] in self?.onNewSession(project, workspace.name) }
         )
         cell.held = id == opened
         cell.asking = workspace.askingAgents ? NewSessionWords.asking : nil
-        return SailList.Item(id: id, name: workspace.name, voice: "\(workspace.name), \(state.label.lowercased())", content: cell, height: Self.nested.height)
+        return SailList.Item(id: id, name: workspace.name, voice: "\(workspace.name), \(state.label.lowercased())", content: cell)
     }
 
     /// A quiet row under a project: other people's workspaces counted, shut, which chooses the
@@ -369,8 +369,8 @@ package final class LeftPanel: NSView {
         let look = look, mono = mono, note: Bool = if case .note = kind { true } else { false }
         kinds[id] = kind
         return SailList.Item(
-            id: id, name: words, voice: words, content: SidebarRowCell(words, lead: .words, indent: Self.nested.indent, disclosure: note ? nil : false, look: look, mono: mono),
-            height: Self.nested.height, inert: note
+            id: id, name: words, voice: words, content: SidebarRowCell(words, lead: .words, indent: RowStyle.indent, disclosure: note ? nil : false, look: look, mono: mono),
+            inert: note
         )
     }
 
@@ -456,19 +456,19 @@ package final class LeftPanel: NSView {
     override public func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let top = Self.header + 4
+        let top = Self.header + Look.Space.xs
         let rows = Double(list.rect(ofRow: max(list.numberOfRows - 1, 0)).maxY)
         scroll.frame = NSRect(x: 0, y: top, width: Double(bounds.width) - Look.hairline, height: min(rows, max(Double(bounds.height) - top, 0)))
         list.frame = NSRect(x: 0, y: 0, width: Double(scroll.contentSize.width), height: rows)
         let under = top + rows
-        emptyLine.frame = NSRect(x: 14, y: under + 8, width: max(Double(bounds.width) - 28, 0), height: Double(emptyLine.intrinsicContentSize.height))
+        emptyLine.frame = NSRect(x: RowStyle.sidebarHead, y: under + Look.Space.s, width: max(Double(bounds.width) - 2 * RowStyle.sidebarHead, 0), height: Double(emptyLine.intrinsicContentSize.height))
         let button = tryAgain.intrinsicContentSize, leftToRight = userInterfaceLayoutDirection != .rightToLeft
-        let buttonX = leftToRight ? 14 : Double(bounds.width) - 14 - Double(button.width)
-        tryAgain.frame = tryAgain.frame(forAlignmentRect: NSRect(x: buttonX, y: Double(emptyLine.frame.maxY) + 6, width: Double(button.width), height: Double(button.height)))
+        let buttonX = leftToRight ? RowStyle.sidebarHead : Double(bounds.width) - RowStyle.sidebarHead - Double(button.width)
+        tryAgain.frame = tryAgain.frame(forAlignmentRect: NSRect(x: buttonX, y: Double(emptyLine.frame.maxY) + Look.Space.s, width: Double(button.width), height: Double(button.height)))
         for (index, (tile, name)) in skeletons.enumerated() {
-            let middle = under + (Double(index) + 0.5) * RowStyle.sidebar.height
+            let middle = under + (Double(index) + 0.5) * RowStyle.sidebar.height, bar = name.intrinsicContentSize
             tile.frame = NSRect(x: Self.tileX, y: middle - TilePaint.side / 2, width: TilePaint.side, height: TilePaint.side)
-            name.frame = NSRect(x: Self.tileX + TilePaint.side + 7, y: middle - 5, width: Double(name.intrinsicContentSize.width), height: 10)
+            name.frame = NSRect(x: Self.tileX + TilePaint.side + RowStyle.gap, y: middle - Double(bar.height) / 2, width: Double(bar.width), height: Double(bar.height))
         }
     }
 

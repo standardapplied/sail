@@ -246,7 +246,7 @@ import Testing
             #expect(content.frame.width == width && content.frame.height <= 560, "\(direction.rawValue): the sheet is \(content.frame.size)")
             #expect(WorkspacesReachTests.outOfReach(in: content) == [], "\(width) \(direction.rawValue): \(WorkspacesReachTests.outOfReach(in: content))")
             let url = sheet.urls[0].frame, path = sheet.paths[0].frame
-            if width < CreateProjectSheet.sideBySide + 2 * CreateProjectSheet.padding.sides {
+            if width < CreateProjectSheet.sideBySide + 2 * SheetMeasure.padding {
                 #expect(path.minY >= url.maxY - 2 * Look.controlRoom, "\(width): the path is not under its URL: \(url) \(path)")
             } else {
                 #expect(abs(path.minY - url.minY) < 0.5 && (direction == .rightToLeft ? path.maxX <= url.minX : url.maxX <= path.minX), "\(width) \(direction.rawValue): \(url) \(path)")

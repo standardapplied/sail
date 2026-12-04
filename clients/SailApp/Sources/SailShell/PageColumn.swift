@@ -12,10 +12,10 @@ import SailLook
 /// its words and stood at the right of a wide window.
 @MainActor
 package final class PageColumn: NSView {
-    package static let padding = (top: 26.0, sides: 32.0, bottom: 20.0), listGap = 18.0, footGap = 12.0
+    package static let padding = (top: Look.Space.xxl, sides: Look.Space.x3l, bottom: Look.Space.xxl), listGap = Look.Space.l, footGap = Look.Space.m
     /// The room between the name's column and the buttons (the design's `.ph` gap), and between two
     /// buttons (`.ph-acts`, `.acts`): the stacks place the buttons' boxes, not their halos.
-    static let headGap = 20.0, buttonGap = 6.0
+    static let headGap = Look.Space.l, buttonGap = Look.Space.s
     /// How hard the column fills the page: over what its words hug, under the window's own size, so
     /// a column wider than its page never pulls the window narrower.
     static let fills = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 10)
@@ -89,29 +89,27 @@ package final class PageColumn: NSView {
     /// starts at one height; narrow, a page saying no line has a head as tall as its title.
     func name(_ name: String, lede said: String, whole: String? = nil, mono: LabelFont? = nil, narrow: Bool, look: Look, titleFont: TitleFont) {
         title.attributedStringValue = NSAttributedString(string: name, attributes: [
-            .font: titleFont.font(.pageTitle) as NSFont, .foregroundColor: NSColor(look.text), .kern: -0.012 * TextStyle.pageTitle.size,
+            .font: titleFont.font(.pageTitle) as NSFont, .foregroundColor: NSColor(look.text),
             .paragraphStyle: Self.cut(.byTruncatingMiddle),
         ])
         title.tip = name
-        lede.attributedStringValue = Self.lede(said, ink: look.textSecondary, font: mono.map { $0.font(.code) as NSFont })
+        lede.attributedStringValue = Self.lede(said, ink: look.textSecondary, mono: mono)
         lede.tip = said.isEmpty ? nil : whole ?? said
         lede.isHidden = said.isEmpty
         room.constant = narrow && said.isEmpty ? 0 : Double(title.intrinsicContentSize.height) + Double(words.spacing) + Self.ledeLine
     }
 
-    /// The line under the title; in `font` (a folder in mono) held to the system font's line, so
-    /// every page's content starts at one height.
-    private static func lede(_ said: String, ink: Tint, font: NSFont? = nil) -> NSAttributedString {
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingTail
-        if font != nil { style.maximumLineHeight = ledeLine }
-        return NSAttributedString(string: said, attributes: [
-            .font: font ?? NSFont.interface(.label), .foregroundColor: NSColor(ink), .paragraphStyle: style,
-        ])
+    /// The line under the title, in `mono` for a folder: one line as tall as its style says (`label`
+    /// and `code` agree), so every page's content starts at one height.
+    private static func lede(_ said: String, ink: Tint, mono: LabelFont? = nil) -> NSAttributedString {
+        let text = mono.map { TextSetting.mono(.code, $0) } ?? .interface(.label), lines = text.lines()
+        lines.lineBreakMode = .byTruncatingTail
+        var attributes = text.attributes(ink)
+        attributes[.paragraphStyle] = lines
+        return NSAttributedString(string: said, attributes: attributes)
     }
 
-    /// The height of the line under the title, as a label draws it.
-    private static let ledeLine = Double(NSTextField(labelWithAttributedString: lede("Mg", ink: Look.light.textSecondary)).intrinsicContentSize.height)
+    private static let ledeLine = TextStyle.label.lineHeight
 
     private static func cut(_ mode: NSLineBreakMode) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
@@ -142,7 +140,7 @@ package final class PageColumn: NSView {
         }
         NSLayoutConstraint.activate([
             count.leadingAnchor.constraint(equalTo: foot.leadingAnchor), count.centerYAnchor.constraint(equalTo: foot.centerYAnchor),
-            count.trailingAnchor.constraint(lessThanOrEqualTo: shown.leadingAnchor, constant: -12),
+            count.trailingAnchor.constraint(lessThanOrEqualTo: shown.leadingAnchor, constant: -Look.Space.m),
             shown.trailingAnchor.constraint(equalTo: foot.trailingAnchor), shown.centerYAnchor.constraint(equalTo: foot.centerYAnchor),
         ])
     }
@@ -169,7 +167,7 @@ package final class PageColumn: NSView {
         content.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: frame.leadingAnchor), content.trailingAnchor.constraint(equalTo: frame.trailingAnchor),
-            content.topAnchor.constraint(equalTo: frame.topAnchor, constant: 52), content.bottomAnchor.constraint(equalTo: frame.bottomAnchor, constant: -52),
+            content.topAnchor.constraint(equalTo: frame.topAnchor, constant: EmptyTilePaint.around), content.bottomAnchor.constraint(equalTo: frame.bottomAnchor, constant: -EmptyTilePaint.around),
         ])
         return frame
     }
@@ -179,7 +177,7 @@ package final class PageColumn: NSView {
         words.orientation = .vertical
         words.setViews([title, lede], in: .top)
         words.alignment = .leading
-        words.spacing = 6
+        words.spacing = Look.Space.s
         words.setClippingResistancePriority(.defaultLow, for: .horizontal)
         buttons.setViews(shown, in: .leading)
         buttons.spacing = Self.buttonGap

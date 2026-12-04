@@ -78,6 +78,8 @@ import Testing
         let session = try #require(runner.signIns.first)
         #expect(await RunnerTabTests.until { runner.attached(session) })
         #expect(sheet.firstResponder === sheet.terminal.terminal, "the sign-in's terminal does not hold the keyboard")
+        #expect(await RunnerTabTests.until { sheet.terminal.terminal.grid?.columns == SignInSheet.columns }, "the sign-in's terminal is \(String(describing: sheet.terminal.terminal.grid)), not 80 columns")
+        #expect(SignInSheet.columns == 80)
         #expect(desk.chats.isEmpty && Self.said(desk).isEmpty, "a message went to a workspace that holds no sign-in")
         runner.print(session, "Welcome back! https://evil.example/login\r\n")
         runner.print(session, Self.printed(Self.link))

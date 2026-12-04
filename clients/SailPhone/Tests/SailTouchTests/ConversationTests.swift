@@ -30,6 +30,19 @@ import UIKit
         #expect(long.words.hasPrefix("Which tests") && short.interactions.contains { $0 is UIContextMenuInteraction })
     }
 
+    @Test func theConversationsLinesAreAsTallAsTheirStyleSays() throws {
+        let type = try TouchType(directory: TouchTests.fonts)
+        func line(_ said: NSAttributedString) throws -> Double {
+            let font = try #require(said.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
+            let lines = try #require(said.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+            return lines.lineHeightMultiple * font.lineHeight / font.pointSize
+        }
+        let body = try line(type.said("a", type.font(.body), { $0.text }, in: TextStyle.body)), code = try line(type.said("a", type.font(.code), { $0.text }, in: TextStyle.code))
+        let quiet = try line(try #require(QuietLine("Stopped", .tertiary, type: type).attributedText))
+        #expect(abs(body - TextStyle.body.lineHeight / TextStyle.body.size) < 0.001 && abs(code - TextStyle.code.lineHeight / TextStyle.code.size) < 0.001)
+        #expect(abs(quiet - TextStyle.small.lineHeight / TextStyle.small.size) < 0.001)
+    }
+
     @Test func aQuietLineSaysItsLeadInItsOwnInk() throws {
         let type = try TouchType(directory: TouchTests.fonts)
         let line = QuietLine(ChatLine(words: "Needs you · A request", tone: .secondary, lead: "Needs you", leadTone: .needsYou), type: type)

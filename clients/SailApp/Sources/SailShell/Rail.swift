@@ -13,7 +13,7 @@ public final class Rail: NSView {
     public static let width = 60.0
     /// Mast's `.rail` measures: 8 pt in at the top, 12 at the bottom, 42 pt items; the chosen item's
     /// tile keeps `air` of chrome from each side of the rail.
-    static let top = 8.0, bottom = 12.0, item = 42.0, air = 12.0, gap = 4.0
+    static let top = Look.Space.s, bottom = Look.Space.m, item = 42.0, air = Look.Space.m, gap = Look.Space.xs
     /// The chosen item's tile: a square as wide as the rail less its air.
     static let wash = width - 2 * air
 

@@ -103,7 +103,7 @@ package final class MenuOpener: NSObject {
     /// (5 pt, as the mockup's native menu has it) stands above the location given. AppKit says this
     /// padding nowhere a program can read it; the drive's real click on ⋯ checks the menu's edge on
     /// screen, so a macOS that changes it fails there.
-    static let menuPadding = 5.0
+    static let menuPadding = MenuMeasure.systemPadding
 
     @objc package func open(_ sender: NSButton) {
         sender.menu?.userInterfaceLayoutDirection = sender.userInterfaceLayoutDirection
@@ -111,9 +111,9 @@ package final class MenuOpener: NSObject {
     }
 
     /// Where the menu's first item goes: under the box's leading corner, so that the menu's edge is
-    /// 2 pt under the box.
+    /// 4 pt under the box, as a popover hangs.
     package static func corner(under button: NSView) -> NSPoint {
-        let box = button.bounds, insets = button.alignmentRectInsets, below = 2 + menuPadding
+        let box = button.bounds, insets = button.alignmentRectInsets, below = Look.Space.xs + menuPadding
         let bottom = button.isFlipped ? Double(box.maxY) - Double(insets.bottom) + below : Double(box.minY) + Double(insets.bottom) - below
         let leading = button.userInterfaceLayoutDirection == .rightToLeft ? Double(box.maxX) - Double(insets.right) : Double(box.minX) + Double(insets.left)
         return NSPoint(x: leading, y: bottom)
@@ -127,7 +127,7 @@ package final class MenuOpener: NSObject {
         menu.popUp(positioning: nil, at: trailingCorner(under: button, menuWidth: Double(menu.size.width)), in: button)
     }
 
-    /// Where a menu `menuWidth` wide goes so that its trailing edge is the box's and its edge 2 pt
+    /// Where a menu `menuWidth` wide goes so that its trailing edge is the box's and its edge 4 pt
     /// under it: AppKit places a menu by its leading corner, its right one right to left.
     package static func trailingCorner(under button: NSView, menuWidth: Double) -> NSPoint {
         let box = button.bounds, insets = button.alignmentRectInsets

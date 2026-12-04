@@ -535,6 +535,34 @@ import Testing
         #expect(faults.isEmpty, "\(faults.count) faults: \(faults.joined(separator: "\n"))")
     }
 
+    /// Account and Sign Out start where the avatar does, and a row's key ends where the Appearance
+    /// control does, in either direction: one inset (``MenuMeasure/edge``), by the frames laid and
+    /// not by two numbers.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func theRowsStandOnTheHeadsLines(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let shell = try Self.shell()
+        defer { shell.window.orderOut(nil) }
+        try #require(shell.rail.button(.account)).userInterfaceLayoutDirection = direction
+        try Self.open(shell)
+        let view = shell.userMenu.picker.list, width = Double(view.bounds.width), rightToLeft = direction == .rightToLeft
+        view.layoutSubtreeIfNeeded()
+        func inset(_ rect: NSRect, of from: NSView, trailing: Bool) -> Double {
+            let box = from.convert(rect, to: view)
+            return trailing != rightToLeft ? width - Double(box.maxX) : Double(box.minX)
+        }
+        let identity = shell.userMenu.identity, segments = shell.userMenu.segments
+        let avatar = inset(identity.avatarDisc, of: identity, trailing: false)
+        try #require(view.rows.map(\.content.title) == ["Account", "Sign Out"], "the rows are \(view.rows.map(\.content.title))")
+        for row in view.rows {
+            let words = inset(row.bounds, of: row, trailing: false) + row.wordsLeading
+            #expect(near(words, avatar), "\(row.content.title) starts \(words) pt in, the avatar \(avatar) pt in")
+        }
+        let keyed = try #require(view.rows.first { $0.capBox != nil }, "no row shows a key"), cap = try #require(keyed.capBox)
+        let key = inset(cap, of: keyed, trailing: true), control = inset(segments.bounds, of: segments, trailing: true)
+        #expect(near(key, control), "\(keyed.content.title)'s key ends \(key) pt in, the Appearance control \(control) pt in")
+        #expect(near(inset(segments.bounds, of: segments, trailing: false), avatar), "the Appearance control starts \(inset(segments.bounds, of: segments, trailing: false)) pt in, the avatar \(avatar) pt in")
+    }
+
     /// Right to left the menu is mirrored: the avatar and the name at its right, the name set right,
     /// the segments' Light at their right, ← choosing the next Appearance.
     @Test func rightToLeftTheMenuIsMirrored() throws {

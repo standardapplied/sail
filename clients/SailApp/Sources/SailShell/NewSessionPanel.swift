@@ -30,8 +30,8 @@ import SailWorkbench
 /// resized, and the section going.
 @MainActor
 package final class NewSessionPanel: NSObject {
-    package static let width = 388.0, gap = 4.0
-    package static let inset = 8.0
+    package static let width = 388.0, gap = Look.Space.xs
+    package static let inset = Look.Space.s
 
     /// What shows of `page` on screen: its bounds as far as its ancestors and the window show them.
     /// `visibleRect` alone is not cut to the page's own bounds: it reaches as far as the window shows
@@ -510,7 +510,7 @@ final class NewSessionKeys: NSView {
 /// so no layout pass changes what it shows; mirrored right to left.
 @MainActor
 package final class NewSessionView: NSView {
-    static let padding = MenuRow.leading, row = MenuRow.twoLine, gap = 10.0, about = 17.0, labelWidth = 62.0
+    static let padding = MenuRow.leading, lettered = padding - NSTextField.labelPadding, row = MenuRow.twoLine, gap = NewSessionMeasure.part, about = TextStyle.small.lineHeight, labelWidth = 62.0
 
     /// A value a pop-up's list offers, and what choosing it does.
     private struct Choice {
@@ -678,8 +678,8 @@ package final class NewSessionView: NSView {
         let title = NSMutableAttributedString(attributedString: Self.text(NewSessionWords.title(workspace).lead, .interface(.labelStrong), look.text, direction: direction))
         title.append(Self.text(" " + NewSessionWords.title(workspace).place, .interface(.label), look.textTertiary, direction: direction))
         setAccessibilityLabel(title.string)
-        var y = 8.0
-        y = place(Self.label(title.cut(.byTruncatingTail)), x: Self.padding, y: y, width: inner) + 10
+        var y = Look.Space.s
+        y = place(Self.label(title.cut(.byTruncatingTail)), x: Self.lettered, y: y, width: inner) + Self.gap
         switch content {
         case let .offered(panel):
             if !panel.agents.running {
@@ -704,12 +704,12 @@ package final class NewSessionView: NSView {
             y = foot(start, hint: hint, y: y, width: width)
         case let .refused(sentence, remedy, shell):
             hairlines.append(y)
-            y += 12
-            y = place(Self.wrapping(sentence, .interface(.label), look.text, width: inner, direction: direction), x: Self.padding, y: y, width: inner)
+            y += Look.Space.m
+            y = place(Self.wrapping(sentence, .interface(.label), look.text, width: inner, direction: direction), x: Self.lettered, y: y, width: inner)
             if let remedy {
-                y = place(Self.wrapping(remedy, .interface(.small), look.textTertiary, width: inner, direction: direction), x: Self.padding, y: y + 10, width: inner)
+                y = place(Self.wrapping(remedy, .interface(.small), look.textTertiary, width: inner, direction: direction), x: Self.lettered, y: y + Self.gap, width: inner)
             }
-            y += 12
+            y += Look.Space.m
             said(line, y: &y, width: width)
             hairlines.append(y)
             let button = SailButton(shell ? NewSessionWords.openShell : "Close", kind: .secondary, size: .small, look: look, target: self, action: shell ? #selector(pressedShell(_:)) : #selector(pressedClose(_:)))
@@ -752,13 +752,19 @@ package final class NewSessionView: NSView {
     }
 
     /// The rows scrolled back to `scrolled` as far as they still reach, the chosen one into view;
-    /// the row under the pointer hovered.
+    /// the row under the pointer hovered. One scroll, to where the chosen row's own frame says:
+    /// AppKit's `scrollToVisible` after it left the row a point short of whole on a screen of one
+    /// pixel a point (a 98 pt box over a row ending at 104 stood at 5).
     private func reveal(scrolled: Double) {
         guard kinds.superview === self else { return }
         kinds.layoutSubtreeIfNeeded()
-        list.contentView.scroll(to: NSPoint(x: 0, y: min(scrolled, max(kinds.contentHeight - Double(list.contentSize.height), 0))))
+        let shown = Double(list.contentSize.height)
+        var top = min(scrolled, max(kinds.contentHeight - shown, 0))
+        if let chosen = rows.first(where: { $0.content.current == true })?.frame {
+            top = min(max(top, Double(chosen.maxY) - shown), Double(chosen.minY))
+        }
+        list.contentView.scroll(to: NSPoint(x: 0, y: top))
         list.reflectScrolledClipView(list.contentView)
-        if let chosen = rows.first(where: { $0.content.current == true }) { chosen.scrollToVisible(chosen.bounds) }
         pointed()
     }
 
@@ -776,15 +782,15 @@ package final class NewSessionView: NSView {
         hairlines.append(top)
         let x = Self.padding, inner = width - 2 * x
         let eyebrow = Self.label(Draw.eyebrow(offer.display, mono: mono, ink: look.textTertiary).cut(.byTruncatingTail))
-        var y = place(eyebrow, x: x, y: top + 12, width: min(Double(eyebrow.fittingSize.width), inner)) + Self.gap
+        var y = place(eyebrow, x: Self.lettered, y: top + Look.Space.m, width: min(Double(eyebrow.fittingSize.width), inner)) + Self.gap
         if case let .refused(refusal) = panel.readiness {
-            y = place(said(refusal.message, width: inner), x: x, y: y, width: inner)
-            if let remedy = NewSessionWords.remedy(refusal) { y = place(quiet(remedy, width: inner), x: x, y: y + 4, width: inner) }
-            return y + 14
+            y = place(said(refusal.message, width: inner), x: Self.lettered, y: y, width: inner)
+            if let remedy = NewSessionWords.remedy(refusal) { y = place(quiet(remedy, width: inner), x: Self.lettered, y: y + Look.Space.xs, width: inner) }
+            return y + NewSessionMeasure.settingsFoot
         }
         let modes = panel.modes(of: harness)
         let mode = panel.mode(of: harness) ?? offer.modeDefault, way = panel.way(of: harness) ?? .signIn
-        let after = x + Self.labelWidth + 10, room = x + inner - after
+        let after = x + Self.labelWidth + Self.gap, room = x + inner - after
         let forms = panel.forms(of: harness)
         if forms.count > 1, let form = panel.form(of: harness) {
             y = formLine(forms, form: form, x: x, after: after, y: y, room: room) + Self.gap
@@ -792,11 +798,11 @@ package final class NewSessionView: NSView {
         if !modes.isEmpty {
             let about = modes.first { $0.mode == mode }?.about ?? ""
             y = modeLine(modes, mode: mode, name: panel.risky ? NewSessionWords.modeWarning : NewSessionWords.mode, x: x, after: after, y: y, room: room)
-            y = help(about, warns: panel.risky, x: after, y: y + 4, width: room) + Self.gap
+            y = help(about, warns: panel.risky, x: after, y: y + Look.Space.xs, width: room) + Self.gap
         }
         y = signInLine(offer, way: way, x: x, after: after, y: y, room: room)
         let form = panel.form(of: harness) ?? .terminal
-        return signInWords(offer, way: way, form: form, more: panel.more, line: line, x: after, y: y + 4, width: room) + 14
+        return signInWords(offer, way: way, form: form, more: panel.more, line: line, x: after, y: y + Look.Space.xs, width: room) + NewSessionMeasure.settingsFoot
     }
 
     /// Under Sign in, a slot as tall as the taller of its two ways' words and one line at least, so
@@ -852,7 +858,7 @@ package final class NewSessionView: NSView {
     private func help(_ words: String, warns: Bool, x: Double, y: Double, width: Double) -> Double {
         guard warns else { return place(quiet(words, width: width), x: x, y: y, width: width) }
         warned = words
-        let warn = Self.wrapping(words, .interface(.small), Tint(look.warning), width: width, direction: direction, lineHeight: Self.about)
+        let warn = Self.styled(words, .interface(.small), Tint(look.warning), width: width, direction: direction)
         return place(warn, x: x, y: y, width: width)
     }
 
@@ -863,7 +869,7 @@ package final class NewSessionView: NSView {
     /// `words` as a line's label at `x`, centred on a small button's height at `y`.
     private func placeLabel(_ words: String, x: Double, y: Double) {
         let label = lineLabel(words), size = label.fittingSize
-        label.frame = mirrored(NSRect(x: x, y: y + (ButtonSize.small.height - Double(size.height)) / 2, width: min(Double(size.width), Self.labelWidth), height: Double(size.height)))
+        label.frame = mirrored(NSRect(x: x - NSTextField.labelPadding, y: y + (ButtonSize.small.height - Double(size.height)) / 2, width: min(Double(size.width), Self.labelWidth), height: Double(size.height)))
         addSubview(label)
     }
 
@@ -946,7 +952,7 @@ package final class NewSessionView: NSView {
         let start = Self.padding, room = width - 2 * start
         hairlines.append(y)
         let words = Self.wrapping(said, .interface(.small), failed ? Tint(look.error) : look.textSecondary, width: room, direction: direction)
-        y = place(words, x: start, y: y + 7, width: room) + 8
+        y = place(words, x: Self.lettered, y: y + NewSessionMeasure.quietTop, width: room) + Look.Space.s
     }
 
     /// The foot's keys, quiet mono, ordered in the box's own direction whatever was typed.
@@ -958,7 +964,7 @@ package final class NewSessionView: NSView {
     /// end, its button, if any, at the trailing; a small button tall either way; where it ends.
     private func foot(_ button: SailButton?, hint: ((Double) -> NSTextField)?, y: Double, width: Double) -> Double {
         let size = button?.intrinsicContentSize ?? .zero, room = Look.controlRoom
-        let box = NSRect(x: width - Self.padding - Double(size.width), y: y + 10, width: Double(size.width), height: ButtonSize.small.height)
+        let box = NSRect(x: width - Self.padding - Double(size.width), y: y + Self.gap, width: Double(size.width), height: ButtonSize.small.height)
         if let button {
             button.frame = mirrored(box.insetBy(dx: -room, dy: -room))
             button.userInterfaceLayoutDirection = direction
@@ -967,10 +973,10 @@ package final class NewSessionView: NSView {
         if let worded = hint {
             let room = Double(box.minX) - 2 * Self.padding, hint = worded(room), hintSize = hint.fittingSize
             let hintWidth = min(Double(hintSize.width), room)
-            hint.frame = mirrored(NSRect(x: Self.padding, y: Double(box.midY) - Double(hintSize.height) / 2, width: max(hintWidth, 0), height: Double(hintSize.height)))
+            hint.frame = mirrored(NSRect(x: Self.lettered, y: Double(box.midY) - Double(hintSize.height) / 2, width: max(hintWidth, 0), height: Double(hintSize.height)))
             addSubview(hint)
         }
-        return Double(box.maxY) + 6
+        return Double(box.maxY) + NewSessionMeasure.footUnder
     }
 
     /// `view` added at `x`, `y`, `width` wide at its own height for that width; where it ends.
@@ -982,11 +988,11 @@ package final class NewSessionView: NSView {
     }
 
     private func said(_ words: String, failed: Bool = false, width: Double) -> NSTextField {
-        Self.wrapping(words, .interface(.small), failed ? Tint(look.error) : look.textSecondary, width: width, direction: direction, lineHeight: Self.about)
+        Self.styled(words, .interface(.small), failed ? Tint(look.error) : look.textSecondary, width: width, direction: direction)
     }
 
     private func quiet(_ words: String, width: Double) -> NSTextField {
-        Self.wrapping(words, .interface(.small), look.textTertiary, width: width, direction: direction, lineHeight: Self.about)
+        Self.styled(words, .interface(.small), look.textTertiary, width: width, direction: direction)
     }
 
     /// `rect`, laid out left to right in the box, turned about its middle right to left.
@@ -995,14 +1001,10 @@ package final class NewSessionView: NSView {
         return NSRect(x: boxWidth - Double(rect.maxX), y: Double(rect.minY), width: Double(rect.width), height: Double(rect.height))
     }
 
-    static func text(_ words: String, _ font: NSFont, _ ink: Tint, direction: NSUserInterfaceLayoutDirection, lineHeight: Double? = nil, writing: NSWritingDirection = .natural) -> NSAttributedString {
+    static func text(_ words: String, _ font: NSFont, _ ink: Tint, direction: NSUserInterfaceLayoutDirection, writing: NSWritingDirection = .natural) -> NSAttributedString {
         let style = NSMutableParagraphStyle()
         style.alignment = direction == .rightToLeft ? .right : .left
         style.baseWritingDirection = writing
-        if let lineHeight {
-            style.minimumLineHeight = lineHeight
-            style.maximumLineHeight = lineHeight
-        }
         return NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(ink), .paragraphStyle: style])
     }
 
@@ -1014,9 +1016,19 @@ package final class NewSessionView: NSView {
     }
 
     /// Words wrapped at `width`, which a click leaves as they are.
-    static func wrapping(_ words: String, _ font: NSFont, _ ink: Tint, width: Double, direction: NSUserInterfaceLayoutDirection, lineHeight: Double? = nil) -> NSTextField {
+    static func wrapping(_ words: String, _ font: NSFont, _ ink: Tint, width: Double, direction: NSUserInterfaceLayoutDirection) -> NSTextField {
+        wrapping(text(words, font, ink, direction: direction), width: width)
+    }
+
+    /// Words wrapped at `width` on lines as tall as their style says: a kind's settings, whose
+    /// lines stand level with the controls beside them.
+    static func styled(_ words: String, _ text: TextSetting, _ ink: Tint, width: Double, direction: NSUserInterfaceLayoutDirection) -> NSTextField {
+        wrapping(text.said(words, ink, alignment: direction == .rightToLeft ? .right : .left), width: width)
+    }
+
+    private static func wrapping(_ words: NSAttributedString, width: Double) -> NSTextField {
         let label = Words.wrapping()
-        label.attributedStringValue = text(words, font, ink, direction: direction, lineHeight: lineHeight)
+        label.attributedStringValue = words
         label.maximumNumberOfLines = 0
         label.lineBreakMode = .byWordWrapping
         label.preferredMaxLayoutWidth = width

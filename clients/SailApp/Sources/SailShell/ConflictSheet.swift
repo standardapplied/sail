@@ -66,13 +66,13 @@ final class ConflictSheet: NSWindow {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = Look.Space.m
-        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        stack.edgeInsets = NSEdgeInsets(top: SheetMeasure.padding, left: SheetMeasure.padding, bottom: SheetMeasure.padding, right: SheetMeasure.padding)
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor), stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             stack.topAnchor.constraint(equalTo: root.topAnchor), stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            sides.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40), actions.widthAnchor.constraint(equalTo: sides.widthAnchor),
+            sides.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -2 * SheetMeasure.padding), actions.widthAnchor.constraint(equalTo: sides.widthAnchor),
         ])
         for scroll in scrolls {
             scroll.contentView.postsBoundsChangedNotifications = true

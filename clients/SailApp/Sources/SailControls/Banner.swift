@@ -9,8 +9,8 @@ import SailLook
 /// as a group with its words, the action inside it.
 @MainActor
 public final class Banner: NSView {
-    static let padding = (top: 10 + Look.hairline, trailing: 10 + Look.hairline, bottom: 10 + Look.hairline, leading: 12 + Look.hairline)
-    static let mark = 16.0, gap = 10.0
+    static let padding = Look.Space.m + Look.hairline
+    static let mark = 16.0, gap = Look.Space.s
 
     public var look: Look {
         didSet {
@@ -71,48 +71,43 @@ public final class Banner: NSView {
     }
 
     var words: NSAttributedString {
-        let words = NSMutableAttributedString(string: title, attributes: [
-            .font: NSFont.interface(bold ? .labelStrong : .label), .foregroundColor: NSColor(look.text),
-            .paragraphStyle: Self.lines(1.4, TextStyle.label.size, rightToLeft: rightToLeft),
-        ])
+        let words = NSMutableAttributedString(attributedString: Self.said(title, .interface(bold ? .labelStrong : .label), look.text, rightToLeft: rightToLeft))
         if let line {
-            words.append(NSAttributedString(string: "\n" + line, attributes: [
-                .font: NSFont.interface(.small), .foregroundColor: NSColor(look.textSecondary),
-                .paragraphStyle: Self.lines(1.4, TextStyle.small.size, before: 2, rightToLeft: rightToLeft),
-            ]))
+            words.append(Self.said("\n" + line, .interface(.small), look.textSecondary, before: 2, rightToLeft: rightToLeft))
         }
         return words
     }
 
-    static func lines(_ height: Double, _ points: Double, before: Double = 0, rightToLeft: Bool) -> NSParagraphStyle {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .natural
-        style.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
-        style.minimumLineHeight = (height * points).rounded()
-        style.maximumLineHeight = style.minimumLineHeight
-        style.paragraphSpacingBefore = before
-        return style
+    /// `text` set as `setting` in `ink`, in lines as tall as its style says, `before` under the
+    /// line above.
+    static func said(_ text: String, _ setting: TextSetting, _ ink: Tint, before: Double = 0, rightToLeft: Bool) -> NSAttributedString {
+        let lines = setting.lines()
+        lines.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
+        lines.paragraphSpacingBefore = before
+        var attributes = setting.attributes(ink)
+        attributes[.paragraphStyle] = lines
+        return NSAttributedString(string: text, attributes: attributes)
     }
 
     /// The action's box, at the top of the trailing edge.
     private var actionBox: NSRect? {
         guard let action else { return nil }
         let size = action.intrinsicContentSize
-        return NSRect(x: Double(bounds.width) - Self.padding.trailing - Double(size.width), y: Self.padding.top, width: Double(size.width), height: Double(size.height))
+        return NSRect(x: Double(bounds.width) - Self.padding - Double(size.width), y: Self.padding, width: Double(size.width), height: Double(size.height))
     }
 
     /// The words' rectangle for a banner `width` wide.
     func wordsRect(width: Double) -> NSRect {
-        let leading = Self.padding.leading + Self.mark + Self.gap
-        let room = max(width - leading - Self.padding.trailing - (action.map { Double($0.intrinsicContentSize.width) + Self.gap } ?? 0), 1)
+        let leading = Self.padding + Self.mark + Self.gap
+        let room = max(width - leading - Self.padding - (action.map { Double($0.intrinsicContentSize.width) + Self.gap } ?? 0), 1)
         said.show(words, command: command)
-        return NSRect(x: leading, y: Self.padding.top, width: room, height: said.height(width: room))
+        return NSRect(x: leading, y: Self.padding, width: room, height: said.height(width: room))
     }
 
     override public var intrinsicContentSize: NSSize {
         let width = bounds.width > 0 ? Double(bounds.width) : 10000
         let content = max(Double(wordsRect(width: width).height), Self.mark + 1, Double(action?.intrinsicContentSize.height ?? 0))
-        return NSSize(width: NSView.noIntrinsicMetric, height: Self.padding.top + content + Self.padding.bottom)
+        return NSSize(width: NSView.noIntrinsicMetric, height: Self.padding + content + Self.padding)
     }
 
     override public func setFrameSize(_ newSize: NSSize) {
@@ -132,7 +127,7 @@ public final class Banner: NSView {
     override public func draw(_: NSRect) {
         let paint = BannerPaint(tone, look: look)
         Draw.box(bounds, radius: Look.Corner.panel, fill: Tint(paint.fill), edge: paint.edge)
-        Draw.icon(tone.icon, in: reading(NSRect(x: Self.padding.leading, y: Self.padding.top + 1, width: Self.mark, height: Self.mark)), ink: paint.mark)
+        Draw.icon(tone.icon, in: reading(NSRect(x: Self.padding, y: Self.padding + 1, width: Self.mark, height: Self.mark)), ink: paint.mark)
     }
 }
 

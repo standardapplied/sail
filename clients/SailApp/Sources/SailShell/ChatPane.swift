@@ -450,7 +450,7 @@ final class EmptyChat: NSView {
     init(_ harness: String, workspace: (project: String, name: String), ink: ChatInk, titles: TitleFont) {
         chip = HarnessChip(NewSessionWords.monogram(harness), ink: ink)
         super.init(frame: .zero)
-        title.attributedStringValue = ink.centred("Start a conversation in \(workspace.name)", titles.font(.title) as NSFont, ink.look.text, line: 1.2)
+        title.attributedStringValue = TextSetting.title(.title, titles).said("Start a conversation in \(workspace.name)", ink.look.text, alignment: .center)
         addSubview(chip)
         addSubview(title)
     }
@@ -469,9 +469,9 @@ final class EmptyChat: NSView {
         LayoutPasses.ran(in: self)
         let column = ChatColumn(pane: Double(bounds.width)), start = column.start, width = column.width
         let titleHeight = Double(title.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 1000)).height ?? 30)
-        var y = (Double(bounds.height) - HarnessChip.height - 14 - titleHeight) / 2
+        var y = (Double(bounds.height) - HarnessChip.height - ConversationMeasure.harness.gap - titleHeight) / 2
         chip.frame = NSRect(x: (Double(bounds.width) - chip.width) / 2, y: y, width: chip.width, height: HarnessChip.height)
-        y += HarnessChip.height + 14
+        y += HarnessChip.height + ConversationMeasure.harness.gap
         title.frame = NSRect(x: start, y: y, width: width, height: titleHeight)
     }
 }
@@ -480,7 +480,7 @@ final class EmptyChat: NSView {
 /// (`hchip`), 22 pt.
 @MainActor
 final class HarnessChip: NSView {
-    static let height = 22.0
+    static let height = ConversationMeasure.chip
 
     private let letters: String
     private let ink: ChatInk
@@ -501,11 +501,11 @@ final class HarnessChip: NSView {
     }
 
     private var label: NSAttributedString {
-        Draw.text(letters, ink.mono.font(TilePaint.letter) as NSFont, Tint(ink.look.accentText), tracking: 0.04)
+        Draw.text(letters, ink.mono.font(TilePaint.letter) as NSFont, Tint(ink.look.accentText))
     }
 
     var width: Double {
-        max(28, Double(label.size().width).rounded(.up) + 6)
+        max(TilePaint.large, Double(label.size().width).rounded(.up) + 2 * ConversationMeasure.harness.pad)
     }
 
     override var intrinsicContentSize: NSSize {

@@ -277,14 +277,64 @@ public struct Look: Equatable, Sendable {
     /// The edge every bordered control has, transparent or not: its padding is measured inside it,
     /// as the design's `border-box` measures it.
     public static let hairline = 1.0
+    /// How far inside the window's edge the content card stands, the chrome showing round it.
+    public static let cardMargin = 2.0
 
-    /// The 4-point spacing grid (2.3), the steps the shell uses.
+    /// Layout spacing, the 4-point scale and nothing else (clients/DESIGN.md), each step by what it
+    /// is for.
     public enum Space {
+        /// Inside a cluster: an icon to its label, a mark to its word.
+        public static let xs = 4.0
+        /// Between controls that belong together; a row's inner gap; a small box's padding.
         public static let s = 8.0
+        /// A card's or a banner's padding; a label group to its control.
         public static let m = 12.0
+        /// A panel's, a popover's or a footer's padding; between cards in a column.
         public static let l = 16.0
+        /// A list row's leading inset on a page.
+        public static let xl = 20.0
+        /// A sheet's padding; between sections of a page.
         public static let xxl = 24.0
+        /// A page's side margins.
         public static let x3l = 32.0
+
+        /// Every step under the name the design gives it, smallest first.
+        public static let named: [(name: String, value: Double)] = [
+            ("space-xs", xs), ("space-s", s), ("space-m", m), ("space-l", l), ("space-xl", xl), ("space-xxl", xxl), ("space-x3l", x3l),
+        ]
+    }
+
+    /// The heights the components own (clients/DESIGN.md): a screen never sets one of its own.
+    public enum Size {
+        /// A control inside a list row or a line of text.
+        public static let controlRow = 20.0
+        /// Buttons and fields in bars, panels and rows of controls.
+        public static let controlSmall = 28.0
+        /// Buttons and fields in forms and page heads: the default.
+        public static let controlRegular = 32.0
+        /// Welcome and sign-in only.
+        public static let controlLarge = 36.0
+        /// A row of the files tree.
+        public static let rowTree = 24.0
+        /// A row of the side panel, a picker, a menu.
+        public static let rowSide = 28.0
+        /// A row with a name and a detail line.
+        public static let rowTwoLine = 52.0
+        /// A header bar over a panel or pane.
+        public static let bar = 44.0
+        /// The status strip over a tab's foot.
+        public static let strip = 32.0
+        /// A letter or icon tile in a one-line row.
+        public static let tileS = 20.0
+        /// A letter or icon tile in a two-line row.
+        public static let tileM = 28.0
+
+        /// Every size under the name the design gives it.
+        public static let named: [(name: String, value: Double)] = [
+            ("control-row", controlRow), ("control-small", controlSmall), ("control-regular", controlRegular), ("control-large", controlLarge),
+            ("row-tree", rowTree), ("row-side", rowSide), ("row-two-line", rowTwoLine), ("bar", bar), ("strip", strip),
+            ("tile-s", tileS), ("tile-m", tileM),
+        ]
     }
 
     /// Durations, in seconds, each by what it times. Hover and press repaint at once and take none.

@@ -67,6 +67,24 @@ import Testing
         "eyebrow mono 10/14 500 0.2em", "code mono 12/18 400", "key mono 11/14 400",
     ]
 
+    /// The design's spacing and size tables (`tokens.json`, and `clients/DESIGN.md` for the status
+    /// strip), a step a line.
+    static let spaces = ["space-xs 4", "space-s 8", "space-m 12", "space-l 16", "space-xl 20", "space-xxl 24", "space-x3l 32"]
+    static let sizes = [
+        "control-row 20", "control-small 28", "control-regular 32", "control-large 36", "row-tree 24", "row-side 28", "row-two-line 52",
+        "bar 44", "strip 32", "tile-s 20", "tile-m 28",
+    ]
+
+    @Test func everySpaceAndSizeIsTheTables() {
+        #expect(Look.Space.named.map { "\($0.name) \(Int($0.value))" } == Self.spaces, "the spacing steps are not the design's table")
+        #expect(Look.Size.named.map { "\($0.name) \(Int($0.value))" } == Self.sizes, "the sizes are not the design's table")
+        #expect(Look.Space.named.allSatisfy { $0.value.truncatingRemainder(dividingBy: 4) == 0 }, "a step off the 4-point scale")
+        #expect([ButtonSize.row, .small, .regular, .large].map(\.height) == [Look.Size.controlRow, Look.Size.controlSmall, Look.Size.controlRegular, Look.Size.controlLarge])
+        #expect([FieldSize.row, .small, .regular, .large].map(\.height) == [Look.Size.controlRow, Look.Size.controlSmall, Look.Size.controlRegular, Look.Size.controlLarge])
+        #expect([RowStyle.tree, .sidebar, .list, .touch].map(\.height) == [Look.Size.rowTree, Look.Size.rowSide, Look.Size.rowTwoLine, Look.Size.rowTwoLine])
+        #expect([TilePaint.side, TilePaint.large] == [Look.Size.tileS, Look.Size.tileM])
+    }
+
     @Test func everyTypeStyleIsTheTables() {
         let serif = TextStyle<TextFace.Serif>.named.map { "\($0.name) serif \(Self.said($0.style))" }
         let sans = TextStyle<TextFace.Sans>.named.map { "\($0.name) sans \(Self.said($0.style))" }

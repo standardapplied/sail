@@ -18,15 +18,17 @@ import SailLook
 /// messages, and one quiet line for what went wrong. Gone once the chat ended, a line in its place.
 @MainActor
 final class ComposerView: NSView {
-    static let foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 16.0, top: 14.0, bottom: 4.0), bar = 40.0, least = 40.0
+    static let foot = ConversationMeasure.composer.foot, lineHeight = TextStyle.body.lineHeight, most = 8, inset = (x: Look.Space.l, top: Look.Space.m, bottom: Look.Space.xs), least = 40.0
     /// The room its foot's controls keep from its sides and its bottom.
-    static let edge = 8.0
+    static let edge = Look.Space.s
+    /// Its foot: the controls, their room under them and a cluster's over them.
+    static let bar = edge + ButtonSize.small.height + Look.Space.xs
     /// Its foot's buttons: small, so near the box's edge they follow its corner.
     static let control = ButtonSize.small.rounded(Look.Corner.inside(Look.Corner.surface, inset: edge))
     /// The margin the composer keeps around its box.
-    static let room = 3.0
+    static let room = ConversationMeasure.composer.room
     /// Under the line above the box, as far as the working line's words end above it.
-    static let lineFoot = 13.0
+    static let lineFoot = Look.Space.l
 
     let field: ComposerField
     /// The box's shadow, behind it: lifted a little off the page.
@@ -124,7 +126,7 @@ final class ComposerView: NSView {
 
     /// The field's lines, which its placeholder shares so both sit on one baseline.
     private static func lines(_ ink: ChatInk) -> NSParagraphStyle {
-        ink.style(ink.bodyFont, line: 1.5)
+        TextSetting.interface(.body).lines()
     }
 
     override var isFlipped: Bool {
@@ -197,25 +199,25 @@ final class ComposerView: NSView {
         if !notice.isHidden {
             let size = notice.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: boxWidth, height: 1000)) ?? .zero
             if closed {
-                y += 12
+                y += Look.Space.m
                 let wide = min(Double(size.width), boxWidth)
                 notice.frame = NSRect(x: start + (boxWidth - wide) / 2, y: y, width: wide, height: Double(size.height))
                 divider = (y + Double(size.height) / 2, start, start + boxWidth)
                 needsDisplay = true
                 return y + Double(size.height) + Self.foot
             }
-            notice.frame = NSRect(x: start - ChatInk.labelPadding, y: y, width: boxWidth + 2 * ChatInk.labelPadding, height: Double(size.height))
+            notice.frame = NSRect(x: start - NSTextField.labelPadding, y: y, width: boxWidth + 2 * NSTextField.labelPadding, height: Double(size.height))
             y += Double(size.height) + Self.lineFoot
         }
         for chip in chips {
             chip.frame = NSRect(x: start, y: y, width: boxWidth, height: QueuedChip.height)
             chip.needsLayout = true
-            y += QueuedChip.height + 6
+            y += QueuedChip.height + ConversationMeasure.composer.chipGap
         }
         guard !closed else { return y + Self.foot }
         let inner = boxWidth - 2 * Self.inset.x
         let lines = min(Double(Self.most), max(1, (field.textHeight(inner) / Self.lineHeight).rounded()))
-        let hint = placeholder.isHidden ? 0 : Double(placeholder.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inner + 2 * ChatInk.labelPadding, height: 1000)).height ?? 0)
+        let hint = placeholder.isHidden ? 0 : Double(placeholder.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inner + 2 * NSTextField.labelPadding, height: 1000)).height ?? 0)
         let fieldHeight = max(Self.least, lines * Self.lineHeight, hint)
         attached.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         let held = attached.fit(inner), top = Self.inset.top + Look.hairline + (held > 0 ? held + Look.Space.m : 0)
@@ -226,7 +228,7 @@ final class ComposerView: NSView {
         fieldScroll.frame = NSRect(x: Self.inset.x, y: top, width: inner, height: fieldHeight)
         field.frame.size.width = inner
         field.textContainer?.size = NSSize(width: inner, height: CGFloat.greatestFiniteMagnitude)
-        placeholder.frame = NSRect(x: Self.inset.x - ChatInk.labelPadding, y: top, width: inner + 2 * ChatInk.labelPadding, height: max(Self.lineHeight, hint))
+        placeholder.frame = NSRect(x: Self.inset.x - NSTextField.labelPadding, y: top, width: inner + 2 * NSTextField.labelPadding, height: max(Self.lineHeight, hint))
         layoutBar(width: boxWidth, top: boxHeight - Self.bar - Look.hairline)
         needsDisplay = true
         return y + boxHeight + Self.foot
@@ -245,7 +247,7 @@ final class ComposerView: NSView {
         for button in [send, stop] where !button.isHidden {
             trailing -= Double(button.intrinsicContentSize.width)
             place(button, at: trailing)
-            trailing -= 6
+            trailing -= ConversationMeasure.composer.buttonGap
         }
         if !waiting.isHidden {
             let size = waiting.intrinsicContentSize
@@ -254,7 +256,7 @@ final class ComposerView: NSView {
             trailing -= Look.Space.s
         }
         let leading = Self.inset.x - ButtonSize.small.padding - Look.hairline
-        mode.button.isHidden = !mode.shows || leading + Double(mode.button.intrinsicContentSize.width) > trailing - 8
+        mode.button.isHidden = !mode.shows || leading + Double(mode.button.intrinsicContentSize.width) > trailing - Look.Space.s
         if !mode.button.isHidden { place(mode.button, at: leading) }
     }
 
@@ -302,7 +304,7 @@ final class ComposerView: NSView {
     override func draw(_: NSRect) {
         if let divider {
             NSColor(ink.look.separator).setFill()
-            let gap = 12.0, y = divider.y - Look.hairline / 2, words = notice.frame.insetBy(dx: ChatInk.labelPadding, dy: 0)
+            let gap = Look.Space.m, y = divider.y - Look.hairline / 2, words = notice.frame.insetBy(dx: NSTextField.labelPadding, dy: 0)
             for (from, to) in [(divider.from, Double(words.minX) - gap), (Double(words.maxX) + gap, divider.to)] where to > from {
                 backingAlignedRect(NSRect(x: from, y: y, width: to - from, height: Look.hairline), options: .alignAllEdgesNearest).fill()
             }
@@ -371,7 +373,7 @@ final class ComposerField: ArrowTextView {
 /// is delivered.
 @MainActor
 final class QueuedChip: NSView {
-    static let height = 30.0
+    static let height = Look.Size.controlSmall
 
     let words = NSTextField(labelWithString: "")
     let waits = NSTextField(labelWithString: ChatWords.queued)
@@ -410,7 +412,7 @@ final class QueuedChip: NSView {
         (layer?.sublayers?.first as? CAShapeLayer)?.path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: Look.Corner.control, cornerHeight: Look.Corner.control, transform: nil)
         layer?.sublayers?.first?.frame = bounds
         let waitsWidth = Double(waits.fittingSize.width), height = Double(words.fittingSize.height)
-        waits.frame = NSRect(x: Double(bounds.width) - 10 - waitsWidth, y: (Self.height - height) / 2, width: waitsWidth, height: height)
-        words.frame = NSRect(x: 10, y: (Self.height - height) / 2, width: max(0, Double(bounds.width) - 30 - waitsWidth), height: height)
+        waits.frame = NSRect(x: Double(bounds.width) - ConversationMeasure.composer.chipPad - waitsWidth, y: (Self.height - height) / 2, width: waitsWidth, height: height)
+        words.frame = NSRect(x: ConversationMeasure.composer.chipPad, y: (Self.height - height) / 2, width: max(0, Double(bounds.width) - 3 * ConversationMeasure.composer.chipPad - waitsWidth), height: height)
     }
 }

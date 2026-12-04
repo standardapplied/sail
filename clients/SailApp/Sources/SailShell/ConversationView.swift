@@ -15,11 +15,13 @@ import SailLook
 /// scrolls and rows that grow, come or go, answers the pointer where it now is.
 @MainActor
 final class ConversationView: NSView {
-    static let top = 20.0, bottom = 6.0, gap = ConversationMeasure.gap
+    static let top = Look.Space.xl, bottom = Look.Space.s, gap = ConversationMeasure.gap
 
     static let fade = 28.0
     /// How far Jump to Latest floats above the pane's bottom edge.
-    static let jumpInset = 8.0
+    static let jumpInset = Look.Space.s
+    /// How near its end the conversation counts as at it: a layout's rounding.
+    static let nearEnd = 2.0
 
     let scroll: QuietScrollView
     let document = FlippedView()
@@ -240,7 +242,7 @@ final class ConversationView: NSView {
 
     private var atBottom: Bool {
         let shown = scroll.contentView.bounds
-        return Double(shown.maxY) >= Double(document.frame.height) - 2
+        return Double(shown.maxY) >= Double(document.frame.height) - Self.nearEnd
     }
 
     /// Lays out the rows in sight at the column's width, measuring each the first time it is seen

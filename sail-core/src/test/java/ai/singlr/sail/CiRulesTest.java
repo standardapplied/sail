@@ -79,9 +79,9 @@ class CiRulesTest {
       }
       """;
   private static final String HELD =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes.\n";
   private static final String HELD_WITH_ENTRY =
-      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus changes.\n";
+      "ci/rules: held: ellipsis lists tooltips corners colours depth motion type menus spacing sizes changes.\n";
   private static final Map<String, String> SAY =
       Map.ofEntries(
           Map.entry(
@@ -155,6 +155,25 @@ class CiRulesTest {
                   + " component of its own, floats in"
                   + " clients/SailApp/Sources/SailControls/Tooltip.swift): no NSMenu(, NSMenuItem(,"
                   + " NSPanel( or NSPopover( anywhere else."),
+          Map.entry(
+              "spacing",
+              "Layout spacing is a step of Look.Space"
+                  + " (clients/SailKit/Sources/SailDesign/Look.swift, the contract in"
+                  + " clients/DESIGN.md) and a component's own metrics are its size type's in"
+                  + " clients/SailKit/Sources/SailDesign/: what a gap, a padding, an inset, a"
+                  + " margin, a spacing, a top, a bottom, a leading, a trailing, a left, a right,"
+                  + " sides, above, below, under, horizontal, vertical, an indent or air is given"
+                  + " holds no number but one that halves or doubles; and in the controls and the"
+                  + " screens (clients/SailApp/Sources/SailControls/, SailShell/) a frame is laid"
+                  + " from no number added, taken or given as an x, a y, an inset or a"
+                  + " constraint's constant, but 0, the half a hairline is centred by (0.5) and a"
+                  + " stroke's 1."),
+          Map.entry(
+              "sizes",
+              "A height belongs to a component (Look.Size and the size types of"
+                  + " clients/SailKit/Sources/SailDesign/, the contract in clients/DESIGN.md): a"
+                  + " screen declares no number under 100 for a height, a row, a bar, a tile, a"
+                  + " header or a control."),
           Map.entry(
               "function-lines",
               "A function is at most 80 code lines (lines that are not blank and not only a comment):"
@@ -513,6 +532,94 @@ class CiRulesTest {
             let wait: Duration = .seconds(Look.Timing.told), until = sent.addingTimeInterval(60)
             static func turn(period: Double = Look.Timing.turn) {}
             let said = "duration = 2"
+            """),
+        Arguments.of(
+            "spacing",
+            PANE,
+            """
+            static let gap = 7.0, padding = (top: 22.0, sides: Look.Space.xxl)
+            static let listInset: CGFloat = 6, sidebarLeading = CGFloat(14)
+            stack.spacing = 6
+            stack.edgeInsets = NSEdgeInsets(top: 20, left: 0, bottom: Look.Space.s, right: 0)
+            let inset = wide ? 14 : Look.Space.m, trailing = width - 12
+            add(row, below: 4)
+            let margin = 10 + Look.hairline, air = Look.Space.s * 1.5
+            """,
+            List.of(
+                "1: gap 7.0",
+                "1: padding (top: 22.0, sides: Look.Space.xxl)",
+                "2: listInset CGFloat = 6",
+                "2: sidebarLeading CGFloat(14)",
+                "3: spacing 6",
+                "4: edgeInsets NSEdgeInsets(top: 20, left: 0, bottom: Look.Space.s, right: 0)",
+                "5: inset wide ? 14 : Look.Space.m",
+                "5: trailing width - 12",
+                "6: below 4",
+                "7: margin 10 + Look.hairline",
+                "7: air Look.Space.s * 1.5"),
+            """
+            static let gap = Look.Space.s, padding = (top: Look.Space.xxl, sides: Look.Space.x3l)
+            stack.spacing = 0
+            let left = (width - column) / 2, room = width - 2 * Look.controlRoom, top = hairline ? Look.hairline : 0
+            let inset = ButtonSize.small.padding, underline = 1, stops = 3, sidebar = 236.0, topic = 2
+            switch corner { case .bottomLeading: point = CGPoint(x: 0.5, y: 1) }
+            let found = spacing == 6 ? row : nil
+            let said = "gap = 7"
+            """),
+        Arguments.of(
+            "spacing",
+            PANE,
+            """
+            let frame = NSRect(x: start + 15, y: top - 6, width: width, height: height)
+            icon(.check, in: box.insetBy(dx: 4.5, dy: 0))
+            heading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14)
+            y += 6
+            mark.frame = NSRect(x: 14, y: -3, width: side, height: side)
+            let end = 10 + width, least = max(row, name + 8.5)
+            """,
+            List.of(
+                "1: + 15",
+                "1: - 6",
+                "2: dx: 4.5",
+                "3: constant: 14",
+                "4: += 6",
+                "5: x: 14",
+                "5: y: -3",
+                "6: + 8.5",
+                "6: 10 +"),
+            """
+            let frame = NSRect(x: 0.5, y: 1, width: width - 1, height: height - 2 * Look.hairline)
+            Draw.box(box.insetBy(dx: 0.5, dy: 0.5), radius: radius - 0.5)
+            heading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: RowStyle.sidebarHead)
+            static let givesWay = NSLayoutConstraint.Priority(yields.rawValue - 10)
+            let third = width / 3, next = index + 1, last = 0 ..< count - 1, wide = 3 * column
+            y += Look.Space.s
+            let said = "x + 6", point = CGPoint(x: 0, y: 0)
+            """),
+        Arguments.of(
+            "sizes",
+            PANE,
+            """
+            static let row = 46.0, nested = (height: 28.0, indent: Look.Space.m)
+            let headerHeight: CGFloat = 46
+            bar.height = big ? 30 : Look.Size.bar
+            func lay(height: Double = 30) {}
+            static let tile = 28.0, toolbar = 1, controlHeight = Look.Size.controlSmall + 2
+            """,
+            List.of(
+                "1: row 46.0",
+                "1: height 28.0",
+                "2: headerHeight CGFloat = 46",
+                "3: height big ? 30 : Look.Size.bar",
+                "4: height Double = 30",
+                "5: tile 28.0",
+                "5: controlHeight Look.Size.controlSmall + 2"),
+            """
+            static let row = Look.Size.rowTwoLine, bar = Look.Size.bar, least = NSSize(width: 480, height: 610)
+            static let terminalHeight = 232.0, width = 388.0, foot = edge + ButtonSize.small.height / 2
+            let frame = NSRect(x: 0, y: 0, width: 10, height: 10), tallest = max(rowHeight, nameHeight + 8)
+            let barber = 3, narrow = 46.0
+            let said = "row = 46"
             """),
         Arguments.of(
             "components",
@@ -1242,6 +1349,8 @@ class CiRulesTest {
                     "motion (on)",
                     "type (on)",
                     "menus (on)",
+                    "spacing (on)",
+                    "sizes (on)",
                     "changes (on)",
                     "comments (not yet on)",
                     "sleeps (not yet on)",

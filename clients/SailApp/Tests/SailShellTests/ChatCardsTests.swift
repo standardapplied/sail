@@ -257,7 +257,7 @@ import Testing
         #expect(card.bounds.contains(always.frame) && card.foot.buttons.allSatisfy { card.foot.bounds.contains($0.alignmentRect(forFrame: $0.frame)) })
         let eyebrow = card.eyebrow, whole = "NEEDS YOU · CLAUDE CODE WANTS TO RUN A COMMAND"
         let line = Double(Draw.eyebrow("M", mono: try LabelFont(directory: LookTests.fonts), ink: Look.light.textTertiary).size().height), lines = width < 520 ? 2.0 : 1
-        let room = NSSize(width: Double(eyebrow.frame.width) - 2 * ChatInk.labelPadding, height: .greatestFiniteMagnitude)
+        let room = NSSize(width: Double(eyebrow.frame.width) - 2 * NSTextField.labelPadding, height: .greatestFiniteMagnitude)
         let drawn = eyebrow.attributedStringValue.boundingRect(with: room, options: .usesLineFragmentOrigin)
         #expect(eyebrow.stringValue == whole, "the eyebrow lost words at \(width) pt: \(eyebrow.stringValue)")
         #expect(abs(Double(drawn.height) - lines * line) <= 0.5 && Double(drawn.height) <= Double(eyebrow.frame.height) && Double(drawn.width) <= Double(room.width) + 0.5, "the eyebrow is not whole on \(lines) lines: \(drawn) in \(eyebrow.frame)")
@@ -527,7 +527,7 @@ import Testing
             for y in 0 ..< image.pixelsHigh {
                 guard let pixel = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.alphaComponent > 0.3,
                       pixel.redComponent - pixel.greenComponent > 0.25 && pixel.redComponent - pixel.blueComponent > 0.3 else { continue }
-                if Double(x) / scale <= ChoiceRow.pad.x + ChoiceRow.mark + 1 { inMark += 1 } else { elsewhere += 1 }
+                if Double(x) / scale <= ChoiceRow.pad + ChoiceRow.mark + 1 { inMark += 1 } else { elsewhere += 1 }
             }
         }
         #expect(inMark > 0 && elsewhere == 0, "the chosen answer: \(inMark) accent pixels in its mark, \(elsewhere) elsewhere")

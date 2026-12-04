@@ -19,8 +19,8 @@ import SailWorkbench
 /// arithmetic in a centred column (``column(width:)``), scrolling, mirrored right to left.
 @MainActor
 public final class AccountPane: NSView, NSMenuItemValidation {
-    static let groupGap = 28.0, headGap = 8.0, disc = 52.0, row = 56.0, widest = 720.0
-    static let refusalPadding = 9.0, bannerFoot = 12.0
+    static let groupGap = Look.Space.xxl, headGap = Look.Space.s, disc = 52.0, row = Look.Size.rowTwoLine, widest = 720.0
+    static let refusalPadding = Look.Space.s, bannerFoot = Look.Space.m
 
     /// The harnesses the server lists and the person's logins: what the Keys group is drawn from.
     package struct KeyLists: Equatable, Sendable {
@@ -127,8 +127,8 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         keyList = SailList(rowStyle: .list, look: look, mono: labels)
         passkeyFrame = ListFrame(scrolling: passkeyList, look: look)
         keyFrame = ListFrame(scrolling: keyList, look: look)
-        passkeyMark = BrandMark(.drawing(label: nil), side: 28, look: look, mono: labels)
-        keyMark = BrandMark(.drawing(label: nil), side: 28, look: look, mono: labels)
+        passkeyMark = BrandMark(.drawing(label: nil), side: TilePaint.large, look: look, mono: labels)
+        keyMark = BrandMark(.drawing(label: nil), side: TilePaint.large, look: look, mono: labels)
         planeRow = AccountRowView(.icon(.cloud), title: "", mono: true, direction: .leftToRight, look: look, labels: labels)
         planeHead = Self.head(AccountPage.controlPlane, look: look, labels: labels)
         workRow = AccountRowView(.icon(.layers), title: AccountPage.howYouWork, direction: .leftToRight, look: look, labels: labels)
@@ -573,7 +573,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     private func refused(_ id: String) -> [SailList.Entry] {
         guard let lines = refusals[id] else { return [] }
         let width = rowWidth(in: listWidth, actions: 0), said = underTheWords(refusalWords(lines, look: look))
-        let height = Double(ceil(said.boundingRect(with: NSSize(width: width - 4, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).height))
+        let height = Double(ceil(said.boundingRect(with: NSSize(width: width - 2 * NSTextField.labelPadding, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).height))
         let item = SailList.Item(
             id: id + "\u{1F}refused", name: "", voice: lines.joined(separator: " "), content: Self.wrapped(said, width: width), height: height + 2 * Self.refusalPadding, full: true, inert: true
         )
@@ -583,7 +583,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     /// `said` from where the rows' words start, as the control plane's banner stands, in the view's
     /// direction: a label's own 2 pt inside its frame less.
     private func underTheWords(_ said: NSAttributedString) -> NSAttributedString {
-        let under = NSMutableAttributedString(attributedString: said), start = AccountRowView.tile + AccountRowView.gap - 2, style = NSMutableParagraphStyle()
+        let under = NSMutableAttributedString(attributedString: said), start = AccountRowView.tile + AccountRowView.gap - NSTextField.labelPadding, style = NSMutableParagraphStyle()
         if userInterfaceLayoutDirection == .rightToLeft {
             style.alignment = .right
             style.tailIndent = -start
@@ -683,7 +683,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
 
     /// The width of a list's rows: the column's, less the frame's hairlines.
     private var listWidth: Double {
-        columnWidth - 2
+        columnWidth - 2 * Look.hairline
     }
 
     private var columnWidth: Double {
@@ -735,9 +735,9 @@ public final class AccountPane: NSView, NSMenuItemValidation {
 
     /// A group's frame holding what `inner` lays out at its width; where it ends.
     private func group(_ frame: ListFrame, y: Double, x: Double, width: Double, put: (NSView, NSRect) -> Void, inner: (Double) -> Double) -> Double {
-        let height = inner(width - 2)
-        put(frame, NSRect(x: x, y: y, width: width, height: height + 2))
-        return y + height + 2
+        let height = inner(width - 2 * Look.hairline)
+        put(frame, NSRect(x: x, y: y, width: width, height: height + 2 * Look.hairline))
+        return y + height + 2 * Look.hairline
     }
 
     /// A list head as every list draws its own, for a group that is no list.
@@ -757,7 +757,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     /// ``AccountRowView/fit(width:)`` puts them, and the banner under it; its height.
     private func layPlane(width: Double) -> Double {
         func at(_ rect: NSRect) -> NSRect {
-            mirrored(rect, inWidth: width + 2)
+            mirrored(rect, inWidth: width + 2 * Look.hairline)
         }
         let headed = RowStyle.list.head + 1
         planeHead.frame = at(NSRect(x: 1, y: 1, width: width, height: RowStyle.list.head))
@@ -776,9 +776,9 @@ public final class AccountPane: NSView, NSMenuItemValidation {
     private func lay(_ row: AccountRowView, controls: [NSView], width: Double, y: Double) -> Double {
         let lead = 1 + RowStyle.list.leading, rowWidth = rowWidth(in: width, actions: 0), fit = row.fit(width: rowWidth)
         let height = Self.height(of: fit), top = y + (height - fit.height) / 2
-        row.frame = mirrored(NSRect(x: lead, y: top, width: rowWidth, height: fit.height), inWidth: width + 2)
+        row.frame = mirrored(NSRect(x: lead, y: top, width: rowWidth, height: fit.height), inWidth: width + 2 * Look.hairline)
         for (control, box) in zip(controls, fit.controls) {
-            control.frame = mirrored(control.frame(forAlignmentRect: box.offsetBy(dx: lead, dy: top)), inWidth: width + 2)
+            control.frame = mirrored(control.frame(forAlignmentRect: box.offsetBy(dx: lead, dy: top)), inWidth: width + 2 * Look.hairline)
         }
         return height
     }
@@ -801,7 +801,7 @@ public final class AccountPane: NSView, NSMenuItemValidation {
         let rows = list.entries.indices.reduce(0.0) { $0 + Double(list.tableView(list, heightOfRow: $1)) }
         let height = rows + (mark.isHidden ? 0 : Self.row)
         if frame.height != height { frame.height = height }
-        mark.frame = NSRect(x: 1 + (width - 28) / 2, y: 1 + rows + (Self.row - 28) / 2, width: 28, height: 28)
+        mark.frame = NSRect(x: Look.hairline + (width - TilePaint.large) / 2, y: Look.hairline + rows + (Self.row - TilePaint.large) / 2, width: TilePaint.large, height: TilePaint.large)
         return height
     }
 }
@@ -836,7 +836,7 @@ final class AccountRowView: NSView {
         let height: Double
     }
 
-    static let tile = 28.0, gap = 12.0, lineGap = 3.0, padding = 9.0
+    static let tile = TilePaint.large, gap = Look.Space.m, lineGap = Look.Space.xs, padding = Look.Space.s
 
     let mark: Mark
     let title = NSTextField(labelWithString: "")
@@ -910,7 +910,7 @@ final class AccountRowView: NSView {
     /// The detail's height, `width` wide: none when it says nothing, so the title stands alone.
     private func detailHeight(_ width: Double) -> Double {
         guard !detail.stringValue.isEmpty else { return 0 }
-        return Double(ceil(detail.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width + 4, height: 10000)).height ?? 0))
+        return Double(ceil(detail.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width + 2 * NSTextField.labelPadding, height: 10000)).height ?? 0))
     }
 
     /// Its words and ``controls`` `width` wide: the controls `Look.Space.s` apart at the trailing
@@ -945,8 +945,8 @@ final class AccountRowView: NSView {
         if let offered, let box = fit.controls.first {
             offered.frame = offered.frame(forAlignmentRect: mirrored(box.offsetBy(dx: 0, dy: below)))
         }
-        title.frame = mirrored(NSRect(x: start - 2, y: top, width: min(fit.words, titleWidth) + 4, height: titleLine))
-        detail.frame = mirrored(NSRect(x: start - 2, y: top + titleLine + Self.lineGap, width: fit.words + 4, height: detailHeight(fit.words)))
+        title.frame = mirrored(NSRect(x: start - NSTextField.labelPadding, y: top, width: min(fit.words, titleWidth) + 2 * NSTextField.labelPadding, height: titleLine))
+        detail.frame = mirrored(NSRect(x: start - NSTextField.labelPadding, y: top + titleLine + Self.lineGap, width: fit.words + 2 * NSTextField.labelPadding, height: detailHeight(fit.words)))
         needsDisplay = true
     }
 
@@ -963,7 +963,7 @@ final class AccountRowView: NSView {
         shape.stroke()
         switch mark {
         case let .icon(icon):
-            Draw.icon(icon, in: box.insetBy(dx: (Self.tile - 15) / 2, dy: (Self.tile - 15) / 2), ink: look.textSecondary)
+            Draw.icon(icon, in: box.insetBy(dx: (Self.tile - ButtonSize.icon) / 2, dy: (Self.tile - ButtonSize.icon) / 2), ink: look.textSecondary)
         case let .letters(letters):
             let words = NSAttributedString(string: letters, attributes: [.font: labels.font(TilePaint.letter) as NSFont, .foregroundColor: NSColor(look.textSecondary)])
             let size = words.size()

@@ -288,7 +288,7 @@ import Testing
     /// other is its words alone.
     @Test func onlyWebAndMailLinksAreLinks() throws {
         let ink = try Self.ink
-        let said = ink.inline("[docs](https://example.com/d) [mail](mailto:dock@example.com) [file](file:///etc/hosts) [app](sail://dock)", ink.bodyFont, ink: Look.light.text)
+        let said = ink.inline("[docs](https://example.com/d) [mail](mailto:dock@example.com) [file](file:///etc/hosts) [app](sail://dock)", .interface(.body), ink: Look.light.text)
         var links: [String] = []
         said.enumerateAttribute(.link, in: NSRange(location: 0, length: said.length)) { value, _, _ in
             if let url = value as? URL { links.append(url.absoluteString) }
@@ -312,14 +312,14 @@ import Testing
     @Test func inlineCodeIsWashedAroundItsGlyphs() throws {
         let ink = try Self.ink
         for markdown in ["Run `BerthTest` now", "`BerthTest` checks sizes"] {
-            let text = MessageText(ink.inline(markdown, ink.bodyFont, ink: Look.light.text), look: ink.look)
+            let text = MessageText(ink.inline(markdown, .interface(.body), ink: Look.light.text), look: ink.look)
             _ = text.fit(400)
             let layout = try #require(text.layoutManager), container = try #require(text.textContainer), string = text.string as NSString
             let code = string.range(of: "BerthTest"), glyphs = layout.glyphRange(forCharacterRange: code, actualCharacterRange: nil)
             let wash = try #require(InlineCode.washes(in: text).first?.box, "no wash in “\(markdown)”")
             let start = Double(layout.location(forGlyphAt: glyphs.location).x) + Double(layout.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil).minX)
             let width = Double(NSAttributedString(string: "BerthTest", attributes: [.font: ink.codeFont]).size().width)
-            let font = ink.codeFont, line = (ChatInk.body * ConversationMeasure.bodyLine).rounded()
+            let font = ink.codeFont, line = TextStyle.body.lineHeight
             #expect(abs(start - Double(wash.minX) - InlineCode.padding) < 0.75 && abs(Double(wash.maxX) - start - width - InlineCode.padding) < 0.75, "“\(markdown)”: the wash \(wash) pads the code at \(start)…\(start + width) unevenly")
             #expect(Double(wash.minX) >= -0.5 && abs(Double(wash.height) - Double(font.ascender - font.descender) - 2) < 0.5 && Double(wash.height) < line - 3, "“\(markdown)”: the wash is \(wash.height) pt tall")
             #expect(text.textStorage?.attribute(.backgroundColor, at: code.location, effectiveRange: nil) == nil)
@@ -516,7 +516,7 @@ import Testing
         bar.layoutSubtreeIfNeeded()
         let cutFolder = try #require(try Self.ink(in: bar, bar.root.frame), "\(name): the cut folder's name draws no ink")
         #expect(bar.root.frame.width < bar.root.fittingSize.width && bar.root.tooltip?.shows == true && bar.root.tip == bar.folder, "\(name): the cut folder's name has no tooltip")
-        let room = Double(up.minX) - (Double(bar.root.frame.maxX) - ChatInk.labelPadding)
+        let room = Double(up.minX) - (Double(bar.root.frame.maxX) - NSTextField.labelPadding)
         #expect(abs(room - 12) <= 1.5 && Double(up.minX) - cutFolder.upperBound >= 12 - 0.5, "\(name): the cut root's path has room to \(room) pt before Up, and ends \(Double(up.minX) - cutFolder.upperBound) pt before it")
         #expect(bar.root.lineBreakMode == .byTruncatingMiddle, "\(name): the root's path is not cut in its middle")
     }
@@ -554,7 +554,7 @@ import Testing
         defer { window.orderOut(nil) }
         Self.settle(view)
         let composer = view.composer
-        #expect(composer.box.frame.height == 100 && composer.fieldScroll.frame.height == 40, "\(name): at rest the box is \(composer.box.frame.height) pt, the field \(composer.fieldScroll.frame.height)")
+        #expect(composer.box.frame.height == 98 && composer.fieldScroll.frame.height == 40, "\(name): at rest the box is \(composer.box.frame.height) pt, the field \(composer.fieldScroll.frame.height)")
         func inkStart() throws -> (x: Int, y: Int) {
             composer.layoutSubtreeIfNeeded()
             let bitmap = try #require(composer.bitmapImageRepForCachingDisplay(in: composer.bounds))
@@ -1084,7 +1084,7 @@ import Testing
         #expect(bar.inWords.isHidden && labels.count == 3 && labels.contains { $0 === bar.place } && labels.contains { $0 === bar.state } && labels.contains { $0 === bar.root }, "the bar's words: \(labels.map(\.stringValue))")
         #expect(bar.place.stringValue.hasPrefix("Claude Code · dock · harbor · started ") && !bar.subviews.contains { $0 is HarnessChip })
         let ink = try #require(try Self.ink(in: bar, bar.place.frame), "the line draws no ink")
-        #expect(abs(ink.lowerBound - 16) <= 0.5, "the line's ink starts at \(ink.lowerBound)")
+        #expect(abs(ink.lowerBound - ChatColumn.narrowMargin) <= 0.5, "the line's ink starts at \(ink.lowerBound)")
         view.stopFollowing()
     }
 
