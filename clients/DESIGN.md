@@ -21,7 +21,13 @@ The rules every screen of the Sail Mac app is built from. A screen is assembled 
 
 **Lines.** `separator` for every rule and divider. `separator-strong` for the edge of something you act on or that floats. `grid-line` only between rows of data.
 
-**Neutral fills.** `fill-hover` under the pointer. `fill-chosen` where you are. `fill-pressed` while pressed. Never at rest.
+**Neutral fills.** `fill-hover` under the pointer. `fill-chosen` where you are. `fill-pressed` while pressed. Never at rest. Each is the look's ink over its ground, the same strength in both looks:
+
+| Token | Ink | Off its ground, least (light, dark) |
+|---|---|---|
+| `fill-hover` | 4 % | 1.08:1, 1.08:1 |
+| `fill-chosen` | 7 % | 1.15:1, 1.16:1; 1.07:1 and 1.08:1 off hover |
+| `fill-pressed` | 12 % | 1.11:1 and 1.15:1 off chosen |
 
 **The accent's one rule.** Use `accent` for exactly these, and nothing else:
 
@@ -49,6 +55,10 @@ Never use the accent for a selected row, tab, rail item, option or menu item, fo
 | `corner-full` | half the height | discs and capsules |
 
 A thing keeps its own step wherever it sits. One exception, for a control within 8 pt of a rounder box's edge: its corner is the box's corner less the inset, never less than its own step (Send in the chat box: 16 − 8 = 8).
+
+A list's frame cuts its rows to its corner inside its hairline (the frame's corner less the hairline): a first or last row's fill follows the frame's corner and never lies on the hairline. The frame does this once; no row rounds itself.
+
+Rows chosen together are one block: the first rounds its top corners, the last its bottom, those between none. A chosen row alone keeps all four, and so does a row under the pointer beside a chosen one.
 
 ## Spacing and size
 

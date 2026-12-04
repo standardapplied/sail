@@ -32,7 +32,7 @@ import Testing
         "canvas": "F8FAFC", "surface": "FDFFFF", "surfacePop": "FFFFFF", "chrome": "EFF1F3", "chromeWash": "E5E7EA", "text": "0E1217", "textSecondary": "383E43",
         "textTertiary": "6D7277", "separator": "0E1217@0.12", "separatorStrong": "0E1217@0.22", "gridLine": "0E1217@0.06", "accent": "FC4926",
         "accentHover": "D73626", "accentPressed": "B92C1E", "onAccent": "FFFFFF", "textSelection": "FC4926@0.20", "textSelectionQuiet": "FC4926@0.10",
-        "fillPressed": "0E1217@0.14", "fillChosen": "0E1217@0.10", "fillHover": "0E1217@0.05", "focusHalo": "FC4926@0.42", "error": "B91C3C",
+        "fillPressed": "0E1217@0.12", "fillChosen": "0E1217@0.07", "fillHover": "0E1217@0.04", "focusHalo": "FC4926@0.42", "error": "B91C3C",
         "errorHover": "9F1834", "errorPressed": "89152C", "onError": "FFFFFF", "warning": "9D4260", "success": "256E4A", "info": "17646F",
         "ink": "0E1217", "onInk": "F8FAFC",
     ]
@@ -41,7 +41,7 @@ import Testing
         "canvas": "0A0E11", "surface": "12171B", "surfacePop": "161C21", "chrome": "1B1E20", "chromeWash": "2B2E2F", "text": "F6F1E9", "textSecondary": "F6F1E9@0.78",
         "textTertiary": "F6F1E9@0.55", "separator": "F6F1E9@0.14", "separatorStrong": "F6F1E9@0.24", "gridLine": "F6F1E9@0.07", "accent": "FC4926",
         "accentHover": "FF7350", "accentPressed": "E23E1D", "onAccent": "0A0E11", "textSelection": "FC4926@0.30", "textSelectionQuiet": "FC4926@0.15",
-        "fillPressed": "F6F1E9@0.16", "fillChosen": "F6F1E9@0.12", "fillHover": "F6F1E9@0.06", "focusHalo": "FC4926@0.55", "error": "F2788D",
+        "fillPressed": "F6F1E9@0.12", "fillChosen": "F6F1E9@0.07", "fillHover": "F6F1E9@0.04", "focusHalo": "FC4926@0.55", "error": "F2788D",
         "errorHover": "D06779", "errorPressed": "B35968", "onError": "0A0E11", "warning": "D08FA6", "success": "86B89A", "info": "7FBFCA",
         "ink": "F6F1E9", "onInk": "0A0E11",
     ]
@@ -142,7 +142,7 @@ import Testing
         #expect(look.chrome != look.canvas, "\(name): the chrome is the canvas")
         #expect(look.cardEdge == (look.palette.isDark ? look.separator : nil), "\(name): the card's outline is \(String(describing: look.cardEdge))")
         for (token, tint) in [("fillPressed", look.fillPressed), ("fillChosen", look.fillChosen), ("fillHover", look.fillHover)] {
-            #expect(tint.rgb == look.ink && tint.alpha <= 0.16, "\(name) \(token) is \(Self.said(tint))")
+            #expect(tint.rgb == look.ink && tint.alpha <= 0.12, "\(name) \(token) is \(Self.said(tint))")
         }
         #expect(look.fillHover.alpha < look.fillChosen.alpha && look.fillChosen.alpha < look.fillPressed.alpha, "\(name): pressing a chosen row does not show")
         for (role, mark) in [("well", look.well), ("wellChosen", look.wellChosen), ("avatar", look.avatar)] {
@@ -157,18 +157,19 @@ import Testing
         #expect(min(apart, 360 - apart) >= 20, "\(name) error is \(String(format: "%.1f", min(apart, 360 - apart)))° from the accent")
     }
 
-    /// The chosen tile is the hover fill's ink at twice its strength, so on every ground a chosen
-    /// thing stands on (the chrome under the rail, the canvas, the panel's surface) the tile is as
-    /// far again over the hover fill as the hover fill is over the ground: at least 1.2:1 off the
-    /// ground and 1.1:1 off hover in light (1.23 and 1.11 on the chrome), 1.3 and 1.15 in dark
-    /// (1.41 and 1.20 on the chrome). It is never the accent.
-    @Test(arguments: [("light", Look.light, 1.2, 1.1), ("dark", Look.dark, 1.3, 1.15), ("light contrasted", Look.light.contrasted(), 1.2, 1.1), ("dark contrasted", Look.dark.contrasted(), 1.3, 1.15)])
-    func theChosenTileIsAStepOverHoverOnEveryGround(_ name: String, _ look: Look, _ offGround: Double, _ offHover: Double) {
-        #expect(look.fillChosen == Tint(look.fillHover.rgb, alpha: 2 * look.fillHover.alpha) && look.fillChosen.rgb != look.accent, "\(name): the tile is \(Self.said(look.fillChosen))")
-        for (groundName, ground) in [("chrome", look.chrome), ("canvas", look.canvas), ("surface", look.surface)] {
-            let tile = Self.over(look.fillChosen, ground), hover = Self.over(look.fillHover, ground)
-            let steps = (tile: Self.contrast(tile, ground), hover: Self.contrast(hover, ground), apart: Self.contrast(tile, hover))
-            #expect(steps.tile >= offGround && steps.apart >= offHover && steps.hover < steps.tile, "\(name) on the \(groundName): the tile is \(steps.tile):1 off it and \(steps.apart):1 off hover, hover \(steps.hover):1")
+    /// The three neutral fills are the look's ink at 4, 7 and 12 % (the owner's 7 % for what is
+    /// chosen, 3 Dec), so on every ground a chosen thing stands on (the chrome under the rail, the
+    /// canvas, the panel's surface, what floats) hover, the chosen tile and a press are three
+    /// steps a person tells apart: the tile at least 1.15:1 off its ground and 1.06:1 off hover
+    /// (1.153 and 1.065 on the light canvas, the least of each; 1.156 and 1.076 on the dark), a
+    /// press 1.1:1 off the tile (1.109 on the light surface). It is never the accent.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark), ("light contrasted", Look.light.contrasted()), ("dark contrasted", Look.dark.contrasted())])
+    func hoverChosenAndPressedAreThreeStepsOnEveryGround(_ name: String, _ look: Look) {
+        #expect([look.fillHover, look.fillChosen, look.fillPressed] == [0.04, 0.07, 0.12].map { Tint(look.ink, alpha: $0) } && look.fillChosen.rgb != look.accent, "\(name): the fills are \([look.fillHover, look.fillChosen, look.fillPressed].map(Self.said))")
+        for (groundName, ground) in [("chrome", look.chrome), ("canvas", look.canvas), ("surface", look.surface), ("surfacePop", look.surfacePop)] {
+            let tile = Self.over(look.fillChosen, ground), hover = Self.over(look.fillHover, ground), pressed = Self.over(look.fillPressed, ground)
+            let steps = (tile: Self.contrast(tile, ground), hover: Self.contrast(hover, ground), apart: Self.contrast(tile, hover), press: Self.contrast(pressed, tile))
+            #expect(steps.tile >= 1.15 && steps.apart >= 1.06 && steps.press >= 1.1 && steps.hover < steps.tile, "\(name) on the \(groundName): the tile is \(steps.tile):1 off it and \(steps.apart):1 off hover, hover \(steps.hover):1, a press \(steps.press):1 off the tile")
             #expect(Self.contrast(Self.over(look.text, tile), tile) >= 4.5, "\(name) on the \(groundName): the chosen name on the tile")
         }
     }

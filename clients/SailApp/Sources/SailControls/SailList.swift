@@ -994,6 +994,14 @@ final class SailRowView: NSTableRowView {
         didSet { if isSelected != oldValue { refresh() } }
     }
 
+    /// Chosen rows that stand together are one block: whether its chosen tile runs on into the row
+    /// before it, and into the row after. The table tells a row when a neighbour's choice changes
+    /// and draws it again then, and no other row.
+    var joins: (before: Bool, after: Bool) {
+        let chosen = isSelected && paint.chosen
+        return (chosen && isPreviousRowSelected, chosen && isNextRowSelected)
+    }
+
     override var interiorBackgroundStyle: NSView.BackgroundStyle {
         .normal
     }
@@ -1038,7 +1046,11 @@ final class SailRowView: NSTableRowView {
         rowStyle.hairline && !(item == nil && first) ? 1 : 0
     }
 
+    /// Times it drew itself, for the tests: a changed choice draws only the rows it changes.
+    private(set) var draws = 0
+
     override func drawBackground(in _: NSRect) {
+        draws += 1
         let content = NSRect(x: 0, y: top, width: Double(bounds.width), height: Double(bounds.height) - top)
         if top > 0 {
             NSColor(item == nil ? look.separator : look.gridLine).setFill()
@@ -1046,7 +1058,12 @@ final class SailRowView: NSTableRowView {
         }
         guard let item, !item.inert, let fill = paint.fill(look) else { return }
         NSColor(fill).setFill()
-        NSBezierPath(roundedRect: content.insetBy(dx: rowStyle.margin, dy: 0), xRadius: rowStyle.radius, yRadius: rowStyle.radius).fill()
+        let tile = content.insetBy(dx: rowStyle.margin, dy: 0), joins = joins
+        let before = joins.before ? rowStyle.radius : 0, after = joins.after ? rowStyle.radius : 0
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(rect: tile).addClip()
+        NSBezierPath(roundedRect: NSRect(x: Double(tile.minX), y: Double(tile.minY) - before, width: Double(tile.width), height: Double(tile.height) + before + after), xRadius: rowStyle.radius, yRadius: rowStyle.radius).fill()
+        NSGraphicsContext.restoreGraphicsState()
     }
 
     override func drawSelection(in _: NSRect) {}
