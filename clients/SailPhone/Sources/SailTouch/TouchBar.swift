@@ -136,4 +136,25 @@ public enum TouchSheet {
         content.view.backgroundColor = .ground { $0.surfacePop }
         presenter.present(content, animated: animated)
     }
+
+    /// How tall `heading` and `list` under it are in a sheet `width` wide, the room over and
+    /// between them included: measured from the words themselves, so it is right before the list
+    /// has scrolled or drawn anything.
+    public static func height(of heading: UILabel, over list: TouchList, in width: Double) -> Double {
+        let words = CGSize(width: width - 2 * Look.Space.l, height: 0)
+        let title = Double(heading.systemLayoutSizeFitting(words, withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height)
+        return Look.Space.xxl + title + Look.Space.s + list.height(in: width)
+    }
+
+    /// `sheet` rises as tall as what it holds, `height`, and to the whole screen where the
+    /// person's text asks for more or they pull it there.
+    public static func fit(_ sheet: UISheetPresentationController, to height: Double) {
+        let fitted = UISheetPresentationController.Detent.custom(identifier: fitted) { min(height, $0.maximumDetentValue) }
+        sheet.animateChanges {
+            sheet.detents = [fitted, .large()]
+            sheet.invalidateDetents()
+        }
+    }
+
+    private static let fitted = UISheetPresentationController.Detent.Identifier("fitted")
 }

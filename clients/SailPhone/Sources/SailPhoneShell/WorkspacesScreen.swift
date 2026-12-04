@@ -25,6 +25,8 @@ public final class WorkspacesScreen: UIViewController {
     public var onOpen: @MainActor (SessionLine) -> Void = { _ in }
     /// Opens a new chat in a workspace; why not, in words, where none opens.
     public var onNewChat: @MainActor (Place) async -> String? = { _ in nil }
+    /// Asks what starts in a workspace, and shows New Session over its page.
+    public var onNewSession: @MainActor (Place, UIViewController) async -> Void = { _, _ in }
 
     private let type: TouchType
     private let spinner = Spinner()
@@ -123,6 +125,7 @@ public final class WorkspacesScreen: UIViewController {
         page.onPull = { [desk] in await desk.askProjects().value }
         page.onOpen = { [unowned self] line in onOpen(line) }
         page.onNewChat = { [unowned self] in await onNewChat(.workspace(project: place.project, name: place.name)) }
+        page.onNewSession = { [unowned self, unowned page] in await onNewSession(.workspace(project: place.project, name: place.name), page) }
         self.page = page
         TouchBar.pushed(page)
         navigationController?.pushViewController(page, animated: true)
@@ -131,8 +134,8 @@ public final class WorkspacesScreen: UIViewController {
 
 /// A workspace's page: its name in the bar, its project and its state when it is not running, and
 /// the person's live sessions in it as a list. Its state is the list's own, told again whenever the
-/// list hears of it; a pull asks the list and the sessions again. A chat's row opens the chat; a
-/// terminal is listed, and the page says once where terminals open for now.
+/// list hears of it; a pull asks the list and the sessions again. A row opens its chat or its
+/// terminal; under them New Chat, and New Session, which asks what starts here.
 @MainActor
 public final class WorkspaceScreen: UIViewController {
     public struct Place: Equatable, Sendable {
@@ -151,7 +154,9 @@ public final class WorkspaceScreen: UIViewController {
     public var onOpen: @MainActor (SessionLine) -> Void = { _ in }
     /// Opens a new chat here; why not, in words, where none opens.
     public var onNewChat: @MainActor () async -> String? = { nil }
-    /// The new chat asked for last: what a drive awaits.
+    /// Asks what starts here and shows New Session.
+    public var onNewSession: @MainActor () async -> Void = {}
+    /// The new chat or New Session asked for last: what a drive awaits.
     public private(set) var opening: Task<Void, Never>?
 
     private var listing: RunnerSessions?
@@ -223,7 +228,17 @@ public final class WorkspaceScreen: UIViewController {
         var new = TouchRow.Content(name: ChatWords.newChat)
         new.opens = true
         let start = TouchRow(new, type: type) { [unowned self] in newChat() }
-        list.show([about, TouchList.Group(head: Self.sessions, rows: rows, words: said), TouchList.Group(rows: [start], words: [refusal].compactMap { $0 })])
+        let session = TouchRow(TouchRow.Content(name: NewSessionWords.newSession), type: type) { [unowned self] in newSession() }
+        list.show([about, TouchList.Group(head: Self.sessions, rows: rows, words: said), TouchList.Group(rows: [start, session], words: [refusal].compactMap { $0 })])
+    }
+
+    /// New Session, once at a time, and never while a new chat is asked.
+    private func newSession() {
+        guard opening == nil else { return }
+        opening = Task { [weak self] in
+            await self?.onNewSession()
+            self?.opening = nil
+        }
     }
 
     /// New Chat, once at a time; a refusal is said under it until the next try.
