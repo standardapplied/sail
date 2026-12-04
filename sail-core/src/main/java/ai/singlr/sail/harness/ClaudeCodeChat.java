@@ -59,7 +59,9 @@ final class ClaudeCodeChat implements HarnessChat {
 
   /**
    * A chat's argv: a chat mode's own flags, or {@code --permission-mode} with the mode as Claude
-   * Code named it when it is none of them, since a resumed chat starts in the mode it was last in.
+   * Code named it when it is none of them, since a resumed chat starts in the mode it was last in;
+   * the folder it reads is one it never asks for ({@code --add-dir}, which takes every argument up
+   * to the next option, so an option follows it).
    */
   @Override
   public List<String> argv(Launch launch) {
@@ -67,6 +69,9 @@ final class ClaudeCodeChat implements HarnessChat {
     command.addAll(List.of("--settings", ClaudeCode.LIVE_SETTINGS_PATH, "--forward-subagent-text"));
     if (launch.model() != null) {
       command.addAll(List.of("--model", launch.model()));
+    }
+    if (launch.reads() != null) {
+      command.addAll(List.of("--add-dir", launch.reads()));
     }
     command.addAll(List.of("--permission-prompt-tool", "stdio"));
     command.addAll(modeArgs(launch.mode()));

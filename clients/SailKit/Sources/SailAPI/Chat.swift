@@ -96,10 +96,16 @@ extension Endpoint where Response == ChatOpened {
 }
 
 extension Endpoint where Response == ChatSent {
-    /// Says `text` in the caller's chat `session`.
-    public static func send(_ text: String, chat session: String) throws(SailError) -> Self {
-        Self(.post, Route.chat(session) + ["messages"], body: try SailJSON.encode(["text": text]))
+    /// Says `text` in the caller's chat `session`, with the files uploaded to it and stored at
+    /// `attachments`: the key is written only when there are some.
+    public static func send(_ text: String, attachments: [String] = [], chat session: String) throws(SailError) -> Self {
+        Self(.post, Route.chat(session) + ["messages"], body: try SailJSON.encode(MessageSent(text: text, attachments: attachments.isEmpty ? nil : attachments)))
     }
+}
+
+private struct MessageSent: Encodable {
+    let text: String
+    let attachments: [String]?
 }
 
 extension Endpoint where Response == ChatPage {

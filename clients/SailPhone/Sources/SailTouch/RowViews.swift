@@ -34,9 +34,9 @@ public final class RowViews {
     /// still that view's; else another, which the caller puts in `had`'s place.
     public func view(of row: ChatModel.Row, in had: UIView? = nil) -> UIView {
         switch row.kind {
-        case let .said(words):
+        case let .said(words, attachments):
             let bubble = had as? MessageBubble ?? take { MessageBubble(type: type) }
-            bubble.show(words)
+            bubble.show(words, attached: attachments.map(ChatWords.attached))
             return bubble
         case let .text(text):
             let reply = had as? AgentText ?? take { AgentText(type: type) }

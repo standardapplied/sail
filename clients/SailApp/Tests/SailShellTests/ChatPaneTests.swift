@@ -365,11 +365,11 @@ import Testing
         view.composer.text = "Use too large"
         view.composer.sendPressed()
         #expect(await RunnerTabTests.until { view.composer.chips.count == 1 && !desk.queued(in: Self.five).isEmpty }, "no chip for the queued message")
-        #expect(!view.conversation.model.rows.contains { $0.kind == .said("Use too large") })
+        #expect(!view.conversation.model.rows.contains { $0.kind == .said("Use too large", attachments: []) })
         for seq in desk.queued(in: Self.five) {
             try desk.append("delivered", to: Self.five, ["message": seq])
         }
-        #expect(await RunnerTabTests.until { view.composer.chips.isEmpty && view.conversation.model.rows.contains { $0.kind == .said("Use too large") } })
+        #expect(await RunnerTabTests.until { view.composer.chips.isEmpty && view.conversation.model.rows.contains { $0.kind == .said("Use too large", attachments: []) } })
         view.stopFollowing()
     }
 
@@ -946,7 +946,7 @@ import Testing
         view.composer.text = "Which tests cover the berths?"
         field.keyDown(with: try NewSessionPanelTests.key(36, "\r"))
         #expect(view.composer.text.isEmpty, "⏎ did not send")
-        #expect(await RunnerTabTests.until { view.conversation.model.rows.contains { $0.kind == .said("Which tests cover the berths?") } })
+        #expect(await RunnerTabTests.until { view.conversation.model.rows.contains { $0.kind == .said("Which tests cover the berths?", attachments: []) } })
         view.stopFollowing()
     }
 

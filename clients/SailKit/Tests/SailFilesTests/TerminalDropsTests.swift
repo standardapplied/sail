@@ -28,7 +28,7 @@ import Testing
     }
 
     static func request(_ sources: [String], taken: Int = 0) -> DropRequest {
-        .terminal(project: "harbor", workspace: "dock", session: "in-dock", sources: sources, taken: taken)
+        .session(project: "harbor", workspace: "dock", session: "in-dock", sources: sources, taken: taken)
     }
 
     @Test func aFileDroppedOnATerminalLandsInItsSessionsFolderAndItsPathIsTyped() async throws {

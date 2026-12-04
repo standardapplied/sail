@@ -4144,6 +4144,57 @@ terminal protocol is `SAILPT10`: the in-band upload it replaced is gone (`PutBeg
 14, `PutCancel` 15 and `PutAck` 35 carry a save's bytes (`FilesWrite`) and nothing else, on a files
 ticket alone.
 
+**Files attached to a chat.** What a person drops or pastes on a chat is uploaded at once over the
+same drop stream: `DropBegin.session` names the chat, and `PtySessionHost.dropPlace` admits it
+when no terminal session has that name and it is an open chat that person opened in the ticket's
+workspace (`PtyAdmission.chat`, `HostLanes.Pty.chat`: one read of `ChatStore`; an admin who may
+enter the workspace is not its person, and a host that cannot read the chat refuses, saying so:
+`DropGate` is open, closed or unread, and unread is never closed). It lands in
+`~/.sail/drops/<chat>/` (`AgentUnit.DROPS`, the one spelling of that folder), which the drop's
+stage makes `0700` (a session's drops folder is its person's alone, a terminal's or a chat's) and
+the chat's launch gives the harness to read (`--add-dir`, so "Asks first" does not ask for
+it). The send names the stored paths (`attachments`): `ChatAttachments.checked` takes at most 20,
+each once, each of the exact shape `<that chat's folder>/<n>-<name>` (422 otherwise, nothing
+read); `present` then asks the workspace, in one exec as the dev user, that each is its own
+`realpath` and a file or a folder (a link anywhere in it is refused; no answer is a
+`container_error`, never "not there", and nothing is logged or started). The workspace is asked
+with the chat's lock free (`ChatHost.send`: what the chat took under the send's id and whether it
+ended are read before, and again under the lock), so a workspace slow to answer holds none of the
+chat's other sends. The log stores the
+paths on the message, never bytes, and only when there are some: a message that carries nothing
+has no `attachments`, on the wire and in the log, and none means none. At hand-over the harness is told the person's words, then
+`Attached:` and each path, and is handed as an image block each regular file of at most 5 MB
+whose first bytes are a PNG's, JPEG's, GIF's or WebP's and whose header says at most 8,000 pixels
+a side (`ImageHeader`: the size read from the header's bytes, nothing decoded; a larger one would
+have the harness's API refuse the request, and every later turn of the resumed conversation), at
+most 20 MB of images a message. The read is one exec whose script asks each file's size before a
+byte of it and prints no more than those bounds, so no more than a message's images cross into the
+host; what it prints is checked again in Java. The rest, and everything when the workspace does
+not answer that read, go as their paths alone. The folder goes with the chat's own
+(`ChatLaunch.forget`, once the chat ended and its process is known gone), and the sweep keeps an
+open chat's as it keeps a live session's (D6). A drop is asked about its session or chat again once
+it landed (`Drop.stillItsSessions`): one whose chat or session ended while it was on its way is
+refused and the folder it made removed, so nothing waits for a sweep; one whose chat could not be
+read then is refused too, and only what it landed is removed, never an open chat's folder. In the clients one
+class holds what the next message carries (`SailChat.ChatAttachments`, one per chat, owned by
+`ChatConversation`): each item its own `FileDrop` into `.session(<chat>)` under
+`<n>-<UploadName.reduce(name)>`, one at a time, the limits (20 items, 256 MB) refused before a byte;
+a new chat is opened at its first attachment (the open starts no process); `ChatConversation.post`
+waits for the uploads and sends once with the paths the runner answered; `ChatModel`'s `said` row
+carries a message's `attachments`, absent meaning none. The stored name the runner answers is the
+truth: a landing under another name than was sent (the folder held that name: a file a box landed
+and never sent before the app quit) is deleted and uploaded again under the next number, so a path
+the send's shape refuses is never kept; a box that ends deletes what it landed and did not send;
+Try Again and a sign-in send a logged message again with its own attachments, which are in the
+chat's folder still. On the Mac the chat's pane (`ChatPane`, an `NSView`) and its box's field
+(`ComposerField`, an `NSTextView`) are both the drop target (`ChatAttach.swift`): the pane's
+overrides call no `super` (an `NSView` has none), the field passes a drag of files to the pane and
+calls `super` only for a drag of text, so a file is never typed as its path; ⌘V asks the chat
+first. The chips are one kit control (`SailControls.FileChip`, its numbers in
+`SailDesign.FileChipMeasure`), in the box (`AttachedChips`) and on the sent message (`SaidRow`); a
+chip's upload is a `FileDrop` of its own beside the tab's `Drops` (`WorkbenchView.attachments`), and
+a removed chip's file is deleted over a one-shot `FilesSession`.
+
 **A workspace's files, through its terminal door (`FilesConnection`, `FileScripts`).** A `files`
 ticket (`{"action": "files", "project", "workspace"}`) names a workspace, never the project's own
 container, and is decided as an open there (`PtySessionHost.filesRefusal`: the project, then
@@ -4489,7 +4540,7 @@ ticket for the person's own running workspace. The control plane carries no byte
   `aKeptAnswerIsForgottenOnceTheWindowPassed`), `FileDropTests`; the fleet's storage group cuts
   one without a FIN (its packets dropped both ways) and resumes it from a new connection.
 - **D6. Nothing left behind.** Terminal and chat drops land under `~/.sail/drops/<session>/`,
-  removed as the session ends. Each stage is recorded before it is made, as a link in
+  removed as the session or the chat ends. Each stage is recorded before it is made, as a link in
   `~/.sail/drops/.stages/` named also by its staging's process, its run working in the stage's
   folder until it works in the stage; every recorded stage no process works in, however young, is
   swept from
@@ -4497,7 +4548,8 @@ ticket for the person's own running workspace. The control plane carries no byte
   `FileScripts.DROP_SWEEP` 5 s after the host makes a workspace's lock anew (a restart, a
   workspace stopped mid-drop; `PtySessionHost.SWEEP_AFTER`, at the host's tick, so its exec never
   runs beside the stage of a drop that came with the lock, and it runs with no drop begun all the
-  same), which also removes drops folders of sessions not live. A record naming no stage of the
+  same), which also removes drops folders of sessions not live and of no open chat
+  (`PtyAdmission.chats`; a host that cannot read them does not sweep). A record naming no stage of the
   home's shape, or one reached through a link, is dropped and what it names kept; a stage a
   landing still works in is never swept, and a link in a stage is deleted as itself; nothing is
   swept
@@ -4685,8 +4737,9 @@ session the server holds for a person with an agent in their own workspace, with
 {"session"}`, an id from `Ids`; it is admitted as a pty `Create` of an agent is, through the same
 `HostPty.admitWorkspace` and `admitAgent` (`AgentStarts`, `RunLogins`), so its refusals are theirs
 word for word, and only a harness with a chat form (`Harness.chat`), in one of its chat `modes`
-(`Harness.Mode.named`). Nothing starts then. `POST /v1/sessions/{id}/chat/messages` `{"text"}`
-(text only in this release) logs the message and answers `{"seq", "queued"}`: with no process
+(`Harness.Mode.named`). Nothing starts then. `POST /v1/sessions/{id}/chat/messages` `{"text",
+"client_id", "attachments"}` (the words, or what is attached, or both: "Files attached to a chat"
+above) logs the message and answers `{"seq", "queued"}`: with no process
 holding the chat's conversation, it starts one as an agent start is signed in (`admitAgent`,
 `enterWorkspace`, `handOver` of the login file the launch reads and removes, `withdraw` when the
 process ends), `AgentProcess` over pipes in `~/workspace` with the argv `HarnessChat.argv` gives

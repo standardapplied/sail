@@ -148,7 +148,7 @@ class ChatRpcTest {
     var session =
         as("sam", () -> host.open("acme", "try", "claude-code", "default", false, true)).session();
 
-    var sent = as("sam", () -> host.send(session, "What day is it?", null));
+    var sent = as("sam", () -> host.send(session, "What day is it?", null, null));
     opened.countDown();
     assertTrue(asked.await(20, TimeUnit.SECONDS), "the agent was never prompted");
     var fake = bench.processes.latest();

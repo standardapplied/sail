@@ -54,7 +54,8 @@ final class ChatLaunch {
   /**
    * A process started for a chat: its {@code handle}, the chat form it speaks ({@code form}) over
    * the {@code wire} made for its launch, its harness's name as a person reads it, the idle while
-   * it ends after, and what withdraws its login file once it is gone.
+   * it ends after, what withdraws its login file once it is gone, and what reads a message's {@code
+   * attachments} in its workspace.
    */
   record Started(
       AgentProcess.Handle handle,
@@ -62,7 +63,8 @@ final class ChatLaunch {
       HarnessChat.Wire wire,
       String agent,
       Duration maxIdle,
-      Runnable withdraw) {}
+      Runnable withdraw,
+      ChatAttachments attachments) {}
 
   private final HostPty doors;
   private final FdeStore fdes;
@@ -197,7 +199,11 @@ final class ChatLaunch {
                 project, workspace, file, login.map(LaunchEnv::loginLines).orElse(""), person));
     try {
       launched.accept(true);
-      var launch = new HarnessChat.Launch(chat.mode(), null, chat.conversation());
+      var attachments = new ChatAttachments(shell, instance);
+      attachments.folder(chat.id());
+      var launch =
+          new HarnessChat.Launch(
+              chat.mode(), null, chat.conversation(), AgentUnit.dropsDir(chat.id()));
       var wire = form.wire(launch);
       return new Started(
           processes.start(
@@ -212,7 +218,8 @@ final class ChatLaunch {
           wire,
           harness.displayName(),
           idle,
-          () -> doors.withdraw(instance, file));
+          () -> doors.withdraw(instance, file),
+          attachments);
     } catch (IOException | RuntimeException failed) {
       launched.accept(false);
       doors.withdraw(instance, file);
@@ -240,12 +247,30 @@ final class ChatLaunch {
             new AgentSession(shell).presence(instance, unit) instanceof AgentSession.Presence.Gone);
   }
 
-  /** Removes {@code chat}'s folder in its workspace, its process gone: nothing reads it again. */
+  /**
+   * Checks that each of {@code paths}, which {@code chat}'s person attaches, is there in its
+   * workspace ({@link ChatAttachments#present}).
+   */
+  void attached(ChatStore.Chat chat, List<String> paths) {
+    new ChatAttachments(shell, instance(chat)).present(paths);
+  }
+
+  /**
+   * Removes {@code chat}'s folder in its workspace, and what its person attached, its process gone:
+   * nothing reads them again.
+   */
   void forget(ChatStore.Chat chat) {
     try {
       shell.exec(
           ContainerExec.asDevUser(
-              instance(chat), List.of("rm", "-rf", "--", AgentUnit.chatDir(chat.id()))));
+              instance(chat),
+              List.of(
+                  "rm",
+                  "-rf",
+                  "--one-file-system",
+                  "--",
+                  AgentUnit.dropsDir(chat.id()),
+                  AgentUnit.chatDir(chat.id()))));
     } catch (IOException | TimeoutException unanswered) {
       System.err.println(
           "  [chat] the folder of chat " + chat.id() + " stays: " + unanswered.getMessage());

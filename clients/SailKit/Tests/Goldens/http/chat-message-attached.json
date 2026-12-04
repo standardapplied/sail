@@ -1,0 +1,21 @@
+{
+  "request": {
+    "body": {
+      "attachments": [
+        "/home/dev/.sail/drops/00000000-0000-7000-8000-000000000024/1-shot.png",
+        "/home/dev/.sail/drops/00000000-0000-7000-8000-000000000024/2-report.pdf"
+      ],
+      "text": "look"
+    },
+    "method": "POST",
+    "path": "/v1/sessions/00000000-0000-7000-8000-000000000024/chat/messages"
+  },
+  "response": {
+    "body": {
+      "queued": false,
+      "schema_version": 1,
+      "seq": 1
+    },
+    "status": 200
+  }
+}

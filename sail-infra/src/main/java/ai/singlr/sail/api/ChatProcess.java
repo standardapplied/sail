@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -61,6 +62,7 @@ final class ChatProcess {
   private final HarnessChat chat;
   private final boolean inside;
   private final HarnessChat.Wire wire;
+  private final ChatAttachments carried;
   private final AgentProcess.Handle handle;
   private final ChatTiming timing;
   private final Duration maxIdle;
@@ -79,31 +81,27 @@ final class ChatProcess {
   private long handing;
 
   /**
-   * The process {@code handle} of chat {@code session}, with {@code agent}, the harness's name as a
-   * person reads it, that {@code chat} speaks for over {@code wire}, on its person's own sign-in in
-   * the workspace or not ({@code inside}, whose failed logins are said as {@link
-   * ChatItem.Failed#inside}); it ends after {@code maxIdle} with no turn open.
+   * The process {@code started} for chat {@code session}, on its person's own sign-in in the
+   * workspace or not ({@code inside}, whose failed logins are said as {@link
+   * ChatItem.Failed#inside}).
    */
   ChatProcess(
       String session,
-      String agent,
+      ChatLaunch.Started started,
       ChatLog log,
-      HarnessChat chat,
       boolean inside,
-      HarnessChat.Wire wire,
-      AgentProcess.Handle handle,
       ChatTiming timing,
-      Duration maxIdle,
       Host host) {
     this.session = Objects.requireNonNull(session, "session");
-    this.agent = Objects.requireNonNull(agent, "agent");
+    this.agent = started.agent();
     this.log = Objects.requireNonNull(log, "log");
-    this.chat = Objects.requireNonNull(chat, "chat");
+    this.chat = started.form();
     this.inside = inside;
-    this.wire = Objects.requireNonNull(wire, "wire");
-    this.handle = Objects.requireNonNull(handle, "handle");
+    this.wire = started.wire();
+    this.carried = started.attachments();
+    this.handle = started.handle();
     this.timing = Objects.requireNonNull(timing, "timing");
-    this.maxIdle = Objects.requireNonNull(maxIdle, "maxIdle");
+    this.maxIdle = started.maxIdle();
     this.host = Objects.requireNonNull(host, "host");
     this.unrecorded = agent + " was restarted; your message was sent again.";
     this.writer =
@@ -248,12 +246,13 @@ final class ChatProcess {
    *
    * @throws ApiException {@code ended}, when the person ended the chat
    */
-  synchronized ChatHost.Sent send(String text, String clientId, ApiException ended) {
+  synchronized ChatHost.Sent send(
+      String text, String clientId, List<String> attachments, ApiException ended) {
     if (end.chatEnded()) {
       throw ended;
     }
     var queued = !takes() || !log.unhanded(handing).isEmpty();
-    var message = new ChatWire.Message(text, queued, clientId);
+    var message = new ChatWire.Message(text, queued, clientId, attachments);
     if (queued) {
       var seq = log.log(message);
       if (takes()) {
@@ -262,7 +261,7 @@ final class ChatProcess {
       return new ChatHost.Sent(seq, true);
     }
     var seq = log.opens(message);
-    give(seq, text);
+    give(seq, text, attachments);
     return new ChatHost.Sent(seq, false);
   }
 
@@ -380,16 +379,19 @@ final class ChatProcess {
       end.breakOff(unrecorded);
       return 0;
     }
-    return give(seq, (String) ChatLog.fields(next.get()).get("text"));
+    var said = ChatLog.fields(next.get());
+    return give(seq, (String) said.get("text"), ChatWire.Message.attachments(said));
   }
 
   /**
-   * Hands the message logged as {@code seq}, saying {@code text}, to the process, in the turn its
-   * logged start opened: once the harness took it, it is marked handed, so a message whose taking
-   * could not be marked is handed again; a turn whose message the harness did not take is cut, said
-   * why, as its process ends. Returns the place of its last line in the writer, 0 for none.
+   * Hands the message logged as {@code seq}, saying {@code text} and carrying {@code attachments},
+   * each named by its path and an image among them read now as an image, to the process, in the
+   * turn its logged start opened: once the harness took it, it is marked handed, so a message whose
+   * taking could not be marked is handed again; a turn whose message the harness did not take is
+   * cut, said why, as its process ends. Returns the place of its last line in the writer, 0 for
+   * none.
    */
-  private long give(long seq, String text) {
+  private long give(long seq, String text, List<String> attachments) {
     handing = seq;
     turnOpen = true;
     Runnable taken =
@@ -397,7 +399,7 @@ final class ChatProcess {
           took = true;
           log.handed(seq);
         };
-    var lines = wire.message(text);
+    var lines = wire.message(ChatAttachments.said(text, attachments), carried.images(attachments));
     if (lines.isEmpty()) {
       taken.run();
       return 0;

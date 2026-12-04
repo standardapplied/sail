@@ -250,7 +250,7 @@ final class DropBench {
                 if (failsSession) {
                   throw new IllegalStateException("the session ask failed");
                 }
-                return name.equals(session);
+                return name.equals(session) ? DropGate.OPEN : DropGate.CLOSED;
               },
               message -> {
                 if (failsProgress && message instanceof PtyMessage.DropProgress) {

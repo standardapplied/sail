@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
@@ -281,6 +282,27 @@ final class Drop {
       return stage.flushed(landing, flush);
     } finally {
       flushing = System.nanoTime() - flushedAt;
+    }
+  }
+
+  /**
+   * Asks again, once the drop landed as {@code names} in a session's drops folder, whether its
+   * session or chat is still its person's to drop into ({@code session}), as the end of either
+   * removes the folder once and may have before the drop put anything there. Ended, the folder is
+   * removed, so nothing waits for a sweep. Not read is not ended: only what this drop landed is
+   * removed, and what the folder held before stays.
+   *
+   * @throws Refused when it is not, saying which
+   */
+  void stillItsSessions(Function<String, DropGate> session, List<String> names) throws Refused {
+    var gate = begin.session().isBlank() ? DropGate.OPEN : session.apply(begin.session());
+    if (gate == DropGate.CLOSED) {
+      stage.forget();
+      throw new Refused(FilesRefusal.NOT_PERMITTED, Drops.SESSION_ENDED);
+    }
+    if (gate == DropGate.UNREAD) {
+      stage.unland(names);
+      throw new Refused(FilesRefusal.FAILED, Drops.SESSION_UNREAD);
     }
   }
 

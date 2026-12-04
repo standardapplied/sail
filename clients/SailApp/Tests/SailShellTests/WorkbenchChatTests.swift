@@ -365,7 +365,7 @@ import Testing
         #expect(await RunnerTabTests.until { bench.chats.values.first?.conversation.model.last == 2 })
         let after = desk.requests.dropFirst(asked).compactMap { $0.path.split(separator: "?after=").dropFirst().first }.first
         #expect(after == "1", "the reader asked after \(String(describing: after)), not its last seq")
-        #expect(bench.chats.values.first?.conversation.model.rows.first?.kind == .said("Fix the berths"))
+        #expect(bench.chats.values.first?.conversation.model.rows.first?.kind == .said("Fix the berths", attachments: []))
     }
 
     /// A message queued behind one being sent when the person signs out is never sent: the same

@@ -552,7 +552,7 @@ class DropsTest {
         DropStart.begin(
             into(bench.workspace, 1, 3, "a.txt"),
             client.place.connection(),
-            name -> false,
+            name -> DropGate.CLOSED,
             System::nanoTime);
     try {
       drop.entry(file("a.txt", "abc"));

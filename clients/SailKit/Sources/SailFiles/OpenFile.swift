@@ -681,7 +681,7 @@ public struct OpenFile: Sendable {
     }
 
     /// A size as a person reads it: bytes, KB, MB or GB, in units of 1,024.
-    static func amount(_ bytes: Int64) -> String {
+    public static func amount(_ bytes: Int64) -> String {
         let units = ["KB", "MB", "GB"]
         var value = Double(bytes), unit = -1
         while value >= 1024, unit < units.count - 1 {

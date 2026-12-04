@@ -21,8 +21,17 @@ public struct ComposerBox: Equatable, Sendable {
     public let queued: [String]
     public let line: Line?
     public let ended: String?
+    /// The box holds files to send: Send sends them with no words too.
+    public let attached: Bool
+    /// Why Send waits, said on the button's line while it does.
+    public let waits: String?
 
-    public init(offers: Composer, placeholder: String, answering: Bool, queued: [String], line: Line? = nil, ended: String? = nil) {
+    public init(
+        offers: Composer, placeholder: String, answering: Bool, queued: [String], line: Line? = nil, ended: String? = nil, attached: Bool = false,
+        waits: String? = nil
+    ) {
+        self.attached = attached
+        self.waits = waits
         self.offers = offers
         self.placeholder = placeholder
         self.answering = answering
@@ -31,9 +40,10 @@ public struct ComposerBox: Equatable, Sendable {
         self.ended = ended
     }
 
-    /// What Send does with `draft`: nothing while the composer offers none or the words are blank.
+    /// What Send does with `draft`: nothing while the composer offers none, or the words are blank
+    /// and no file is held.
     public func verb(for draft: String) -> Composer.Verb? {
-        Self.hasWords(draft) ? offers.verb : nil
+        attached || Self.hasWords(draft) ? offers.verb : nil
     }
 
     /// Whether `draft` holds words to send: blank words go nowhere.
@@ -122,8 +132,11 @@ public struct ModeControl: Equatable, Sendable {
 extension ChatConversation {
     public var box: ComposerBox {
         let ended = model.gone.map(\.message) ?? (model.ended ? ChatWords.ended : nil)
-        let queued = model.queued.map(\.text) + model.sending.filter(\.queued).map(\.text)
-        return ComposerBox(offers: composer, placeholder: placeholder, answering: !model.held.isEmpty, queued: queued, line: line, ended: ended)
+        let queued = model.queued.map { ChatWords.said($0.text, attachments: $0.attachments) } + model.sending.filter(\.queued).map { ChatWords.said($0.text, attachments: $0.attachments) }
+        return ComposerBox(
+            offers: composer, placeholder: placeholder, answering: !model.held.isEmpty, queued: queued, line: line, ended: ended,
+            attached: attachments?.chips.isEmpty == false, waits: waitingForUploads ? ChatWords.waitingForUploads : nil
+        )
     }
 
     private var line: ComposerBox.Line? {

@@ -80,19 +80,23 @@ struct RealLocalHostTests {
     }
 
     /// Scenarios 5 and 6 on this machine's host: a drop reattaches and replays the same screen, and
-    /// an unfocused view tells a program that asked for focus reports that it lost focus.
+    /// an unfocused view tells a program that asked for focus reports that it lost focus. The
+    /// report's echo may reach the screen before the drop does, so the screen is read only once
+    /// the replay that follows the drop has finished: the report alone says nothing of it.
     @Test func aDropReattachesToTheSameScreenAndReportsFocusLost() async throws {
         try await RealLocalHost.with { host in
             let (session, watch) = try host.open(command: ["sh", "-c", "printf 'focus\\033[?1004h\\n'; exec cat -v"])
             try await watch.attached()
             try await watch.until("started cat") { try session.screen.text().contains("focus") }
-            let before = try session.screen.text()
+            let before = try session.screen.text(), replays = session.replays
             session.setFocused(false)
             session.dropConnection()
             try await watch.phase(.reconnecting(attempt: 1))
             try await watch.attached()
+            try await watch.until("replayed the screen") { session.replays > replays }
             try await watch.until("showed the focus-lost report") { try session.screen.text().contains("^[[O") }
-            #expect(try session.screen.text().hasPrefix(before))
+            let after = try session.screen.text()
+            #expect(after.hasPrefix(before), "the screen reads \(after.debugDescription) after the replay and read \(before.debugDescription) before the drop")
             session.close()
         }
     }

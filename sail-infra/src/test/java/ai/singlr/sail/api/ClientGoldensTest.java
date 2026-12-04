@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import ai.singlr.sail.access.baseline.GoldenFiles;
@@ -28,6 +29,7 @@ import ai.singlr.sail.config.SpecStatus;
 import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.config.TestDefinitions;
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.engine.AgentUnit;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.engine.ContainerConfig;
@@ -120,6 +122,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -611,7 +614,11 @@ class ClientGoldensTest {
   private static List<Record> everyChatItem() {
     var tests = new ChatItem.Detail.Command("./gradlew test", true, false);
     return List.of(
-        new ChatWire.Message("hi", false, "0f8fad5b-d9cb-469f-a165-70867728950e"),
+        new ChatWire.Message(
+            "hi",
+            false,
+            "0f8fad5b-d9cb-469f-a165-70867728950e",
+            List.of("/home/dev/.sail/drops/0f8fad5b-d9cb-469f-a165-70867728950e/1-shot.png")),
         new ChatWire.Delivered(1),
         new ChatWire.Told("Sail restarted, so the turn stopped."),
         new ChatWire.Answered("req-1", ChatWire.Decision.ALLOW_ALWAYS, null, null, "dana"),
@@ -1999,6 +2006,55 @@ class ClientGoldensTest {
     }
 
     /**
+     * Records a message that carries what its person uploaded to the chat's drops folder, as the
+     * log then reads, and the refusal of one that names a path no upload of that chat made: in a
+     * chat opened after every other, so its ids rename none another golden holds.
+     */
+    private void attached(Map<String, String> goldens, String dana) throws Exception {
+      var opened =
+          YamlUtil.parseJsonLine(
+              send(
+                      "POST",
+                      "/v1/projects/" + PROJECT + "/workspaces/berth/chats",
+                      dana,
+                      Map.of("harness", "claude-code", "mode", "default", "inside", false))
+                  .body(),
+              1 << 16);
+      var session = "/v1/sessions/" + opened.get("session");
+      var messages = session + "/chat/messages";
+      var drops = AgentUnit.dropsDir((String) opened.get("session"));
+      record(
+          goldens,
+          "chat-message-attached",
+          "POST",
+          messages,
+          dana,
+          Map.of(
+              "text",
+              "look",
+              "attachments",
+              List.of(drops + "/1-shot.png", drops + "/2-report.pdf")));
+      record(goldens, "chat-items-attached", "GET", session + "/chat?after=0", dana, null);
+      record(
+          goldens,
+          "refusal-chat-attachment-not-uploaded",
+          "POST",
+          messages,
+          dana,
+          Map.of("text", "and this", "attachments", List.of(drops + "/../1-shot.png")));
+      var oneTooMany =
+          IntStream.rangeClosed(1, ChatAttachments.MOST + 1)
+              .mapToObj(n -> drops + "/" + n + "-a.txt")
+              .toList();
+      for (Object named :
+          List.of(drops + "/1-shot.png", Map.of("first", drops + "/1-shot.png"), 1, oneTooMany)) {
+        var refused = send("POST", messages, dana, Map.of("text", "look", "attachments", named));
+        assertEquals(422, refused.statusCode(), "attachments " + named);
+        assertTrue(refused.body().contains(ChatAttachments.NOT_UPLOADED), refused.body());
+      }
+    }
+
+    /**
      * Records every answer, stop and change of mode a chat's person makes, and each refusal, as the
      * app meets them: dana opens a chat in berth and sets its mode before any process holds it; its
      * turn asks to run a command, which she denies with her words, then to run another always, to
@@ -2156,7 +2212,8 @@ class ClientGoldensTest {
      * id, answered as the first time with nothing logged; her chat's log, its one message carrying
      * the id; an id that is no UUID, and one the chat took for other words, refused; then the turn
      * Claude Code takes for it, and one it begins itself, said so as it begins. Recorded last, so
-     * the ids it makes rename none another golden holds.
+     * the ids it makes rename none another golden holds; then a message with attachments ({@link
+     * #attached}).
      */
     void recordChatSentAgain(Map<String, String> goldens, String dana) throws Exception {
       Acting.system(
@@ -2197,6 +2254,7 @@ class ClientGoldensTest {
       said(init, Recorded.line("04b-set-permission-mode-and-background-task", 159));
       record(goldens, "chat-items-self-started", "GET", session + "/chat?after=1", dana, null);
       send("POST", session + ":end", dana, null);
+      attached(goldens, dana);
       Acting.system(() -> new ProjectStore(db).upsert(HARBOR));
     }
 

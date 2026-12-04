@@ -82,7 +82,7 @@ class ChatStdinTest {
 
   /** Sam's chat on this host, its process having said {@code lines} to the first message. */
   private FakeAgentProcess.Fake asked(String session, String... lines) {
-    as("sam", () -> host.send(session, "hi", null));
+    as("sam", () -> host.send(session, "hi", null, null));
     var fake = bench.processes.latest();
     fake.says(lines);
     fake.settle();
@@ -111,7 +111,8 @@ class ChatStdinTest {
         assertTimeoutPreemptively(
             RETURNS, () -> as("sam", () -> host.answers().interrupt(session)).toMap());
     var next =
-        assertTimeoutPreemptively(RETURNS, () -> as("sam", () -> host.send(session, "next", null)));
+        assertTimeoutPreemptively(
+            RETURNS, () -> as("sam", () -> host.send(session, "next", null, null)));
     fake.awaitBlockedWrite();
     bench.clock.advance(Duration.ofMinutes(5));
     assertTimeoutPreemptively(RETURNS, host::sweep);
@@ -213,7 +214,7 @@ class ChatStdinTest {
         });
     var session = chat();
 
-    as("sam", () -> host.send(session, "hi", null));
+    as("sam", () -> host.send(session, "hi", null, null));
     assertTrue(answered.await(20, TimeUnit.SECONDS), "the turn was never answered");
     var fake = bench.processes.latest();
     assertTimeoutPreemptively(
@@ -266,7 +267,7 @@ class ChatStdinTest {
         });
     var session = chat();
 
-    as("sam", () -> host.send(session, "hi", null));
+    as("sam", () -> host.send(session, "hi", null, null));
     assertTrue(asked.await(20, TimeUnit.SECONDS), "the harness never asked");
     var allowed = answer(session, REQUEST, ALLOW);
     answered.countDown();
@@ -295,7 +296,7 @@ class ChatStdinTest {
   void aWaitingMessageWhoseHandOverCannotBeRecordedWholeIsHandedAgain() throws Exception {
     var session = chat();
     var fake = asked(session, INIT);
-    as("sam", () -> host.send(session, "next", null));
+    as("sam", () -> host.send(session, "next", null, null));
     bench.db.execute(
         "CREATE TRIGGER no_delivered BEFORE INSERT ON chat_items WHEN NEW.kind = 'delivered'"
             + " BEGIN SELECT RAISE(ABORT, 'database is locked'); END");
@@ -327,13 +328,13 @@ class ChatStdinTest {
     var session = chat();
     var died = readersDying(session);
     var fake = asked(session, INIT);
-    as("sam", () -> host.send(session, "next", null));
+    as("sam", () -> host.send(session, "next", null, null));
     handOversFailUntilStart(3);
 
     fake.says(ENDS);
     over(fake);
     over(bench.processes.latest());
-    as("sam", () -> host.send(session, "third", null));
+    as("sam", () -> host.send(session, "third", null, null));
     var third = bench.processes.latest();
     third.says(ENDS);
     third.settle();
@@ -369,18 +370,18 @@ class ChatStdinTest {
     var session = chat();
     var died = readersDying(session);
     var fake = asked(session, INIT);
-    as("sam", () -> host.send(session, "next", null));
+    as("sam", () -> host.send(session, "next", null, null));
     handOversFailUntilStart(4);
     fake.says(ENDS);
     over(fake);
     over(bench.processes.latest());
     var clientId = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
-    var sent = as("sam", () -> host.send(session, "third", clientId));
+    var sent = as("sam", () -> host.send(session, "third", clientId, null));
     over(bench.processes.latest());
-    var again = as("sam", () -> host.send(session, "third", clientId));
+    var again = as("sam", () -> host.send(session, "third", clientId, null));
     var startsBeforeTheNext = bench.processes.starts.size();
-    as("sam", () -> host.send(session, "fourth", null));
+    as("sam", () -> host.send(session, "fourth", null, null));
     var fourth = bench.processes.latest();
     fourth.says(ENDS);
     fourth.settle();
@@ -483,7 +484,7 @@ class ChatStdinTest {
     host.close();
     host = bench.restarted(new ProcessEnd.Grace(BRIEF, BRIEF, RETURNS, BRIEF));
     var session = chat();
-    as("sam", () -> host.send(session, "hi", null));
+    as("sam", () -> host.send(session, "hi", null, null));
     var fake = bench.processes.latest();
     var events = new CopyOnWriteArrayList<String>();
     var next = new CountDownLatch(1);

@@ -11,8 +11,8 @@ import java.nio.channels.ReadableByteChannel;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
-import java.util.function.Predicate;
 
 /**
  * The host's drops: each one a files connection gives itself to from its first frame, its frames
@@ -60,6 +60,14 @@ final class Drops {
   /** Why a second begin or a resume on a drop's own connection is refused. */
   static final String ONE_AT_A_TIME = "A drop's connection carries one drop at a time.";
 
+  /** Why a drop into a session's folder that landed after its session or chat ended is refused. */
+  static final String SESSION_ENDED =
+      "The session ended while the drop was on its way, so nothing was added.";
+
+  /** Why a drop into a session's folder is refused when its session or chat could not be read. */
+  static final String SESSION_UNREAD =
+      "Sail could not check that the session is still yours, so nothing was added. Drop it again.";
+
   static final String UNRESUMABLE =
       "That drop cannot be resumed: it ended, or waited more than 2 minutes; drop again whatever"
           + " is not in the workspace.";
@@ -71,7 +79,7 @@ final class Drops {
   record Place(
       String person,
       FilesConnection connection,
-      Predicate<String> session,
+      Function<String, DropGate> session,
       Consumer<PtyMessage> reply) {
 
     String container() {
@@ -298,7 +306,10 @@ final class Drops {
   /**
    * Lands the drop and answers it: landed once its landing said every name and the folder's disk
    * was synced; when its flush was ended first, which is logged, answered in words saying the items
-   * are in place and the disk did not finish saving them, its stage then removed.
+   * are in place and the disk did not finish saving them, its stage then removed. One into a
+   * session's drops folder whose session or chat ended meanwhile is refused and its folder removed;
+   * one whose chat could not be read then is refused and only what it landed removed ({@link
+   * Drop#stillItsSessions}).
    */
   private void landed(DropTransfer transfer, Drop drop, Place place, long started)
       throws InterruptedException {
@@ -309,6 +320,7 @@ final class Drops {
               place.connection(),
               this.landing,
               new DropLanding.Bound(this.landing.later(), clock, flush));
+      drop.stillItsSessions(place.session(), landing.names());
       PtyMessage landed =
           landing.synced()
               ? new PtyMessage.DropLanded(landing.names())

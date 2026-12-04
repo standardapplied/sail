@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/sessions/00000000-0000-7000-8000-000000000024/chat?after=0"
+  },
+  "response": {
+    "body": {
+      "ended": false,
+      "items": [
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "attachments": [
+            "/home/dev/.sail/drops/00000000-0000-7000-8000-000000000024/1-shot.png",
+            "/home/dev/.sail/drops/00000000-0000-7000-8000-000000000024/2-report.pdf"
+          ],
+          "queued": false,
+          "seq": 1,
+          "text": "look",
+          "type": "message"
+        }
+      ],
+      "schema_version": 1
+    },
+    "status": 200
+  }
+}

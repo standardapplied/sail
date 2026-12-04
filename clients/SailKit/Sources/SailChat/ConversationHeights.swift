@@ -134,9 +134,9 @@ public extension ChatModel.Row {
     func estimate(width: Double, scale: Double = 1) -> Double {
         let perLine = max(1, width > 0 ? width / (Estimate.character * scale) : Estimate.line)
         switch kind {
-        case let .said(words):
+        case let .said(words, attachments):
             let line = (TextStyle.body.size * ConversationMeasure.saidLine).rounded() * scale
-            return (Double(words.count) / (perLine * ConversationMeasure.saidShare)).rounded(.up) * line + 2 * ConversationMeasure.saidPadding.y
+            return ((Double(words.count) / (perLine * ConversationMeasure.saidShare)).rounded(.up) + Double(attachments.count)) * line + 2 * ConversationMeasure.saidPadding.y
         case let .text(text): return text.blocks.blocks.reduce(0.0) { $0 + Estimate.block($1, perLine: perLine, scale: scale) + ConversationMeasure.blockGap }
         case .tool: return ConversationMeasure.listedRow * scale
         case let .request(request) where request.asksOnACard: return Estimate.card

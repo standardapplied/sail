@@ -51,6 +51,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /**
  * The per-container session host: owns every {@link PtySession}, serves the {@link PtyWire}
@@ -1454,7 +1455,8 @@ public final class PtySessionHost implements AutoCloseable {
   /**
    * Where a drop on files connection {@code files} is served: a session it lands in must be live
    * (one that ended just now is attached still, but gets no folder nothing would remove), in the
-   * connection's workspace, and one its person may attach.
+   * connection's workspace, and one its person may attach; or an open chat of that person's in that
+   * workspace, whose end removes its folder itself.
    */
   private Drops.Place dropPlace(SocketChannel channel, Served files) {
     var container = files.connection().container();
@@ -1463,25 +1465,38 @@ public final class PtySessionHost implements AutoCloseable {
         files.connection(),
         name -> {
           var session = sessions.get(name);
+          if (session == null) {
+            return chat(name, files);
+          }
           var landed =
-              session != null
-                  && session.live()
+              session.live()
                   && session.origin().project().equals(files.project())
                   && session.origin().workspace().equals(files.workspace())
                   && attachRefusal(name, session, files.who()) == null;
           if (landed) {
             droppedInto.add(container + "/" + name);
           }
-          return landed && session.live();
+          return landed && session.live() ? DropGate.OPEN : DropGate.CLOSED;
         },
         message -> reply(channel, message));
   }
 
+  /** Whether {@code name} is an open chat of {@code files}' person in its workspace. */
+  private DropGate chat(String name, Served files) {
+    try {
+      return admission.chat(files.project(), files.workspace(), name, files.who())
+          ? DropGate.OPEN
+          : DropGate.CLOSED;
+    } catch (IOException unread) {
+      return DropGate.UNREAD;
+    }
+  }
+
   /**
    * Sweeps workspace {@code instance}'s home of what drops left that nothing ended ({@link
-   * FileScripts#DROP_SWEEP}), its live sessions' drops folders kept, on a thread of its own, once
-   * its lock was made anew ({@link #SWEEP_AFTER}): after a restart, or once it was stopped, what is
-   * on disk says what is left.
+   * FileScripts#DROP_SWEEP}), its live sessions' and open chats' drops folders kept, on a thread of
+   * its own, once its lock was made anew ({@link #SWEEP_AFTER}): after a restart, or once it was
+   * stopped, what is on disk says what is left.
    */
   private void sweepDrops(String instance) {
     var live =
@@ -1494,7 +1509,14 @@ public final class PtySessionHost implements AutoCloseable {
         .name("pty-drops-sweep")
         .start(
             () -> {
-              try (var sweeping = files.start(instance, FileScripts.DROP_SWEEP, live, false)) {
+              List<String> kept;
+              try {
+                kept = Stream.concat(live.stream(), admission.chats(instance).stream()).toList();
+              } catch (IOException unread) {
+                log("drops-sweep-failed", "-", instance, "chats unread");
+                return;
+              }
+              try (var sweeping = files.start(instance, FileScripts.DROP_SWEEP, kept, false)) {
                 var unused = sweeping.status();
               } catch (IOException unreachable) {
                 log("drops-sweep-failed", "-", instance, "unreachable");

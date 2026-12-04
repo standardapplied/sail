@@ -240,7 +240,7 @@ class ChatListingTest {
           }
           var before = bench.kinds(session).size();
           var clientId = id;
-          var sent = as("sam", () -> host.send(session, "said " + clientId, clientId));
+          var sent = as("sam", () -> host.send(session, "said " + clientId, clientId, null));
           trace.add((again ? "again " : "send ") + clientId + " " + sent);
           if (again) {
             assertEquals(taken.get(id), sent, String.join("\n", trace));
@@ -652,7 +652,7 @@ class ChatListingTest {
             chat("toms", "acme", tomId, "try", at), chat("mine", "acme", bench.samId, "try", at))) {
       bench.store.open(other);
       new ChatLog(bench.store, other.id(), timing, () -> {})
-          .log(new ChatWire.Message("Said in " + other.id(), false, null));
+          .log(new ChatWire.Message("Said in " + other.id(), false, null, List.of()));
     }
 
     var rows = listed("sam", "try");
@@ -703,7 +703,8 @@ class ChatListingTest {
   private List<Map<String, Object>> listed(String said, boolean queued) {
     var id = "said-" + said.hashCode() + "-" + queued;
     bench.store.open(chat(id, "acme", bench.samId, "try", Instant.parse("2026-11-27T09:00:00Z")));
-    new ChatLog(bench.store, id, timing, () -> {}).log(new ChatWire.Message(said, queued, null));
+    new ChatLog(bench.store, id, timing, () -> {})
+        .log(new ChatWire.Message(said, queued, null, List.of()));
     var rows = listed("sam", "try");
     bench.store.eraseWorkspace("acme", "try");
     return rows;

@@ -35,12 +35,14 @@ class RowView: Fitted {
 }
 
 /// The person's message: its words as typed, in a quiet 6 pt card on the right, at most 80% of the
-/// column.
+/// column, and under them a chip for each file it carried, by the name it is stored under.
 @MainActor
 final class SaidRow: RowView {
     let text: MessageText
     /// The card behind the words.
-    let box = NSView()
+    let box = FlippedView()
+    private(set) var carried: [FileChip] = []
+    private var paths: [String] = []
     private let ink: ChatInk
     /// Sent from this Mac and not yet in the chat's log.
     var pending = false {
@@ -65,23 +67,36 @@ final class SaidRow: RowView {
     }
 
     override func show(_ row: ChatModel.Row) -> Bool {
-        guard case let .said(words) = row.kind else { return false }
-        say(words)
+        guard case let .said(words, attachments) = row.kind else { return false }
+        say(words, carrying: attachments)
         return true
     }
 
-    func say(_ words: String) {
+    func say(_ words: String, carrying attachments: [String] = []) {
+        if attachments != paths {
+            paths = attachments
+            carried.forEach { $0.removeFromSuperview() }
+            carried = attachments.map { FileChip(FileChip.Content(carried: $0), look: ink.look) }
+            carried.forEach(box.addSubview)
+        }
+        text.isHidden = words.isEmpty
         let font = ink.bodyFont
         text.show(NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: ConversationMeasure.saidLine)]))
     }
 
-    /// The card on the trailing side, as wide as its words up to its share of the column, in the
-    /// chat box's corners.
+    /// The card on the trailing side, as wide as its words or its chips in one row, up to its share
+    /// of the column, in the chat box's corners.
     override func fit(_ width: Double) -> Double {
         let most = (width * ConversationMeasure.saidShare).rounded(.down) - 2 * ConversationMeasure.saidPadding.x
-        let inner = max(1, min(most, text.lineWidth + 1))
-        let height = text.fit(inner)
+        let chips = carried.reduce(-FileChipMeasure.gap) { $0 + $1.width(in: most) + FileChipMeasure.gap }
+        let inner = max(1, min(most, max(text.isHidden ? 0 : text.lineWidth + 1, chips)))
+        let words = text.isHidden ? 0 : text.fit(inner)
         text.frame.origin = NSPoint(x: ConversationMeasure.saidPadding.x, y: ConversationMeasure.saidPadding.y)
+        let under = words > 0 && !carried.isEmpty ? words + Look.Space.s : words
+        let height = under + FileChip.flow(carried, width: inner, rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
+        for chip in carried {
+            chip.frame = chip.frame.offsetBy(dx: ConversationMeasure.saidPadding.x, dy: ConversationMeasure.saidPadding.y + under)
+        }
         box.frame = NSRect(x: width - inner - 2 * ConversationMeasure.saidPadding.x, y: 0, width: inner + 2 * ConversationMeasure.saidPadding.x, height: height + 2 * ConversationMeasure.saidPadding.y)
         box.layer?.cornerRadius = Look.Corner.surface
         return Double(box.frame.height)

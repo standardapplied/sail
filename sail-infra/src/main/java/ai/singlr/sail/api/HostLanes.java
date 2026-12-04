@@ -35,6 +35,7 @@ import ai.singlr.sail.ssh.SshGateway;
 import ai.singlr.sail.store.AttentionStore;
 import ai.singlr.sail.store.AuthSessionStore;
 import ai.singlr.sail.store.BlobStore;
+import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.DispatchGate;
 import ai.singlr.sail.store.EventStore;
 import ai.singlr.sail.store.FdeSshKeyStore;
@@ -645,6 +646,26 @@ final class HostLanes {
     @Override
     public void admitRoom(String room, String project, PtyIdentity.Person who) throws IOException {
       new HostAccess(db, roles).admit(room, project, who);
+    }
+
+    /**
+     * Whether {@code session} is an open chat in workspace {@code workspace} of {@code project}
+     * that {@code who} opened: asked on a files connection, which already admitted them there.
+     */
+    @Override
+    public boolean chat(String project, String workspace, String session, PtyIdentity.Person who) {
+      var person = new FdeStore(db).byHandle(who.actor().handle()).map(FdeStore.Fde::id);
+      return new ChatStore(db)
+          .find(session)
+          .filter(chat -> !chat.ended())
+          .filter(chat -> chat.project().equals(project) && chat.workspace().equals(workspace))
+          .filter(chat -> person.filter(chat.opener()::equals).isPresent())
+          .isPresent();
+    }
+
+    @Override
+    public List<String> chats(String instance) {
+      return new ChatStore(db).openIn(instance);
     }
 
     @Override

@@ -1,0 +1,23 @@
+{
+  "request": {
+    "body": {
+      "attachments": [
+        "/home/dev/.sail/drops/00000000-0000-7000-8000-000000000024/../1-shot.png"
+      ],
+      "text": "and this"
+    },
+    "method": "POST",
+    "path": "/v1/sessions/00000000-0000-7000-8000-000000000024/chat/messages"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "Something you attached is not in this chat any more. Attach it again."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

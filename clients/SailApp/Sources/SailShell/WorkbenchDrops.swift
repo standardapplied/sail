@@ -1,9 +1,11 @@
 import AppKit
 import SailAPI
+import SailChat
 import SailControls
 import SailFiles
 import SailLook
 import SailTerminal
+import SailTerminalWire
 import SailWorkbench
 
 /// A tab's drops (``Drops``, one per tab) and the one status strip that says the selected tab's,
@@ -16,10 +18,7 @@ import SailWorkbench
 extension WorkbenchView {
     func drops(of tab: TabID) -> Drops {
         if let made = tabDrops[tab] { return made }
-        let made = Drops(quiet: .seconds(Look.Timing.dropQuiet), holds: .seconds(Look.Timing.dropSaid), start: { [weak self] request in
-            let tickets: (any TicketSource)? = self.flatMap { bench in bench.signedIn().map { SignedInTickets(for: $0.handle, current: bench.signedIn) } }
-            return FileDrop(request, door: .runner(tickets ?? FilesPanel.Unsigned()), on: .mac)
-        }, sleep: dropWait)
+        let made = Drops(quiet: .seconds(Look.Timing.dropQuiet), holds: .seconds(Look.Timing.dropSaid), start: { [weak self] in FileDrop($0, door: Self.filesDoor(self), on: .mac) }, sleep: dropWait)
         made.onChange = { [weak self] in self?.dropsChanged(in: tab) }
         made.onLanded = { [weak self] request, names in
             guard let paths = request.typed(names) else { return }
@@ -27,6 +26,33 @@ extension WorkbenchView {
         }
         tabDrops[tab] = made
         return made
+    }
+
+    /// The runner's door as whoever is signed in to `bench` at each ticket; no one, it admits none.
+    static func filesDoor(_ bench: WorkbenchView?) -> Door {
+        let tickets: (any TicketSource)? = bench.flatMap { bench in bench.signedIn().map { SignedInTickets(for: $0.handle, current: bench.signedIn) } }
+        return .runner(tickets ?? FilesPanel.Unsigned())
+    }
+
+    /// What a chat's box holds to send (``ChatAttachments``): each chip its own drop into the chat's
+    /// folder, beside the tab's drops and not among them, so a terminal's drop and a chat's upload
+    /// in one workspace each say their own progress, the chip and the strip; a chip removed once it
+    /// landed has its file removed over a files connection of its own, closed at the answer.
+    func attachments(in place: Place) -> ChatAttachments {
+        ChatAttachments(start: { [weak self] in FileDrop($0, door: Self.filesDoor(self), on: .mac) }, delete: { [weak self] path in
+            let names = place.names
+            let session = FilesSession(project: names.project, workspace: names.name, door: Self.filesDoor(self))
+            session.start()
+            Task {
+                for await event in session.events {
+                    switch event {
+                    case .admitted: session.send([.filesRemove(id: 1, path: FileName(path))])
+                    case .frame(.filesDone), .frame(.filesRefused), .phase(.unreachable), .phase(.stopped), .phase(.gone), .phase(.refused), .phase(.limited): return session.close()
+                    case .frame, .phase: continue
+                    }
+                }
+            }
+        })
     }
 
     /// The drops of the tab that holds pane `id` now, where its uploads run and are said.
@@ -102,7 +128,7 @@ extension WorkbenchView {
         return model.selectedTab.flatMap { panes[$0.focused] }?.take(board, dropped: true) ?? false
     }
 
-    private static func dragged(_ paths: [String]) -> NSPasteboard {
+    static func dragged(_ paths: [String]) -> NSPasteboard {
         let board = NSPasteboard(name: NSPasteboard.Name("sail-drop-\(UUID().uuidString)"))
         board.clearContents()
         board.writeObjects(paths.map { URL(filePath: $0) as NSURL })

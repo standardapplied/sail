@@ -53,8 +53,8 @@ import Testing
         #expect(said(desk) == ["one", "two"] && conversation.model.unsent.isEmpty, "at rest a message waiting was let go: \(said(desk))")
         #expect(conversation.model.last == 5, "at rest it read on")
         conversation.follow(readers)
-        await watched.until { $0.model.rows.filter { $0.kind == .said("two") }.count == 1 }
-        #expect(conversation.model.rows.filter { $0.kind == .said("one") }.count == 1)
+        await watched.until { $0.model.rows.filter { $0.kind == .said("two", attachments: []) }.count == 1 }
+        #expect(conversation.model.rows.filter { $0.kind == .said("one", attachments: []) }.count == 1)
         conversation.stopFollowing()
     }
 

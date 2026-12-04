@@ -28,7 +28,9 @@ final class ChatPane: NSView, CardHost {
     private let scrim = Scrim()
     private var ink: ChatInk
     private let titles: TitleFont
-    private let readers: ChatReaders
+    let readers: ChatReaders
+    /// The last attach asked of the conversation, for a test to wait on.
+    var attaching: Task<Void, Never>?
     private var frameLink: CADisplayLink?
     private var ticker: Timer?
     /// What the tab's bar says of it: where it runs and since when, its state's word and mark.
@@ -43,6 +45,8 @@ final class ChatPane: NSView, CardHost {
     var onRead: @MainActor (ChatPane) -> Void = { _ in }
     var onDraft: @MainActor (String) -> Void = { _ in }
     var onFocus: @MainActor () -> Void = {}
+    /// What was dropped or pasted is not attached, in words: the tab's strip says it.
+    var onRefused: @MainActor (String) -> Void = { _ in }
     /// Told when ``barWords`` changed.
     var onBarWords: @MainActor () -> Void = {}
     var now: @MainActor () -> Date = { Date() }
@@ -84,6 +88,7 @@ final class ChatPane: NSView, CardHost {
         ])
         place(draft: pane.draft)
         conversation.onChange = { [weak self] in self?.changed() }
+        conversation.attachments?.onChange = { [weak self] in self?.changed() }
         drawNow()
     }
 
@@ -116,6 +121,7 @@ final class ChatPane: NSView, CardHost {
         composer.mode.onChoose = { [weak self] mode in self?.setMode(mode) }
         composer.mode.onRetry = { [conversation] in Task { await conversation.readModes() } }
         picker.onClose = { [weak self] in self?.pickerClosed() }
+        takeFiles()
         layer?.backgroundColor = NSColor(ink.look.canvas).cgColor
         scrim.layer?.backgroundColor = NSColor(Look.unfocused(ink.look.canvas)).cgColor
         needsLayout = true
@@ -355,11 +361,12 @@ final class ChatPane: NSView, CardHost {
         focusField()
     }
 
-    /// Try Again: `text` sent again as a new message, the field left as it is.
-    func sendAgain(_ text: String) {
+    /// Try Again on failed turn `row`: its message sent again as a new one with the files it
+    /// carried; the field and what is attached there are left as they are.
+    func sendAgain(_ row: ChatModel.Row) {
         Task { [weak self] in
             guard let self else { return }
-            _ = await conversation.send(text, following: readers)
+            await conversation.tryAgain(row, following: readers)
         }
     }
 
@@ -367,7 +374,8 @@ final class ChatPane: NSView, CardHost {
         let draft = conversation.draft(composer.text)
         if draft != composer.text { composer.text = draft }
         let box = conversation.box
-        composer.show(box.offers, placeholder: box.placeholder, answering: box.answering, queued: box.queued, line: box.line.map { ($0.words, ink.tint($0.tone), $0.tip) }, ended: box.ended)
+        composer.show(box.offers, placeholder: box.placeholder, answering: box.answering, queued: box.queued, line: box.line.map { ($0.words, ink.tint($0.tone), $0.tip) }, ended: box.ended, holds: box.attached, waits: box.waits)
+        composer.attached.show(conversation.attachments?.chips ?? [])
         composer.mode.show(conversation.modes, mode: conversation.mode, changes: box.offers.changesMode, unread: conversation.modesUnread)
         closeStaleModes()
         listSkills()

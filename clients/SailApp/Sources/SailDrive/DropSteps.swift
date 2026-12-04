@@ -21,7 +21,7 @@ extension Driver {
     func unled(_ step: Step, named name: String) -> String? {
         let system = ProcessInfo.processInfo.operatingSystemVersion
         guard system.majorVersion < 27 else { return nil }
-        if step.filesDrag != nil || step.terminalDrag != nil {
+        if step.filesDrag != nil || step.terminalDrag != nil || step.chatDrag != nil {
             unledGroups.insert(name.range(of: "-drag-").map { String(name[..<$0.upperBound]) } ?? name)
         }
         guard unledGroups.contains(where: name.hasPrefix) else { return nil }
@@ -42,7 +42,84 @@ extension Driver {
         return file.path
     }
 
+    /// What a chat step drops, made on this Mac: a picture for a name ending `.png`, so its chip
+    /// has a thumbnail; a folder of two files, 372 KiB then 228 KiB, for a name ending `/`, so a
+    /// door stopped between them holds 62% of it; else a file of 600 KiB.
+    private static func chatItem(_ name: String) -> String? {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-drive-drops")
+        if name.hasSuffix("/") {
+            let held = folder.appending(path: String(name.dropLast()))
+            do {
+                try FileManager.default.createDirectory(at: held, withIntermediateDirectories: true)
+                try Data(repeating: 7, count: 372 << 10).write(to: held.appending(path: "1-tide.csv"))
+                try Data(repeating: 7, count: 228 << 10).write(to: held.appending(path: "2-wind.csv"))
+            } catch {
+                return nil
+            }
+            return held.path
+        }
+        guard name.hasSuffix(".png") else { return dropFile(name) }
+        let wide = 320, high = 200
+        var pixels = [UInt8](repeating: 0, count: wide * high * 4)
+        for y in 0 ..< high {
+            for x in 0 ..< wide {
+                let at = (y * wide + x) * 4
+                pixels[at] = UInt8(x * 255 / wide)
+                pixels[at + 1] = UInt8(y * 255 / high)
+                pixels[at + 2] = UInt8(255 - x * 255 / wide)
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData),
+              let image = CGImage(
+                  width: wide, height: high, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: wide * 4, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+              ), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { return nil }
+        let file = folder.appending(path: name)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try png.write(to: file)
+        } catch {
+            return nil
+        }
+        return file.path
+    }
+
+    /// The steps on the chat in front's files: a drag over it, a drop, a chip's control clicked, a
+    /// real drag.
+    private func performChatDrop(_ step: Step) async -> (Bool, String)? {
+        if let name = step.chatTarget {
+            guard let dragged = Self.dropFile("dragged.png") else { return (false, "no file to drag could be made on this Mac") }
+            var drawn = true
+            let (taken, said) = await inBothLooks(name) { file in
+                drawn = self.workbench.chatTarget(files: [dragged]) && drawn
+                await self.capture(.window(self.shell.window.windowNumber), to: file)
+            }
+            return (!workbench.chatTarget(files: []) && drawn && taken, drawn ? said : "a drag of files over the chat showed no edge")
+        }
+        if let names = step.chatDropFiles {
+            let refused = names.last == "refused", items = names.dropLast(refused ? 1 : 0)
+            let files = items.compactMap(Self.chatItem)
+            guard files.count == items.count else { return (false, "\(items) could not all be made on this Mac") }
+            let taken = workbench.chatDrop(files: files)
+            return (taken != refused, "\(items.joined(separator: ", ")) dropped on the chat: \(taken ? "taken" : "taken by nothing")")
+        }
+        if let chip = step.chatChipClick, chip.count == 2 {
+            let found = { self.workbench.chatChip(chip[0], control: chip[1]) }
+            guard await waitUntil(step.seconds ?? 10, { found() != nil }), let control = found() else { return (false, "the chat's box shows no \(chip[1]) on \(chip[0])") }
+            return (await click(control, at: NSPoint(x: control.bounds.midX, y: control.bounds.midY)), "clicked \(chip[1]) on \(chip[0])")
+        }
+        if let drag = step.chatDrag, drag.count == 2 {
+            guard let place = workbench.chatDropPlace(box: drag[1] == "box") else { return (false, "no chat in front") }
+            let (ended, failed) = await realDrag(of: drag[0], to: NSPoint(x: place.visibleRect.midX, y: place.visibleRect.midY), in: place, within: step.seconds ?? 10)
+            guard let ended else { return (false, failed) }
+            return (ended == .copy, "\(drag[0]) dragged over the chat's \(drag[1]) and let go: \(ended == .copy ? "taken" : "taken by nothing")")
+        }
+        return nil
+    }
+
     func performDrop(_ step: Step) async -> (Bool, String)? {
+        if let done = await performChatDrop(step) { return done }
         if let target = step.filesTarget, target.count == 2 {
             var drawn = true
             let (taken, said) = await inBothLooks(target[1]) { file in
@@ -81,7 +158,7 @@ extension Driver {
                 workbench.dropWait = { length in
                     if length == said { await waits.sleep(length) } else { try await Task.sleep(for: length) }
                 }
-                dropPause = DropPause(door)
+                dropPause = DropPause(door, after: step.dropHeldKiB.map { $0 << 10 } ?? 1)
                 return (true, "the door holds the next drop at its first bytes")
             }
             if let paused = dropPause {

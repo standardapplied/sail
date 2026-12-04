@@ -248,36 +248,43 @@ public final class ChatHost implements AutoCloseable {
 
   /**
    * Sends {@code text} to the caller's chat {@code session}, under the id the caller's client made
-   * for it ({@code clientId}, null for none): logged, then handed to the process that holds its
-   * conversation, started when none does; held, and said to be, while a turn is open or the process
-   * is ending. A send under an id the chat's log already holds, ended or not, is answered as that
-   * one was, and nothing is logged, handed or started: the id is looked for under the chat's lock,
-   * so of two sends of it at once one is logged. Its line is waited for once the lock is let go.
+   * for it ({@code clientId}, null for none), carrying what the caller attached ({@code attached},
+   * the paths their app uploaded to the chat's own drops folder, null for none, checked by {@link
+   * ChatAttachments} before anything is read; with any, the text may be empty): logged, then handed
+   * to the process that holds its conversation, started when none does; held, and said to be, while
+   * a turn is open or the process is ending. A send under an id the chat's log already holds, ended
+   * or not, is answered as that one was, and nothing is logged, handed or started: the id is looked
+   * for under the chat's lock, so of two sends of it at once one is logged. Its line is waited for
+   * once the lock is let go.
    *
-   * @throws IllegalArgumentException for an id that is not a UUID in lower case
-   * @throws ApiException {@code conflict} for other words under an id the chat took
+   * @throws IllegalArgumentException for an id that is not a UUID in lower case, or an attachment
+   *     that is no file or folder uploaded to this chat
+   * @throws ApiException {@code conflict} for other words or attachments under an id the chat took
    */
-  public Sent send(String session, String text, String clientId) {
-    Strings.requireNonBlank(text, "text");
+  public Sent send(String session, String text, String clientId, Object attached) {
     if (clientId != null) {
       ChatWire.clientId(clientId);
     }
     var chat = yours(session);
+    var attachments = ChatAttachments.checked(session, attached);
+    var said =
+        attachments.isEmpty()
+            ? Strings.requireNonBlank(text, "text")
+            : Objects.requireNonNullElse(text, "");
+    var log = log(session);
+    var ended = ChatAnswers.ended(chat, "message");
+    if (log.taken(clientId, said, attachments, ended).isEmpty()) {
+      launch.attached(chat, attachments);
+    }
     ChatProcess process;
     Sent sent;
     synchronized (lock(session)) {
-      var first =
-          clientId == null
-              ? Optional.<Sent>empty()
-              : log(session).sent(clientId, text, ChatAnswers.taken(clientId));
+      var first = log.taken(clientId, said, attachments, ended);
       if (first.isPresent()) {
         return first.get();
       }
-      if (ended(session)) {
-        throw ChatAnswers.ended(chat, "message");
-      }
       process = holder(store.find(session).orElseThrow());
-      sent = process.send(text, clientId, ChatAnswers.ended(chat, "message"));
+      sent = process.send(said, clientId, attachments, ended);
     }
     process.written();
     return sent;
@@ -449,16 +456,7 @@ public final class ChatHost implements AutoCloseable {
             });
     var process =
         new ChatProcess(
-            session,
-            started.agent(),
-            log,
-            started.form(),
-            chat.inside(),
-            started.wire(),
-            started.handle(),
-            timing,
-            started.maxIdle(),
-            ended -> gone(ended, started.withdraw()));
+            session, started, log, chat.inside(), timing, ended -> gone(ended, started.withdraw()));
     live.put(session, process);
     process.read();
     return process;

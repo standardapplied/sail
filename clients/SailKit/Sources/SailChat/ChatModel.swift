@@ -32,7 +32,7 @@ public struct ChatModel: Sendable {
     public var sending: [Sending] { outgoing.filter { !$0.heard } }
     /// The words of the messages sending that wait for no turn: drawn after the rows, until the
     /// log says them.
-    public var pending: [String] { sending.filter { !$0.queued }.map(\.text) }
+    public var pending: [String] { sending.filter { !$0.queued }.map { ChatWords.said($0.text, attachments: $0.attachments) } }
     /// Whether nothing is said yet: no row, no message sending, and the chat not gone.
     public var blank: Bool { rows.isEmpty && sending.isEmpty && gone == nil }
     /// The rows of the requests held, oldest first.
@@ -59,11 +59,13 @@ public struct ChatModel: Sendable {
         public let id: Int64
         public let at: Date
         public let text: String
+        public let attachments: [String]
     }
 
     public struct Sending: Identifiable, Equatable, Sendable {
         public let id: Int
         public let text: String
+        public let attachments: [String]
         /// Sent while a turn was open, so it waits above the composer: as the server said, once it did.
         public internal(set) var queued: Bool
         var seq: Int64?
@@ -74,12 +76,13 @@ public struct ChatModel: Sendable {
         var heard = false
     }
 
-    /// A message whose send failed: its words for the draft, why, and whether the same words came
+    /// A message whose send failed: its words for the draft, why, and whether the same message came
     /// into the log since, so it may have been taken after all (its answer lost on the way back).
     public struct Unsent: Identifiable, Equatable, Sendable {
-        /// The send's id, as ``send(_:)`` gave it.
+        /// The send's id, as ``send(_:attachments:)`` gave it.
         public let id: Int
         public let text: String
+        public let attachments: [String]
         public let reason: SailError
         public internal(set) var maybeSent: Bool
     }
@@ -144,10 +147,11 @@ public struct ChatModel: Sendable {
         }
     }
 
-    /// Shows `text` as sending at once; the id to pass ``sent(_:_:)`` or ``notSent(_:_:)``.
-    public mutating func send(_ text: String) -> Int {
+    /// Shows `text` and the files stored at `attachments` as sending at once; the id to pass
+    /// ``sent(_:_:)`` or ``notSent(_:_:)``.
+    public mutating func send(_ text: String, attachments: [String] = []) -> Int {
         sends += 1
-        outgoing.append(Sending(id: sends, text: text, queued: turnOpen))
+        outgoing.append(Sending(id: sends, text: text, attachments: attachments, queued: turnOpen))
         return sends
     }
 
@@ -162,11 +166,15 @@ public struct ChatModel: Sendable {
         }
     }
 
-    /// Send `id` failed for `reason`: it is ``unsent``, never sent again by itself.
-    public mutating func notSent(_ id: Int, _ reason: SailError) {
-        guard let at = outgoing.firstIndex(where: { $0.id == id }) else { return }
+    /// Send `id` failed for `reason`: it is ``unsent``, never sent again by itself. What comes
+    /// back is its unsent entry, nil for a send that is not under way.
+    @discardableResult
+    public mutating func notSent(_ id: Int, _ reason: SailError) -> Unsent? {
+        guard let at = outgoing.firstIndex(where: { $0.id == id }) else { return nil }
         let failed = outgoing.remove(at: at)
-        unsent.append(Unsent(id: id, text: failed.text, reason: reason, maybeSent: failed.heard))
+        let entry = Unsent(id: id, text: failed.text, attachments: failed.attachments, reason: reason, maybeSent: failed.heard)
+        unsent.append(entry)
+        return entry
     }
 
     /// The view is done with unsent message `id`: its words left the draft, or its line was closed.
@@ -228,7 +236,7 @@ public struct ChatModel: Sendable {
         case let .delivered(delivered):
             if let at = queued.firstIndex(where: { $0.id == delivered.message }) {
                 let message = queued.remove(at: at)
-                append(Row(id: message.id, at: message.at, kind: .said(message.text)))
+                append(Row(id: message.id, at: message.at, kind: .said(message.text, attachments: message.attachments)))
             }
             turnOpen = true
             selfStarted = false
@@ -273,15 +281,15 @@ public struct ChatModel: Sendable {
         spoke = true
         if let at = outgoing.firstIndex(where: { $0.seq == item.seq }) {
             outgoing.remove(at: at)
-        } else if let at = outgoing.firstIndex(where: { $0.seq == nil && !$0.heard && $0.text == message.text }) {
+        } else if let at = outgoing.firstIndex(where: { $0.seq == nil && !$0.heard && $0.text == message.text && $0.attachments == message.attachments }) {
             outgoing[at].heard = true
-        } else if let at = unsent.firstIndex(where: { !$0.maybeSent && $0.text == message.text }) {
+        } else if let at = unsent.firstIndex(where: { !$0.maybeSent && $0.text == message.text && $0.attachments == message.attachments }) {
             unsent[at].maybeSent = true
         }
         if message.queued {
-            queued.append(Queued(id: item.seq, at: item.at, text: message.text))
+            queued.append(Queued(id: item.seq, at: item.at, text: message.text, attachments: message.attachments))
         } else {
-            append(Row(id: item.seq, at: item.at, kind: .said(message.text)))
+            append(Row(id: item.seq, at: item.at, kind: .said(message.text, attachments: message.attachments)))
             (turnOpen, selfStarted) = (true, false)
         }
     }

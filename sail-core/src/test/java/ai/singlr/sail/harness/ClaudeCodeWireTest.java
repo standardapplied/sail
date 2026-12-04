@@ -101,7 +101,12 @@ class ClaudeCodeWireTest {
 
   @Test
   void aMessageAStopAndAModeAreClaudeCodesOwnLines() {
-    assertEquals(List.of(LiveStream.userMessage("hi")), WIRE.message("hi"));
+    assertEquals(List.of(LiveStream.userMessage("hi")), WIRE.message("hi", List.of()));
+    var image = new LiveStream.Image("image/png", "iVBORw0KGgo=");
+    assertEquals(
+        List.of(LiveStream.userMessage("look", image)),
+        WIRE.message("look", List.of(new HarnessChat.Image(image.mediaType(), image.data()))),
+        "an image a message carries goes as an image block, before its words");
     assertEquals(LiveChat.interrupt("stop-1"), WIRE.interrupt("stop-1"));
     assertEquals(LiveChat.setMode("mode-1", "plan"), WIRE.mode("mode-1", "plan"));
   }

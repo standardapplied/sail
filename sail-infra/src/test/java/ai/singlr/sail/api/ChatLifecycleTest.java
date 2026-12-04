@@ -85,7 +85,7 @@ class ChatLifecycleTest {
     var restarted = bench.restarted();
 
     var cut = restarted.reclaim();
-    as("sam", () -> restarted.send(session, "again", null));
+    as("sam", () -> restarted.send(session, "again", null, null));
 
     assertEquals(1, cut);
     assertFalse(bench.processes.container().alive(old.runId), "the process left is gone");
@@ -111,9 +111,10 @@ class ChatLifecycleTest {
     var cut = restarted.reclaim();
     var refused =
         assertThrows(
-            ApiException.class, () -> as("sam", () -> restarted.send(session, "again", null)));
+            ApiException.class,
+            () -> as("sam", () -> restarted.send(session, "again", null, null)));
     bench.processes.container().survivesKill(false);
-    as("sam", () -> restarted.send(session, "again", null));
+    as("sam", () -> restarted.send(session, "again", null, null));
 
     assertEquals(0, cut, "a turn whose process is not proved gone is not cut yet");
     assertEquals(
@@ -144,7 +145,8 @@ class ChatLifecycleTest {
     var unanswered = restarted.reclaim();
     var refused =
         assertThrows(
-            ApiException.class, () -> as("sam", () -> restarted.send(session, "again", null)));
+            ApiException.class,
+            () -> as("sam", () -> restarted.send(session, "again", null, null)));
     var held =
         List.of(
             bench.store.find(session).orElseThrow().launched(),
@@ -152,7 +154,7 @@ class ChatLifecycleTest {
             container.alive(old.runId));
     container.unreachable(false);
     var answered = restarted.reclaim();
-    as("sam", () -> restarted.send(session, "again", null));
+    as("sam", () -> restarted.send(session, "again", null, null));
 
     assertEquals(List.of(0, 1), List.of(unanswered, answered));
     assertEquals("agent_already_running", refused.code());
@@ -202,10 +204,11 @@ class ChatLifecycleTest {
 
     var refused =
         assertThrows(
-            ApiException.class, () -> as("sam", () -> restarted.send(session, "again", null)));
+            ApiException.class,
+            () -> as("sam", () -> restarted.send(session, "again", null, null)));
     var started = bench.processes.starts.size();
     bench.db.execute("DROP TRIGGER no_cut");
-    as("sam", () -> restarted.send(session, "again", null));
+    as("sam", () -> restarted.send(session, "again", null, null));
 
     assertEquals("agent_launch_failed", refused.code());
     assertEquals(List.of(1, 2), List.of(started, bench.processes.starts.size()));
@@ -397,7 +400,7 @@ class ChatLifecycleTest {
     assertTrue(restarted.deliverWaiting().join(ChatBench.PATIENCE));
     var said = bench.items(session).getLast();
     bench.fdes.logins().store(bench.samId, claude, "work", "api-key", "fake-key-sam");
-    var third = as("sam", () -> restarted.send(session, "third", null));
+    var third = as("sam", () -> restarted.send(session, "third", null, null));
 
     assertEquals("told", said.get("type"));
     assertTrue(
@@ -561,17 +564,20 @@ class ChatLifecycleTest {
     var process =
         new ChatProcess(
             session,
-            "Claude Code",
+            new ChatLaunch.Started(
+                fake,
+                Harnesses.of("claude-code").chat().orElseThrow(),
+                Harnesses.of("claude-code")
+                    .chat()
+                    .orElseThrow()
+                    .wire(new HarnessChat.Launch("default", null, null)),
+                "Claude Code",
+                Duration.ofMinutes(20),
+                () -> {},
+                new ChatAttachments(bench.processes.container(), "acme-try")),
             new ChatLog(bench.store, session, ChatTiming.real(), () -> {}),
-            Harnesses.of("claude-code").chat().orElseThrow(),
             false,
-            Harnesses.of("claude-code")
-                .chat()
-                .orElseThrow()
-                .wire(new HarnessChat.Launch("default", null, null)),
-            fake,
             ChatTiming.real(),
-            Duration.ofMinutes(20),
             ended -> {});
     process.read();
     process.end().endChat(Duration.ZERO);
@@ -581,7 +587,10 @@ class ChatLifecycleTest {
             ApiException.class,
             () ->
                 process.send(
-                    "late", null, new ApiException(ErrorCode.CONFLICT, "This chat has ended.")));
+                    "late",
+                    null,
+                    List.of(),
+                    new ApiException(ErrorCode.CONFLICT, "This chat has ended.")));
 
     assertEquals("This chat has ended.", refused.reason());
     assertEquals(List.of(), bench.kinds(session), "nothing of it is logged");
@@ -624,7 +633,11 @@ class ChatLifecycleTest {
         bench
             .processes
             .container()
-            .commandsContaining("rm -rf -- " + AgentUnit.chatDir(session))
+            .commandsContaining(
+                "rm -rf --one-file-system -- "
+                    + AgentUnit.dropsDir(session)
+                    + " "
+                    + AgentUnit.chatDir(session))
             .size(),
         String.valueOf(bench.processes.container().commands()));
     assertTrue(bench.read(session, 0).ended());
@@ -720,7 +733,7 @@ class ChatLifecycleTest {
 
     var cut = restarted.reclaim();
     var pidFile = container.file(AgentUnit.chat(session).pidPath());
-    as("sam", () -> restarted.send(session, "again", null));
+    as("sam", () -> restarted.send(session, "again", null, null));
 
     assertEquals(1, cut);
     assertTrue(container.alive(other), "the process that holds the pid now is not signalled");
@@ -824,9 +837,9 @@ class ChatLifecycleTest {
     var host = bench.restarted(new ProcessEnd.Grace(minute, minute, minute, minute));
     var one = bench.samsChat();
     var two = bench.samsChat();
-    as("sam", () -> host.send(one, "hi", null));
+    as("sam", () -> host.send(one, "hi", null, null));
     var first = bench.processes.latest().holdsItsEnd();
-    as("sam", () -> host.send(two, "hi", null));
+    as("sam", () -> host.send(two, "hi", null, null));
     var second = bench.processes.latest().holdsItsEnd();
     Acting.system(() -> bench.fdes.remove(bench.samId));
 
@@ -853,7 +866,7 @@ class ChatLifecycleTest {
     var restarted = bench.restarted();
     restarted.reclaim();
 
-    var sent = as("sam", () -> restarted.send(session, "third", null));
+    var sent = as("sam", () -> restarted.send(session, "third", null, null));
     var started = bench.processes.latest();
     assertTrue(restarted.deliverWaiting().join(ChatBench.PATIENCE));
     started.says(INIT, ENDS);

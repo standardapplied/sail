@@ -26,7 +26,15 @@ import ai.singlr.sail.common.Ids;
 public record AgentUnit(
     String unitName, String logPath, String pidPath, String sessionPath, String taskPath) {
 
-  private static final String DIR = "/home/dev/.sail";
+  private static final String HOME = "/home/dev";
+
+  private static final String DIR = HOME + "/.sail";
+
+  /**
+   * Where drops land under the dev user's home: a terminal session's or a chat's, each in a folder
+   * of its own name.
+   */
+  public static final String DROPS = ".sail/drops";
 
   /** Root of the per-run directories: {@code ~/.sail/runs/<runId>/}. */
   public static final String RUNS_DIR = DIR + "/runs";
@@ -85,6 +93,14 @@ public record AgentUnit(
   /** Chat {@code session}'s folder: {@code ~/.sail/chats/<session>}. */
   public static String chatDir(String session) {
     return DIR + "/chats/" + Ids.requireUuid(session);
+  }
+
+  /**
+   * Chat {@code session}'s drops folder, where what its person attaches is uploaded: {@code
+   * ~/.sail/drops/<session>}, as a terminal session's is.
+   */
+  public static String dropsDir(String session) {
+    return HOME + "/" + DROPS + "/" + Ids.requireUuid(session);
   }
 
   /** Whether {@code unitName} is a live member's: what a run row's recorded unit says of it. */

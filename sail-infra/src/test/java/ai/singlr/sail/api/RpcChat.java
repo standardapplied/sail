@@ -214,7 +214,7 @@ final class RpcChat implements HarnessChat {
     }
 
     @Override
-    public List<String> message(String text) {
+    public List<String> message(String text, List<Image> images) {
       if (session == null) {
         held.add(text);
         return List.of();

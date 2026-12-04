@@ -477,7 +477,7 @@ class RunWatchTest {
   @Test
   void aLimitCrossedWhileTheManagerIsSilentIsEnforcedOnceItAnswersAndNoKillIsTriedBlind()
       throws Exception {
-    container.beforeHost("incus snapshot create", () -> container.managerDown(true));
+    container.before("incus snapshot create", () -> container.managerDown(true));
     feed.at(Duration.ofMinutes(25), () -> container.managerDown(false));
 
     watch(new Guardrails(null, "20m", "snapshot-and-stop"));
@@ -502,7 +502,7 @@ class RunWatchTest {
 
   @Test
   void anAgentThatEndsItselfBeforeAnyKillWasTriedIsNotReportedKilled() throws Exception {
-    container.beforeHost("incus snapshot create", () -> container.managerDown(true));
+    container.before("incus snapshot create", () -> container.managerDown(true));
     feed.at(
         Duration.ofMinutes(21),
         () -> {
@@ -873,7 +873,7 @@ class RunWatchTest {
 
   @Test
   void aRunThatFinishedWhileItsSnapshotWasTakenIsNotReportedKilled() throws Exception {
-    container.beforeHost("incus snapshot create", () -> container.exited(RUN, "done", 0));
+    container.before("incus snapshot create", () -> container.exited(RUN, "done", 0));
 
     watch(new Guardrails(null, "20m", "snapshot-and-stop"));
 

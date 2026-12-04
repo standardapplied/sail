@@ -25,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 /**
  * A project container, and the host's systemd beside it, as the launch, watch and stop machinery
@@ -62,8 +63,8 @@ final class FakeContainer implements ShellExec {
   private volatile String gitFailure;
   private volatile String gitFailingVerb;
   private volatile Runnable beforeGit = () -> {};
-  private volatile String hostFragment = "";
-  private volatile Runnable beforeHost = () -> {};
+  private volatile String hookedFragment = "";
+  private volatile Runnable hooked = () -> {};
   private final AtomicReference<Runnable> afterAliveProbe = new AtomicReference<>();
   private final AtomicReference<Runnable> afterSigterm = new AtomicReference<>();
   private volatile boolean undeliverable;
@@ -349,10 +350,10 @@ final class FakeContainer implements ShellExec {
     this.refusesKill = refuses;
   }
 
-  /** Runs {@code hook} before every host command that names {@code fragment}. */
-  void beforeHost(String fragment, Runnable hook) {
-    this.hostFragment = fragment;
-    this.beforeHost = hook;
+  /** Runs {@code hook} before every command, on the host or inside, that names {@code fragment}. */
+  void before(String fragment, Runnable hook) {
+    this.hookedFragment = fragment;
+    this.hooked = hook;
   }
 
   List<String> commits() {
@@ -362,6 +363,9 @@ final class FakeContainer implements ShellExec {
   @Override
   public Result exec(List<String> command) {
     commands.add(List.copyOf(command));
+    if (!hookedFragment.isEmpty() && String.join(" ", command).contains(hookedFragment)) {
+      hooked.run();
+    }
     var boundary = command.indexOf("--");
     if (command.size() > 2 && "incus".equals(command.get(0)) && "list".equals(command.get(1))) {
       var asked = command.get(2);
@@ -425,9 +429,6 @@ final class FakeContainer implements ShellExec {
    * process and by its unit while it does.
    */
   private Result host(List<String> command) {
-    if (!hostFragment.isEmpty() && String.join(" ", command).contains(hostFragment)) {
-      beforeHost.run();
-    }
     return switch (command.get(0)) {
       case "pgrep" ->
           command.getLast().startsWith("agent watch ")
@@ -569,6 +570,12 @@ final class FakeContainer implements ShellExec {
   private Result bash(List<String> inner) {
     if (!failingFragment.isEmpty() && String.join(" ", inner).contains(failingFragment)) {
       return fail(failingWith);
+    }
+    if (inner.get(2).contains("base64 -w0")) {
+      return ok(
+          inner.subList(6, inner.size()).stream()
+              .map(path -> files.getOrDefault(path, "") + "\n")
+              .collect(Collectors.joining()));
     }
     if (ScriptedShellExecutor.reachableContainer(String.join(" ", inner)).isPresent()) {
       return presence(inner.get(inner.size() - 2), inner.getLast());
