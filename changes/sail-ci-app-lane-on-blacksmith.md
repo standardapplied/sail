@@ -1,0 +1,1 @@
+- **The app lane runs on Blacksmith.** SailApp on macOS moves to `blacksmith-6vcpu-macos-15` with the other Mac lanes, its account's login shell set to bash for the drive's paste step. To move it back, change its `runs-on` to `macos-15`.

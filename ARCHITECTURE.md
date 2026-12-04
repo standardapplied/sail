@@ -5868,7 +5868,7 @@ the oldest the app supports. `host` and the three lanes that hold no secret (Sai
 Blacksmith's `blacksmith-6vcpu-macos-15` (an M4 whose macOS 15 image follows GitHub's), where the native
 image builds in about 70 s instead of 5 to 6.5 minutes and a job starts without GitHub's queue for a
 Mac; none of them runs in a release. `SailApp on macOS`, which holds the signing and notarization
-secrets, runs on GitHub's `macos-15` runner. A release dispatched from a branch, not a tag, ships no app: the check
+secrets, runs there too (the owner's ruling of 4 December 2026), its account's login shell set to bash as GitHub's image has it. A release dispatched from a branch, not a tag, ships no app: the check
 refuses a version that is no tag's, and says so. The app's zip, and its artifact, is named for its
 attempt after the first (`Sail-<sha>-attemptN.zip`): a run's artifacts outlive their attempt, and
 `download-artifact` keeps one per name, the one with the highest id, which need not be the newest,

@@ -429,7 +429,7 @@ jobs:
     # In a release the host job does not run (the release built its darwin sail), so the app runs
     # on its own condition rather than on the host's success.
     if: ${{ !cancelled() && (inputs.release || (needs.changes.outputs.clients == 'true' && needs.host.result == 'success')) }}
-    runs-on: macos-15
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 45
     # actions: read, to download the app's zip from the artifact service by its id.
     permissions:
@@ -451,6 +451,13 @@ jobs:
 
       - name: Xcode
         run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+
+      # The drive's paste step needs a login shell that does not ask for bracketed paste: GitHub's
+      # image gives the runner bash, Blacksmith's zsh.
+      - name: The account's login shell is bash
+        run: |
+          sudo chsh -s /bin/bash "$(id -un)"
+          dscl . -read "/Users/$(id -un)" UserShell
 
       - name: Signing on or off (all seven secrets, or none)
         env:
