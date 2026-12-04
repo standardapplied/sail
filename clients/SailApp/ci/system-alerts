@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Keeps the system's alerts off this account's screen for the rest of its session, on a CI runner
+# only: an alert of the system's ("System Extension Updated", posted by the system 17 minutes into
+# a runner's life on 4 December 2026) stood in front of the app's sheet and failed ten steps of a
+# drive that passed on the same commit's next run. Such an alert is drawn by one process of the
+# account's session, UserNotificationCenter, started by launchd for whoever asks for an alert, so
+# that service is taken out of the session. It is proven both ways with an alert of its own that
+# closes itself: shown before, so the proof can see one, and refused or never shown after. Exit 0
+# no alert can come; 1 one still can, or the proof saw none before, said with what launchd answered.
+#
+#   ci/system-alerts off
+#   ci/system-alerts asked MINUTES   what asked for an alert, or changed a system extension, in the
+#                                    last MINUTES, from the system's log: for a failed drive
+set -euo pipefail
+
+readonly service="gui/$(id -u)/com.apple.UserNotificationCenterAgent"
+
+if [[ ${1:-} == asked && ${2:-} =~ ^[1-9][0-9]*$ ]]; then
+  log show --last "$2m" --style compact \
+    --predicate 'process == "UserNotificationCenter" OR process == "sysextd"' | tail -60
+  exit 0
+fi
+[[ $# == 1 && $1 == off ]] || { echo "usage: ci/system-alerts off | ci/system-alerts asked MINUTES" >&2; exit 2; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cat > "$work/ask.swift" <<'SWIFT'
+import AppKit
+
+/// Asks the system for an alert that closes itself, and says what came of it: `refused N` when
+/// nothing takes the ask, `shown` once the alert's window is on screen, `unseen` when none came
+/// within ten seconds. It leaves no alert of its own behind.
+func alerts() -> Int {
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return windows.filter { $0[kCGWindowOwnerName as String] as? String == "UserNotificationCenter" }.count
+}
+
+let before = alerts()
+var refusal: Int32 = 0
+let words = [
+    kCFUserNotificationAlertHeaderKey as String: "ci/system-alerts",
+    kCFUserNotificationAlertMessageKey as String: "A check that a system alert reaches this screen. It closes itself.",
+]
+guard let asked = CFUserNotificationCreate(kCFAllocatorDefault, 30, kCFUserNotificationPlainAlertLevel, &refusal, words as CFDictionary), refusal == 0 else {
+    print("refused \(refusal)")
+    exit(0)
+}
+let limit = Date().addingTimeInterval(10)
+while alerts() <= before, Date() < limit { usleep(20000) }
+let shown = alerts() > before
+CFUserNotificationCancel(asked)
+while alerts() > before, Date() < limit.addingTimeInterval(10) { usleep(20000) }
+print(alerts() > before ? "left" : shown ? "shown" : "unseen")
+SWIFT
+swiftc -O "$work/ask.swift" -o "$work/ask"
+
+before=$("$work/ask")
+[[ $before == shown ]] || { echo "ci/system-alerts: an alert asked for before anything changed was $before, not shown: nothing can be proven about one here" >&2; exit 1; }
+answered=$(launchctl bootout "$service" 2>&1) || true
+after=$("$work/ask")
+if [[ $after == refused* || $after == unseen ]]; then
+  echo "ci/system-alerts: an alert was shown before; with $service out of the session one asked for is $after"
+  exit 0
+fi
+echo "ci/system-alerts: an alert asked for is still $after with $service asked out of the session; launchctl said: ${answered:-nothing}; $(csrutil status 2>&1)" >&2
+launchctl print "$service" 2>&1 | head -20 >&2
+exit 1
