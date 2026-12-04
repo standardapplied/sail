@@ -30,6 +30,8 @@ extension WorkbenchView {
         conversation.attachments = attachments(in: pane.place)
         let id = pane.id
         conversation.person = { [weak self] in self?.signedIn()?.handle }
+        conversation.remembered = { [weak self] in self?.memory().models(of: agent.harness) ?? ModelMemory() }
+        conversation.remember = { [weak self] models in self?.keepModels(models, agent.harness) }
         let view = ChatPane(pane, conversation: conversation, readers: readers, look: look, mono: labels, titles: titles)
         conversation.onOpened = { [weak self] chat in self?.bind(id, to: chat) ?? false }
         view.onRead = { [weak self] view in self?.read(view) }
@@ -172,7 +174,17 @@ extension WorkbenchView {
         frontChat?.composer.mode.button
     }
 
-    /// The chat in front's picker: its / list or its modes.
+    /// The chat in front's model control, as its button.
+    package var modelButton: NSButton? {
+        frontChat?.composer.model.button
+    }
+
+    /// The chat in front's pane, and the seq of the last item it read.
+    package var chatInFront: (pane: NSView, last: Int64)? {
+        frontChat.map { ($0, $0.conversation.model.last) }
+    }
+
+    /// The chat in front's picker: its / list, its modes or its models.
     package var chatPicker: Picker? {
         frontChat?.picker
     }

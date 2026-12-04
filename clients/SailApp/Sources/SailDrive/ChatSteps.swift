@@ -250,13 +250,43 @@ extension Driver {
             let posted = await waitUntil(step.seconds ?? 10) { object(last()?.body) == object(Data(body.utf8)) }
             return (posted, "\(last()?.route ?? "nothing") posted \(last()?.body.map { String(decoding: $0, as: UTF8.self) } ?? "nothing")")
         }
-        if let label = step.chatMode {
-            guard let picker = bench.chatPicker, await openModes(), let row = picker.list.rows.first(where: { $0.content.title == label }) else {
-                return (false, "the modes offer no \(label): \(bench.chatPicker?.list.words ?? [])")
+        if let label = step.chatMode ?? step.chatModel {
+            let control = step.chatMode == nil ? bench.modelButton : bench.modeButton
+            guard let picker = bench.chatPicker, await open(control), let row = picker.list.rows.first(where: { $0.content.title == label }) else {
+                return (false, "the list offers no \(label): \(bench.chatPicker?.list.words ?? [])")
             }
             let clicked = await click(row, at: NSPoint(x: row.bounds.midX, y: row.bounds.midY))
             let shut = await waitUntil(2) { !picker.isOpen }
-            return (clicked && shut && bench.chatHoldsKeys, "\(clicked ? "clicked" : "could not click") \(label); the modes are \(shut ? "closed" : "open"); \(whereKeysGo)")
+            return (clicked && shut && bench.chatHoldsKeys, "\(clicked ? "clicked" : "could not click") \(label); the list is \(shut ? "closed" : "open"); \(whereKeysGo)")
+        }
+        if let words = step.chatModelRefused {
+            guard let last = bench.chatInFront?.last, let session = desk.chats.last, let seq = try? desk.append("refused", to: session, ["id": "model-\(last)", "words": words]) else {
+                return (false, "no chat in front asked for a model")
+            }
+            return (true, "the harness refused the model asked at \(last), logged at \(seq)")
+        }
+        if let name = step.chatModelMenuShot ?? step.chatModelMenuRightToLeftShot {
+            let rightToLeft = step.chatModelMenuShot == nil
+            var whole: [Bool] = [], seen: [String] = []
+            let (taken, said) = await inBothLooks(name) { file in
+                if rightToLeft, let pane = bench.chatInFront?.pane {
+                    Self.direct(pane, rightToLeft: true)
+                    pane.layoutSubtreeIfNeeded()
+                }
+                guard let picker = bench.chatPicker, await self.open(bench.modelButton) else { return }
+                await self.drawnAndCommitted()
+                await self.capture(.window(self.shell.window.windowNumber), to: file)
+                let inside = self.shell.window.convertToScreen(self.shell.window.contentLayoutRect).contains(picker.popover.frame)
+                let words = picker.list.words
+                self.press("escape", [])
+                whole.append(inside && !picker.isOpen && bench.chatHoldsKeys)
+                seen.append("\(words) \(inside ? "inside" : "past") the window, then \(picker.isOpen ? "open" : "closed") with \(self.whereKeysGo)")
+            }
+            if rightToLeft, let pane = bench.chatInFront?.pane {
+                Self.direct(pane, rightToLeft: false)
+                pane.layoutSubtreeIfNeeded()
+            }
+            return (taken && whole == [true, true], said + "; " + seen.joined(separator: " | "))
         }
         if let dimmed = step.chatModeDimmed {
             let reached = await waitUntil(step.seconds ?? 10) { bench.modeButton?.isEnabled == !dimmed }
@@ -265,7 +295,7 @@ extension Driver {
         if let name = step.chatModeMenuShot {
             var walked: [Bool] = [], seen: [String] = []
             let (taken, said) = await inBothLooks(name) { file in
-                guard let picker = bench.chatPicker, await self.openModes() else { return }
+                guard let picker = bench.chatPicker, await self.open(bench.modeButton) else { return }
                 self.press("arrowDown", [])
                 self.press("arrowDown", [])
                 await self.drawnAndCommitted()
@@ -335,10 +365,10 @@ extension Driver {
         return (whole, "selected \(words.substring(with: selected).debugDescription) at \(selected), wanted from \(start); \(whereKeysGo)")
     }
 
-    /// The chat in front's modes opened by a real click on its mode control: true once they show.
-    private func openModes() async -> Bool {
-        let bench = shell.thisMac
-        guard let button = bench.modeButton, let picker = bench.chatPicker, await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return false }
+    /// The chat in front's list opened by a real click on `control`, its mode control or its model
+    /// control: true once it shows.
+    private func open(_ control: NSButton?) async -> Bool {
+        guard let button = control, let picker = shell.thisMac.chatPicker, await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)) else { return false }
         return await waitUntil(2) { picker.isOpen && picker.anchor === button }
     }
 }

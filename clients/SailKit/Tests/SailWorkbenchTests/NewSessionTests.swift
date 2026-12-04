@@ -635,4 +635,24 @@ import Testing
         let started = try #require(made)
         #expect(started.form == .terminal && panel.memory.forms == ["claude-code": .chat])
     }
+
+    /// A harness's models and the person's choice among them are kept per harness beside their
+    /// starts, through the row's quick item; a memory kept before a chat chose its model holds
+    /// none; a choice the harness no longer lists is not the one a new chat opens on.
+    @Test func theModelsAHarnessListedAndTheOneChosenAreRememberedPerHarness() throws {
+        var memory = try JSONDecoder().decode(ModeMemory.self, from: JSONEncoder().encode(ModeMemory()))
+        #expect(memory.models(of: "claude-code") == ModelMemory())
+        let before = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ModeMemory())) as? [String: Any])
+        #expect(before["models"] == nil, "a memory that holds no models says none")
+        var models = ModelMemory()
+        models.list([ChatItem.Model(name: "swift", label: "Swift 2"), ChatItem.Model(name: "deep", label: "deep")])
+        models.choose("deep")
+        memory.remember(models, of: "claude-code")
+        memory.rememberShell()
+        let read = try JSONDecoder().decode(ModeMemory.self, from: JSONEncoder().encode(memory))
+        #expect(read.atLastHarness.models(of: "claude-code").choice == "deep" && !read.atLastHarness.shellLast && read.shellLast)
+        #expect(read.models(of: "another") == ModelMemory())
+        models.list([ChatItem.Model(name: "swift", label: "Swift 2")])
+        #expect(models.choice == nil)
+    }
 }

@@ -46,7 +46,7 @@ final class ModeMenu: NSObject {
 
     /// What its picker lists: the modes, or Try Again alone where they could not be read.
     var items: [Picker.Item] {
-        shown.rows.map { Picker.Item(MenuRow.Content($0.label, detail: $0.detail, about: $0.about, current: $0.current)) }
+        shown.rows.map(\.item)
     }
 
     /// The row at `index` of ``items`` chosen.
@@ -60,5 +60,58 @@ final class ModeMenu: NSObject {
 
     @objc func pressed() {
         onOpen()
+    }
+}
+
+/// The composer's model control: the model in force by its harness's own name for it on a pop-up
+/// button that opens the chat box's picker: the models the harness listed for the person's
+/// sign-in, each with what the harness says of it, the one in force checked. There only for a
+/// harness that lists models, once it listed them. It changes only between turns: dimmed while
+/// one is open, its tooltip saying why; a name cut to its room is said whole by its tooltip.
+@MainActor
+final class ModelMenu: NSObject {
+    let button: SailButton
+    /// Told its button was pressed: its picker opens, or closes.
+    var onOpen: @MainActor () -> Void = {}
+    var onChoose: @MainActor (String) -> Void = { _ in }
+    private var shown = ModelControl([], model: nil, changes: false)
+
+    init(ink: ChatInk) {
+        button = SailButton("", kind: .quiet, size: ComposerView.control, popUp: true, look: ink.look, target: nil, action: nil)
+        super.init()
+        button.target = self
+        button.action = #selector(pressed)
+    }
+
+    func show(_ control: ModelControl) {
+        shown = control
+        button.isEnabled = control.changes
+        button.why = control.why
+        button.title = control.title
+        if control.why == nil { button.tipWhenCut(control.title) } else { button.tooltip?.onlyWhenCut = false }
+    }
+
+    /// Whether it shows: the chat's harness listed models.
+    var shows: Bool {
+        shown.shows
+    }
+
+    var items: [Picker.Item] {
+        shown.rows.map(\.item)
+    }
+
+    /// The row at `index` of ``items`` chosen.
+    func choose(_ index: Int) {
+        shown.pick(index).map(onChoose)
+    }
+
+    @objc func pressed() {
+        onOpen()
+    }
+}
+
+extension ComposerBox.Choice {
+    var item: Picker.Item {
+        Picker.Item(MenuRow.Content(label, detail: detail, about: about, current: current))
     }
 }

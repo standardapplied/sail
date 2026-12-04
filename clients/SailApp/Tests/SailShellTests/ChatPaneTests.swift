@@ -931,6 +931,79 @@ import Testing
         #expect(try Self.pane(desk, chat: nil, size: NSSize(width: 160, height: 500)).composer.mode.button.isHidden, "the mode was not dropped whole where it cannot fit")
     }
 
+    /// The model control stands before Send once the chat's harness listed its models, and not
+    /// before: the model in force by the harness's name for it, on the mode control's baseline and
+    /// at its height, the foot's gap from Send. It opens the chat box's picker over itself, all of
+    /// it inside the window: the models, each with what the harness says of it, the one in force
+    /// checked; a choice asks the chat for it, closes the picker and leaves the keys in the field;
+    /// one the harness refuses is said under the box, the one before staying; mid-turn it is
+    /// dimmed, saying why, its models gone. In less room than both controls take its name is cut,
+    /// said whole by its tooltip, the mode whole beside it; it goes only where a cut name cannot
+    /// stand, and before the mode does.
+    @Test func theModelMenuChangesTheModelBetweenTurns() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        #expect(await RunnerTabTests.until { view.conversation.model.last == 5 })
+        let window = ChatCardsTests.keyWindow(holding: view)
+        defer { window.orderOut(nil) }
+        let composer = view.composer, model = composer.model, mode = composer.mode, picker = view.picker, field = composer.field
+        picker.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
+        window.makeFirstResponder(field)
+        view.layoutSubtreeIfNeeded()
+        #expect(model.button.isHidden, "a chat whose harness listed no models shows a model control")
+        try desk.append("models", to: Self.five)
+        #expect(await RunnerTabTests.until { model.shows })
+        view.layoutSubtreeIfNeeded()
+        #expect(!model.button.isHidden && model.button.title == ChatWords.model && model.button.menu == nil && model.button.isEnabled && model.button.why == nil)
+        func rect(_ button: NSView) -> NSRect { button.alignmentRect(forFrame: button.frame) }
+        #expect(abs(rect(model.button).midY - rect(mode.button).midY) <= 0.5 && abs(rect(model.button).height - rect(mode.button).height) <= 0.5, "the model \(rect(model.button)) is not on the mode's line \(rect(mode.button))")
+        #expect(abs(Double(rect(composer.send).minX - rect(model.button).maxX) - ConversationMeasure.composer.buttonGap) <= 0.5, "the model \(rect(model.button)) is not the foot's gap from Send \(rect(composer.send))")
+        ChatCardsTests.press(model.button)
+        #expect(picker.isOpen && picker.anchor === model.button && model.button.held, "the model control opened no picker")
+        let wanted = [MenuRow.Content("Swift 2", detail: nil, about: "Fastest for quick answers", current: false), MenuRow.Content("deep", detail: nil, about: nil, current: false)]
+        #expect(picker.list.rows.map(\.content) == wanted, "the models say \(picker.list.rows.map(\.content))")
+        let opener = window.convertToScreen(model.button.convert(model.button.alignmentRect(forFrame: model.button.bounds), to: nil))
+        #expect(abs(Double(picker.popover.frame.minY - opener.maxY) - Picker.gap) <= 0.5 && abs(picker.popover.frame.maxX - opener.maxX) <= 0.5 && window.convertToScreen(window.contentLayoutRect).contains(picker.popover.frame), "the models \(picker.popover.frame) do not hang whole over the control \(opener)")
+        try ChatCardsTests.click(picker.list.rows[0], at: NSPoint(x: 5, y: 5))
+        #expect(!picker.isOpen && !model.button.held && KeyHolder.isFirst(field), "a choice left the models open or the keys elsewhere")
+        #expect(await RunnerTabTests.until { model.button.title == "Swift 2" }, "the model chosen is not said: \(model.button.title)")
+        #expect(desk.requests.last { $0.method == .put }.flatMap { $0.body.map { String(decoding: $0, as: UTF8.self) } } == #"{"model":"swift"}"#)
+        try desk.append("model_changed", to: Self.five, ["model": "swift"])
+        #expect(await RunnerTabTests.until { view.conversation.model.modelChosen == "swift" })
+        ChatCardsTests.press(model.button)
+        try #require(picker.isOpen && picker.list.rows.map(\.content.current) == [true, false])
+        try ChatCardsTests.click(picker.list.rows[1], at: NSPoint(x: 5, y: 5))
+        #expect(await RunnerTabTests.until { model.button.title == "deep" })
+        let refused = "The sign-in may not use that model.", rows = view.conversation.model.rows.count
+        try desk.append("refused", to: Self.five, ["id": "model-\(view.conversation.model.last)", "words": refused])
+        #expect(await RunnerTabTests.until { model.button.title == "Swift 2" }, "the control says a model the harness refused: \(model.button.title)")
+        #expect(!composer.notice.isHidden && composer.notice.stringValue == refused && view.conversation.model.rows.count == rows, "the refusal is not said under the box: \(composer.notice.stringValue)")
+        ChatCardsTests.press(model.button)
+        try #require(picker.isOpen)
+        try desk.append("text", to: Self.five)
+        #expect(await RunnerTabTests.until { !model.button.isEnabled })
+        #expect(model.button.why == ChatWords.modeWaits && !picker.isOpen && KeyHolder.isFirst(field), "the models stayed open over a turn")
+        view.stopFollowing()
+        let long = "A model with a long name indeed"
+        model.show(ModelControl([ChatItem.Model(name: "long", label: long)], model: "long", changes: true))
+        #expect(model.button.tooltip?.onlyWhenCut == true && model.button.tip == long, "a cut name is not said whole on hover: \(String(describing: model.button.tip))")
+        var alone = false, cut = false
+        for width in stride(from: 160.0, through: 480.0, by: 4) {
+            view.setFrameSize(NSSize(width: width, height: 500))
+            composer.needsLayout = true
+            view.layoutSubtreeIfNeeded()
+            let shown = [mode.button, model.button].filter { !$0.isHidden }.map(rect), controls = [composer.send, composer.stop].filter { !$0.isHidden }.map(rect)
+            #expect(zip(shown, shown.dropFirst()).allSatisfy { Double($0.maxX) + Look.Space.s <= Double($1.minX) + 0.5 } && shown.allSatisfy { tool in controls.allSatisfy { tool.maxX <= $0.minX } }, "the foot's controls meet at \(width) pt: \(shown) \(controls)")
+            #expect(!mode.button.isHidden || model.button.isHidden, "the mode gave way before the model at \(width) pt")
+            alone = alone || (!mode.button.isHidden && model.button.isHidden)
+            cut = cut || (!model.button.isHidden && model.button.isCut && !mode.button.isHidden)
+        }
+        #expect(cut, "the model's name was never cut to the room beside the mode: it went whole")
+        view.setFrameSize(NSSize(width: 900, height: 500))
+        view.layoutSubtreeIfNeeded()
+        #expect(alone && !mode.button.isHidden && !model.button.isHidden && !model.button.isCut, "the model never gave way alone, or both do not fit whole at 900 pt")
+    }
+
     /// ⏎ sends and clears the field; ⇧⏎ makes a new line and sends nothing; ⏎ while an input method
     /// composes sends nothing.
     @Test func returnSendsAndShiftReturnAndMarkedTextDoNot() async throws {

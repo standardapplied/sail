@@ -44,9 +44,9 @@ public final class ChatConversation {
     public private(set) var waitingForUploads = false
     /// The end asked of the server, which a second close waits for rather than asking again.
     private var ending: Task<SailError?, Never>?
-    /// Why the last change asked between turns was not taken (a mode, or a new chat's workspace),
-    /// or that the words its draft was given back were not sent, until the next is asked or a
-    /// message sent.
+    /// Why the last change asked between turns was not taken (a mode, a model, or a new chat's
+    /// workspace), or that the words its draft was given back were not sent, until the next is
+    /// asked or a message sent; said in place of the harness's refusal of a model before it.
     private var refusal: String?
     /// Its screen is away (``rest()``) until it is followed again.
     private var away = false
@@ -54,6 +54,18 @@ public final class ChatConversation {
     private var retrying = false
     /// The mode a new chat opens in, chosen before its first message.
     private var opensIn: String?
+    /// The model a new chat opens on, chosen before its first message, and the one it opened on
+    /// until its log says so.
+    private var opensOn: String?
+    /// The model this pane last asked for: the person's choice, remembered once the log says the
+    /// chat is on it, which a model read back from a chat's log never is.
+    private var asking: String?
+    /// What the app remembers of this harness's models for the person: what a new chat lists and
+    /// opens on before a process of its own listed any.
+    public var remembered: @MainActor () -> ModelMemory = { ModelMemory() }
+    /// What to remember now: the models as the chat's harness last listed them, and the person's
+    /// choice once the chat is on it.
+    public var remember: @MainActor (ModelMemory) -> Void = { _ in }
     /// The modes its workspace's agents read listed for its harness (``readModes()``): nil until
     /// the server answered, none included.
     private var listedModes: [AgentMode]?
@@ -103,11 +115,11 @@ public final class ChatConversation {
     /// What the composer offers: a new chat's first message sends, nothing while it opens; Send
     /// while its words answer a request held.
     public var composer: Composer {
-        guard chat != nil else { return Composer(verb: opening ? nil : .send, stop: nil, changesMode: !opening) }
+        guard chat != nil else { return Composer(verb: opening ? nil : .send, stop: nil, changes: !opening) }
         let composer = model.composer
-        guard !waitingForUploads else { return Composer(verb: nil, stop: composer.stop, changesMode: composer.changesMode) }
+        guard !waitingForUploads else { return Composer(verb: nil, stop: composer.stop, changes: composer.changes) }
         guard composer.verb != nil, redirect != nil else { return composer }
-        return Composer(verb: .send, stop: composer.stop, changesMode: composer.changesMode)
+        return Composer(verb: .send, stop: composer.stop, changes: composer.changes)
     }
 
     /// What the composer's words answer instead of being sent: the oldest request held and not
@@ -139,7 +151,7 @@ public final class ChatConversation {
             if entry.maybeSent { return .maybeSent(entry.reason.description) }
             return entry.id == restored ? .refused(entry.reason.description) : .notSent(text: entry.text, reason: entry.reason.description)
         }
-        let refused = refusal.map { [Notice.refused($0)] } ?? []
+        let refused = (refusal ?? model.modelRefused).map { [Notice.refused($0)] } ?? []
         return unsent + refused + (model.trouble.map { [.reconnecting($0.description)] } ?? [])
     }
 
@@ -237,6 +249,7 @@ public final class ChatConversation {
     private func take(_ read: ChatRead) {
         let asked = model.signInAsked
         model.take(read)
+        rememberModels()
         for entry in model.unsent where entry.maybeSent {
             attachments?.forget(entry.attachments)
         }
@@ -453,7 +466,8 @@ public final class ChatConversation {
             afterOpening.forEach { $0.resume() }
             afterOpening = []
         }
-        let opened = try await client.send(.openChat(ChatAgent(harness: agent.harness, mode: mode, inside: agent.inside), workspace: name, project: project))
+        opensOn = modelInForce
+        let opened = try await client.send(.openChat(ChatAgent(harness: agent.harness, mode: mode, model: opensOn, inside: agent.inside), workspace: name, project: project))
         guard onOpened(opened.session) else {
             _ = try? await client.send(.endChat(opened.session))
             throw Self.signInEnded
@@ -558,14 +572,59 @@ public final class ChatConversation {
             opensIn = mode
             return onChange()
         }
-        guard let chat, model.composer.changesMode, let client = client() else { return }
+        _ = await change { chat throws(SailError) in try .setMode(mode, chat: chat) }
+    }
+
+    /// The models to choose from: those the chat's harness last listed for it, and until it listed
+    /// any those the app remembers it listing for this person.
+    public var models: [ChatItem.Model] {
+        model.models.isEmpty ? remembered().listed : model.models
+    }
+
+    /// The model in force, by the name its harness lists it as or the one a turn said it ran on:
+    /// the log's, else the one a new chat opens or opened on, the person's last choice unless
+    /// they chose another; nil where nothing says.
+    public var modelInForce: String? {
+        model.model ?? opensOn ?? (chat == nil ? remembered().choice : nil)
+    }
+
+    /// Puts the chat on the model its harness lists as `name`, between turns, from its next
+    /// message; the log says once it is so, and the choice is then remembered. Why not, when the
+    /// server refuses, above the composer; when the harness does, there too, the model before
+    /// staying. A new chat opens on it.
+    public func setModel(_ name: String) async {
+        guard chat != nil || opening else {
+            (opensOn, asking) = (name, name)
+            return onChange()
+        }
+        if await change({ chat throws(SailError) in try .setModel(name, chat: chat) }) { asking = name }
+    }
+
+    /// Asks the change `ask` makes of the chat, between turns; whether the server took it.
+    private func change(_ ask: (String) throws(SailError) -> Endpoint<ChatLogged>) async -> Bool {
+        guard let chat, model.composer.changes, let client = client() else { return false }
         refusal = nil
+        defer { onChange() }
         do throws(SailError) {
-            _ = try await client.send(.setMode(mode, chat: chat))
+            _ = try await client.send(ask(chat))
+            return true
         } catch {
             refusal = ChatWords.refusal(error)
+            return false
         }
-        onChange()
+    }
+
+    /// Remembers what the log now says of the models: the harness's list, and the model this pane
+    /// asked for once the chat is on it; one the harness refused is no choice.
+    private func rememberModels() {
+        var memory = remembered()
+        if !model.models.isEmpty { memory.list(model.models) }
+        if model.modelRefused != nil { asking = nil }
+        if let asked = asking, model.modelChosen == asked {
+            memory.choose(asked)
+            asking = nil
+        }
+        if memory != remembered() { remember(memory) }
     }
 
     /// What Try Again on failed turn `row` sends: the last message before it, while the chat's last

@@ -52,6 +52,9 @@ package final class Picker: NSObject {
     package let keys = PickerKeys()
     /// What opened it, while it is open.
     package private(set) weak var anchor: NSView?
+    /// Its trailing edge is on its anchor's, not its leading one: the list of a control at the
+    /// trailing end of its row then stays over that row.
+    private var trailing = false
     private var onChoose: @MainActor (Int) -> Void = { _ in }
     /// Told when it closes: by a choice, Escape, a click outside it or its window giving up the
     /// keys; not when another opener takes it.
@@ -79,10 +82,11 @@ package final class Picker: NSObject {
     /// Lists `items` over `anchor`, telling `onChoose` which was chosen; no items, it closes.
     /// `withKeys`, the keys opened it: the value in force is highlighted, else the first row. Not
     /// `takingKeys`, the keys stay where they are. Open over `anchor` already, it lists `items` in
-    /// place.
-    package func open(_ items: [Item], from anchor: NSView, withKeys: Bool, takingKeys: Bool = true, onChoose: @escaping @MainActor (Int) -> Void) {
+    /// place. `trailing`, its trailing edge is on the anchor's.
+    package func open(_ items: [Item], from anchor: NSView, withKeys: Bool, takingKeys: Bool = true, trailing: Bool = false, onChoose: @escaping @MainActor (Int) -> Void) {
         guard let window = anchor.window.map({ $0.parent ?? $0 }), !items.isEmpty else { return close() }
         if isOpen, self.anchor !== anchor { shut() }
+        self.trailing = trailing
         list.userInterfaceLayoutDirection = anchor.userInterfaceLayoutDirection
         if !isOpen || items != list.items { list.show(items, highlightingOne: withKeys) }
         guard let box = box(by: anchor, in: window) else { return close() }
@@ -154,7 +158,8 @@ package final class Picker: NSObject {
     }
 
     /// The box on screen: `gap` from `anchor` on the side ``hang(_:preferring:over:under:)`` says,
-    /// its leading edge on the anchor's, inside the content of `window` by `margin`; nil where
+    /// its leading edge on the anchor's (its trailing one, ``trailing``), inside the content of
+    /// `window` by `margin`; nil where
     /// neither side shows a row.
     private func box(by anchor: NSView, in window: NSWindow) -> NSRect? {
         guard let own = anchor.window else { return nil }
@@ -164,7 +169,8 @@ package final class Picker: NSObject {
         guard let (hung, height) = Self.hang(list.contentHeight + 2 * Popover.padding, preferring: side, over: over, under: under) else { return nil }
         let fitting = width ?? min(max(list.fittingWidth + 2 * Popover.padding, Self.least), Self.most)
         let width = min(fitting, Double(within.width))
-        let leading = anchor.userInterfaceLayoutDirection == .rightToLeft ? Double(opener.maxX) - width : Double(opener.minX)
+        let fromTheRight = (anchor.userInterfaceLayoutDirection == .rightToLeft) != trailing
+        let leading = fromTheRight ? Double(opener.maxX) - width : Double(opener.minX)
         let y = hung == .over ? Double(opener.maxY) + Self.gap : Double(opener.minY) - Self.gap - height
         return NSRect(x: min(max(leading, Double(within.minX)), Double(within.maxX) - width), y: y, width: width, height: height)
     }

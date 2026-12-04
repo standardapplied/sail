@@ -17,7 +17,8 @@ final class ChatPane: NSView, CardHost {
     let rows: ConversationView
     private(set) var composer: ComposerView
     private(set) var empty: EmptyChat
-    /// The chat box's one picker: the / list over the box, the modes over the mode control.
+    /// The chat box's one picker: the / list over the box, the modes over the mode control, the
+    /// models over the model control.
     let picker: Picker
     /// The draft the picker closed over: the / list stays closed until the draft changes.
     private var slashClosed: String?
@@ -118,6 +119,8 @@ final class ChatPane: NSView, CardHost {
         composer.onStop = { [weak self] in self?.stop() }
         composer.onKey = { [weak self] key in self?.skillsKey(key) ?? false }
         composer.mode.onOpen = { [weak self] in self?.openModes() }
+        composer.model.onOpen = { [weak self] in self?.openModels() }
+        composer.model.onChoose = { [conversation] model in Task { await conversation.setModel(model) } }
         composer.mode.onChoose = { [weak self] mode in self?.setMode(mode) }
         composer.mode.onRetry = { [conversation] in Task { await conversation.readModes() } }
         picker.onClose = { [weak self] in self?.pickerClosed() }
@@ -303,20 +306,30 @@ final class ChatPane: NSView, CardHost {
         focusField()
     }
 
-    /// The modes over the mode control, in place of the / list; pressed while they show, they go.
-    /// The current mode is highlighted when the keys pressed the control.
     private func openModes() {
         let mode = composer.mode
-        guard picker.anchor !== mode.button else { return picker.close() }
+        open(mode.items, over: mode.button) { [weak mode] in mode?.choose($0) }
+    }
+
+    private func openModels() {
+        let model = composer.model
+        open(model.items, over: model.button, trailing: true) { [weak model] in model?.choose($0) }
+    }
+
+    /// A foot control's list (the modes, the models) over its `button`, in place of the / list;
+    /// pressed while it shows, it goes. The one in force is highlighted when the keys pressed the
+    /// control. `trailing`, the control ends its row, and the list ends where it does.
+    private func open(_ items: [Picker.Item], over button: SailButton, trailing: Bool = false, choose: @escaping @MainActor (Int) -> Void) {
+        guard picker.anchor !== button else { return picker.close() }
         slashClosed = composer.text
-        picker.open(mode.items, from: mode.button, withKeys: KeyHolder.isFirst(mode.button)) { [weak mode] index in mode?.choose(index) }
+        picker.open(items, from: button, withKeys: KeyHolder.isFirst(button), trailing: trailing, onChoose: choose)
         needsLayout = true
     }
 
-    /// The modes go when they are no longer what the chat offers: a turn opened, or they changed.
-    private func closeStaleModes() {
-        let mode = composer.mode
-        if picker.anchor === mode.button, !mode.button.isEnabled || mode.items != picker.list.items { picker.close() }
+    /// A foot control's list goes when it is no longer what the chat offers: a turn opened, or it
+    /// changed.
+    private func closeStale(_ items: [Picker.Item], over button: SailButton) {
+        if picker.anchor === button, !button.isEnabled || items != picker.list.items { picker.close() }
     }
 
     /// However the picker closed, the / list stays closed until the draft changes.
@@ -376,8 +389,10 @@ final class ChatPane: NSView, CardHost {
         let box = conversation.box
         composer.show(box.offers, placeholder: box.placeholder, answering: box.answering, queued: box.queued, line: box.line.map { ($0.words, ink.tint($0.tone), $0.tip) }, ended: box.ended, holds: box.attached, waits: box.waits)
         composer.attached.show(conversation.attachments?.chips ?? [])
-        composer.mode.show(conversation.modes, mode: conversation.mode, changes: box.offers.changesMode, unread: conversation.modesUnread)
-        closeStaleModes()
+        composer.mode.show(conversation.modes, mode: conversation.mode, changes: box.offers.changes, unread: conversation.modesUnread)
+        composer.model.show(conversation.modelControl)
+        closeStale(composer.mode.items, over: composer.mode.button)
+        closeStale(composer.model.items, over: composer.model.button)
         listSkills()
     }
 

@@ -8,7 +8,10 @@ import SailLook
 /// never the accent's edge or a halo, focused or not (the caret keeps the accent); a field that
 /// grows to eight lines and then scrolls, ⏎ sending and ⇧⏎ a new line (never while an input method
 /// is composing); along its foot the mode control at the start, its words starting where the
-/// field's do, shown only where it fits whole, and at the end Send, an arrow up: the one
+/// field's do, shown only where it fits whole; the model control before Send and Stop, its name
+/// cut at its end to the room the mode control leaves it, and gone only where even a cut name
+/// cannot stand or the mode control does not fit, which it gives way to; and at the end Send, an
+/// arrow up: the one
 /// primary while there is something to send, neutral and dimmed while there is not, Queue while a
 /// turn is open, secondary while a card waits, whose button is then the one primary; Stop (⌘.), a
 /// neutral square of Send's size, before it while a turn is open, turning once asked; mirrored
@@ -25,6 +28,8 @@ final class ComposerView: NSView {
     static let bar = edge + ButtonSize.small.height + Look.Space.xs
     /// Its foot's buttons: small, so near the box's edge they follow its corner.
     static let control = ButtonSize.small.rounded(Look.Corner.inside(Look.Corner.surface, inset: edge))
+    /// The least room the model control's name is read in, cut: a few letters and the mark of the cut.
+    static let leastName = 40.0
     /// The margin the composer keeps around its box.
     static let room = ConversationMeasure.composer.room
     /// Under the line above the box, as far as the working line's words end above it.
@@ -38,6 +43,7 @@ final class ComposerView: NSView {
     let send: SailButton
     let stop: SailButton
     let mode: ModeMenu
+    let model: ModelMenu
     /// The line above it: a refusal, a message that may have been sent, Reconnecting; or, ended,
     /// what stands in its place.
     let notice = Words.wrapping(copyable: true)
@@ -81,6 +87,7 @@ final class ComposerView: NSView {
         send = SailButton(icon: .up, label: "Send", kind: .primary, size: Self.control, look: ink.look, target: nil, action: nil)
         stop = SailButton(icon: .stop, label: "Stop", kind: .secondary, size: Self.control, look: ink.look, target: nil, action: nil)
         mode = ModeMenu(ink: ink)
+        model = ModelMenu(ink: ink)
         attached = AttachedChips(look: ink.look)
         super.init(frame: .zero)
         waiting.font = .interface(.small)
@@ -114,7 +121,7 @@ final class ComposerView: NSView {
         addSubview(raised)
         addSubview(notice)
         addSubview(box)
-        for view in [attached, fieldScroll, placeholder, mode.button, waiting, stop, send] as [NSView] {
+        for view in [attached, fieldScroll, placeholder, mode.button, waiting, model.button, stop, send] as [NSView] {
             box.addSubview(view)
         }
     }
@@ -234,8 +241,11 @@ final class ComposerView: NSView {
         return y + boxHeight + Self.foot
     }
 
-    /// The foot's buttons, Send at the end and the mode control at the start, its words where the
-    /// field's start: a small quiet button's words sit its padding inside its edge.
+    /// The foot's buttons, Send at the end, the model control before it and the mode control at the
+    /// start, its words where the field's start: a small quiet button's words sit its padding
+    /// inside its edge. The model control takes the room the mode control leaves, its name cut to
+    /// it; where that is less than a cut name stands in it goes, and the mode stays: the mode says
+    /// what the agent does without asking.
     private func layoutBar(width: Double, top: Double) {
         let middle = top + Self.bar + Look.hairline - Self.edge - ButtonSize.small.height / 2
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
@@ -256,6 +266,13 @@ final class ComposerView: NSView {
             trailing -= Look.Space.s
         }
         let leading = Self.inset.x - ButtonSize.small.padding - Look.hairline
+        let modeEnd = mode.shows ? leading + Double(mode.button.intrinsicContentSize.width) + Look.Space.s : leading
+        model.button.widest = max(0, trailing - modeEnd)
+        model.button.isHidden = !model.shows || trailing - modeEnd < Self.control.width(label: Self.leastName, mark: false, hint: ButtonSize.chevron)
+        if !model.button.isHidden {
+            trailing -= Double(model.button.intrinsicContentSize.width)
+            place(model.button, at: trailing)
+        }
         mode.button.isHidden = !mode.shows || leading + Double(mode.button.intrinsicContentSize.width) > trailing - Look.Space.s
         if !mode.button.isHidden { place(mode.button, at: leading) }
     }

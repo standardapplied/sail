@@ -68,15 +68,43 @@ public enum Way: String, Codable, Hashable, Sendable {
     case signIn, key
 }
 
+/// A harness's models as a person's chats last heard them listed for their sign-in, and the one
+/// the person last chose: what a new chat lists and opens on before its own process listed any.
+public struct ModelMemory: Codable, Equatable, Sendable {
+    public private(set) var listed: [ChatItem.Model]
+    public private(set) var chosen: String?
+
+    public init(listed: [ChatItem.Model] = [], chosen: String? = nil) {
+        self.listed = listed
+        self.chosen = chosen
+    }
+
+    /// The person's choice while the harness still lists it.
+    public var choice: String? {
+        listed.contains { $0.name == chosen } ? chosen : nil
+    }
+
+    public mutating func list(_ models: [ChatItem.Model]) {
+        listed = models
+    }
+
+    public mutating func choose(_ name: String) {
+        chosen = name
+    }
+}
+
 /// What a person last started, per harness the mode, the way in and the form chosen, the last
-/// start whole, which the row's menu names and starts again, and whether the kind opened last was
-/// the Shell. Kept by the app between launches.
+/// start whole, which the row's menu names and starts again, whether the kind opened last was
+/// the Shell, and per harness the models it listed and the one chosen. Kept by the app between
+/// launches.
 public struct ModeMemory: Codable, Equatable, Sendable {
     public private(set) var modes: [String: String]
     public private(set) var ways: [String: Way]
     public private(set) var last: AgentStart?
     public private(set) var shellLast: Bool
     public private(set) var forms: [String: SessionForm]
+    /// Absent from a memory kept before a chat chose its model.
+    public private(set) var models: [String: ModelMemory]?
 
     public init(
         modes: [String: String] = [:], ways: [String: Way] = [:], last: AgentStart? = nil, shellLast: Bool = false,
@@ -103,7 +131,17 @@ public struct ModeMemory: Codable, Equatable, Sendable {
     /// These starts with the last harness as the kind last opened: what the row's quick item, which
     /// names that harness, opens at.
     public var atLastHarness: ModeMemory {
-        ModeMemory(modes: modes, ways: ways, last: last, forms: forms)
+        var memory = self
+        memory.shellLast = false
+        return memory
+    }
+
+    public func models(of harness: String) -> ModelMemory {
+        models?[harness] ?? ModelMemory()
+    }
+
+    public mutating func remember(_ listed: ModelMemory, of harness: String) {
+        models = (models ?? [:]).merging([harness: listed]) { $1 }
     }
 
     /// `way` chosen for `harness` without a start: storing a key chooses it.

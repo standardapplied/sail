@@ -29,6 +29,8 @@ public struct ChatModel: Sendable {
     /// Why the harness did not take the model last asked for, in its words, until another is asked
     /// for or a message said.
     public private(set) var modelRefused: String?
+    /// The model the log last said the chat is on by a choice, whoever made it.
+    public private(set) var modelChosen: String?
     /// The last turn was begun by the agent itself, not by a message of the person's.
     public private(set) var selfStarted = false
     public private(set) var session: ChatItem.Session?
@@ -118,12 +120,12 @@ public struct ChatModel: Sendable {
     }
 
     public var composer: Composer {
-        guard !ended, gone == nil else { return Composer(verb: nil, stop: nil, changesMode: false) }
+        guard !ended, gone == nil else { return Composer(verb: nil, stop: nil, changes: false) }
         let unanswerable = held.contains { request(at: $0)?.asked == .unreadable }
         return Composer(
             verb: unanswerable ? nil : turnOpen ? .queue : .send,
             stop: turnOpen ? stopping ? .stopping : .stop : nil,
-            changesMode: !turnOpen)
+            changes: !turnOpen)
     }
 
     public func request(_ id: String) -> Request? {
@@ -280,6 +282,7 @@ public struct ChatModel: Sendable {
         case let .modelChanged(changed):
             modelsAsked.settle()
             model = changed.model
+            modelChosen = changed.model
         case let .models(listed): models = listed.models
         case let .refused(refused):
             if modelsAsked.refuse(refused.id, &model) {
@@ -394,7 +397,8 @@ public struct ChatModel: Sendable {
 }
 
 /// What the composer offers: Send while no turn is open, Queue while one is; Stop while one is,
-/// then stopping until it closes; the mode only between turns; nothing once the chat ended, and
+/// then stopping until it closes; the mode and the model only between turns (`changes`); nothing
+/// once the chat ended, and
 /// only Stop while a request this app cannot read is held.
 public struct Composer: Equatable, Sendable {
     public enum Verb: Equatable, Sendable { case send, queue }
@@ -402,7 +406,7 @@ public struct Composer: Equatable, Sendable {
 
     public let verb: Verb?
     public let stop: Stop?
-    public let changesMode: Bool
+    public let changes: Bool
 }
 
 extension Workbench {
