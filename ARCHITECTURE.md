@@ -4688,7 +4688,7 @@ installs (`login`, `{name, kind}`, never answered with its value; none when they
 which is no refusal: the harness's own sign-in is the other way in), with `inside` true and
 `sign_in`, the harness's own sign-in (`Harness.signIn`, a `SignIn`): its `name` ("Your Claude
 account", "Your ChatGPT account"), `how` it goes (the one line the New Session panel says), `more`,
-what a person must do first that the line cannot hold, said behind the panel's Learn more and only
+what a person must do first that the line cannot hold, said on a plain line under it and only
 where there is something (Codex: turning on device code sign-in in ChatGPT), and `signed_in`,
 whether the workspace holds it, only where the ask says `?sign_ins=true`: the answer without it,
 the one New session opens on, runs nothing in the workspace, since reading the sign-ins costs each

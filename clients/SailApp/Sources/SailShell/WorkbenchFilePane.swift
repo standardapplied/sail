@@ -197,14 +197,14 @@ extension WorkbenchView {
         guard give > 0 else {
             pane.isHidden = !view.filePaneInFront
             view.fileDivider.isHidden = true
-            let frame = clear(NSRect(x: 0, y: 0, width: width, height: height), of: tab.id)
+            let frame = NSRect(x: 0, y: 0, width: width, height: height)
             if pane.frame != frame { pane.frame = frame }
             return
         }
         pane.isHidden = false
         view.fileDivider.isHidden = view.fileSlide != nil
         let paneWidth = give - DividerLine.width, edge = width - give + held
-        let paneFrame = clear(NSRect(x: rightToLeft ? -held : edge + DividerLine.width, y: 0, width: paneWidth, height: height), of: tab.id)
+        let paneFrame = NSRect(x: rightToLeft ? -held : edge + DividerLine.width, y: 0, width: paneWidth, height: height)
         let dividerFrame = NSRect(x: rightToLeft ? give - held - DividerLine.width : edge, y: 0, width: DividerLine.width, height: height)
         if pane.frame != paneFrame { pane.frame = paneFrame }
         if view.fileDivider.frame != dividerFrame { view.fileDivider.frame = dividerFrame }

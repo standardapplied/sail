@@ -65,7 +65,7 @@ import Testing
         #expect(bench.status.line == StatusStrip.Line(words: "Uploaded my shot.png (412 KB) to dock"))
         #expect(pane.terminal.grid == grid && pane.terminal.frame == frame, "the upload resized the terminal")
         await waits.end(FilesDropTests.said)
-        #expect(await RunnerTabTests.until { bench.status.isHidden })
+        #expect(await RunnerTabTests.until { bench.status.line == nil })
         _ = shell
     }
 
@@ -160,7 +160,7 @@ import Testing
             pasted(flavors)
             #expect(bench.status.line == Self.nothing, "\(flavors.map(\.0.rawValue))")
             bench.dropClosed()
-            #expect(bench.status.isHidden)
+            #expect(bench.status.line == nil)
         }
         #expect(door.dropped.isEmpty && Self.typed(door).isEmpty)
         pasted([(.rtf, rtf)])
@@ -279,7 +279,7 @@ import Testing
         #expect(bench.status.line == StatusStrip.Line(words: "Take the keyboard to paste files.", wrong: true, closes: true))
         #expect(door.dropped.isEmpty && Self.typed(door).isEmpty && pane.taken == 0)
         bench.dropClosed()
-        #expect(bench.status.isHidden)
+        #expect(bench.status.line == nil)
         _ = shell
     }
 
@@ -316,7 +316,7 @@ import Testing
         try #require(await RunnerTabTests.until(10) { paused.reached && bench.status.line?.action == "Stop" }, "said \(bench.status.line?.words ?? "nothing")")
         bench.dropActed()
         paused.go()
-        try #require(await RunnerTabTests.until(10) { bench.status.isHidden && door.dropped.contains("cancel") }, "door \(door.dropped)")
+        try #require(await RunnerTabTests.until(10) { bench.status.line == nil && door.dropped.contains("cancel") }, "door \(door.dropped)")
         #expect(Self.typed(door).isEmpty && door.file("/drops/\(Self.session)/1-big.bin") == nil)
         _ = shell
     }
@@ -335,7 +335,7 @@ import Testing
         #expect(pane.take(Self.files(["/tmp/a b.png", "/tmp/c.png"]), dropped: true))
         try #require(await RunnerTabTests.until(10) { !door.typed(into: pane.name).isEmpty }, "nothing was typed; inert \(pane.terminal.inert), said \(pane.status.says ?? "nothing")")
         #expect(String(decoding: door.typed(into: pane.name), as: UTF8.self) == "/tmp/a\\ b.png /tmp/c.png ")
-        #expect(asked == 0 && bench.status.isHidden, "a terminal of this Mac asked for an upload")
+        #expect(asked == 0 && bench.status.line == nil, "a terminal of this Mac asked for an upload")
         let image = Self.board([(.png, try Self.png())])
         #expect(pane.take(image) && asked == 0 && bench.status.line == Self.nothing)
         #expect(pane.terminal.pasteTypes == [.string, .rtf, .fileURL])

@@ -152,9 +152,6 @@ public struct NewSession: Equatable, Sendable {
     public private(set) var filter = ""
     /// The row chosen before typing narrowed the rows, chosen again once it is erased.
     private var unfiltered: Choice?
-    /// Learn more was asked: what a person must do first is said in its place, for every harness
-    /// while the panel is open.
-    public private(set) var more = false
     private var modes: [String: String]
     private var ways: [String: Way]
     private var forms: [String: SessionForm]
@@ -309,10 +306,6 @@ public struct NewSession: Equatable, Sendable {
         chosen = all[max(0, min(all.count - 1, at + step))]
     }
 
-    public mutating func openMore() {
-        more = true
-    }
-
     /// Chooses `form` for the chosen harness when it may be chosen; anything else is ignored.
     public mutating func choose(form: SessionForm) {
         guard case let .harness(harness) = chosen, forms(of: harness).contains(form) else { return }
@@ -449,8 +442,8 @@ public enum NewSessionWords {
     public static func formsShown(_ forms: [SessionForm]) -> [SessionForm] {
         forms.filter { $0 == .chat } + forms.filter { $0 != .chat }
     }
-    /// What VoiceOver hears as the Mode pop-up's name where the chosen mode is risky; the words under
-    /// it, after the warning mark, say why.
+    /// What VoiceOver hears as the Mode pop-up's name where the mode chosen in it is risky; the
+    /// words under it say why.
     public static let modeWarning = "Mode, warning"
     public static let signIn = "Sign in"
     public static let storeKey = "Store a Key"
@@ -479,13 +472,13 @@ public enum NewSessionWords {
     }
 
     public static let signedIn = "Already signed in."
-    public static let learnMore = "Learn more"
 
-    /// What a person must do first, behind Learn more under Sign in's line: the server's `more`, on
-    /// the harness's own sign-in where the workspace may not hold it yet; nil otherwise.
-    public static func more(_ offer: AgentOffer, way: Way) -> String? {
-        guard let signIn = offer.signIn, way == .signIn, signIn.signedIn != true else { return nil }
-        return signIn.moreSaid
+    /// Sign in's words, a line each: ``signInHelp(_:way:form:)`` and, where the workspace may not
+    /// hold the harness's own sign-in yet, what a person must do first (the server's `more`;
+    /// Codex: turning device code sign-in on in ChatGPT), said at once and never behind a link.
+    public static func signInLines(_ offer: AgentOffer, way: Way, form: SessionForm = .terminal) -> [String] {
+        guard let help = signInHelp(offer, way: way, form: form) else { return [] }
+        return [help] + (offer.signIn?.signedIn == true ? [] : [offer.signIn?.moreSaid].compactMap(\.self))
     }
 
     /// The person's default key of `offer`: the kind's label and its name, nil with none.

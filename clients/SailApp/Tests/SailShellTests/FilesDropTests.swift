@@ -266,7 +266,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
         let paused = DropPause(door), docs = Self.root + "/docs"
         panel.drop(files: [file.path], into: docs)
-        #expect(bench.status.isHidden && view.frame == whole, "the strip shows before a drop has run 300 ms")
+        #expect(bench.status.line == nil && view.frame == whole, "the strip shows before a drop has run 300 ms")
         await waits.end(Self.quiet)
         try #require(await RunnerTabTests.until(10) { paused.reached && bench.status.line?.words.hasPrefix("Copying 1 of") == true }, "said: \(bench.status.line?.words ?? "nothing")")
         #expect(bench.status.line == StatusStrip.Line(words: "Copying 1 of 1 to docs · 0 bytes of 600 KB", progress: 0, action: "Stop"))
@@ -279,39 +279,75 @@ import Testing
         try #require(await RunnerTabTests.until(10) { panel.tree.rows.contains { $0.path == landed } }, "the row never arrived: \(panel.tree.rows.map(\.name))")
         #expect(!panel.shownNew.contains(landed) && door.file(docs + "/big.bin")?.count == 600 << 10)
         await waits.end(Self.said)
-        #expect(await RunnerTabTests.until { bench.status.isHidden } && view.frame == whole, "the strip stayed: \(bench.status.line?.words ?? "")")
+        #expect(await RunnerTabTests.until { bench.status.line == nil } && view.frame == whole, "the strip stayed: \(bench.status.line?.words ?? "")")
         _ = shell
     }
 
-    /// The strip floats: the tab, its terminal and the terminal's grid stand as they did before a
-    /// drop is said, while it is and once it is not, so a program in the terminal is never resized
-    /// by a drop; the files panel ends above it while it shows. A click on it is its own, a click
-    /// above it the content's.
+    /// The kinds of view laid out since `before`.
+    static func laidOut(since before: [ObjectIdentifier: (kind: NSView.Type, passes: Int)]) -> Set<String> {
+        Set(LayoutPasses.ran.filter { $0.value.passes > (before[$0.key]?.passes ?? 0) }.map { "\($0.value.kind)" })
+    }
+
+    /// The strip's own views: all that is laid out as it comes, changes and goes.
+    static let stripsOwn: Set<String> = ["StatusStrip", "ShadowView", "ProgressLine", "SailButton"]
+
+    /// The kinds laid out by the strip alone: a refusal said and closed with nothing else changing,
+    /// in one turn of the main thread, the window laid out whole before, between and after. A drop
+    /// that runs also changes what is under the strip (a file lands and the tree lists it, a file
+    /// opens and its tabs are laid out), at a moment the machine chooses, so its passes cannot say
+    /// which change laid a view out; here only the strip changes.
+    static func laidOutByTheStripAlone(in bench: WorkbenchView) throws -> Set<String> {
+        let tab = try #require(bench.model.selectedTab)
+        func settle() {
+            bench.window?.layoutIfNeeded()
+            bench.layoutSubtreeIfNeeded()
+        }
+        try #require(bench.status.line == nil, "the strip already says \(bench.status.line?.words ?? "")")
+        settle()
+        let passes = LayoutPasses.ran
+        bench.drops(of: tab.id).refuse("No room.")
+        settle()
+        try #require(bench.status.line?.closes == true && !bench.status.isHidden, "the refusal was not said")
+        bench.dropClosed()
+        bench.status.settle()
+        settle()
+        try #require(bench.status.line == nil && bench.status.isHidden, "the strip did not go")
+        return laidOut(since: passes)
+    }
+
+    /// The strip floats: the tab, its terminal, the terminal's grid and the files panel stand as
+    /// they did before a drop is said, while it is and once it is not, none of them laid out by it,
+    /// so nothing under it moves and a program in the terminal is never resized by a drop. It
+    /// comes and goes fading with its shadow. A click on it is its own, a click above it the
+    /// content's.
     @Test func theStripFloatsOverContentThatNeverMovesAndTakesOnlyItsOwnClicks() async throws {
         let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
         let (shell, bench, panel) = try await Self.bench(door, waits)
         let tab = try #require(bench.model.selectedTab), view = try #require(bench.tabViews[tab.id]), pane = try #require(bench.panes[tab.focused])
+        let motion = Motion.shared, was = motion.reduced
+        motion.reduced = false
+        defer { motion.reduced = was }
         func stands() -> [NSRect] {
             bench.layoutSubtreeIfNeeded()
-            return [view.frame, pane.frame, pane.terminal.frame]
+            return [view.frame, pane.frame, pane.terminal.frame, panel.frame, panel.list.frame]
         }
         func hit(_ x: Double, _ y: Double) -> NSView? {
             bench.hitTest(bench.superview?.convert(NSPoint(x: x, y: y), from: bench) ?? NSPoint(x: x, y: y))
         }
-        let before = stands(), grid = pane.terminal.grid, whole = panel.frame
+        let before = stands(), grid = pane.terminal.grid, alone = try Self.laidOutByTheStripAlone(in: bench)
+        #expect(alone.isSubset(of: Self.stripsOwn), "the strip alone, said and closed with nothing else changing, laid out \(alone.subtracting(Self.stripsOwn).sorted())")
         let paused = DropPause(door)
         panel.drop(files: [try Self.scratch("big.bin", [UInt8](repeating: 5, count: DropPause.unsent)).path], into: "")
         await waits.end(Self.quiet)
         try #require(await RunnerTabTests.until(10) { paused.reached && bench.status.line?.action == "Stop" }, "said: \(bench.status.line?.words ?? "nothing")")
         #expect(stands() == before && pane.terminal.grid == grid, "the strip moved the content: \(stands()) from \(before), grid \(String(describing: pane.terminal.grid)) from \(String(describing: grid))")
+        #expect(bench.status.layer?.frame == bench.status.frame, "the strip's layer does not stand where the strip does, so its rise is not from its foot")
         let strip = bench.status.frame, stop = bench.status.action
         #expect(strip == NSRect(x: view.frame.minX, y: view.frame.maxY - StatusStrip.height, width: view.frame.width, height: StatusStrip.height), "the strip stands at \(strip) over \(view.frame)")
         let order = bench.subviews, above = try #require(order.firstIndex(of: bench.status)), under = try #require(order.firstIndex(of: view))
         #expect(above > under, "the strip is under the tab's content")
-        let foot = Double(view.convert(strip, from: bench).minY), last = panel.list.rect(ofRow: panel.list.numberOfRows - 1)
-        #expect(Double(panel.frame.maxY) == foot && panel.frame.minY == whole.minY && pane.frame.maxY > panel.frame.maxY, "the files panel stands at \(panel.frame) under a strip at \(foot)")
-        #expect(Double(view.convert(last, from: panel.list).maxY) <= foot, "the tree's last row is under the strip")
-        #expect(order.firstIndex(of: bench.statusShadow) == above - 1 && bench.statusShadow.frame == strip && !bench.statusShadow.isHidden && bench.statusShadow.depth == .raised, "the strip casts no raised shadow")
+        let shadow = bench.status.raised
+        #expect(order.firstIndex(of: shadow) == above - 1 && shadow.frame == strip && !shadow.isHidden && shadow.depth == .raised, "the strip casts no raised shadow")
         let onStop = bench.convert(NSPoint(x: stop.bounds.midX, y: stop.bounds.midY), from: stop)
         let overTerminal = Double(bench.convert(NSPoint(x: pane.bounds.midX, y: 0), from: pane).x), overPanel = Double(bench.convert(NSPoint(x: panel.bounds.midX, y: 0), from: panel).x)
         #expect(hit(Double(onStop.x), Double(onStop.y))?.isDescendant(of: stop) == true, "a click on Stop reaches \(String(describing: hit(Double(onStop.x), Double(onStop.y))))")
@@ -319,9 +355,10 @@ import Testing
         #expect(hit(overTerminal, Double(strip.minY) - 2)?.isDescendant(of: pane) == true, "a click above the strip reaches \(String(describing: hit(overTerminal, Double(strip.minY) - 2)))")
         stop.performClick(nil)
         paused.go()
-        try #require(await RunnerTabTests.until(10) { bench.status.isHidden && door.dropped.last == "cancel" }, "said: \(bench.status.line?.words ?? "nothing")")
+        try #require(await RunnerTabTests.until(10) { bench.status.line == nil && door.dropped.last == "cancel" }, "said: \(bench.status.line?.words ?? "nothing")")
+        bench.status.settle()
         #expect(stands() == before && pane.terminal.grid == grid, "the strip going moved the content: \(stands()) from \(before)")
-        #expect(hit(overTerminal, Double(strip.midY))?.isDescendant(of: pane) == true && bench.statusShadow.isHidden && panel.frame == whole, "a strip that went still takes clicks, or left its shadow or the files panel short: \(panel.frame)")
+        #expect(bench.status.line == nil && hit(overTerminal, Double(strip.midY))?.isDescendant(of: pane) == true && shadow.isHidden, "a strip that went still takes clicks, or left its shadow")
         _ = shell
     }
 
@@ -335,18 +372,24 @@ import Testing
         return (bench.status.frame, Double(view.convert(bench.status.frame, from: bench).minY))
     }
 
-    /// An open file under the strip ends above it, so its last line can be scrolled clear, and is
-    /// whole again once the strip goes.
-    @Test func anOpenFileEndsAboveTheStrip() async throws {
+    /// An open file and the tree beside it stand whole under the strip, at the tab's foot, as
+    /// they did before it and do after: neither is framed or laid out by it.
+    @Test func anOpenFileAndTheTreeStandWholeUnderTheStrip() async throws {
         let (door, shell, bench, panel, pane) = try await FilePaneTests.opened(Array("let tide = 1\n".utf8))
+        let view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
+        view.fileSlide?.finish()
+        try #require(await RunnerTabTests.until(10) { pane.editor.isEditable }, "the file never came whole")
         bench.layoutSubtreeIfNeeded()
         let whole = pane.frame, beside = panel.frame
-        let (_, foot) = try await Self.failedDrop(in: bench)
-        #expect(Double(pane.frame.maxY) == foot && pane.frame.minY == whole.minY && Double(whole.maxY) == foot + StatusStrip.height, "the file stands at \(pane.frame) of \(whole) under a strip at \(foot)")
-        #expect(Double(panel.frame.maxY) == foot && panel.frame.minY == beside.minY, "the files panel stands at \(panel.frame) of \(beside)")
+        let (strip, foot) = try await Self.failedDrop(in: bench)
+        #expect(pane.frame == whole && panel.frame == beside && foot + StatusStrip.height == Double(view.bounds.maxY), "under a strip at \(strip) the file stands at \(pane.frame) of \(whole), the tree at \(panel.frame) of \(beside)")
         bench.dropClosed()
+        bench.status.settle()
         bench.layoutSubtreeIfNeeded()
-        #expect(bench.status.isHidden && pane.frame == whole && panel.frame == beside, "the file stayed short: \(pane.frame)")
+        #expect(bench.status.line == nil && pane.frame == whole && panel.frame == beside, "the strip going moved the file or the tree: \(pane.frame), \(panel.frame)")
+        let alone = try Self.laidOutByTheStripAlone(in: bench)
+        #expect(alone.isSubset(of: Self.stripsOwn), "over an open file the strip alone, said and closed with nothing else changing, laid out \(alone.subtracting(Self.stripsOwn).sorted())")
+        #expect(pane.frame == whole && panel.frame == beside)
         _ = (door, shell)
     }
 
@@ -366,7 +409,7 @@ import Testing
         bench.apply()
         #expect(bench.model.selectedTab?.id != first.id && bench.tabDrops[first.id]?.said == nil)
         try #require(await RunnerTabTests.until(10) { bench.tabDrops[first.id]?.said?.kind == .failed(again: true) }, "the drop never failed: \(door.dropped)")
-        #expect(bench.status.isHidden, "another tab says this tab's failure: \(bench.status.line?.words ?? "")")
+        #expect(bench.status.line == nil, "another tab says this tab's failure: \(bench.status.line?.words ?? "")")
         bench.model.select(first.id)
         bench.apply()
         #expect(!bench.status.isHidden && bench.status.line == refusal, "the failure was gone when its tab came back: \(bench.status.line?.words ?? "nothing")")
@@ -388,7 +431,7 @@ import Testing
         await waits.end(Self.quiet)
         try #require(await RunnerTabTests.until(10) { door.dropped.count { $0 == "begin" } == 2 && bench.status.line == refusal })
         bench.status.close.performClick(nil)
-        #expect(bench.status.isHidden && door.file(Self.root + "/notes.txt") == nil)
+        #expect(bench.status.line == nil && door.file(Self.root + "/notes.txt") == nil)
         panel.drop(files: [file.path], into: "")
         try #require(await RunnerTabTests.until(10) { door.file(Self.root + "/notes.txt") == [1, 2, 3] && panel.tree.rows.contains { $0.name == "notes.txt" } })
         let paused = DropPause(door)
@@ -398,7 +441,7 @@ import Testing
         try #require(await RunnerTabTests.until(10) { paused.reached && bench.status.line?.action == "Stop" })
         bench.status.action.performClick(nil)
         paused.go()
-        try #require(await RunnerTabTests.until(10) { bench.status.isHidden && door.dropped.last == "cancel" }, "said: \(bench.status.line?.words ?? "nothing"), door: \(door.dropped.suffix(3))")
+        try #require(await RunnerTabTests.until(10) { bench.status.line == nil && door.dropped.last == "cancel" }, "said: \(bench.status.line?.words ?? "nothing"), door: \(door.dropped.suffix(3))")
         #expect(door.file(Self.root + "/big.bin") == nil && door.dropsHeld == 0)
         _ = shell
     }
@@ -429,7 +472,7 @@ import Testing
         bench.status.action.sendAction(bench.status.action.action, to: bench.status.action.target)
         #expect(shown == [[folder.appending(path: "notes.md").path]])
         await waits.end(Self.said)
-        #expect(await RunnerTabTests.until { bench.status.isHidden }, "the strip stayed: \(bench.status.line?.words ?? "")")
+        #expect(await RunnerTabTests.until { bench.status.line == nil }, "the strip stayed: \(bench.status.line?.words ?? "")")
         door.beforeRead { _ in door.dropFiles() }
         download.run()
         let lost = StatusStrip.Line(words: "Lost dock while downloading.", wrong: true, action: "Try Again", closes: true)
@@ -508,13 +551,13 @@ import Testing
         bench.makeView(try #require(bench.model.panes[id]), start: .attach, points: 15)
         bench.apply()
         let second = try #require(bench.model.selectedTab)
-        #expect(second.id != first.id && bench.status.isHidden && bench.tabViews[second.id]?.frame.height == bench.room.height, "another tab shows this tab's drop")
+        #expect(second.id != first.id && bench.status.line == nil && bench.tabViews[second.id]?.frame.height == bench.room.height, "another tab shows this tab's drop")
         bench.model.select(first.id)
         bench.apply()
         #expect(bench.status.line?.action == "Stop")
         bench.model.close(pane)
         bench.apply()
-        #expect(bench.tabDrops[first.id] == nil && bench.status.isHidden)
+        #expect(bench.tabDrops[first.id] == nil && bench.status.line == nil)
         paused.go()
         #expect(await RunnerTabTests.until(10) { door.dropped.last == "cancel" }, "the closed tab's drop ran on: \(door.dropped.suffix(3))")
         _ = shell

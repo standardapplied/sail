@@ -129,11 +129,10 @@ import Testing
         var quick = NewSession(try Self.agents("workspace-agents-dock-quick"), memory: ModeMemory())
         #expect(quick.agents.offered.allSatisfy { $0.signIn?.signedIn == nil }, "the quick answer said a sign-in")
         quick.choose(.harness("codex"))
-        quick.openMore()
         let codex = try #require(quick.offer("codex"))
         #expect(NewSessionWords.signInHelp(codex, way: .signIn) == "Choose “Sign in with Device Code” when it starts.")
         let read = quick.reading(try Self.agents("workspace-agents-dock"))
-        #expect(read.chosen == .harness("codex") && read.more && read.memory == quick.memory)
+        #expect(read.chosen == .harness("codex") && read.memory == quick.memory)
         #expect(NewSessionWords.signInHelp(try #require(read.offer("codex")), way: .signIn) == "Already signed in.")
     }
 
@@ -206,7 +205,7 @@ import Testing
         #expect(NewSessionWords.line(offer, way: .key) == "Made-up token “default”" && offer.signIn?.said == "Made Up asks you once.")
         #expect(NewSessionWords.line(offer, way: .signIn) == "GitHub account" && NewSessionWords.way(offer, .signIn) == "GitHub account")
         #expect(NewSessionWords.signInHelp(offer, way: .signIn) == "Made Up asks you once.")
-        #expect(NewSessionWords.signInHelp(offer, way: .key) == nil && NewSessionWords.more(offer, way: .signIn) == "Turn it on first.")
+        #expect(NewSessionWords.signInHelp(offer, way: .key) == nil && NewSessionWords.signInLines(offer, way: .signIn).last == "Turn it on first.")
         #expect(NewSessionWords.primary(panel.readiness) == "Start Made Up" && NewSessionWords.monogram(offer.display) == "Ma")
         #expect(panel.start()?.wire == SessionAgent(harness: "made-up", mode: offer.modeDefault, inside: true))
     }
@@ -382,22 +381,16 @@ import Testing
         #expect(codex.modes.count == 1 && NewSessionWords.about(codex, mode: codex.modeDefault) == "Runs everything without asking.")
     }
 
-    /// What a person must do beyond Sign in's line is the server's `more`, behind Learn more: said
-    /// only on the harness's own sign-in where the workspace may not hold it, never on the key, and
-    /// open once asked, for the panel's every harness.
-    @Test func whatAPersonMustDoFirstIsOneClickAway() throws {
+    /// What a person must do beyond Sign in's line is the server's `more`, a line of its own under
+    /// it at once: said only on the harness's own sign-in where the workspace may not hold it,
+    /// never on the key, and by no harness whose server says nothing.
+    @Test func whatAPersonMustDoFirstIsSaidAtOnce() throws {
         let out = try Self.agents("workspace-agents-dock-signed-out"), held = try Self.agents("workspace-agents-dock-signed-in")
         let codex = out.offered[1], claude = out.offered[0]
-        #expect(NewSessionWords.signInHelp(codex, way: .signIn) == "Choose “Sign in with Device Code” when it starts.")
-        #expect(NewSessionWords.more(codex, way: .signIn) == "First turn it on in ChatGPT's security settings.")
-        #expect(NewSessionWords.more(codex, way: .key) == nil, "said on the key")
-        #expect(NewSessionWords.more(claude, way: .signIn) == nil, "said where the server says nothing")
-        #expect(NewSessionWords.more(held.offered[1], way: .signIn) == nil, "said where the workspace holds the sign-in")
-        var panel = NewSession(out, memory: ModeMemory())
-        #expect(!panel.more)
-        panel.openMore()
-        panel.choose(.harness(claude.harness))
-        #expect(panel.more, "choosing another harness closed it")
+        #expect(NewSessionWords.signInLines(codex, way: .signIn) == ["Choose “Sign in with Device Code” when it starts.", "First turn it on in ChatGPT's security settings."])
+        #expect(NewSessionWords.signInLines(codex, way: .key).isEmpty, "said on the key")
+        #expect(NewSessionWords.signInLines(claude, way: .signIn) == ["Sign in with Claude when it starts."], "said where the server says nothing")
+        #expect(NewSessionWords.signInLines(held.offered[1], way: .signIn) == [NewSessionWords.signedIn], "said where the workspace holds the sign-in")
     }
 
     @Test func aRowOnItsKeyNamesTheKindsLabelAndTheKey() throws {

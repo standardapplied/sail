@@ -115,7 +115,7 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 | Float something over the page | Popover | a panel with its own corner and shadow |
 | Ask a question, or take a short form | Sheet | a system alert; a window of your own |
 | Say something while the page still works | Banner | a tinted box |
-| Say how work the person began in a tab is going | StatusStrip, 32, floating over the tab's foot | a bar that resizes a terminal; a banner that stays |
+| Say how work the person began in a tab is going | StatusStrip, 32, floating over the tab's foot | a bar that resizes or moves what is under it; a banner that stays |
 | Stop a pane until something is done | Card over the scrim | |
 | Say there is nothing here | EmptyState | a lone label |
 | Name an icon-only control | Tooltip | the system's tooltip |
@@ -129,7 +129,7 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 
 ### The status strip
 
-`StatusStrip` is one line that floats over the foot of a tab's content, across its width, for work the person began there and that runs on without them (today: files dropped into a workspace's folder, and files or an image dropped or pasted into its terminal). It is a thing over the page: `surface-pop`, a `separator-strong` hairline along its top, `shadow-raised`. A terminal under it is never resized: it keeps its whole frame and is covered at its foot, so a running program is never redrawn by the strip. Everything else under it (a chat, an open file, the Files panel) ends above it while it shows (the tab gives each a shorter frame; what is on screen is the same as an inset), so none of their controls or last rows is covered: the chat box and Send stay whole and clickable. A click on it is its own; a click beside it is the content's. One strip per tab, and it shows only the selected tab's.
+`StatusStrip` is one line that floats over the foot of a tab's content, across its width, for work the person began there and that runs on without them (today: files dropped into a workspace's folder, and files or an image dropped or pasted into its terminal). It is a thing over the page: `surface-pop`, a `separator-strong` hairline along its top, `shadow-raised`. Nothing under it is ever resized, moved or laid out again as it comes and goes: a terminal, an open file and the Files panel keep their whole frames and are covered at their foot. Where a chat shows at the tab's foot the strip stands above the chat box instead, over the foot of the conversation, so the box and Send stay whole and clickable; beside a terminal in a split it stands at that height across the tab. It comes fading in as it rises 2 pt from its foot and leaves the way it came, both over `Look.Timing.fade`, its shadow with it; with reduced motion it is there and gone at once. A click on it is its own; a click beside it is the content's; its buttons do nothing while it leaves. One strip per tab, and it shows only the selected tab's.
 
 | State | Shows | Goes |
 |---|---|---|

@@ -298,6 +298,21 @@ extension Driver {
             let held = bench.setChatDraft(words)
             return (held, held ? "the composer holds “\(words)”" : "no chat in front")
         }
+        if let words = step.chatBoxTakes {
+            guard let box = bench.chatBoxWords else { return (false, "no chat in front shows an empty box") }
+            let before = whereKeysGo
+            guard await click(box, at: NSPoint(x: box.bounds.midX, y: box.bounds.midY)) else { return (false, "the box could not be clicked") }
+            let took = await waitUntil(step.seconds ?? 5) { bench.chatHoldsKeys }
+            if took {
+                for character in words {
+                    key(character)
+                    await Task.yield()
+                }
+            }
+            let typed = await took ? waitUntil(step.seconds ?? 5) { bench.chatDraft == words } : false
+            let said = "before the click, \(before); after it, \(whereKeysGo); the box holds “\(bench.chatDraft ?? "")”"
+            return (bench.setChatDraft("") && typed, said)
+        }
         return nil
     }
 

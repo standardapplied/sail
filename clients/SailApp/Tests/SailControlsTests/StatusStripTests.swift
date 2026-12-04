@@ -41,6 +41,59 @@ import Testing
         #expect(strip.isHidden && strip.line == nil)
     }
 
+    static func moves(_ strip: StatusStrip) -> [CAAnimationGroup?] {
+        [strip.layer, strip.raised.layer].map { $0?.animation(forKey: StatusStrip.moveKey) as? CAAnimationGroup }
+    }
+
+    /// It comes fading in as it rises, with its shadow, over a fade's time; a line after a line
+    /// moves nothing; it leaves the way it came, its last words drawn and its buttons dead until
+    /// it is gone, and only then is it hidden. A line said while it leaves keeps it.
+    @Test func itComesAndGoesFadingWithItsShadowAndNeverPops() throws {
+        let motion = Motion.shared, was = motion.reduced
+        motion.reduced = false
+        defer { motion.reduced = was }
+        let strip = Self.strip(), failed = StatusStrip.Line(words: "No room.", wrong: true, action: "Try Again", closes: true)
+        strip.wantsLayer = true
+        var pressed = 0
+        strip.onAction = { pressed += 1 }
+        strip.onClose = { pressed += 1 }
+        #expect(strip.raised.isHidden && strip.raised.depth == .raised)
+        strip.show(failed)
+        let coming = Self.moves(strip)
+        #expect(!strip.isHidden && !strip.raised.isHidden && coming.allSatisfy { $0?.duration == Look.Timing.fade && $0?.isRemovedOnCompletion == true }, "it came with \(coming)")
+        let paths = coming[0]?.animations?.compactMap { ($0 as? CABasicAnimation)?.keyPath } ?? [], rise = coming[0]?.animations?.last as? CABasicAnimation
+        #expect(paths == ["opacity", "transform.translation.y"] && rise?.fromValue as? Double == StatusStrip.rise && rise?.toValue as? Double == 0, "it comes by \(paths) from \(String(describing: rise?.fromValue))")
+        [strip.layer, strip.raised.layer].forEach { $0?.removeAnimation(forKey: StatusStrip.moveKey) }
+        strip.show(StatusStrip.Line(words: "No room at all.", wrong: true, action: "Try Again", closes: true))
+        #expect(Self.moves(strip) == [nil, nil], "a line after a line moved it")
+        strip.show(nil)
+        let leaving = Self.moves(strip), sink = leaving[0]?.animations?.last as? CABasicAnimation
+        #expect(strip.line == nil && !strip.isHidden && !strip.raised.isHidden && strip.words.string == "No room at all.", "it popped away: hidden \(strip.isHidden), drawing \(strip.words.string)")
+        #expect(leaving.allSatisfy { $0?.duration == Look.Timing.fade && $0?.isRemovedOnCompletion == false } && sink?.toValue as? Double == StatusStrip.rise, "it leaves with \(leaving)")
+        #expect(strip.action.sendAction(strip.action.action, to: strip.action.target) && strip.close.sendAction(strip.close.action, to: strip.close.target) && pressed == 0, "a button pressed while it leaves acted")
+        strip.settle()
+        #expect(strip.isHidden && strip.raised.isHidden && Self.moves(strip) == [nil, nil] && strip.words.string.isEmpty)
+        strip.show(failed)
+        strip.show(nil)
+        strip.show(failed)
+        strip.settle()
+        #expect(!strip.isHidden && !strip.raised.isHidden && Self.moves(strip).allSatisfy { $0?.isRemovedOnCompletion == true }, "the end of a leaving it came back from hid it or stopped its coming")
+        #expect(strip.action.sendAction(strip.action.action, to: strip.action.target) && pressed == 1)
+    }
+
+    /// With motion reduced nothing moves: it is there, and gone, at once.
+    @Test func withMotionReducedItIsThereAndGoneAtOnce() {
+        let motion = Motion.shared, was = motion.reduced
+        motion.reduced = true
+        defer { motion.reduced = was }
+        let strip = Self.strip()
+        strip.wantsLayer = true
+        strip.show(StatusStrip.Line(words: "Copied 12 items to docs"))
+        #expect(!strip.isHidden && !strip.raised.isHidden && Self.moves(strip) == [nil, nil])
+        strip.show(nil)
+        #expect(strip.isHidden && strip.raised.isHidden && Self.moves(strip) == [nil, nil])
+    }
+
     @Test func itsButtonsSayWhichWasPressed() {
         let strip = Self.strip()
         var pressed: [String] = []
@@ -60,7 +113,7 @@ import Testing
         let line = try #require(strip.progress)
         line.layout()
         #expect(line.ink == SpinnerInk.working(.dark).arc && abs(Double(line.bar.bounds.width) - 200) < 0.5, "the line kept the old look, or lost its share")
-        #expect(strip.action.look == .dark && strip.close.look == .dark && Self.ink(strip) == NSColor(Look.dark.textSecondary))
+        #expect(strip.action.look == .dark && strip.close.look == .dark && strip.raised.look == .dark && Self.ink(strip) == NSColor(Look.dark.textSecondary))
         #expect(strip.line?.action == "Stop" && !strip.isHidden)
     }
 

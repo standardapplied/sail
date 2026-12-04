@@ -505,7 +505,11 @@ import Testing
         let value = try #require(panel.view.modeValue), signIn = try #require(panel.view.signIn)
         #expect(value.attributedStringValue.length > 0 && value.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(view.look.text) && !value.isSelectable, "the value is not said in ink")
         #expect(abs(value.frame.minX - signIn.frame.insetBy(dx: Look.controlRoom, dy: Look.controlRoom).minX) < 0.5, "the value does not stand where Sign in's pop-up does")
-        #expect(panel.view.words.contains("Runs everything without asking.") && panel.view.primary?.title == "Start Codex CLI")
+        #expect(!panel.view.words.contains("Runs everything without asking.") && panel.view.warned == nil && panel.view.primary?.title == "Start Codex CLI", "a mode that cannot be chosen says words under it: \(panel.view.words)")
+        let label = try #require(WorkspacesViewTests.found(NSTextField.self, in: panel.view).first { $0.stringValue == NewSessionWords.mode })
+        #expect(abs(label.frame.midY - value.frame.midY) < 0.5, "Mode's value at \(value.frame) is off its label's line at \(label.frame)")
+        let between = Double(signIn.frame.insetBy(dx: Look.controlRoom, dy: Look.controlRoom).minY) - (Double(value.frame.midY) + ButtonSize.small.height / 2)
+        #expect(abs(between - NewSessionView.gap) < 0.5, "\(between) pt between Mode's line and Sign in's, not the lines' \(NewSessionView.gap)")
         try Self.press(try Self.key(46, "m", .command), in: window)
         #expect(!panel.view.picker.isOpen, "⌘M listed modes for a harness of one mode")
         #expect(panel.view.words.contains(NewSessionWords.hint(.rows, modes: false)) && !panel.view.words.contains(NewSessionWords.hint(.rows, modes: true)), "⌘M is named where it opens nothing")
@@ -749,10 +753,10 @@ import Testing
         #expect(started == 0 && panel.isOpen, "Return started a harness not installed")
     }
 
-    /// A mode the server calls risky says its words in the warning tone after the warning mark,
-    /// wherever they show: Bypass permissions chosen by ⌘M, Codex's one mode, and a
-    /// made-up harness's mode under a name the app has never seen; a mode not flagged says them
-    /// quietly, Bypass permissions too once the server stops flagging it.
+    /// A mode the server calls risky, chosen from several, says its words in the warning tone:
+    /// Bypass permissions, and a made-up harness's mode under a name the app has never seen; a
+    /// mode not flagged says them quietly, Bypass permissions too once the server stops flagging
+    /// it. A harness's one mode, Codex's, cannot be chosen and says nothing under it, risky or not.
     @Test func aRiskyModeWarnsInItsOwnTone() async throws {
         let tide = try Exchange("workspace-agents-dock").offering([Exchange.madeUpOffer("Tide", risky: true)])
         let unflagged = try Exchange("workspace-agents-dock").altered(at: ["offered", 0, "modes", 6, "risky"], to: false)
@@ -769,8 +773,8 @@ import Testing
         try Self.mode("Plan", in: panel)
         #expect(panel.view.warned == nil, "a mode not flagged warns")
         try Self.press(try Self.down(), in: window)
-        #expect(panel.view.warned == "Runs everything without asking.", "Codex's one risky mode says its words quietly")
-        #expect(panel.view.modeValue?.accessibilityLabel() == NewSessionWords.modeWarning, "VoiceOver hears no warning on Codex's one mode")
+        #expect(panel.view.warned == nil && !panel.view.words.contains("Runs everything without asking."), "Codex's one mode, which cannot be chosen, warns: \(panel.view.words)")
+        #expect(panel.view.modeValue?.accessibilityLabel() == NewSessionWords.mode, "VoiceOver hears a warning with no words under Codex's one mode")
         try Self.press(try Self.down(), in: window)
         #expect(panel.view.rows.first(where: \.chosen)?.content.title == "Tide" && panel.view.warned == nil)
         try Self.mode("Reckless", in: panel)
@@ -785,9 +789,9 @@ import Testing
     /// The owner, 28 November: "the mode warnings are so long. copy vomit. keep it short and
     /// simple." Every mode's words and every Sign in line are one line, at the design's window and
     /// the least, for each harness, each of its modes and each way in, from a workspace that holds
-    /// no sign-in, one that holds both, and a person with no key; Learn more opens what a person must
-    /// do first in place, its top where it was, the box in the page, and the line a stored key says
-    /// is one line too, with nothing under Sign in but its one line. A chat mode's line is one the
+    /// no sign-in, one that holds both, and a person with no key; the line a stored key says
+    /// is one line too, with nothing under Sign in but its one line and, where a person must do
+    /// something first (Codex, signed out), the plain line that says what. A chat mode's line is one the
     /// panel showed for a terminal mode, so it is one line too, until the panel draws chats.
     @Test func everyModeAndSignInSaysItInOneLine() async throws {
         var faults: [String] = [], said = Set<String>(), chats = Set<String>()
@@ -798,10 +802,10 @@ import Testing
             let needs = NewSessionView.height(of: label, width: Double(label.frame.width))
             if needs > NewSessionView.about + 0.5 || Double(label.frame.height) > NewSessionView.about + 0.5 { faults.append("\(at): “\(line)” takes \(needs) pt in \(label.frame.height), not one line") }
         }
-        func nothingMoreUnderSignIn(_ panel: NewSessionPanel, _ at: String) {
+        func nothingMoreUnderSignIn(_ panel: NewSessionPanel, _ at: String, lines: Int = 1) {
             guard let signIn = panel.view.signIn, let primary = panel.view.primary else { return faults.append("\(at): no Sign in or Start") }
-            let below = Double(primary.frame.minY + Look.controlRoom) - Double(signIn.frame.maxY - Look.controlRoom), most = 4 + NewSessionView.about + 14 + 10
-            if below > most + 0.5 { faults.append("\(at): \(below) pt under Sign in, not one line's \(most)") }
+            let below = Double(primary.frame.minY + Look.controlRoom) - Double(signIn.frame.maxY - Look.controlRoom), most = 4 + Double(lines) * NewSessionView.about + 14 + 10
+            if below > most + 0.5 { faults.append("\(at): \(below) pt under Sign in, not the \(most) of its \(lines) line(s)") }
         }
         for golden in ["workspace-agents-dock", "workspace-agents-dock-signed-out", "workspace-agents-dock-signed-in", "workspace-agents-dock-no-login"] {
             for (width, height) in Self.windows {
@@ -814,23 +818,18 @@ import Testing
                     if at > 0 { try Self.press(try Self.down(), in: window) }
                     guard case let .offered(shown)? = panel.content, case let .harness(harness) = shown.chosen, let offer = shown.offer(harness) else { continue }
                     for mode in offer.modes {
-                        if offer.modes.count > 1 { try Self.mode(mode.label, in: panel) }
+                        let chosen = offer.modes.count > 1
+                        if chosen { try Self.mode(mode.label, in: panel) }
                         let ways = try Self.listed(panel.view.signIn, in: panel).map(\.content.title).filter { $0 != NewSessionWords.storeKey }
                         for way in ways {
                             try Self.choose(way, from: panel.view.signIn, in: panel)
                             let at = "\(golden) at \(width) pt, \(offer.display) in \(mode.label) on \(way)"
-                            guard case let .offered(now)? = panel.content, let chosen = now.way(of: harness) else { faults.append("\(at): nothing offered"); continue }
-                            for line in [mode.about, NewSessionWords.signInHelp(offer, way: chosen)].compactMap(\.self) {
+                            guard case let .offered(now)? = panel.content, let way = now.way(of: harness) else { faults.append("\(at): nothing offered"); continue }
+                            for line in [chosen ? mode.about : nil].compactMap(\.self) + NewSessionWords.signInLines(offer, way: way) {
                                 oneLine(line, in: panel, at)
                             }
-                            if NewSessionWords.more(offer, way: .signIn) == nil { nothingMoreUnderSignIn(panel, at) }
-                            if let learnMore = panel.view.learnMore {
-                                try Self.press(learnMore)
-                                let more = try #require(NewSessionWords.more(offer, way: .signIn))
-                                if !panel.view.words.contains(more) || panel.view.learnMore != nil { faults.append("\(at): Learn more opened nothing: \(panel.view.words)") }
-                                oneLine(more, in: panel, "\(at), Learn more opened")
-                                faults += Self.misplaced(panel, in: view, top: top, "\(at), Learn more opened")
-                            }
+                            nothingMoreUnderSignIn(panel, at, lines: max(1, [Way.signIn, .key].map { NewSessionWords.signInLines(offer, way: $0).count }.max() ?? 1))
+                            faults += Self.misplaced(panel, in: view, top: top, at)
                         }
                     }
                 }
@@ -855,7 +854,7 @@ import Testing
     /// words to the field editor, in the field's own font and colour. What AppKit reads before a
     /// click installs that editor is off on every word the panel shows: none is selectable, keeps
     /// attributes for an editor or is editable, the warning's included, on Claude Code in Bypass
-    /// permissions, Codex signed out, and Learn more opened. A unit test sends no click
+    /// permissions and Codex signed out. A unit test sends no click
     /// (`SweepTests`); the drive's `ml-click-the-warning` clicks the warning for real.
     @Test func noWordThePanelShowsIsSelectable() async throws {
         let (view, window, _) = try await Self.listed(["workspace-agents-dock-signed-out"])
@@ -871,9 +870,8 @@ import Testing
         selectable("Claude Code in Bypass permissions")
         try Self.press(try Self.down(), in: window)
         selectable("Codex CLI signed out")
-        try Self.press(panel.view.learnMore)
-        selectable("Learn more opened")
-        #expect(panel.view.warned == "Runs everything without asking." && window.firstResponder is NewSessionKeys, "the keys left the panel")
+        #expect(panel.view.words.contains("Choose “Sign in with Device Code” when it starts.") && panel.view.words.contains("First turn it on in ChatGPT's security settings."), "what Codex's sign-in needs first is not said at once: \(panel.view.words)")
+        #expect(window.firstResponder is NewSessionKeys, "the keys left the panel")
         #expect(faults.isEmpty, "\(faults.joined(separator: "\n"))")
     }
 
@@ -1209,31 +1207,6 @@ import Testing
 
     /// dock's answer with Claude Code's Auto said in `sentences` sentences, its words then wrapping
     /// past every other kind's.
-    /// Learn more was measured as the panel opened: with what a person must do first said in as
-    /// many sentences as wrap past every other look's slack, opening it at the design's window and
-    /// the least keeps the box's top, the box in the page and the rows as they showed, unless the
-    /// box already stands as high as the page lets it: there the page cannot hold that look whole,
-    /// and only the rows give. Eight sentences sit at the edge of the least window's page, so which
-    /// holds depends on the screen's text; twelve are more than it holds on any screen, and less than
-    /// its rows can give.
-    @Test(arguments: [8, 12]) func learnMoreOpenedWasMeasured(_ sentences: Int) async throws {
-        let more = String(repeating: "First turn it on in ChatGPT's security settings. ", count: sentences)
-        let answer = try Exchange("workspace-agents-dock-signed-out").altered(at: ["offered", 1, "sign_in", "more", 0, "text"], to: more)
-        for (width, height) in Self.windows {
-            let (view, window) = try await Self.atTheTop(answer, width: width, height: height)
-            defer { window.orderOut(nil) }
-            let panel = try await Self.open("dock", in: view)
-            try Self.press(try Self.down(), in: window)
-            let top = panel.popover.frame.maxY, rows = panel.view.list.frame.height, highest = try Self.highest(view, in: window)
-            try Self.press(try #require(panel.view.learnMore, "no Learn more: \(panel.view.words)"))
-            var faults = Self.misplaced(panel, in: view, top: top, "Learn more opened")
-            if panel.view.learnMore != nil || !panel.view.words.contains(where: { $0.count > 200 }) { faults.append("Learn more opened nothing: \(panel.view.words)") }
-            if abs(panel.view.list.frame.height - rows) > 0.5, top < highest - 0.5 { faults.append("the rows show \(panel.view.list.frame.height) pt of the \(rows) they opened with, the box's top at \(top) under the page's highest, \(highest)") }
-            if sentences == 12, width == Self.windows[1].0, top < highest - 0.5 { faults.append("said in \(sentences) sentences, the box's top is \(top), not the page's highest, \(highest)") }
-            #expect(faults.isEmpty, "\(sentences) sentences at \(width) × \(height): \(faults.joined(separator: "\n"))")
-        }
-    }
-
     /// As high as the panel's top may stand over `view`'s page: inside the page, and never so high
     /// that its shadow's room reaches over the screen's menu bar.
     static func highest(_ view: WorkspacesView, in window: NSWindow) throws -> Double {

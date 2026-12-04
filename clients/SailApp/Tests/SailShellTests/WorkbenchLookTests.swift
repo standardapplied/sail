@@ -629,7 +629,7 @@ import Testing
         let chats = try String(contentsOf: sources.appending(path: "WorkbenchChats.swift"), encoding: .utf8)
         #expect(chats.matches(of: /addSubview\(/).isEmpty && chats.matches(of: /\.addPane\(/).count == 1, "a chat pane is added other than when it is made")
         let added = source.matches(of: /addSubview\((\w+)/).map { String($0.output.1) }
-        #expect(Set(added) == ["room", "empty", "bar", "status", "statusShadow", "pane", "divider", "fileDivider"], "\(added)")
+        #expect(Set(added) == ["room", "empty", "bar", "status", "pane", "divider", "fileDivider"], "\(added)")
         #expect(added.filter { $0 == "pane" }.count == 1)
         #expect(source.matches(of: /\.addPane\(/).count == 1, "a pane's view is added again somewhere")
         #expect(source.contains("func addPane(_ pane: NSView) {\n        addSubview(pane, positioned: .below, relativeTo: dividers.first)"))

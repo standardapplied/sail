@@ -3,8 +3,10 @@ import Foundation
 import SailAPI
 import SailControls
 import SailChat
+import SailFiles
 import SailKitTestSupport
 import SailLook
+import SailTerminalWire
 @testable import SailShell
 import SailWorkbench
 import Testing
@@ -76,29 +78,132 @@ import Testing
     /// Invariant 7: the tab shows its chat's state at its trailing end and its form by its icon in
     /// the close button's place; the menus list the same; an unseen turn and needs-you set the
     /// title semibold.
-    /// A chat under the strip ends above it, so its box, Send and its mode menu are whole and take
-    /// their clicks, and its transcript's end is clear, until the strip goes and it is whole again.
-    @Test func aChatEndsAboveTheStripSoItsBoxAndSendAreNeverCovered() async throws {
+    /// Over a chat the strip stands above the chat's box, over the conversation's foot, so the
+    /// box, Send and the mode menu are whole and take their clicks; the chat keeps its frame and
+    /// is not laid out as the strip comes and goes; the strip follows the box as it grows. Beside
+    /// a terminal the strip stands above the chat's box across the tab; over a terminal alone at
+    /// the tab's foot, with the chat over it or put away by a zoom, it stands at the foot.
+    @Test func overAChatTheStripStandsAboveItsBoxAndMovesNothing() async throws {
         let desk = try ChatDesk()
         let (bench, window, local, runner) = try await Self.bench(desk)
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
         let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab), view = try #require(bench.tabViews[tab.id])
         bench.layoutSubtreeIfNeeded()
-        let whole = chat.frame
+        let whole = chat.frame, rows = chat.rows.frame, passes = LayoutPasses.ran
         let (strip, foot) = try await FilesDropTests.failedDrop(in: bench)
-        #expect(Double(chat.frame.maxY) == foot && chat.frame.minY == whole.minY && Double(whole.maxY) == foot + StatusStrip.height, "the chat stands at \(chat.frame) of \(whole) under a strip at \(foot)")
-        chat.layoutSubtreeIfNeeded()
+        #expect(chat.frame == whole && chat.rows.frame == rows && chat.boxHeld > 0, "the strip moved the chat: \(chat.frame) of \(whole)")
+        #expect(foot + StatusStrip.height == Double(whole.maxY) - chat.boxHeld && strip.width == bench.bounds.width, "the strip at \(foot) does not end where the box's \(chat.boxHeld) begin under \(whole)")
+        #expect(FilesDropTests.laidOut(since: passes).isDisjoint(with: ["ChatPane", "ComposerView"]), "the strip coming laid the chat out: \(FilesDropTests.laidOut(since: passes))")
         let controls = ([chat.composer.send, chat.composer.mode.button, chat.composer.box] as [NSView]).filter { !$0.isHiddenOrHasHiddenAncestor }
         #expect(controls.contains(chat.composer.send))
         for control in controls {
             let box = bench.convert(control.bounds, from: control)
-            #expect(box.maxY <= strip.minY && box.height > 0, "\(type(of: control)) at \(box) is under the strip at \(strip)")
+            #expect(box.minY >= strip.maxY && box.height > 0, "\(type(of: control)) at \(box) is under the strip at \(strip)")
             #expect(view.hitTest(NSPoint(x: box.midX, y: box.midY))?.isDescendant(of: control) == true, "a click on \(type(of: control)) reaches \(String(describing: view.hitTest(NSPoint(x: box.midX, y: box.midY))))")
         }
-        bench.dropClosed()
+        chat.composer.text = "one\ntwo\nthree\nfour"
         bench.layoutSubtreeIfNeeded()
-        #expect(bench.status.isHidden && chat.frame == whole, "the chat stayed short: \(chat.frame)")
+        let grown = Double(view.convert(bench.status.frame, from: bench).maxY)
+        #expect(grown == Double(whole.maxY) - chat.boxHeld && grown < foot + StatusStrip.height && chat.frame == whole, "the strip at \(grown) did not follow the box's \(chat.boxHeld)")
+        func stripFoot() -> Double {
+            bench.layoutSubtreeIfNeeded()
+            return Double(view.convert(bench.status.frame, from: bench).maxY)
+        }
+        bench.splitRight(nil)
+        let terminal = try #require(bench.focused)
+        #expect(!chat.isHidden && terminal.frame.maxY == chat.frame.maxY && stripFoot() == Double(view.bounds.maxY) - chat.boxHeld, "beside a terminal the strip stands at \(stripFoot())")
+        bench.zoomSplit(nil)
+        #expect(chat.isHidden && stripFoot() == Double(view.bounds.maxY), "over a zoomed terminal the strip stands at \(stripFoot())")
+        bench.zoomSplit(nil)
+        bench.model.close(terminal.id)
+        bench.apply()
+        bench.splitDown(nil)
+        #expect(!chat.isHidden && chat.frame.maxY < view.bounds.maxY && stripFoot() == Double(view.bounds.maxY), "with a terminal under the chat the strip stands at \(stripFoot())")
+        bench.dropClosed()
+        bench.status.settle()
+        bench.layoutSubtreeIfNeeded()
+        #expect(bench.status.line == nil && bench.status.isHidden)
+    }
+
+    /// The owner, 4 December: "They never should redraw other panels that create this jerky
+    /// movement." As a failed drop's line and a download's line come and go beside the files'
+    /// tree, the chat, its conversation and its box stand where they stood and none of them is
+    /// laid out, which is the one place the chat and its box ask to be drawn again; the line
+    /// closed, the chat drew nothing of its conversation.
+    @Test func aLineComingAndGoingNeitherMovesNorDrawsAChat() async throws {
+        let desk = try ChatDesk(), waits = HeldWaits()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-down-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { window.orderOut(nil); local.stop(); runner.stop(); try? FileManager.default.removeItem(at: folder) }
+        let said = FilesDropTests.said
+        bench.dropWait = { length in
+            if length == said { await waits.sleep(length) } else { try await Task.sleep(for: length) }
+        }
+        bench.downloadsFolder = folder.path
+        bench.showInFinder = { _ in }
+        let notes = FilesPanelTests.root + "/notes.md"
+        runner.setFolder(FilesPanelTests.root, [FileEntry(name: "notes.md", kind: .known(.file), target: .known(.none), size: 5, mtimeNanos: 0, mode: 0o100644)])
+        runner.setFile(notes, Array("notes".utf8))
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab)
+        bench.pressFiles()
+        let parts: [NSView] = [chat, chat.rows, chat.composer], kinds = Set(parts.map { "\(type(of: $0))" })
+        func stands() -> [NSRect] {
+            bench.layoutSubtreeIfNeeded()
+            return parts.map(\.frame) + [chat.composer.box.frame]
+        }
+        let before = stands(), passes = LayoutPasses.ran
+        func still(_ when: String) {
+            #expect(stands() == before, "\(when), the chat stands at \(stands()), not \(before)")
+            #expect(FilesDropTests.laidOut(since: passes).isDisjoint(with: kinds), "\(when), laid out: \(FilesDropTests.laidOut(since: passes).intersection(kinds))")
+        }
+        _ = try await FilesDropTests.failedDrop(in: bench)
+        still("a failed drop's line come")
+        let draws = chat.draws
+        bench.dropClosed()
+        bench.status.settle()
+        #expect(bench.status.isHidden && chat.draws == draws, "the line closed, the chat drew \(chat.draws - draws) times")
+        still("a failed drop's line gone")
+        bench.drops(of: tab.id).download(DownloadRequest(project: "harbor", workspace: "dock", paths: [FileName(notes)], folder: folder.path))
+        try #require(await RunnerTabTests.until(10) { bench.status.line?.action == FilesPanel.showInFinder }, "said: \(bench.status.line?.words ?? "nothing")")
+        still("a download's line come")
+        await waits.end(said)
+        try #require(await RunnerTabTests.until(10) { bench.status.line == nil }, "the line stayed: \(bench.status.line?.words ?? "")")
+        bench.status.settle()
+        #expect(bench.status.isHidden)
+        still("a download's line gone")
+    }
+
+    /// An open file that covers a chat has the strip at the tab's foot, lifted by no box behind
+    /// the file; the chat shown again in the file's place, the strip stands above its box.
+    @Test func overAFileThatCoversAChatTheStripStandsAtTheFoot() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        let file = FilesPanelTests.root + "/tide.ts"
+        runner.setFolder(FilesPanelTests.root, [FileEntry(name: "tide.ts", kind: .known(.file), target: .known(.none), size: 4, mtimeNanos: 0, mode: 0o100644)])
+        runner.setFile(file, Array("one\n".utf8))
+        window.setContentSize(NSSize(width: 700, height: 760))
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench)), view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
+        bench.toggleFiles(nil)
+        let panel = try #require(FilesPanelTests.panel(bench))
+        try #require(await RunnerTabTests.until(10) { panel.list.numberOfRows == 1 }, "the tree never listed its root")
+        #expect(panel.openFile(FileName(file)))
+        let pane = try #require(view.filePane)
+        view.fileSlide?.finish()
+        bench.layoutSubtreeIfNeeded()
+        try #require(!pane.isHidden && pane.covering, "the file at \(pane.frame) does not cover the chat at \(chat.frame)")
+        _ = try await FilesDropTests.failedDrop(in: bench)
+        func stripFoot() -> Double {
+            bench.layoutSubtreeIfNeeded()
+            return Double(view.convert(bench.status.frame, from: bench).maxY)
+        }
+        #expect(chat.boxHeld > 0 && stripFoot() == Double(view.bounds.maxY), "over a file that covers the chat the strip stands at \(stripFoot())")
+        pane.onShowTerminal()
+        #expect(pane.isHidden && stripFoot() == Double(view.bounds.maxY) - chat.boxHeld, "over the chat shown again the strip stands at \(stripFoot()), the file hidden \(pane.isHidden)")
     }
 
     @Test func theTabSaysItsFormAndItsMark() async throws {
@@ -499,6 +604,30 @@ import Testing
         #expect(abs(Double(pane.minX)) < 0.5 && abs(Double(pane.width) - room) < 0.5, "the chat has \(pane), not the \(room) pt the panel leaves")
         #expect(abs(Double(composer.midX) - room / 2) < 0.5 && composer.minX >= 0 && Double(composer.maxX) <= room, "the composer \(composer) is not centred in the \(room) pt room")
         #expect(chat.holdsKeys, "Files took the keys from the composer")
+    }
+
+    /// The files' tree holding the keys beside a chat, as after a row chosen there or a file
+    /// downloaded, dropped or deleted from it: a press where a person aims at the chat's empty box
+    /// lands on the words that say what to ask, a label over the field that takes no keys, and
+    /// the chat is the focused pane already. The press reaches the chat, whose field takes the
+    /// keys all the same, and what is typed next is in the box. The drive's `chatBoxTakes` makes
+    /// the click for real.
+    @Test func aPressOnTheChatsBoxTakesTheKeysFromTheTree() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        bench.toggleFiles(NSMenuItem())
+        bench.layoutSubtreeIfNeeded()
+        try #require(bench.filesHoldTheKeys && !chat.holdsKeys, "the tree does not hold the keys before the press")
+        let words = chat.composer.placeholder, point = words.convert(NSPoint(x: words.bounds.midX, y: words.bounds.midY), to: nil)
+        let hit = try #require(window.contentView?.superview?.hitTest(point), "the press lands on nothing")
+        #expect(hit === words && bench.model.focusedPane?.id == chat.id, "the press lands on \(type(of: hit))")
+        chat.mouseDown(with: try UserMenuTests.mouse(.leftMouseDown, at: chat.convert(point, from: nil), in: chat))
+        #expect(chat.holdsKeys, "a press on the chat left the keys with \(window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing")")
+        try ChatCardsTests.typed("hi", in: window)
+        #expect(chat.composer.text == "hi", "typed after the press, the box holds “\(chat.composer.text)”")
     }
 
     /// A name half typed in the files beside a chat, the look changed from the user menu, and the

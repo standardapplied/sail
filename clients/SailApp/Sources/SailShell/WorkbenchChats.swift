@@ -40,6 +40,7 @@ extension WorkbenchView {
         view.onFocus = { [weak self] in self?.focusClicked(id) }
         view.onRefused = { [weak self] words in self?.drops(holding: id)?.refuse(words) }
         view.onBarWords = { [weak self] in self?.showBar() }
+        view.onBoxHeld = { [weak self] in self?.showDrops() }
         chats[id] = view
         tabView(tab.id).addPane(view)
         chatPerson = signedIn()?.handle ?? chatPerson
@@ -225,6 +226,16 @@ extension WorkbenchView {
     /// Where a drag is let go over the chat in front: its box's field, or the conversation over it.
     package func chatDropPlace(box: Bool) -> NSView? {
         box ? frontChat?.composer.field : frontChat?.rows
+    }
+
+    /// The words in the chat in front's empty box that say what to ask: where a person clicks it.
+    package var chatBoxWords: NSView? {
+        frontChat.flatMap { $0.composer.placeholder.isHiddenOrHasHiddenAncestor ? nil : $0.composer.placeholder }
+    }
+
+    /// What the chat in front's box holds.
+    package var chatDraft: String? {
+        frontChat?.composer.text
     }
 
     /// The chat in front's composer holds `words`, as typed over what it held: false with no chat.
