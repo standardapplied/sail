@@ -424,14 +424,6 @@ final class ChatPane: NSView, CardHost {
         banner.hide()
     }
 
-    /// How much of its foot its box holds, with the line and what waits over it, told as it
-    /// changes: what floats over the conversation's foot stands above it.
-    private(set) var boxHeld = 0.0 {
-        didSet { if boxHeld != oldValue { onBoxHeld() } }
-    }
-
-    var onBoxHeld: @MainActor () -> Void = {}
-
     /// A press no view of the chat took: on its page, on its box around the field, or on the
     /// words over an empty field that say what to ask. The field takes the keys as a terminal
     /// pressed takes them, whoever held them: the files' tree keeps them through every redraw, and
@@ -448,7 +440,6 @@ final class ChatPane: NSView, CardHost {
         let width = Double(bounds.width), height = Double(bounds.height)
         let column = ChatColumn(pane: width), room = ComposerView.room
         let composerHeight = composer.fit(column.width + 2 * room)
-        boxHeld = composerHeight
         composer.frame = NSRect(x: column.start - room, y: height - composerHeight, width: column.width + 2 * room, height: composerHeight)
         let body = NSRect(x: 0, y: 0, width: width, height: max(0, height - composerHeight))
         if rows.frame != body { rows.frame = body }

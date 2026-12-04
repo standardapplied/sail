@@ -83,8 +83,8 @@ import Testing
         #expect(bench.bannerSays == nil && cards().count == saying, "\(cards().count) cards are in the window and \(saying) say something")
         bench.tell("No folder is there.")
         let told = try #require(cards().first { $0.shown == "No folder is there." }, "the workbench's card is not in the window while it shows")
-        let order = bench.subviews.firstIndex(of: told), under = bench.subviews.firstIndex(of: bench.status)
-        #expect(cards().count == saying + 1 && order.flatMap { card in under.map { card > $0 } } == true, "the card shown does not stand over the status strip")
+        let order = bench.subviews.firstIndex(of: told), under = bench.subviews.firstIndex(of: bench.toasts)
+        #expect(cards().count == saying + 1 && order.flatMap { card in under.map { card > $0 } } == true, "the card shown does not stand over the toasts")
         #expect(bench.tabLayouts == laidOut, "changes of look laid the workbench's tabs out \(bench.tabLayouts - laidOut) times")
     }
 
@@ -108,7 +108,7 @@ import Testing
     }
 
     /// I1 and I2, scenario 1: a banner and a card with a command and its copy icon, words on their
-    /// own, the kit's buttons, the status strip with its progress and a shadow only change colour:
+    /// own, the kit's buttons, a toast with its progress and a shadow only change colour:
     /// no layout pass, no text set again, the words' frame and the icon's place as they were.
     @Test func theKitOnlyRecolours() throws {
         let banner = try Self.banner(.light), card = try Self.card(.light)
@@ -116,9 +116,8 @@ import Testing
         said.show(NSAttributedString(string: "Run sail ls to list them.", attributes: [.font: NSFont.interface(.label), .foregroundColor: NSColor(Look.light.text)]), command: "sail ls")
         said.frame = NSRect(x: 20, y: 250, width: 420, height: 24)
         let buttons = [SailButton("Open", kind: .primary, look: .light, target: nil, action: nil), SailButton(icon: .copy, label: "Copy", kind: .quiet, size: .row, look: .light, target: nil, action: nil)]
-        let strip = StatusStrip(look: .light)
-        strip.show(StatusStrip.Line(words: "Copying 3 of 12 to docs", progress: 0.25, action: "Stop"))
-        strip.frame = NSRect(x: 20, y: 290, width: 420, height: StatusStrip.height)
+        let toast = Toast(Toast.Says(.working(0.25), words: "Copying 3 of 12 to docs", detail: "41 MB of 120 MB", action: "Stop"), look: .light)
+        toast.frame = NSRect(x: 20, y: 290, width: ToastMeasure.width, height: toast.height(at: ToastMeasure.width))
         let shadow = ShadowView(.floating, look: .light)
         shadow.frame = NSRect(x: 20, y: 340, width: 420, height: 60)
         let content = NSView()
@@ -127,7 +126,7 @@ import Testing
         for (index, button) in buttons.enumerated() {
             button.frame = NSRect(origin: NSPoint(x: 20 + 120 * Double(index), y: 420), size: button.intrinsicContentSize)
         }
-        ([banner, card, said, strip, shadow] + buttons).forEach { content.addSubview($0) }
+        ([banner, card, said, toast, shadow] + buttons).forEach { content.addSubview($0) }
         content.layoutSubtreeIfNeeded()
         let found = try Self.laidOut(by: { look in
             banner.look = look
@@ -135,13 +134,13 @@ import Testing
             card.look = look
             said.look = look
             buttons.forEach { $0.look = look }
-            strip.look = look
+            toast.look = look
             shadow.look = look
         }, in: window, from: .light)
         #expect(found.isEmpty, "\(found.joined(separator: "; "))")
-        strip.look = .dark
+        toast.look = .dark
         shadow.look = .dark
-        #expect(strip.progress?.bar.backgroundColor == NSColor(SpinnerInk.working(.dark).arc).cgColor, "the strip's progress kept the other look's ink")
+        #expect(toast.progress?.bar.backgroundColor == NSColor(SpinnerInk.working(.dark).arc).cgColor, "the toast's progress kept the other look's ink")
         #expect(shadow.cast.first?.shadowColor == NSColor(Tint(Look.Shadow.floating.layers(.dark)[0].color.rgb)).cgColor, "the shadow kept the other look's colour")
     }
 

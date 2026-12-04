@@ -67,7 +67,7 @@ Rows chosen together are one block: the first rounds its top corners, the last i
 
 Layout spacing is the 4-point scale and nothing else: `space-xs` 4, `space-s` 8, `space-m` 12, `space-l` 16, `space-xl` 20, `space-xxl` 24, `space-x3l` 32. Each token's note says what it is for.
 
-Heights belong to components: controls 20 / 28 / 32 / 36, rows 24 / 28 / 52, a header bar 44, the status strip 32, tiles 20 / 28. A screen sets widths of its own columns and nothing else.
+Heights belong to components: controls 20 / 28 / 32 / 36, rows 24 / 28 / 52, a header bar 44, tiles 20 / 28. A screen sets widths of its own columns and nothing else.
 
 ## Type
 
@@ -77,7 +77,7 @@ Set text by style name, never by size. Weights are regular, medium (links, serif
 
 ## Depth
 
-Three levels. Flat: a hairline. `shadow-raised`: the chat box, a tooltip, a card over a pane, the status strip. `shadow-floating`: a popover, a picker, a sheet, a panel over content.
+Three levels. Flat: a hairline. `shadow-raised`: the chat box, a tooltip, a card over a pane. `shadow-floating`: a popover, a picker, a toast, a sheet, a panel over content.
 
 ## Motion
 
@@ -115,7 +115,7 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 | Float something over the page | Popover | a panel with its own corner and shadow |
 | Ask a question, or take a short form | Sheet | a system alert; a window of your own |
 | Say something while the page still works | Banner | a tinted box |
-| Say how work the person began in a tab is going | StatusStrip, 32, floating over the tab's foot | a bar that resizes or moves what is under it; a banner that stays |
+| Say how work the person began in a tab is going | Toast, in the tab's bottom trailing corner | a bar or anything else that resizes or moves what is under it; a banner that stays |
 | Stop a pane until something is done | Card over the scrim | |
 | Say there is nothing here | EmptyState | a lone label |
 | Name an icon-only control | Tooltip | the system's tooltip |
@@ -127,17 +127,21 @@ The app's own line icons: 24 grid, 1.75 stroke, round caps, in the ink of the te
 | Head a panel or pane | Header bar, 44 | a bar height of your own |
 | Head a page | Page head | a head of your own (Account does today) |
 
-### The status strip
+### The toast
 
-`StatusStrip` is one line that floats over the foot of a tab's content, across its width, for work the person began there and that runs on without them (today: files dropped into a workspace's folder, and files or an image dropped or pasted into its terminal). It is a thing over the page: `surface-pop`, a `separator-strong` hairline along its top, `shadow-raised`. Nothing under it is ever resized, moved or laid out again as it comes and goes: a terminal, an open file and the Files panel keep their whole frames and are covered at their foot. Where a chat shows at the tab's foot the strip stands above the chat box instead, over the foot of the conversation, so the box and Send stay whole and clickable; beside a terminal in a split it stands at that height across the tab. It comes fading in as it rises 2 pt from its foot and leaves the way it came, both over `Look.Timing.fade`, its shadow with it; with reduced motion it is there and gone at once. A click on it is its own; a click beside it is the content's; its buttons do nothing while it leaves. One strip per tab, and it shows only the selected tab's.
+`Toast` says one piece of work the person began in a tab and that runs on without them (today: files dropped into a workspace's folder, files or an image dropped or pasted into its terminal, and files downloaded to this Mac). It is the floating box a picker has (`PopBox`): `surface-pop`, the `separator-strong` hairline, `Look.Corner.panel`, `shadow-floating`; 340 pt wide (`ToastMeasure.width`), less in a narrower tab. It says what is happening in `label` and, under it, how far in `small` `text-tertiary`; each line stands whole on up to four rows (`ToastMeasure.rows`), which the toast grows to hold, so that no sentence the app says today is cut at a toast's width; only past them is one cut, at a word. At its trailing end: at most one action, the small secondary button, and a close (×) where it stays.
+
+`ToastStack` stands a tab's toasts in the bottom trailing corner of the tab's content, 16 pt in from both edges: over the Files panel's foot while that is open, over the pane's corner while it is closed; mirrored right to left, where words are aligned right and each still reads in its own direction. Up to three, 8 pt apart, the newest nearest the corner; with more, the oldest shown says "and 2 more" on a quiet line of its own under its words. One toast per piece of work, per tab: a tab's toasts are shown while it is selected, and come and go with it at once.
+
+It floats. Nothing under it is ever framed, laid out or drawn again as a toast comes, changes, grows or goes. It never takes the keyboard; a click on a toast is its own (it closes nothing: only × does) and a click beside it is the content's. One comes fading in as it rises 2 pt and goes fading out, over `Look.Timing.fade`; those that stay slide to their place over `Look.Timing.slide`; with reduced motion all of it is at once.
 
 | State | Shows | Goes |
 |---|---|---|
-| Under way | words in `text-secondary` ("Copying 3 of 12 to docs · 41 MB of 120 MB"), the progress line on its top edge at the share done, one quiet action: Stop | when the work ends. Work that ends within 0.3 s never shows it |
-| Done | words only ("Copied 12 items to docs") | by itself after 4 s |
-| Went wrong | words in `error` saying what happened and what was or was not added, Try Again where sending again can help, and Close | only when the person closes it or tries again |
+| Under way | "Copying 3 of 12 to docs" over "41 MB of 120 MB", the progress line 2 pt along its foot in the accent at the share done, one action: Stop | when the work ends: the same toast then says what came of it. Work that ends within 0.3 s never shows one |
+| Done | "Downloaded tide.bin" over "to Downloads", its action where it has one (Show in Finder), and × | by itself 4 s after it shows (`Look.Timing.toastStays`), kept while the pointer is over it, or when closed |
+| Went wrong | the first line in `error` saying what happened and what was or was not added, Try Again where sending again can help, and × | only when the person closes it or tries again |
 
-Use it for nothing that needs an answer (that is a Sheet), nothing about the whole page (a Banner), and nothing that finished at once (the result is its own word).
+The accent is on the progress line and nowhere else. Use it for nothing that needs an answer (that is a Sheet), nothing about the whole page (a Banner), and nothing that finished at once (the result is its own word).
 
 ### What is deliberately the platform's
 

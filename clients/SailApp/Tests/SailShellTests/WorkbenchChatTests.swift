@@ -104,60 +104,12 @@ import Testing
     /// Invariant 7: the tab shows its chat's state at its trailing end and its form by its icon in
     /// the close button's place; the menus list the same; an unseen turn and needs-you set the
     /// title semibold.
-    /// Over a chat the strip stands above the chat's box, over the conversation's foot, so the
-    /// box, Send and the mode menu are whole and take their clicks; the chat keeps its frame and
-    /// is not laid out as the strip comes and goes; the strip follows the box as it grows. Beside
-    /// a terminal the strip stands above the chat's box across the tab; over a terminal alone at
-    /// the tab's foot, with the chat over it or put away by a zoom, it stands at the foot.
-    @Test func overAChatTheStripStandsAboveItsBoxAndMovesNothing() async throws {
-        let desk = try ChatDesk()
-        let (bench, window, local, runner) = try await Self.bench(desk)
-        defer { window.orderOut(nil); local.stop(); runner.stop() }
-        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
-        let chat = try #require(Self.chat(bench)), tab = try #require(bench.model.selectedTab), view = try #require(bench.tabViews[tab.id])
-        bench.layoutSubtreeIfNeeded()
-        let whole = chat.frame, rows = chat.rows.frame, passes = LayoutPasses.ran
-        let (strip, foot) = try await FilesDropTests.failedDrop(in: bench)
-        #expect(chat.frame == whole && chat.rows.frame == rows && chat.boxHeld > 0, "the strip moved the chat: \(chat.frame) of \(whole)")
-        #expect(foot + StatusStrip.height == Double(whole.maxY) - chat.boxHeld && strip.width == bench.bounds.width, "the strip at \(foot) does not end where the box's \(chat.boxHeld) begin under \(whole)")
-        #expect(FilesDropTests.laidOut(since: passes).isDisjoint(with: ["ChatPane", "ComposerView"]), "the strip coming laid the chat out: \(FilesDropTests.laidOut(since: passes))")
-        let controls = ([chat.composer.send, chat.composer.mode.button, chat.composer.box] as [NSView]).filter { !$0.isHiddenOrHasHiddenAncestor }
-        #expect(controls.contains(chat.composer.send))
-        for control in controls {
-            let box = bench.convert(control.bounds, from: control)
-            #expect(box.minY >= strip.maxY && box.height > 0, "\(type(of: control)) at \(box) is under the strip at \(strip)")
-            #expect(view.hitTest(NSPoint(x: box.midX, y: box.midY))?.isDescendant(of: control) == true, "a click on \(type(of: control)) reaches \(String(describing: view.hitTest(NSPoint(x: box.midX, y: box.midY))))")
-        }
-        chat.composer.text = "one\ntwo\nthree\nfour"
-        bench.layoutSubtreeIfNeeded()
-        let grown = Double(view.convert(bench.status.frame, from: bench).maxY)
-        #expect(grown == Double(whole.maxY) - chat.boxHeld && grown < foot + StatusStrip.height && chat.frame == whole, "the strip at \(grown) did not follow the box's \(chat.boxHeld)")
-        func stripFoot() -> Double {
-            bench.layoutSubtreeIfNeeded()
-            return Double(view.convert(bench.status.frame, from: bench).maxY)
-        }
-        bench.splitRight(nil)
-        let terminal = try #require(bench.focused)
-        #expect(!chat.isHidden && terminal.frame.maxY == chat.frame.maxY && stripFoot() == Double(view.bounds.maxY) - chat.boxHeld, "beside a terminal the strip stands at \(stripFoot())")
-        bench.zoomSplit(nil)
-        #expect(chat.isHidden && stripFoot() == Double(view.bounds.maxY), "over a zoomed terminal the strip stands at \(stripFoot())")
-        bench.zoomSplit(nil)
-        bench.model.close(terminal.id)
-        bench.apply()
-        bench.splitDown(nil)
-        #expect(!chat.isHidden && chat.frame.maxY < view.bounds.maxY && stripFoot() == Double(view.bounds.maxY), "with a terminal under the chat the strip stands at \(stripFoot())")
-        bench.dropClosed()
-        bench.status.settle()
-        bench.layoutSubtreeIfNeeded()
-        #expect(bench.status.line == nil && bench.status.isHidden)
-    }
-
     /// The owner, 4 December: "They never should redraw other panels that create this jerky
-    /// movement." As a failed drop's line and a download's line come and go beside the files'
-    /// tree, the chat, its conversation and its box stand where they stood and none of them is
-    /// laid out, which is the one place the chat and its box ask to be drawn again; the line
-    /// closed, the chat drew nothing of its conversation.
-    @Test func aLineComingAndGoingNeitherMovesNorDrawsAChat() async throws {
+    /// movement." As a failed drop's toast and a download's come and go over the files' tree,
+    /// and as toasts alone come, change, grow and go, the chat, its conversation and its box
+    /// stand where they stood and none of them is laid out, which is the one place the chat and
+    /// its box ask to be drawn again; a toast closed, the chat drew nothing of its conversation.
+    @Test func aToastComingAndGoingNeitherMovesNorDrawsAChat() async throws {
         let desk = try ChatDesk(), waits = HeldWaits()
         let (bench, window, local, runner) = try await Self.bench(desk)
         let folder = FileManager.default.temporaryDirectory.appending(path: "sail-down-\(UUID().uuidString.prefix(8))")
@@ -185,51 +137,25 @@ import Testing
             #expect(stands() == before, "\(when), the chat stands at \(stands()), not \(before)")
             #expect(FilesDropTests.laidOut(since: passes).isDisjoint(with: kinds), "\(when), laid out: \(FilesDropTests.laidOut(since: passes).intersection(kinds))")
         }
-        _ = try await FilesDropTests.failedDrop(in: bench)
-        still("a failed drop's line come")
-        let draws = chat.draws
-        bench.dropClosed()
-        bench.status.settle()
-        #expect(bench.status.isHidden && chat.draws == draws, "the line closed, the chat drew \(chat.draws - draws) times")
-        still("a failed drop's line gone")
-        bench.drops(of: tab.id).download(DownloadRequest(project: "harbor", workspace: "dock", paths: [FileName(notes)], folder: folder.path))
-        try #require(await RunnerTabTests.until(10) { bench.status.line?.action == FilesPanel.showInFinder }, "said: \(bench.status.line?.words ?? "nothing")")
-        still("a download's line come")
+        let alone = try FilesDropTests.laidOutByToastsAlone(in: bench)
+        #expect(alone.isSubset(of: FilesDropTests.toastsOwn), "toasts alone laid out \(alone.subtracting(FilesDropTests.toastsOwn).sorted())")
+        still("toasts alone come, changed and gone")
         await waits.end(said)
-        try #require(await RunnerTabTests.until(10) { bench.status.line == nil }, "the line stayed: \(bench.status.line?.words ?? "")")
-        bench.status.settle()
-        #expect(bench.status.isHidden)
-        still("a download's line gone")
-    }
-
-    /// An open file that covers a chat has the strip at the tab's foot, lifted by no box behind
-    /// the file; the chat shown again in the file's place, the strip stands above its box.
-    @Test func overAFileThatCoversAChatTheStripStandsAtTheFoot() async throws {
-        let desk = try ChatDesk()
-        let (bench, window, local, runner) = try await Self.bench(desk)
-        defer { window.orderOut(nil); local.stop(); runner.stop() }
-        let file = FilesPanelTests.root + "/tide.ts"
-        runner.setFolder(FilesPanelTests.root, [FileEntry(name: "tide.ts", kind: .known(.file), target: .known(.none), size: 4, mtimeNanos: 0, mode: 0o100644)])
-        runner.setFile(file, Array("one\n".utf8))
-        window.setContentSize(NSSize(width: 700, height: 760))
-        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
-        let chat = try #require(Self.chat(bench)), view = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id] })
-        bench.toggleFiles(nil)
-        let panel = try #require(FilesPanelTests.panel(bench))
-        try #require(await RunnerTabTests.until(10) { panel.list.numberOfRows == 1 }, "the tree never listed its root")
-        #expect(panel.openFile(FileName(file)))
-        let pane = try #require(view.filePane)
-        view.fileSlide?.finish()
-        bench.layoutSubtreeIfNeeded()
-        try #require(!pane.isHidden && pane.covering, "the file at \(pane.frame) does not cover the chat at \(chat.frame)")
-        _ = try await FilesDropTests.failedDrop(in: bench)
-        func stripFoot() -> Double {
-            bench.layoutSubtreeIfNeeded()
-            return Double(view.convert(bench.status.frame, from: bench).maxY)
-        }
-        #expect(chat.boxHeld > 0 && stripFoot() == Double(view.bounds.maxY), "over a file that covers the chat the strip stands at \(stripFoot())")
-        pane.onShowTerminal()
-        #expect(pane.isHidden && stripFoot() == Double(view.bounds.maxY) - chat.boxHeld, "over the chat shown again the strip stands at \(stripFoot()), the file hidden \(pane.isHidden)")
+        try await FilesDropTests.failedDrop(in: bench)
+        still("a failed drop's toast come")
+        let draws = chat.draws
+        bench.closeToast()
+        bench.toasts.settle()
+        #expect(bench.toasts.subviews.isEmpty && chat.draws == draws, "the toast closed, the chat drew \(chat.draws - draws) times")
+        still("a failed drop's toast gone")
+        bench.drops(of: tab.id).download(DownloadRequest(project: "harbor", workspace: "dock", paths: [FileName(notes)], folder: folder.path))
+        try #require(await RunnerTabTests.until(10) { bench.said?.action == FilesPanel.showInFinder }, "said: \(bench.said?.words ?? "nothing")")
+        still("a download's toast come")
+        await waits.end(said)
+        try #require(await RunnerTabTests.until(10) { bench.toasts.items.isEmpty }, "the line stayed: \(bench.said?.words ?? "")")
+        bench.toasts.settle()
+        #expect(bench.toasts.subviews.isEmpty)
+        still("a download's toast gone")
     }
 
     @Test func theTabSaysItsFormAndItsMark() async throws {

@@ -335,7 +335,6 @@ final class Kit {
         case "scroller": scrollers()
         case "sheet": sheets()
         case "menu": menus()
-        case "status": strips()
         case "toast": toasts()
         case "icon": icons()
         default: break
@@ -635,23 +634,9 @@ final class Kit {
         row("info · one calm sentence, regular", [held("banner-calm", calm)])
     }
 
-    private func strips() {
-        let lines: [(String, StatusStrip.Line)] = [
-            ("copying", StatusStrip.Line(words: "Copying 3 of 12 to docs · 41 MB of 120 MB", progress: 0.34, action: "Stop")),
-            ("copied", StatusStrip.Line(words: "Copied 12 items to docs")),
-            ("failed", StatusStrip.Line(words: "Lost dock for 2 minutes. Nothing was added to docs.", wrong: true, action: "Try Again", closes: true)),
-        ]
-        for (name, line) in lines {
-            let strip = StatusStrip(look: look)
-            strip.show(line)
-            strip.widthAnchor.constraint(equalToConstant: 560).isActive = true
-            strip.heightAnchor.constraint(equalToConstant: StatusStrip.height).isActive = true
-            row("status strip · \(name)", [held("status-\(name)", strip)])
-        }
-    }
-
-    /// A toast in each state with the room its shadow takes around it, and a stack of five: the
-    /// newest three, the oldest of them counting the two it stands for.
+    /// A toast in each state with the room its shadow takes around it, one whose sentence takes
+    /// two rows, the longest sentence said today, and a stack of five: the newest three, the oldest of them counting the two it
+    /// stands for on a line of its own.
     private func toasts() {
         let room = Popover.room
         func roomed(_ name: String, _ view: NSView, _ size: NSSize) -> Specimen {
@@ -664,7 +649,7 @@ final class Kit {
         }
         func floated(_ name: String, _ says: Toast.Says) -> Specimen {
             let toast = Toast(says, look: look)
-            return roomed(name, toast, NSSize(width: ToastMeasure.width, height: toast.height))
+            return roomed(name, toast, NSSize(width: ToastMeasure.width, height: toast.height(at: ToastMeasure.width)))
         }
         let working = Toast.Says(.working(0.34), words: "Downloading 3 of 12 from harbor", detail: "41 MB of 120 MB", action: "Stop")
         let downloaded = Toast.Says(.done, words: "Downloaded my-pic.png", detail: "to Downloads", action: "Show in Finder")
@@ -672,9 +657,11 @@ final class Kit {
         row("toast · under way · done with its action", [floated("working", working), floated("done", downloaded)], spacing: 0)
         row("done · failed", [floated("deleted", Toast.Says(.done, words: "Deleted 12 items", detail: "from docs")), floated("failed", failed)], spacing: 0)
         let long = Toast.Says(.failed, words: "The workspace’s disk has no room for this drop.", detail: "Nothing was uploaded.", action: "Try Again")
+        let longest = Toast.Says(.failed, words: "notes.txt is in iCloud but not on this Mac yet, so nothing was added; download it, then drop again.", action: "Try Again")
+        row("a sentence on two rows · the longest said today, whole", [floated("long", long), floated("longest", longest)], spacing: 0)
         let stack = ToastStack(look: look)
         stack.show([downloaded, failed, long, Toast.Says(.working(0.38), words: "Copying 2 of 5 to docs", detail: "8 MB of 22 MB", action: "Stop"), working].enumerated().map { ToastStack.Item(id: $0.offset, says: $0.element) })
-        let tall = stack.toasts.reduce(2 * ToastMeasure.inset - ToastMeasure.between) { $0 + $1.height + ToastMeasure.between }
+        let tall = stack.toasts.reduce(2 * ToastMeasure.inset - ToastMeasure.between) { $0 + $1.height(at: ToastMeasure.width) + ToastMeasure.between }
         row("stack · the newest at the corner · the oldest shown counts the rest", [roomed("stack", stack, NSSize(width: ToastMeasure.width + 2 * ToastMeasure.inset, height: tall))])
     }
 

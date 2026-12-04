@@ -101,11 +101,12 @@ public enum TooltipStyle {
 /// A toast's measures, as the design's mock draws it: `width` wide at most, less in a narrower
 /// tab; `inset` from the tab's bottom and trailing edges, `between` two of a stack that shows
 /// `most`; inside its hairline `beside` its words and `over` and under them, `gap` between its
-/// words, its action and its close; what is happening in `words`, how far in `detail`; it comes
-/// with the one `rise` the kit has. `over` and `gap` are the mock's own and no steps of the layout
+/// words, its action and its close; what is happening in `words`, how far in `detail`, each on
+/// `rows` rows at most, which hold whole the longest sentence a failure says today beside Try
+/// Again and a close; it comes with the one `rise` the kit has. `over` and `gap` are the mock's own and no steps of the layout
 /// scale.
 public enum ToastMeasure {
-    public static let width = 340.0, most = 3
+    public static let width = 340.0, most = 3, rows = 4
     public static let inset = Look.Space.l, between = Look.Space.s
     public static let beside = Look.Space.m, over = 10.0, gap = 10.0
     public static let words: TextStyle<TextFace.Sans> = .label, detail: TextStyle<TextFace.Sans> = .small

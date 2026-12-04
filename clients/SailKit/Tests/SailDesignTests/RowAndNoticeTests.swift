@@ -127,7 +127,7 @@ import Testing
     /// The toast's measures, value for value, as the mock draws it.
     @Test func theToastIsItsMeasures() {
         #expect([ToastMeasure.width, ToastMeasure.inset, ToastMeasure.between, ToastMeasure.beside, ToastMeasure.over, ToastMeasure.gap] == [340, 16, 8, 12, 10, 10])
-        #expect(ToastMeasure.most == 3 && ToastMeasure.words == .label && ToastMeasure.detail == .small && ToastMeasure.rise == TooltipStyle.rise)
+        #expect(ToastMeasure.most == 3 && ToastMeasure.rows == 4 && ToastMeasure.words == .label && ToastMeasure.detail == .small && ToastMeasure.rise == TooltipStyle.rise)
     }
 
     @Test func aFoldedTilesTooltipGoesBesideIt() {

@@ -78,12 +78,16 @@ public final class WorkbenchView: NSView {
     /// The files panels' questions' titles, as every sheet's.
     let titles: TitleFont
     private(set) var tabViews: [TabID: TabView] = [:]
-    /// Each tab's drops, once it took one, and the strip that says the selected tab's, over the tab
-    /// views and under the banner, on the shadow of a thing raised off the page.
+    /// Each tab's drops and downloads, once it took one, and the toasts that say the selected
+    /// tab's (`toastsOf`), over the tab views and under the banner.
     var tabDrops: [TabID: Drops] = [:]
-    let status: StatusStrip
-    /// How a tab's drops wait: before the strip says a drop runs, and while it says one is done.
-    package var dropWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    let toasts: ToastStack
+    var toastsOf: TabID?
+    /// How a tab's drops wait before a toast says one runs, and how its toasts wait while one
+    /// says a result.
+    package var dropWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) } {
+        didSet { toasts.clock = .waiting(dropWait) }
+    }
     /// How a workspace's files connection waits between its attempts after a drop.
     package var reconnectWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// The bar over the tabs (``showBar()``).
@@ -261,15 +265,15 @@ public final class WorkbenchView: NSView {
         }
         banner = Card(look: look, mono: labels)
         strip = TabStrip(look: look)
-        status = StatusStrip(look: look)
+        toasts = ToastStack(look: look)
         emptyButton = SailButton(EmptyCard.noTerminal.button ?? "", kind: .primary, look: look, target: nil, action: #selector(WorkbenchView.emptyPressed))
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         model.localWorkspaces = locals.all
         compose()
-        status.onAction = { [weak self] in self?.dropActed() }
-        status.onClose = { [weak self] in self?.dropClosed() }
-        addSubview(status, positioned: .above, relativeTo: bar)
-        addSubview(status.raised, positioned: .below, relativeTo: status)
+        toasts.onAction = { [weak self] in self?.dropActed($0) }
+        toasts.onClose = { [weak self] in self?.dropClosed($0) }
+        toasts.onLeft = { [weak self] in self?.dropClosed($0) }
+        addSubview(toasts, positioned: .above, relativeTo: bar)
     }
 
     @available(*, unavailable)
@@ -718,7 +722,7 @@ public final class WorkbenchView: NSView {
         let room = TabView(frame: roomFrame)
         room.onDrag = { [weak self] path, position in self?.drag(path, to: position) }
         room.onDragEnded = { [weak self] in self?.keepSoon() }
-        addSubview(room, positioned: .below, relativeTo: status.raised)
+        addSubview(room, positioned: .below, relativeTo: toasts)
         tabViews[id] = room
         return room
     }
@@ -870,7 +874,7 @@ public final class WorkbenchView: NSView {
     }
 
     /// Where a tab's view stands: its room, under the bar.
-    private var roomFrame: NSRect {
+    var roomFrame: NSRect {
         NSRect(origin: NSPoint(x: 0, y: WorkbenchBar.height), size: room)
     }
 
@@ -1403,7 +1407,7 @@ public final class WorkbenchView: NSView {
         bannerTop = banner.topAnchor.constraint(equalTo: topAnchor, constant: WorkbenchBar.height + Look.Space.x3l)
         addSubview(empty)
         addSubview(bar)
-        banner.stand(in: self, .above, status, held: [
+        banner.stand(in: self, .above, toasts, held: [
             banner.centerXAnchor.constraint(equalTo: centerXAnchor),
             bannerTop,
             banner.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: Look.Space.l),
@@ -1433,7 +1437,7 @@ public final class WorkbenchView: NSView {
         emptyButton.look = look
         banner.look = look
         strip.look = look
-        status.look = look
+        toasts.look = look
         bar.look = look
         barPicker.look = look
         panes.values.forEach { $0.look = look }

@@ -515,6 +515,14 @@ public final class FakeRunnerDoor: Sendable {
         files.withLock { $0.dropped }
     }
 
+    /// Until the door's last drop frame is `last`: it reads the client's last word on a thread of
+    /// its own, after the client is done. A test past its time limit stops waiting and fails.
+    public func heard(_ last: String) async {
+        while dropped.last != last, !Task.isCancelled {
+            await Task.yield()
+        }
+    }
+
     /// Every drop the door holds is forgotten, as the runner forgets one not resumed in 2 minutes.
     public func expireDrops() {
         files.withLock { $0.drops = [:] }

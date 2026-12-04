@@ -11,7 +11,7 @@ import SailTerminal
 /// are typed and nothing is copied. What the pasteboard's writer listed first that the pane can
 /// paste decides (`PasteContent.classify`): an image, files, or text. A pasteboard with none of
 /// them is said so in the tab's strip, never met with silence. While the keyboard is elsewhere
-/// nothing is sent, and the strip says why.
+/// nothing is sent, and a toast says why.
 extension TerminalPane {
     static let watching = "Take the keyboard to paste files."
     static let unreadable = "The image on the clipboard could not be read."
