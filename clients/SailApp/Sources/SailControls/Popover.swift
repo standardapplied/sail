@@ -2,8 +2,7 @@ import AppKit
 import SailLook
 
 /// The one floating box, as a picker, the user menu and the New Session panel are: what it is given
-/// inside its padding on the pop surface, in the strong hairline and a panel's corners, over the
-/// look's floating shadow; in a borderless child panel that never takes the keys, with `room`
+/// inside its padding in the floating box's drawing (``PopBox``); in a borderless child panel that never takes the keys, with `room`
 /// around the box for all of the shadow. While it shows, `keys`, a view of its owner's added to the window, holds
 /// the window's keys; they go back where they were when it closes: to the anchor when the keys
 /// opened it and the anchor takes them, else to what held them (a field being edited, its selection
@@ -18,16 +17,12 @@ package final class Popover: NSObject {
     package static let padding = Look.Space.xs
 
     package let panel: NSPanel
-    private let shadow: ShadowView
-    private let box = NSView()
+    private let box: PopBox
     private let content: NSView
     private let keys: NSView
 
     package var look: Look {
-        didSet {
-            shadow.look = look
-            paint()
-        }
+        didSet { box.look = look }
     }
 
     /// Told of a click outside the box, or of the window giving up the keys: the owner closes.
@@ -56,35 +51,23 @@ package final class Popover: NSObject {
         self.content = content
         self.keys = keys
         self.look = look
-        shadow = ShadowView(.floating, look: look)
-        shadow.radius = Look.Corner.panel
+        box = PopBox(look: look)
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         super.init()
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.becomesKeyOnlyIfNeeded = true
-        box.wantsLayer = true
-        box.layer?.cornerRadius = Look.Corner.panel
-        box.layer?.borderWidth = Look.hairline
-        box.layer?.masksToBounds = true
-        box.addSubview(content)
+        box.inside.addSubview(content)
         let host = NSView()
         host.wantsLayer = true
-        host.addSubview(shadow)
         host.addSubview(box)
         panel.contentView = host
-        paint()
-    }
-
-    private func paint() {
-        box.layer?.borderColor = NSColor(look.separatorStrong).cgColor
-        box.layer?.backgroundColor = NSColor(Tint(look.surfacePop)).cgColor
     }
 
     /// The box's ground, edge and corner, as painted.
     package var ground: (fill: CGColor?, edge: CGColor?, corner: Double) {
-        (box.layer?.backgroundColor, box.layer?.borderColor, Double(box.layer?.cornerRadius ?? 0))
+        box.ground
     }
 
     package var isOpen: Bool {
@@ -136,7 +119,6 @@ package final class Popover: NSObject {
         panel.setFrame(NSRect(x: around.minX, y: around.minY, width: around.width, height: top - around.minY), display: false)
         let inside = NSRect(x: Self.room, y: Self.room, width: frame.width, height: frame.height)
         box.frame = inside
-        shadow.frame = inside
         content.frame = box.bounds.insetBy(dx: Self.padding, dy: Self.padding)
         // Laid out now, not at the next display: only the panel's first ordering in draws it at once,
         // and a click on a later opening's new rows would find them with no frame.

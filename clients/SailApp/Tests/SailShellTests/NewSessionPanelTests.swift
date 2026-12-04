@@ -1596,8 +1596,8 @@ import Testing
     static func shadowCut(_ popover: Popover, radius: Double) throws -> [String] {
         let host = try #require(popover.panel.contentView), card = try #require(host.subviews.last)
         host.layoutSubtreeIfNeeded()
-        let shadow = try #require(host.subviews.compactMap { $0 as? ShadowView }.first)
-        #expect(near(shadow.frame, card.frame), "the shadow is cast by \(shadow.frame), not the card's \(card.frame)")
+        let shadow = try #require(card.subviews.compactMap { $0 as? ShadowView }.first)
+        #expect(near(card.convert(shadow.frame, to: host), card.frame), "the shadow is cast by \(shadow.frame), not the card's \(card.frame)")
         var faults: [String] = []
         for cast in shadow.cast {
             let path = try #require(cast.shadowPath)

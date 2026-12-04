@@ -1,0 +1,462 @@
+import AppKit
+@testable import SailControls
+import SailLook
+import Testing
+
+/// A toast and the stack of them: what each state shows and where, mirrored right to left; the box
+/// and the progress line as drawn at 1x and 2x in both looks; the stack's order, cap and count; a
+/// result's time by a clock stepped by hand, held by the pointer; its motion and none of it while
+/// motion is reduced; what a click reaches. Every stack here has a motion setting and a clock of
+/// its own: nothing is shared with another suite.
+@MainActor @Suite struct ToastTests {
+    static let working = Toast.Says(.working(0.5), words: "Downloading 3 of 12 from harbor", detail: "41 MB of 120 MB", action: "Stop")
+    static let done = Toast.Says(.done, words: "Downloaded my-pic.png", detail: "to Downloads", action: "Show in Finder")
+    static let failed = Toast.Says(.failed, words: "Lost harbor for 2 minutes.", detail: "1 of 3 downloaded.", action: "Try Again")
+
+    /// The waits a stack asked for, run as the time is passed by hand.
+    @MainActor final class Waits {
+        private var now = 0.0, asked = 0
+        private var waiting: [(id: Int, due: Double, wake: @MainActor () -> Void)] = []
+
+        var count: Int {
+            waiting.count
+        }
+
+        var clock: ToastClock {
+            ToastClock { [self] seconds, wake in
+                asked += 1
+                let id = asked
+                waiting.append((id, now + seconds, wake))
+                return { [self] in waiting.removeAll { $0.id == id } }
+            }
+        }
+
+        func pass(_ seconds: Double) {
+            now += seconds
+            let due = waiting.filter { $0.due <= now }
+            waiting.removeAll { $0.due <= now }
+            for wait in due {
+                wait.wake()
+            }
+        }
+    }
+
+    /// A stack 800 by 500 pt and what it told, by id.
+    @MainActor final class Stage {
+        let waits: Waits
+        let stack: ToastStack
+        var told: [String] = []
+
+        init(reduced: Bool = true, look: Look = .light, size: NSSize = NSSize(width: 800, height: 500), rightToLeft: Bool = false) {
+            let waits = Waits()
+            self.waits = waits
+            stack = ToastStack(look: look, motion: Motion(reduced: reduced), clock: waits.clock)
+            stack.userInterfaceLayoutDirection = rightToLeft ? .rightToLeft : .leftToRight
+            stack.frame = NSRect(origin: .zero, size: size)
+            stack.onAction = { [unowned self] in self.told.append("action \($0)") }
+            stack.onClose = { [unowned self] in self.told.append("close \($0)") }
+            stack.onLeft = { [unowned self] in self.told.append("left \($0)") }
+        }
+
+        func show(_ says: [Toast.Says], from first: Int = 1) {
+            stack.show(says.enumerated().map { ToastStack.Item(id: first + $0.offset, says: $0.element) })
+            stack.layoutSubtreeIfNeeded()
+        }
+    }
+
+    static func toast(_ says: Toast.Says, look: Look = .light, rightToLeft: Bool = false) -> Toast {
+        let toast = Toast(says, look: look)
+        toast.userInterfaceLayoutDirection = rightToLeft ? .rightToLeft : .leftToRight
+        toast.frame = NSRect(x: 0, y: 0, width: ToastMeasure.width, height: toast.height)
+        toast.layoutSubtreeIfNeeded()
+        toast.progress?.layout()
+        return toast
+    }
+
+    /// `control`'s box in its toast, from the toast's leading bottom corner.
+    static func box(_ control: NSView, in toast: Toast) -> NSRect {
+        toast.convert(control.alignmentRect(forFrame: control.frame), from: control.superview)
+    }
+
+    static func ink(_ line: NSAttributedString) -> NSColor? {
+        line.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+    }
+
+    static func press(_ button: NSButton) {
+        _ = button.sendAction(button.action, to: button.target)
+    }
+
+    // MARK: One toast
+
+    @Test func itsStateSaysWhatItShows() throws {
+        let toast = Self.toast(Self.working)
+        #expect(near(toast.frame.height, 56), "two lines stand \(toast.frame.height) pt tall")
+        #expect(toast.said.map(\.string) == ["Downloading 3 of 12 from harbor", "41 MB of 120 MB"])
+        #expect(toast.said.map { $0.attribute(.font, at: 0, effectiveRange: nil) as? NSFont } == [NSFont.interface(.label), NSFont.interface(.small)])
+        #expect(toast.said.map(Self.ink) == [NSColor(Look.light.text), NSColor(Look.light.textTertiary)])
+        #expect(!toast.action.isHidden && toast.action.title == "Stop" && toast.close.isHidden, "work under way is stopped, not closed")
+        let line = try #require(toast.progress)
+        #expect(near(toast.convert(line.frame, from: line.superview), NSRect(x: 1, y: 1, width: 338, height: 2)), "the line stands at \(line.frame), not inside the hairline along the foot")
+        #expect(abs(Double(line.bar.bounds.width) - 169) < 0.5 && line.bar.animation(forKey: "grow") == nil, "the line stands at \(line.bar.bounds.width) of 338")
+        let stop = Self.box(toast.action, in: toast)
+        #expect(near(stop.maxX, 327) && near(stop.midY, 28) && near(stop.height, 28), "Stop stands at \(stop)")
+        toast.say(Toast.Says(.working(0.75), words: "Downloading 9 of 12 from harbor", detail: "90 MB of 120 MB", action: "Stop"))
+        #expect(toast.progress === line && abs(Double(line.bar.bounds.width) - 253.5) < 0.5, "the line was made again, or stands at \(line.bar.bounds.width)")
+        toast.say(Self.done)
+        toast.layoutSubtreeIfNeeded()
+        #expect(toast.progress == nil && line.superview == nil && toast.action.title == "Show in Finder" && !toast.close.isHidden)
+        let close = Self.box(toast.close, in: toast), show = Self.box(toast.action, in: toast)
+        #expect(near(close.maxX, 327) && near(close.width, 20) && near(close.midY, 28) && near(show.maxX, close.minX - 10), "\(show) \(close)")
+        #expect(toast.said.map(Self.ink) == [NSColor(Look.light.text), NSColor(Look.light.textTertiary)])
+        toast.say(Self.failed)
+        #expect(toast.said.map(Self.ink) == [NSColor(Tint(Look.light.error)), NSColor(Look.light.textTertiary)], "a failure's first line alone is in the error ink")
+        #expect(toast.action.title == "Try Again" && !toast.close.isHidden && toast.progress == nil)
+        toast.say(Toast.Says(.done, words: "Deleted 12 items"))
+        #expect(toast.said.count == 1 && toast.action.isHidden && !toast.close.isHidden && near(CGFloat(toast.height), 42), "one line and a close stand \(toast.height) pt tall")
+        toast.say(Toast.Says(.working(nil), words: "Deleting 12 items"))
+        #expect(toast.progress?.fraction == .some(nil) && toast.close.isHidden && near(CGFloat(toast.height), 40))
+    }
+
+    @Test func itsWordsEndBeforeItsControls() {
+        let long = Toast.Says(.failed, words: "The workspace's disk has no room for this drop, however often it is sent again.", detail: "Nothing was uploaded.", action: "Try Again")
+        let toast = Self.toast(long), lines = toast.subviews.flatMap(Self.all).first { $0 is ToastLines }
+        let words = lines.map { toast.convert($0.frame, from: $0.superview) } ?? .zero, again = Self.box(toast.action, in: toast)
+        #expect(near(words.minX, 13) && near(words.maxX, again.minX - 10) && near(words.height, 34) && near(words.midY, 28), "the words \(words) run under Try Again \(again)")
+        let cut = toast.said[0].attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        #expect(cut?.lineBreakMode == .byTruncatingTail && cut?.maximumLineHeight == 18 && cut?.minimumLineHeight == 18)
+    }
+
+    static func all(_ view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap(all)
+    }
+
+    @Test func rightToLeftItIsMirrored() throws {
+        let toast = Self.toast(Self.failed, rightToLeft: true)
+        let close = Self.box(toast.close, in: toast), again = Self.box(toast.action, in: toast)
+        #expect(near(close.minX, 13) && near(again.minX, close.maxX + 10), "\(again) \(close)")
+        let lines = try #require(toast.subviews.flatMap(Self.all).first { $0 is ToastLines })
+        #expect(near(toast.convert(lines.frame, from: lines.superview).maxX, 327) && near(toast.convert(lines.frame, from: lines.superview).minX, again.maxX + 10))
+        let style = toast.said[0].attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        #expect(style?.alignment == .right && style?.baseWritingDirection == .rightToLeft)
+        let working = Self.toast(Self.working, rightToLeft: true), line = try #require(working.progress)
+        #expect(near(line.bar.frame.maxX, 338) && near(line.bar.frame.width, 169), "the line grows from \(line.bar.frame), not from where reading starts")
+        working.userInterfaceLayoutDirection = .leftToRight
+        working.layoutSubtreeIfNeeded()
+        #expect(near(line.bar.frame.minX, 0) && near(Self.box(working.action, in: working).maxX, 327), "told to read the other way it stayed mirrored")
+    }
+
+    @Test func itsButtonsSayWhichWasPressed() {
+        let toast = Self.toast(Self.failed)
+        var pressed: [String] = []
+        toast.onAction = { pressed.append("action") }
+        toast.onClose = { pressed.append("close") }
+        Self.press(toast.action)
+        Self.press(toast.close)
+        #expect(pressed == ["action", "close"])
+    }
+
+    @Test func aNewLookIsTakenWhereItStands() throws {
+        let toast = Self.toast(Self.working), line = try #require(toast.progress), frame = toast.frame
+        toast.look = .dark
+        #expect(toast.box.ground.fill == NSColor(Tint(Look.dark.surfacePop)).cgColor && toast.box.ground.edge == NSColor(Look.dark.separatorStrong).cgColor)
+        #expect(toast.said.map(Self.ink) == [NSColor(Look.dark.text), NSColor(Look.dark.textTertiary)] && toast.action.look == .dark && toast.close.look == .dark)
+        #expect(toast.progress === line && line.ink == SpinnerInk.working(.dark).arc && abs(Double(line.bar.bounds.width) - 169) < 0.5, "the line kept the old look, or lost its share")
+        #expect(toast.frame == frame && toast.says == Self.working)
+    }
+
+    /// The box is the floating box a picker has: its surface, hairline, corner and shadow.
+    @Test func itIsTheFloatingBox() {
+        let toast = Self.toast(Self.done), ground = toast.box.ground, cast = toast.box.cast
+        #expect(ground.fill == NSColor(Tint(Look.light.surfacePop)).cgColor && ground.edge == NSColor(Look.light.separatorStrong).cgColor && ground.corner == Look.Corner.panel)
+        #expect(cast.depth == .floating && cast.radius == Look.Corner.panel && near(cast.frame, toast.bounds), "the shadow \(cast) is not the floating one around the box")
+        #expect(near(toast.box.frame, toast.bounds) && toast.layer?.masksToBounds != true, "the shadow is cut at the toast's own frame")
+    }
+
+    // MARK: As drawn
+
+    /// The toast on a ground of the look's error colour, which no shadow darkens into a colour of the
+    /// toast's own, drawn at `scale`, read in points from the toast's
+    /// top left.
+    @MainActor struct Drawn {
+        static let margin = 20.0
+        let bytes: [UInt8]
+        let wide: Int
+        let scale: Double
+
+        init(_ toast: Toast, look: Look, scale: Double) throws {
+            let size = NSSize(width: Double(toast.frame.width) + 2 * Self.margin, height: Double(toast.frame.height) + 2 * Self.margin)
+            let ground = NSView(frame: NSRect(origin: .zero, size: size))
+            ground.wantsLayer = true
+            ground.layer?.backgroundColor = NSColor(Tint(look.error)).cgColor
+            toast.setFrameOrigin(NSPoint(x: Self.margin, y: Self.margin))
+            ground.addSubview(toast)
+            let window = TestWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = ground
+            window.orderFront(nil)
+            defer { window.orderOut(nil) }
+            ground.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            CATransaction.flush()
+            let wide = Int(Double(size.width) * scale), high = Int(Double(size.height) * scale)
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            let context = try #require(CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.scaleBy(x: scale, y: scale)
+            try #require(ground.layer).render(in: context)
+            let data = try #require(context.data).bindMemory(to: UInt8.self, capacity: wide * high * 4)
+            bytes = Array(UnsafeBufferPointer(start: data, count: wide * high * 4))
+            self.wide = wide
+            self.scale = scale
+        }
+
+        func at(_ x: Double, _ y: Double) -> [Double] {
+            let index = (Int((y + Self.margin) * scale) * wide + Int((x + Self.margin) * scale)) * 4
+            return (0 ..< 3).map { Double(bytes[index + $0]) }
+        }
+    }
+
+    static func channels(_ tint: Tint) -> [Double] {
+        [Double(tint.rgb.red), Double(tint.rgb.green), Double(tint.rgb.blue)]
+    }
+
+    /// The pop surface inside the strong hairline, its corners a panel's and the ground showing past
+    /// them; the progress line in the accent, 2 pt along the foot inside the hairline from the
+    /// leading edge to the share done, nothing of it under the hairline where the corner turns (a pixel the hairline's inner edge crosses is both).
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
+    func theBoxAndTheProgressLineAreDrawn(_ named: (String, Look), _ scale: Double) throws {
+        let (name, look) = named, toast = Self.toast(Self.working, look: look), tall = Double(toast.frame.height), half = 0.5 / scale
+        let drawn = try Drawn(toast, look: look, scale: scale), said = "\(name) at \(scale)x"
+        let pop = Self.channels(Tint(look.surfacePop)), edge = Self.channels(Tint(look.surfacePop.blended(toward: look.separatorStrong.rgb, by: look.separatorStrong.alpha)))
+        let accent = Self.channels(Tint(look.accent)), under = Self.channels(Tint(look.accent.blended(toward: look.separatorStrong.rgb, by: look.separatorStrong.alpha)))
+        try #require(!pop.near(edge) && !pop.near(accent) && !edge.near(accent) && !edge.near(under))
+        #expect(drawn.at(170, 5).near(pop), "\(said): the box is \(drawn.at(170, 5)), not the pop surface \(pop)")
+        for (side, x, y) in [("top", 170.0, half), ("foot", 170.0, tall - half), ("leading", half, tall / 2), ("trailing", ToastMeasure.width - half, tall / 2)] {
+            #expect(drawn.at(x, y).near(edge), "\(said): the \(side) edge is \(drawn.at(x, y)), not the strong hairline \(edge)")
+        }
+        for (corner, x, y) in [("top leading", 1.0, 1.0), ("top trailing", ToastMeasure.width - 1, 1.0), ("foot leading", 1.0, tall - 1), ("foot trailing", ToastMeasure.width - 1, tall - 1)] {
+            let found = drawn.at(x - half, y - half)
+            #expect(!found.near(pop) && !found.near(edge) && !found.near(accent), "\(said): the \(corner) corner is square: \(found) a point in")
+        }
+        #expect(drawn.at(5, 5).near(pop) && drawn.at(ToastMeasure.width - 5, tall - 5).near(pop), "\(said): the corner is rounder than a panel's")
+        for y in [tall - 3 + half, tall - 1 - half] {
+            #expect(drawn.at(60, y).near(accent) && drawn.at(169 - half, y).near(accent), "\(said): the line is \(drawn.at(60, y)) \(y) pt down, not the accent \(accent)")
+            #expect(drawn.at(170 + 1, y).near(pop) && drawn.at(300, y).near(pop), "\(said): the line runs past the share done: \(drawn.at(171, y))")
+        }
+        #expect(drawn.at(60, tall - 3 - half).near(pop), "\(said): the line is taller than 2 pt: \(drawn.at(60, tall - 3 - half))")
+        #expect(drawn.at(60, tall - half).near(edge), "\(said): the line lies on the hairline, not inside it: \(drawn.at(60, tall - half))")
+        let corner = Look.Corner.panel, inner = corner - Look.hairline + 1 / scale
+        var band = 0
+        for x in stride(from: half, to: corner, by: 1 / scale) {
+            for y in stride(from: tall - 3 + half, to: tall - 1, by: 1 / scale) {
+                let out = ((corner - x) * (corner - x) + (y - tall + corner) * (y - tall + corner)).squareRoot()
+                guard out > inner, out < corner else { continue }
+                band += 1
+                #expect(!drawn.at(x, y).near(under), "\(said): the line shows under the hairline at \(x), \(y)")
+            }
+        }
+        try #require(scale < 2 || band > 0, "\(said): no pixel of the line's rows lies wholly in the hairline where the corner turns")
+    }
+
+    // MARK: The stack
+
+    @Test func theNewestStandsAtTheCornerAndTheOlderAboveIt() {
+        let stage = Stage()
+        #expect(stage.stack.toasts.isEmpty)
+        stage.show([Self.failed, Self.working])
+        let toasts = stage.stack.toasts
+        #expect(toasts.map(\.says) == [Self.failed, Self.working])
+        #expect(near(toasts[1].frame, NSRect(x: 444, y: 16, width: 340, height: 56)), "the newest stands at \(toasts[1].frame), not 16 pt in from the corner")
+        #expect(near(toasts[0].frame, NSRect(x: 444, y: 80, width: 340, height: 56)), "the older stands at \(toasts[0].frame), not 8 pt above it")
+        stage.stack.frame = NSRect(x: 0, y: 0, width: 300, height: 300)
+        stage.stack.layoutSubtreeIfNeeded()
+        #expect(near(toasts[1].frame, NSRect(x: 16, y: 16, width: 268, height: 56)), "in a narrow place it stands at \(toasts[1].frame)")
+    }
+
+    @Test func rightToLeftItStandsAtTheOtherCorner() {
+        let stage = Stage(rightToLeft: true)
+        stage.show([Self.failed, Self.working])
+        let toasts = stage.stack.toasts
+        #expect(near(toasts[1].frame, NSRect(x: 16, y: 16, width: 340, height: 56)) && near(toasts[0].frame.minX, 16) && near(toasts[0].frame.minY, 80))
+        #expect(toasts.allSatisfy { $0.userInterfaceLayoutDirection == .rightToLeft })
+        #expect(near(Self.box(toasts[1].action, in: toasts[1]).minX, 13), "its toasts read left to right")
+    }
+
+    @Test func pastThreeTheOldestShownCountsTheRest() {
+        let stage = Stage(), five = [Self.done, Self.failed, Toast.Says(.failed, words: "No room."), Self.working, Self.working]
+        stage.show(five)
+        #expect(stage.stack.toasts.map(\.says.words) == ["No room.", Self.working.words, Self.working.words])
+        #expect(stage.stack.toasts.map(\.says.detail) == ["and 2 more", "41 MB of 120 MB", "41 MB of 120 MB"])
+        #expect(stage.waits.count == 0, "a result that is not shown waits its time")
+        stage.show(Array(five.prefix(4)))
+        #expect(stage.stack.toasts.map(\.says.detail) == ["and 1 more", nil, "41 MB of 120 MB"])
+        stage.show(Array(five.prefix(3)))
+        #expect(stage.stack.toasts.map(\.says.detail) == ["to Downloads", "1 of 3 downloaded.", nil])
+        #expect(stage.waits.count == 1, "a result waits its time from when it shows")
+    }
+
+    @Test func anItemSaysMoreInTheToastItHas() {
+        let stage = Stage()
+        stage.show([Self.working])
+        let toast = stage.stack.toasts[0]
+        stage.show([Self.done])
+        #expect(stage.stack.toasts == [toast] && toast.says == Self.done && toast.superview === stage.stack)
+        stage.show([Self.done], from: 2)
+        #expect(stage.stack.toasts.map(\.says) == [Self.done] && stage.stack.toasts != [toast] && toast.superview == nil, "another piece of work speaks in the last one's toast")
+    }
+
+    @Test func aNewLookReachesEveryToast() {
+        let stage = Stage()
+        stage.show([Self.failed, Self.working])
+        let frames = stage.stack.toasts.map(\.frame)
+        stage.stack.look = .dark
+        #expect(stage.stack.toasts.allSatisfy { $0.look == .dark } && stage.stack.toasts.map(\.frame) == frames)
+        stage.show([Self.failed, Self.working, Self.done])
+        #expect(stage.stack.toasts[2].look == .dark)
+    }
+
+    // MARK: Time
+
+    @Test func aResultLeavesAfterItsTimeAndNothingElseDoes() {
+        let stage = Stage()
+        stage.show([Self.failed, Self.working])
+        #expect(stage.waits.count == 0, "a failure or work under way waits to leave")
+        stage.waits.pass(60)
+        #expect(stage.told.isEmpty)
+        stage.show([Self.failed, Self.done])
+        #expect(stage.waits.count == 1)
+        stage.waits.pass(Look.Timing.dropSaid - 1)
+        #expect(stage.told.isEmpty, "the result left before its time: \(stage.told)")
+        stage.show([Self.failed, Self.done])
+        stage.waits.pass(1)
+        #expect(stage.told == ["left 2"] && stage.waits.count == 0, "at its time: \(stage.told)")
+        stage.show([Self.failed])
+        stage.waits.pass(60)
+        #expect(stage.told == ["left 2"] && stage.stack.toasts.map(\.says) == [Self.failed], "a failure stays until it is closed")
+    }
+
+    @Test func aResultThatGoesOrChangesFirstWaitsNoLonger() {
+        let stage = Stage()
+        stage.show([Self.done])
+        stage.show([])
+        #expect(stage.waits.count == 0)
+        stage.show([Self.done], from: 5)
+        stage.show([Self.failed], from: 5)
+        #expect(stage.waits.count == 0)
+        stage.waits.pass(60)
+        #expect(stage.told.isEmpty)
+    }
+
+    @Test func thePointerOverAResultKeepsIt() {
+        let stage = Stage()
+        stage.show([Self.done])
+        let toast = stage.stack.toasts[0]
+        Hover.put(over: toast, true)
+        stage.waits.pass(Look.Timing.dropSaid + 30)
+        #expect(stage.told.isEmpty && stage.stack.toasts == [toast], "it left under the pointer: \(stage.told)")
+        Hover.put(over: toast, true)
+        #expect(stage.told.isEmpty)
+        Hover.put(over: toast, false)
+        #expect(stage.told == ["left 1"], "the pointer gone, it stays: \(stage.told)")
+        Hover.put(over: toast, true)
+        Hover.put(over: toast, false)
+        #expect(stage.told == ["left 1"], "it left twice")
+    }
+
+    @Test func thePointerComingAndGoingBeforeItsTimeChangesNothing() {
+        let stage = Stage()
+        stage.show([Self.done])
+        Hover.put(over: stage.stack.toasts[0], true)
+        Hover.put(over: stage.stack.toasts[0], false)
+        #expect(stage.told.isEmpty)
+        stage.waits.pass(Look.Timing.dropSaid)
+        #expect(stage.told == ["left 1"])
+    }
+
+    // MARK: Motion
+
+    @Test func oneComesFadingInAsItRisesAndGoesFadingOut() throws {
+        let stage = Stage(reduced: false)
+        stage.show([Self.failed])
+        let first = stage.stack.toasts[0], came = try #require(first.layer?.animation(forKey: ToastStack.arriveKey) as? CAAnimationGroup)
+        let parts = try #require(came.animations as? [CABasicAnimation])
+        #expect(came.duration == Look.Timing.fade && parts.map(\.keyPath) == ["opacity", "transform.translation.y"])
+        #expect(parts[0].fromValue as? Double == 0 && parts[0].toValue as? Double == 1 && parts[1].fromValue as? Double == -ToastMeasure.rise && parts[1].toValue as? Double == 0)
+        #expect(first.layer?.animation(forKey: ToastStack.slideKey) == nil)
+        stage.show([Self.failed, Self.done])
+        let second = stage.stack.toasts[1], slid = try #require(first.layer?.animation(forKey: ToastStack.slideKey) as? CABasicAnimation)
+        #expect(slid.keyPath == "transform.translation.y" && abs((slid.fromValue as? Double ?? 0) + 64) <= ToastMeasure.rise && slid.toValue as? Double == 0 && slid.duration == Look.Timing.slide, "the older one slides from \(String(describing: slid.fromValue))")
+        #expect(second.layer?.animation(forKey: ToastStack.arriveKey) != nil && second.layer?.animation(forKey: ToastStack.slideKey) == nil)
+        stage.show([Self.failed])
+        let went = try #require(second.layer?.animation(forKey: ToastStack.leaveKey) as? CABasicAnimation)
+        #expect(went.keyPath == "opacity" && went.toValue as? Double == 0 && went.duration == Look.Timing.fade)
+        #expect(second.superview === stage.stack && second.alphaValue == 0 && stage.stack.toasts == [first], "it is gone before its fade ended")
+        #expect(near(first.frame.minY, 16) && abs(((first.layer?.animation(forKey: ToastStack.slideKey) as? CABasicAnimation)?.fromValue as? Double ?? 0) - 64) <= ToastMeasure.rise)
+        stage.stack.settle()
+        #expect(second.superview == nil && first.superview === stage.stack)
+        stage.stack.settle()
+        #expect(first.superview === stage.stack)
+    }
+
+    @Test func aToastThatIsGoingTakesNoClick() {
+        let stage = Stage(reduced: false)
+        stage.show([Self.done])
+        let toast = stage.stack.toasts[0], at = NSPoint(x: toast.frame.midX, y: toast.frame.midY)
+        #expect(stage.stack.hitTest(at) != nil)
+        stage.show([])
+        #expect(toast.superview === stage.stack && stage.stack.hitTest(at) == nil, "a click on a toast fading out reaches \(String(describing: stage.stack.hitTest(at)))")
+        Self.press(toast.action)
+        Self.press(toast.close)
+        #expect(stage.told.isEmpty, "a button of a toast fading out told \(stage.told)")
+    }
+
+    @Test func withMotionReducedNothingMoves() {
+        let stage = Stage(reduced: true)
+        stage.show([Self.failed])
+        stage.show([Self.failed, Self.done])
+        let toasts = stage.stack.toasts
+        #expect(toasts.allSatisfy { $0.layer != nil && $0.layer?.animationKeys() == nil }, "a toast moves: \(toasts.map { $0.layer?.animationKeys() ?? [] })")
+        stage.show([Self.failed])
+        #expect(toasts[1].superview == nil && toasts[0].layer?.animationKeys() == nil && near(toasts[0].frame.minY, 16), "it did not go at once")
+    }
+
+    // MARK: Clicks and keys
+
+    @Test func itsButtonsTellWhichItemsWasPressed() {
+        let stage = Stage()
+        stage.show([Self.failed, Self.working], from: 7)
+        Self.press(stage.stack.toasts[1].action)
+        Self.press(stage.stack.toasts[0].action)
+        Self.press(stage.stack.toasts[0].close)
+        #expect(stage.told == ["action 8", "action 7", "close 7"])
+    }
+
+    /// A view that counts the presses that reach it.
+    final class Under: NSView {
+        var presses = 0
+
+        override func mouseDown(with _: NSEvent) {
+            presses += 1
+        }
+    }
+
+    @Test func onlyItsToastsAreHitAndNothingOfItTakesTheKeys() throws {
+        let stage = Stage(), under = Under(frame: stage.stack.frame)
+        under.addSubview(stage.stack)
+        stage.show([Self.failed, Self.working])
+        let old = stage.stack.toasts[0], new = stage.stack.toasts[1]
+        for point in [NSPoint(x: 100, y: 100), NSPoint(x: 440, y: 40), NSPoint(x: 600, y: 76), NSPoint(x: 600, y: 10), NSPoint(x: 790, y: 40), NSPoint(x: 600, y: 140)] {
+            #expect(under.hitTest(point) === under, "a click beside the toasts at \(point) reaches \(String(describing: under.hitTest(point)))")
+        }
+        let body = try #require(under.hitTest(NSPoint(x: 460, y: 44)))
+        #expect(body === new || body.isDescendant(of: new), "a click on the newest reaches \(body)")
+        let above = try #require(under.hitTest(NSPoint(x: 460, y: 108)))
+        #expect(above === old || above.isDescendant(of: old), "a click on the older reaches \(above)")
+        let stop = Self.box(new.action, in: new)
+        #expect(under.hitTest(NSPoint(x: Double(new.frame.minX + stop.midX), y: Double(new.frame.minY + stop.midY))) === new.action)
+        #expect(!stage.stack.acceptsFirstResponder && !new.acceptsFirstResponder && !body.acceptsFirstResponder)
+        let down = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 460, y: 44), modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        body.mouseDown(with: down)
+        #expect(under.presses == 0, "a click on a toast went on to what is under it")
+        under.mouseDown(with: down)
+        #expect(under.presses == 1)
+    }
+}
