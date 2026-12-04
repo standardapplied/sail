@@ -476,6 +476,10 @@ jobs:
           swift "$RUNNER_TEMP/device.swift"
           sw_vers -productVersion
 
+      # Before any window of the app's: the windowed suites and the drive need the front.
+      - name: No system alert comes in front of the app
+        run: ci/system-alerts off
+
       - name: Keep SwiftPM's downloads
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -602,6 +606,10 @@ jobs:
           again=0
           PATH="$stand_in:$PATH" ci/drive "$RUNNER_TEMP/drive/Sail.app" "$RUNNER_TEMP/drive-again" || again=$?
           [[ $again == 3 ]] || { echo "a second ci/drive on this account did not start (exit $again)" >&2; exit 1; }
+
+      - name: What asked the system for an alert, when a step failed
+        if: ${{ failure() }}
+        run: ci/system-alerts asked 50
 
       - name: Sign the shipped app with Developer ID
         if: env.SIGNING == 'on'
