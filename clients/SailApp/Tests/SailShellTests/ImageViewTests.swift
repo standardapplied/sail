@@ -58,8 +58,8 @@ import Testing
         var cancelled = 0
     }
 
-    static func view(_ width: Double = 200, _ height: Double = 200) -> (ImageView, Seen) {
-        let view = ImageView(look: .light), seen = Seen()
+    static func view(_ width: Double = 200, _ height: Double = 200, motion: Motion = Motion(reduced: false)) -> (ImageView, Seen) {
+        let view = ImageView(look: .light, motion: motion), seen = Seen()
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
         view.onOutcome = { seen.outcomes.append($0) }
         view.after = { seconds, work in
@@ -69,8 +69,8 @@ import Testing
         return (view, seen)
     }
 
-    static func shown(_ bytes: Data, in size: (Double, Double) = (200, 200), fits: @escaping @Sendable (Int, Int) -> Bool = { _, _ in true }) async -> (ImageView, Seen) {
-        let (view, seen) = view(size.0, size.1)
+    static func shown(_ bytes: Data, in size: (Double, Double) = (200, 200), motion: Motion = Motion(reduced: false), fits: @escaping @Sendable (Int, Int) -> Bool = { _, _ in true }) async -> (ImageView, Seen) {
+        let (view, seen) = view(size.0, size.1, motion: motion)
         view.show(bytes, whole: { true }, fits: fits)
         await settled(view)
         return (view, seen)
@@ -298,12 +298,11 @@ import Testing
     }
 
     /// An animated file advances a frame each time its delay is up, by the injected clock, plays as
-    /// many times as it says and rests on its last frame; under Reduce Motion it holds still. The
-    /// setting is put here and put back: CI's Macs have Reduce Motion on, the build Macs off.
+    /// many times as it says and rests on its last frame; under Reduce Motion it holds still, and
+    /// moves again when motion is let. Each view here follows a setting of its own: the suite's
+    /// tests run side by side in one process, and one that changed the app's setting (on on CI's
+    /// Macs, off on the build Macs) stopped another's animation when it put it back.
     @Test func anAnimatedFileAdvancesByItsDelaysAndStopsAfterItsPlays() async throws {
-        let was = Motion.shared.reduced
-        defer { Motion.shared.reduced = was }
-        Motion.shared.reduced = false
         let frames = try [0.2, 0.5, 0.9].map { try Self.picture(8, 8, ink: $0) }
         let bytes = try #require(Self.file("com.compuserve.gif", frames, delays: [0.05, 0.2, 0.3], loops: 2))
         let (view, seen) = await Self.shown(bytes)
@@ -317,19 +316,21 @@ import Testing
             at.append(view.playing)
         }
         #expect(at == [0, 1, 2, 0, 1, 2] && seen.due.map(\.seconds) == [0.05, 0.2, 0.3, 0.05, 0.2], "frames \(at), delays \(seen.due.map(\.seconds))")
-        Motion.shared.reduced = true
-        let (still, stillSeen) = await Self.shown(bytes)
-        window.contentView = still
-        #expect(still.isDrawn && stillSeen.due.isEmpty, "an animated file moved under Reduce Motion")
         let forever = try #require(Self.file("com.compuserve.gif", frames, delays: [0.05, 0.2, 0.3], loops: 0))
-        Motion.shared.reduced = false
         let (loop, loopSeen) = await Self.shown(forever)
-        window.contentView = loop
+        let beside = Self.window(holding: loop), less = Motion(reduced: true)
+        let (still, stillSeen) = await Self.shown(bytes, motion: less)
+        window.contentView = still
+        #expect(still.isDrawn && stillSeen.due.isEmpty && loopSeen.due.count == 1, "an animated file moved under Reduce Motion, or one beside it did not")
+        less.reduced = false
+        #expect(stillSeen.due.map(\.seconds) == [0.05] && loopSeen.due.count == 1, "motion let again: \(stillSeen.due.count) waits by its own view, \(loopSeen.due.count) by the one beside it")
+        less.reduced = true
+        #expect(stillSeen.cancelled > 0 && stillSeen.due.count == 1 && loopSeen.due.count == 1, "a setting a view does not follow stopped or started it")
         for turn in 0 ..< 7 {
             loopSeen.due[turn].work()
             await Self.settled(loop)
         }
-        #expect(loop.playing == 1 && loopSeen.due.count == 8, "a file that loops for ever stopped")
+        #expect(loop.playing == 1 && loopSeen.due.count == 8 && beside.contentView === loop, "a file that loops for ever stopped")
         loop.clear()
         #expect(loopSeen.cancelled > 0)
     }
@@ -338,9 +339,6 @@ import Testing
     /// behind another) or out of its window, no next frame is waited for; seen again, it goes on
     /// from the frame it stood on. A frame being decoded as it was hidden is not followed by another.
     @Test func anAnimatedFileStandsStillWhileItIsNotSeen() async throws {
-        let was = Motion.shared.reduced
-        defer { Motion.shared.reduced = was }
-        Motion.shared.reduced = false
         let frames = try [0.2, 0.5, 0.9].map { try Self.picture(8, 8, ink: $0) }
         let (view, seen) = await Self.shown(try #require(Self.file("com.compuserve.gif", frames, delays: [0.05, 0.2, 0.3], loops: 0)))
         let pane = NSView(frame: view.frame)

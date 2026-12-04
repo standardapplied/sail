@@ -15,8 +15,14 @@ public final class Motion {
         }
     }
 
-    private init() {
-        reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    /// A setting of its own, which only its holder changes: what a view under test follows, so
+    /// that no test changes the one every other view in its process follows.
+    package init(reduced: Bool) {
+        self.reduced = reduced
+    }
+
+    private convenience init() {
+        self.init(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         _ = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { _ in

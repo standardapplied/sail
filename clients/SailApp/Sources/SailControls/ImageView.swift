@@ -128,6 +128,9 @@ public final class ImageView: NSView {
     }
 
     private let scroll: QuietScrollView
+    /// Whether the person asked for less motion: the app's one setting, unless a test gives the
+    /// view its own.
+    private let motion: Motion
     /// Where ⌘C puts the image.
     package var pasteboard = NSPasteboard.general
     private let sheet = NSView()
@@ -150,8 +153,9 @@ public final class ImageView: NSView {
     /// so the check of a large file ends there and not at the file's end.
     private var opening: Task<Void, Never>?
 
-    public init(look: Look) {
+    public init(look: Look, motion: Motion = .shared) {
         scroll = QuietScrollView(look: look, bothWays: true)
+        self.motion = motion
         super.init(frame: .zero)
         wantsLayer = true
         sheet.wantsLayer = true
@@ -164,7 +168,7 @@ public final class ImageView: NSView {
         scroll.allowsMagnification = true
         addSubview(scroll)
         NotificationCenter.default.addObserver(self, selector: #selector(pinched), name: NSScrollView.didEndLiveMagnifyNotification, object: scroll)
-        NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: motion)
     }
 
     @available(*, unavailable)
@@ -416,7 +420,7 @@ public final class ImageView: NSView {
     /// of a tab behind another is.
     private func play() {
         cancelNext()
-        guard let source, source.delays.count > 1, !Motion.shared.reduced, window != nil, !isHiddenOrHasHiddenAncestor else { return }
+        guard let source, source.delays.count > 1, !motion.reduced, window != nil, !isHiddenOrHasHiddenAncestor else { return }
         let last = playing == source.delays.count - 1
         guard !last || source.loops == 0 || plays + 1 < source.loops else { return }
         cancelNext = after(source.delays[playing]) { [weak self] in
