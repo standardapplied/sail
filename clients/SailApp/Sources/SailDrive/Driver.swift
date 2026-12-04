@@ -39,6 +39,9 @@ final class Driver {
     /// The groups of steps whose real drag was skipped (``unled(_:named:)``).
     var unledGroups: Set<String> = []
     var dropPause: DropPause?
+    var readPause: ReadPause?
+    /// What Show in Finder was last asked to show, once the drive's downloads began.
+    var shownInFinder: [String] = []
     private let steps: [Step]
     /// The offsets of the steps this launch runs: every one, or the opening and the chosen.
     private let plan: [Int]

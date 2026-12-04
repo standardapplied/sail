@@ -4220,7 +4220,8 @@ connection's frames.
   file and no other, and two names a lossy decoding would merge stay two.
 - **Versions.** A version is one `stat -L` of the resolved file, `dev:ino:size:mtime:ctime`, mtime
   and ctime in ns; opaque to a client. A listing carries its folder's, a stat and a read their
-  file's. Folder versions and the watch stay this cheap `stat`.
+  file's. A stat's size, time and mode are the resolved file's too, so a link to a file in the home
+  says the size a read of it sends; its kind stays a link's. Folder versions and the watch stay this cheap `stat`.
 - **Reads are the file at one moment, and say so by content.** A read hashes (SHA-256) the bytes
   it sends as it sends them, then, in the same exec, hashes the same range of the file again and
   stats it again; it ends with its bytes only when both digests and both versions agree, and its

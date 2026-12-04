@@ -122,6 +122,10 @@ final class FilesPanel: NSView {
     var question: Sheet?
     /// Files of this Mac asked into a folder here, by a drop or ⌘V: the tab's drops take them.
     var onDrop: @MainActor (DropRequest) -> Void = { _ in }
+    /// Files of the workspace asked onto this Mac: the tab's drops download them.
+    var onDownload: @MainActor ([FileName]) -> Void = { _ in }
+    /// Entries of a workspace on this Mac, by their paths here, asked to be shown in Finder.
+    var onShowInFinder: @MainActor ([String]) -> Void = { _ in }
     /// The pasteboard ⌘V reads.
     var pasteboard: @MainActor () -> NSPasteboard = { .general }
     /// Files asked into a folder whose listing is not here yet: taken once it is heard.
@@ -1045,10 +1049,44 @@ extension FilesPanel {
             SailList.Action("New Folder", key: "n", modifiers: [.shift, .command], onRow: false) { [weak self] in self?.beginNew(folder: true, at: path) },
             SailList.Action("Rename", key: Self.renameKey, onRow: false, startsGroup: true) { [weak self] in self?.beginRename(path) },
             reveal,
+            download(from: path),
             SailList.Action("Delete", key: Self.deleteKey, modifiers: .command, onRow: false, startsGroup: true, destructive: true) { [weak self] in
                 self?.askToDelete(from: path)
             },
         ]
+    }
+
+    /// Download, a workspace's files brought to this Mac; for a workspace on this Mac, whose files
+    /// are here already, Show in Finder.
+    private func download(from path: FileName) -> SailList.Action {
+        if case .local = place {
+            return SailList.Action(Self.showInFinder, onRow: false) { [weak self] in self?.bring(from: path) }
+        }
+        return SailList.Action(
+            Self.download, key: "s", modifiers: [.shift, .command], onRow: false, named: { [weak self] in self?.downloadTitle(from: path) ?? Self.download },
+            enabled: { [weak self] in self?.downloads(from: path) == true }
+        ) { [weak self] in self?.bring(from: path) }
+    }
+
+    static let download = "Download", showInFinder = "Show in Finder"
+
+    /// What bringing row `path` to this Mac is called now: with several entries acted on, how many.
+    func downloadTitle(from path: FileName) -> String {
+        if case .local = place { return Self.showInFinder }
+        let count = targets(from: path).count
+        return count > 1 ? "Download \(count.formatted()) Items" : Self.download
+    }
+
+    /// Whether what row `path` acts on can be downloaded: files, every one.
+    func downloads(from path: FileName) -> Bool {
+        let kinds = Dictionary(shownRows.map { ($0.path, $0.kind) }, uniquingKeysWith: { first, _ in first })
+        return targets(from: path).allSatisfy { kinds[$0] == .file }
+    }
+
+    func bring(from path: FileName) {
+        acts()
+        refresh()
+        if case .local = place { onShowInFinder(targets(from: path).map(\.shown)) } else { onDownload(targets(from: path)) }
     }
 
     /// The entries chosen now, by path, in the tree's order.
@@ -1449,7 +1487,7 @@ extension FilesPanel {
 
     /// The person acts: a refusal said in the line goes, and what was made or moved to is no longer
     /// chosen for them once the watch lists it.
-    private func acts() {
+    func acts() {
         refused = nil
         choosing = nil
     }
@@ -1475,6 +1513,10 @@ extension FilesPanel {
     @objc func deleteFiles(_: Any?) {
         chosenPath.map(askToDelete)
     }
+
+    @objc func downloadFiles(_: Any?) {
+        chosenPath.map(bring)
+    }
 }
 
 extension FilesPanel: NSMenuItemValidation {
@@ -1486,6 +1528,10 @@ extension FilesPanel: NSMenuItemValidation {
         case #selector(newFile(_:)), #selector(newFolder(_:)): return true
         case #selector(revealInTerminal(_:)): return chosenPath != nil && pasteInTerminal() != nil
         case #selector(paste(_:)): return chosenPath != nil && takesFiles && !pasteboard().filePaths.isEmpty
+        case #selector(downloadFiles(_:)):
+            guard let chosenPath else { return false }
+            item.title = downloadTitle(from: chosenPath)
+            return place.isLocal || downloads(from: chosenPath)
         default: return chosenPath != nil
         }
     }

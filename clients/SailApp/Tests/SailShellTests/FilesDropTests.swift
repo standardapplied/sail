@@ -7,6 +7,7 @@ import SailKitTestSupport
 import SailLook
 @testable import SailShell
 import SailTerminalWire
+import Synchronization
 import Testing
 
 /// Files of this Mac dropped on the tree or pasted with a row chosen: where they go, the one
@@ -195,6 +196,25 @@ import Testing
         #expect(asked.requests.isEmpty && panel.refused == FilesPanel.onThisMac, "said: \(panel.refused ?? "nothing")")
     }
 
+    /// A workspace on this Mac has its files here: its rows offer Show in Finder, folders too, and
+    /// never Download.
+    @Test func aWorkspaceOfThisMacShowsItsFilesInFinder() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-here-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let local = LocalWorkspace(path: folder.path, name: "ws", shownPath: "~/ws", isHome: false, presence: .found)
+        let panel = FilesPanel(local: local, home: NSHomeDirectory(), look: .light, mono: try LabelFont(directory: LookTests.fonts), titleFont: try TitleFont(directory: LookTests.fonts))
+        var shown: [[String]] = [], asked: [[FileName]] = []
+        panel.onShowInFinder = { shown.append($0) }
+        panel.onDownload = { asked.append($0) }
+        let path = FileName(folder.path + "/docs"), actions = panel.rowActions(path)
+        #expect(!actions.contains { $0.title == "Download" })
+        let show = try #require(actions.first { $0.title == "Show in Finder" })
+        #expect(show.enabled() && show.key.isEmpty && show.named == nil)
+        show.run()
+        #expect(shown == [[folder.path + "/docs"]] && asked.isEmpty)
+    }
+
     /// Files let go over the tree where no row took them are refused in the line, in the words of
     /// what stood in the way: a name being typed, a question, a row nothing lands on.
     @Test func filesLetGoWhereNoRowTakesThemAreRefusedInTheLine() throws {
@@ -381,6 +401,93 @@ import Testing
         try #require(await RunnerTabTests.until(10) { bench.status.isHidden && door.dropped.last == "cancel" }, "said: \(bench.status.line?.words ?? "nothing"), door: \(door.dropped.suffix(3))")
         #expect(door.file(Self.root + "/big.bin") == nil && door.dropsHeld == 0)
         _ = shell
+    }
+
+    /// Download on a file's row brings it to the Downloads folder: nothing is said while it is
+    /// quick, then where it is, with Show in Finder, for a few seconds. A folder's Download is
+    /// dimmed, the File menu's item does what the row's does, and a failure offers Try Again.
+    @Test func aFileDownloadedFromItsRowIsSaidAtTheFootWithShowInFinder() async throws {
+        let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
+        let (shell, bench, panel) = try await Self.bench(door, waits)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-down-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var shown: [[String]] = []
+        bench.downloadsFolder = folder.path
+        bench.showInFinder = { shown.append($0) }
+        door.setFile(Self.root + "/notes.md", Array("notes".utf8))
+        let notes = FileName(Self.root + "/notes.md"), docs = FileName(Self.root + "/docs")
+        try #require(await RunnerTabTests.until(10) { panel.tree.rows.contains { $0.path == notes } }, "the row never came")
+        #expect(panel.rowActions(notes).map(\.title) == ["New File", "New Folder", "Rename", "Reveal in Terminal", "Download", "Delete"])
+        let download = try #require(panel.rowActions(notes).first { $0.title == "Download" })
+        #expect(download.enabled() && download.named?() == "Download" && download.key == "s" && download.modifiers == [.shift, .command])
+        #expect(panel.rowActions(docs).first { $0.title == "Download" }?.enabled() == false, "a folder's Download is offered before folders download")
+        download.run()
+        let done = StatusStrip.Line(words: "Downloaded notes.md to \(folder.lastPathComponent)", action: "Show in Finder")
+        try #require(await RunnerTabTests.until(10) { bench.status.line == done }, "said: \(bench.status.line?.words ?? "nothing")")
+        #expect(try String(contentsOf: folder.appending(path: "notes.md"), encoding: .utf8) == "notes")
+        bench.status.action.sendAction(bench.status.action.action, to: bench.status.action.target)
+        #expect(shown == [[folder.appending(path: "notes.md").path]])
+        await waits.end(Self.said)
+        #expect(await RunnerTabTests.until { bench.status.isHidden }, "the strip stayed: \(bench.status.line?.words ?? "")")
+        door.beforeRead { _ in door.dropFiles() }
+        download.run()
+        let lost = StatusStrip.Line(words: "Lost dock while downloading.", wrong: true, action: "Try Again", closes: true)
+        try #require(await RunnerTabTests.until(10) { bench.status.line?.action == "Try Again" }, "said: \(bench.status.line?.words ?? "nothing")")
+        #expect(bench.status.line?.words.hasPrefix("Lost ") == true && bench.status.line?.wrong == lost.wrong && bench.status.line?.closes == lost.closes)
+        door.beforeRead(nil)
+        bench.status.action.sendAction(bench.status.action.action, to: bench.status.action.target)
+        try #require(await RunnerTabTests.until(10) { bench.status.line?.words == "Downloaded notes 2.md to \(folder.lastPathComponent)" }, "said: \(bench.status.line?.words ?? "nothing")")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["notes 2.md", "notes.md"])
+        _ = shell
+    }
+
+    /// The File menu's Download goes to whoever holds the keys: the open file while its pane does,
+    /// the tree's chosen row while the tree does, dimmed there with no row chosen.
+    @Test func theFileMenusDownloadActsOnTheOpenFileOrTheTreesChosenRowByWhoHoldsTheKeys() async throws {
+        let (door, shell, bench, panel, pane) = try await FilePaneTests.opened(Array("let tide = 1\n".utf8))
+        var asked: [[FileName]] = []
+        panel.onDownload = { asked.append($0) }
+        let item = NSMenuItem(title: "Download", action: #selector(FilesPanel.downloadFiles(_:)), keyEquivalent: "S")
+        try #require(bench.window?.makeFirstResponder(pane.editor) == true)
+        #expect(pane.validateMenuItem(item) && item.title == "Download" && !panel.validateMenuItem(item), "the tree answers while the file holds the keys")
+        #expect(pane.editor.tryToPerform(#selector(FilePane.downloadFiles(_:)), with: nil))
+        #expect(asked == [[pane.path]])
+        try #require(bench.window?.makeFirstResponder(panel.list) == true)
+        panel.list.choose(pane.path.key)
+        #expect(panel.validateMenuItem(item) && item.title == "Download")
+        panel.downloadFiles(nil)
+        #expect(asked == [[pane.path], [pane.path]])
+        panel.list.choose(nil)
+        #expect(!panel.validateMenuItem(item), "Download is offered with no row chosen")
+        item.title = "Download 3 Items"
+        #expect(!shell.validateMenuItem(item) && item.title == "Download", "with the keys in a terminal the item kept what it last said: \(item.title)")
+        _ = door
+    }
+
+    /// The app quits with a download under way: it is stopped as the app goes, nothing of it is
+    /// placed, and the tab's drops are ended (which removes every temporary file: `DropsTests`).
+    @Test func quittingMidDownloadStopsItAndPlacesNothing() async throws {
+        let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
+        let (shell, bench, panel) = try await Self.bench(door, waits)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "sail-down-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        bench.downloadsFolder = folder.path
+        door.setFile(Self.root + "/notes.md", Array("notes".utf8))
+        let notes = FileName(Self.root + "/notes.md"), goOn = DispatchSemaphore(value: 0), asked = Mutex(false)
+        door.beforeRead { _ in
+            asked.withLock { $0 = true }
+            goOn.wait()
+        }
+        try #require(await RunnerTabTests.until(10) { panel.tree.rows.contains { $0.path == notes } }, "the row never came")
+        panel.rowActions(notes).first { $0.title == "Download" }?.run()
+        try #require(await RunnerTabTests.until(10) { asked.withLock { $0 } }, "the download never asked for its bytes")
+        shell.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+        #expect(bench.tabDrops.isEmpty)
+        goOn.signal()
+        try #require(await RunnerTabTests.until(10) { door.filesConnections <= 1 }, "the download's connection stayed open")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
     }
 
     @Test func theStripIsItsOwnTabsAndAClosedTabsDropEnds() async throws {

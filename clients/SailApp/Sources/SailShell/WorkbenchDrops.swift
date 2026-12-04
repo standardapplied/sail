@@ -8,7 +8,7 @@ import SailTerminal
 import SailTerminalWire
 import SailWorkbench
 
-/// A tab's drops (``Drops``, one per tab) and the one status strip that says the selected tab's,
+/// A tab's drops and downloads (``Drops``, one per tab) and the one status strip that says the selected tab's,
 /// floating over the foot of the tab's view across its width, with the files panel closed too. A
 /// terminal under it keeps its whole frame, covered at its foot, so a drop never resizes one under
 /// a running program; a chat, an open file and the files panel end above it while it shows
@@ -18,7 +18,7 @@ import SailWorkbench
 extension WorkbenchView {
     func drops(of tab: TabID) -> Drops {
         if let made = tabDrops[tab] { return made }
-        let made = Drops(quiet: .seconds(Look.Timing.dropQuiet), holds: .seconds(Look.Timing.dropSaid), start: { [weak self] in FileDrop($0, door: Self.filesDoor(self), on: .mac) }, sleep: dropWait)
+        let made = Drops(quiet: .seconds(Look.Timing.dropQuiet), holds: .seconds(Look.Timing.dropSaid), start: { [weak self] in FileDrop($0, door: Self.filesDoor(self), on: .mac) }, fetch: { [weak self] in FileDownload($0, door: Self.filesDoor(self), on: .mac) }, sleep: dropWait)
         made.onChange = { [weak self] in self?.dropsChanged(in: tab) }
         made.onLanded = { [weak self] request, names in
             guard let paths = request.typed(names) else { return }
@@ -80,6 +80,12 @@ extension WorkbenchView {
         }
     }
 
+    /// The app quits: the drops of every tab are ended.
+    func endDrops() {
+        tabDrops.values.forEach { $0.end() }
+        tabDrops = [:]
+    }
+
     /// The strip says what the selected tab's drops say now, over the foot of the tab's room.
     func showDrops() {
         status.userInterfaceLayoutDirection = userInterfaceLayoutDirection
@@ -94,14 +100,20 @@ extension WorkbenchView {
         switch said.kind {
         case let .copying(fraction): StatusStrip.Line(words: said.words, progress: fraction, action: "Stop")
         case .copied: StatusStrip.Line(words: said.words)
+        case .downloaded: StatusStrip.Line(words: said.words, action: FilesPanel.showInFinder)
         case let .failed(again): StatusStrip.Line(words: said.words, wrong: true, action: again ? "Try Again" : nil, closes: true)
         }
     }
 
-    /// The strip's action: Stop while the selected tab's drop runs, Try Again once it failed.
+    /// The strip's action: Stop while the selected tab's drop or download runs, Show in Finder
+    /// once a download is here, Try Again once one failed.
     func dropActed() {
         guard let drops = model.selected.flatMap({ tabDrops[$0] }) else { return }
-        if case .copying = drops.said?.kind { drops.stop() } else { drops.tryAgain() }
+        switch drops.said?.kind {
+        case .copying: drops.stop()
+        case let .downloaded(paths): showInFinder(paths)
+        case .failed, .copied, nil: drops.tryAgain()
+        }
     }
 
     func dropClosed() {

@@ -1,15 +1,19 @@
 import AppKit
 import Foundation
 import SailControls
+import SailFiles
 import SailKitTestSupport
 import SailLook
 import SailShell
+import Synchronization
 
 /// The steps that drop files of this Mac on the files panel or a terminal and read the tab's status strip: the
 /// door held in the middle of a drop so its strip can be shot, a drop said done held said so its
 /// strip can be shot in both looks, a drop refused, and the strip's buttons clicked as a person does.
 extension Driver {
     static let dropSaid = Duration.seconds(Look.Timing.dropSaid)
+    /// Where the drive's downloads land on this Mac.
+    static let downloads = FileManager.default.temporaryDirectory.appending(path: "sail-drive-downloads")
 
     /// Why `step` is skipped: it drags for real on a macOS whose drag loop does not follow mouse
     /// events on the app's queue, or it is a later step of that drag's group, the steps whose
@@ -183,6 +187,45 @@ extension Driver {
             }
             return (ended, ended ? "a drop said done is said no longer" : "no drop is said done: none to let go on")
         }
+        if let file = step.downloadFile, file.count == 2, let size = Int(file[1]) {
+            guard let door = GoldenDesk.door else { return (false, "the drive's runner door could not listen") }
+            do {
+                try? FileManager.default.removeItem(at: Self.downloads)
+                try FileManager.default.createDirectory(at: Self.downloads, withIntermediateDirectories: true)
+            } catch {
+                return (false, "no scratch folder for downloads could be made on this Mac")
+            }
+            workbench.downloadsFolder = Self.downloads.path
+            workbench.showInFinder = { [weak self] in self?.shownInFinder = $0 }
+            door.setFile(Self.filesPath(file[0]), (0 ..< size << 10).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+            door.setFolder(Self.filesRoot, (door.folder(Self.filesRoot) ?? []).filter { $0.name.shown != file[0] } + [Self.fileEntry(file[0])])
+            return (true, "\(file[0]) of \(size) KiB is in the workspace; downloads land in \(Self.downloads.lastPathComponent)")
+        }
+        if let held = step.downloadHeld {
+            guard let door = GoldenDesk.door else { return (false, "the drive's runner door could not listen") }
+            if held {
+                let waits = dropWaits, said = Self.dropSaid
+                workbench.dropWait = { length in
+                    if length == said { await waits.sleep(length) } else { try await Task.sleep(for: length) }
+                }
+                readPause = ReadPause(door, before: 2)
+                return (true, "the door holds the next download before its second read")
+            }
+            guard let paused = readPause, await waitUntil(step.seconds ?? 20, { paused.reached }) else { return (false, "no download reached the door's second read") }
+            door.beforeRead(nil)
+            paused.go()
+            readPause = nil
+            return (true, "the door reads on")
+        }
+        if let landed = step.downloadLanded, landed.count == 2 {
+            let path = Self.downloads.appending(path: landed[0]).path
+            guard let here = FileManager.default.contents(atPath: path), let there = GoldenDesk.door?.file(Self.filesPath(landed[1])) else {
+                return (false, "\(landed[0]) is not in the scratch folder, which holds \((try? FileManager.default.contentsOfDirectory(atPath: Self.downloads.path)) ?? [])")
+            }
+            let marked = getxattr(path, FileDownload.quarantined, nil, 0, 0, 0) > 0
+            let whole = Array(here) == there, shown = shownInFinder == [path]
+            return (whole && marked && shown, "\(here.count) bytes landed, \(whole ? "the workspace's own" : "not the workspace's"); \(marked ? "marked as downloaded" : "not marked"); Show in Finder was given \(shownInFinder.count) path(s)")
+        }
         if let words = step.dropRefused {
             guard let door = GoldenDesk.door else { return (false, "the drive's runner door could not listen") }
             door.refuseNextDrop(.noSpace, saying: words)
@@ -343,5 +386,30 @@ private final class DragSource: NSView, NSDraggingSource {
 
     func draggingSession(_: NSDraggingSession, endedAt point: NSPoint, operation: NSDragOperation) {
         ended = (operation, point)
+    }
+}
+
+/// The door held before the read numbered `read` of those it is asked from now, until told to go on.
+final class ReadPause: Sendable {
+    private let gate = DispatchSemaphore(value: 0)
+    private let asked = Mutex((reads: 0, reached: false))
+
+    init(_ door: FakeRunnerDoor, before read: Int) {
+        door.beforeRead { [self] _ in
+            let stop = asked.withLock { asked in
+                asked.reads += 1
+                asked.reached = asked.reached || asked.reads == read
+                return asked.reads == read
+            }
+            if stop { gate.wait() }
+        }
+    }
+
+    var reached: Bool {
+        asked.withLock { $0.reached }
+    }
+
+    func go() {
+        gate.signal()
     }
 }

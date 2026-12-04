@@ -240,10 +240,16 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Quitting detaches every terminal, this Mac's and the runner's, and asks nothing: each
-    /// session lives on at its host.
+    /// session lives on at its host. Every tab's drops and downloads end, so a download under way
+    /// or cut short leaves no temporary file on this Mac.
     public func applicationWillTerminate(_: Notification) {
         thisMac.detachAll()
+        thisMac.endDrops()
     }
+
+    /// File ▸ Download reaches the app only where neither the tree nor an open file holds the
+    /// keys: there is nothing to bring, and ``validateMenuItem(_:)`` dims it under its plain name.
+    @objc func downloadFiles(_: Any?) {}
 
     /// Whether Workspaces shows the welcome: no one is signed in and no held session is being
     /// checked.
@@ -808,7 +814,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Command.close.item(target: terminals), Command.closeTab.item(target: terminals), Command.closeOtherTabs.item(target: terminals), .separator(),
             item("New File", #selector(FilesPanel.newFile(_:)), "n", [.option, .command]), item("New Folder", #selector(FilesPanel.newFolder(_:)), "N", [.command, .shift]),
             item("Rename", #selector(FilesPanel.renameFile(_:)), FilesPanel.renameKey, []), item("Reveal in Terminal", #selector(FilesPanel.revealInTerminal(_:)), ""),
-            item("Delete", #selector(FilesPanel.deleteFiles(_:)), FilesPanel.deleteKey), .separator(),
+            item(FilesPanel.download, #selector(FilesPanel.downloadFiles(_:)), "S", [.command, .shift]), item("Delete", #selector(FilesPanel.deleteFiles(_:)), FilesPanel.deleteKey), .separator(),
             item("Save", #selector(FilePane.saveDocument(_:)), "s"),
             item("Close Window", #selector(NSWindow.performClose(_:)), "W", [.command, .shift]),
         ]
@@ -905,6 +911,10 @@ extension ShellApp: NSMenuItemValidation {
     /// File ▸ Add Workspace is off while Workspaces shows no workspace of this Mac's (signed out).
     public func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(addWorkspace(_:)) { return workspaces.addsWorkspaces }
+        if item.action == #selector(downloadFiles(_:)) {
+            item.title = FilesPanel.download
+            return false
+        }
         guard item.action == #selector(toggleSidebar(_:)) else { return true }
         let command = sidebarCommand
         item.title = command.title

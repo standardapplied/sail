@@ -20,8 +20,10 @@ import java.io.IOException;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -403,6 +405,29 @@ class FileScriptsTest {
     var home = files.start(CONTAINER, FileScripts.STAT, this.home.toString());
     home.field();
     assertEquals("home", home.entry().name(), "the home itself is in the home");
+  }
+
+  @Test
+  void aStatOfALinkToAFileSaysTheSizeTheTimeAndTheModeOfTheFileItLeadsTo() throws Exception {
+    var file = Files.write(home.resolve("data.bin"), new byte[5_000]);
+    Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-x---"));
+    Files.setLastModifiedTime(file, FileTime.from(Instant.ofEpochSecond(1_700_000_000)));
+    var link = Files.createSymbolicLink(home.resolve("link.bin"), file);
+
+    var own = files.start(CONTAINER, FileScripts.STAT, file.toString());
+    var version = own.field();
+    var target = own.entry();
+    var stat = files.start(CONTAINER, FileScripts.STAT, link.toString());
+    assertEquals(version, stat.field(), "the version of the file it leads to");
+    var entry = stat.entry();
+    assertEquals("link.bin", entry.name());
+    assertEquals(List.of(FileKind.LINK, FileKind.FILE), kinds(entry));
+    assertEquals(5_000, entry.size(), "not the length of the link's own text");
+    assertEquals(0750, entry.mode() & 07777);
+    assertEquals(1_700_000_000L * 1_000_000_000L, entry.mtimeNanos());
+    assertEquals(target.mode(), entry.mode(), "the mode a stat of the file itself says");
+    assertNull(stat.entry());
+    assertEquals(0, stat.status());
   }
 
   @Test

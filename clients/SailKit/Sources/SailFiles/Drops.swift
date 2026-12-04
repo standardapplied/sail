@@ -105,6 +105,8 @@ public struct DropSaid: Equatable, Sendable {
         /// A drop runs, `fraction` of it held by the runner: Stop is offered.
         case copying(fraction: Double)
         case copied
+        /// A download is in its folder, at these paths of this device: showing them is offered.
+        case downloaded(paths: [String])
         /// A drop did not land whole, in words: it stays until closed, or sent again where `again`.
         case failed(again: Bool)
     }
@@ -131,6 +133,25 @@ public struct DropSaid: Equatable, Sendable {
         return DropSaid(words: "Uploaded \(request.uploaded)\(size) to \(request.place)" + links, kind: .copied)
     }
 
+    static func downloading(_ request: DownloadRequest, _ progress: FileDrop.Progress?, waiting: Int) -> DropSaid {
+        let more = waiting > 0 ? " · \(waiting.formatted()) more waiting" : ""
+        guard let progress else { return DropSaid(words: "Downloading from \(request.workspace)" + more, kind: .copying(fraction: 0)) }
+        let what = progress.totalItems == 1 ? request.name(at: 0) : "\(min(progress.items + 1, progress.totalItems).formatted()) of \(progress.totalItems.formatted())"
+        let words = "Downloading \(what) from \(request.workspace) · \(OpenFile.amount(progress.bytes)) of \(OpenFile.amount(progress.totalBytes))"
+        return DropSaid(words: words + more, kind: .copying(fraction: progress.fraction))
+    }
+
+    /// A download stopped with `paths` placed before that: said with how many they are of them all.
+    static func stopped(_ request: DownloadRequest, _ paths: [String]) -> DropSaid {
+        DropSaid(words: "Stopped · \(FileDownload.count(paths.count, of: request.paths.count)) to \(request.place)", kind: .downloaded(paths: paths))
+    }
+
+    /// A download placed at `paths`: its one file by the name it has on this device now.
+    static func downloaded(_ request: DownloadRequest, _ paths: [String]) -> DropSaid {
+        let what = paths.count == 1 ? (paths[0] as NSString).lastPathComponent : "\(paths.count.formatted()) items"
+        return DropSaid(words: "Downloaded \(what) to \(request.place)", kind: .downloaded(paths: paths))
+    }
+
     public static func lost(_ request: DropRequest) -> DropSaid {
         let nothing = request.folder == nil ? "Nothing was uploaded." : "Nothing was added to \(request.place)."
         return DropSaid(words: "Lost \(request.workspace) for 2 minutes. \(nothing)", kind: .failed(again: true))
@@ -154,12 +175,13 @@ extension DropRequest {
     }
 }
 
-/// A tab's drops, into its folders and its terminals alike: one runs at a time and the rest wait in
+/// A tab's drops, into its folders and its terminals alike, and its downloads from its workspace to
+/// this device: one runs at a time and the rest wait in
 /// order, so one strip can say them truthfully and a terminal is given its paths in the order they
 /// were dropped, each after its own upload (``onLanded``, before the next drop starts). What it says
 /// (``said``) is the running drop once it has run for `quiet` (a drop into a folder that lands
 /// sooner with nothing skipped says nothing: its rows appearing are its word; one into a terminal
-/// always says where it went), else the oldest drop that did not land whole, which stays until it is
+/// always says where it went, and so does a download), else the oldest drop that did not land whole, which stays until it is
 /// closed or sent again, else the last one landed, for `holds`. Both waits are `sleep`'s, so a test
 /// owns them.
 @MainActor
@@ -169,47 +191,66 @@ public final class Drops {
     public var onLanded: @MainActor (DropRequest, [FileName]) -> Void = { _, _ in }
 
     private let start: @MainActor (DropRequest) -> FileDrop
+    private let fetch: @MainActor (DownloadRequest) -> FileDownload
     private let quiet: Duration
     private let holds: Duration
     private let sleep: @Sendable (Duration) async throws -> Void
-    private var waiting: [DropRequest] = []
+    private var waiting: [Work] = []
     private var running: Running?
-    private var failed: [(said: DropSaid, again: DropRequest?)] = []
+    private var failed: [(said: DropSaid, again: Work?)] = []
     private var done: (said: DropSaid, run: Int)?
     private var runs = 0
 
+    /// What waits its turn: a drop into the workspace, or a download from it.
+    private enum Work {
+        case drop(DropRequest)
+        case download(DownloadRequest)
+    }
+
     private struct Running {
         let run: Int
-        let request: DropRequest
-        let drop: FileDrop
+        let work: Work
+        let cancel: @Sendable () -> Void
         var progress: FileDrop.Progress?
         var shown = false
     }
 
     public init(
-        quiet: Duration, holds: Duration, start: @escaping @MainActor (DropRequest) -> FileDrop,
+        quiet: Duration, holds: Duration, start: @escaping @MainActor (DropRequest) -> FileDrop, fetch: @escaping @MainActor (DownloadRequest) -> FileDownload,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.quiet = quiet
         self.holds = holds
         self.start = start
+        self.fetch = fetch
         self.sleep = sleep
     }
 
     public var said: DropSaid? {
-        if let running, running.shown { return .copying(running.request, running.progress, waiting: waiting.count) }
-        return failed.first?.said ?? done?.said
+        guard let running, running.shown else { return failed.first?.said ?? done?.said }
+        return switch running.work {
+        case let .drop(request): .copying(request, running.progress, waiting: waiting.count)
+        case let .download(request): .downloading(request, running.progress, waiting: waiting.count)
+        }
     }
 
     public func add(_ request: DropRequest) {
-        waiting.append(request)
+        add(.drop(request))
+    }
+
+    public func download(_ request: DownloadRequest) {
+        add(.download(request))
+    }
+
+    private func add(_ work: Work) {
+        waiting.append(work)
         next()
         onChange()
     }
 
-    /// Stops the running drop; the next one waiting then runs.
+    /// Stops the running drop or download; the next one waiting then runs.
     public func stop() {
-        running?.drop.cancel()
+        running?.cancel()
     }
 
     /// Sends again what the failure said did not land, where it offers that.
@@ -225,68 +266,105 @@ public final class Drops {
         onChange()
     }
 
-    /// The failure said is read: the next thing to say takes its place.
+    /// The failure said is read: the next thing to say takes its place, and what a download kept
+    /// to go on from is removed.
     public func close() {
         guard !failed.isEmpty else { return }
-        failed.removeFirst()
+        Self.discard(failed.removeFirst().again)
         onChange()
     }
 
-    /// The tab is gone: its running drop is stopped, and with none running no other starts and
-    /// nothing more is said.
+    private static func discard(_ work: Work?) {
+        if case let .download(request) = work { FileDownload.discard(request.held) }
+    }
+
+    /// The tab is gone, or the app is: its running drop or download is stopped, what its failed
+    /// downloads kept is removed, one sent again and still waiting included, and with none
+    /// running no other starts and nothing more is said.
     public func end() {
         onChange = {}
-        running?.drop.cancel()
+        running?.cancel()
         running = nil
+        (waiting + failed.compactMap(\.again)).forEach(Self.discard)
+        waiting = []
+        failed = []
     }
 
     private func next() {
         guard running == nil, !waiting.isEmpty else { return }
-        let request = waiting.removeFirst(), drop = start(request)
+        let work = waiting.removeFirst()
         runs += 1
+        switch work {
+        case let .drop(request):
+            let drop = start(request)
+            run(work, cancel: drop.cancel, progress: drop.progress, outcome: drop.run) { [self] in ended($0, request, $1) }
+        case let .download(request):
+            let download = fetch(request)
+            run(work, cancel: download.cancel, progress: download.progress, outcome: download.run) { [self] in ended($0, request, $1) }
+        }
+    }
+
+    /// Runs `work` as the one running: shown once it has run for `quiet`, its progress said while
+    /// shown, and `ended` told its outcome unless the tab went meanwhile; then the next one runs.
+    private func run<Outcome: Sendable>(
+        _ work: Work, cancel: @escaping @Sendable () -> Void, progress: AsyncStream<FileDrop.Progress>, outcome: @escaping @Sendable () async -> Outcome,
+        ended: @escaping @MainActor (Outcome, Running) -> Void
+    ) {
         let run = runs
-        running = Running(run: run, request: request, drop: drop)
+        running = Running(run: run, work: work, cancel: cancel)
         Task { [sleep, quiet] in
             guard (try? await sleep(quiet)) != nil, running?.run == run else { return }
             running?.shown = true
             onChange()
         }
         Task {
-            async let outcome = drop.run()
-            for await progress in drop.progress where running?.run == run {
+            async let awaited = outcome()
+            for await progress in progress where running?.run == run {
                 running?.progress = progress
                 if running?.shown == true { onChange() }
             }
-            await ended(outcome, run)
+            let result = await awaited
+            guard let ran = running, ran.run == run else { return }
+            running = nil
+            ended(result, ran)
+            next()
+            onChange()
         }
     }
 
-    private func ended(_ outcome: FileDrop.Outcome, _ run: Int) {
-        guard let ran = running, ran.run == run else { return }
-        running = nil
+    private func ended(_ outcome: FileDrop.Outcome, _ request: DropRequest, _ ran: Running) {
         switch outcome {
         case let .landed(names, skipped):
-            if ran.shown || skipped > 0 || ran.request.folder == nil { hold(.copied(ran.request, ran.progress, skipped: skipped), run) }
-            onLanded(ran.request, names)
+            if ran.shown || skipped > 0 || request.folder == nil { hold(.copied(request, ran.progress, skipped: skipped), ran.run) }
+            onLanded(request, names)
         case let .unflushed(names, _, message):
             failed.append((DropSaid(words: message, kind: .failed(again: false)), nil))
-            onLanded(ran.request, names)
+            onLanded(request, names)
         case let .unsure(_, _, message):
             failed.append((DropSaid(words: message, kind: .failed(again: false)), nil))
         case let .partly(_, names, rest, message):
-            failed.append((DropSaid(words: message, kind: .failed(again: true)), ran.request.only(rest)))
-            onLanded(ran.request, names)
+            failed.append((DropSaid(words: message, kind: .failed(again: true)), .drop(request.only(rest))))
+            onLanded(request, names)
         case let .refused(.known(.tooLarge), message):
             failed.append((DropSaid(words: message, kind: .failed(again: false)), nil))
         case let .refused(_, message), let .failed(message):
-            failed.append((DropSaid(words: message, kind: .failed(again: true)), ran.request))
+            failed.append((DropSaid(words: message, kind: .failed(again: true)), .drop(request)))
         case .lost:
-            failed.append((.lost(ran.request), ran.request))
+            failed.append((.lost(request), .drop(request)))
         case .cancelled:
             break
         }
-        next()
-        onChange()
+    }
+
+    private func ended(_ outcome: FileDownload.Outcome, _ request: DownloadRequest, _ ran: Running) {
+        switch outcome {
+        case let .downloaded(paths):
+            hold(.downloaded(request, paths), ran.run)
+        case let .failed(words, held):
+            failed.append((DropSaid(words: words, kind: .failed(again: held != nil)), held.map { .download(request.resuming($0)) }))
+        case let .cancelled(landed):
+            if !landed.isEmpty { hold(.stopped(request, landed), ran.run) }
+        }
     }
 
     private func hold(_ said: DropSaid, _ run: Int) {

@@ -93,6 +93,11 @@ public final class FakeRunnerDoor: Sendable {
         var contents: [FileName: (bytes: [UInt8], version: String)] = [:]
         /// Every frame a files connection sent, in order: what proves nothing was written unasked.
         var received: [Frame] = []
+        /// Called before each read is answered, with its number from 1.
+        var onRead: (@Sendable (Int) -> Void)?
+        var reads = 0
+        /// What is sent in place of each answer to a read or a stat that is not a refusal.
+        var sentFor: (@Sendable (Frame) -> [Frame])?
         /// Each save under way: its file, base, and the bytes come so far.
         var saves: [Int32: (path: FileName, base: String, bytes: [UInt8])] = [:]
         /// The next save is refused so.
@@ -448,6 +453,18 @@ public final class FakeRunnerDoor: Sendable {
         files.withLock { $0.connections.forEach { shutdown($0, Int32(SHUT_RDWR)) } }
     }
 
+    /// `then` runs before each read is answered, told the read's number from 1: where a test cuts
+    /// the connection, stops a download or changes the file at a known byte.
+    public func beforeRead(_ then: (@Sendable (Int) -> Void)?) {
+        files.withLock { $0.onRead = then }
+    }
+
+    /// Each frame of a read's bytes, and each entry a stat answers, is sent as `sent` makes of it:
+    /// damaged, doubled, of another version, of another kind.
+    public func sendAnswers(as sent: (@Sendable (Frame) -> [Frame])?) {
+        files.withLock { $0.sentFor = sent }
+    }
+
     /// The next drop is refused as `kind`, in `message`, before anything is staged.
     public func refuseNextDrop(_ kind: FileRefusal, saying message: String) {
         files.withLock { $0.refuseDrop = (kind, message) }
@@ -694,6 +711,11 @@ public final class FakeRunnerDoor: Sendable {
                 dropping.withLock { $0 = true }
                 return dropServed(connection, frame)
             case let .filesRead(id, path, offset, length):
+                let (before, number, sent) = files.withLock { files in
+                    files.reads += 1
+                    return (files.onRead, files.reads, files.sentFor)
+                }
+                before?(number)
                 guard let file = files.withLock({ $0.contents[path] }) else {
                     answer(.filesRefused(id: id, kind: .known(.notFound), message: "No file at \(path.shown)."), on: connection)
                     break
@@ -704,7 +726,8 @@ public final class FakeRunnerDoor: Sendable {
                     let next = min(at + 256 * 1024, end), chunk = Array(file.bytes[min(at, end) ..< next]), last = next >= end
                     hash.update(chunk)
                     let digest = last ? hash.finalize().map { String(format: "%02x", $0) }.joined() : ""
-                    answer(.filesData(id: id, version: file.version, bytes: chunk, eof: next >= file.bytes.count, whole: last && offset == 0 && next >= file.bytes.count, digest: digest), on: connection)
+                    let data = Frame.filesData(id: id, version: file.version, bytes: chunk, eof: next >= file.bytes.count, whole: last && offset == 0 && next >= file.bytes.count, digest: digest)
+                    (sent?(data) ?? [data]).forEach { answer($0, on: connection) }
                     at = next
                 } while at < end
             case let .filesStat(id, path):
@@ -712,7 +735,8 @@ public final class FakeRunnerDoor: Sendable {
                 let name = FileName(Array(path.bytes.split(separator: 0x2F).last ?? []))
                 if let file {
                     let entry = FileEntry(name: name, kind: .known(.file), target: .known(.none), size: Int64(file.bytes.count), mtimeNanos: 0, mode: 0o100644)
-                    answer(.filesEntry(id: id, entry: entry, version: file.version), on: connection)
+                    let stat = Frame.filesEntry(id: id, entry: entry, version: file.version)
+                    (files.withLock { $0.sentFor }?(stat) ?? [stat]).forEach { answer($0, on: connection) }
                 } else if let folder {
                     let entry = FileEntry(name: name, kind: .known(.folder), target: .known(.none), size: 0, mtimeNanos: 0, mode: 0o040755)
                     answer(.filesEntry(id: id, entry: entry, version: folder.version), on: connection)

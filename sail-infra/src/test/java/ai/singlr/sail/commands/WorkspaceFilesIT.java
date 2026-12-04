@@ -290,6 +290,17 @@ class WorkspaceFilesIT extends AbstractIncusIT {
           inInstance("printf more >> \"/home/dev/odd/bad$(printf '\\377')n\"");
           assertEquals(
               new PtyMessage.FilesChanged(List.of(oddPath)), next(files), "watched by its bytes");
+          inInstance(
+              "head -c 5000 /dev/zero > /home/dev/odd/whole && ln -s whole /home/dev/odd/link");
+          PtyWire.write(files, new PtyMessage.FilesStat(303, "/home/dev/odd/link"));
+          var linked = next(files, PtyMessage.FilesEntry.class).entry();
+          assertEquals(PtyMessage.FileKind.LINK, linked.kind());
+          assertEquals(PtyMessage.FileKind.FILE, linked.target());
+          assertEquals(5_000, linked.size(), "a link to a file says the size a read of it sends");
+          PtyWire.write(files, new PtyMessage.FilesRead(304, "/home/dev/odd/link", 0, 5_000));
+          var through = next(files, PtyMessage.FilesData.class);
+          assertEquals(5_000, through.bytes().length);
+          assertTrue(through.eof());
           System.out.printf(
               "files over incus exec, host side: list 5,000 p95 %d ms, first 256 KiB p95 %d ms,"
                   + " change to FilesChanged %d ms (gated on GCP at 250, 200 and 600 ms; here at"

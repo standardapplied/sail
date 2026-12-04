@@ -476,7 +476,7 @@ public final class FileDrop: Sendable {
     }
 
     /// What `work` answers, run on a thread of its own, as every blocking exchange with a runner is.
-    private static func onThread<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    static func onThread<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { answer in
             let thread = Thread { answer.resume(returning: work()) }
             thread.name = threadName

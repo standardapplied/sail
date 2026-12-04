@@ -27,6 +27,8 @@ import Testing
     ) -> Drops {
         Drops(quiet: quiet, holds: holds, start: { request in
             FileDrop(request, door: .runner(desk ?? FilesSessionTests.Desk(door)), on: .mac, timeout: Patience.answer, retry: .zero, now: now) { _ in }
+        }, fetch: { request in
+            FileDownload(request, door: .runner(desk ?? FilesSessionTests.Desk(door)), on: .mac, timeout: Patience.answer, range: 100_000, room: { _ in nil }, stage: FileDownloadTests.stage)
         }, sleep: { await waits.sleep($0) })
     }
 
@@ -248,5 +250,167 @@ import Testing
         #expect(request.clashes(in: [entry("other")]) == [])
         #expect(request.question(["report.pdf"]) == "report.pdf is already in docs.")
         #expect(request.question(["report.pdf", "notes"]) == "2 items are already in docs.")
+    }
+
+    // MARK: Downloads
+
+    /// A download held before its read numbered `read` until told to go on.
+    final class ReadPause: Sendable {
+        private let gate = DispatchSemaphore(value: 0)
+        private let at = Mutex(false)
+
+        init(_ door: FakeRunnerDoor, before read: Int = 2) {
+            door.beforeRead { [self] number in
+                guard number == read else { return }
+                at.withLock { $0 = true }
+                gate.wait()
+            }
+        }
+
+        var reached: Bool {
+            at.withLock { $0 }
+        }
+
+        func go() {
+            gate.signal()
+        }
+    }
+
+    static func download(_ disk: DropDisk, _ names: [String]) -> DownloadRequest {
+        FileDownloadTests.request(disk, names)
+    }
+
+    @Test func aDownloadPastTheQuietIsSaidInBytesThenDownloadedWithWhereItIsThenGone() async throws {
+        let door = try FakeRunnerDoor(), disk = try DropDisk(), waits = HeldWaits(), place = disk.root.lastPathComponent
+        door.setFile("/home/dev/workspace/big.bin", FileDropTests.bytes(250_000, seed: 1))
+        let paused = ReadPause(door), drops = Self.drops(door, waits)
+        drops.download(Self.download(disk, ["big.bin"]))
+        #expect(drops.said == nil)
+        await waits.end(Self.quiet)
+        await Self.until { drops.said?.words == "Downloading big.bin from dock · 98 KB of 244 KB" }
+        #expect(drops.said?.kind == .copying(fraction: 0.4))
+        paused.go()
+        await Self.until { drops.said?.kind == .downloaded(paths: [disk.path("big.bin")]) }
+        #expect(drops.said?.words == "Downloaded big.bin to \(place)")
+        await waits.end(Self.holds)
+        await Self.until { drops.said == nil }
+    }
+
+    @Test func aQuickDownloadStillSaysWhereItWentUnderTheNameItWasGiven() async throws {
+        let door = try FakeRunnerDoor(), disk = try DropDisk(), waits = HeldWaits(), place = disk.root.lastPathComponent
+        try disk.file("notes.md", [1])
+        door.setFile("/home/dev/workspace/notes.md", [2])
+        let drops = Self.drops(door, waits), heard = Heard(drops)
+        drops.download(Self.download(disk, ["notes.md"]))
+        await Self.until { drops.said != nil }
+        #expect(drops.said == DropSaid(words: "Downloaded notes 2.md to \(place)", kind: .downloaded(paths: [disk.path("notes 2.md")])))
+        #expect(heard.said.count == 2)
+    }
+
+    @Test func severalDownloadedAreCountedAndTheNextWaitsItsTurn() async throws {
+        let door = try FakeRunnerDoor(), disk = try DropDisk(), waits = HeldWaits(), place = disk.root.lastPathComponent
+        door.setFile("/home/dev/workspace/a.bin", FileDropTests.bytes(1024, seed: 1))
+        door.setFile("/home/dev/workspace/b.bin", FileDropTests.bytes(2048, seed: 2))
+        let paused = ReadPause(door), drops = Self.drops(door, waits)
+        drops.download(Self.download(disk, ["a.bin", "b.bin"]))
+        drops.download(Self.download(disk, ["a.bin"]))
+        await waits.end(Self.quiet)
+        await Self.until { paused.reached && drops.said?.words.hasPrefix("Downloading 2 of 2") == true }
+        #expect(drops.said?.words == "Downloading 2 of 2 from dock · 1 KB of 3 KB · 1 more waiting")
+        paused.go()
+        await Self.until { drops.said?.words == "Downloaded 2 items to \(place)" }
+        await Self.until { drops.said?.words == "Downloaded a 2.bin to \(place)" }
+        #expect(try FileDownloadTests.held(disk) == ["a 2.bin", "a.bin", "b.bin"])
+    }
+
+    @Test func stopEndsTheDownloadAndLeavesNothing() async throws {
+        let door = try FakeRunnerDoor(), disk = try DropDisk(), waits = HeldWaits()
+        door.setFile("/home/dev/workspace/big.bin", FileDropTests.bytes(250_000, seed: 1))
+        let paused = ReadPause(door), drops = Self.drops(door, waits), heard = Heard(drops)
+        drops.download(Self.download(disk, ["big.bin"]))
+        await waits.end(Self.quiet)
+        await Self.until { paused.reached && drops.said != nil }
+        drops.stop()
+        paused.go()
+        await Self.until { drops.said == nil }
+        #expect(heard.said.last == .some(nil))
+        #expect(try FileDownloadTests.held(disk).isEmpty)
+    }
+
+    @Test func aCutDownloadIsSaidAndTryAgainGoesOnFromTheByteItReached() async throws {
+        let door = try FakeRunnerDoor(), disk = try DropDisk(), waits = HeldWaits()
+        door.setFile("/home/dev/workspace/big.bin", FileDropTests.bytes(250_000, seed: 1))
+        door.beforeRead { if $0 == 2 { door.dropFiles() } }
+        let drops = Self.drops(door, waits)
+        drops.download(Self.download(disk, ["big.bin"]))
+        await Self.until { drops.said != nil }
+        #expect(drops.said == DropSaid(words: "Lost dock while downloading. 98 KB of big.bin is kept.", kind: .failed(again: true)))
+        door.beforeRead(nil)
+        drops.tryAgain()
+        await Self.until { drops.said?.kind == .downloaded(paths: [disk.path("big.bin")]) }
+        #expect(FileDownloadTests.reads(door) == [0, 100_000, 100_000, 200_000])
+        #expect(try Array(Data(contentsOf: URL(filePath: disk.path("big.bin")))) == FileDropTests.bytes(250_000, seed: 1))
+    }
+
+    @Test(arguments: [true, false]) func aCutDownloadClosedOrItsTabGoneKeepsNothing(closed: Bool) async throws {
+        let door = try FakeRunnerDoor(), disk = try DropDisk(), waits = HeldWaits()
+        door.setFile("/home/dev/workspace/big.bin", FileDropTests.bytes(250_000, seed: 1))
+        door.beforeRead { if $0 == 2 { door.dropFiles() } }
+        let drops = Self.drops(door, waits)
+        drops.download(Self.download(disk, ["big.bin"]))
+        await Self.until { drops.said != nil }
+        #expect(try FileDownloadTests.held(disk).count == 1)
+        if closed { drops.close() } else { drops.end() }
+        #expect(try FileDownloadTests.held(disk).isEmpty)
+        #expect(drops.said == nil)
+    }
+
+    /// The tab closes, or the app quits, with one download under way and a cut one sent again
+    /// waiting behind it: the temporary files of both are gone as `end` returns, which is all the
+    /// time a quitting app gives.
+    @Test func theTabGoneWithOneRunningAndOneWaitingAgainLeavesNoTemporaryFile() async throws {
+        let door = try FakeRunnerDoor(), disk = try DropDisk(), waits = HeldWaits()
+        door.setFile("/home/dev/workspace/big.bin", FileDropTests.bytes(250_000, seed: 1))
+        door.setFile("/home/dev/workspace/other.bin", FileDropTests.bytes(250_000, seed: 2))
+        door.beforeRead { if $0 == 2 { door.dropFiles() } }
+        let drops = Self.drops(door, waits)
+        drops.download(Self.download(disk, ["big.bin"]))
+        await Self.until { drops.said?.kind == .failed(again: true) }
+        let paused = ReadPause(door, before: 4)
+        drops.download(Self.download(disk, ["other.bin"]))
+        await Self.until { paused.reached }
+        drops.tryAgain()
+        #expect(try FileDownloadTests.held(disk).count == 2)
+        drops.end()
+        #expect(try FileDownloadTests.held(disk).isEmpty)
+        paused.go()
+    }
+
+    @Test func stoppedWithSomeDownloadedSaysHowManyWithWhereTheyAre() async throws {
+        let door = try FakeRunnerDoor(), disk = try DropDisk(), waits = HeldWaits(), place = disk.root.lastPathComponent
+        door.setFile("/home/dev/workspace/a.bin", FileDropTests.bytes(1024, seed: 1))
+        door.setFile("/home/dev/workspace/b.bin", FileDropTests.bytes(2048, seed: 2))
+        let paused = ReadPause(door), drops = Self.drops(door, waits)
+        drops.download(Self.download(disk, ["a.bin", "b.bin"]))
+        await waits.end(Self.quiet)
+        await Self.until { paused.reached && drops.said != nil }
+        drops.stop()
+        paused.go()
+        await Self.until { drops.said?.kind == .downloaded(paths: [disk.path("a.bin")]) }
+        #expect(drops.said?.words == "Stopped · 1 of 2 downloaded to \(place)")
+        #expect(try FileDownloadTests.held(disk) == ["a.bin"])
+        await waits.end(Self.holds)
+        await Self.until { drops.said == nil }
+    }
+
+    @Test func aDownloadThatWouldEndTheSameOffersNoTryAgain() async throws {
+        let door = try FakeRunnerDoor(), disk = try DropDisk(), waits = HeldWaits()
+        door.setFolder("/home/dev/workspace/docs", [])
+        let drops = Self.drops(door, waits)
+        drops.download(Self.download(disk, ["docs"]))
+        await Self.until { drops.said != nil }
+        #expect(drops.said == DropSaid(words: "docs is not a file, and only files are downloaded.", kind: .failed(again: false)))
+        drops.tryAgain()
+        #expect(drops.said?.kind == .failed(again: false))
     }
 }

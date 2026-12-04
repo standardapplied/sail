@@ -55,6 +55,11 @@ extension WorkbenchView {
         pane.wantsLayer = true
         pane.userInterfaceLayoutDirection = userInterfaceLayoutDirection
         pane.send = { [weak panel] frames in panel?.send(frames) }
+        pane.downloadTitle = panel.place.isLocal ? FilesPanel.showInFinder : FilesPanel.download
+        pane.onDownload = { [weak panel, weak pane] in
+            guard let panel, let pane else { return }
+            if panel.place.isLocal { panel.onShowInFinder([pane.path.shown]) } else { panel.onDownload([pane.path]) }
+        }
         pane.onWatched = { [weak panel] watched in panel?.watchFile(watched) }
         pane.onUnsaved = { [weak panel, weak pane] unsaved in panel?.unsaved = unsaved ? pane?.path : nil }
         pane.onClose = { [weak self, weak view, weak panel, weak pane] replaced in

@@ -249,6 +249,11 @@ extension WorkbenchView {
             guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }) else { return }
             drops(of: tab.id).add(request)
         }
+        panel.onDownload = { [weak self, weak view] paths in
+            guard let self, let view, let tab = model.tabs.first(where: { self.tabViews[$0.id] === view }), case let .runner(project, name) = panel.place else { return }
+            drops(of: tab.id).download(DownloadRequest(project: project, workspace: name, paths: paths, folder: downloadsFolder))
+        }
+        panel.onShowInFinder = { [weak self] in self?.showInFinder($0) }
         panel.onOpenFile = { [weak self, weak view] path, entry in
             if let view { self?.openFile(path, entry, in: view) }
         }
@@ -267,6 +272,10 @@ extension WorkbenchView {
 enum FilesPlace: Equatable {
     case runner(project: String, name: String)
     case local(LocalWorkspace)
+
+    var isLocal: Bool {
+        if case .local = self { true } else { false }
+    }
 
     /// What it is remembered by on this Mac: the project and the workspace's name, or the folder,
     /// which starts with "/" as no project's name does.
@@ -373,6 +382,15 @@ extension WorkbenchView {
             return false
         }
         action.run()
+        return true
+    }
+
+    /// The rows of these names chosen together; false when one is not shown.
+    package func filesChoose(_ names: [String]) -> Bool {
+        guard let panel = shownFiles else { return false }
+        let rows = names.compactMap { name in filesPath(named: name).flatMap { path in panel.tree.rows.firstIndex { $0.path == path } } }
+        guard rows.count == names.count else { return false }
+        panel.list.selectRowIndexes(IndexSet(rows), byExtendingSelection: false)
         return true
     }
 

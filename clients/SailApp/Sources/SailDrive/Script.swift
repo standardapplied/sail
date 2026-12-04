@@ -681,6 +681,22 @@ struct Step: Decodable {
     var dropHeldKiB: Int64?
     /// The door refuses the next drop in these words.
     var dropRefused: String?
+    /// `[name, KiB]`: the workspace holds a file of this name and size at its root, listed there.
+    /// From here downloads land in a scratch folder of this Mac, emptied now, and Show in Finder
+    /// is the drive's own: no step writes to the person's Downloads or brings Finder forward.
+    var downloadFile: [String]?
+    /// True: the door stops before the second read it is asked from now, and a download said done
+    /// stays said until `dropHeld` false lets it go; false: the door reads on.
+    var downloadHeld: Bool?
+    /// `[landed, name]`: the scratch folder holds `landed`, byte for byte the workspace's file
+    /// `name`, marked as a downloaded file is, and Show in Finder was last asked to show it.
+    var downloadLanded: [String]?
+    /// `[shot, row, row…]`: the rows chosen together, the first one's context menu popped up as a
+    /// right-click shows it, the whole screen taken in both looks as `window/<shot>`, then closed.
+    var filesMenuOfAll: [String]?
+    /// The File menu popped up as it is for whoever holds the keys now, the whole screen taken in
+    /// both looks as `window/<this>`, then the menu closed.
+    var fileMenuShot: String?
     /// The tab's status strip says this ("" nothing: it is hidden), within `seconds`.
     var stripSays: String?
     /// A real click on the status strip's button of this title.
