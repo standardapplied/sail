@@ -59,12 +59,6 @@ public struct QuestionDraft: Equatable, Sendable {
     }
 }
 
-/// A name a person can put after "/": one of the session's skills, or another of its commands.
-public struct ChatCommand: Equatable, Sendable {
-    public let name: String
-    public let skill: Bool
-}
-
 extension ChatWords {
     public static let alwaysKeeps = "What Always Allow keeps"
     public static let modeWaits = "Change it once this turn ends"

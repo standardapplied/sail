@@ -554,9 +554,10 @@ import Testing
         view.stopFollowing()
     }
 
-    /// "/" lists the skills, then the commands, as typed, in the chat box's picker 4 pt over the
+    /// "/" lists the skills as typed, and no other command, in the chat box's picker 4 pt over the
     /// box, the keys left in the field; ⏎ puts "/name " in the field; nothing is listed before the
-    /// session item; Escape closes it until the draft changes; the foot holds no Skills button.
+    /// session item; Escape closes it until the draft changes; the foot holds no Skills button. A
+    /// command that is no skill lists nothing, and ⏎ leaves it in the box, said and not sent.
     @Test func slashListsTheSkillsAndPutsOneInTheField() async throws {
         let desk = try ChatDesk("chat-items-answered", through: 2)
         let view = try await Self.pane(desk, to: 2, height: 684)
@@ -570,7 +571,7 @@ import Testing
         try desk.append("session", to: Self.six, ["skills": ["code-review", "simplify"], "commands": ["code-review", "simplify", "compact"]])
         #expect(await RunnerTabTests.until { picker.isOpen }, "the session's skills were not listed under the / already typed")
         view.layoutSubtreeIfNeeded()
-        #expect(list.words == ["SKILLS", "/code-review", "/simplify", "COMMANDS", "/compact"] && picker.anchor === view.composer.box && KeyHolder.isFirst(field) && list.highlighted == 0)
+        #expect(list.words == ["SKILLS", "/code-review", "/simplify"] && picker.anchor === view.composer.box && KeyHolder.isFirst(field) && list.highlighted == 0)
         let box = picker.popover.frame, chat = window.convertToScreen(view.composer.box.convert(view.composer.box.bounds, to: nil))
         #expect(near(box.minY, chat.maxY + Picker.gap) && near(box.minX, chat.minX), "the list \(box) does not hang over the chat box \(chat)")
         let foot = view.composer.box.subviews.compactMap { $0 as? SailButton }.filter { !$0.isHidden }.map(\.title)
@@ -588,16 +589,19 @@ import Testing
         _ = view.composer.textView(field, doCommandBy: #selector(NSResponder.insertTab(_:)))
         #expect(view.composer.text == "/simplify " && KeyHolder.isFirst(field))
         view.composer.text = "/co"
-        #expect(picker.isOpen && list.words == ["SKILLS", "/code-review", "COMMANDS", "/compact"])
+        #expect(picker.isOpen && list.words == ["SKILLS", "/code-review"])
         #expect(view.composer.textView(field, doCommandBy: #selector(NSResponder.cancelOperation(_:))) && !picker.isOpen && KeyHolder.isFirst(field), "Escape left the list open or took the keys")
         #expect(!view.composer.textView(field, doCommandBy: #selector(NSResponder.moveDown(_:))), "the arrows went to a closed list")
         view.drawNow()
         #expect(!picker.isOpen && view.composer.text == "/co", "the list Escape closed came back with the draft unchanged")
-        view.composer.text = "/com"
-        #expect(picker.isOpen && list.words == ["COMMANDS", "/compact"], "a changed draft did not list again")
-        view.composer.text = "/zz"
-        #expect(!picker.isOpen, "a list of nothing shows")
-        view.composer.text = "/com"
+        view.composer.text = "/cod"
+        #expect(picker.isOpen && list.words == ["SKILLS", "/code-review"], "a changed draft did not list again")
+        view.composer.text = "/compact"
+        #expect(!picker.isOpen, "a command that is no skill is listed")
+        #expect(view.composer.textView(field, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        #expect(await RunnerTabTests.until { view.conversation.notices == [.refused("/compact is not available in a chat.")] })
+        #expect(view.composer.text == "/compact" && !desk.requests.contains { $0.path.hasSuffix("/messages") } && view.conversation.model.sending.isEmpty)
+        view.composer.text = "/sim"
         desk.end(Self.six)
         #expect(await RunnerTabTests.until { view.composer.closed }, "the chat did not end")
         #expect(!picker.isOpen, "the list floats over an ended chat")
@@ -799,7 +803,7 @@ import Testing
     /// as the list goes: the pointer never moved.
     @Test func theSlashListOverAChoiceUnderAStillPointerPutsItOut() async throws {
         let desk = try ChatDesk("chat-items-answered", through: 11)
-        try desk.append("session", to: Self.six, ["skills": ["code-review", "simplify"], "commands": ["code-review", "simplify", "compact", "context", "cost", "doctor", "effort", "init", "memory", "model", "review"]])
+        try desk.append("session", to: Self.six, ["skills": ["code-review", "simplify", "verify", "debug", "dataviz", "design", "loop", "schedule", "batch", "run", "review"], "commands": ["compact"]])
         try desk.append("question", to: Self.six, Self.small)
         let view = try await Self.pane(desk, to: 13, height: 684)
         let window = Self.window(holding: view)

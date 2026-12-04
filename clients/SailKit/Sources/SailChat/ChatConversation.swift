@@ -396,6 +396,11 @@ public final class ChatConversation {
             signIn?.ask(self, holding: [])
             return nil
         }
+        if let command = commandNamed(text) {
+            refusal = ChatWords.notInAChat(command)
+            onChange()
+            return text
+        }
         if waitsForSignIn(text) { return text }
         for entry in model.unsent where offered.contains(entry.id) && entry.id != restored {
             model.dismiss(entry.id)
@@ -586,13 +591,20 @@ public final class ChatConversation {
         _ = left(await post(said.text, again: said.attachments, following: readers))
     }
 
-    /// What "/" lists for `typed`: the session's skills, then its other commands, those whose name
-    /// holds `typed`; nothing before the session item came.
-    public func named(_ typed: String) -> [ChatCommand] {
-        guard let session = model.session else { return [] }
-        let skills = session.skills.map { ChatCommand(name: $0, skill: true) }
-        let commands = session.commands.filter { !session.skills.contains($0) }.map { ChatCommand(name: $0, skill: false) }
-        return (skills + commands).filter { typed.isEmpty || $0.name.localizedCaseInsensitiveContains(typed) }
+    /// What "/" lists for `typed`: the session's skills whose name holds `typed`; nothing before
+    /// the session item came.
+    public func named(_ typed: String) -> [String] {
+        (model.session?.skills ?? []).filter { typed.isEmpty || $0.localizedCaseInsensitiveContains(typed) }
+    }
+
+    /// The command `text` names that a chat does not take: "/" and a name the session lists that
+    /// is no skill. The harness runs such a name itself, with no turn and at times no word (one
+    /// was recorded dropping the conversation), so it is never sent. Any other "/" is words.
+    private func commandNamed(_ text: String) -> String? {
+        guard text.hasPrefix("/"), let session = model.session, let name = text.dropFirst().split(whereSeparator: \.isWhitespace).first.map(String.init),
+            text.dropFirst().hasPrefix(name), session.commands.contains(name), !session.skills.contains(name)
+        else { return nil }
+        return name
     }
 
     /// The state's word, for the header: nil for a new chat, and for one waiting on the person,
