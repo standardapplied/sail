@@ -207,7 +207,7 @@ extension Driver {
         ]
         let missed = budgets.filter { !$0.value }.keys.sorted()
         let said = "ours \(Self.ms(judged.ours)) ms, longest gap between commits \(Self.ms((figures.longestBetweenCommits?.length ?? 0) * 1000)) ms, "
-            + "drawable wait \(Self.ms(figures.longestGapFetching)) ms, \(change.said), \(step.machine.said), the main thread's longest hold \(Self.ms(held)) ms"
+            + "drawable wait \(Self.ms(figures.longestGapFetching)) ms, \(change.said), \(step.said), the main thread's longest hold \(Self.ms(held)) ms"
         print("files under a flood: \(said)")
         door.setFolder(root, ["src/", "README.md", "Package.swift"].map(Self.fileEntry))
         return (missed.isEmpty, (missed.isEmpty ? "within every budget" : "missed: \(missed.joined(separator: "; "))") + "; " + said)
@@ -664,7 +664,7 @@ extension Driver {
         let marks = cpu.map { verdict in
             "\(verdict.name) \(Self.ms(verdict.value)) ms, \(verdict.value <= 8 ? "within" : verdict.value <= 16 ? "over the 8 ms mark, within" : "over") the 16 ms mark"
         }
-        print("file figures: \((step.verdicts.map(\.said) + [step.machine.said]).joined(separator: "; ")); loading p95 \(all(hold)) and a key p95 \(all(key)); the marks, said and never gated: \(marks.joined(separator: "; "))")
+        print("file figures: \((step.verdicts.map(\.said) + [step.said]).joined(separator: "; ")); loading p95 \(all(hold)) and a key p95 \(all(key)); the marks, said and never gated: \(marks.joined(separator: "; "))")
         print("file figures, where the last load's time went: \(loadingPhases)")
         print("file figures, where the last key's time went: \(keyPhases)")
         let verdict = Self.line(step)
@@ -1006,7 +1006,7 @@ extension Driver {
         }
         print("files, ⌃⌘S to the first rows split p95: the key to the connection asked \(p95(toOpen)) ms, the ticket and connect to admitted \(p95(toAdmitted)) ms, "
             + "admitted to the root's whole listing heard \(p95(toListing)) ms, of \(toOpen.count) tries")
-        print("files figures: \((step.verdicts.map(\.said) + [step.machine.said]).joined(separator: "; ")); the wheel: \(wheel.joined(separator: ", ")); the bursts landed: \(landed)")
+        print("files figures: \((step.verdicts.map(\.said) + [step.said]).joined(separator: "; ")); the wheel: \(wheel.joined(separator: ", ")); the bursts landed: \(landed)")
         return (verdict.ok && scrolledWell && landed, verdict.said + (over.isEmpty ? "" : "; \(over.joined(separator: "; "))"))
     }
 }
