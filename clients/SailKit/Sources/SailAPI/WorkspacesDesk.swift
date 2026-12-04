@@ -12,7 +12,8 @@ public final class WorkspacesDesk {
     public var era = 0
     /// When the projects were last asked for and not listed.
     public private(set) var triedAt: Date?
-    /// The projects asked for last: what a refresh and a test await.
+    /// The projects asked for last, ended once their answer, each open project's workspaces and
+    /// the chosen one's sessions have landed: what a refresh and a test await.
     public private(set) var projectsAsked: Task<Void, Never>?
     /// Told after each change of the model.
     public var onChange: @MainActor () -> Void = {}
@@ -38,42 +39,46 @@ public final class WorkspacesDesk {
             guard era == self.era else { return }
             if case .failure = answer { triedAt = now() }
             let open = model.expanded
-            if let request = model.projectsListed(answer, request: asked) { list(request) }
+            var lists = [model.projectsListed(answer, request: asked).flatMap(list)]
             if model.expanded != open { onExpanded(model.expanded.sorted()) }
-            model.askExpanded().forEach(list)
+            lists += model.askExpanded().map(list)
             onChange()
+            for listing in lists { await listing?.value }
         }
         projectsAsked = asking
         return asking
     }
 
-    /// Lists the project request `request` asks for, the chosen one's rows counting their sessions.
-    public func list(_ request: Int) {
-        guard let client, let name = model.project(of: request) else { return }
+    /// Lists the project request `request` asks for, the chosen one's rows counting their sessions:
+    /// the listing ends once those are counted.
+    @discardableResult
+    public func list(_ request: Int) -> Task<Void, Never>? {
+        guard let client, let name = model.project(of: request) else { return nil }
         let era = self.era
-        Task {
+        return Task {
             let answer = await Self.result { () async throws(SailError) in try await client.send(.workspaces(project: name)) }
             guard era == self.era else { return }
             model.listed(answer, request: request, at: now())
             onChange()
-            if case let .success(list) = answer, name == model.chosen { countSessions(in: list, by: client) }
+            if case let .success(list) = answer, name == model.chosen { await countSessions(in: list, by: client)?.value }
         }
     }
 
     /// Asks each of the person's running workspaces in `list` for its sessions, so its row says
     /// how many of theirs run in it, drawn once all have answered; a workspace that cannot be asked
     /// says nothing of them. The route lists one workspace's sessions, so each is its own request.
-    private func countSessions(in list: WorkspaceList, by client: SailClient) {
+    private func countSessions(in list: WorkspaceList, by client: SailClient) -> Task<Void, Never>? {
         let names = list.workspaces.filter { $0.owner == model.person.handle && $0.state == .known(.running) }.map(\.name)
-        count(names, in: list.project, by: client)
+        return count(names, in: list.project, by: client)
     }
 
     /// Asks `names` of `project` for their sessions, each request numbered, and tells once.
-    private func count(_ names: [String], in project: String, by client: SailClient) {
-        guard !names.isEmpty else { return }
+    @discardableResult
+    private func count(_ names: [String], in project: String, by client: SailClient) -> Task<Void, Never>? {
+        guard !names.isEmpty else { return nil }
         let era = self.era
         let asked = names.map { ($0, model.askingSessions(of: $0)) }
-        Task {
+        return Task {
             var answers: [(String, Int, RunnerSessions)] = []
             for (name, request) in asked {
                 if let listing = try? await client.send(.sessions(workspace: name, project: project)) { answers.append((name, request, listing)) }
