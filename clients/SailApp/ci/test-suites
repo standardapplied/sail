@@ -7,7 +7,9 @@
 # never ended, read from the test library's own event stream (../SailKit/scripts/ends; the console
 # drops end lines on macOS). A suite that ends without a result is
 # said by how its process ended (its exit status, or the signal that ended it), with any crash
-# report macOS wrote during its run: the crashing thread printed, the report kept beside the logs.
+# report macOS wrote of its run: the crashing thread printed, the report kept beside the logs. A
+# report is written seconds after its crash, so a suite whose test process a signal ended waits
+# for its report (ci/crash-reports, at most 60 s) before the next suite starts.
 # On macOS a suite its alarm ended may leave its test process running (the alarm ends `script`
 # alone): every thread of it is sampled into the logs and it is ended. Then the window server is
 # asked whether it answers a new process (ci/window-server); when it does not, no later suite runs,
@@ -19,6 +21,7 @@ readonly logs=$1
 mkdir -p "$logs"
 "$(dirname "$0")/window-server-check" || exit 1
 "$(dirname "$0")/drive-check" || exit 1
+"$(dirname "$0")/crash-reports-check" || exit 1
 : > "$logs/window-server.since"
 
 # Ended by a pattern, not by walking the suite's tree: once the alarm ends `script`, its children
@@ -65,6 +68,11 @@ for suite in $listed; do
   ran+=("$suite")
   (( status == 0 )) || failed=1
   echo "::endgroup::"
+  if (( status != 0 )) && [[ $(uname) == Darwin ]]; then
+    wait=0
+    if grep -q 'unexpected signal code' "$log"; then wait=60; fi
+    "$(dirname "$0")/crash-reports" "$logs/$suite.started" "$wait" > "$logs/$suite.reports"
+  fi
   if (( status == 142 )) && [[ $(uname) == Darwin ]]; then
     outlived "$suite"
     "$(dirname "$0")/window-server" "$logs"
@@ -75,9 +83,7 @@ for suite in $listed; do
   fi
 done
 
-suites=("${ran[@]}")
-for index in "${!suites[@]}"; do
-  suite=${suites[$index]} next=${suites[$((index + 1))]:-}
+for suite in "${ran[@]}"; do
   log=$logs/$suite.log
   if ! grep -E 'Test [A-Za-z_][^ ]*\(' "$log" 2> /dev/null | grep -q 'passed after' || ! grep -Eq 'Test run with [1-9][0-9]* tests? in .* passed' "$log"; then
     status=$(cat "$logs/$suite.status")
@@ -86,13 +92,12 @@ for index in "${!suites[@]}"; do
     else ended="exited with $status"; fi
     echo "ci/test-suites: $suite did not pass a run of at least one test: its run $ended" >&2
     if [[ $(uname) == Darwin ]]; then
-      # A report is written seconds after its crash, so the window runs to the next suite's start.
-      reports=$(find "$HOME/Library/Logs/DiagnosticReports" -name '*.ips' -newer "$logs/$suite.started" ${next:+! -newer "$logs/$next.started"} 2> /dev/null || true)
+      reports=$(cat "$logs/$suite.reports" 2> /dev/null || true)
       if [[ -n $reports ]]; then
         for report in $reports; do cp "$report" "$logs/"; done
         "$(dirname "$0")/crash-frames" $reports | sed 's/^/ci\/test-suites: /' >&2
       else
-        echo "ci/test-suites: macOS wrote no crash report from $suite's start to the next suite's" >&2
+        echo "ci/test-suites: macOS wrote no crash report of $suite's run" >&2
       fi
     fi
     failed=1
