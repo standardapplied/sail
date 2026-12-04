@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# crash-reports STAMP [SECONDS]: the crash reports (.ips) macOS wrote for this account since the
+# file STAMP was written, one a line. With SECONDS it waits up to that long for the first: macOS
+# writes a report seconds after its crash, so whoever asks at once, or only once the next process
+# has started, finds none (main c462b3e88: a test process ended by signal 11 one second before the
+# next suite started, and its report, looked for up to that start, was never named).
+set -uo pipefail
+
+[[ $# -ge 1 && $# -le 2 && -e $1 && ${2:-0} =~ ^[0-9]+$ ]] || { echo "usage: ci/crash-reports STAMP [SECONDS]" >&2; exit 2; }
+readonly stamp=$1 seconds=${2:-0}
+
+began=$SECONDS
+until found=$(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name '*.ips' -newer "$stamp" 2> /dev/null) && [[ -n $found ]]; do
+  (( SECONDS - began < seconds )) || exit 0
+  sleep 1
+done
+echo "$found"
