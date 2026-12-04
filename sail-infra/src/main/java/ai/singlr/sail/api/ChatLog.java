@@ -188,22 +188,47 @@ final class ChatLog {
   }
 
   /**
-   * What the send of {@code text} under {@code clientId} was answered, when the log holds a message
-   * the client sent under that id: its seq and whether it was queued; none when it holds none.
+   * What the send of {@code text} carrying {@code attachments} under {@code clientId} was answered,
+   * when the log holds a message the client sent under that id: its seq and whether it was queued;
+   * none when it holds none.
    *
-   * @throws ApiException {@code otherWords} when that message said other words
+   * @throws ApiException {@code otherWords} when that message said other words or carried other
+   *     attachments
    */
-  Optional<ChatHost.Sent> sent(String clientId, String text, ApiException otherWords) {
+  Optional<ChatHost.Sent> sent(
+      String clientId, String text, List<String> attachments, ApiException otherWords) {
     return store
         .byClientId(session, MESSAGE, clientId)
         .map(
             first -> {
               var said = fields(first);
-              if (!text.equals(said.get("text"))) {
+              if (!text.equals(said.get("text"))
+                  || !attachments.equals(ChatWire.Message.attachments(said))) {
                 throw otherWords;
               }
               return new ChatHost.Sent(first.seq(), Boolean.TRUE.equals(said.get("queued")));
             });
+  }
+
+  /**
+   * What a send under {@code clientId} (null for none) meets first: the answer the chat gave that
+   * id already, none for a new message. {@link ChatHost#send} asks it with no lock held before the
+   * workspace is asked what is attached, which may take as long as the workspace has to answer, and
+   * again under the chat's lock once it said.
+   *
+   * @throws ApiException {@code ended} for a new message to a chat that ended; as {@link #sent} for
+   *     other words or attachments under the id
+   */
+  Optional<ChatHost.Sent> taken(
+      String clientId, String text, List<String> attachments, ApiException ended) {
+    var first =
+        clientId == null
+            ? Optional.<ChatHost.Sent>empty()
+            : sent(clientId, text, attachments, ChatAnswers.taken(clientId));
+    if (first.isEmpty() && store.find(session).map(ChatStore.Chat::ended).orElse(true)) {
+      throw ended;
+    }
+    return first;
   }
 
   /**

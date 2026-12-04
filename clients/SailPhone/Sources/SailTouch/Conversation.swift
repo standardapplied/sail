@@ -73,9 +73,15 @@ public final class MessageBubble: UIView, UIContextMenuInteractionDelegate {
         fatalError("MessageBubble is made in code")
     }
 
-    public func show(_ words: String) {
+    /// Its words, and under them the names of the files sent with it, one a line.
+    public func show(_ words: String, attached: [String] = []) {
         self.words = words
-        label.attributedText = type.said(words, type.font(.body), { $0.text }, line: ConversationMeasure.saidLine)
+        let said = type.said(words, type.font(.body), { $0.text }, line: ConversationMeasure.saidLine)
+        if !attached.isEmpty {
+            let names = (words.isEmpty ? "" : "\n") + attached.joined(separator: "\n")
+            said.append(type.said(names, type.font(.small), { $0.textSecondary }, line: ConversationMeasure.saidLine))
+        }
+        label.attributedText = said
     }
 
     /// Where the card is drawn, in the bubble's own bounds.

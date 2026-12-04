@@ -257,7 +257,7 @@ import Testing
         let (shell, bench, pane) = try await Self.bench(door, HeldWaits())
         let drops = bench.drops(of: try #require(bench.model.selectedTab).id)
         func terminal(_ workspace: String, _ session: String) -> DropRequest {
-            .terminal(project: "harbor", workspace: workspace, session: session, sources: ["/tmp/a.png"], taken: 0)
+            .session(project: "harbor", workspace: workspace, session: session, sources: ["/tmp/a.png"], taken: 0)
         }
         #expect(pane.holds(terminal("dock", Self.session)))
         drops.onLanded(terminal("dock", "uday-dock-2"), ["1-a.png"])

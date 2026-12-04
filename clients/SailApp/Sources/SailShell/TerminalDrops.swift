@@ -30,8 +30,8 @@ extension TerminalPane {
     /// to paste by itself.
     func take(_ board: NSPasteboard, dropped: Bool = false) -> Bool {
         let files = board.filePaths.map { PastedFile(path: $0, size: Self.size(of: $0)) }
-        let text = dropped ? nil : Self.text(of: board)
-        switch PasteContent.classify(types: dropped ? [.files(files)] : flavors(of: board, files, text: text), place: place.onRunner ? .remote : .thisMac) {
+        let text = dropped ? nil : board.pastedText
+        switch PasteContent.classify(types: dropped ? [.files(files)] : board.flavors(files, images: place.onRunner), place: place.onRunner ? .remote : .thisMac) {
         case .text, .plainText:
             terminal.paste(text: text ?? "")
         case .nothing:
@@ -48,27 +48,6 @@ extension TerminalPane {
         return true
     }
 
-    /// What `board` lists that this pane can paste, in its writer's order: its files, text only when
-    /// some can be read as `text` (a browser's copied image lists its HTML first and no text), and
-    /// an image only on a runner, where it can be stored for a program to read.
-    private func flavors(of board: NSPasteboard, _ files: [PastedFile], text: String?) -> [PasteFlavor] {
-        (board.types ?? []).map { type in
-            switch PasteFlavor(type: type.rawValue) {
-            case .files: .files(files)
-            case .text, .richText: text == nil ? .other : .text
-            case .image: place.onRunner ? .image : .other
-            case .other: .other
-            }
-        }
-    }
-
-    /// The text `board` holds: its plain text, else what its RTF says. HTML is never read for text:
-    /// reading it loads what it links to.
-    private static func text(of board: NSPasteboard) -> String? {
-        let text = board.string(forType: .string) ?? board.data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil)?.string }
-        return text?.isEmpty == false ? text : nil
-    }
-
     /// The stored paths of a drop that landed in this pane's session, pasted at its prompt.
     func type(_ paths: String) {
         guard keyboard.said == nil else { return onRefused(Self.watching) }
@@ -83,7 +62,7 @@ extension TerminalPane {
     private func upload(_ sources: [String]) {
         guard case let .workspace(project, workspace) = place else { return }
         guard keyboard.said == nil else { return onRefused(Self.watching) }
-        onDrop(.terminal(project: project, workspace: workspace, session: name, sources: sources, taken: taken))
+        onDrop(.session(project: project, workspace: workspace, session: name, sources: sources, taken: taken))
         taken += sources.count
     }
 
@@ -121,6 +100,30 @@ extension TerminalPane {
     override public func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         _ = drag(over: nil)
         return take(sender.draggingPasteboard, dropped: true)
+    }
+}
+
+extension NSPasteboard {
+    /// What it lists that a pane can paste, in its writer's order: its `files`, text only when some
+    /// can be read as text (a browser's copied image lists its HTML first and no text), and an
+    /// image only where `images` can be stored for a program to read.
+    func flavors(_ files: [PastedFile], images: Bool) -> [PasteFlavor] {
+        let text = pastedText
+        return (types ?? []).map { type in
+            switch PasteFlavor(type: type.rawValue) {
+            case .files: .files(files)
+            case .text, .richText: text == nil ? .other : .text
+            case .image: images ? .image : .other
+            case .other: .other
+            }
+        }
+    }
+
+    /// The text it holds: its plain text, else what its RTF says. HTML is never read for text:
+    /// reading it loads what it links to.
+    var pastedText: String? {
+        let text = string(forType: .string) ?? data(forType: .rtf).flatMap { NSAttributedString(rtf: $0, documentAttributes: nil)?.string }
+        return text?.isEmpty == false ? text : nil
     }
 }
 

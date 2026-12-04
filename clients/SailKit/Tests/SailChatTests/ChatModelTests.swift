@@ -29,7 +29,7 @@ func refusal<Response>(_ endpoint: Endpoint<Response>, _ golden: String) throws 
 
 /// How many times `text` is drawn: as a row, above the composer, or sending.
 func drawn(_ model: ChatModel, _ text: String) -> Int {
-    model.rows.filter { $0.kind == .said(text) }.count + model.queued.filter { $0.text == text }.count
+    model.rows.filter { $0.kind == .said(text, attachments: []) }.count + model.queued.filter { $0.text == text }.count
         + model.sending.filter { $0.text == text }.count
 }
 
@@ -347,7 +347,7 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         try desk.append("turn_ended", to: five)
         try desk.append("delivered", to: five, ["message": 7])
         try await model.read(five, from: desk)
-        #expect(model.queued.isEmpty && model.rows.last?.id == 7 && model.rows.last?.kind == .said("and this"))
+        #expect(model.queued.isEmpty && model.rows.last?.id == 7 && model.rows.last?.kind == .said("and this", attachments: []))
         #expect(drawn(model, "and this") == 1 && model.state == .working)
     }
 
@@ -369,7 +369,7 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
             #expect(model.unsent.map(\.maybeSent) == [false])
             try await model.read(five, from: desk)
         }
-        #expect(model.unsent == [ChatModel.Unsent(id: send, text: "hi there", reason: .unreachable("the connection broke"), maybeSent: true)])
+        #expect(model.unsent == [ChatModel.Unsent(id: send, text: "hi there", attachments: [], reason: .unreachable("the connection broke"), maybeSent: true)])
         #expect(drawn(model, "hi there") == 1)
         #expect(desk.requests.filter { $0.method == .post }.count == 1)
     }
@@ -496,7 +496,7 @@ func answered(_ request: ChatModel.Request?) -> ChatItem.Answered? {
         var model = ChatModel()
         model.take(.page(try written()))
         #expect(model.rows.map(\.id) == [1, 3, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 21, 22, 23, 24, 25, 27, 28, 29, 30, 32])
-        #expect(model.rows.last?.kind == .signedOut(ChatModel.SignedOut(message: "hi")), "a signed-out turn names the message it was sent for")
+        #expect(model.rows.last?.kind == .signedOut(ChatModel.SignedOut(message: "hi", attachments: ["/home/dev/.sail/drops/0f8fad5b-d9cb-469f-a165-70867728950e/1-shot.png"])), "a signed-out turn names the message it was sent for and what it carried")
         #expect(model.rows[1].kind == .note(.told("Sail restarted, so the turn stopped.")))
         #expect(model.text(2)?.blocks.blocks == [.paragraph("Reading the file.")] && model.text(3)?.under == "toolu_sub")
         #expect(model.tool(10)?.state == .done && model.tool(10)?.done?.output == "BUILD SUCCESSFUL" && model.tool(11)?.state == .running)

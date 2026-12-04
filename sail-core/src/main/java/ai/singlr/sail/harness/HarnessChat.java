@@ -87,10 +87,11 @@ public interface HarnessChat {
     Heard read(String line);
 
     /**
-     * The lines that hand the harness a person's {@code text} as a turn: none while it is not yet
-     * ready for one, the line that makes it ready then writing them ({@link Heard#replies}).
+     * The lines that hand the harness a person's {@code text} as a turn, with the {@code images} it
+     * carries: none while it is not yet ready for one, the line that makes it ready then writing
+     * them ({@link Heard#replies}).
      */
-    List<String> message(String text);
+    List<String> message(String text, List<Image> images);
 
     /** The line that stops the turn in progress, named {@code id} where the harness names one. */
     String interrupt(String id);
@@ -100,14 +101,27 @@ public interface HarnessChat {
   }
 
   /**
-   * One chat's launch: the mode it starts in, by the harness's own name, an optional model and the
-   * recorded conversation to resume ({@code null} for a fresh one). A fresh chat starts in one of
-   * the chat {@link #modes}, the one a person chose; a resumed chat starts in the mode its harness
-   * last said it was in, not the one it first started in, even one that is no chat mode (a
-   * workspace's settings may set another default): it is the harness's own word, so it is passed on
-   * as it is, once it is known to be a mode's name and no option.
+   * An image a message carries, as any harness is handed one: its media type and its bytes in
+   * base64. What a harness takes of it is its wire's to say.
    */
-  record Launch(String mode, String model, String resumeSessionId) {
+  record Image(String mediaType, String data) {}
+
+  /**
+   * One chat's launch: the mode it starts in, by the harness's own name, an optional model, the
+   * recorded conversation to resume ({@code null} for a fresh one) and the folder beyond its
+   * workspace it reads without asking ({@code reads}, {@code null} for none). A fresh chat starts
+   * in one of the chat {@link #modes}, the one a person chose; a resumed chat starts in the mode
+   * its harness last said it was in, not the one it first started in, even one that is no chat mode
+   * (a workspace's settings may set another default): it is the harness's own word, so it is passed
+   * on as it is, once it is known to be a mode's name and no option.
+   */
+  record Launch(String mode, String model, String resumeSessionId, String reads) {
+
+    /**
+     * A folder of the dev user's home, by its whole path: no part of it {@code .} or {@code ..}.
+     */
+    private static final Pattern SAFE_FOLDER =
+        Pattern.compile("/home/dev(/(?!\\.{1,2}(/|$))[A-Za-z0-9._][A-Za-z0-9._-]*)+");
 
     private static final Pattern SAFE_MODE = Pattern.compile("[A-Za-z][A-Za-z0-9_-]{0,63}");
 
@@ -116,7 +130,8 @@ public interface HarnessChat {
     /**
      * @throws IllegalArgumentException for a mode that is not a mode's name, a model that is not a
      *     model's name (one starting with a dash would be read as an option), or a session id that
-     *     is not {@link Harness#requireSafeSessionId safe}
+     *     is not {@link Harness#requireSafeSessionId safe}, or a folder that is none of the dev
+     *     user's home
      */
     public Launch {
       if (mode == null || !SAFE_MODE.matcher(mode).matches()) {
@@ -130,6 +145,15 @@ public interface HarnessChat {
       if (resumeSessionId != null) {
         Harness.requireSafeSessionId(resumeSessionId);
       }
+      if (reads != null && !SAFE_FOLDER.matcher(reads).matches()) {
+        throw new IllegalArgumentException(
+            "The folder a chat reads is one of the dev user's home, by its whole path.");
+      }
+    }
+
+    /** A launch that reads no folder beyond its workspace. */
+    public Launch(String mode, String model, String resumeSessionId) {
+      this(mode, model, resumeSessionId, null);
     }
 
     /** The recorded conversation this launch resumes, or empty for a fresh one. */

@@ -13,32 +13,7 @@ import Testing
 /// holds, no finished file sent again; a drop cancelled while it waits to resume ended there; one
 /// the runner no longer holds said so.
 @Suite(.timeLimit(.minutes(1))) struct FileDropTests {
-    /// A folder of this test's own, removed when it ends.
-    final class Disk {
-        let root: URL
-
-        init() throws {
-            root = FileManager.default.temporaryDirectory.appendingPathComponent("drop-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        }
-
-        deinit {
-            try? FileManager.default.removeItem(at: root)
-        }
-
-        @discardableResult
-        func file(_ path: String, _ bytes: [UInt8], executable: Bool = false) throws -> String {
-            let url = root.appendingPathComponent(path)
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(bytes).write(to: url)
-            if executable { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
-            return url.path
-        }
-
-        func path(_ path: String) -> String {
-            root.appendingPathComponent(path).path
-        }
-    }
+    typealias Disk = DropDisk
 
     static func drop(_ door: FakeRunnerDoor, _ sources: [String], into target: FileDrop.Target = .folder("/home/dev/workspace"), waiting: @escaping @Sendable () -> Void = {}) -> FileDrop {
         FileDrop(

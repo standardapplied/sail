@@ -140,10 +140,30 @@ public struct ChatItem: Decodable, Equatable, Sendable {
 }
 
 extension ChatItem {
-    /// What the person said; `queued` when said while a turn was open, so it waits for its end.
+    /// What the person said, and the stored paths of the files sent with it; `queued` when said
+    /// while a turn was open, so it waits for its end. A message that carries no file has no
+    /// `attachments` on the wire.
     public struct Message: Decodable, Equatable, Sendable {
         public let text: String
+        public let attachments: [String]
         public let queued: Bool
+
+        public init(text: String, attachments: [String] = [], queued: Bool) {
+            self.text = text
+            self.attachments = attachments
+            self.queued = queued
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            text = try fields.decode(String.self, forKey: .text)
+            attachments = try fields.decodeIfPresent([String].self, forKey: .attachments) ?? []
+            queued = try fields.decode(Bool.self, forKey: .queued)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case text, attachments, queued
+        }
     }
 
     /// The person's message logged as `message`, which waited for a turn's end, went in.

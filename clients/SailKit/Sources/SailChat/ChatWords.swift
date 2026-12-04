@@ -1,5 +1,6 @@
 import Foundation
 import SailAPI
+import SailFiles
 
 /// What a chat says in its own words: its rows, its working line, its header and the line above
 /// its composer. Kept here, away from the views, so the words are tested where the model is.
@@ -132,6 +133,38 @@ extension ChatWords {
     /// What a chat says of words its draft was given back while it was away, and why where known.
     public static func notSent(_ reason: String?) -> String {
         reason.map { "Not sent. \($0)" } ?? "Not sent."
+    }
+}
+
+extension ChatWords {
+    public static let attachEnded = "This chat has ended, so nothing can be attached."
+    public static let waitingForUploads = "Waiting for uploads"
+    public static let nothingUploaded = "Nothing was uploaded."
+    public static let tooManyFiles = "A message takes up to \(ChatAttachments.most) files."
+    public static let tooMuch = "A message takes up to \(OpenFile.amount(ChatAttachments.mostBytes))."
+
+    /// What a drop is refused with when `name`, `bytes` large, is alone more than a message takes.
+    public static func tooLarge(_ name: String, _ bytes: Int64) -> String {
+        "\(name) is \(OpenFile.amount(bytes)). \(tooMuch) Drop it on Files."
+    }
+
+    /// The name a message's attachment stored at `path` is shown by: its stored name, the number
+    /// it was uploaded under cut. The log holds only the path, so the person's own name is not known.
+    public static func attached(_ path: String) -> String {
+        let stored = path.split(separator: "/").last.map(String.init) ?? path
+        guard number(stored) != nil, let dash = stored.firstIndex(of: "-") else { return stored }
+        return String(stored[stored.index(after: dash)...])
+    }
+
+    /// The number the attachment stored at `path`, or named `path`, was uploaded under.
+    static func number(_ path: String) -> Int? {
+        path.split(separator: "/").last?.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false).first.flatMap { Int($0) }
+    }
+
+    /// What stands for a message where only its words are drawn: its words, or for a message of
+    /// attachments alone their names.
+    public static func said(_ text: String, attachments: [String]) -> String {
+        ComposerBox.hasWords(text) ? text : attachments.map(attached).joined(separator: ", ")
     }
 }
 

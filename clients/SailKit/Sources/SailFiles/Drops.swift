@@ -3,7 +3,7 @@ import SailTerminal
 import SailTerminalWire
 
 /// Items of this device to drop into a workspace: where they land (`target`: a folder, or the drops
-/// folder of a terminal session), that place as a person reads it (`place`), where each item is on
+/// folder of a session, a terminal's or a chat's), that place as a person reads it (`place`), where each item is on
 /// this device, and the name each is sent under.
 public struct DropRequest: Equatable, Sendable {
     public let project: String
@@ -18,13 +18,20 @@ public struct DropRequest: Equatable, Sendable {
         self.init(project: project, workspace: workspace, target: .folder(folder), place: place, sources: sources, names: sources.map(Self.own))
     }
 
-    /// Items dropped or pasted into terminal session `session`, the tab's terminals having taken
-    /// `taken` items before: each is sent as its number, a dash and its name reduced to what a shell
-    /// reads as it is (``UploadName``), so two items of one name both land and nothing in a name
-    /// reaches the prompt as anything but a name.
-    public static func terminal(project: String, workspace: String, session: String, sources: [String], taken: Int) -> DropRequest {
+    /// Items dropped or pasted into session `session`, a terminal or a chat, `taken` items having
+    /// been numbered before them: each is sent as its number, a dash and its name reduced to what a
+    /// shell reads as it is (``UploadName``), so two items of one name both land and nothing in a
+    /// name reaches a prompt as anything but a name.
+    public static func session(project: String, workspace: String, session: String, sources: [String], taken: Int) -> DropRequest {
         let names = sources.enumerated().map { FileName("\(taken + $0.offset + 1)-\(UploadName.reduce(own($0.element).shown))") }
         return DropRequest(project: project, workspace: workspace, target: .session(session), place: workspace, sources: sources, names: names)
+    }
+
+    /// A session's drop numbered again, `taken` items before it: what is sent when the folder
+    /// held a name of it already.
+    public func numbered(after taken: Int) -> DropRequest {
+        guard case let .session(session) = target else { return self }
+        return .session(project: project, workspace: workspace, session: session, sources: sources, taken: taken)
     }
 
     private init(project: String, workspace: String, target: FileDrop.Target, place: String, sources: [String], names: [FileName]) {
@@ -67,8 +74,25 @@ public struct DropRequest: Equatable, Sendable {
     /// stored path escaped as a shell reads it back, a space between and after, and no newline, so
     /// nothing runs. Nil for a drop into a folder, which types nothing.
     public func typed(_ names: [FileName]) -> String? {
+        stored(names)?.map { ShellEscape.escape($0) + " " }.joined()
+    }
+
+    /// Where a session's drop is stored in its workspace once it landed as `names`; nil for a drop
+    /// into a folder.
+    public func stored(_ names: [FileName]) -> [String]? {
         guard case let .session(session) = target else { return nil }
-        return names.map { ShellEscape.escape("\(FileTree.workspaceHome)/\(Self.drops)/\(session)/\($0.shown)") + " " }.joined()
+        return names.map { "\(FileTree.workspaceHome)/\(Self.drops)/\(session)/\($0.shown)" }
+    }
+
+    /// The name each item has on this device, as a person reads it.
+    public var own: [String] {
+        sources.map { Self.own($0).shown }
+    }
+
+    /// How many bytes each item sends, a folder with all it holds; 0 for one this device cannot
+    /// read, which its drop then says.
+    public func sizes() -> [Int64] {
+        sources.map { (try? DropWalk(sources: [$0]).totals().bytes) ?? 0 }
     }
 
     /// Where a session's drops land, under the home: the host's `DropStage.DROPS`.
@@ -94,8 +118,7 @@ public struct DropSaid: Equatable, Sendable {
         let item = min(progress.items + 1, progress.totalItems)
         let what = request.folder == nil ? request.doing : "Copying \(item.formatted()) of \(progress.totalItems.formatted())"
         let words = "\(what) to \(request.place) · \(OpenFile.amount(progress.bytes)) of \(OpenFile.amount(progress.totalBytes))"
-        let fraction = progress.totalBytes > 0 ? Double(progress.bytes) / Double(progress.totalBytes) : Double(progress.items) / Double(max(progress.totalItems, 1))
-        return DropSaid(words: words + more, kind: .copying(fraction: fraction))
+        return DropSaid(words: words + more, kind: .copying(fraction: progress.fraction))
     }
 
     static func copied(_ request: DropRequest, _ progress: FileDrop.Progress?, skipped: Int) -> DropSaid {
@@ -108,7 +131,7 @@ public struct DropSaid: Equatable, Sendable {
         return DropSaid(words: "Uploaded \(request.uploaded)\(size) to \(request.place)" + links, kind: .copied)
     }
 
-    static func lost(_ request: DropRequest) -> DropSaid {
+    public static func lost(_ request: DropRequest) -> DropSaid {
         let nothing = request.folder == nil ? "Nothing was uploaded." : "Nothing was added to \(request.place)."
         return DropSaid(words: "Lost \(request.workspace) for 2 minutes. \(nothing)", kind: .failed(again: true))
     }
@@ -123,7 +146,7 @@ extension DropRequest {
     /// What a terminal's drop is said to have uploaded: its one item by the name it has on this
     /// device, or how many.
     fileprivate var uploaded: String {
-        sources.count == 1 ? Self.own(sources[0]).shown : count
+        sources.count == 1 ? own[0] : count
     }
 
     private var count: String {

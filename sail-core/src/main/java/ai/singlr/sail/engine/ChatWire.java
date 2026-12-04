@@ -106,9 +106,24 @@ public final class ChatWire {
    * What the person said, {@code text}, under the id their client made for it ({@code clientId},
    * null for none), so a client knows its own send; {@code queued} when it was said while a turn
    * was open, or behind a message still waiting, so it waits for the turn's end. One not queued is
-   * handed at once, and opens its turn.
+   * handed at once, and opens its turn. {@code attachments} are the paths of what it carries, in
+   * its chat's own drops folder, null when it carries nothing, so such a message says no such
+   * field: the log holds paths, never a file's bytes.
    */
-  public record Message(String text, boolean queued, String clientId) implements Own {}
+  public record Message(String text, boolean queued, String clientId, List<String> attachments)
+      implements Own {
+
+    public Message {
+      attachments = attachments == null || attachments.isEmpty() ? null : List.copyOf(attachments);
+    }
+
+    /** What the message logged as {@code fields} carries: none when it says none. */
+    public static List<String> attachments(Map<String, Object> fields) {
+      return fields.get("attachments") instanceof List<?> paths
+          ? paths.stream().map(String.class::cast).toList()
+          : List.of();
+    }
+  }
 
   /**
    * The person's message logged as {@code message} was handed to the agent after it was said,

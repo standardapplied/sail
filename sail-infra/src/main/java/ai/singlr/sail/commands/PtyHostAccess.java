@@ -15,6 +15,7 @@ import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.store.LoginStore;
 import java.io.IOException;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -127,6 +128,20 @@ final class PtyHostAccess implements PtyIdentity.Resolver, PtyIdentity.Holders, 
   public void withdraw(String instance, String file) {
     try (var opened = operations.get()) {
       opened.pty().withdraw(instance, file);
+    }
+  }
+
+  @Override
+  public boolean chat(String project, String workspace, String session, PtyIdentity.Person who) {
+    try (var opened = operations.get()) {
+      return opened.pty().chat(project, workspace, session, who);
+    }
+  }
+
+  @Override
+  public List<String> chats(String instance) {
+    try (var opened = operations.get()) {
+      return opened.pty().chats(instance);
     }
   }
 

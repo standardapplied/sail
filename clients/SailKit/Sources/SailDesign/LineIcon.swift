@@ -34,6 +34,9 @@ public enum LineIcon: String, CaseIterable, Sendable {
     case arrowLeft, arrowDown, arrowRight, keyboardDown
     /// That row's Paste: a clipboard.
     case paste
+    /// A file that is no image, on its chip: a sheet with its corner folded, as Lucide's `file`
+    /// draws it.
+    case file
 
     public static let side = 24.0, width = 1.75
 
@@ -136,6 +139,11 @@ public enum LineIcon: String, CaseIterable, Sendable {
                 line((12.5, 10), (19.5, 10)), .arc(Point(19.5, 12), radius: 2, from: -90, to: 0), line((21.5, 12), (21.5, 20.5), (18.5, 18), (12.5, 18)),
                 .arc(Point(12.5, 16), radius: 2, from: 90, to: 180), line((10.5, 16), (10.5, 12)), .arc(Point(12.5, 12), radius: 2, from: 180, to: 270),
                 line((5.5, 7), (8, 9.5), (5.5, 12)),
+            ]
+        case .file:
+            return [
+                .arc(Point(7, 5.5), radius: 2, from: 180, to: 270), line((7, 3.5), (13.5, 3.5), (19, 9), (19, 18.5)), .arc(Point(17, 18.5), radius: 2, from: 0, to: 90),
+                line((17, 20.5), (7, 20.5)), .arc(Point(7, 18.5), radius: 2, from: 90, to: 180), line((5, 18.5), (5, 5.5)), line((13.5, 3.5), (13.5, 9), (19, 9)),
             ]
         case .folder:
             return [

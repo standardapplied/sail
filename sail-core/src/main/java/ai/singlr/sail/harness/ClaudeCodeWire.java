@@ -65,8 +65,13 @@ final class ClaudeCodeWire implements HarnessChat.Wire {
   }
 
   @Override
-  public List<String> message(String text) {
-    return List.of(LiveStream.userMessage(text));
+  public List<String> message(String text, List<HarnessChat.Image> images) {
+    return List.of(
+        LiveStream.userMessage(
+            text,
+            images.stream()
+                .map(image -> new LiveStream.Image(image.mediaType(), image.data()))
+                .toArray(LiveStream.Image[]::new)));
   }
 
   @Override

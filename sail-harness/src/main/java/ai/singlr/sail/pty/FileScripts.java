@@ -775,31 +775,32 @@ final class FileScripts {
 
   /**
    * Stages a drop of {@code $2} bytes in the folder read on standard input, made first when {@code
-   * $3} is {@code session} (a session's drops folder): resolved in the home, a folder; then what
-   * drops left that nothing ended is swept ({@link #STAGES}), and the disk asked for the room (the
-   * bytes free printed for a full one, measured once a stage it made is gone). When {@code $4}
-   * names the save bound in seconds, it first reads the temporaries of the saves this host runs,
-   * each NUL-terminated, then an empty one. It makes the stage, a hidden folder of a save's
-   * temporary's shape, which no listing or watch shows and no name Sail makes can take, holding a
-   * {@code .gitignore} of {@code *} before anything else, so git never shows or adds what it holds,
-   * and the folder {@code d} the drop unpacks in, each made anew in the stage itself, never written
-   * through a link in its place; it records the stage in {@link #STAGES}'s folder before it makes
-   * it, working in the stage's folder meanwhile, so a sweep finds it however the run ends. It says
-   * {@code ready}, the stage and the bytes free; then, so a drop's begin is one exec whose first
-   * answer never waits on the ask, the stuck save it found when {@code $4} named the bound ({@link
-   * #STUCK_SAVE}; blank for none, or when not asked), before it takes a byte; and unpacks the rest
-   * of its input with {@code tar} in {@code d}, its working folder, as the dev user, owning nothing
-   * it was told and keeping no mode beyond the umask's. Tar's first complaint (a full disk, a name
-   * unpacked twice) kills it, as GNU tar goes on reading past a file it could not write, so the run
-   * ends at once and the host's next write into it fails, rather than the rest of the drop
-   * streaming into a full disk; its warnings are off, so only an error complains. Once tar has
-   * ended well it says {@code staged} and stays there, saying a NUL each second until its output is
-   * closed, so the stage is held, and never swept ({@link #DROP_SWEEP}), from before its first byte
-   * until {@link #DROP_LAND} has landed it, and the run ends on its own once the host lets it go,
-   * however its exec is ended; otherwise it removes the stage, printing the bytes free when the
-   * disk filled. Only its landing ever holds the stage itself open ({@link #DROP_LAND}), so a
-   * landing a restart orphaned is found as a stuck write ({@link #STUCK}), said as a folder, which
-   * it is meant to be.
+   * $3} is {@code session} (a session's drops folder, its person's alone, {@code 0700}: what is
+   * dropped on a terminal or a chat is no other user's to read): resolved in the home, a folder;
+   * then what drops left that nothing ended is swept ({@link #STAGES}), and the disk asked for the
+   * room (the bytes free printed for a full one, measured once a stage it made is gone). When
+   * {@code $4} names the save bound in seconds, it first reads the temporaries of the saves this
+   * host runs, each NUL-terminated, then an empty one. It makes the stage, a hidden folder of a
+   * save's temporary's shape, which no listing or watch shows and no name Sail makes can take,
+   * holding a {@code .gitignore} of {@code *} before anything else, so git never shows or adds what
+   * it holds, and the folder {@code d} the drop unpacks in, each made anew in the stage itself,
+   * never written through a link in its place; it records the stage in {@link #STAGES}'s folder
+   * before it makes it, working in the stage's folder meanwhile, so a sweep finds it however the
+   * run ends. It says {@code ready}, the stage and the bytes free; then, so a drop's begin is one
+   * exec whose first answer never waits on the ask, the stuck save it found when {@code $4} named
+   * the bound ({@link #STUCK_SAVE}; blank for none, or when not asked), before it takes a byte; and
+   * unpacks the rest of its input with {@code tar} in {@code d}, its working folder, as the dev
+   * user, owning nothing it was told and keeping no mode beyond the umask's. Tar's first complaint
+   * (a full disk, a name unpacked twice) kills it, as GNU tar goes on reading past a file it could
+   * not write, so the run ends at once and the host's next write into it fails, rather than the
+   * rest of the drop streaming into a full disk; its warnings are off, so only an error complains.
+   * Once tar has ended well it says {@code staged} and stays there, saying a NUL each second until
+   * its output is closed, so the stage is held, and never swept ({@link #DROP_SWEEP}), from before
+   * its first byte until {@link #DROP_LAND} has landed it, and the run ends on its own once the
+   * host lets it go, however its exec is ended; otherwise it removes the stage, printing the bytes
+   * free when the disk filled. Only its landing ever holds the stage itself open ({@link
+   * #DROP_LAND}), so a landing a restart orphaned is found as a stuck write ({@link #STUCK}), said
+   * as a folder, which it is meant to be.
    */
   static final String DROP_STAGE =
       RESOLVE
@@ -812,7 +813,7 @@ final class FileScripts {
           if [ -n "$bound" ]; then
             while IFS= read -r -d '' running && [ -n "$running" ]; do mine["$running"]=1; done
           fi
-          [ "$into" = session ] && { mkdir -p -- "$path" 2>/dev/null || exit 21; }
+          [ "$into" = session ] && { mkdir -p -m 700 -- "$path" 2>/dev/null || exit 21; }
           resolve "$path"
           [ -d "$at" ] || exit 24
           dir=$at

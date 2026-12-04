@@ -8,8 +8,8 @@ package ai.singlr.sail.pty;
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
-import java.util.function.Predicate;
 
 /**
  * How a drop starts, and the decision it asks as it starts, resumes and lands: its begin checked
@@ -41,7 +41,7 @@ final class DropStart {
   static Drop begin(
       PtyMessage.DropBegin begin,
       FilesConnection connection,
-      Predicate<String> session,
+      Function<String, DropGate> session,
       LongSupplier clock)
       throws Drop.Refused {
     var files = connection.files();

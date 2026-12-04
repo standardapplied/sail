@@ -92,7 +92,7 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
         let chat = try #require(watched.conversation.chat)
         #expect(bound == [chat] && desk.chats == [chat])
         await watched.until { $0.model.title != nil }
-        #expect(watched.conversation.model.rows.map(\.kind) == [.said("Which tests cover the berths?")])
+        #expect(watched.conversation.model.rows.map(\.kind) == [.said("Which tests cover the berths?", attachments: [])])
         #expect(watched.conversation.model.title == "Which tests cover the berths?")
         #expect(posts(desk, ending: "/chats") == 1 && posts(desk, ending: "/messages") == 1)
         #expect(afters(desk).first == 0)
@@ -382,7 +382,7 @@ func posts(_ desk: ChatDesk, ending suffix: String) -> Int {
             Issue.record("the maybe is not said: \(watched.conversation.notices)")
             return
         }
-        #expect(watched.conversation.model.rows.filter { $0.kind == .said("Fix the berths") }.count == 1)
+        #expect(watched.conversation.model.rows.filter { $0.kind == .said("Fix the berths", attachments: []) }.count == 1)
         #expect(posts(desk, ending: "/messages") == 1)
         #expect(try await pressed(watched.conversation, "And the piers", following: readers) == ["", ""])
         #expect(watched.conversation.notices.isEmpty, "the maybe stayed past the next send")

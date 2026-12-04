@@ -233,7 +233,14 @@ final class ChatBench implements AutoCloseable {
 
   /** Sam sends {@code text} to {@code session} under the id his client made, {@code clientId}. */
   ChatHost.Sent send(String session, String text, String clientId) {
-    return as("sam", () -> host.send(session, text, clientId));
+    return send(session, text, clientId, null);
+  }
+
+  /**
+   * Sam sends {@code text} to {@code session} carrying {@code attachments}, as a body names them.
+   */
+  ChatHost.Sent send(String session, String text, String clientId, Object attachments) {
+    return as("sam", () -> host.send(session, text, clientId, attachments));
   }
 
   ChatHost.Read read(String session, long after) {

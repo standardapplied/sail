@@ -24,9 +24,9 @@ import Testing
 
     @Test func aRowIsEstimatedFromItsWordsInTheColumnsWidthAtTheTextsSize() throws {
         let words = String(repeating: "a", count: 96)
-        #expect(Self.row(.said(words)).estimate(width: 300) == 3 * 22 + 18, "96 characters at 32 a line of the message's share")
-        #expect(Self.row(.said(words)).estimate(width: 300, scale: 2) == 6 * 44 + 18, "twice the size: half the characters a line, each line twice as tall")
-        #expect(Self.row(.said("hi")).estimate(width: 0) == 22 + 18, "no width yet: a line of 70")
+        #expect(Self.row(.said(words, attachments: [])).estimate(width: 300) == 3 * 22 + 18, "96 characters at 32 a line of the message's share")
+        #expect(Self.row(.said(words, attachments: [])).estimate(width: 300, scale: 2) == 6 * 44 + 18, "twice the size: half the characters a line, each line twice as tall")
+        #expect(Self.row(.said("hi", attachments: [])).estimate(width: 0) == 22 + 18, "no width yet: a line of 70")
         func near(_ markdown: String, _ height: Double) -> Bool {
             abs(Self.text(markdown).estimate(width: 300) - height) < 0.001
         }

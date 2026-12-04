@@ -187,7 +187,7 @@ class ChatHostTest {
         Harnesses.of("claude-code")
             .chat()
             .orElseThrow()
-            .argv(new HarnessChat.Launch("default", null, null)),
+            .argv(new HarnessChat.Launch("default", null, null, AgentUnit.dropsDir(session))),
         started.command());
     assertEquals(
         List.of("acme-try", "/home/dev/workspace"),
@@ -427,7 +427,9 @@ class ChatHostTest {
         Harnesses.of("claude-code")
             .chat()
             .orElseThrow()
-            .argv(new HarnessChat.Launch("acceptEdits", null, CONVERSATION)),
+            .argv(
+                new HarnessChat.Launch(
+                    "acceptEdits", null, CONVERSATION, AgentUnit.dropsDir(session))),
         bench.processes.starts.getLast().command());
   }
 
@@ -542,18 +544,18 @@ class ChatHostTest {
     over(fake);
     var restarted = bench.restarted();
 
-    var again = as("sam", () -> restarted.send(session, "hi", id));
+    var again = as("sam", () -> restarted.send(session, "hi", id, null));
     as(
         "sam",
         () -> {
           restarted.end(session);
           return null;
         });
-    var afterItsEnd = as("sam", () -> restarted.send(session, "hi", id));
+    var afterItsEnd = as("sam", () -> restarted.send(session, "hi", id, null));
     var refused =
         assertThrows(
             ApiException.class,
-            () -> as("sam", () -> restarted.send(session, "hi", Ids.newId().toString())));
+            () -> as("sam", () -> restarted.send(session, "hi", Ids.newId().toString(), null)));
     restarted.close();
 
     assertEquals(List.of(first, first), List.of(again, afterItsEnd));
@@ -743,7 +745,7 @@ class ChatHostTest {
 
     var cut = restarted.reclaim();
     var again = bench.restarted().reclaim();
-    as("sam", () -> restarted.send(session, "again", null));
+    as("sam", () -> restarted.send(session, "again", null, null));
 
     assertEquals(1, cut);
     assertEquals(
@@ -767,7 +769,8 @@ class ChatHostTest {
         Harnesses.of("claude-code")
             .chat()
             .orElseThrow()
-            .argv(new HarnessChat.Launch("default", null, CONVERSATION)),
+            .argv(
+                new HarnessChat.Launch("default", null, CONVERSATION, AgentUnit.dropsDir(session))),
         bench.processes.starts.getLast().command());
     assertEquals(0, again, "a turn is closed once");
   }
@@ -933,7 +936,8 @@ class ChatHostTest {
         Harnesses.of("claude-code")
             .chat()
             .orElseThrow()
-            .argv(new HarnessChat.Launch("default", null, CONVERSATION)),
+            .argv(
+                new HarnessChat.Launch("default", null, CONVERSATION, AgentUnit.dropsDir(session))),
         bench.processes.starts.getLast().command());
   }
 

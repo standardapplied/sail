@@ -238,6 +238,15 @@ public final class ChatStore {
         "SELECT id FROM chat_sessions WHERE launched = 1 ORDER BY id", row -> row.text(0));
   }
 
+  /** The open chats of the workspace whose instance is {@code instance}. */
+  public List<String> openIn(String instance) {
+    return db.query(
+        "SELECT id FROM chat_sessions WHERE ended_at IS NULL AND project || '-' || workspace = ?"
+            + " ORDER BY id",
+        row -> row.text(0),
+        instance);
+  }
+
   /** The open chats with items of {@code kind} after the last message they handed. */
   public List<String> queued(String kind) {
     return db.query(

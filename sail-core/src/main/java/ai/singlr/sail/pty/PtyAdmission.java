@@ -112,6 +112,24 @@ public interface PtyAdmission {
   default void withdraw(String instance, String file) {}
 
   /**
+   * Whether {@code session} is an open chat of {@code who}'s own in workspace {@code workspace} of
+   * {@code project}: what its person attaches is dropped into its drops folder, as into a terminal
+   * session's. A host with no chats has none.
+   */
+  default boolean chat(String project, String workspace, String session, PtyIdentity.Person who)
+      throws IOException {
+    return false;
+  }
+
+  /**
+   * The open chats of the workspace whose instance is {@code instance}, whose drops folders a sweep
+   * keeps as it keeps a live session's. Throws when it cannot say: a sweep then removes nothing.
+   */
+  default List<String> chats(String instance) throws IOException {
+    return List.of();
+  }
+
+  /**
    * A workspace the project does not have here: not found, never refused; its reason and remedy
    * kept apart, so a door answers the remedy typed.
    */

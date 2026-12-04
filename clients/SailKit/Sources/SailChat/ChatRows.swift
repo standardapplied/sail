@@ -10,8 +10,8 @@ extension ChatModel {
     }
 
     public enum Kind: Equatable, Sendable {
-        /// The person's message.
-        case said(String)
+        /// The person's message, and the stored paths of the files sent with it.
+        case said(String, attachments: [String])
         case text(Text)
         case tool(Tool)
         case request(Request)
@@ -24,10 +24,11 @@ extension ChatModel {
     }
 
     /// A turn that found the harness's own sign-in missing or ended: the message it was sent for,
-    /// nil where none is drawn, which a sign-in sends again; and whether it still asks for one,
-    /// until a message is said after it.
+    /// nil where none is drawn, and the files that message carried, which a sign-in sends again;
+    /// and whether it still asks for one, until a message is said after it.
     public struct SignedOut: Equatable, Sendable {
         public let message: String?
+        public let attachments: [String]
         public internal(set) var asks = true
     }
 
@@ -145,18 +146,25 @@ extension ChatModel {
         case let .refused(refused): append(Row(id: item.seq, at: item.at, kind: .note(.refused(refused))))
         case let .unreadable(unreadable): append(Row(id: item.seq, at: item.at, kind: .note(.unreadable(unreadable))))
         case let .failed(failed): append(Row(id: item.seq, at: item.at, kind: .failed(failed)))
-        case .signedOut: append(Row(id: item.seq, at: item.at, kind: .signedOut(SignedOut(message: lastSaid))))
+        case .signedOut: append(Row(id: item.seq, at: item.at, kind: .signedOut(SignedOut(message: lastSaid?.text, attachments: lastSaid?.attachments ?? []))))
         case let .undecodable(type, _) where !Self.asks(type):
             append(Row(id: item.seq, at: item.at, kind: .note(.undecodable)))
         default: break
         }
     }
 
-    /// The words of the last message drawn, nil before any.
-    private var lastSaid: String? {
-        rows.last { if case .said = $0.kind { true } else { false } }.flatMap { row in
-            if case let .said(text) = row.kind { text } else { nil }
+    /// The last message drawn, nil before any.
+    private var lastSaid: (text: String, attachments: [String])? {
+        rows.lazy.reversed().compactMap { if case let .said(text, attachments) = $0.kind { (text, attachments) } else { nil } }.first
+    }
+
+    /// The highest number a file sent in this chat was uploaded under, 0 before any: the next is
+    /// numbered on from it, so a name sent before is not taken again.
+    var attachedMost: Int {
+        let said = rows.flatMap { row -> [String] in
+            if case let .said(_, attachments) = row.kind { attachments } else { [] }
         }
+        return (said + queued.flatMap(\.attachments) + sending.flatMap(\.attachments)).compactMap(ChatWords.number).max() ?? 0
     }
 
     /// The signed-out row that still asks for a sign-in, nil when none does.
@@ -167,11 +175,11 @@ extension ChatModel {
     /// The messages a sign-in sends again for the signed-out row `row`, oldest first: its own and
     /// those of the signed-out turns straight before it, a message queued behind one that came back
     /// signed out among them; none a sign-in sent again already.
-    public func heldBySignIn(at row: Int) -> [String] {
-        var held: [String] = []
+    public func heldBySignIn(at row: Int) -> [SignedOut] {
+        var held: [SignedOut] = []
         for index in stride(from: row, through: signInFrom, by: -1) {
             switch rows[index].kind {
-            case let .signedOut(out): held.insert(contentsOf: out.message.map { [$0] } ?? [], at: 0)
+            case let .signedOut(out): if out.message != nil { held.insert(out, at: 0) }
             case .said: continue
             default: return held
             }

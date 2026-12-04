@@ -3,6 +3,9 @@
   "items": [
     {
       "at": "2026-11-11T09:00:00.656Z",
+      "attachments": [
+        "/home/dev/.sail/drops/0f8fad5b-d9cb-469f-a165-70867728950e/1-shot.png"
+      ],
       "client_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
       "queued": false,
       "seq": 1,

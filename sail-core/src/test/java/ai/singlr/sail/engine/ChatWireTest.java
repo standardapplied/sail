@@ -49,13 +49,26 @@ class ChatWireTest {
   void sailsOwnEntriesSayTheirFieldsAsAnItemDoes() {
     assertEquals(
         Map.of("text", "look", "queued", true),
-        ChatWire.fields(new ChatWire.Message("look", true, null)));
+        ChatWire.fields(new ChatWire.Message("look", true, null, List.of())),
+        "one that carries nothing says nothing of it");
+    assertEquals(List.of(), ChatWire.Message.attachments(Map.of("text", "look")));
     assertEquals(
         Map.of(
-            "text", "look", "queued", false, "client_id", "0f8fad5b-d9cb-469f-a165-70867728950e"),
+            "text",
+            "look",
+            "queued",
+            false,
+            "client_id",
+            "0f8fad5b-d9cb-469f-a165-70867728950e",
+            "attachments",
+            List.of("/home/dev/.sail/drops/s/1-shot.png")),
         ChatWire.fields(
-            new ChatWire.Message("look", false, "0f8fad5b-d9cb-469f-a165-70867728950e")),
-        "the id its client made, by its wire name");
+            new ChatWire.Message(
+                "look",
+                false,
+                "0f8fad5b-d9cb-469f-a165-70867728950e",
+                List.of("/home/dev/.sail/drops/s/1-shot.png"))),
+        "the id its client made, by its wire name, and the paths of what it carries");
     assertEquals(Map.of("message", 7L), ChatWire.fields(new ChatWire.Delivered(7)));
     assertEquals(
         Map.of("words", "Sail restarted."), ChatWire.fields(new ChatWire.Told("Sail restarted.")));

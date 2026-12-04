@@ -61,7 +61,7 @@ let package = Package(
         .target(name: "SailWorkbench", dependencies: ["SailAPI", "SailTerminalWire"], swiftSettings: strict),
         .target(name: "SailMeasures", dependencies: ["SailSurface", "SailTerminal"], swiftSettings: strict),
         .target(name: "SailDesign", dependencies: ["SailAPI", "SailVT"], swiftSettings: strict),
-        .target(name: "SailChat", dependencies: ["SailAPI", "SailDesign", "SailWorkbench"], swiftSettings: strict),
+        .target(name: "SailChat", dependencies: ["SailAPI", "SailDesign", "SailFiles", "SailWorkbench"], swiftSettings: strict),
         .target(name: "SailAccount", dependencies: ["SailAPI"], swiftSettings: strict),
         .executableTarget(
             name: "sail-term-probe",
@@ -115,7 +115,11 @@ let package = Package(
         ),
         .testTarget(name: "SailMeasuresTests", dependencies: ["SailKitTestSupport", "SailMeasures", "SailSurface"], swiftSettings: strict),
         .testTarget(name: "SailDesignTests", dependencies: ["SailDesign", "SailAPI", "SailVT"], swiftSettings: strict),
-        .testTarget(name: "SailChatTests", dependencies: ["SailChat", "SailAPI", "SailDesign", "SailWorkbench", "SailKitTestSupport"], swiftSettings: strict),
+        .testTarget(
+            name: "SailChatTests",
+            dependencies: ["SailChat", "SailAPI", "SailDesign", "SailFiles", "SailTerminal", "SailTerminalWire", "SailWorkbench", "SailKitTestSupport"],
+            swiftSettings: strict
+        ),
         .testTarget(
             name: "SailSurfaceTests",
             dependencies: ["SailSurface", "SailVT", "SailKitTestSupport"],

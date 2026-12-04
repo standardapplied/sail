@@ -859,15 +859,20 @@ public final class ApiRouter implements HttpHandler, RouteTable {
   }
 
   /**
-   * {@code POST /v1/sessions/{id}/chat/messages} with {@code {"text", "client_id"}}, the id the
-   * client made for the message, optional: a send again under it is answered as the first.
+   * {@code POST /v1/sessions/{id}/chat/messages} with {@code {"text", "client_id", "attachments"}}:
+   * the id the client made for the message, optional, a send again under it answered as the first;
+   * and the paths of what it uploaded to the chat's drops folder, optional.
    */
   private ApiResponse sendChat(Call call) throws IOException {
     var body = call.body();
     return ApiResponse.ok(
         operations
             .chats()
-            .send(call.param("session"), text(body, "text"), text(body, "client_id")));
+            .send(
+                call.param("session"),
+                text(body, "text"),
+                text(body, "client_id"),
+                body.get("attachments")));
   }
 
   /** {@code POST /v1/sessions/{id}:end}: the chat's process ended and the chat marked ended. */

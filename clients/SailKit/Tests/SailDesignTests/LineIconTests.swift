@@ -201,6 +201,17 @@ import Testing
         #expect(LineIcon.out.strokes == [Self.line((14, 4.5), (18.5, 4.5), (18.5, 19.5), (14, 19.5)), Self.line((10, 8), (6, 12), (10, 16)), Self.line((6, 12), (15.5, 12))])
     }
 
+    /// A file's mark on its chip: one sheet, its outline closed stroke to stroke from the top left
+    /// corner round, the top right corner cut by the fold, which is drawn inside it. It is not
+    /// ``LineIcon/copy``, which says an action.
+    @Test func aFileIsOneSheetWithItsCornerFolded() {
+        #expect(LineIcon.file.strokes == [
+            .arc(.init(7, 5.5), radius: 2, from: 180, to: 270), Self.line((7, 3.5), (13.5, 3.5), (19, 9), (19, 18.5)), .arc(.init(17, 18.5), radius: 2, from: 0, to: 90),
+            Self.line((17, 20.5), (7, 20.5)), .arc(.init(7, 18.5), radius: 2, from: 90, to: 180), Self.line((5, 18.5), (5, 5.5)), Self.line((13.5, 3.5), (13.5, 9), (19, 9)),
+        ])
+        #expect(LineIcon.file.strokes != LineIcon.copy.strokes && !LineIcon.file.mirrors)
+    }
+
     /// A folder's disclosure, as the files mockup's `right` and `down` draw it: shut, then open.
     @Test func theDisclosureIsTheFilesMockups() {
         #expect(LineIcon.right.strokes == [Self.line((9, 6), (15, 12), (9, 18))])

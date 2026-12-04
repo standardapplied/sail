@@ -541,6 +541,24 @@ class HarnessGoldenTest {
                 IllegalArgumentException.class,
                 () -> new HarnessChat.Launch("default", null, "-p; rm -rf /"))
             .getMessage());
+    var reading =
+        CLAUDE_CODE_CHAT.argv(
+            new HarnessChat.Launch("default", null, null, "/home/dev/.sail/drops/chat-1"));
+    assertEquals(
+        List.of("--add-dir", "/home/dev/.sail/drops/chat-1", "--permission-prompt-tool"),
+        reading.subList(reading.indexOf("--add-dir"), reading.indexOf("--add-dir") + 3),
+        "the folder a chat reads is never asked for, and an option follows it: --add-dir takes"
+            + " every argument up to the next option");
+    for (var folder :
+        List.of("--model", "/etc", "/home/dev/../root", "/home/dev/a b", "/home/dev")) {
+      assertEquals(
+          "The folder a chat reads is one of the dev user's home, by its whole path.",
+          assertThrows(
+                  IllegalArgumentException.class,
+                  () -> new HarnessChat.Launch("default", null, null, folder))
+              .getMessage(),
+          folder);
+    }
     assertEquals(
         "A chat's model is a model's name, such as 'sonnet' or 'claude-sonnet-5-5'.",
         assertThrows(

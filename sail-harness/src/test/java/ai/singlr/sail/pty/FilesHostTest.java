@@ -32,6 +32,7 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -44,6 +45,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,6 +95,21 @@ class FilesHostTest {
   private final LinkedBlockingQueue<String> started = new LinkedBlockingQueue<>();
 
   private final List<Process> processes = new CopyOnWriteArrayList<>();
+
+  /** The open chats of workspace dock of acme, each by its opener's handle. */
+  private final Map<String, String> chats = new ConcurrentHashMap<>();
+
+  /** The chat that ends once it was asked about: one that ends while a drop is on its way. */
+  private volatile String endsOnceAsked;
+
+  /** A chat that cannot be read once it was asked for: unread at the drop's landing. */
+  private volatile String unreadOnceAsked;
+
+  /** Whether the chats cannot be read. */
+  private volatile boolean chatsUnread;
+
+  /** The thread that last asked for a workspace's open chats: a sweep's. */
+  private final AtomicReference<Thread> sweeper = new AtomicReference<>();
 
   /** The drop sweeps the host ran, kept apart from the scripts a connection's requests run. */
   private final List<Process> sweeps = new CopyOnWriteArrayList<>();
@@ -179,6 +196,33 @@ class FilesHostTest {
             throws IOException {
           entered.add(workspace);
           workspace(project, workspace, who);
+        }
+
+        @Override
+        public boolean chat(
+            String project, String workspace, String session, PtyIdentity.Person who)
+            throws IOException {
+          if (chatsUnread) {
+            throw new IOException("the database is locked");
+          }
+          var open =
+              project.equals("acme")
+                  && workspace.equals("dock")
+                  && who.fde().equals(chats.get(session));
+          if (session.equals(endsOnceAsked)) {
+            chats.remove(session);
+          }
+          chatsUnread = session.equals(unreadOnceAsked);
+          return open;
+        }
+
+        @Override
+        public List<String> chats(String instance) throws IOException {
+          sweeper.set(Thread.currentThread());
+          if (chatsUnread) {
+            throw new IOException("the database is locked");
+          }
+          return instance.equals("acme-dock") ? List.copyOf(chats.keySet()) : List.of();
         }
 
         @Override
@@ -448,12 +492,112 @@ class FilesHostTest {
         new PtyMessage.DropLanded(List.of("shot.png")), dropped("", "in-dock", "shot.png"));
     var drops = home.resolve(DropStage.DROPS).resolve("in-dock");
     assertEquals("abc", Files.readString(drops.resolve("shot.png")));
+    assertEquals(
+        PosixFilePermissions.fromString("rwx------"), Files.getPosixFilePermissions(drops));
     for (var session : List.of("in-spare", "nowhere")) {
       assertEquals(NOT_A_SESSION_OF_YOURS, dropped("", session, "shot.png"));
     }
     kill("tok-mady", "in-dock");
     DropBench.awaitSeen(() -> !Files.exists(drops), "the session's drops folder to be removed");
     assertTrue(Files.exists(home.resolve("a.txt")), "a drop into the tree stays");
+  }
+
+  /**
+   * What a person attaches to a chat is dropped into the chat's drops folder: only an open chat of
+   * their own in the connection's workspace takes it, one that cannot be read takes none, and no
+   * session's end removes it. A sweep keeps an open chat's folder as it keeps a live session's, and
+   * removes one neither names.
+   */
+  @Test
+  void aDropLandsInAnOpenChatOfThePersonsOwnAndASweepKeepsItsFolder() throws Exception {
+    chats.put("chat-mine", "mady");
+    chats.put("chat-roots", "root");
+    create("tok-mady", "in-dock");
+    var drops = home.resolve(DropStage.DROPS);
+
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("1-shot.png")), dropped("", "chat-mine", "1-shot.png"));
+    assertEquals("abc", Files.readString(drops.resolve("chat-mine").resolve("1-shot.png")));
+    assertEquals(
+        PosixFilePermissions.fromString("rwx------"),
+        Files.getPosixFilePermissions(drops.resolve("chat-mine")),
+        "the drop made the folder its person's alone, before any launch");
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("shot.png")), dropped("", "in-dock", "shot.png"));
+    assertEquals(NOT_A_SESSION_OF_YOURS, dropped("", "chat-roots", "1-shot.png"));
+    chatsUnread = true;
+    assertEquals(
+        new PtyMessage.FilesRefused(0, PtyMessage.FilesRefusal.FAILED, Drops.SESSION_UNREAD),
+        dropped("", "chat-mine", "2-shot.png"));
+    chatsUnread = false;
+    assertFalse(Files.exists(drops.resolve("chat-roots")));
+    assertFalse(Files.exists(drops.resolve("chat-mine").resolve("2-shot.png")));
+
+    var dead = Files.createDirectory(drops.resolve("dead"));
+    host.tick(now.get() + PtySessionHost.SWEEP_AFTER.toNanos());
+    DropBench.awaitSeen(() -> !sweeps.isEmpty(), "the workspace's drops to be swept");
+    assertEquals(0, sweeps.getFirst().waitFor());
+
+    assertFalse(Files.exists(dead), "a folder of no live session and no open chat is swept");
+    assertTrue(Files.exists(drops.resolve("chat-mine").resolve("1-shot.png")), "an open chat's");
+    assertTrue(Files.exists(drops.resolve("in-dock").resolve("shot.png")), "a live session's");
+    kill("tok-mady", "in-dock");
+    DropBench.awaitSeen(() -> !Files.exists(drops.resolve("in-dock")), "the session's to go");
+    assertTrue(Files.exists(drops.resolve("chat-mine")), "a chat's folder is its chat's to remove");
+  }
+
+  /**
+   * A chat that ends while a drop into it is on its way takes nothing: its end removed its folder
+   * once, so the drop, landed after it, is refused and the folder it made removed, with nothing
+   * left for a sweep.
+   */
+  @Test
+  void aDropThatLandsAfterItsChatEndedIsRefusedAndItsFolderRemoved() throws Exception {
+    chats.put("chat-mine", "mady");
+    endsOnceAsked = "chat-mine";
+
+    assertEquals(
+        new PtyMessage.FilesRefused(0, PtyMessage.FilesRefusal.NOT_PERMITTED, Drops.SESSION_ENDED),
+        dropped("", "chat-mine", "1-shot.png"));
+
+    assertFalse(Files.exists(home.resolve(DropStage.DROPS).resolve("chat-mine")));
+  }
+
+  /**
+   * A chat that cannot be read once a drop into it landed is not an ended chat: the drop is refused
+   * in words and what it landed removed, and the chat's folder stays with every attachment it held
+   * before.
+   */
+  @Test
+  void aDropWhoseChatCannotBeReadAtItsLandingIsRefusedAndTheChatsFolderKept() throws Exception {
+    chats.put("chat-mine", "mady");
+    var folder = home.resolve(DropStage.DROPS).resolve("chat-mine");
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("1-shot.png")), dropped("", "chat-mine", "1-shot.png"));
+    unreadOnceAsked = "chat-mine";
+
+    assertEquals(
+        new PtyMessage.FilesRefused(0, PtyMessage.FilesRefusal.FAILED, Drops.SESSION_UNREAD),
+        dropped("", "chat-mine", "2-notes.txt"));
+
+    assertEquals("abc", Files.readString(folder.resolve("1-shot.png")), "an earlier attachment");
+    assertFalse(Files.exists(folder.resolve("2-notes.txt")), "what the refused drop landed");
+  }
+
+  /** A sweep that cannot read the workspace's open chats removes nothing: it does not run. */
+  @Test
+  void aSweepThatCannotReadTheOpenChatsDoesNotRun() throws Exception {
+    chats.put("chat-mine", "mady");
+    assertEquals(
+        new PtyMessage.DropLanded(List.of("1-shot.png")), dropped("", "chat-mine", "1-shot.png"));
+    chatsUnread = true;
+
+    host.tick(now.get() + PtySessionHost.SWEEP_AFTER.toNanos());
+    DropBench.awaitSeen(() -> sweeper.get() != null, "the sweep to ask for the open chats");
+    sweeper.get().join();
+
+    assertEquals(List.of(), sweeps, "no sweep ran");
+    assertTrue(Files.exists(home.resolve(DropStage.DROPS).resolve("chat-mine")));
   }
 
   /**

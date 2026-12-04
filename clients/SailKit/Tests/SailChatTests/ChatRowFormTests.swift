@@ -52,7 +52,7 @@ import Testing
         let unreadable = ChatModel.Kind.request(ChatModel.Request(asked: .unreadable))
         #expect(unreadable.form == .line && !unreadable.listed && !unreadable.asks)
         #expect(ChatWords.line(unreadable, harness: "Claude Code", person: nil, on: .mac) == ChatLine(words: ChatWords.unreadableAsking, tone: .secondary, lead: ChatWords.needsYou, leadTone: .needsYou))
-        #expect(ChatWords.line(.said("hi"), harness: "Claude Code", person: nil, on: .mac) == nil)
+        #expect(ChatWords.line(.said("hi", attachments: []), harness: "Claude Code", person: nil, on: .mac) == nil)
     }
 
     @Test func whatIsSendingAndNotQueuedIsPendingAndAChatWithNothingSaidIsBlank() {

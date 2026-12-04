@@ -111,6 +111,11 @@ let (fifthChat, sixthChat) = ("00000000-0000-7000-8000-000000000005", "00000000-
 /// The chat whose message was sent twice under one client id, and whose agent then began a turn itself.
 let sentTwiceChat = "00000000-0000-7000-8000-000000000022"
 
+/// The chat whose message carried two files, its drops folder in the workspace, and their stored paths.
+let attachedChat = "00000000-0000-7000-8000-000000000024"
+let attachedFolder = "/home/dev/.sail/drops/\(attachedChat)"
+let attached = ["\(attachedFolder)/1-shot.png", "\(attachedFolder)/2-report.pdf"]
+
 func chatRequest(_ number: Int) -> String {
     "00000000-0000-7000-8000-0000000000\(number < 10 ? "0" : "")\(number)"
 }
@@ -128,6 +133,8 @@ let chatCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "chat-message-sent": { _ = try await $0.send(.send("hi", chat: fifthChat)) },
     "chat-message-again": { _ = try await $0.send(.send("again", chat: fifthChat)) },
     "chat-message-queued": { _ = try await $0.send(.send("and this", chat: fifthChat)) },
+    "chat-message-attached": { _ = try await $0.send(.send("look", attachments: attached, chat: attachedChat)) },
+    "chat-items-attached": { _ = try await $0.send(.chat(attachedChat, after: 0)) },
     "chat-items": { _ = try await $0.send(.chat(fifthChat, after: 0)) },
     "chat-items-after": { _ = try await $0.send(.chat(fifthChat, after: 5)) },
     "chat-items-ended": { _ = try await $0.send(.chat(fifthChat, after: 10)) },
@@ -173,6 +180,7 @@ let chatCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "refusal-chat-request-not-yours": { _ = try await $0.send(.answer(chatRequest(7), chat: sixthChat, with: .allow)) },
     "refusal-chat-request-withdrawn": { _ = try await $0.send(.answer(chatRequest(14), chat: sixthChat, with: .allow)) },
     "refusal-chat-end-not-found": { _ = try await $0.send(.endChat(fifthChat)) },
+    "refusal-chat-attachment-not-uploaded": { _ = try await $0.send(.send("and this", attachments: ["\(attachedFolder)/../1-shot.png"], chat: attachedChat)) },
     "refusal-chat-ended": { _ = try await $0.send(.send("more", chat: fifthChat)) },
     "refusal-chat-launch-failed": { _ = try await $0.send(.send("hi", chat: fifthChat)) },
     "refusal-chat-message-not-found": { _ = try await $0.send(.send("mine now", chat: fifthChat)) },
@@ -211,6 +219,7 @@ let chatRefusals: [String: ErrorCode] = [
     "refusal-chat-answer-invalid": .invalidRequest,
     "refusal-chat-answer-not-a-choice": .invalidRequest,
     "refusal-chat-answer-not-taken": .invalidRequest,
+    "refusal-chat-attachment-not-uploaded": .invalidRequest,
     "refusal-chat-client-id-invalid": .invalidRequest,
     "refusal-chat-client-id-taken": .conflict,
     "refusal-chat-end-not-found": .notFound,

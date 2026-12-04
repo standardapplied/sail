@@ -12,8 +12,10 @@ import SailLook
 /// primary while there is something to send, neutral and dimmed while there is not, Queue while a
 /// turn is open, secondary while a card waits, whose button is then the one primary; Stop (⌘.), a
 /// neutral square of Send's size, before it while a turn is open, turning once asked; mirrored
-/// right to left. Above it the queued messages, and one quiet line for what went wrong. Gone once
-/// the chat ended, a line in its place.
+/// right to left. Over its text the chips of the files it holds to send (``AttachedChips``), and
+/// before Send, while Send waits for their uploads, the words that say so; while a drag of files is
+/// over the chat it wears the accent's 1 pt edge, where input would go. Above it the queued
+/// messages, and one quiet line for what went wrong. Gone once the chat ended, a line in its place.
 @MainActor
 final class ComposerView: NSView {
     static let foot = 14.0, lineHeight = 21.0, most = 8, inset = (x: 16.0, top: 14.0, bottom: 4.0), bar = 40.0, least = 40.0
@@ -37,6 +39,15 @@ final class ComposerView: NSView {
     /// The line above it: a refusal, a message that may have been sent, Reconnecting; or, ended,
     /// what stands in its place.
     let notice = Words.wrapping(copyable: true)
+    /// The files held to send, over the text.
+    let attached: AttachedChips
+    /// Why Send waits, said before it on its line.
+    let waiting = NSTextField(labelWithString: "")
+    /// A drag of what the chat attaches is over it: the accent's edge says where it would go.
+    var over = false {
+        didSet { box.layer?.borderColor = NSColor(over ? Tint(ink.look.accent) : FieldPaint.quiet(look: ink.look)).cgColor }
+    }
+
     private(set) var chips: [NSView] = []
     private var chipped: [String] = []
     /// Where the ended line's hairlines run, once the chat ended.
@@ -54,6 +65,12 @@ final class ComposerView: NSView {
     /// A key the field's ⏎, arrows or Escape would act on, offered first to what floats over the
     /// composer: true when that took it.
     var onKey: @MainActor (Selector) -> Bool = { _ in false }
+    /// A drag holding this is over the field, or (nil) gone: what the chat does with it, nothing
+    /// for a drag the field keeps.
+    var onDrag: @MainActor (NSPasteboard?) -> NSDragOperation = { _ in [] }
+    var onDropped: @MainActor (NSPasteboard) -> Bool = { _ in false }
+    /// ⌘V asks this first: true once the chat attached what the pasteboard holds.
+    var onPaste: @MainActor (NSPasteboard) -> Bool = { _ in false }
 
     init(ink: ChatInk) {
         self.ink = ink
@@ -62,7 +79,11 @@ final class ComposerView: NSView {
         send = SailButton(icon: .up, label: "Send", kind: .primary, size: Self.control, look: ink.look, target: nil, action: nil)
         stop = SailButton(icon: .stop, label: "Stop", kind: .secondary, size: Self.control, look: ink.look, target: nil, action: nil)
         mode = ModeMenu(ink: ink)
+        attached = AttachedChips(look: ink.look)
         super.init(frame: .zero)
+        waiting.font = .interface(.small)
+        waiting.textColor = NSColor(ink.look.textTertiary)
+        waiting.isHidden = true
         box.wantsLayer = true
         box.layer?.cornerRadius = Look.Corner.surface
         box.layer?.borderWidth = Look.hairline
@@ -91,7 +112,7 @@ final class ComposerView: NSView {
         addSubview(raised)
         addSubview(notice)
         addSubview(box)
-        for view in [fieldScroll, placeholder, mode.button, stop, send] as [NSView] {
+        for view in [attached, fieldScroll, placeholder, mode.button, waiting, stop, send] as [NSView] {
             box.addSubview(view)
         }
     }
@@ -121,9 +142,13 @@ final class ComposerView: NSView {
     /// What it offers now, from `composer`; `placeholder` what its words do; whether a card is
     /// `answering`; `queued` the messages waiting above it; `line` what is said
     /// above it; `ended` the words in its place once the chat ended or is gone. The mode control is
-    /// shown on its own (``mode``).
-    func show(_ composer: Composer, placeholder words: String, answering: Bool, queued: [String], line: (words: String, tone: Tint, tip: String?)?, ended: String?) {
+    /// shown on its own (``mode``), the files it holds on their own (``attached``): `holds` whether
+    /// it holds any, which Send sends with no words too; `waits` why Send waits.
+    func show(_ composer: Composer, placeholder words: String, answering: Bool, queued: [String], line: (words: String, tone: Tint, tip: String?)?, ended: String?, holds: Bool = false, waits: String? = nil) {
         closed = ended != nil
+        self.holds = holds
+        waiting.stringValue = waits ?? ""
+        waiting.isHidden = waits == nil
         box.isHidden = closed
         let verb = composer.verb
         self.answering = answering
@@ -192,13 +217,16 @@ final class ComposerView: NSView {
         let lines = min(Double(Self.most), max(1, (field.textHeight(inner) / Self.lineHeight).rounded()))
         let hint = placeholder.isHidden ? 0 : Double(placeholder.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: inner + 2 * ChatInk.labelPadding, height: 1000)).height ?? 0)
         let fieldHeight = max(Self.least, lines * Self.lineHeight, hint)
-        let boxHeight = Self.inset.top + fieldHeight + Self.inset.bottom + Self.bar + 2 * Look.hairline
+        attached.userInterfaceLayoutDirection = userInterfaceLayoutDirection
+        let held = attached.fit(inner), top = Self.inset.top + Look.hairline + (held > 0 ? held + Look.Space.m : 0)
+        attached.frame = NSRect(x: Self.inset.x, y: Self.inset.top + Look.hairline, width: inner, height: held)
+        let boxHeight = top + fieldHeight + Self.inset.bottom + Self.bar + Look.hairline
         box.frame = NSRect(x: start, y: y, width: boxWidth, height: boxHeight)
         raised.frame = box.frame
-        fieldScroll.frame = NSRect(x: Self.inset.x, y: Self.inset.top + Look.hairline, width: inner, height: fieldHeight)
+        fieldScroll.frame = NSRect(x: Self.inset.x, y: top, width: inner, height: fieldHeight)
         field.frame.size.width = inner
         field.textContainer?.size = NSSize(width: inner, height: CGFloat.greatestFiniteMagnitude)
-        placeholder.frame = NSRect(x: Self.inset.x - ChatInk.labelPadding, y: Self.inset.top + Look.hairline, width: inner + 2 * ChatInk.labelPadding, height: max(Self.lineHeight, hint))
+        placeholder.frame = NSRect(x: Self.inset.x - ChatInk.labelPadding, y: top, width: inner + 2 * ChatInk.labelPadding, height: max(Self.lineHeight, hint))
         layoutBar(width: boxWidth, top: boxHeight - Self.bar - Look.hairline)
         needsDisplay = true
         return y + boxHeight + Self.foot
@@ -218,6 +246,12 @@ final class ComposerView: NSView {
             trailing -= Double(button.intrinsicContentSize.width)
             place(button, at: trailing)
             trailing -= 6
+        }
+        if !waiting.isHidden {
+            let size = waiting.intrinsicContentSize
+            trailing -= Double(size.width)
+            waiting.frame = waiting.frame(forAlignmentRect: NSRect(x: rightToLeft ? width - trailing - Double(size.width) : trailing, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height)))
+            trailing -= Look.Space.s
         }
         let leading = Self.inset.x - ButtonSize.small.padding - Look.hairline
         mode.button.isHidden = !mode.shows || leading + Double(mode.button.intrinsicContentSize.width) > trailing - 8
@@ -246,11 +280,14 @@ final class ComposerView: NSView {
 
     /// Whether the composer's verb lets a message go now.
     var sendAllowed = true
+    /// Whether it holds files to send.
+    private var holds = false
 
-    /// Send takes a message only when the verb lets one go and the field holds words: then it is the
-    /// accent's one fill in the box, unless a card waits; else it is neutral, dimmed.
+    /// Send takes a message only when the verb lets one go and the field holds words or the box
+    /// files: then it is the accent's one fill in the box, unless a card waits; else it is neutral,
+    /// dimmed.
     private func offerSend() {
-        send.isEnabled = sendAllowed && ComposerBox.hasWords(field.string)
+        send.isEnabled = sendAllowed && (holds || ComposerBox.hasWords(field.string))
         send.kind = ComposerBox.primary(sends: send.isEnabled, answering: answering) ? .primary : .secondary
     }
 
@@ -293,6 +330,10 @@ extension ComposerView: NSTextViewDelegate {
 @MainActor
 final class ComposerField: ArrowTextView {
     weak var composer: ComposerView?
+    /// The pasteboard ⌘V reads: the general one, unless a test gives another.
+    var pasteboard = NSPasteboard.general
+    /// The drag over it is one the chat attaches, the pane's and not the text view's.
+    var attaching = false
 
     convenience init() {
         self.init(NSAttributedString(), tracksWidth: true)
@@ -315,10 +356,6 @@ final class ComposerField: ArrowTextView {
         let used = Double(layout.usedRect(for: container).height)
         let extra = string.hasSuffix("\n") ? ComposerView.lineHeight : 0
         return max(ComposerView.lineHeight, used + extra)
-    }
-
-    override func paste(_ sender: Any?) {
-        pasteAsPlainText(sender)
     }
 
     /// ⇧⏎ is the same command as ⌥⏎, a new line: AppKit's key bindings give ⇧⏎ the plain ⏎'s

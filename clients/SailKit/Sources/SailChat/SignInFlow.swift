@@ -47,14 +47,16 @@ public final class SignInFlow {
         }
     }
 
-    /// A message waiting for the sign-in: still in its draft, or logged under its chat's
-    /// signed-out line already.
+    /// A message waiting for the sign-in: still in its draft, where its attachments are the
+    /// box's, or logged under its chat's signed-out line already with those it carried.
     public struct Held: Equatable, Sendable {
         public let text: String
+        public let attachments: [String]
         public let inDraft: Bool
 
-        public init(text: String, inDraft: Bool) {
+        public init(text: String, attachments: [String], inDraft: Bool) {
             self.text = text
+            self.attachments = attachments
             self.inDraft = inDraft
         }
     }

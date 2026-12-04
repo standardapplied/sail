@@ -75,8 +75,8 @@ import Testing
         return field.isEmpty ? back ?? "" : field
     }
 
-    private func signedOut(_ asks: Bool, _ message: String?) -> ChatModel.Kind {
-        var out = ChatModel.SignedOut(message: message)
+    private func signedOut(_ asks: Bool, _ message: String?, carrying attachments: [String] = []) -> ChatModel.Kind {
+        var out = ChatModel.SignedOut(message: message, attachments: attachments)
         out.asks = asks
         return .signedOut(out)
     }
@@ -97,7 +97,7 @@ import Testing
         desk.agents(as: "workspace-agents-dock-signed-in")
         await Self.ended(flow)
         #expect(flow.sheet == nil)
-        await watched.until { $0.model.rows.contains { $0.kind == .said(Self.asked) } }
+        await watched.until { $0.model.rows.contains { $0.kind == .said(Self.asked, attachments: []) } }
         #expect(said(desk) == [Self.asked] && posts(desk, ending: "/chats") == 1)
         #expect(conversation.draft(Self.asked) == "", "the words sent stayed in the field")
         #expect(conversation.draft("Next") == "Next")
@@ -191,11 +191,11 @@ import Testing
         try desk.append("signed_out", to: chat)
         try desk.append("turn_ended", to: chat)
         await watched.until { $0.model.state == .needsYou }
-        #expect(conversation.model.rows.map(\.kind) == [.said(Self.asked), signedOut(true, Self.asked)])
+        #expect(conversation.model.rows.map(\.kind) == [.said(Self.asked, attachments: []), signedOut(true, Self.asked)])
         #expect(flow.sheet?.stage == .signingIn(link: nil), "the sheet did not open for the turn just sent")
         await Self.ended(flow)
         await watched.until { $0.model.rows.count == 3 }
-        #expect(conversation.model.rows.map(\.kind) == [.said(Self.asked), signedOut(false, Self.asked), .said(Self.asked)])
+        #expect(conversation.model.rows.map(\.kind) == [.said(Self.asked, attachments: []), signedOut(false, Self.asked), .said(Self.asked, attachments: [])])
         #expect(said(desk) == [Self.asked, Self.asked] && posts(desk, ending: "/chats") == 1 && conversation.model.signInAsked == nil)
         conversation.stopFollowing()
     }
@@ -353,10 +353,10 @@ import Testing
         await Self.ended(flow)
         await watched.until { $0.model.rows.count == 6 }
         #expect(said(desk) == ["The berths", "The piers", "The berths", "The piers"])
-        #expect(conversation.model.rows.suffix(2).map(\.kind) == [.said("The berths"), .said("The piers")])
+        #expect(conversation.model.rows.suffix(2).map(\.kind) == [.said("The berths", attachments: []), .said("The piers", attachments: [])])
         try desk.append("signed_out", to: chat)
         await watched.until { $0.model.signInAsked == 6 }
-        #expect(conversation.model.heldBySignIn(at: 6) == ["The piers"], "a message a sign-in sent again was held again")
+        #expect(conversation.model.heldBySignIn(at: 6).map(\.message) == ["The piers"], "a message a sign-in sent again was held again")
         conversation.stopFollowing()
     }
 
@@ -461,8 +461,26 @@ import Testing
         let unfollowed = ChatConversation(chat: nil, place: dock, agent: Self.account) { nil }
         unfollowed.signIn = SignInFlow { nil }
         await unfollowed.readSignIn()
-        unfollowed.signedIn([SignInFlow.Held(text: Self.asked, inDraft: false)])
+        unfollowed.signedIn([SignInFlow.Held(text: Self.asked, attachments: [], inDraft: false)])
         #expect(unfollowed.model.sending.isEmpty)
+        conversation.stopFollowing()
+    }
+
+    /// A message a sign-in sends again goes with the files it carried, which are in the chat's
+    /// folder still: its own attachments, never what a box holds for the next message.
+    @Test func aMessageSentAgainByASignInCarriesItsOwnAttachments() async throws {
+        let desk = try ChatDesk(), readers = ChatReaders(), flow = flow(desk)
+        let chat = "00000000-0000-7000-8000-000000000031", carried = ["/home/dev/.sail/drops/\(chat)/1-shot.png", "/home/dev/.sail/drops/\(chat)/2-notes.txt"]
+        for (type, fields) in [("message", ["text": "look", "attachments": carried]), ("signed_out", [:]), ("turn_ended", [:])] as [(String, [String: any Sendable])] {
+            try desk.append(type, to: chat, fields)
+        }
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        let watched = await made(desk, flow, readers: readers, chat: chat), conversation = watched.conversation
+        await watched.until { $0.model.signInAsked != nil }
+        #expect(conversation.model.rows.last { $0.id == 2 }?.kind == signedOut(true, "look", carrying: carried))
+        await conversation.signInAgain()
+        await watched.until { _ in said(desk) == ["look"] }
+        #expect(ChatAttachmentsTests.attached(desk) == [carried])
         conversation.stopFollowing()
     }
 
@@ -482,7 +500,7 @@ import Testing
         {"seq": 3, \(at), "type": "signed_out"},
         {"seq": 4, \(at), "type": "turn_ended", "tokens_in": 0, "tokens_out": 0, "duration_ms": 99}
         """)))
-        #expect(model.rows.map(\.kind) == [signedOut(false, nil), .said("hi"), signedOut(true, "hi")])
+        #expect(model.rows.map(\.kind) == [signedOut(false, nil), .said("hi", attachments: []), signedOut(true, "hi")])
         #expect(model.signInAsked == 2 && model.state == .needsYou)
         model.drawn()
         model.take(.page(try items("""

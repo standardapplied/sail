@@ -30,6 +30,11 @@ public final class FileDrop: Sendable {
         public var totalItems: Int64
         public var totalBytes: Int64
         public var resuming: Bool
+
+        /// How much of it the runner holds, from 0 to 1: by bytes, by items for a drop of none.
+        public var fraction: Double {
+            totalBytes > 0 ? Double(bytes) / Double(totalBytes) : Double(items) / Double(max(totalItems, 1))
+        }
     }
 
     /// How a drop ended.

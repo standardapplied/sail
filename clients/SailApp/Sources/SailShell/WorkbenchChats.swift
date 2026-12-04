@@ -27,6 +27,7 @@ extension WorkbenchView {
             self?.chatClient()
         }
         conversation.signIn = signIns
+        conversation.attachments = attachments(in: pane.place)
         let id = pane.id
         conversation.person = { [weak self] in self?.signedIn()?.handle }
         let view = ChatPane(pane, conversation: conversation, readers: readers, look: look, mono: labels, titles: titles)
@@ -37,6 +38,7 @@ extension WorkbenchView {
             self?.keepSoon()
         }
         view.onFocus = { [weak self] in self?.focusClicked(id) }
+        view.onRefused = { [weak self] words in self?.drops(holding: id)?.refuse(words) }
         view.onBarWords = { [weak self] in self?.showBar() }
         chats[id] = view
         tabView(tab.id).addPane(view)
@@ -191,6 +193,38 @@ extension WorkbenchView {
     /// offers none.
     package func pressChatBanner(_ title: String) -> Bool {
         frontChat?.banner.press(title) == true
+    }
+
+    /// A drag of the files at `paths` come over the chat in front, as one from Finder comes, or
+    /// (none) gone again: whether its box then wears the edge.
+    package func chatTarget(files paths: [String]) -> Bool {
+        guard let chat = frontChat else { return false }
+        let board = Self.dragged(paths)
+        defer { board.releaseGlobally() }
+        _ = paths.isEmpty ? chat.drag(over: nil) : chat.entered(board)
+        return chat.composer.over
+    }
+
+    /// Files of this Mac at `paths` dropped on the chat in front, as a drag from Finder comes over
+    /// it and drops them: false where the chat takes none.
+    package func chatDrop(files paths: [String]) -> Bool {
+        guard let chat = frontChat else { return false }
+        let board = Self.dragged(paths)
+        defer { board.releaseGlobally() }
+        _ = chat.entered(board)
+        return chat.drop(board)
+    }
+
+    /// The control titled `title` (Remove, Try Again) that the chip named `name` in the chat in
+    /// front's box offers now.
+    package func chatChip(_ name: String, control title: String) -> NSView? {
+        guard let chip = frontChat?.composer.attached.chips.first(where: { $0.view.content.name == name })?.view else { return nil }
+        return ([chip.action, chip.remove] as [NSButton]).first { !$0.isHidden && ($0.title == title || $0.tip == title) }
+    }
+
+    /// Where a drag is let go over the chat in front: its box's field, or the conversation over it.
+    package func chatDropPlace(box: Bool) -> NSView? {
+        box ? frontChat?.composer.field : frontChat?.rows
     }
 
     /// The chat in front's composer holds `words`, as typed over what it held: false with no chat.

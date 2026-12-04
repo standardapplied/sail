@@ -10,7 +10,7 @@ import SailLook
 protocol CardHost: AnyObject {
     var conversation: ChatConversation { get }
     func deny(_ id: String)
-    func sendAgain(_ text: String)
+    func sendAgain(_ row: ChatModel.Row)
     func resized(_ card: CardRow)
     /// A row that held the keys left: the composer takes them.
     func keysLeft()
@@ -671,7 +671,7 @@ final class FailedCard: CardRow {
     }
 
     @objc func tryAgain() {
-        guard let row, let host, let text = host.conversation.retry(row) else { return }
-        host.sendAgain(text)
+        guard let row, let host, host.conversation.retry(row) != nil else { return }
+        host.sendAgain(row)
     }
 }

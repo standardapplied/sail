@@ -5,12 +5,13 @@
 
 package ai.singlr.sail.pty;
 
+import ai.singlr.sail.engine.AgentUnit;
 import ai.singlr.sail.pty.PtyMessage.FilesRefusal;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Predicate;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -24,7 +25,7 @@ import java.util.regex.Pattern;
 final class DropStage {
 
   /** Where a session's drops land, under the home. */
-  static final String DROPS = ".sail/drops";
+  static final String DROPS = AgentUnit.DROPS;
 
   private static final Pattern STAGE =
       Pattern.compile(Pattern.quote(FileScripts.SAVING) + "[A-Za-z0-9]{10}\\.part");
@@ -56,7 +57,8 @@ final class DropStage {
    * The folder {@code begin} lands in: a folder of the home, or the drops folder of a live session
    * of the person's own, which {@code session} says; refused otherwise.
    */
-  static String folder(PtyMessage.DropBegin begin, FileScripts files, Predicate<String> session)
+  static String folder(
+      PtyMessage.DropBegin begin, FileScripts files, Function<String, DropGate> session)
       throws Drop.Refused {
     if (begin.session().isBlank()) {
       if (!files.inHome(begin.folder())) {
@@ -64,9 +66,14 @@ final class DropStage {
       }
       return begin.folder();
     }
-    if (!begin.folder().isBlank()
-        || !DropDeclared.name(begin.session())
-        || !session.test(begin.session())) {
+    var gate =
+        begin.folder().isBlank() && DropDeclared.name(begin.session())
+            ? session.apply(begin.session())
+            : DropGate.CLOSED;
+    if (gate == DropGate.UNREAD) {
+      throw new Drop.Refused(FilesRefusal.FAILED, Drops.SESSION_UNREAD);
+    }
+    if (gate != DropGate.OPEN) {
       throw new Drop.Refused(
           FilesRefusal.NOT_PERMITTED, "A drop into a session lands in a live session of your own.");
     }
@@ -310,7 +317,28 @@ final class DropStage {
       return;
     }
     settled = true;
-    try (var removing = files.start(container, FileScripts.REMOVE, path)) {
+    removed(path);
+  }
+
+  /**
+   * Removes the folder the drop landed in with all it holds: a session's drops folder, when its
+   * session or chat ended while the drop was on its way, so its end removed the folder before the
+   * drop put anything there.
+   */
+  void forget() {
+    removed(folder);
+  }
+
+  /**
+   * Removes what the drop landed as {@code names} and nothing else of its folder: a drop refused
+   * once it landed in a chat's folder that holds the chat's earlier attachments.
+   */
+  void unland(List<String> names) {
+    names.forEach(name -> removed(folder + "/" + name));
+  }
+
+  private void removed(String gone) {
+    try (var removing = files.start(container, FileScripts.REMOVE, gone)) {
       var unused = removing.status();
     } catch (IOException unreachable) {
       var unused = unreachable;

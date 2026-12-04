@@ -3,7 +3,7 @@ import SailAPI
 import SailWorkbench
 
 /// One chat pane's conversation as the person has it: its model, followed by one reader; a new
-/// chat's first message opening the chat; sending, stopping and ending, each once; its harness's
+/// chat's first message or first attachment opening the chat; sending, stopping and ending, each once; its harness's
 /// own sign-in asked of ``signIn`` where a message would find none. Every call goes through the
 /// client of whoever is signed in now, so a call never outlives the sign-in.
 @MainActor
@@ -25,6 +25,8 @@ public final class ChatConversation {
     public let agent: AgentStart
     /// The first message is opening the chat.
     public private(set) var opening = false
+    /// The attachments dropped while the chat opens, which wait for it: a chat is opened once.
+    private var afterOpening: [CheckedContinuation<Void, Never>] = []
     /// The unsent message whose words went back into the draft, and every one offered to it: put
     /// back, or passed over for words typed there, never one waiting behind the one put back.
     private var restored: Int?
@@ -34,8 +36,12 @@ public final class ChatConversation {
     private var holding = false
     private var following: Task<Void, Never>?
     /// The messages waiting for the one being posted, so the chat takes them in the order sent.
-    private var outbox: [(id: Int, text: String)] = []
+    private var outbox: [(id: Int, text: String, chips: [ChatAttachments.Chip], attachments: [String])] = []
     private var posting = false
+    /// What is dropped or pasted on the chat, nil where the app attaches nothing.
+    public var attachments: ChatAttachments?
+    /// Send was pressed while a file was on its way: the message goes once it landed.
+    public private(set) var waitingForUploads = false
     /// The end asked of the server, which a second close waits for rather than asking again.
     private var ending: Task<SailError?, Never>?
     /// Why the last change asked between turns was not taken (a mode, or a new chat's workspace),
@@ -99,6 +105,7 @@ public final class ChatConversation {
     public var composer: Composer {
         guard chat != nil else { return Composer(verb: opening ? nil : .send, stop: nil, changesMode: !opening) }
         let composer = model.composer
+        guard !waitingForUploads else { return Composer(verb: nil, stop: composer.stop, changesMode: composer.changesMode) }
         guard composer.verb != nil, redirect != nil else { return composer }
         return Composer(verb: .send, stop: composer.stop, changesMode: composer.changesMode)
     }
@@ -196,6 +203,7 @@ public final class ChatConversation {
         following = nil
         letQueueGo(Self.signInEnded)
         signIn?.leave(self)
+        attachments?.end()
     }
 
     /// Reads no more while its screen is away; what it is sending still goes, in order, and
@@ -210,10 +218,18 @@ public final class ChatConversation {
 
     /// Every message waiting is unsent for `reason`: none goes out after one that did not.
     private func letQueueGo(_ reason: SailError) {
-        for (id, _) in outbox {
-            model.notSent(id, reason)
-        }
+        notSent(outbox.map { ($0.id, $0.chips) }, reason)
         outbox = []
+    }
+
+    /// The sends `failed` did not go, for `reason`: their chips are the box's again in the order
+    /// sent, but for a message the log said meanwhile, which may have been taken with them.
+    private func notSent(_ failed: [(id: Int, chips: [ChatAttachments.Chip])], _ reason: SailError) {
+        var back: [ChatAttachments.Chip] = []
+        for entry in failed {
+            if model.notSent(entry.id, reason)?.maybeSent == false { back += entry.chips }
+        }
+        attachments?.giveBack(back)
     }
 
     /// Takes `read`; a turn of the message this pane sent last coming back signed out asks for
@@ -221,6 +237,9 @@ public final class ChatConversation {
     private func take(_ read: ChatRead) {
         let asked = model.signInAsked
         model.take(read)
+        for entry in model.unsent where entry.maybeSent {
+            attachments?.forget(entry.attachments)
+        }
         if let row = model.signInAsked, row != asked, case let .signedOut(out) = model.rows[row].kind {
             signIn?.foundSignedOut(signInWorkspace)
             if let sent = awaiting, out.message == sent {
@@ -233,7 +252,7 @@ public final class ChatConversation {
 
     /// What a sign-in sends again for the signed-out line at `row`.
     private func held(at row: Int) -> [SignInFlow.Held] {
-        model.heldBySignIn(at: row).map { SignInFlow.Held(text: $0, inDraft: false) }
+        model.heldBySignIn(at: row).map { SignInFlow.Held(text: $0.message ?? "", attachments: $0.attachments, inDraft: false) }
     }
 
     /// The workspace and harness whose sign-in it asks for.
@@ -258,7 +277,8 @@ public final class ChatConversation {
     }
 
     /// The workspace is signed in: each of `held` is sent, in order, words from the draft leaving
-    /// it; the signed-out lines before are a sign-in's no more.
+    /// it with what the box holds, a message logged already with the files it carried, which are
+    /// in the chat's folder still; the signed-out lines before are a sign-in's no more.
     func signedIn(_ held: [SignInFlow.Held]) {
         guard !held.isEmpty else { return }
         model.sentAgain()
@@ -266,7 +286,7 @@ public final class ChatConversation {
         guard let readers else { return }
         Task {
             for one in held {
-                _ = await send(one.text, following: readers)
+                _ = left(one.inDraft ? await post(one.text, following: readers) : await post(one.text, again: one.attachments, following: readers))
             }
         }
     }
@@ -282,7 +302,7 @@ public final class ChatConversation {
     /// first where it was last read signed out.
     private func waitsForSignIn(_ text: String) -> Bool {
         guard let signIn, signIn.signedOut(signInWorkspace) else { return false }
-        return signIn.ask(self, holding: [SignInFlow.Held(text: text, inDraft: true)])
+        return signIn.ask(self, holding: [SignInFlow.Held(text: text, attachments: [], inDraft: true)])
     }
 
     /// The model's drawn rows are the view's.
@@ -290,8 +310,9 @@ public final class ChatConversation {
         model.drawn()
     }
 
-    /// Says `text`, the draft emptied of it, opening the chat first for a new chat, then following
-    /// it with `readers`; the unsent messages offered to the draft and not in it now are let go. A
+    /// Says `text` with the files its box holds, the draft emptied of it, opening the chat first for
+    /// a new chat, then following it with `readers`; while a file is on its way the message waits
+    /// for it and nothing else is sent, and one not uploaded gives the text back with nothing sent; the unsent messages offered to the draft and not in it now are let go. A
     /// message sent while another is being posted waits for it, its send returning at once, so the
     /// chat logs them in the order they were sent; one that fails takes those behind it with it,
     /// each posted as whoever is signed in by then. The text the draft gets back for blank words
@@ -321,10 +342,49 @@ public final class ChatConversation {
         onChange()
     }
 
-    private func post(_ text: String, following readers: ChatReaders) async -> String? {
-        guard !text.allSatisfy(\.isWhitespace), chat != nil || !opening else { return text }
+    /// Attaches the items at `sources` on this device to the next message, a new chat opened for
+    /// them first and followed with `readers`: each is a chip of ``attachments``, uploaded at once.
+    /// What comes back is why none was attached, for the tab's status strip: the chat ended, the
+    /// open was refused, or they are more than a message takes.
+    public func attach(_ sources: [String], following readers: ChatReaders) async -> String? {
+        guard let attachments, !sources.isEmpty else { return nil }
+        guard !model.ended, model.gone == nil else { return ChatWords.attachEnded }
+        while opening {
+            await withCheckedContinuation { afterOpening.append($0) }
+        }
+        self.readers = readers
+        do throws(SailError) {
+            guard let client = client() else { throw Self.signInEnded }
+            let chat = try await opened(on: client, following: readers)
+            return await attachments.add(sources, to: chat, workspace: place.names.name, project: place.names.project, logged: model.attachedMost)
+        } catch {
+            return ChatWords.refusal(error)
+        }
+    }
+
+    /// The chips `text` is sent with, once every one of the box's is in its workspace; nil, with
+    /// nothing to send, while one was not uploaded or the pane went while Send waited. A box whose
+    /// pane went before holds nothing, and the words go as they would with no box: a send that a
+    /// sign-in's end meets is kept unsent, never dropped.
+    private func landed(for text: String) async -> [ChatAttachments.Chip]? {
+        guard let attachments else { return [] }
+        if attachments.uploading {
+            waitingForUploads = true
+            onChange()
+            await attachments.settled()
+            waitingForUploads = false
+            onChange()
+            guard !attachments.gone else { return nil }
+        }
+        guard !attachments.refused, ComposerBox.hasWords(text) || !attachments.chips.isEmpty else { return nil }
+        return attachments.take()
+    }
+
+    private func post(_ text: String, again resent: [String]? = nil, following readers: ChatReaders) async -> String? {
+        let carries = resent.map { !$0.isEmpty } ?? (attachments?.chips.isEmpty == false)
+        guard ComposerBox.hasWords(text) || carries, chat != nil || !opening, !waitingForUploads else { return text }
         refusal = nil
-        switch redirect {
+        switch ComposerBox.hasWords(text) ? redirect : nil {
         case let .deny(id)?: return await answer(id, with: .deny(text)) ? nil : text
         case let .own(id, question)?: return await answer(id, with: .answer([question: ChatAnswer.Given(own: text)])) ? nil : text
         case nil: break
@@ -340,29 +400,37 @@ public final class ChatConversation {
         for entry in model.unsent where offered.contains(entry.id) && entry.id != restored {
             model.dismiss(entry.id)
         }
+        let chips: [ChatAttachments.Chip]
+        if resent == nil {
+            guard let landed = await landed(for: text) else { return text }
+            chips = landed
+        } else {
+            chips = []
+        }
+        let paths = resent ?? chips.compactMap(\.path)
         let chat: String
         do throws(SailError) {
             guard let client = client() else { throw Self.signInEnded }
             chat = try await opened(on: client, following: readers)
         } catch {
-            model.notSent(model.send(text), error)
+            notSent([(model.send(text, attachments: paths), chips)], error)
             onChange()
             return nil
         }
-        outbox.append((model.send(text), text))
+        outbox.append((model.send(text, attachments: paths), text, chips, paths))
         awaiting = text
         onChange()
         guard !posting else { return nil }
         posting = true
         defer { posting = false }
         while !outbox.isEmpty {
-            let (id, said) = outbox.removeFirst()
+            let entry = outbox.removeFirst()
             do throws(SailError) {
                 guard let client = self.client() else { throw Self.signInEnded }
-                model.sent(id, try await client.send(.send(said, chat: chat)))
+                model.sent(entry.id, try await client.send(.send(entry.text, attachments: entry.attachments, chat: chat)))
             } catch {
-                model.notSent(id, error)
-                letQueueGo(error)
+                notSent([(entry.id, entry.chips)] + outbox.map { ($0.id, $0.chips) }, error)
+                outbox = []
             }
             onChange()
         }
@@ -375,7 +443,11 @@ public final class ChatConversation {
         guard case let .workspace(project, name) = place else { throw .unsendable("a chat is in a workspace on the runner") }
         opening = true
         onChange()
-        defer { opening = false }
+        defer {
+            opening = false
+            afterOpening.forEach { $0.resume() }
+            afterOpening = []
+        }
         let opened = try await client.send(.openChat(ChatAgent(harness: agent.harness, mode: mode, inside: agent.inside), workspace: name, project: project))
         guard onOpened(opened.session) else {
             _ = try? await client.send(.endChat(opened.session))
@@ -495,18 +567,23 @@ public final class ChatConversation {
     /// turn failed, on that failure, a message of the person's began it, and none is being sent: a
     /// second press while the first is sent would run the turn twice.
     public func retry(_ row: ChatModel.Row) -> String? {
-        let rows = model.rows
-        guard !retrying, model.state == .error, !model.selfStarted, model.sending.isEmpty, let last = rows.lastIndex(where: { if case .failed = $0.kind { true } else { false } }), rows[last].id == row.id else { return nil }
-        return rows[..<last].lazy.reversed().compactMap { if case let .said(text) = $0.kind { text } else { nil } }.first
+        again(row)?.text
     }
 
-    /// Try Again on failed turn `row`: the message that began it sent again, once however often it
-    /// is pressed.
+    private func again(_ row: ChatModel.Row) -> (text: String, attachments: [String])? {
+        let rows = model.rows
+        guard !retrying, model.state == .error, !model.selfStarted, model.sending.isEmpty, let last = rows.lastIndex(where: { if case .failed = $0.kind { true } else { false } }), rows[last].id == row.id else { return nil }
+        return rows[..<last].lazy.reversed().compactMap { if case let .said(text, attachments) = $0.kind { (text, attachments) } else { nil } }.first
+    }
+
+    /// Try Again on failed turn `row`: the message that began it sent again with the files it
+    /// carried, which are in the chat's folder still, once however often it is pressed; what the
+    /// box holds stays there.
     public func tryAgain(_ row: ChatModel.Row, following readers: ChatReaders) async {
-        guard let words = retry(row) else { return }
+        guard let said = again(row) else { return }
         retrying = true
         defer { retrying = false }
-        _ = await send(words, following: readers)
+        _ = left(await post(said.text, again: said.attachments, following: readers))
     }
 
     /// What "/" lists for `typed`: the session's skills, then its other commands, those whose name

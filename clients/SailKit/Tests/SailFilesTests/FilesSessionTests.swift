@@ -11,30 +11,7 @@ import Testing
 /// every frame handed on, ended in the host's words when the workspace stops, tried again after a
 /// drop with a new ticket, and never started when the API says the workspace is stopped.
 @Suite(.timeLimit(.minutes(1))) struct FilesSessionTests {
-    /// Tickets from `door`, or refusals as the API words them.
-    final class Desk: TicketSource {
-        let door: FakeRunnerDoor
-        private let refusing = Mutex<Refusal?>(nil)
-        private let asked = Mutex<[TicketRequest]>([])
-
-        init(_ door: FakeRunnerDoor) {
-            self.door = door
-        }
-
-        func refuse(_ refusal: Refusal?) {
-            refusing.withLock { $0 = refusal }
-        }
-
-        var requests: [TicketRequest] {
-            asked.withLock { $0 }
-        }
-
-        func ticket(for request: TicketRequest) async throws(SailError) -> TerminalTicket {
-            asked.withLock { $0.append(request) }
-            if let refusal = refusing.withLock({ $0 }) { throw .refused(refusal) }
-            return door.issue(for: request)
-        }
-    }
+    typealias Desk = RunnerTickets
 
     /// The events of `session` read into a list a test waits on.
     final class Heard: Sendable {

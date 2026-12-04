@@ -139,8 +139,10 @@ public final class ChatDesk: Transport, Sendable {
         return item
     }
 
+    /// `written` with `fields` in place of its own, numbered `seq`. The server's own message carries
+    /// files: one made here carries only those `fields` name, as a message that has none has no key.
     private static func item(_ written: [String: Any], seq: Int64, _ fields: [String: Any]) -> [String: Any] {
-        written.merging(fields) { _, given in given }.merging(["seq": seq]) { _, seq in seq }
+        written.filter { $0.key != "attachments" }.merging(fields) { _, given in given }.merging(["seq": seq]) { _, seq in seq }
     }
 
     /// Answers every read it holds with no items, as the server does when its hold's bound passes.
@@ -317,13 +319,14 @@ public final class ChatDesk: Transport, Sendable {
     }
 
     private func send(_ request: HTTPRequest, in session: String) throws(SailError) -> HTTPResponse {
-        guard let body = request.body, let text = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["text"] as? String else {
+        guard let body = request.body, let said = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let text = said["text"] as? String else {
             throw .unreachable("ChatDesk takes a message as {\"text\"}")
         }
+        let attached = (said["attachments"] as? [String]).map { ["attachments": $0] } ?? [:]
         if state.withLock({ $0.chats[session]?.ended == true }) { return Self.recorded("refusal-chat-ended") }
         do {
             let written = try Self.written("message")
-            let message = try log(in: session) { chat, seq in Self.item(written, seq: seq, ["text": text, "queued": chat.turnOpen]) }
+            let message = try log(in: session) { chat, seq in Self.item(written, seq: seq, ["text": text, "queued": chat.turnOpen].merging(attached) { $1 }) }
             return Self.ok(["queued": message.queued ?? false, "schema_version": 1, "seq": message.seq])
         } catch {
             throw .unsendable("\(error)")

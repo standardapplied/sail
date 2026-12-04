@@ -658,9 +658,27 @@ struct Step: Decodable {
     /// A file of this name, made on this Mac, dragged by a real dragging session from a window of
     /// the drive's own and let go over the focused terminal: the drag must end taken.
     var terminalDrag: String?
+    /// A drag of a file over the chat in front, whose box must wear its edge, shot in both looks
+    /// under this name; then the drag gone, and the edge with it.
+    var chatTarget: String?
+    /// Items of these names, made on this Mac, dropped on the chat in front as a drag from Finder
+    /// drops them: `.png` a picture, a name ending in `/` a folder of two files, 372 KiB then
+    /// 228 KiB, any other a file of 600 KiB. They must be taken, or, with a last word `refused`,
+    /// taken by nothing.
+    var chatDropFiles: [String]?
+    /// `[name, title]`: a real click on the control of this title ("Remove", "Try Again") of the
+    /// chip of this name in the chat in front's box.
+    var chatChipClick: [String]?
+    /// `[name, place]`: a file of this name, made on this Mac, dragged by a real dragging session
+    /// from a window of the drive's own and let go over the chat in front, on its `box` or its
+    /// `conversation`: the drag must end taken.
+    var chatDrag: [String]?
     /// True: the door stops reading the next drop at its first bytes, and a drop said done stays
     /// said, until false lets both go on.
     var dropHeld: Bool?
+    /// With `dropHeld` true: the door stops once it holds this many KiB of the next drop, the
+    /// files before that whole and said held, in place of at its first bytes.
+    var dropHeldKiB: Int64?
     /// The door refuses the next drop in these words.
     var dropRefused: String?
     /// The tab's status strip says this ("" nothing: it is hidden), within `seconds`.

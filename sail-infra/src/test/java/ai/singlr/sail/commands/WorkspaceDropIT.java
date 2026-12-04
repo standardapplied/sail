@@ -23,6 +23,7 @@ import ai.singlr.sail.pty.PtyIdentity;
 import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.pty.PtySessionHost;
 import ai.singlr.sail.pty.PtyWire;
+import ai.singlr.sail.store.ChatStore;
 import ai.singlr.sail.store.FdeStore;
 import ai.singlr.sail.store.HeldProjects;
 import ai.singlr.sail.store.SchemaManager;
@@ -36,6 +37,7 @@ import java.nio.channels.SocketChannel;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -47,11 +49,12 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Drops into a real Incus workspace on a ZFS pool through the terminal door, admitted as production
  * admits them: a drop lands whole, byte for byte; a drop into a terminal session lands in that
- * session's drops folder as the dev user, and the folder goes when the session ends; a drop whose
- * disk fills while it streams is refused as having no room and leaves nothing, the disk's room
- * given back; a workspace stopped mid-drop adds nothing, and what its stop left on disk is gone
- * once its files are next opened. Each ends with no stage in the folder and no files script left.
- * Self-cleaning: the instance and its pool are removed.
+ * session's drops folder as the dev user, and the folder goes when the session ends; what a person
+ * attaches to an open chat of their own lands in the chat's drops folder, which the sweep keeps; a
+ * drop whose disk fills while it streams is refused as having no room and leaves nothing, the
+ * disk's room given back; a workspace stopped mid-drop adds nothing, and what its stop left on disk
+ * is gone once its files are next opened. Each ends with no stage in the folder and no files script
+ * left. Self-cleaning: the instance and its pool are removed.
  */
 class WorkspaceDropIT extends AbstractIncusIT {
 
@@ -62,6 +65,10 @@ class WorkspaceDropIT extends AbstractIncusIT {
   private static final String FOLDER = "/home/dev/workspace";
   private static final int CHUNK = PtyMessage.DROP_CHUNK;
   private static final String SESSION = "drops";
+  private static final String CHAT = "0192f0c0-0000-7000-8000-00000000000a";
+  private static final String ENDED_CHAT = "0192f0c0-0000-7000-8000-00000000000b";
+  private static final String BENS_CHAT = "0192f0c0-0000-7000-8000-00000000000c";
+  private static final String DROPS = "/home/dev/.sail/drops/";
 
   @TempDir Path dir;
 
@@ -209,6 +216,12 @@ class WorkspaceDropIT extends AbstractIncusIT {
       new SchemaManager(db).migrate();
       HeldProjects.hold(db, PROJECT);
       anaId = new FdeStore(db).add("ana", "Ana", "ana@example.com", "member").id();
+      var benId = new FdeStore(db).add("ben", "Ben", "ben@example.com", "member").id();
+      var chats = new ChatStore(db);
+      chats.open(chat(CHAT, anaId));
+      chats.open(chat(ENDED_CHAT, anaId));
+      chats.ended(ENDED_CHAT, Instant.now());
+      chats.open(chat(BENS_CHAT, benId));
     }
     try {
       shell.exec(List.of("incus", "storage", "delete", POOL));
@@ -236,8 +249,14 @@ class WorkspaceDropIT extends AbstractIncusIT {
       try (var host = startHost(dbPath)) {
         landsWhole(host);
         aSessionsDropLandsInItsFolderAndGoesWithIt(host);
+        aChatsAttachmentLandsInItsFolder(host);
         aFullDiskLeavesNothing(host);
+        inInstance("mkdir " + DROPS + "dead");
         aStoppedWorkspaceLeavesNothing(host);
+        assertEquals(
+            CHAT,
+            inInstance("ls " + DROPS),
+            "the sweep kept the open chat's folder and removed the one nothing names");
       }
     } finally {
       deleteContainerQuietly(INSTANCE);
@@ -321,6 +340,60 @@ class WorkspaceDropIT extends AbstractIncusIT {
       assertTrue(
           System.nanoTime() < deadline, "the ended session's drops folder was never removed");
     }
+    awaitNoScripts();
+  }
+
+  private static ChatStore.Chat chat(String id, String opener) {
+    return new ChatStore.Chat(
+        id,
+        opener,
+        PROJECT,
+        WORKSPACE,
+        "claude-code",
+        "default",
+        false,
+        null,
+        false,
+        false,
+        0,
+        Instant.now(),
+        null);
+  }
+
+  /**
+   * What a person attaches to an open chat of their own lands in the chat's drops folder, which the
+   * drop makes its person's alone before any launch, as the dev user and byte for byte; a chat that
+   * ended and another person's chat in the same workspace take nothing and get no folder.
+   */
+  private void aChatsAttachmentLandsInItsFolder(PtySessionHost host) throws Exception {
+    var bytes = randomBytes(CHUNK + 7);
+    for (var refused : List.of(ENDED_CHAT, BENS_CHAT)) {
+      try (var drop = open(host)) {
+        PtyWire.write(drop, new PtyMessage.DropBegin("", refused, 1, 1, List.of("1-shot.png")));
+        var answer = assertInstanceOf(PtyMessage.FilesRefused.class, PtyWire.read(drop));
+        assertEquals(PtyMessage.FilesRefusal.NOT_PERMITTED, answer.kind());
+      }
+    }
+    try (var drop = open(host)) {
+      PtyWire.write(
+          drop, new PtyMessage.DropBegin("", CHAT, 1, bytes.length, List.of("1-shot.png")));
+      var ready = PtyWire.read(drop);
+      assertInstanceOf(PtyMessage.DropReady.class, ready, () -> "" + ready);
+      send(drop, "1-shot.png", bytes);
+      PtyWire.write(drop, new PtyMessage.DropEnd());
+      assertEquals(new PtyMessage.DropLanded(List.of("1-shot.png")), answer(drop));
+    }
+    assertEquals(
+        "1000 1000 " + bytes.length,
+        inInstance("stat -c '%u %g %s' " + DROPS + CHAT + "/1-shot.png"),
+        "it landed as the dev user");
+    assertEquals(
+        HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)),
+        inInstance("sha256sum " + DROPS + CHAT + "/1-shot.png | cut -d ' ' -f 1"),
+        "it landed byte for byte");
+    assertEquals(
+        "700", inInstance("stat -c %a " + DROPS + CHAT), "the folder is its person's alone");
+    assertEquals(CHAT, inInstance("ls " + DROPS), "and nowhere else");
     awaitNoScripts();
   }
 

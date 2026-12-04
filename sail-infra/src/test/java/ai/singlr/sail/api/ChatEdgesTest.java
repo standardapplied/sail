@@ -123,7 +123,7 @@ class ChatEdgesTest {
     var patient = Duration.ofMinutes(5);
     var host = bench.restarted(new ProcessEnd.Grace(patient, patient, patient, patient));
     var session = bench.samsChat();
-    as("sam", () -> host.send(session, "hi", null));
+    as("sam", () -> host.send(session, "hi", null, null));
     var fake = bench.says(INIT, ENDS);
     fake.onClose(() -> {});
     var ending = Thread.ofVirtual().start(host::close);
@@ -151,7 +151,7 @@ class ChatEdgesTest {
     var patient = Duration.ofMinutes(5);
     var host = bench.restarted(new ProcessEnd.Grace(patient, patient, patient, patient));
     var session = bench.samsChat();
-    as("sam", () -> host.send(session, "hi", null));
+    as("sam", () -> host.send(session, "hi", null, null));
     var fake = bench.says(INIT, ENDS);
 
     host.close();

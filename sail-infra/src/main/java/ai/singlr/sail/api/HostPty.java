@@ -10,6 +10,7 @@ import ai.singlr.sail.pty.PtyMessage;
 import ai.singlr.sail.store.EventStore;
 import ai.singlr.sail.store.LoginStore;
 import java.io.IOException;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -56,6 +57,12 @@ public interface HostPty {
 
   /** {@link PtyAdmission#withdraw}. */
   void withdraw(String instance, String file);
+
+  /** {@link PtyAdmission#chat}. */
+  boolean chat(String project, String workspace, String session, PtyIdentity.Person who);
+
+  /** {@link PtyAdmission#chats}. */
+  List<String> chats(String instance);
 
   void admitRoom(String room, String project, PtyIdentity.Person who) throws IOException;
 
