@@ -13,10 +13,11 @@ import SailWorkbench
 /// stays there while it is open; its rows scroll in what that leaves. Every kind is an equal row, the route's harnesses
 /// in its order then the Shell: a tile, the name, and how it signs in as its Sign in is set, or
 /// the server's few words for why it does not start. The chosen harness's options stand under its
-/// own name: Mode, a pop-up of its modes (one mode said as a value), its words in one line under
-/// it, in the warning tone where the server says the mode is risky; Sign in, a pop-up of its own
-/// sign-in, the person's key and Store a Key, and its one line, with Learn more where a person
-/// must do something first, which opens in place. No word in it can be selected. A harness that does
+/// own name: Mode, a pop-up of its modes with the chosen one's words in one line under it, in the
+/// warning tone where the server says the mode is risky (one mode is said as a value with nothing
+/// under it: a line under what cannot be chosen says nothing); Sign in, a pop-up of its own
+/// sign-in, the person's key and Store a Key, and its one line, with what a person must do first
+/// on a plain line under it where there is something. No word in it can be selected. A harness that does
 /// not start says why in place of its options. The one primary names the choice (Start Claude
 /// Code, Open Shell, which opens a new shell and is remembered as the kind opened last); there is
 /// none where the chosen harness does not start. Store a Key opens its sheet over the panel
@@ -278,20 +279,16 @@ package final class NewSessionPanel: NSObject {
         }.max() ?? 0
     }
 
-    /// `panel` with each of its kinds chosen, a harness in each of its modes, Learn more asked and not.
+    /// `panel` with each of its kinds chosen, a harness in each of its modes.
     private static func everyLook(_ panel: NewSession) -> [NewSession] {
-        var opened = panel
-        opened.openMore()
-        return [panel, opened].flatMap { panel in
-            panel.choices.flatMap { choice -> [NewSession] in
-                var chosen = panel
-                chosen.choose(choice)
-                guard case let .harness(harness) = choice, let offer = panel.offer(harness) else { return [chosen] }
-                return offer.modes.isEmpty ? [chosen] : offer.modes.map { mode in
-                    var each = chosen
-                    each.choose(mode: mode.mode)
-                    return each
-                }
+        panel.choices.flatMap { choice -> [NewSession] in
+            var chosen = panel
+            chosen.choose(choice)
+            guard case let .harness(harness) = choice, let offer = panel.offer(harness) else { return [chosen] }
+            return offer.modes.isEmpty ? [chosen] : offer.modes.map { mode in
+                var each = chosen
+                each.choose(mode: mode.mode)
+                return each
             }
         }
     }
@@ -329,10 +326,6 @@ package final class NewSessionPanel: NSObject {
         case let (.storeKey, .offered(panel)):
             guard case let .harness(harness) = panel.chosen, let offer = panel.offer(harness) else { return }
             return onStoreKey(offer)
-        case let (.learnMore, .offered(panel)):
-            var opened = panel
-            opened.openMore()
-            showing(opened)
         case (.start, _):
             return start()
         case (.shell, _):
@@ -526,7 +519,7 @@ package final class NewSessionView: NSView {
     }
 
     enum Act: Equatable {
-        case choose(NewSession.Choice), mode(String), form(SessionForm), way(Way), storeKey, learnMore, start, shell, close
+        case choose(NewSession.Choice), mode(String), form(SessionForm), way(Way), storeKey, start, shell, close
     }
 
     var look: Look {
@@ -560,8 +553,6 @@ package final class NewSessionView: NSView {
     package private(set) var modeValue: NSTextField?
     /// The chosen harness's Chat and Terminal, for a person who works in both.
     package private(set) var formSwitch: Segments<SessionForm>?
-    /// Learn more under Sign in's line, while what a person must do first is not yet said.
-    package private(set) var learnMore: LinkButton?
     /// The chosen harness's Sign in pop-up: its own sign-in, the person's key, Store a Key; nil
     /// where it does not start.
     package private(set) var signIn: SailButton?
@@ -669,7 +660,6 @@ package final class NewSessionView: NSView {
         modes = nil
         modeValue = nil
         formSwitch = nil
-        learnMore = nil
         signIn = nil
         warned = nil
         hairlines = []
@@ -796,28 +786,26 @@ package final class NewSessionView: NSView {
             y = formLine(forms, form: form, x: x, after: after, y: y, room: room) + Self.gap
         }
         if !modes.isEmpty {
-            let about = modes.first { $0.mode == mode }?.about ?? ""
-            y = modeLine(modes, mode: mode, name: panel.risky ? NewSessionWords.modeWarning : NewSessionWords.mode, x: x, after: after, y: y, room: room)
-            y = help(about, warns: panel.risky, x: after, y: y + Look.Space.xs, width: room) + Self.gap
+            let chosen = modes.count > 1, warns = chosen && panel.risky
+            y = modeLine(modes, mode: mode, name: warns ? NewSessionWords.modeWarning : NewSessionWords.mode, x: x, after: after, y: y, room: room)
+            if chosen { y = help(modes.first { $0.mode == mode }?.about ?? "", warns: warns, x: after, y: y + Look.Space.xs, width: room) }
+            y += Self.gap
         }
         y = signInLine(offer, way: way, x: x, after: after, y: y, room: room)
         let form = panel.form(of: harness) ?? .terminal
-        return signInWords(offer, way: way, form: form, more: panel.more, line: line, x: after, y: y + Look.Space.xs, width: room) + NewSessionMeasure.settingsFoot
+        return signInWords(offer, way: way, form: form, line: line, x: after, y: y + Look.Space.xs, width: room) + NewSessionMeasure.settingsFoot
     }
 
     /// Under Sign in, a slot as tall as the taller of its two ways' words and one line at least, so
-    /// neither choosing a way nor a key stored changes the box's height: the words of `way` and,
-    /// where a person must do something first, Learn more or, once it was asked (`more`), what they
-    /// must do; or, while `line` says a key was stored or why none can be, that line in their place,
-    /// in crimson where none can be, whole, the slot growing where a server's refusal wraps; where the slot ends.
-    private func signInWords(_ offer: AgentOffer, way: Way, form: SessionForm, more: Bool, line: Line?, x: Double, y: Double, width: Double) -> Double {
-        let views = Dictionary(uniqueKeysWithValues: [Way.signIn, .key].map { ($0, signInViews(offer, way: $0, form: form, more: more, x: x, y: y, width: width)) })
-        let slot = max(views.values.map(Self.height).max() ?? 0, Self.about)
+    /// neither choosing a way nor a key stored changes the box's height: the words of `way`, a
+    /// line each; or, while `line` says a key was stored or why none can be, that line in their
+    /// place, in crimson where none can be, whole, the slot growing where a server's refusal wraps;
+    /// where the slot ends.
+    private func signInWords(_ offer: AgentOffer, way: Way, form: SessionForm, line: Line?, x: Double, y: Double, width: Double) -> Double {
+        let lines = { (way: Way) in NewSessionWords.signInLines(offer, way: way, form: form).map { self.quiet($0, width: width) } }
+        let slot = max([Way.signIn, .key].map { lines($0).reduce(0) { $0 + Self.height(of: $1, width: width) } }.max() ?? 0, Self.about)
         guard let line else {
-            for view in views[way] ?? [] {
-                addSubview(view)
-                if let link = view as? LinkButton { learnMore = link }
-            }
+            _ = lines(way).reduce(y) { place($1, x: x, y: $0, width: width) }
             return y + slot
         }
         let (words, failed) = line.said
@@ -825,32 +813,6 @@ package final class NewSessionView: NSView {
         label.frame = mirrored(NSRect(x: x, y: y, width: width, height: height))
         addSubview(label)
         return y + max(slot, height)
-    }
-
-    /// Sign in's words for `way` laid out from `y`, `width` wide: its line, then Learn more, or what
-    /// a person must do first once it was asked; none added yet.
-    private func signInViews(_ offer: AgentOffer, way: Way, form: SessionForm, more: Bool, x: Double, y: Double, width: Double) -> [NSView] {
-        guard let help = NewSessionWords.signInHelp(offer, way: way, form: form) else { return [] }
-        let said = quiet(help, width: width)
-        said.frame = mirrored(NSRect(x: x, y: y, width: width, height: Self.height(of: said, width: width)))
-        guard let further = NewSessionWords.more(offer, way: way) else { return [said] }
-        let below = y + Double(said.frame.height)
-        guard !more else {
-            let words = quiet(further, width: width)
-            words.frame = mirrored(NSRect(x: x, y: below, width: width, height: Self.height(of: words, width: width)))
-            return [said, words]
-        }
-        let link = LinkButton(NewSessionWords.learnMore, look: look, target: self, action: #selector(pressedLearnMore(_:)))
-        link.userInterfaceLayoutDirection = direction
-        let size = link.intrinsicContentSize
-        link.frame = mirrored(NSRect(x: x, y: below + (Self.about - Double(size.height)) / 2, width: min(Double(size.width), width), height: Double(size.height)))
-        return [said, link]
-    }
-
-    /// How far below their top `views`, laid out by ``signInViews(_:way:form:more:x:y:width:)``, reach.
-    private static func height(_ views: [NSView]) -> Double {
-        guard let top = views.map({ Double($0.frame.minY) }).min() else { return 0 }
-        return (views.map { Double($0.frame.maxY) }.max() ?? top) - top
     }
 
     /// `words` under a pop-up at `x`, `width` wide: quiet, or in the warning tone where they warn;
@@ -1051,10 +1013,6 @@ package final class NewSessionView: NSView {
 
     @objc private func pressedClose(_: Any?) {
         on(.close)
-    }
-
-    @objc private func pressedLearnMore(_: Any?) {
-        on(.learnMore)
     }
 
     @objc private func pressedModes(_: Any?) {

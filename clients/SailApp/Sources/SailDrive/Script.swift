@@ -704,6 +704,9 @@ struct Step: Decodable {
     var stripSays: String?
     /// A real click on the status strip's button of this title.
     var stripClick: String?
+    /// The selected tab's content stands where it did at the first step naming this scene, which
+    /// only notes where: before, under and after the status strip, nothing is framed again.
+    var contentKept: String?
     /// The workspace terminal focused was typed exactly this (`<session>` standing for its session's
     /// name), pasted with no line break after it; then it is shown there, as the shell echoes what
     /// it is typed.
@@ -1006,6 +1009,10 @@ struct Step: Decodable {
     var chatJumpOverChoice: Bool?
     /// The chat in front's composer holds these words, as if typed over what it held.
     var chatDraft: String?
+    /// A real click on the chat in front's empty box, on its words that say what to ask, takes the
+    /// keys from whoever held them, and these words typed next are in the box, which is then
+    /// emptied again.
+    var chatBoxTakes: String?
     /// The chat server lists project harbor's workspaces as these, running and the person's, and
     /// in each the live chats opened there: the sweep's listings are its from now on.
     var sessionsListed: [String]?

@@ -46,6 +46,7 @@ final class Driver {
     var readPause: ReadPause?
     /// What Show in Finder was last asked to show, once the drive's downloads began.
     var shownInFinder: [String] = []
+    var contentStood: [String: [NSRect]] = [:]
     private let steps: [Step]
     /// The offsets of the steps this launch runs: every one, or the opening and the chosen.
     private let plan: [Int]

@@ -922,7 +922,7 @@ extension Driver {
         }
         if let title = step.newSessionClick {
             let view = panel.view
-            let controls: [NSView] = view.rows + [view.primary, view.secondary, view.modes, view.signIn, view.learnMore].compactMap { $0 }
+            let controls: [NSView] = view.rows + [view.primary, view.secondary, view.modes, view.signIn].compactMap { $0 }
             let named = { (control: NSView) -> String in (control as? MenuRow)?.content.title ?? (control as? NSButton)?.title ?? "" }
             guard panel.isOpen, let target = controls.first(where: { named($0) == title }) else { return (false, "the panel shows no \(title); " + said()) }
             guard await click(target, at: NSPoint(x: target.bounds.midX, y: target.bounds.midY)) else { return (false, "\(title) could not be clicked") }

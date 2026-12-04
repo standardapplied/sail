@@ -235,6 +235,14 @@ extension Driver {
             let said = await waitUntil(step.seconds ?? 10) { (self.workbench.statusSaid ?? "") == words }
             return (said, "the strip says \(workbench.statusSaid ?? "nothing")")
         }
+        if let scene = step.contentKept {
+            let stands = workbench.contentStands
+            guard let stood = contentStood[scene] else {
+                contentStood[scene] = stands
+                return (!stands.isEmpty, "the content stands at \(stands)")
+            }
+            return (stood == stands, "the content stands at \(stands), and stood at \(stood)")
+        }
         if let title = step.stripClick {
             guard let button = workbench.statusButton(title) else { return (false, "the strip shows no \(title)") }
             return (await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)), "clicked \(title)")

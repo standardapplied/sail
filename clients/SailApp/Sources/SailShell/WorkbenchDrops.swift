@@ -9,17 +9,17 @@ import SailTerminalWire
 import SailWorkbench
 
 /// A tab's drops and downloads (``Drops``, one per tab) and the one status strip that says the selected tab's,
-/// floating over the foot of the tab's view across its width, with the files panel closed too. A
-/// terminal under it keeps its whole frame, covered at its foot, so a drop never resizes one under
-/// a running program; a chat, an open file and the files panel end above it while it shows
-/// (``clear(_:of:)``), so nothing of theirs is covered: laying them out again costs nothing. A
-/// tab's drops run on whichever tab is selected, and end with the tab. A drop into a terminal's
+/// floating over the foot of the tab's view across its width, with the files panel closed too.
+/// Nothing under it is framed or laid out again as it comes and goes: a terminal, an open file
+/// and the files panel keep their whole frames, covered at their foot, and over a chat it stands
+/// above the chat's box (``stripLift``), over the conversation's foot, so the box and Send are
+/// never under it. A tab's drops run on whichever tab is selected, and end with the tab. A drop into a terminal's
 /// session is typed at that terminal's prompt once it landed.
 extension WorkbenchView {
     func drops(of tab: TabID) -> Drops {
         if let made = tabDrops[tab] { return made }
         let made = Drops(quiet: .seconds(Look.Timing.dropQuiet), holds: .seconds(Look.Timing.dropSaid), start: { [weak self] in FileDrop($0, door: Self.filesDoor(self), on: .mac) }, fetch: { [weak self] in FileDownload($0, door: Self.filesDoor(self), on: .mac) }, sleep: dropWait)
-        made.onChange = { [weak self] in self?.dropsChanged(in: tab) }
+        made.onChange = { [weak self] in self?.showDrops() }
         made.onLanded = { [weak self] request, names in
             guard let paths = request.typed(names) else { return }
             self?.panes.values.first { $0.holds(request) }?.type(paths)
@@ -60,16 +60,11 @@ extension WorkbenchView {
         model.tab(holding: id).map { drops(of: $0.id) }
     }
 
-    /// `frame`, in `tab`'s view, ending above the strip while it says the tab's drops: where a chat,
-    /// an open file and the files panel stand. A terminal is never given this.
-    func clear(_ frame: NSRect, of tab: TabID) -> NSRect {
-        guard tabDrops[tab]?.said != nil else { return frame }
-        return NSRect(x: frame.minX, y: frame.minY, width: frame.width, height: max(min(Double(frame.maxY), Double(room.height) - StatusStrip.height) - Double(frame.minY), 0))
-    }
-
-    private func dropsChanged(in tab: TabID) {
-        showDrops()
-        if let view = tabViews[tab] { layoutAgain(view) }
+    /// How far over the selected tab's foot the strip stands: the tallest box of the chats that
+    /// show at that foot, none under an open file that covers them; nothing elsewhere.
+    private var stripLift: Double {
+        guard let tab = model.selectedTab, let view = tabViews[tab.id], view.filePane.map({ $0.isHidden || !$0.covering }) ?? true else { return 0 }
+        return tab.layout.leaves.compactMap { chats[$0] }.filter { !$0.isHidden && Double($0.frame.maxY) >= Double(room.height) }.map(\.boxHeld).max() ?? 0
     }
 
     /// The drops of every tab that is gone are ended.
@@ -89,11 +84,10 @@ extension WorkbenchView {
     /// The strip says what the selected tab's drops say now, over the foot of the tab's room.
     func showDrops() {
         status.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-        status.show(model.selected.flatMap { tabDrops[$0]?.said }.map(Self.line))
-        let frame = NSRect(x: 0, y: WorkbenchBar.height + Double(room.height) - StatusStrip.height, width: Double(room.width), height: StatusStrip.height)
+        let frame = NSRect(x: 0, y: WorkbenchBar.height + max(Double(room.height) - stripLift - StatusStrip.height, 0), width: Double(room.width), height: StatusStrip.height)
         if status.frame != frame { status.frame = frame }
-        if statusShadow.frame != frame { statusShadow.frame = frame }
-        statusShadow.isHidden = status.isHidden
+        if status.raised.frame != frame { status.raised.frame = frame }
+        status.show(model.selected.flatMap { tabDrops[$0]?.said }.map(Self.line))
     }
 
     static func line(_ said: DropSaid) -> StatusStrip.Line {
@@ -147,13 +141,22 @@ extension WorkbenchView {
         return board
     }
 
-    /// What the strip says now; nil while it is hidden.
+    /// What the strip shows now, its last words while it leaves; nil once it is gone.
     package var statusSaid: String? {
-        status.isHidden ? nil : status.line?.words
+        status.drawn?.words
+    }
+
+    /// Where the selected tab's content stands: the tab's view, each of its panes, a chat's
+    /// conversation and box, its open file and its files panel. What the strip never moves.
+    package var contentStands: [NSRect] {
+        guard let tab = model.selectedTab, let view = tabViews[tab.id] else { return [] }
+        layoutSubtreeIfNeeded()
+        let leaves = tab.layout.leaves.flatMap { id in [panes[id]?.frame, chats[id]?.frame, chats[id]?.rows.frame, chats[id]?.composer.frame] }
+        return ([view.frame] + leaves + [view.filePane?.frame, view.files?.frame]).compactMap(\.self)
     }
 
     /// The strip's button titled `title` while it shows: its action, or Close.
     package func statusButton(_ title: String) -> NSButton? {
-        [status.action, status.close].first { !status.isHidden && !$0.isHidden && $0.title == title }
+        [status.action, status.close].first { status.line != nil && !$0.isHidden && $0.title == title }
     }
 }

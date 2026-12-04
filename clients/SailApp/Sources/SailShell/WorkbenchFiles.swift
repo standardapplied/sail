@@ -180,7 +180,7 @@ extension WorkbenchView {
         if panel.shadowView.isHidden == floating { panel.shadowView.isHidden = !floating }
         let shift = rightToLeft ? -(trailing + beside) : 0
         if Double(view.bounds.origin.x) != shift { view.setBoundsOrigin(NSPoint(x: shift, y: 0)) }
-        let frame = clear(NSRect(x: rightToLeft ? shift : Double(size.width) - width, y: 0, width: width, height: Double(size.height)), of: tab.id)
+        let frame = NSRect(x: rightToLeft ? shift : Double(size.width) - width, y: 0, width: width, height: Double(size.height))
         if panel.frame != frame { panel.frame = frame }
         if panel.shadowView.frame != frame { panel.shadowView.frame = frame }
         let inner = rightToLeft ? Double(frame.maxX) : Double(frame.minX), strip = NSRect(x: inner - DividerLine.width / 2, y: 0, width: DividerLine.width, height: Double(size.height))
