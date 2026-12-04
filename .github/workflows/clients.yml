@@ -22,11 +22,13 @@ on:
 permissions:
   contents: read
 
-# A release's call is its own group, by its run: a release started by hand on main shares main's
-# ref, and must neither cancel main's Clients run nor be cancelled by it.
+# A new push to a pull request replaces the run of the push before it. A run on main, by hand or
+# of a release is never cancelled: each is its own group, main's by its commit (two pushes to main
+# 27 seconds apart once cancelled the first one's run, which then said nothing of its commit) and
+# a release's call by its run, since a release started by hand on main shares main's ref.
 concurrency:
-  group: clients-${{ inputs.release && format('release-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: clients-${{ inputs.release && format('release-{0}', github.run_id) || github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The darwin sail of this commit, built once per run as the release builds it, for the macOS
