@@ -1638,7 +1638,6 @@ final class ProgressLine: NSView, Marked {
         super.init(frame: .zero)
         wantsLayer = true
         paint()
-        bar.anchorPoint = CGPoint(x: 0, y: 0.5)
         layer?.addSublayer(bar)
         setAccessibilityElement(false)
         NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: nil)
@@ -1647,6 +1646,11 @@ final class ProgressLine: NSView, Marked {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    /// It grows from where reading starts.
+    override var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet { if userInterfaceLayoutDirection != oldValue { place() } }
     }
 
     override func layout() {
@@ -1668,8 +1672,10 @@ final class ProgressLine: NSView, Marked {
     private func place() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         bar.bounds = CGRect(x: 0, y: 0, width: Double(bounds.width) * (fraction.map { min(max($0, 0), 1) } ?? Self.reach), height: Self.height)
-        bar.position = CGPoint(x: 0, y: Double(bounds.height) / 2)
+        bar.anchorPoint = CGPoint(x: rightToLeft ? 1 : 0, y: 0.5)
+        bar.position = CGPoint(x: rightToLeft ? Double(bounds.width) : 0, y: Double(bounds.height) / 2)
         CATransaction.commit()
     }
 

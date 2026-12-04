@@ -336,6 +336,7 @@ final class Kit {
         case "sheet": sheets()
         case "menu": menus()
         case "status": strips()
+        case "toast": toasts()
         case "icon": icons()
         default: break
         }
@@ -647,6 +648,34 @@ final class Kit {
             strip.heightAnchor.constraint(equalToConstant: StatusStrip.height).isActive = true
             row("status strip · \(name)", [held("status-\(name)", strip)])
         }
+    }
+
+    /// A toast in each state with the room its shadow takes around it, and a stack of five: the
+    /// newest three, the oldest of them counting the two it stands for.
+    private func toasts() {
+        let room = Popover.room
+        func roomed(_ name: String, _ view: NSView, _ size: NSSize) -> Specimen {
+            let box = NSView()
+            view.frame = NSRect(origin: NSPoint(x: room, y: room), size: size)
+            box.addSubview(view)
+            box.widthAnchor.constraint(equalToConstant: Double(size.width) + 2 * room).isActive = true
+            box.heightAnchor.constraint(equalToConstant: Double(size.height) + 2 * room).isActive = true
+            return held("toast-\(name)", box)
+        }
+        func floated(_ name: String, _ says: Toast.Says) -> Specimen {
+            let toast = Toast(says, look: look)
+            return roomed(name, toast, NSSize(width: ToastMeasure.width, height: toast.height))
+        }
+        let working = Toast.Says(.working(0.34), words: "Downloading 3 of 12 from harbor", detail: "41 MB of 120 MB", action: "Stop")
+        let downloaded = Toast.Says(.done, words: "Downloaded my-pic.png", detail: "to Downloads", action: "Show in Finder")
+        let failed = Toast.Says(.failed, words: "Lost harbor for 2 minutes.", detail: "1 of 3 downloaded.", action: "Try Again")
+        row("toast · under way · done with its action", [floated("working", working), floated("done", downloaded)], spacing: 0)
+        row("done · failed", [floated("deleted", Toast.Says(.done, words: "Deleted 12 items", detail: "from docs")), floated("failed", failed)], spacing: 0)
+        let long = Toast.Says(.failed, words: "The workspace’s disk has no room for this drop.", detail: "Nothing was uploaded.", action: "Try Again")
+        let stack = ToastStack(look: look)
+        stack.show([downloaded, failed, long, Toast.Says(.working(0.38), words: "Copying 2 of 5 to docs", detail: "8 MB of 22 MB", action: "Stop"), working].enumerated().map { ToastStack.Item(id: $0.offset, says: $0.element) })
+        let tall = stack.toasts.reduce(2 * ToastMeasure.inset - ToastMeasure.between) { $0 + $1.height + ToastMeasure.between }
+        row("stack · the newest at the corner · the oldest shown counts the rest", [roomed("stack", stack, NSSize(width: ToastMeasure.width + 2 * ToastMeasure.inset, height: tall))])
     }
 
     private func empties() {
