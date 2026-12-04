@@ -133,9 +133,9 @@ import Testing
         let listed = try #require(bench.tabItems().last)
         #expect(listed.image?.isTemplate == false, "a chat's menu image is a template, so its mark has no colour")
         let bitmap = try #require(listed.image?.representations.first as? NSBitmapImageRep, "a chat's menu image is left to be drawn later")
-        let dot = try #require(bitmap.colorAt(x: Int(TabIcon.slot), y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
-        let red = try #require(NSColor(Look.light.error).usingColorSpace(.sRGB))
-        #expect(abs(dot.redComponent - red.redComponent) < 0.08 && abs(dot.greenComponent - red.greenComponent) < 0.08, "the needs-you dot is \(dot), not the error ink")
+        let mark = try #require(bitmap.colorAt(x: Int(TabIcon.slot), y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        let accent = try #require(NSColor(Tint(Look.light.accent)).usingColorSpace(.sRGB))
+        #expect(abs(mark.redComponent - accent.redComponent) < 0.04 && abs(mark.greenComponent - accent.greenComponent) < 0.04 && abs(mark.blueComponent - accent.blueComponent) < 0.04, "the needs-you mark is \(mark), not the accent")
     }
 
     /// A turn that ends while the window is not key is unseen, though its tab is in front; the

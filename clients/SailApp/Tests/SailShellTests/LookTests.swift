@@ -124,6 +124,31 @@ import Testing
                 "\(name) declares \(String(describing: declared(dark: false))) light and \(String(describing: declared(dark: true))) dark")
     }
 
+    /// One state mark (clients/DESIGN.md): its shape is drawn in `StateMark` and nowhere else. No
+    /// other source names its corner or its hairline, and a round shape is drawn only by the files
+    /// named here, none of which says a state with it: a spinner's ring, an avatar's disc, a build
+    /// step still to come, a radio.
+    @Test func noViewOutsideTheKitDrawsAStateMark() throws {
+        let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources")
+        let round = ["SailControls/Spinner.swift", "SailControls/Marks.swift", "SailShell/UserMenu.swift", "SailShell/BuildCard.swift", "SailShell/ChatCards.swift", "SailShell/StateGlyph.swift"]
+        var read = 0
+        for target in ["SailLook", "SailShell", "Sail", "SailControls", "SailDrive", "SailTerminalView"] {
+            let directory = sources.appending(path: target)
+            for name in try FileManager.default.contentsOfDirectory(atPath: directory.path) where name.hasSuffix(".swift") {
+                let text = try String(contentsOf: directory.appending(path: name), encoding: .utf8), file = "\(target)/\(name)"
+                read += 1
+                for word in ["Corner.stateMark", "StateMarkPaint.radius", "StateMarkPaint.line"] where file != "SailControls/Marks.swift" {
+                    #expect(!text.contains(word), "\(file) draws a state mark by hand (\(word)); use StateMark")
+                }
+                for word in ["ovalIn:", "ellipseIn:"] where !round.contains(file) {
+                    #expect(!text.contains(word), "\(file) draws a disc (\(word)); a state is said by StateMark")
+                }
+            }
+        }
+        #expect(read >= 19)
+    }
+
     /// An image is drawn when it is made, through the one way a mark becomes an image: an image
     /// left holding a drawing handler is drawn when and where AppKit pleases, and a main-actor
     /// handler called off the main thread traps.

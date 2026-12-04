@@ -86,6 +86,9 @@ public struct FileTree: Sendable {
     public private(set) var refusals: [FileName: Refused] = [:]
     /// When each entry that appeared in a folder already shown was first listed.
     private var appeared: [FileName: Double] = [:]
+    /// Entries the person asked this app to make and the watch has not listed yet: they know of
+    /// them, so they are never marked new.
+    private var awaitedOwn: Set<FileName> = []
     /// Broken links opened: each says why under it.
     private var explained: Set<FileName> = []
     /// Moves whenever the rows may have changed, and only then: what a redraw is skipped by.
@@ -210,6 +213,12 @@ public struct FileTree: Sendable {
     public func isNew(_ path: FileName, at now: Double) -> Bool {
         guard let since = appeared[path] else { return false }
         return now - since <= Self.newFor
+    }
+
+    /// The person asked this app to make `path` (a new file or folder, a rename, a move, a drop): it
+    /// is not marked new when the watch lists it. `made` false, the workspace refused.
+    public mutating func expectOwn(_ path: FileName, made: Bool = true) {
+        if made { awaitedOwn.insert(path) } else { awaitedOwn.remove(path) }
     }
 
     /// The entries marked new at `now`.
@@ -433,10 +442,11 @@ public struct FileTree: Sendable {
         appeared = appeared.filter { now - $0.value <= Self.newFor }
         if let shown = folders[path] {
             let had = Set(shown.entries.map(\.name))
-            for entry in folder.entries where !had.contains(entry.name) {
+            for entry in folder.entries where !had.contains(entry.name) && !awaitedOwn.contains(path.appending(entry.name)) {
                 appeared[path.appending(entry.name)] = now
             }
         }
+        awaitedOwn.subtract(folder.entries.map { path.appending($0.name) })
         folders[path] = folder
         refusals[path] = nil
         refusedInARow[path] = nil

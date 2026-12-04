@@ -35,9 +35,9 @@ public struct RowStyle: Equatable, Sendable {
     /// A file's gutter: a line's number ends a row's inner gap before the gutter's edge, where a
     /// changed line's 2 pt bar stands.
     public static let gutter = (numberEnd: Look.Space.s, bar: 2.0)
-    /// A file's name in its bar keeps 14 pt clear of what ends the bar, and its unsaved dot stands
+    /// A file's name in its bar keeps 14 pt clear of what ends the bar, and its unsaved mark stands
     /// 6 pt after it, as a mark before its label.
-    public static let fileName = (clear: 14.0, dotGap: 6.0)
+    public static let fileName = (clear: 14.0, markGap: 6.0)
     /// A header bar's line: the state's glyph stands 10 pt after the place's words, a hairline
     /// more than a row's inner gap, and a files panel's root starts 15 pt past the panel's
     /// separator, on its rows' names.
@@ -103,17 +103,55 @@ public struct RowPaint: Equatable, Sendable {
     public static let creating = Self(chosen: false, strong: false, actions: true, progress: true)
 }
 
-/// The one state mark where a chat needs the person (clients/DESIGN.md): the 8 pt square in a
-/// state mark's corners, filled with the accent, a soft ring of the selection's tint round it.
-public enum NeedsYouPaint {
-    public static let side = 8.0, ring = 3.0, radius = Look.Corner.stateMark
+/// The one state mark (clients/DESIGN.md, Marks): an 8 pt square in a state mark's corners, drawn
+/// by each app's one view. Filled in its ink, or hollow: a hairline of the ink inside the same
+/// box. Where it needs the person it is the accent, a soft ring of the selection's tint round it.
+public struct StateMarkPaint: Equatable, Sendable {
+    public static let side = 8.0, radius = Look.Corner.stateMark, line = Look.hairline, ringReach = 3.0
 
-    public static func fill(_ look: Look) -> Tint {
-        Tint(look.accent)
+    public let ink: Tint
+    public let hollow: Bool
+    public let ring: Tint?
+
+    public init(ink: Tint, hollow: Bool = false, ring: Tint? = nil) {
+        self.ink = ink
+        self.hollow = hollow
+        self.ring = ring
     }
 
-    public static func ring(_ look: Look) -> Tint {
-        look.textSelection
+    /// A workspace's or a shell's state.
+    public init(_ state: RunState, look: Look) {
+        let paint = RunPaint(state, look: look)
+        self.init(ink: paint.square, hollow: paint.hollow)
+    }
+
+    /// The room it is drawn in: its side, and its ring's reach on every side.
+    public var room: Double {
+        Self.side + (ring == nil ? 0 : 2 * Self.ringReach)
+    }
+
+    /// It waits for the person: the call to act.
+    public static func needsYou(_ look: Look) -> Self {
+        Self(ink: Tint(look.accent), ring: look.textSelection)
+    }
+
+    /// New, written by someone else while the person looks: `info`, hollow, so it reads apart from
+    /// a state that is.
+    public static func new(_ look: Look) -> Self {
+        Self(ink: Tint(look.info), hollow: true)
+    }
+
+    public static func failed(_ look: Look) -> Self {
+        Self(ink: Tint(look.error))
+    }
+
+    public static func ended(_ look: Look) -> Self {
+        Self(ink: look.separatorStrong)
+    }
+
+    /// An open file holds text not yet saved.
+    public static func unsaved(_ look: Look) -> Self {
+        Self(ink: look.text)
     }
 }
 

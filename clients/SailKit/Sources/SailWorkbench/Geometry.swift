@@ -148,10 +148,10 @@ public struct TabRow: Equatable, Sendable {
     public static let stretch = 40.0
     /// The count's room at the strip's end, its box and the space after it: three digits fit.
     public static let countSide = 48.0
-    /// The count's room while it carries the needs-you dot (8 pt in its 2 pt halo, and its gap after
-    /// the dot) for a tab that needs you out of sight: three digits still fit after it, so the
-    /// number is never cut for it.
-    public static let dottedCountSide = 63.0
+    /// The count's room while it carries the needs-you mark (8 pt in its 3 pt ring, and its gap
+    /// after the mark) for a tab that needs you out of sight: three digits still fit after it, so
+    /// the number is never cut for it.
+    public static let markedCountSide = 64.0
     public static let fade = 60.0
 
     public let tabs: Int
@@ -168,7 +168,7 @@ public struct TabRow: Equatable, Sendable {
     /// Where the first tab shown whole starts in that room: the room left before it, for the tab
     /// before it under the fade.
     public let inset: Double
-    /// The count's room: ``dottedCountSide`` while a tab that needs you is out of sight, which the
+    /// The count's room: ``markedCountSide`` while a tab that needs you is out of sight, which the
     /// count says with its dot; ``countSide`` otherwise.
     public let countRoom: Double
     /// The tabs that need you, by index.
@@ -176,12 +176,12 @@ public struct TabRow: Equatable, Sendable {
     private let strip: Double
 
     /// The row of `tabs` in a strip `strip` wide, run from the ``position`` `first` as far as the
-    /// strip lets, laid out with the count at ``countSide``, and again at ``dottedCountSide`` only
+    /// strip lets, laid out with the count at ``countSide``, and again at ``markedCountSide`` only
     /// when that row hides a tab of `needing`. The wider count only hides more tabs from the same
     /// position, so the tab it was widened for stays out of sight and the row settles at once.
     public init(tabs: Int, width strip: Double, first wanted: Int, needing: [Int] = []) {
         let plain = TabRow(tabs: tabs, width: strip, first: wanted, countRoom: Self.countSide, needing: needing)
-        self = needing.contains { !plain.shows($0) } ? TabRow(tabs: tabs, width: strip, first: wanted, countRoom: Self.dottedCountSide, needing: needing) : plain
+        self = needing.contains { !plain.shows($0) } ? TabRow(tabs: tabs, width: strip, first: wanted, countRoom: Self.markedCountSide, needing: needing) : plain
     }
 
     private init(tabs: Int, width strip: Double, first wanted: Int, countRoom: Double, needing: [Int]) {
@@ -229,9 +229,9 @@ public struct TabRow: Equatable, Sendable {
         shown < tabs
     }
 
-    /// Whether a tab that needs you is out of sight: the count carries the needs-you dot.
+    /// Whether a tab that needs you is out of sight: the count carries the needs-you mark.
     public var needsYouHidden: Bool {
-        countRoom == Self.dottedCountSide
+        countRoom == Self.markedCountSide
     }
 
     /// Whether tabs lie past the leading edge, and past the trailing one: those edges fade.

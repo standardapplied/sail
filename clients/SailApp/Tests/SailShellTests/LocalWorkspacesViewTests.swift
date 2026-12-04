@@ -292,7 +292,7 @@ import Testing
         let lede = view.local.skeleton.lede.attributedStringValue
         #expect(!view.local.newShell.isHidden && (lede.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.isFixedPitch == true, "the folder is not in mono")
         let lines = WorkspacesViewTests.lines(view.local.list)
-        #expect(lines.map(\.title.stringValue) == ["Shell", "Shell 2"] && lines.allSatisfy { $0.stated.map { WorkspacesViewTests.found(StateSquare.self, in: $0).count } == 1 && $0.place.isHidden }, "\(lines.map(\.title.stringValue))")
+        #expect(lines.map(\.title.stringValue) == ["Shell", "Shell 2"] && lines.allSatisfy { $0.stated.map { WorkspacesViewTests.found(StateMark.self, in: $0).count } == 1 && $0.place.isHidden }, "\(lines.map(\.title.stringValue))")
         let menu = ["Show in Finder", "Copy Path", "Remove from Sail"]
         #expect(view.local.more.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) == menu && view.local.more.target === MenuOpener.shared, "\(view.local.more.menu?.items.map(\.title) ?? [])")
         #expect(try #require(view.panel.list.entries.compactMap { if case let .item(item) = $0, item.id == sail { item } else { nil } }.first).actions.map(\.title) == menu)

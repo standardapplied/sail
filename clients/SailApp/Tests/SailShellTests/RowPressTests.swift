@@ -230,10 +230,10 @@ import Testing
         panel.list.entries = [.item(dock("first", .running, NewSessionWords.newSession, nil))]
         panel.layoutSubtreeIfNeeded()
         let made = try #require(try cell()), plus = try #require(made.plus)
-        try #require(made.square?.hollow == true && made.note?.isHidden == true, "running dock's square is filled or its state said")
+        try #require(made.square?.paint?.hollow == true && made.note?.isHidden == true, "running dock's square is filled or its state said")
         panel.list.apply([.item(dock("now", .stopped, NewSessionWords.newSession, nil))], changed: ["dock"])
         #expect(try cell() === made && made.plus === plus && plus.window === window, "dock's row was made again around its +")
-        #expect(made.square?.hollow == false && made.note?.stringValue == "Stopped" && made.note?.isHidden == false, "kept dock still draws itself running")
+        #expect(made.square?.paint?.hollow == false && made.note?.stringValue == "Stopped" && made.note?.isHidden == false, "kept dock still draws itself running")
         _ = plus.sendAction(plus.action, to: plus.target)
         #expect(acts == ["now"], "the kept + did \(acts)")
         panel.list.apply([.item(dock("asking", .stopped, NewSessionWords.newSession, NewSessionWords.asking))], changed: ["dock"])

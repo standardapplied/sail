@@ -160,8 +160,24 @@ import Testing
     /// underline the accent's text ink.
     @Test(arguments: [Look.light, .dark])
     func theConversationsPaintsAreTheirTonesAtOneStrengthEach(_ look: Look) {
-        #expect([ConversationPaint.needsEdge(look), ConversationPaint.needsRing(look), ConversationPaint.needsHalo(look), ConversationPaint.failedEdge(look)] == [0.45, 0.1, 0.22, 0.35].map { Tint(look.error, alpha: $0) })
+        #expect([ConversationPaint.needsEdge(look), ConversationPaint.needsRing(look), ConversationPaint.failedEdge(look)] == [0.45, 0.1, 0.35].map { Tint(look.error, alpha: $0) })
         #expect(ConversationPaint.failedFill(look) == Tint(look.surface.blended(toward: look.error, by: 0.05)) && ConversationPaint.foot(look) == Tint(look.surface.blended(toward: look.text.rgb, by: 0.02)))
         #expect([ConversationPaint.chipFill(look), ConversationPaint.chipEdge(look), ConversationPaint.linkUnderline(look)] == [0.13, 0.26, 0.35].map { Tint(look.accentText, alpha: $0) })
+    }
+
+    /// The one state mark's table (clients/DESIGN.md, Marks): 8 pt, 2 pt corners, a hairline when
+    /// hollow; needs you is the accent in a 3 pt ring of the selection's tint, new is `info` hollow.
+    @Test(arguments: [Look.light, .dark])
+    func theStateMarkIsOneShape(_ look: Look) {
+        #expect([StateMarkPaint.side, StateMarkPaint.radius, StateMarkPaint.line, StateMarkPaint.ringReach] == [8, 2, 1, 3])
+        let needs = StateMarkPaint.needsYou(look), new = StateMarkPaint.new(look)
+        #expect(needs == StateMarkPaint(ink: Tint(look.accent), ring: look.textSelection) && !needs.hollow && needs.room == 14)
+        #expect(new == StateMarkPaint(ink: Tint(look.info), hollow: true) && new.ring == nil && new.room == 8)
+        #expect(StateMarkPaint.failed(look).ink == Tint(look.error) && StateMarkPaint.ended(look).ink == look.separatorStrong && StateMarkPaint.unsaved(look).ink == look.text)
+        #expect([StateMarkPaint.failed(look), .ended(look), .unsaved(look)].allSatisfy { !$0.hollow && $0.ring == nil })
+        for state in RunState.allCases {
+            let paint = RunPaint(state, look: look)
+            #expect(StateMarkPaint(state, look: look) == StateMarkPaint(ink: paint.square, hollow: paint.hollow), "\(state)")
+        }
     }
 }

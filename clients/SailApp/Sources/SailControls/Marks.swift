@@ -1,24 +1,23 @@
 import AppKit
 import SailLook
 
-/// A state's square, a workspace row's in the left panel and a shell's on this Mac's pages: filled,
-/// or a 1 pt square outline for a running one; pulsing every 1.2 s while in a window for a state under
+/// The one state mark (`StateMarkPaint`, clients/DESIGN.md): whatever says a state with a shape,
+/// anywhere in the app, is this 8 pt square, filled or a hairline inside the same box, a soft ring
+/// round it where it needs the person. It stands in the middle of its bounds, which a ringed one
+/// needs ``StateMarkPaint/room`` wide; pulsing every 1.2 s while in a window for a state under
 /// way, held still while motion is reduced.
-package final class StateSquare: NSView {
-    package private(set) var ink = Tint(0) {
-        didSet { needsDisplay = true }
-    }
-
-    package private(set) var hollow = false {
-        didSet { needsDisplay = true }
+package final class StateMark: NSView {
+    package var paint: StateMarkPaint? {
+        didSet { if paint != oldValue { needsDisplay = true } }
     }
 
     var pulses = false {
         didSet { pulse() }
     }
 
-    package init() {
-        super.init(frame: .zero)
+    package init(_ paint: StateMarkPaint? = nil) {
+        self.paint = paint
+        super.init(frame: NSRect(x: 0, y: 0, width: paint?.room ?? StateMarkPaint.side, height: paint?.room ?? StateMarkPaint.side))
         wantsLayer = true
         NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: nil)
     }
@@ -28,11 +27,9 @@ package final class StateSquare: NSView {
         nil
     }
 
-    /// Drawn as `state`'s square is in `look`.
+    /// Drawn as `state`'s mark is in `look`.
     package func paint(_ state: RunState, look: Look) {
-        let paint = RunPaint(state, look: look)
-        ink = paint.square
-        hollow = paint.hollow
+        paint = StateMarkPaint(state, look: look)
         pulses = state.pulses
     }
 
@@ -50,14 +47,28 @@ package final class StateSquare: NSView {
     }
 
     override package func draw(_: NSRect) {
-        guard hollow else {
-            NSColor(ink).setFill()
-            return NSBezierPath(rect: bounds).fill()
+        guard let paint else { return }
+        let side = StateMarkPaint.side
+        Self.draw(paint, at: NSPoint(x: ((bounds.width - side) / 2).rounded(.down), y: ((bounds.height - side) / 2).rounded(.down)))
+    }
+
+    /// `paint`'s mark drawn into the current context, its 8 pt box's corner at `origin`: a whole
+    /// point, so its hairline fills whole pixels at 1x and at 2x. Its ring reaches past the box.
+    package static func draw(_ paint: StateMarkPaint, at origin: NSPoint) {
+        let box = NSRect(x: origin.x, y: origin.y, width: StateMarkPaint.side, height: StateMarkPaint.side), radius = StateMarkPaint.radius
+        if let ring = paint.ring {
+            let reach = StateMarkPaint.ringReach
+            NSColor(ring).setFill()
+            NSBezierPath(roundedRect: box.insetBy(dx: -reach, dy: -reach), xRadius: radius + reach, yRadius: radius + reach).fill()
         }
-        NSColor(ink).setStroke()
-        let edge = NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5))
-        edge.lineWidth = 1
-        edge.stroke()
+        let shape = NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius)
+        if paint.hollow {
+            let line = StateMarkPaint.line
+            shape.append(NSBezierPath(roundedRect: box.insetBy(dx: line, dy: line), xRadius: radius - line, yRadius: radius - line))
+            shape.windingRule = .evenOdd
+        }
+        NSColor(paint.ink).setFill()
+        shape.fill()
     }
 }
 

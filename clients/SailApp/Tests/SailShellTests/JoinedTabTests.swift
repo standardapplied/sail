@@ -388,9 +388,9 @@ import Testing
     }
 
     /// T7: with no tab that needs you out of sight the count's box is 40 pt and the tabs keep the
-    /// strip less a 48 pt count, as before the dot; while one is, the box is 55 pt for the dot and
-    /// three digits, and the tabs give up those 15 pt; that tab chosen and scrolled into view takes
-    /// the dot and the 15 pt away again. At the least window and CI's 1024 pt one, both directions.
+    /// strip less a 48 pt count, as before the dot; while one is, the box is 56 pt for the mark and
+    /// three digits, and the tabs give up those 16 pt; that tab chosen and scrolled into view takes
+    /// the mark and the 16 pt away again. At the least window and CI's 1024 pt one, both directions.
     @Test func theCountIsWiderOnlyForItsDot() throws {
         for (window, tabs) in [(Double(ShellApp.leastFrame.width), 4), (1024, 12)] {
             for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
@@ -405,7 +405,7 @@ import Testing
                 items[tabs - 1].mark = .needsYou
                 strip.show(items, selected: TabID(1))
                 strip.layoutSubtreeIfNeeded()
-                #expect(strip.needsYouHidden && strip.count.frame.width == 55 && strip.row.room == plain - 15, "\(label): with the dot the count is \(strip.count.frame.width) pt, the tabs' room \(strip.row.room) pt")
+                #expect(strip.needsYouHidden && strip.count.frame.width == 56 && strip.row.room == plain - 16, "\(label): with the dot the count is \(strip.count.frame.width) pt, the tabs' room \(strip.row.room) pt")
                 strip.show(items, selected: TabID(tabs))
                 strip.layoutSubtreeIfNeeded()
                 #expect(strip.tabs[tabs - 1].isHidden == false && !strip.needsYouHidden && strip.count.frame.width == 40 && strip.row.room == plain,

@@ -156,11 +156,6 @@ public enum ConversationPaint {
         Tint(look.error, alpha: 0.1)
     }
 
-    /// Goes with `sail-app-chosen-is-neutral-everywhere`: the state mark that needs the person is the `accent` with a soft ring.
-    public static func needsHalo(_ look: Look) -> Tint {
-        Tint(look.error, alpha: 0.22)
-    }
-
     /// Goes with `sail-app-the-conversation-is-set-from-the-system`: a failed card says so in `error` words and is not tinted.
     public static func failedFill(_ look: Look) -> Tint {
         Tint(look.surface.blended(toward: look.error, by: 0.05))
