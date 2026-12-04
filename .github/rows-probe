@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# rows-probe RUNS LOGDIR [swift test arguments]: RowsTests RUNS times as ci/test-suites runs it,
+# each run's end said in one line; a run that did not pass says its last lines and its crash report.
+set -uo pipefail
+runs=$1 logs=$2
+shift 2
+mkdir -p "$logs"
+failed=0
+for run in $(seq 1 "$runs"); do
+  log=$logs/run-$run.log
+  : > "$logs/run-$run.started"
+  status=0
+  perl -e 'alarm shift; exec @ARGV' 600 script -q "$log" swift test --skip-build "$@" --filter '^SailControlsTests\.RowsTests/' > /dev/null 2>&1 || status=$?
+  case=$(grep -c 'Test case passing' "$log")
+  echo "run $run: exit $status, $(grep -cE '✔ Test .* passed after' "$log") tests passed, $case cases started, $(grep -oE 'Test run with .*' "$log" | tail -1)"
+  (( status == 0 )) && continue
+  failed=$((failed + 1))
+  tail -40 "$log" | cut -c1-400
+  reports=$(ci/crash-reports "$logs/run-$run.started" 90)
+  if [[ -n $reports ]]; then
+    for report in $reports; do cp "$report" "$logs/"; done
+    # shellcheck disable=SC2086
+    ci/crash-frames $reports
+  else
+    echo "run $run: no crash report within 90 s"
+  fi
+done
+echo "rows-probe: $failed of $runs runs did not pass"
+exit $(( failed > 0 ))

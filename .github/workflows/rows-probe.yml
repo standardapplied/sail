@@ -1,0 +1,71 @@
+name: Rows probe (never merged)
+
+# A probe of main c462b3e88's signal 11 in SailControlsTests.RowsTests, on the runner where it
+# happened: the suite in a loop with zombie objects and scribbled frees, then under Address
+# Sanitizer, each crash's report printed. It runs on a push to its own branch alone.
+on:
+  push:
+    branches:
+      - agent/rows-signal-11-probe
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: RowsTests in a loop on macOS
+    runs-on: macos-15
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: clients/SailApp
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Xcode
+        run: sudo xcode-select --switch /Applications/Xcode_26.3.app
+
+      - name: Keep SwiftPM's downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swiftpm-app-${{ runner.os }}-${{ hashFiles('clients/SailKit/Package.swift', 'clients/SailApp/Package.swift') }}
+
+      - name: Build
+        run: swift build --build-tests
+
+      - name: The report of a crash here
+        run: ci/crash-reports-check
+
+      - name: Zombies and scribbled frees, 40 runs
+        if: ${{ !cancelled() }}
+        env:
+          NSZombieEnabled: "YES"
+          MallocScribble: "1"
+          MallocPreScribble: "1"
+        run: ../../.github/rows-probe 40 "$RUNNER_TEMP/zombies"
+
+      - name: As CI runs it, 40 runs
+        if: ${{ !cancelled() }}
+        run: ../../.github/rows-probe 40 "$RUNNER_TEMP/plain"
+
+      - name: Build under Address Sanitizer
+        if: ${{ !cancelled() }}
+        run: swift build --build-tests --sanitize=address --scratch-path .build-asan
+
+      - name: Address Sanitizer, 10 runs
+        if: ${{ !cancelled() }}
+        env:
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+        run: ../../.github/rows-probe 10 "$RUNNER_TEMP/asan" --sanitize=address --scratch-path .build-asan
+
+      - name: Leave the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rows-probe
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/zombies
+            ${{ runner.temp }}/plain
+            ${{ runner.temp }}/asan
