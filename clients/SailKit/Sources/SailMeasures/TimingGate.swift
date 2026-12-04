@@ -54,6 +54,32 @@ public enum MachineReading: Sendable, Equatable {
     }
 }
 
+/// How fast the machine ran a thread beside a step's tries: one fixed piece of work timed on that
+/// thread's CPU clock before and after each try, a try's reference the slower of its two. The
+/// ticks ``MachineReading`` reads cannot see a machine that gives a thread its time and runs it
+/// slowly: on a hosted runner the same switch of looks cost twice the CPU for some seconds while
+/// CPUs read idle (Clients runs 47242745085 and 47256576348), and a ceiling was missed. The same
+/// work taking longer can. It is said beside a step's figures and judges nothing, until main's
+/// runs show what such a try reads against the rest.
+public struct MachineSpeed: Sendable, Equatable {
+    /// The least the work took in this run so far, in ms: the machine at its quietest.
+    public private(set) var quietest = Double.infinity
+
+    public init() {}
+
+    /// A step's tries' references, in ms, taken in: its slowest in the run's quietest so far, and
+    /// the step's line of them; nil for no try, or a clock that did not move.
+    public mutating func read(_ tries: [Double]) -> (slowest: Double, said: String)? {
+        guard let least = tries.min(), let most = tries.max(), least > 0 else { return nil }
+        quietest = min(quietest, least)
+        let slowest = most / quietest
+        return (slowest, String(
+            format: "the reference work beside the tries %.2f to %.2f ms of its thread's CPU, at its slowest %.1f times the run's quietest so far (%.2f ms): said, not judged",
+            least, most, slowest, quietest
+        ))
+    }
+}
+
 /// A drive step's timing gate over its tries: their statistic (the least, or the p95) at the
 /// ceiling, the budget said, never gated; with the machine read starved over the step, at twice
 /// the ceiling, so a gross regression still fails, and said not measured cleanly. A single long

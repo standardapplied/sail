@@ -28,6 +28,22 @@ import Testing
         #expect(!gross.met && gross.missed == "loading it, the least of three 1190.0 ms over twice its ceiling (64 ms), not measured cleanly: machine starved")
     }
 
+    /// A step's reference work is said by its quickest and slowest try and how many times the
+    /// run's quietest so far its slowest took; the quietest is kept across steps and only falls;
+    /// no try, or a clock that did not move, says nothing and keeps what was read.
+    @Test func aStepsReferenceWorkIsSaidAgainstTheRunsQuietest() throws {
+        var speed = MachineSpeed()
+        let read = speed.read([0.40, 0.31, 0.62]), first = try #require(read)
+        #expect(first.slowest == 2 && speed.quietest == 0.31)
+        #expect(first.said == "the reference work beside the tries 0.31 to 0.62 ms of its thread's CPU, at its slowest 2.0 times the run's quietest so far (0.31 ms): said, not judged")
+        let next = speed.read([0.50, 0.93]), slower = try #require(next)
+        #expect(slower.slowest == 3 && speed.quietest == 0.31, "a slower step moved the run's quietest: \(speed)")
+        let last = speed.read([0.25, 0.25]), quieter = try #require(last)
+        #expect(quieter.slowest == 1 && speed.quietest == 0.25)
+        let none = speed.read([]), still = speed.read([0, 0.3])
+        #expect(none == nil && still == nil && speed.quietest == 0.25)
+    }
+
     static func idle(_ idle: Double, busy: Double, ours: Double?) -> MachineIdle {
         MachineIdle(idleTicks: idle, busyTicks: busy, ourTicks: ours, from: 0, to: 1)
     }

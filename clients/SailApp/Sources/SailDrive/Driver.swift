@@ -112,6 +112,10 @@ final class Driver {
     private var excused: [String] = []
     /// Whether the step under way was judged on a machine read starved, and every step that was.
     private var notCleanInStep = false
+    /// The reference work's time, in ms, beside each try of the step under way, and the run's
+    /// quietest (``MachineSpeed``).
+    private var references: [Double] = []
+    private var speed = MachineSpeed()
     private var notClean: [String] = []
     /// Every timing gate's verdict this run, a row each of `figures.tsv`: the figure against its
     /// marks and the machine as read over its step, kept so drift shows across runs.
@@ -213,6 +217,7 @@ final class Driver {
                 continue
             }
             notCleanInStep = false
+            references = []
             var (ok, detail) = if let unled = unled(step, named: name) { (true, unled) } else { await perform(step, name: name) }
             if notCleanInStep { notClean.append("\(index) \(name)") }
             await Task.yield()
@@ -718,13 +723,17 @@ final class Driver {
     /// One try's figure for a gate, in ms, and the span it was taken over.
     typealias Taken = (value: Double, span: Span)
 
-    /// `count` tries, each (`attempt`) giving its gates' figures and spans, by gate. Nil when a try
-    /// could not be taken (`attempt` gave nil, its failure its own to say).
+    /// `count` tries, each (`attempt`) giving its gates' figures and spans, by gate, the reference
+    /// work (``Bench/reference(_:)``) timed on this thread before and after each: the slower of
+    /// the two is how fast the machine ran this thread beside that try. Nil when a try could not
+    /// be taken (`attempt` gave nil, its failure its own to say).
     func tried(_ count: Int, _ attempt: () async -> [String: Taken]?) async -> [String: [Taken]]? {
         _ = mainStacks
         var tries: [String: [Taken]] = [:]
         for _ in 0 ..< count {
+            let before = Bench.reference(references.count)
             guard let figures = await attempt() else { return nil }
+            references.append(max(before, Bench.reference(references.count)) / .milliseconds(1))
             figures.forEach { tries[$0.key, default: []].append($0.value) }
         }
         return tries
@@ -732,8 +741,9 @@ final class Driver {
 
     /// A step's verdicts by ``TimingGate``'s rule: the machine read once over every try of the
     /// step (``MachineReading``), each gate then judged on its tries; a step read starved is kept
-    /// for the run's summary.
-    func judged(_ gates: [TimingGate], _ tries: [String: [Taken]]) -> (verdicts: [TimingGate.Verdict], machine: MachineReading) {
+    /// for the run's summary. `said` is the machine's reading and, judging nothing, how fast it
+    /// ran this thread beside the step's tries (``MachineSpeed``), a row of the figures too.
+    func judged(_ gates: [TimingGate], _ tries: [String: [Taken]]) -> (verdicts: [TimingGate.Verdict], machine: MachineReading, said: String) {
         let spans = gates.flatMap { tries[$0.name]?.map(\.span) ?? [] }, looks = mainStacks.looks
         let whole = (spans.map(\.start).min() ?? .infinity) >= (looks.first?.time ?? -.infinity)
         let machine = MachineReading(MachineShare.idle(in: spans, looks: looks), whole: whole)
@@ -744,14 +754,20 @@ final class Driver {
             figureRows.append([gate.name, String(format: "%.1f", verdict.value), String(format: "%g", gate.budget), gate.mark.map { String(format: "%g", $0) } ?? "",
                                String(format: "%g", gate.ceiling), idle, ours, machine.starved ? "yes" : "no"].joined(separator: "\t"))
         }
-        return (verdicts, machine)
+        let beside = speed.read(references)
+        references = []
+        if let beside, let first = gates.first {
+            figureRows.append(["the reference work beside the tries of \(first.name), its slowest in the run's quietest so far", String(format: "%.2f", beside.slowest), "", "", "", idle, ours,
+                               machine.starved ? "yes" : "no"].joined(separator: "\t"))
+        }
+        return (verdicts, machine, ([machine.said] + [beside?.said].compactMap(\.self)).joined(separator: "; "))
     }
 
     /// A step's line from its gates' verdicts: what missed, then every figure, then how the
     /// machine read over the step.
-    static func line(_ judged: (verdicts: [TimingGate.Verdict], machine: MachineReading), missed more: [String] = []) -> (ok: Bool, said: String) {
+    static func line(_ judged: (verdicts: [TimingGate.Verdict], machine: MachineReading, said: String), missed more: [String] = []) -> (ok: Bool, said: String) {
         let missed = judged.verdicts.compactMap(\.missed) + more
-        let figures = judged.verdicts.map(\.said) + [judged.machine.said]
+        let figures = judged.verdicts.map(\.said) + [judged.said]
         return (missed.isEmpty, (missed.isEmpty ? "within every ceiling; " : "missed: \(missed.joined(separator: "; ")); ") + figures.joined(separator: "; "))
     }
 
