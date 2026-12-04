@@ -312,7 +312,7 @@ import Testing
             [abs(Int(one.red) - Int(other.red)), abs(Int(one.green) - Int(other.green)), abs(Int(one.blue) - Int(other.blue))].max() ?? 0
         }
         let (tile, hover) = (over(look.fillChosen), over(look.fillHover))
-        #expect(apart(tile, look.chrome) >= 2 * apart(hover, look.chrome) - 1 && apart(tile, hover) >= 6, "\(name): the tile \(tile), hover \(hover) and the chrome \(look.chrome) are not a step apart each")
+        #expect(apart(hover, look.chrome) >= 6 && apart(tile, hover) >= 6 && apart(tile, look.chrome) > apart(hover, look.chrome), "\(name): the tile \(tile), hover \(hover) and the chrome \(look.chrome) are not a step apart each")
         for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
             let rail = Rail(look: look)
             rail.userInterfaceLayoutDirection = direction

@@ -5,7 +5,10 @@ import SailLook
 /// The list's frame: the surface in a panel's corners with a hairline. It holds a view at `height`, or
 /// placed by its own constraints with none. Holding the list, it scrolls it with the quiet
 /// scroller: never taller than the rows, it gives way below that to the card's foot, under the
-/// column's own priority and so never holding the window.
+/// column's own priority and so never holding the window. The list it scrolls is cut to the
+/// frame's corner inside its hairline, so a first or last row's fill follows the corner and never
+/// lies on the hairline: the frame cuts its rows once, by the scroller's layer, and no row rounds
+/// itself; a change of look touches nothing of it.
 @MainActor
 final class ListFrame: NSView {
     /// The height of what it holds (the list's rows, the skeleton's); nil, placed by constraints.
@@ -20,6 +23,9 @@ final class ListFrame: NSView {
     /// Below the column's foot (`WorkspacesView.yields`): the frame shrinks before the column runs
     /// past the card.
     static let givesWay = NSLayoutConstraint.Priority(WorkspacesView.yields.rawValue - 10)
+
+    /// The corner of what the frame holds: the frame's, less its hairline.
+    static let inside = Look.Corner.panel - Look.hairline
 
     let scroll: QuietScrollView?
     private var tallest: NSLayoutConstraint?
@@ -42,6 +48,9 @@ final class ListFrame: NSView {
         self.following = following
         super.init(frame: .zero)
         scroll.documentView = list
+        scroll.wantsLayer = true
+        scroll.layer?.cornerRadius = Self.inside
+        scroll.layer?.masksToBounds = true
         addSubview(scroll)
         if following == nil {
             let tallest = heightAnchor.constraint(lessThanOrEqualToConstant: 2)

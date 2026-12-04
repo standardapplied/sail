@@ -61,6 +61,11 @@ public struct Look: Equatable, Sendable {
     /// Under a control while it is pressed, and never at rest: stronger than `fillChosen`, so
     /// pressing a chosen row shows.
     public let fillPressed: Tint
+    /// Under a chosen thing or where you are (the rail's item, a list's row, a question's answer, the
+    /// line a ⌘-click went to): a step over hover and a step under pressed on every ground it
+    /// stands on; neutral, as the accent marks where input goes and the primary action, never what
+    /// is chosen.
+    public let fillChosen: Tint
     /// Under a control or a row while the pointer is over it, and the placeholder shapes drawn
     /// while something loads: Mast's `--surface-hover`.
     public let fillHover: Tint
@@ -84,7 +89,7 @@ public struct Look: Equatable, Sendable {
         textSecondary: Tint(0xF6F1E9, alpha: 0.78), textTertiary: Tint(0xF6F1E9, alpha: 0.55), separator: Tint(0xF6F1E9, alpha: 0.14),
         separatorStrong: Tint(0xF6F1E9, alpha: 0.24), gridLine: Tint(0xF6F1E9, alpha: 0.07), accent: RGB(0xFC4926), accentHover: RGB(0xFF7350),
         accentPressed: RGB(0xE23E1D), onAccent: RGB(0x0A0E11),
-        fillPressed: Tint(0xF6F1E9, alpha: 0.16), fillHover: Tint(0xF6F1E9, alpha: 0.06), focusHalo: Tint(0xFC4926, alpha: 0.55), textSelection: Tint(0xFC4926, alpha: 0.30), error: RGB(0xF2788D), errorHover: RGB(0xD06779),
+        fillPressed: Tint(0xF6F1E9, alpha: 0.12), fillChosen: Tint(0xF6F1E9, alpha: 0.07), fillHover: Tint(0xF6F1E9, alpha: 0.04), focusHalo: Tint(0xFC4926, alpha: 0.55), textSelection: Tint(0xFC4926, alpha: 0.30), error: RGB(0xF2788D), errorHover: RGB(0xD06779),
         errorPressed: RGB(0xB35968), onError: RGB(0x0A0E11),
         warning: RGB(0xD08FA6), success: RGB(0x86B89A), info: RGB(0x7FBFCA), ink: RGB(0xF6F1E9), onInk: RGB(0x0A0E11)
     ).withTerminalInk()
@@ -94,7 +99,7 @@ public struct Look: Equatable, Sendable {
         textSecondary: Tint(0x383E43), textTertiary: Tint(0x6D7277), separator: Tint(0x0E1217, alpha: 0.12), separatorStrong: Tint(0x0E1217, alpha: 0.22),
         gridLine: Tint(0x0E1217, alpha: 0.06), accent: RGB(0xFC4926), accentHover: RGB(0xD73626), accentPressed: RGB(0xB92C1E),
         onAccent: RGB(0xFFFFFF),
-        fillPressed: Tint(0x0E1217, alpha: 0.14), fillHover: Tint(0x0E1217, alpha: 0.05), focusHalo: Tint(0xFC4926, alpha: 0.42),
+        fillPressed: Tint(0x0E1217, alpha: 0.12), fillChosen: Tint(0x0E1217, alpha: 0.07), fillHover: Tint(0x0E1217, alpha: 0.04), focusHalo: Tint(0xFC4926, alpha: 0.42),
         textSelection: Tint(0xFC4926, alpha: 0.20), error: RGB(0xB91C3C), errorHover: RGB(0x9F1834), errorPressed: RGB(0x89152C), onError: RGB(0xFFFFFF), warning: RGB(0x9D4260), success: RGB(0x256E4A),
         info: RGB(0x17646F), ink: RGB(0x0E1217), onInk: RGB(0xF8FAFC)
     ).withTerminalInk()
@@ -146,14 +151,6 @@ public struct Look: Equatable, Sendable {
     /// The user menu's avatar disc: turned over to ink.
     public var menuAvatar: InkMark {
         InkMark(fill: Tint(inverse), ink: Tint(onInverse), edge: nil)
-    }
-
-    /// Under a chosen thing or where you are (the rail's item, a list's row, a question's answer, the
-    /// line a ⌘-click went to): the hover fill's ink at twice its strength, so the tile stands as far
-    /// again over hover as hover over its ground, on the chrome as on the card; neutral, as the
-    /// accent marks where input goes and the primary action, never what is chosen.
-    public var fillChosen: Tint {
-        Tint(fillHover.rgb, alpha: 2 * fillHover.alpha)
     }
 
     /// The rail's user button while its menu is open: outlined in the secondary ink.
