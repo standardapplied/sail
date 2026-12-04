@@ -120,7 +120,7 @@ jobs:
     name: SailKit on macOS
     needs: [changes, host]
     if: needs.changes.outputs.clients == 'true' && !inputs.release
-    runs-on: macos-15
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 20
     defaults:
       run:
@@ -204,7 +204,7 @@ jobs:
     name: SailKit on iOS
     needs: changes
     if: needs.changes.outputs.kit == 'true' && !inputs.release
-    runs-on: macos-15
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 30
     defaults:
       run:
@@ -296,7 +296,7 @@ jobs:
     name: SailPhone on iOS
     needs: changes
     if: needs.changes.outputs.phone == 'true' && !inputs.release
-    runs-on: macos-15
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 30
     defaults:
       run:

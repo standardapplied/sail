@@ -1,0 +1,1 @@
+- **The Mac lanes that hold no secret run on Blacksmith.** SailKit on macOS, SailKit on iOS and SailPhone on iOS move to `blacksmith-6vcpu-macos-15`, beside the darwin sail, so they start without waiting for one of GitHub's Macs; SailApp on macOS, which signs, stays on GitHub. To move one back, change its `runs-on` to `macos-15`.
