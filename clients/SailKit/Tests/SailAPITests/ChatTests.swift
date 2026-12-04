@@ -38,6 +38,19 @@ import Testing
         ])
     }
 
+    /// A chat opened on a model says so first; its harness's list is read whole, each model by the
+    /// name a choice is asked by, and the model chosen from it is asked of its process.
+    @Test func aChatsModelsAndTheOneChosenAreReadFromItsLog() throws {
+        let items = try Endpoint<ChatPage>.chat(modelChat, after: 0).decode(response(try Exchange("chat-items-model"))).items
+        let chosen = try recordedModel()
+        guard case let .models(listed)? = items.first(where: { if case .models = $0.body { true } else { false } })?.body else { Issue.record("no models are listed"); return }
+        #expect(items.first?.body == .modelChanged(.init(model: chosen)))
+        #expect(listed.models.count == 14 && listed.models.contains { $0.name == chosen && $0.label != chosen && $0.resolved != nil })
+        #expect(listed.models.allSatisfy { !$0.name.isEmpty && !$0.label.isEmpty && !$0.clipped })
+        guard case let .modelSet(set)? = items.last?.body else { Issue.record("the log ends with \(String(describing: items.last?.body))"); return }
+        #expect(set.model == chosen && set.by == "dana" && set.request != nil)
+    }
+
     @Test func whatAPersonAnsweredIsReadAsAnswered() throws {
         let items = try Endpoint<ChatPage>.chat(sixthChat, after: 0).decode(response(try Exchange("chat-items-answered"))).items
         func body(_ seq: Int64) -> ChatItem.Body? {
@@ -90,6 +103,11 @@ import Testing
         #expect(bodies[3] == .answered(.init(request: "req-1", decision: .known(.allowAlways), message: nil, answers: nil, by: "dana")))
         #expect(bodies[5] == .session(.init(model: nil, mode: "default", commands: ["compact"], skills: ["review"], clipped: false)))
         #expect(bodies[6] == .modeChanged(.init(mode: "acceptEdits", clipped: false)))
+        #expect(bodies.suffix(3) == [
+            .modelSet(.init(model: "swift", request: "req-2", by: "dana")),
+            .models(.init(models: [.init(name: "swift", label: "Swift 2", about: "Fastest for quick answers", resolved: "swift-2"), .init(name: "deep", label: "deep")])),
+            .modelChanged(.init(model: "swift")),
+        ])
         #expect(bodies[7] == .text(.init(under: nil, text: "Reading the file.", newParagraph: true, clipped: false)))
         #expect(bodies[8] == .text(.init(under: "toolu_sub", text: " and the next.", newParagraph: false, clipped: false)))
         #expect(bodies[15] == .toolDone(.init(under: nil, id: "toolu_cmd", output: "BUILD SUCCESSFUL", failed: false, clipped: false)))
@@ -267,6 +285,7 @@ import Testing
         #expect(try read(.send("and this", chat: fifthChat), "chat-message-queued") == ChatSent(seq: 7, queued: true))
         #expect(try read(.answer(chatRequest(9), chat: sixthChat, with: .allowAlways), "chat-request-allowed-always") == ChatLogged(seq: 7))
         #expect(try read(.setMode("plan", chat: sixthChat), "chat-mode-set") == ChatLogged(seq: 20))
+        #expect(try read(.setModel(try recordedModel(), chat: modelChat), "chat-model-set") == ChatLogged(seq: 6))
         #expect(try read(.interrupt(chat: sixthChat), "chat-stopping") == ChatStopping(stopping: true))
         #expect(try read(.interrupt(chat: sixthChat), "chat-not-stopping") == ChatStopping(stopping: false))
         #expect(try read(.endChat(fifthChat), "chat-ended") == NoContent())

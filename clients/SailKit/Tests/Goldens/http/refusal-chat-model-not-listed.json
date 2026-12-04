@@ -1,0 +1,20 @@
+{
+  "request": {
+    "body": {
+      "model": "not-listed"
+    },
+    "method": "PUT",
+    "path": "/v1/sessions/00000000-0000-7000-8000-000000000025/chat/model"
+  },
+  "response": {
+    "body": {
+      "error": {
+        "code": "invalid_request",
+        "field_errors": [],
+        "message": "model is the name of one of the models this chat lists."
+      },
+      "schema_version": 1
+    },
+    "status": 422
+  }
+}

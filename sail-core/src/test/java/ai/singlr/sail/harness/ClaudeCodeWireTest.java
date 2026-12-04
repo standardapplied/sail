@@ -8,6 +8,7 @@ package ai.singlr.sail.harness;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.engine.LiveChat;
@@ -15,6 +16,7 @@ import ai.singlr.sail.engine.LiveReply;
 import ai.singlr.sail.engine.LiveStream;
 import ai.singlr.sail.engine.Recorded;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -64,7 +66,72 @@ class ClaudeCodeWireTest {
             false,
             List.of()),
         heard("02b-relay-stdio", 103));
-    assertEquals(List.of(), WIRE.opening(), "Claude Code needs no initialize");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> request(String recording, int line) {
+    return (Map<String, Object>) Recorded.parsed(recording, line).get("request");
+  }
+
+  @Test
+  void itOpensByAskingWhatTheSignInMayUseAndListsTheModelsAnswered() {
+    var wire = CHAT.wire(new HarnessChat.Launch("default", null, null));
+
+    assertEquals(
+        List.of(request("17-initialize-models", 1)),
+        wire.opening().stream().map(line -> Recorded.parsed(line).get("request")).toList());
+    var listed = wire.read(Recorded.line("17-initialize-models", 2));
+
+    assertEquals(items("17-initialize-models", 2), listed.items());
+    assertEquals(14, ((ChatItem.Models) listed.items().getFirst()).models().size());
+    assertEquals(List.of(false, false), List.of(listed.began(), listed.stop()));
+    assertEquals(List.of(), listed.replies());
+  }
+
+  @Test
+  void aModelAskedForIsTheChatsOnceClaudeCodeSaysItsRequestDone() {
+    var wire = CHAT.wire(new HarnessChat.Launch("default", null, null));
+    var model = (String) request("17a-set-model", 1).get("model");
+    var done = Recorded.line("17a-set-model", 2);
+
+    assertEquals(List.of(), wire.read(done).items(), "a request it never made changes nothing");
+    assertEquals(LiveChat.setModel("m1", model), wire.model("m1", model));
+    assertEquals(List.of(new ChatItem.ModelChanged(model)), wire.read(done).items());
+    assertEquals(List.of(), wire.read(done).items(), "one request changes the model once");
+  }
+
+  @Test
+  void aModelClaudeCodeRefusesIsSaidInItsOwnWordsAndTheChatStaysOnTheOneBefore() {
+    var wire = CHAT.wire(new HarnessChat.Launch("default", null, null));
+    var model = (String) request("17a-set-model", 3).get("model");
+    wire.model("m2", model);
+
+    var refused = wire.read(Recorded.line("17a-set-model", 4));
+
+    assertEquals(
+        List.of(new ChatItem.Refused("m2", "Model '" + model + "' not found", false)),
+        refused.items());
+    assertEquals(
+        List.of(),
+        wire.read(addressed("17a-set-model", 2, "m2")).items(),
+        "a request it refused never changes the model after");
+  }
+
+  @Test
+  void aRefusedOpeningIsNoWordToThePersonWhoAskedNothing() {
+    var wire = CHAT.wire(new HarnessChat.Launch("default", null, null));
+    var opening = Recorded.parsed(wire.opening().getFirst()).get("request_id");
+
+    assertEquals(
+        HarnessChat.Heard.of(List.of()), wire.read(addressed("17a-set-model", 4, opening)));
+  }
+
+  /** The recorded answer at {@code line} of {@code recording}, as the answer to {@code request}. */
+  @SuppressWarnings("unchecked")
+  private static String addressed(String recording, int line, Object request) {
+    var answer = Recorded.parsed(recording, line);
+    ((Map<String, Object>) answer.get("response")).put("request_id", request);
+    return YamlUtil.dumpJson(answer);
   }
 
   @Test
@@ -109,6 +176,10 @@ class ClaudeCodeWireTest {
         "an image a message carries goes as an image block, before its words");
     assertEquals(LiveChat.interrupt("stop-1"), WIRE.interrupt("stop-1"));
     assertEquals(LiveChat.setMode("mode-1", "plan"), WIRE.mode("mode-1", "plan"));
+    assertEquals(
+        LiveChat.initialize("initialize"),
+        WIRE.opening().getFirst(),
+        "its opening is one request, under an id of its own");
   }
 
   @Test

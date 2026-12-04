@@ -108,6 +108,15 @@ let routeCalls: [String: @Sendable (SailClient) async throws -> Void] = [
 /// The chat sessions and requests the server's chat goldens name.
 let (fifthChat, sixthChat) = ("00000000-0000-7000-8000-000000000005", "00000000-0000-7000-8000-000000000006")
 
+/// The chat opened on a model, and the model the server's golden of that choice names: a model's
+/// name is the harness's, read from what was recorded and written nowhere here.
+let modelChat = "00000000-0000-7000-8000-000000000025"
+
+func recordedModel() throws -> String {
+    let asked = try Goldens.object("http/chat-model-set.json")["request"] as? [String: Any]
+    return try #require((asked?["body"] as? [String: Any])?["model"] as? String)
+}
+
 /// The chat whose message was sent twice under one client id, and whose agent then began a turn itself.
 let sentTwiceChat = "00000000-0000-7000-8000-000000000022"
 
@@ -149,6 +158,10 @@ let chatCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "chat-ended": { _ = try await $0.send(.endChat(fifthChat)) },
     "chat-mode-kept": { _ = try await $0.send(.setMode("acceptEdits", chat: sixthChat)) },
     "chat-mode-set": { _ = try await $0.send(.setMode("plan", chat: sixthChat)) },
+    "chat-opened-on-model": { _ = try await $0.send(.openChat(ChatAgent(harness: "claude-code", mode: "default", model: try recordedModel(), inside: false), workspace: "berth", project: "harbor")) },
+    "chat-model-set": { _ = try await $0.send(.setModel(try recordedModel(), chat: modelChat)) },
+    "chat-items-model": { _ = try await $0.send(.chat(modelChat, after: 0)) },
+    "refusal-chat-model-not-listed": { _ = try await $0.send(.setModel("not-listed", chat: modelChat)) },
     "chat-request-denied": { _ = try await $0.send(.answer(chatRequest(7), chat: sixthChat, with: .deny("use the existing spinner instead"))) },
     "chat-request-allowed-always": { _ = try await $0.send(.answer(chatRequest(9), chat: sixthChat, with: .allowAlways)) },
     "chat-request-allowed": { _ = try await $0.send(.answer(chatRequest(10), chat: sixthChat, with: .allow)) },
@@ -231,6 +244,7 @@ let chatRefusals: [String: ErrorCode] = [
     "refusal-chat-login-not-stored": .loginNotStored,
     "refusal-chat-message-not-found": .notFound,
     "refusal-chat-mode-not-a-chat-mode": .invalidRequest,
+    "refusal-chat-model-not-listed": .invalidRequest,
     "refusal-chat-mode-not-offered": .invalidRequest,
     "refusal-chat-mode-not-yours": .notFound,
     "refusal-chat-mode-turn-open": .turnOpen,

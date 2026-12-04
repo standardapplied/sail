@@ -98,22 +98,25 @@ final class ChatLaunch {
   }
 
   /**
-   * Admits the caller's chat with {@code harness} in {@code mode} in their workspace {@code
-   * workspace} of {@code project}, signed in with their stored login or, {@code inside}, the
-   * harness's own there: only a harness with a chat form, in one of its chat modes, inside only
-   * where its chat signs in inside, and as a pty agent start of it is admitted; one with no chat
-   * form is sent to a terminal only on a runner with a terminal door ({@code terminal}). Returns
-   * the caller's FDE id, the chat's opener.
+   * Admits the caller's chat with {@code harness} in {@code mode}, on {@code model} (null for the
+   * harness's own, else a model's name a launch may pass on) in their workspace {@code workspace}
+   * of {@code project}, signed in with their stored login or, {@code inside}, the harness's own
+   * there: only a harness with a chat form, in one of its chat modes, inside only where its chat
+   * signs in inside, and as a pty agent start of it is admitted; one with no chat form is sent to a
+   * terminal only on a runner with a terminal door ({@code terminal}). Returns the caller's FDE id,
+   * the chat's opener.
    */
   String admit(
       String project,
       String workspace,
       String harness,
       String mode,
+      String model,
       boolean inside,
       boolean terminal) {
     var agent = harnesses.apply(Strings.requireNonBlank(harness, "harness"));
     Harness.Mode.named(form(agent, inside, terminal).modes(), mode, agent.displayName());
+    new HarnessChat.Launch(mode, model, null);
     var person = person();
     act(() -> doors.admitWorkspace(project, workspace, person));
     ask(
@@ -157,15 +160,16 @@ final class ChatLaunch {
   /**
    * Starts the process for {@code chat}, as its opener: admitted and signed in as a pty agent start
    * is, its workspace entered (started when stopped), resuming the conversation the harness last
-   * named, in the mode it last said, and signed in inside only while its chat form still signs in
-   * inside, as at its open. Whatever process its pid file names is halted first ({@link #halted}),
-   * however the last one's client ended, and the start refused while it is not proved gone: one
-   * conversation, one process. {@code launched} is told {@code true} as the process is about to
-   * start, and {@code false} when it then did not, or that {@code true} failed; nothing after the
-   * start can fail it, so a process that started is always held. A start has no request to say
-   * whether this runner has a terminal door, so a harness that lost its chat form is sent nowhere.
+   * named, in the mode it last said, on {@code model} (the person's choice, null for the harness's
+   * own), and signed in inside only while its chat form still signs in inside, as at its open.
+   * Whatever process its pid file names is halted first ({@link #halted}), however the last one's
+   * client ended, and the start refused while it is not proved gone: one conversation, one process.
+   * {@code launched} is told {@code true} as the process is about to start, and {@code false} when
+   * it then did not, or that {@code true} failed; nothing after the start can fail it, so a process
+   * that started is always held. A start has no request to say whether this runner has a terminal
+   * door, so a harness that lost its chat form is sent nowhere.
    */
-  Started start(ChatStore.Chat chat, Consumer<Boolean> launched) {
+  Started start(ChatStore.Chat chat, String model, Consumer<Boolean> launched) {
     var harness = harnesses.apply(chat.harness());
     var form = form(harness, chat.inside(), false);
     var person = person();
@@ -203,7 +207,7 @@ final class ChatLaunch {
       attachments.folder(chat.id());
       var launch =
           new HarnessChat.Launch(
-              chat.mode(), null, chat.conversation(), AgentUnit.dropsDir(chat.id()));
+              chat.mode(), model, chat.conversation(), AgentUnit.dropsDir(chat.id()));
       var wire = form.wire(launch);
       return new Started(
           processes.start(

@@ -236,5 +236,10 @@ final class RpcChat implements HarnessChat {
     public String mode(String id, String mode) {
       return request(id, "mode", object("session", session, "mode", mode));
     }
+
+    @Override
+    public String model(String id, String model) {
+      return request(id, "model", object("session", session, "model", model));
+    }
   }
 }

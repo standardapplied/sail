@@ -7,6 +7,7 @@ package ai.singlr.sail.api;
 
 import ai.singlr.sail.common.Ids;
 import ai.singlr.sail.common.Strings;
+import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.ChatWire;
 import ai.singlr.sail.store.ChatStore;
 import java.time.Duration;
@@ -153,19 +154,22 @@ public final class ChatHost implements AutoCloseable {
 
   /**
    * Opens a chat with {@code harness} in the caller's workspace {@code workspace} of {@code
-   * project}, in {@code mode}, signed in with their stored login or, {@code inside}, with the
+   * project}, in {@code mode}, on {@code model} when the person chose one for the harness before
+   * (null for the harness's own), signed in with their stored login or, {@code inside}, with the
    * harness's own sign-in there: refused as a pty agent start of it is, word for word, and a
    * harness with no chat sent to a terminal only on a runner with a terminal door ({@code
-   * terminal}). No process starts until a message is sent.
+   * terminal}). No process starts until a message is sent. The chat and its model are two writes:
+   * one whose model could not be logged fails the open and stands, on the harness's own model.
    */
   public Opened open(
       String project,
       String workspace,
       String harness,
       String mode,
+      String model,
       boolean inside,
       boolean terminal) {
-    var opener = launch.admit(project, workspace, harness, mode, inside, terminal);
+    var opener = launch.admit(project, workspace, harness, mode, model, inside, terminal);
     var session = Ids.newId().toString();
     store.open(
         new ChatStore.Chat(
@@ -182,6 +186,9 @@ public final class ChatHost implements AutoCloseable {
             0,
             timing.clock().get(),
             null));
+    if (model != null) {
+      log(session).log(new ChatItem.ModelChanged(model));
+    }
     return new Opened(session);
   }
 
@@ -448,6 +455,7 @@ public final class ChatHost implements AutoCloseable {
     var started =
         launch.start(
             chat,
+            log.model(),
             launched -> {
               if (launched) {
                 log.cut(RESTARTED);

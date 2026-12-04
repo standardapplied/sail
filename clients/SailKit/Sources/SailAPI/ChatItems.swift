@@ -5,8 +5,11 @@ import Foundation
 public enum ChatItemType: String, CaseIterable, Sendable {
     case message, delivered, told, answered
     case modeSet = "mode_set"
+    case modelSet = "model_set"
     case session
     case modeChanged = "mode_changed"
+    case models
+    case modelChanged = "model_changed"
     case text, tool
     case toolDone = "tool_done"
     case permission, question, plan, withdrawn, retrying, compacted, interrupted, refused, unreadable
@@ -61,8 +64,11 @@ public struct ChatItem: Decodable, Equatable, Sendable {
         case told(Told)
         case answered(Answered)
         case modeSet(ModeSet)
+        case modelSet(ModelSet)
         case session(Session)
         case modeChanged(ModeChanged)
+        case models(Models)
+        case modelChanged(ModelChanged)
         case text(Text)
         case tool(Tool)
         case toolDone(ToolDone)
@@ -117,8 +123,11 @@ public struct ChatItem: Decodable, Equatable, Sendable {
         case .told: .told(try Told(from: decoder))
         case .answered: .answered(try Answered(from: decoder))
         case .modeSet: .modeSet(try ModeSet(from: decoder))
+        case .modelSet: .modelSet(try ModelSet(from: decoder))
         case .session: .session(try Session(from: decoder))
         case .modeChanged: .modeChanged(try ModeChanged(from: decoder))
+        case .models: .models(try Models(from: decoder))
+        case .modelChanged: .modelChanged(try ModelChanged(from: decoder))
         case .text: .text(try Text(from: decoder))
         case .tool: .tool(try Tool(from: decoder))
         case .toolDone: .toolDone(try ToolDone(from: decoder))
@@ -199,6 +208,44 @@ extension ChatItem {
         public let mode: String
         public let request: String?
         public let by: String
+    }
+
+    /// `by` chose `model` for the chat, one its harness listed, asked of its process as `request`,
+    /// or, with none to ask, kept for the next one.
+    public struct ModelSet: Decodable, Equatable, Sendable {
+        public let model: String
+        public let request: String?
+        public let by: String
+    }
+
+    /// One model a person may choose: the harness's `name` for it, which a choice is asked by, what
+    /// a person reads it as, what the harness says of it, and the model it stands for where its
+    /// name is another's, which is how a ``Session`` names the model answering.
+    public struct Model: Codable, Equatable, Sendable {
+        public let name: String
+        public let label: String
+        public let about: String?
+        public let resolved: String?
+        public let clipped: Bool
+
+        public init(name: String, label: String, about: String? = nil, resolved: String? = nil, clipped: Bool = false) {
+            self.name = name
+            self.label = label
+            self.about = about
+            self.resolved = resolved
+            self.clipped = clipped
+        }
+    }
+
+    /// The models the chat's sign-in may use, as its harness lists them: said only by a harness
+    /// that has models to choose.
+    public struct Models: Decodable, Equatable, Sendable {
+        public let models: [Model]
+    }
+
+    /// The chat answers on `model` from its next turn, by the name its harness lists it as.
+    public struct ModelChanged: Decodable, Equatable, Sendable {
+        public let model: String
     }
 
     /// The conversation took a turn: its model and mode where the harness says, and the commands and

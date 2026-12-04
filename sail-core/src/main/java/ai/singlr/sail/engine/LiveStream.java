@@ -199,6 +199,13 @@ public final class LiveStream {
     record Unreadable(String requestId, boolean tooLarge) implements Step {}
 
     /**
+     * The harness did what the host asked of it as {@code requestId} ({@code control_response} that
+     * is a success; null when it names no request the host could have made) and answered {@code
+     * response}, empty when it answered nothing.
+     */
+    record Done(String requestId, Map<String, Object> response) implements Step {}
+
+    /**
      * A line this reader does not read: of {@code type}, empty for a line that names none, and a
      * {@code system} line or a request of the host other than {@code can_use_tool} named with its
      * subtype ({@code system/task_started}, {@code control_request/elicitation}).
@@ -301,7 +308,7 @@ public final class LiveStream {
         case "control_response" -> {
           var response = map(event.get("response"));
           yield SUCCESS.equals(response.get("subtype"))
-              ? new Step.Other(type)
+              ? new Step.Done(safeId(response.get("request_id")), map(response.get("response")))
               : new Step.Shown(
                   new ChatItem.Refused(
                       safeId(response.get("request_id")),

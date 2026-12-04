@@ -183,6 +183,39 @@ public sealed interface ChatItem {
   }
 
   /**
+   * One model a person may choose for a chat: the harness's own {@code name} for it, which is what
+   * a choice of it is asked by, what a person reads it as ({@code label}), what the harness says of
+   * it ({@code about}, null for nothing) and the model it stands for where its name is another's
+   * ({@code resolved}, null when the harness does not say), which is how a {@link Session} names
+   * the model answering.
+   */
+  record Model(String name, String label, String about, String resolved, boolean clipped) {
+    public Model {
+      clipped |=
+          cut(label, SUMMARY_CODE_POINTS)
+              || cut(about, SUMMARY_CODE_POINTS)
+              || cut(resolved, NAME_CODE_POINTS);
+      label = clip(label, SUMMARY_CODE_POINTS);
+      about = clip(about, SUMMARY_CODE_POINTS);
+      resolved = clip(resolved, NAME_CODE_POINTS);
+    }
+  }
+
+  /**
+   * The models the chat's sign-in may use, as its harness lists them, in its order: said by a
+   * harness that has models to choose, and by no other, so a chat with none of these offers no
+   * choice. A person's choice is taken only from the last of these the chat was given.
+   */
+  record Models(List<Model> models) implements ChatItem {
+    public Models {
+      models = List.copyOf(models);
+    }
+  }
+
+  /** The chat answers on {@code model} from its next turn, by the name its harness lists it as. */
+  record ModelChanged(String model) implements ChatItem {}
+
+  /**
    * The agent's text: a fragment of what it is saying, appended to what it said before, or, when
    * {@code newParagraph}, the start of a new paragraph, which a block said whole is. A subagent's
    * text can arrive after its turn ended, before the turn the harness starts itself.

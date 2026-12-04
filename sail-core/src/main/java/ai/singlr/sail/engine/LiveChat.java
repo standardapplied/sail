@@ -24,6 +24,9 @@ import java.util.Objects;
  */
 public final class LiveChat {
 
+  /** The most models a chat lists: a harness that names more is read to here. */
+  public static final int MODELS = 64;
+
   private LiveChat() {}
 
   /**
@@ -67,8 +70,40 @@ public final class LiveChat {
               ? List.of()
               : List.of(new ChatItem.ModeChanged(status.mode(), false));
       case Step.Result result -> ended(result);
+      case Step.Done done -> models(done.response().get("models"));
       case Step.Working _, Step.Other _ -> List.of();
     };
+  }
+
+  /**
+   * The models {@code listed} names (Claude Code's answer to {@code initialize}), none when it
+   * lists none: at most {@link #MODELS} of them, each by the name a choice of it is asked by
+   * ({@code value}), which only one a launch may pass on is, so a choice is never one the harness
+   * would read as an option; read as its {@code displayName}, or its name where it gives none.
+   */
+  private static List<ChatItem> models(Object listed) {
+    var models =
+        (listed instanceof List<?> all ? all : List.of())
+            .stream()
+                .filter(Map.class::isInstance)
+                .map(Map.class::cast)
+                .filter(
+                    model ->
+                        model.get("value") instanceof String name
+                            && HarnessChat.Launch.isModel(name))
+                .limit(MODELS)
+                .map(
+                    model ->
+                        new ChatItem.Model(
+                            (String) model.get("value"),
+                            model.get("displayName") instanceof String label
+                                ? label
+                                : (String) model.get("value"),
+                            model.get("description") instanceof String about ? about : null,
+                            model.get("resolvedModel") instanceof String resolved ? resolved : null,
+                            false))
+                .toList();
+    return models.isEmpty() ? List.of() : List.of(new ChatItem.Models(models));
   }
 
   /**
@@ -216,6 +251,27 @@ public final class LiveChat {
         requestId,
         LiveStream.ordered(
             "subtype", "set_permission_mode", "mode", Strings.requireNonBlank(mode, "mode")));
+  }
+
+  /**
+   * Asks Claude Code what a client of its streaming mode is told at the start, the models the
+   * sign-in may use among it ({@link ChatItem.Models}): answered at once, before any turn (2.1.335,
+   * recorded).
+   */
+  public static String initialize(String requestId) {
+    return ask(requestId, LiveStream.ordered("subtype", "initialize"));
+  }
+
+  /**
+   * Puts the session on {@code model}, one it listed, from its next turn, in the same process and
+   * conversation; Claude Code answers {@code requestId} done ({@link Step.Done}), and a model it
+   * refuses is a {@link ChatItem.Refused} naming it, the model before staying (2.1.335, recorded).
+   */
+  public static String setModel(String requestId, String model) {
+    return ask(
+        requestId,
+        LiveStream.ordered(
+            "subtype", "set_model", "model", Strings.requireNonBlank(model, "model")));
   }
 
   private static String respond(String requestId, Map<String, Object> response) {

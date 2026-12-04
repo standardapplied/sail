@@ -1,0 +1,237 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/v1/sessions/00000000-0000-7000-8000-000000000025/chat?after=0"
+  },
+  "response": {
+    "body": {
+      "ended": false,
+      "items": [
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "model": "haiku",
+          "seq": 1,
+          "type": "model_changed"
+        },
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "queued": false,
+          "seq": 2,
+          "text": "hi",
+          "type": "message"
+        },
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "models": [
+            {
+              "about": "Opus 5.5 · Best for everyday, complex tasks",
+              "clipped": false,
+              "label": "Default (recommended)",
+              "name": "default",
+              "resolved": "claude-opus-5-5"
+            },
+            {
+              "about": "For complex work and everyday tasks",
+              "clipped": false,
+              "label": "Opus 5.5",
+              "name": "opus",
+              "resolved": "claude-opus-5-5"
+            },
+            {
+              "about": "For your toughest challenges",
+              "clipped": false,
+              "label": "Fable 5.2",
+              "name": "fable",
+              "resolved": "claude-fable-5-2"
+            },
+            {
+              "about": "Most efficient for simpler tasks",
+              "clipped": false,
+              "label": "Sonnet 5.5",
+              "name": "sonnet",
+              "resolved": "claude-sonnet-5-5"
+            },
+            {
+              "about": "Fastest for quick answers",
+              "clipped": false,
+              "label": "Haiku 5.5",
+              "name": "haiku",
+              "resolved": "claude-haiku-5-5"
+            },
+            {
+              "about": "Most capable for your hardest and longest-running tasks",
+              "clipped": false,
+              "label": "Fable 5.1",
+              "name": "claude-fable-5-1",
+              "resolved": "claude-fable-5-1"
+            },
+            {
+              "about": "Fastest for quick answers",
+              "clipped": false,
+              "label": "Haiku 4.5",
+              "name": "claude-haiku-4-5-20251001",
+              "resolved": "claude-haiku-4-5-20251001"
+            },
+            {
+              "about": "Efficient for routine tasks",
+              "clipped": false,
+              "label": "Sonnet 5",
+              "name": "claude-sonnet-5",
+              "resolved": "claude-sonnet-5"
+            },
+            {
+              "about": "Best for everyday, complex tasks",
+              "clipped": false,
+              "label": "Opus 5",
+              "name": "claude-opus-5",
+              "resolved": "claude-opus-5"
+            },
+            {
+              "about": "Most capable for your hardest and longest-running tasks",
+              "clipped": false,
+              "label": "Fable 5",
+              "name": "claude-fable-5",
+              "resolved": "claude-fable-5"
+            },
+            {
+              "about": "Best for everyday, complex tasks",
+              "clipped": false,
+              "label": "Opus 4.8",
+              "name": "claude-opus-4-8",
+              "resolved": "claude-opus-4-8"
+            },
+            {
+              "about": "Best for everyday, complex tasks",
+              "clipped": false,
+              "label": "Opus 4.7",
+              "name": "claude-opus-4-7",
+              "resolved": "claude-opus-4-7"
+            },
+            {
+              "about": "Best for everyday, complex tasks",
+              "clipped": false,
+              "label": "Opus 4.6",
+              "name": "claude-opus-4-6",
+              "resolved": "claude-opus-4-6"
+            },
+            {
+              "about": "Efficient for routine tasks",
+              "clipped": false,
+              "label": "Sonnet 4.6",
+              "name": "claude-sonnet-4-6",
+              "resolved": "claude-sonnet-4-6"
+            }
+          ],
+          "seq": 3,
+          "type": "models"
+        },
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "clipped": false,
+          "commands": [
+            "sail-portal",
+            "spec-board",
+            "deep-research",
+            "design",
+            "design-sync",
+            "dataviz",
+            "update-config",
+            "verify",
+            "debug",
+            "code-review",
+            "simplify",
+            "batch",
+            "fewer-permission-prompts",
+            "doctor",
+            "claude-approvals",
+            "loop",
+            "claude-api",
+            "workflow-authoring",
+            "run",
+            "run-skill-generator",
+            "plugin-authoring",
+            "advisor",
+            "agents",
+            "auto-mode-setup",
+            "autocompact",
+            "clear",
+            "color",
+            "compact",
+            "config",
+            "output-style",
+            "context",
+            "effort",
+            "fast",
+            "focus",
+            "heapdump",
+            "init",
+            "mcp",
+            "import",
+            "model",
+            "__remote-workflow",
+            "workflow-launch-exec",
+            "reload-plugins",
+            "reload-skills",
+            "rename",
+            "security-review",
+            "usage",
+            "insights",
+            "recap",
+            "skill-doctor",
+            "goal",
+            "design-consent",
+            "design-revoke",
+            "list-agents",
+            "team-onboarding"
+          ],
+          "mode": "default",
+          "model": "claude-haiku-5-5",
+          "seq": 4,
+          "skills": [
+            "sail-portal",
+            "spec-board",
+            "deep-research",
+            "design",
+            "design-sync",
+            "dataviz",
+            "update-config",
+            "verify",
+            "debug",
+            "code-review",
+            "simplify",
+            "batch",
+            "fewer-permission-prompts",
+            "doctor",
+            "claude-approvals",
+            "loop",
+            "claude-api",
+            "workflow-authoring",
+            "run",
+            "run-skill-generator",
+            "plugin-authoring"
+          ],
+          "type": "session"
+        },
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "cost_usd": 3.01485E-4,
+          "duration_ms": 940,
+          "seq": 5,
+          "tokens_in": 23708,
+          "tokens_out": 86,
+          "type": "turn_ended"
+        },
+        {
+          "at": "2026-11-11T09:00:00.656Z",
+          "by": "dana",
+          "model": "haiku",
+          "request": "00000000-0000-7000-8000-000000000026",
+          "seq": 6,
+          "type": "model_set"
+        }
+      ],
+      "schema_version": 1
+    },
+    "status": 200
+  }
+}

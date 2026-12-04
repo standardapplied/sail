@@ -28,8 +28,10 @@ import java.util.regex.Pattern;
  * Edits freely), {@code probe3/claude/<recording>.jsonl} (the third: Asks first launched as {@code
  * manual}, and the refusals of the room lane's read-deny rules) or {@code
  * probe4/claude/<recording>.jsonl} (the fourth: what a read-deny rule stops, technique by
- * technique), its {@code msg} as it went over the pipe, or for a recording's first line the {@code
- * argv} it ran and the probe's {@code note}.
+ * technique), or, for {@code 17} and {@code 17a}, a line of the model probe of 2026-12-04 against
+ * 2.1.335 (its {@code initialize} and its answer, whose account, pid, commands and agents, this
+ * box's own, are emptied; a model set and one refused), its {@code msg} as it went over the pipe,
+ * or for a recording's first line the {@code argv} it ran and the probe's {@code note}.
  */
 public final class Recorded {
 

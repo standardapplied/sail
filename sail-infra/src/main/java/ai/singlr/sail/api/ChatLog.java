@@ -43,6 +43,10 @@ final class ChatLog {
   private static final String PERMISSION = ChatWire.kind(ChatItem.Permission.class);
   private static final String QUESTION = ChatWire.kind(ChatItem.Question.class);
   private static final String PLAN = ChatWire.kind(ChatItem.Plan.class);
+  private static final String MODELS = ChatWire.kind(ChatItem.Models.class);
+  private static final String MODEL_CHANGED = ChatWire.kind(ChatItem.ModelChanged.class);
+
+  private final ModelsAsked modelsAsked = new ModelsAsked();
 
   /** The kinds a request is asked as: every {@link ChatItem.Request}. */
   private static final List<String> ASKED = List.of(PERMISSION, QUESTION, PLAN);
@@ -95,9 +99,15 @@ final class ChatLog {
 
   /**
    * Logs {@code entry}, the text of one block gathered for a {@link LiveMembers#DELTA_WINDOW}
-   * first; returns the number it was logged as, 0 for text still being gathered.
+   * first; returns the number it was logged as, 0 for text still being gathered and for the models
+   * its harness lists again unchanged, which it says at every start of its process and the log says
+   * once.
    */
   synchronized long log(Record entry) {
+    if (entry instanceof ChatItem.Models models && lists(models)) {
+      return 0;
+    }
+    modelsAsked.heard(entry);
     var now = timing.clock().get();
     if (entry instanceof ChatItem.Text text
         && pending != null
@@ -161,6 +171,48 @@ final class ChatLog {
         session,
         conversation != null && Harness.isSafeSessionId(conversation) ? conversation : null,
         mode);
+  }
+
+  /**
+   * The names of the models the chat's harness last listed for it, none when it listed none: the
+   * only ones a person's choice is taken from.
+   */
+  List<String> models() {
+    return store
+        .last(session, MODELS)
+        .map(listed -> fields(listed).get("models"))
+        .map(List.class::cast)
+        .orElse(List.of())
+        .stream()
+        .map(model -> (String) ((Map<?, ?>) model).get("name"))
+        .toList();
+  }
+
+  /**
+   * The process this log is of ended: the model asked of it last that it neither took nor refused
+   * is the chat's, said so, as one asked of no process is.
+   */
+  synchronized void processEnded() {
+    modelsAsked.unanswered().ifPresent(model -> log(new ChatItem.ModelChanged(model)));
+  }
+
+  /** Whether {@code models} is what the chat's harness last listed for it. */
+  private boolean lists(ChatItem.Models models) {
+    return store
+        .last(session, MODELS)
+        .filter(listed -> listed.payload().equals(YamlUtil.dumpJson(ChatWire.fields(models))))
+        .isPresent();
+  }
+
+  /**
+   * The model the chat is on by its person's choice, which its next process starts on: the one it
+   * was opened on or its harness last took, or null while no one chose.
+   */
+  String model() {
+    return store
+        .last(session, MODEL_CHANGED)
+        .map(changed -> (String) fields(changed).get("model"))
+        .orElse(null);
   }
 
   /**

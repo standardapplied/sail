@@ -223,7 +223,7 @@ final class ChatBench implements AutoCloseable {
 
   /** Sam's chat with Claude Code in his workspace, asking first. */
   String samsChat() {
-    return as("sam", () -> host.open("acme", "try", "claude-code", "default", false, true))
+    return as("sam", () -> host.open("acme", "try", "claude-code", "default", null, false, true))
         .session();
   }
 

@@ -6,17 +6,22 @@
 package ai.singlr.sail.engine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ChatItem.Asked;
 import ai.singlr.sail.engine.ChatItem.Choice;
 import ai.singlr.sail.engine.ChatItem.TurnEnded;
 import ai.singlr.sail.engine.LiveStream.Step;
 import ai.singlr.sail.engine.LiveStream.ToolCall;
 import ai.singlr.sail.engine.LiveStream.ToolResult;
+import ai.singlr.sail.harness.HarnessChat;
+import ai.singlr.sail.harness.Harnesses;
 import ai.singlr.sail.harness.LoginOutcome;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -25,6 +30,8 @@ import org.junit.jupiter.api.Test;
  * kept, never fatal.
  */
 class LiveStreamChatTest {
+
+  private static final HarnessChat CLAUDE_CODE = Harnesses.of("claude-code").chat().orElseThrow();
 
   private static Step read(String recording, int line) {
     return LiveStream.read(Recorded.line(recording, line));
@@ -143,11 +150,97 @@ class LiveStreamChatTest {
         read("04a-cancel-request-by-interrupt", 20));
   }
 
+  @SuppressWarnings("unchecked")
+  private static List<Map<String, Object>> listed(Map<String, Object> answer) {
+    var response = (Map<String, Object>) answer.get("response");
+    return (List<Map<String, Object>>)
+        ((Map<String, Object>) response.get("response")).get("models");
+  }
+
+  /** The recorded answer to {@code initialize}, its models changed by {@code change}. */
+  private static Step initialized(Consumer<List<Map<String, Object>>> change) {
+    var answer = Recorded.parsed("17-initialize-models", 2);
+    change.accept(listed(answer));
+    return LiveStream.read(YamlUtil.dumpJson(answer));
+  }
+
+  private static List<ChatItem.Model> models(Step step) {
+    return ((ChatItem.Models) LiveChat.items(step, CLAUDE_CODE).getFirst()).models();
+  }
+
+  @Test
+  void theAnswerToInitializeListsTheModelsTheSignInMayUseInItsOrder() {
+    var recorded = listed(Recorded.parsed("17-initialize-models", 2));
+
+    var models = models(read("17-initialize-models", 2));
+
+    assertEquals(
+        recorded.stream()
+            .map(
+                model ->
+                    new ChatItem.Model(
+                        (String) model.get("value"),
+                        (String) model.get("displayName"),
+                        (String) model.get("description"),
+                        (String) model.get("resolvedModel"),
+                        false))
+            .toList(),
+        models);
+    assertEquals(14, models.size());
+  }
+
+  @Test
+  void aModelIsListedOnlyByANameALaunchMayPassOn() {
+    var recorded = listed(Recorded.parsed("17-initialize-models", 2));
+    var first = (String) recorded.getFirst().get("value");
+    var second = (String) recorded.get(1).get("value");
+
+    var unsafe =
+        models(
+            initialized(
+                models -> {
+                  models.get(0).put("value", "--" + first);
+                  models.get(2).put("value", "x".repeat(LiveStream.NAME_CODE_POINTS + 1));
+                  models.get(3).put("value", 7);
+                  models.set(4, null);
+                }));
+    var unnamed = models(initialized(models -> models.get(1).remove("displayName")));
+
+    assertEquals(recorded.size() - 4, unsafe.size());
+    assertEquals(second, unsafe.getFirst().name());
+    assertEquals(second, unnamed.get(1).label(), "one given no name to read is read by its own");
+  }
+
+  @Test
+  void aListOfModelsIsReadToItsBoundAndAnAnswerListingNoneIsOnlyDone() {
+    var many =
+        models(
+            initialized(
+                models -> {
+                  var one = models.getFirst();
+                  for (var more = models.size(); more <= LiveChat.MODELS; more++) {
+                    models.add(one);
+                  }
+                }));
+
+    assertEquals(LiveChat.MODELS, many.size());
+    assertEquals(List.of(), LiveChat.items(initialized(List::clear), CLAUDE_CODE));
+    assertEquals(
+        List.of(),
+        LiveChat.items(new Step.Done("i1", Map.of("models", "none")), CLAUDE_CODE),
+        "what is no list lists none");
+    var unnamed = Recorded.parsed("17a-set-model", 2);
+    ((Map<?, ?>) unnamed.get("response")).remove("request_id");
+    assertNull(
+        ((Step.Done) LiveStream.read(YamlUtil.dumpJson(unnamed))).requestId(),
+        "an answer naming no request is no request's");
+  }
+
   @Test
   void anAnswerToTheHostsRequestIsReadAndARefusalIsShown() {
     assertEquals(
-        new Step.Other("control_response"),
-        read("04b-set-permission-mode-and-background-task", 78));
+        "mode-1",
+        ((Step.Done) read("04b-set-permission-mode-and-background-task", 78)).requestId());
     assertEquals(
         new Step.Shown(
             new ChatItem.Refused(
@@ -158,8 +251,11 @@ class LiveStreamChatTest {
         read("02c-set-mode-bypass-from-default", 15),
         "a switch Claude Code refuses, with its code and no response (probe 2)");
     assertEquals(
-        new Step.Other("control_response"), read("02d-set-mode-bypass-with-allow-dangerously", 15));
-    assertEquals(new Step.Other("control_response"), read("04a-cancel-request-by-interrupt", 21));
+        new Step.Done("mode-bypass", Map.of("mode", "bypassPermissions")),
+        read("02d-set-mode-bypass-with-allow-dangerously", 15));
+    assertEquals(
+        new Step.Done("int-1", Map.of("still_queued", List.of())),
+        read("04a-cancel-request-by-interrupt", 21));
     assertEquals(
         new Step.Shown(new ChatItem.Refused("mode-2", "Cannot set permission mode", false)),
         LiveStream.read(
@@ -444,7 +540,6 @@ class LiveStreamChatTest {
   void aRecordedLineTheReaderDoesNotReadIsKeptNamingItsType() {
     assertEquals(new Step.Other("system/task_started"), read("04d-interrupt-while-tool-runs", 24));
     assertEquals(new Step.Other("system/ui_invalidate"), read("08c-bare-no-key", 3));
-    assertEquals(new Step.Other("control_response"), read("04a-cancel-request-by-interrupt", 21));
     assertEquals(
         new Step.Other("user"),
         read("04a-cancel-request-by-interrupt", 23),

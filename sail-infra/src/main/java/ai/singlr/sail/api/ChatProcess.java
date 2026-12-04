@@ -359,6 +359,29 @@ final class ChatProcess {
   }
 
   /**
+   * Puts the process on {@code model}, the person {@code by}'s choice among those its harness
+   * listed, between turns: logged, then asked of the harness under an id of its own, which its
+   * answer names; one that takes no line starts its next process on it, as does one that ends
+   * before it answered ({@link #finished}). Returns the seq it was logged as.
+   *
+   * @throws ApiException {@code turnOpen} while a turn is open
+   */
+  synchronized long setModel(String model, String by, ApiException turnOpen) {
+    if (this.turnOpen) {
+      throw turnOpen;
+    }
+    if (!writable()) {
+      var seq = log.log(new ChatWire.ModelSet(model, null, by));
+      log.log(new ChatItem.ModelChanged(model));
+      return seq;
+    }
+    var request = Ids.newId().toString();
+    var seq = log.log(new ChatWire.ModelSet(model, request, by));
+    hand(wire.model(request, model), broken, NOTHING, NOTHING);
+    return seq;
+  }
+
+  /**
    * Hands the oldest message waiting to the process, its turn opened by its {@code delivered}; one
    * whose {@code delivered} cannot be logged is never written, and the process begins its end
    * ({@link ChatEnd#breakOff}), so the message goes to the next process, or waits, said so, for the
@@ -505,8 +528,10 @@ final class ChatProcess {
   /**
    * The reading is done, however it stopped: the process takes no message from then on; one whose
    * exit is not then known is ended as any is, its stdin closed and signalled, so none outlives its
-   * reader; what it was handed is told, within the writer's patience; a turn it left open is cut,
-   * said why; and the host is told before the process is over, so an end waited for is done.
+   * reader; what it was handed is told, within the writer's patience; the last model asked of it
+   * that it neither took nor refused is the chat's, so the next process starts on what the person
+   * was last shown; a turn it left open is cut, said why; and the host is told before the process
+   * is over, so an end waited for is done.
    */
   private void finished() {
     synchronized (this) {
@@ -519,6 +544,7 @@ final class ChatProcess {
       synchronized (this) {
         try {
           log.flush();
+          log.processEnded();
           if (turnOpen) {
             log.cut(end.why(exit));
           }

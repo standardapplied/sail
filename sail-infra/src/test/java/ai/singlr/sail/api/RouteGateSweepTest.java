@@ -169,6 +169,7 @@ class RouteGateSweepTest {
               "POST /v1/sessions/{session}/chat/requests/{request} decides ENTER_WORKSPACE",
               "POST /v1/sessions/{session}/chat:interrupt decides ENTER_WORKSPACE",
               "PUT /v1/sessions/{session}/chat/mode decides ENTER_WORKSPACE",
+              "PUT /v1/sessions/{session}/chat/model decides ENTER_WORKSPACE",
               "* /v1/sessions/{rest...} serves nothing",
               "GET /v1/runs reads in scope",
               "GET /v1/runs/{run} reads in scope",

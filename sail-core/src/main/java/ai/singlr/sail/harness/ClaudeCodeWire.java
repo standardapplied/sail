@@ -5,22 +5,33 @@
 
 package ai.singlr.sail.harness;
 
+import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.LiveChat;
 import ai.singlr.sail.engine.LiveReply;
 import ai.singlr.sail.engine.LiveStream;
 import ai.singlr.sail.engine.LiveStream.Step;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Claude Code's side of a chat process's pipes: its streaming mode as {@link LiveStream} reads it,
- * and the lines {@link LiveChat} and {@link LiveReply} write it. It opens with nothing, since
- * Claude Code needs no {@code initialize}; a turn begins at each {@code init} it says, and ends at
- * its {@code result}; a request it cannot be shown whole is refused at once, or, naming no id to
- * refuse, stops its turn.
+ * and the lines {@link LiveChat} and {@link LiveReply} write it. It opens by asking what Claude
+ * Code tells a client at the start ({@code initialize}), which lists the models the sign-in may
+ * use, and whose refusal is no word to the person, who asked nothing; a model asked for is the
+ * chat's once Claude Code says that request done, and never once it refused it; a turn begins at
+ * each {@code init} it says, and ends at its {@code result}; a request it cannot be shown whole is
+ * refused at once, or, naming no id to refuse, stops its turn.
  */
 final class ClaudeCodeWire implements HarnessChat.Wire {
 
+  /** The id its opening asks under: one a process, the only one to ask it, never makes again. */
+  private static final String OPENING = "initialize";
+
   private final HarnessChat chat;
+
+  /** The models asked for and not yet answered, each under the id its request was made as. */
+  private final Map<String, String> modelsAsked = new HashMap<>();
 
   /** The wire of a process of Claude Code's chat {@code chat}, whose words its items are in. */
   ClaudeCodeWire(HarnessChat chat) {
@@ -29,7 +40,7 @@ final class ClaudeCodeWire implements HarnessChat.Wire {
 
   @Override
   public List<String> opening() {
-    return List.of();
+    return List.of(LiveChat.initialize(OPENING));
   }
 
   @Override
@@ -48,6 +59,13 @@ final class ClaudeCodeWire implements HarnessChat.Wire {
       case Step.Status status when status.mode() != null ->
           new HarnessChat.Heard(
               items, null, new HarnessChat.Said(null, status.mode()), false, false, List.of());
+      case Step.Done done when modelsAsked.containsKey(done.requestId()) ->
+          HarnessChat.Heard.of(
+              List.of(new ChatItem.ModelChanged(modelsAsked.remove(done.requestId()))));
+      case Step.Shown(ChatItem.Refused refused) when OPENING.equals(refused.id()) ->
+          HarnessChat.Heard.of(List.of());
+      case Step.Shown(ChatItem.Refused refused) when modelsAsked.remove(refused.id()) != null ->
+          HarnessChat.Heard.of(items);
       case Step.Unreadable unreadable ->
           new HarnessChat.Heard(
               items,
@@ -82,5 +100,11 @@ final class ClaudeCodeWire implements HarnessChat.Wire {
   @Override
   public String mode(String id, String mode) {
     return LiveChat.setMode(id, mode);
+  }
+
+  @Override
+  public String model(String id, String model) {
+    modelsAsked.put(id, model);
+    return LiveChat.setModel(id, model);
   }
 }

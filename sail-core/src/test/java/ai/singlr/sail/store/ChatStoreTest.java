@@ -127,6 +127,22 @@ class ChatStoreTest {
   }
 
   @Test
+  void theLastItemOfAKindIsItsChatsOwn() {
+    open("c1", sam, "acme", "try");
+    open("c2", sam, "acme", "try");
+    chats.append("c1", "models", "{\"models\":[]}", AT);
+    chats.append("c1", "models", "{\"models\":[1]}", AT);
+    chats.append("c1", "told", "{}", AT);
+    chats.append("c2", "models", "{\"models\":[2]}", AT);
+
+    assertEquals(
+        Optional.of(new ChatStore.Item(2, "models", "{\"models\":[1]}", AT)),
+        chats.last("c1", "models"));
+    assertEquals(Optional.empty(), chats.last("c1", "model_changed"), "of its kind alone");
+    assertEquals(Optional.empty(), chats.last("c3", "models"), "of its chat alone");
+  }
+
+  @Test
   void whatTheHarnessSaidIsKeptAndWhatItLeftUnsaidIsNotLost() {
     open("c1", sam, "acme", "try");
 

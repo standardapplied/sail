@@ -260,7 +260,8 @@ class ChatFormsTest {
     try (var bench = new ChatBench(dir)) {
       var session =
           ChatBench.as(
-                  "tom", () -> bench.host.open("acme", "tom", "claude-code", "default", true, true))
+                  "tom",
+                  () -> bench.host.open("acme", "tom", "claude-code", "default", null, true, true))
               .session();
       var chat = bench.store.find(session).orElseThrow();
       var switchedOff =
@@ -277,7 +278,7 @@ class ChatFormsTest {
       var refused =
           assertThrows(
               IllegalArgumentException.class,
-              () -> ChatBench.as("tom", () -> switchedOff.start(chat, launched::add)));
+              () -> ChatBench.as("tom", () -> switchedOff.start(chat, null, launched::add)));
 
       assertEquals(
           "Claude Code's chat takes your stored API key here, not the sign-in made in the workspace.",

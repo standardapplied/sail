@@ -4884,6 +4884,24 @@ ending, it logs `mode_set {mode, by}` and keeps the mode the next start launches
 that is ending no longer sets the mode in force. Only an answer writes an allow: no time, restart,
 error or process end does.
 
+**A chat's model.** A harness that has models to choose lists them through its wire, and no other
+does: Claude Code's wire opens every process with `initialize`, whose answer names the models the
+sign-in may use, logged as `models {models: [{name, label, about, resolved}]}` (at most
+`LiveChat.MODELS`, and only names a launch may pass on, `HarnessChat.Launch.isModel`). `PUT
+/v1/sessions/{id}/chat/model` `{"model"}` takes only a name the chat's last `models` item lists
+(422 otherwise, so a chat whose harness listed none takes none, and a client's word never reaches a
+command line or the harness unchecked) and only between turns (`409 turn_open`): with a process
+that takes it, it logs `model_set {model, request, by}` and writes `set_model` naming that request
+to the same process, which keeps its conversation; the harness answers it done, logged as
+`model_changed {model}`, or with a `refused` naming it, the model before staying (probe of
+2026-12-04, recordings 17 and 17a); a process that ends having neither taken nor refused the last
+model asked of it logs `model_changed` at its end, so the next starts on what the person was shown;
+with no process, or one ending, it logs `model_set {model, by}` and `model_changed`. A `models`
+item equal to the chat's last is not logged again, and a refused `initialize` is no item. A chat opened with `"model"` (the person's last choice
+for the harness, a model's name by its shape alone since no process has listed any yet) logs
+`model_changed` at its open. Each process starts on the chat's last `model_changed` (`--model`),
+none while no one chose. Nothing of this is kept beside the log: `chat_sessions` is unchanged.
+
 **A chat in its workspace's listing.** `GET /v1/projects/{p}/workspaces/{w}/sessions` answers the
 terminals as above, each `"form": "terminal"`, and the caller's own chats in that workspace
 (`ChatListing`, which reads `ChatStore` alone), each `{"name", "form": "chat", "live", "state",

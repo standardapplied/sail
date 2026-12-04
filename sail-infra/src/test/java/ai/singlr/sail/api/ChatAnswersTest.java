@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.singlr.sail.common.Ids;
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.engine.ChatItem;
 import ai.singlr.sail.engine.LiveChat;
 import ai.singlr.sail.engine.LiveStream;
@@ -23,6 +24,7 @@ import ai.singlr.sail.store.SqliteException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -64,6 +66,9 @@ class ChatAnswersTest {
           line("04a-cancel-request-by-interrupt", 23),
           line("04a-cancel-request-by-interrupt", 24));
   private static final String ENDS = line("02b-relay-stdio", 138);
+  private static final String MODELS = line("17-initialize-models", 2);
+  private static final String MODEL_SET = line("17a-set-model", 2);
+  private static final String MODEL_REFUSED = line("17a-set-model", 4);
   private static final Map<String, Object> ALLOW = Map.of("decision", "allow");
   private static final String WITHDRAWN =
       "Claude Code no longer waits for this answer, so it was not sent.";
@@ -91,6 +96,39 @@ class ChatAnswersTest {
 
   private Map<String, Object> mode(String session, String mode) {
     return as("sam", () -> bench.host.answers().mode(session, Map.of("mode", mode))).toMap();
+  }
+
+  private Map<String, Object> model(String session, Object model) {
+    return as("sam", () -> bench.host.answers().model(session, Map.of("model", model))).toMap();
+  }
+
+  /** The names of the models the recorded answer to {@code initialize} lists, in its order. */
+  @SuppressWarnings("unchecked")
+  private static List<String> listed() {
+    var answer = (Map<String, Object>) Recorded.parsed(MODELS).get("response");
+    var models =
+        (List<Map<String, Object>>) ((Map<String, Object>) answer.get("response")).get("models");
+    return models.stream().map(model -> (String) model.get("value")).toList();
+  }
+
+  /** The recorded answer to {@code initialize}, the last of its models gone. */
+  @SuppressWarnings("unchecked")
+  private static String fewer() {
+    var line = Recorded.parsed(MODELS);
+    var answer = (Map<String, Object>) ((Map<String, Object>) line.get("response")).get("response");
+    var models = new ArrayList<>((List<Object>) answer.get("models"));
+    models.removeLast();
+    answer.put("models", models);
+    return YamlUtil.dumpJson(line);
+  }
+
+  /** {@code recorded}, an answer Claude Code gave a request, as its answer to {@code request}. */
+  private static String answering(String recorded, Object request) {
+    var line = Recorded.parsed(recorded);
+    @SuppressWarnings("unchecked")
+    var response = (Map<String, Object>) line.get("response");
+    response.put("request_id", request);
+    return YamlUtil.dumpJson(line);
   }
 
   private static ApiException refused(Executable route) {
@@ -557,20 +595,23 @@ class ChatAnswersTest {
   @Test
   void onlyTheOpenerReachesTheRoutes() {
     var session = bench.samsChat();
-    var fake = asked(session, ASKS);
+    var fake = asked(session, MODELS, ASKS);
     var none = "There is no chat " + session + " of yours here.";
+    var model = Map.<String, Object>of("model", listed().getFirst());
 
     var routes =
         List.<Executable>of(
             () -> as("tom", () -> bench.host.answers().answer(session, REQUEST, ALLOW)),
             () -> as("tom", () -> bench.host.answers().interrupt(session)),
-            () -> as("tom", () -> bench.host.answers().mode(session, Map.of("mode", "plan"))));
+            () -> as("tom", () -> bench.host.answers().mode(session, Map.of("mode", "plan"))),
+            () -> as("tom", () -> bench.host.answers().model(session, model)));
 
     for (var route : routes) {
       var refusal = refused(route);
       assertEquals(List.of("not_found", none), List.of(refusal.code(), refusal.reason()));
     }
     assertEquals(1, fake.written.size(), "nothing was written for tom");
+    assertFalse(bench.kinds(session).contains("model_set"), "nothing was logged for tom");
   }
 
   /** I13: a body is only what its route names, of its shape; nothing else is written. */
@@ -786,5 +827,272 @@ class ChatAnswersTest {
 
     assertEquals("plan", bench.store.find(session).orElseThrow().mode());
     assertEquals(1, fake.written.size(), "nothing was written to a process that is ending");
+  }
+
+  /**
+   * Between turns a model the harness listed is logged, then asked of the same process, which says
+   * the chat is on it; the next process starts on it.
+   */
+  @Test
+  void aModelIsSetBetweenTurnsOnTheSameProcessAndTheNextStartsOnIt() {
+    var session = bench.samsChat();
+    var fake = asked(session, MODELS, ENDS);
+    var model = listed().get(4);
+
+    var set = model(session, model);
+    var written = Recorded.parsed(fake.written.getLast());
+    var logged = last(session);
+    bench.says(answering(MODEL_SET, logged.get("request")));
+
+    assertEquals(Map.of("seq", logged.get("seq")), set);
+    assertEquals(
+        List.of("model_set", model, "sam"),
+        List.of(logged.get("type"), logged.get("model"), logged.get("by")));
+    assertEquals(
+        Recorded.parsed(LiveChat.setModel((String) logged.get("request"), model)), written);
+    assertEquals(
+        List.of("model_changed", model),
+        List.of(last(session).get("type"), last(session).get("model")));
+    assertEquals(1, bench.processes.starts.size(), "the same process: no restart");
+    assertEquals(
+        List.of(LiveChat.initialize("initialize")),
+        fake.opening,
+        "a process is asked what its sign-in may use once");
+    assertEquals(0, fake.writtenBeforeItsOpening, "and before anything else");
+    fake.exits(0);
+    over(fake);
+    assertEquals(
+        1,
+        Collections.frequency(bench.kinds(session), "model_changed"),
+        "a model the process took is not said again at its end");
+    bench.send(session, "again");
+    var argv = bench.processes.starts.getLast().command();
+    assertEquals(
+        List.of("--model", model),
+        argv.subList(argv.indexOf("--model"), argv.indexOf("--model") + 2));
+  }
+
+  /** A model the harness refuses is said in its words, and the chat stays on the one before. */
+  @Test
+  void aModelTheHarnessRefusesIsSaidInItsWordsAndTheOneBeforeStays() {
+    var session = bench.samsChat();
+    var fake = asked(session, MODELS, ENDS);
+    var kept = listed().get(1);
+    model(session, kept);
+    bench.says(answering(MODEL_SET, last(session).get("request")));
+
+    model(session, listed().get(2));
+    var asked = last(session).get("request");
+    bench.says(answering(MODEL_REFUSED, asked));
+
+    var refused = last(session);
+    assertEquals(
+        List.of(
+            "refused",
+            asked,
+            Recorded.parsed(MODEL_REFUSED).get("response") instanceof Map<?, ?> said
+                ? said.get("error")
+                : ""),
+        List.of(refused.get("type"), refused.get("id"), refused.get("words")));
+    fake.exits(0);
+    over(fake);
+    bench.send(session, "again");
+    var argv = bench.processes.starts.getLast().command();
+    assertEquals(kept, argv.get(argv.indexOf("--model") + 1), "the model before the refusal");
+  }
+
+  /**
+   * A model is taken only from the list the harness gave this chat: never one it did not list, one
+   * that is no name, another field, a chat with no list, mid-turn, or a chat that ended.
+   */
+  @Test
+  void aModelIsTakenOnlyFromTheListTheHarnessGaveThisChat() {
+    var unlisted = bench.samsChat();
+    var none = invalid(() -> model(unlisted, listed().getFirst()));
+    var session = bench.samsChat();
+    var fake = asked(session, MODELS, ASKS);
+    var writes = fake.written.size();
+
+    var midTurn = refused(() -> model(session, listed().getFirst()));
+    var option = invalid(() -> model(session, "--dangerously-skip-permissions"));
+    var number = invalid(() -> model(session, 7));
+    var other =
+        invalid(
+            () ->
+                as(
+                    "sam",
+                    () ->
+                        bench
+                            .host
+                            .answers()
+                            .model(session, Map.of("model", "x", "effort", "max"))));
+    as(
+        "sam",
+        () -> {
+          bench.host.end(unlisted);
+          return null;
+        });
+    var ended = refused(() -> model(unlisted, listed().getFirst()));
+
+    var words = "model is the name of one of the models this chat lists.";
+    assertEquals(List.of(words, words, words), List.of(none, option, number));
+    assertEquals("A change of model names only its model.", other);
+    assertEquals(
+        List.of(
+            "turn_open",
+            "Claude Code is working on a turn; change its model when the turn ends, or stop it"
+                + " first."),
+        List.of(midTurn.code(), midTurn.reason()));
+    assertEquals("This chat has ended, so it takes no change of model.", ended.getMessage());
+    assertEquals(writes, fake.written.size(), "nothing refused was written to the harness");
+    assertFalse(bench.kinds(session).contains("model_set"));
+  }
+
+  /** With no process, a listed model is kept, and the next message's process starts on it. */
+  @Test
+  void aModelSetWithNoProcessIsTheOneTheNextStartsOn() {
+    var session = bench.samsChat();
+    var fake = asked(session, MODELS, ENDS);
+    fake.exits(0);
+    over(fake);
+    var model = listed().get(3);
+
+    var set = model(session, model);
+    var logged = bench.items(session);
+    bench.send(session, "again");
+
+    var asked = logged.get(logged.size() - 2);
+    assertEquals(Map.of("seq", asked.get("seq")), set);
+    assertEquals(
+        List.of("model_set", model, "sam"),
+        List.of(asked.get("type"), asked.get("model"), asked.get("by")));
+    assertFalse(asked.containsKey("request"));
+    assertEquals(
+        List.of("model_changed", model),
+        List.of(logged.getLast().get("type"), logged.getLast().get("model")));
+    var argv = bench.processes.starts.getLast().command();
+    assertEquals(model, argv.get(argv.indexOf("--model") + 1));
+  }
+
+  /** A change of model its process did not take is the one the next process starts on. */
+  @Test
+  void aModelItsProcessDidNotTakeIsKeptForTheNext() {
+    var session = bench.samsChat();
+    var fake = asked(session, MODELS, ENDS);
+    var model = listed().get(2);
+    fake.breaksStdin();
+
+    model(session, model);
+    over(fake);
+    bench.send(session, "again");
+
+    var argv = bench.processes.starts.getLast().command();
+    assertEquals(model, argv.get(argv.indexOf("--model") + 1));
+  }
+
+  /**
+   * A model its process was asked for and neither took nor refused before it ended is the chat's,
+   * said so in its log, and the next process starts on it: of two asked, the last.
+   */
+  @Test
+  void aModelItsProcessEndedWithoutAnsweringIsTheOneTheNextStartsOn() {
+    var session = bench.samsChat();
+    var fake = asked(session, MODELS, ENDS);
+    model(session, listed().get(1));
+    var model = listed().get(2);
+    model(session, model);
+
+    fake.exits(0);
+    over(fake);
+    bench.send(session, "again");
+
+    var logged = bench.items(session);
+    var changed = logged.stream().filter(item -> "model_changed".equals(item.get("type"))).toList();
+    assertEquals(List.of(model), changed.stream().map(item -> item.get("model")).toList());
+    var argv = bench.processes.starts.getLast().command();
+    assertEquals(model, argv.get(argv.indexOf("--model") + 1));
+  }
+
+  /**
+   * A harness lists its models at every start of its process; the log says them once, again only
+   * when they changed, and a model only an earlier list named is refused.
+   */
+  @Test
+  void theModelsAreLoggedOnceUntilTheyChangeAndOnlyTheLastListIsChosenFrom() {
+    var session = bench.samsChat();
+    var fake = asked(session, MODELS, MODELS, ENDS);
+    fake.exits(0);
+    over(fake);
+    bench.send(session, "again");
+    var second = bench.says(INIT, MODELS, ENDS);
+    var same = Collections.frequency(bench.kinds(session), "models");
+
+    bench.says(fewer());
+    var dropped = invalid(() -> model(session, listed().getLast()));
+    model(session, listed().getFirst());
+
+    assertEquals(1, same, "the same models said three times by two processes");
+    assertEquals(2, Collections.frequency(bench.kinds(session), "models"));
+    assertEquals("model is the name of one of the models this chat lists.", dropped);
+    assertEquals(
+        Recorded.parsed(
+            LiveChat.setModel((String) last(session).get("request"), listed().getFirst())),
+        Recorded.parsed(second.written.getLast()));
+  }
+
+  /** A process that is ending is asked nothing: the model is kept for the next. */
+  @Test
+  void anEndingProcessIsNotAskedForAModelWhichTheNextStartsOn() {
+    var session = bench.samsChat();
+    var fake = asked(session, MODELS, ENDS);
+    fake.onClose(() -> {});
+    bench.clock.advance(Duration.ofDays(1));
+    bench.host.sweep();
+    fake.awaitStdinClosed();
+    var writes = fake.written.size();
+    var model = listed().get(2);
+
+    model(session, model);
+
+    assertEquals(writes, fake.written.size(), "nothing was written to a process that is ending");
+    assertEquals(
+        List.of("model_set", "model_changed"),
+        bench.kinds(session).subList(bench.kinds(session).size() - 2, bench.kinds(session).size()));
+    fake.exits(0);
+    over(fake);
+  }
+
+  /**
+   * A chat opened on the model its person chose before starts its first process on it; one opened
+   * on none names none, and a name no launch may pass on opens nothing.
+   */
+  @Test
+  void aChatOpenedOnAModelStartsItsFirstProcessOnIt() {
+    var model = listed().get(4);
+    var session =
+        as(
+                "sam",
+                () -> bench.host.open("acme", "try", "claude-code", "default", model, false, true))
+            .session();
+    var plain = bench.samsChat();
+    var chats = bench.chats();
+
+    var unsafe =
+        invalid(
+            () ->
+                as(
+                    "sam",
+                    () ->
+                        bench.host.open(
+                            "acme", "try", "claude-code", "default", "--" + model, false, true)));
+    bench.send(session, "hi");
+    var chosen = bench.processes.starts.getLast().command();
+    bench.send(plain, "hi");
+
+    assertTrue(unsafe.startsWith("A chat's model is a model's name"), unsafe);
+    assertEquals(chats, bench.chats(), "a chat refused is not opened");
+    assertEquals(List.of("model_changed", "message"), bench.kinds(session));
+    assertEquals(model, chosen.get(chosen.indexOf("--model") + 1));
+    assertFalse(bench.processes.starts.getLast().command().contains("--model"));
   }
 }
