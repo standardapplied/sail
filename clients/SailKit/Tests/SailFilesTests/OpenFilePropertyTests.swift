@@ -70,7 +70,7 @@ import Testing
         mutating func take(_ step: OpenFile.Step) {
             for ask in step.asks {
                 switch ask {
-                case let .read(id, _): read(id)
+                case let .read(id, _, _): read(id)
                 case let .cancel(id): reads[id] = nil
                 case let .write(id, _, base, _, bytes):
                     if acting {

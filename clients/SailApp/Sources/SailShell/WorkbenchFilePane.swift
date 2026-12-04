@@ -150,7 +150,7 @@ extension WorkbenchView {
         guard let pane = view.filePane else { return }
         view.filePaneInFront = true
         apply()
-        window?.makeFirstResponder(pane.editor)
+        window?.makeFirstResponder(pane.keyView)
     }
 
     /// The selected tab's file pane, when it holds the keys, or when nothing in the window does and
@@ -444,6 +444,9 @@ package struct FilePaneShown {
     package let editable: Bool
     package let note: String?
     package let sentence: String?
+    /// The quiet line over an image, and the image's view.
+    package let facts: String?
+    package let image: ImageView
     /// It slides in or out still.
     package let sliding: Bool
     let readTheirs: @MainActor () -> String?
@@ -457,7 +460,7 @@ package struct FilePaneShown {
 extension WorkbenchView {
     package var filePaneShown: FilePaneShown? {
         guard let tab = model.selectedTab, let pane = tabViews[tab.id]?.filePane else { return nil }
-        return FilePaneShown(view: pane, editor: pane.editor, text: pane.editor.string, clean: !pane.unsaved, editable: pane.editor.isEditable, note: pane.noteWords, sentence: pane.sentenceWords, sliding: tabViews[tab.id]?.fileSlide != nil, readTheirs: { [weak pane] in pane?.theirs?.text })
+        return FilePaneShown(view: pane, editor: pane.editor, text: pane.editor.string, clean: !pane.unsaved, editable: pane.editor.isEditable, note: pane.noteWords, sentence: pane.sentenceWords, facts: pane.factsWords, image: pane.image, sliding: tabViews[tab.id]?.fileSlide != nil, readTheirs: { [weak pane] in pane?.theirs?.text })
     }
 
     /// The line a ⌘-click took the selected tab's file pane to, and the line its caret is on: asked

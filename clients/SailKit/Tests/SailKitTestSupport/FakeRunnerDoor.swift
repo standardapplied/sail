@@ -31,6 +31,9 @@ import Synchronization
 /// refused as no session, ListSessions lists the live ones, and what is typed into a shell is kept
 /// (``typed(into:)``). A test can have it refuse or hold its Kills.
 public final class FakeRunnerDoor: Sendable {
+    /// The most one read answers, as the host's `READ_CAP` and This Mac's files.
+    public static let readCap: Int64 = 20 << 20
+
     public let port: UInt16
     private let listener: HeldListener
     private let thisMac: Bool
@@ -698,7 +701,7 @@ public final class FakeRunnerDoor: Sendable {
                     answer(.filesRefused(id: id, kind: .known(.notFound), message: "No file at \(path.shown)."), on: connection)
                     break
                 }
-                let end = min(file.bytes.count, Int(offset) + Int(min(length, Int64(Int32.max))))
+                let end = min(file.bytes.count, Int(offset) + Int(min(length, Self.readCap)))
                 var at = Int(offset), hash = SHA256()
                 repeat {
                     let next = min(at + 256 * 1024, end), chunk = Array(file.bytes[min(at, end) ..< next]), last = next >= end

@@ -79,7 +79,7 @@ import Testing
         }
 
         var lastRead: Int32? {
-            asked.reversed().lazy.compactMap { if case let .read(id, _) = $0 { id } else { nil } }.first
+            asked.reversed().lazy.compactMap { if case let .read(id, _, _) = $0 { id } else { nil } }.first
         }
 
         var lastWrite: (id: Int32, base: String, bytes: [UInt8])? {
@@ -165,10 +165,10 @@ import Testing
     /// rest is not read; a `.png` holding text is text; invalid UTF-8 found later turns the pane to
     /// the sentence, never typed in (M14a, M14c).
     @Test func textIsDecidedByContentNotByName() throws {
-        var png = Pane("/home/dev/workspace/chart.png", size: 319_488)
-        let id = try #require(png.lastRead)
-        png.take(png.file.receive(.data(id: id, version: "v1", bytes: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + [UInt8](repeating: 0, count: 65_536), eof: false, whole: false, digest: "")))
-        #expect(png.file.state == .notText("chart.png isn't text: a PNG image, 312 KB.") && png.asked.last == .cancel(id: id))
+        var zip = Pane("/home/dev/workspace/chart.zip", size: 319_488)
+        let id = try #require(zip.lastRead)
+        zip.take(zip.file.receive(.data(id: id, version: "v1", bytes: [0x50, 0x4B, 0x03, 0x04] + [UInt8](repeating: 0, count: 65_536), eof: false, whole: false, digest: "")))
+        #expect(zip.file.state == .notText("chart.zip isn't text: a zip archive, 312 KB.") && zip.asked.last == .cancel(id: id))
         var named = Pane("/home/dev/workspace/notes.png", size: 5)
         named.answer(Array("hello".utf8))
         #expect(named.file.state == .text && named.text == "hello", "a text file was judged by its name")
@@ -181,10 +181,15 @@ import Testing
         #expect(late.file.state == .notText("tide.ts isn't text: binary data, 98 KB.") && !late.file.canType)
     }
 
-    /// Over the limit nothing is read; a socket is never read; a broken link opens nothing (M13, M14b).
-    @Test func whatIsNotReadIsSaidAtOnce() {
-        let large = Pane("/home/dev/workspace/soundings.csv", size: 48 * 1024 * 1024)
-        #expect(large.file.state == .tooLarge("soundings.csv is 48 MB. Sail shows text files up to 20 MB.") && large.asked.isEmpty)
+    /// Over the limit a file that is no image is read no further than the bytes that say so; a
+    /// socket is never read; a broken link opens nothing (M13, M14b).
+    @Test func whatIsNotReadIsSaidAtOnce() throws {
+        var large = Pane("/home/dev/workspace/soundings.csv", size: 48 * 1024 * 1024)
+        let id = try #require(large.lastRead)
+        large.take(large.file.receive(.data(id: id, version: "v1", bytes: Array("depth,at\n".utf8), eof: false, whole: false, digest: "")))
+        #expect(large.file.state == .reading, "ten bytes decided a kind that twelve tell")
+        large.take(large.file.receive(.data(id: id, version: "v1", bytes: [UInt8](repeating: 0x31, count: 262_144), eof: false, whole: false, digest: "")))
+        #expect(large.file.state == .tooLarge("soundings.csv is 48 MB. Sail shows text files up to 20 MB.") && large.asked.last == .cancel(id: id) && large.said.isEmpty && !large.file.asked(id))
         let socket = Pane("/home/dev/workspace/events.sock", size: 0, kind: .other, mode: 0o140755)
         #expect(socket.file.state == .notAFile("events.sock isn't a file Sail can show: a socket.") && socket.asked.isEmpty)
     }
@@ -372,8 +377,8 @@ import Testing
     @Test func aFollowedFileThatStopsBeingTextNeverTakesTypedText() throws {
         var clean = Self.opened("one\n")
         clean.take(clean.file.changed())
-        clean.answer([0x89, 0x50, 0x4E, 0x47, 0x00, 0x01], version: "v2")
-        #expect(clean.file.state == .notText("tide.ts isn't text: a PNG image, 6 bytes.") && !clean.file.canType)
+        clean.answer([0x7F, 0x45, 0x4C, 0x46, 0x00, 0x01], version: "v2")
+        #expect(clean.file.state == .notText("tide.ts isn't text: an ELF program, 6 bytes.") && !clean.file.canType)
         clean.take(clean.file.changed())
         clean.answer(Array("two\n".utf8), version: "v3")
         #expect(clean.file.state == .text && clean.text == "two\n" && clean.file.canType, "a file that is text again was not followed back")
