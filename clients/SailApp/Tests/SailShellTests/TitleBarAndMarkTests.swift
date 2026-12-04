@@ -242,7 +242,7 @@ import Testing
     }
 
     static func strip() throws -> TabStrip {
-        TabStrip(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        TabStrip(look: .light)
     }
 
     /// `count` tabs titled as the drive's longest names run: "This Mac" and "This Mac 2" on.
@@ -690,7 +690,7 @@ import Testing
             #expect((rightToLeft ? edges.0.minX - edges.1.maxX : edges.1.minX - edges.0.maxX) == 2)
             let font = try #require(tab.label.font), cut = Double(tab.label.attributedStringValue.size().width) > Double(label.width)
             let edge = rightToLeft ? String(title.prefix(1)) : cut ? "…" : String(title.suffix(1))
-            let wanted = TabMark.signGap + JoinedTabTests.bearing(of: edge, font as CTFont, trailing: !rightToLeft) + JoinedTabTests.bearing(of: "*", font as CTFont, trailing: rightToLeft)
+            let wanted = TabMark.signGap + JoinedTabTests.bearing(of: edge, font, trailing: !rightToLeft) + JoinedTabTests.bearing(of: "*", font, trailing: rightToLeft)
             #expect(abs(gap - wanted) <= 0.75, "\(name), \(scale)x, \(title.count) letters, \(direction): the sign's ink is \(gap) pt after the words', not 2 pt and the glyphs' bearings, \(wanted)")
             #expect(room >= 4, "\(name), \(direction): the sign is \(room) pt from the tab's end")
             #expect(tab.sign.alignment == (rightToLeft ? .right : .left), "\(name), \(scale)x, \(direction): the sign sets its asterisk \(tab.sign.alignment.rawValue), not on its side toward the words")
@@ -722,7 +722,7 @@ import Testing
             #expect(signAttributes[.foregroundColor] == nil && signAttributes[.font] as? NSFont == font, "\(title): the sign has attributes of its own \(signAttributes)")
             let signed = try Self.inkColumns(listed), sign = try #require(signed.indices.last { $0 > 0 && signed[$0 - 1] + 1 < signed[$0] }, "\(title): no sign drawn apart from the words")
             let gap = Double(signed[sign] - signed[sign - 1] - 1) / 4
-            let wanted = TabMark.signGap + JoinedTabTests.bearing(of: String(title.suffix(1)), font as CTFont, trailing: true) + JoinedTabTests.bearing(of: "*", font as CTFont, trailing: false)
+            let wanted = TabMark.signGap + JoinedTabTests.bearing(of: String(title.suffix(1)), font, trailing: true) + JoinedTabTests.bearing(of: "*", font, trailing: false)
             #expect(abs(gap - wanted) <= 0.75, "\(title): the sign's ink is \(gap) pt after the words', not 2 pt and the glyphs' bearings, \(wanted), as in the strip")
         }
     }

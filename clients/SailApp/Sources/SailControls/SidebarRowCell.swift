@@ -228,7 +228,7 @@ public final class SidebarRowCell: NSView {
 
     /// A workspace's state square, as the design's `.wsq`, and the room after it where words
     /// follow it, as in one of this Mac's shells' rows.
-    package static let square = 7.0, squareGap = 6.0
+    package static let square = 7.0, squareGap = Look.Space.xs
 
     /// The name at full weight: the row is chosen, or under the pointer.
     private var strong = false

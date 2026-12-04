@@ -11,7 +11,7 @@ import SailTerminalWire
 /// changed or went underneath; then the text, or the sentence saying why there is none.
 @MainActor
 final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
-    static let lineHeight = 30.0
+    static let lineHeight = ButtonSize.small.height + Look.Space.xs
 
     /// Its model, read and acted on only here: outside the pane what it holds is asked by the
     /// accessors below, whether it is unsaved only through ``unsaved``, which decides an edit no
@@ -148,7 +148,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         editor.isContinuousSpellCheckingEnabled = false
         editor.smartInsertDeleteEnabled = false
         editor.font = mono.font(.code) as NSFont
-        editor.textContainerInset = NSSize(width: 4, height: 6)
+        editor.textContainerInset = NSSize(width: Look.Space.xs, height: Look.Space.s)
         editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]
         editor.delegate = self
@@ -794,17 +794,17 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// A label's words as drawn, measured from them: its intrinsic size lags a change of font.
     static func measured(_ label: NSTextField) -> NSSize {
         let size = label.attributedStringValue.size()
-        return NSSize(width: label.stringValue.isEmpty ? 0 : (Double(size.width) + 4).rounded(.up), height: (Double(size.height)).rounded(.up))
+        return NSSize(width: label.stringValue.isEmpty ? 0 : (Double(size.width) + 2 * NSTextField.labelPadding).rounded(.up), height: (Double(size.height)).rounded(.up))
     }
 
     override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let width = Double(bounds.width), height = Double(bounds.height), pad = 12.0
+        let width = Double(bounds.width), height = Double(bounds.height), pad = Look.Space.m
         var top = 0.0
         if !note.isHidden {
             let buttons = [discard, compare].filter { !$0.isHidden }
-            let buttonsWidth = buttons.reduce(0.0) { $0 + Double($1.intrinsicContentSize.width) + 8 }
+            let buttonsWidth = buttons.reduce(0.0) { $0 + Double($1.intrinsicContentSize.width) + Look.Space.s }
             let size = Self.measured(note)
             let split = OneLine.actionsUnder(words: Double(size.width), actions: buttonsWidth, room: width - 2 * pad)
             note.frame = NSRect(x: pad, y: top + (Self.lineHeight - Double(size.height)) / 2, width: split ? width - 2 * pad : max(width - pad - buttonsWidth - pad, 0), height: Double(size.height))
@@ -813,7 +813,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             for button in buttons {
                 let size = button.intrinsicContentSize
                 button.frame = NSRect(x: end - Double(size.width), y: top + (Self.lineHeight - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height))
-                end = Double(button.frame.minX) - 8
+                end = Double(button.frame.minX) - Look.Space.s
             }
             top += Self.lineHeight
         }
@@ -826,7 +826,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         let sentenceSize = sentence.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(width - 2 * pad, 0), height: .greatestFiniteMagnitude)) ?? .zero
         sentence.frame = NSRect(x: pad, y: top + pad, width: max(width - 2 * pad, 0), height: Double(sentenceSize.height))
         let copySize = copyPath.intrinsicContentSize
-        copyPath.frame = NSRect(x: pad, y: Double(sentence.frame.maxY) + 10, width: Double(copySize.width), height: Double(copySize.height))
+        copyPath.frame = NSRect(x: pad, y: Double(sentence.frame.maxY) + Look.Space.s, width: Double(copySize.width), height: Double(copySize.height))
     }
 }
 
@@ -938,15 +938,15 @@ final class FileHeader: NSView {
         var end = Double(close.alignmentRect(forFrame: close.frame).minX)
         if !showTerminal.isHidden {
             let size = showTerminal.intrinsicContentSize
-            showTerminal.frame = showTerminal.frame(forAlignmentRect: centred(size, at: end - 8 - Double(size.width)))
+            showTerminal.frame = showTerminal.frame(forAlignmentRect: centred(size, at: end - Look.Space.s - Double(size.width)))
             end = Double(showTerminal.alignmentRect(forFrame: showTerminal.frame).minX)
         }
-        let folderSize = FilePane.measured(folder), nameSize = FilePane.measured(name), room = end - 8
-        let folderWidth = min(Double(folderSize.width), max(room - Double(nameSize.width) - 14, 0))
+        let folderSize = FilePane.measured(folder), nameSize = FilePane.measured(name), room = end - Look.Space.s
+        let folderWidth = min(Double(folderSize.width), max(room - Double(nameSize.width) - RowStyle.fileName.clear, 0))
         folder.frame = centred(folderSize, at: 0, width: folderWidth)
-        name.frame = centred(nameSize, at: folderWidth, width: max(min(Double(nameSize.width), room - folderWidth - 14), 0))
-        dot.frame = NSRect(x: Double(name.frame.maxX) + 6, y: middle - Self.dotSide / 2, width: Self.dotSide, height: Self.dotSide)
-        status.frame = centred(status.intrinsicContentSize, at: Double(dot.frame.maxX) + 8, width: max(end - Double(dot.frame.maxX) - 16, 0))
+        name.frame = centred(nameSize, at: folderWidth, width: max(min(Double(nameSize.width), room - folderWidth - RowStyle.fileName.clear), 0))
+        dot.frame = NSRect(x: Double(name.frame.maxX) + RowStyle.fileName.dotGap, y: middle - Self.dotSide / 2, width: Self.dotSide, height: Self.dotSide)
+        status.frame = centred(status.intrinsicContentSize, at: Double(dot.frame.maxX) + Look.Space.s, width: max(end - Double(dot.frame.maxX) - 2 * Look.Space.s, 0))
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         for label in [folder, name, status] { label.alignment = rightToLeft ? .right : .left }
         if rightToLeft {
@@ -1076,10 +1076,10 @@ final class LineNumbers: NSRulerView {
             }
             if row.barred {
                 NSColor(look.info).setFill()
-                NSRect(x: Double(ruleThickness) - 2, y: row.y, width: 2, height: row.height).fill()
+                NSRect(x: Double(ruleThickness) - RowStyle.gutter.bar, y: row.y, width: RowStyle.gutter.bar, height: row.height).fill()
             }
             let label = "\(row.number)" as NSString, size = label.size(withAttributes: attributes)
-            label.draw(at: NSPoint(x: Double(ruleThickness) - 8 - Double(size.width), y: row.y + 1), withAttributes: attributes)
+            label.draw(at: NSPoint(x: Double(ruleThickness) - RowStyle.gutter.numberEnd - Double(size.width), y: row.y + 1), withAttributes: attributes)
         }
     }
 }

@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 # a rule switches it on by moving its name from NOT_YET to ON, and its row in AGENTS.md's "Quality
 # gate" with it.
 
-readonly ON="ellipsis lists tooltips corners colours depth motion type menus"
+readonly ON="ellipsis lists tooltips corners colours depth motion type menus spacing sizes"
 readonly NOT_YET="comments sleeps tokens components function-lines parameters nesting file-lines"
 readonly PULL_REQUEST="changes"
 
@@ -170,6 +170,12 @@ BEGIN {
   SAY["tooltips"] = "A view says what it is on hover with the app's tooltip (view.tip, " CONTROLS "Tooltip.swift), never AppKit's toolTip; only a menu item's (item.toolTip) is AppKit's, drawn by the system with its menu."
   SAY["corners"] = "A corner is a step of the one scale, written Look.Corner.* (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md): never a number, and no arithmetic on one but an offset added or taken."
   SAY["type"] = "Text is set by a style's name, TextStyle.* (clients/SailKit/Sources/SailDesign/TextStyle.swift, the contract in clients/DESIGN.md): never a system font, a font by name or from a descriptor, a Core Text font or a font resized, and never a size written as a number."
+  SAY["spacing"] = "Layout spacing is a step of Look.Space (clients/SailKit/Sources/SailDesign/Look.swift, the contract in clients/DESIGN.md) and a component's own metrics are its size type's in clients/SailKit/Sources/SailDesign/: what a gap, a padding, an inset, a margin, a spacing, a top, a bottom, a leading, a trailing, a left, a right, sides, above, below, under, horizontal, vertical, an indent or air is given holds no number but one that halves or doubles; and in the controls and the screens (clients/SailApp/Sources/SailControls/, SailShell/) a frame is laid from no number added, taken or given as an x, a y, an inset or a constraint's constant, but 0, the half a hairline is centred by (0.5) and a stroke's 1."
+  SAY["sizes"] = "A height belongs to a component (Look.Size and the size types of clients/SailKit/Sources/SailDesign/, the contract in clients/DESIGN.md): a screen declares no number under 100 for a height, a row, a bar, a tile, a header or a control."
+  SPACES = "Gap|Pad|Padding|Inset|Margin|Spacing|Top|Bottom|Leading|Trailing|Left|Right|Sides|Above|Below|Under|Horizontal|Vertical|Indent|Air"
+  HEIGHTS = "Height|Row|Bar|Tile|Header|Control"
+  SCREENS = "^clients/(SailApp/Sources/SailShell|SailPhone/Sources/SailPhoneShell)/"
+  LAID = "^clients/SailApp/Sources/(SailControls|SailShell)/"
   FACES = "^clients/(SailApp/Sources/SailLook/InterfaceFont|SailPhone/Sources/SailTouch/TouchType)[.]swift$"
   MAKERS = "^clients/(SailKit/Sources/(SailDesign/(LabelFont|TitleFont)|SailRenderer/TerminalFonts))[.]swift$"
   GLYPHS = "^clients/(SailKit/Sources/SailDesign/(Look|LineIcon|BrandGlyph)|SailApp/Sources/SailControls/(BrandMark|Spinner)|SailKit/Sources/SailSurface/BoxDrawing)[.]swift$"
@@ -211,9 +217,12 @@ function start(path) {
   scope_corners = on["corners"] && swift && sources && path !~ GLYPHS
   scope_type = on["type"] && swift && sources && path !~ FACES
   makes_fonts = path ~ MAKERS
+  scope_spacing = on["spacing"] && views && path ~ /^clients\/(SailApp|SailPhone)\/Sources\// && path !~ /\/SailPhoneDrive\//
+  scope_heights = on["sizes"] && swift && path ~ SCREENS
+  scope_laid = on["spacing"] && swift && path ~ LAID
   scope_sizes = swift && path ~ /^clients\// && (on["function-lines"] || on["parameters"] || on["nesting"] || on["file-lines"])
-  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_sizes
-  block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0
+  wanted_here = scope_comments || scope_sleeps || scope_ellipsis || scope_tokens || scope_components || scope_lists || scope_menus || scope_tooltips || scope_corners || scope_colours || scope_depth || scope_motion || scope_type || scope_spacing || scope_heights || scope_laid || scope_sizes
+  block = 0; sp = 0; codelines = 0; carry = ""; heir_open = 0; named = 0
   braces = 0; fsp = 0; dstate = 0; crossed = 0; prev = ""; menu_item = 0
 }
 
@@ -577,6 +586,84 @@ function type(code,    rest, found, zero) {
   }
 }
 
+# Whether one of name's words, as camel case parts them, is one of words, or its plural.
+function worded(name, words) {
+  return name ~ ("^(" tolower(words) ")s?([A-Z0-9_]|$)") || name ~ ("[a-z0-9_](" words ")s?([A-Z0-9_]|$)")
+}
+
+# What each name with one of words among its own is given, to the end of its argument: a finding
+# when it holds a number other than 0 that neither halves nor doubles (a thing centred, a margin on
+# both sides). For spacing that is any name, set, declared with or without a type, or an argument's
+# label (an enum case's pattern is none). For sizes, declared, it is a name set or declared, with or
+# without a type, and a label of a tuple a let or a var is given on that line; a number a call is given there is the
+# call's, and one of 100 or more is a pane's or a window's.
+function measured(code, words, rule, declared,    rest, name, value, plain, label, tuple, typed) {
+  rest = code
+  tuple = code ~ /(^|[^A-Za-z0-9_])(let|var)[ \t].*=[ \t]*[(]/
+  while (match(rest, /[A-Za-z_][A-Za-z0-9_]*[ \t]*[:=]/)) {
+    name = substr(rest, RSTART, RLENGTH - 1)
+    label = substr(rest, RSTART + RLENGTH - 1, 1) == ":"
+    typed = substr(rest, RSTART + RLENGTH) ~ /^[ \t]*[A-Za-z_][A-Za-z0-9_.]*[?]?[ \t]*=[^=]/
+    if (label && (declared ? !typed && (!tuple || substr(rest, 1, RSTART - 1) !~ /[(,][ \t]*$/) : substr(rest, RSTART - 1, 1) == ".")) { rest = substr(rest, RSTART + RLENGTH); continue }
+    rest = substr(rest, RSTART + RLENGTH)
+    sub(/[ \t]+$/, "", name)
+    if (rest ~ /^=/ || !worded(name, words)) continue
+    value = given(rest)
+    plain = value
+    gsub(/[*\/][ \t]*2([^0-9.]|$)|(^|[^0-9.])2[ \t]*[*]/, " ", plain)
+    if (declared) {
+      while (gsub(/[A-Za-z0-9_)][ \t]*[(][^()]*[)]/, "", plain)) ;
+      gsub(/(^|[^A-Za-z0-9_.$])[0-9]*[1-9][0-9][0-9][0-9.]*/, " ", plain)
+    }
+    if (numbered(plain)) { finding(rule, FNR, name " " value); named = FNR; rest = substr(rest, length(value) + 1) }
+  }
+}
+
+# Whether number is one a frame may be laid from as written: nothing, the half a hairline is
+# centred by, and a stroke's or a step's 1.
+function allowed(number) {
+  return number + 0 == 0 || number + 0 == 0.5 || number + 0 == 1
+}
+
+# What a frame is laid from, in the kit's controls and the screens: a finding for a number added or
+# taken (`x + 6`, `10 - y`, `y += 6`) and for a bare number an x, a y, a dx, a dy or a constraint's
+# constant is given, unless it is allowed. A number that scales (`2 * pad`, `width / 3`) is a factor
+# and none of this rule's, and one taken from a rawValue ranks a constraint's priority: no length.
+# A line a name already failed on is that finding's.
+function laid(code,    rest, found, number, after, ranked) {
+  if (named == FNR) return
+  rest = code
+  while (match(rest, /[A-Za-z0-9_)\]][ \t]*[-+]=?[ \t]*[0-9][0-9.]*/)) {
+    found = substr(rest, RSTART + 1, RLENGTH - 1)
+    ranked = substr(rest, 1, RSTART) ~ /(^|[^A-Za-z0-9_])rawValue$/
+    after = substr(rest, RSTART + RLENGTH)
+    rest = after
+    number = found; sub(/^[ \t]*[-+]=?[ \t]*/, "", number)
+    if (ranked || after ~ /^[ \t]*[*\/]/ || after ~ /^[A-Za-z_]/ || allowed(number)) continue
+    gsub(/^[ \t]+/, "", found)
+    finding("spacing", FNR, found)
+  }
+  rest = code
+  while (match(rest, /(^|[^A-Za-z0-9_.*\/])[ \t]*[0-9][0-9.]*[ \t]*[-+][ \t]*[A-Za-z_(.]/)) {
+    found = substr(rest, RSTART, RLENGTH - 1)
+    after = substr(rest, 1, RSTART)
+    rest = substr(rest, RSTART + RLENGTH - 1)
+    sub(/^[^0-9]*/, "", found)
+    number = found; sub(/[ \t]*[-+][ \t]*$/, "", number)
+    sub(/[ \t]+$/, "", found)
+    if (after ~ /[*\/][ \t]*$/ || allowed(number)) continue
+    finding("spacing", FNR, found)
+  }
+  rest = code
+  while (match(rest, /(^|[^A-Za-z0-9_])(x|y|dx|dy|constant)[ \t]*:[ \t]*-?[0-9][0-9.]*[ \t]*[,)]/)) {
+    found = substr(rest, RSTART, RLENGTH - 1)
+    rest = substr(rest, RSTART + RLENGTH - 1)
+    sub(/^[^A-Za-z]/, "", found)
+    number = found; sub(/^[^0-9]*/, "", number)
+    if (!allowed(number)) finding("spacing", FNR, found)
+  }
+}
+
 function lists(code, inherits) {
   makes(code, LISTS, "lists")
   subclasses(inherits, LISTS, "lists")
@@ -682,6 +769,9 @@ FNR == 1 {
   if (scope_depth) shadows(code)
   if (scope_motion) motion(code)
   if (scope_type) type(code)
+  if (scope_spacing) measured(code, SPACES, "spacing", 0)
+  if (scope_heights) measured(code, HEIGHTS, "sizes", 1)
+  if (scope_laid) laid(code)
   if (scope_sizes) structure(code)
   if (scope_ellipsis) carry = calls(carry " " code)
 }

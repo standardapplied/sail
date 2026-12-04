@@ -43,9 +43,9 @@ package struct BarShown {
 /// (Files 4 pt as the panel shows or hides) answer the pointer where they now are.
 @MainActor
 final class WorkbenchBar: NSView {
-    static let height = 46.0, leading = 16.0, trailing = 12.0
+    static let height = Look.Size.bar, leading = ChatColumn.narrowMargin, trailing = Look.Space.m
     /// Files' gap before ⋯: the bar's 10 pt (`.phd`), 6 pt in the panel's header (`.seg`).
-    static let filesGap = (closed: 10.0, open: 6.0)
+    static let filesGap = (closed: Look.Space.m, open: Look.Space.s)
     /// The widest a new chat's workspace menu grows, a long name cut at its end.
     static let workspaceWidest = 180.0
     /// View ▸ Show Files' key (Show Sidebar's on the other panes), declared once: the menu binds
@@ -263,35 +263,35 @@ final class WorkbenchBar: NSView {
         let segment = panel.map { width - $0 }
         if let segment {
             let upStart = button(up, endingAt: filesStart - gap)
-            _ = label(root, inkAt: segment + 15, width: min(Double(root.fittingSize.width), upStart - 12 - segment - 15 + 2 * ChatInk.labelPadding))
+            _ = label(root, inkAt: segment + RowStyle.bar.rootStart, width: min(Double(root.fittingSize.width), upStart - Look.Space.m - segment - RowStyle.bar.rootStart + 2 * NSTextField.labelPadding))
         }
-        let trailing = segment.map { $0 - 12 } ?? filesStart - Self.filesGap.closed
+        let trailing = segment.map { $0 - Look.Space.m } ?? filesStart - Self.filesGap.closed
         let column = fileColumn.map { column in
             let start = mirrored(NSRect(x: column.minX, y: 0, width: column.maxX - column.minX, height: 0))
             return (start: Double(start.minX), end: Double(start.maxX))
         }
         if let fileHeader, let column {
-            let start = max(column.start + 12, Self.leading), end = min(column.end - 12, trailing)
+            let start = max(column.start + Look.Space.m, Self.leading), end = min(column.end - Look.Space.m, trailing)
             put(fileHeader, NSRect(x: start, y: 0, width: max(end - start, 0), height: Self.height - Look.hairline))
         }
         let glyphWidth = glyph.isHidden ? 0 : glyph.side, stateWidth = state.isHidden ? 0 : Double(state.fittingSize.width)
-        let stateRoom = glyphWidth + stateWidth + (glyphWidth > 0 && stateWidth > 0 ? 6 : 0)
-        let end = min(trailing, column.map { $0.start - 15 } ?? trailing) - (stateRoom > 0 ? stateRoom + 10 : 0)
+        let stateRoom = glyphWidth + stateWidth + (glyphWidth > 0 && stateWidth > 0 ? ButtonSize.markGap : 0)
+        let end = min(trailing, column.map { $0.start - RowStyle.bar.rootStart } ?? trailing) - (stateRoom > 0 ? stateRoom + RowStyle.bar.stateGap : 0)
         var lead = Self.leading
         if !workspace.isHidden {
-            lead = label(inWords, inkAt: lead, width: Double(inWords.fittingSize.width)) + 4
+            lead = label(inWords, inkAt: lead, width: Double(inWords.fittingSize.width)) + Look.Space.xs
             workspace.widest = max(0, min(Self.workspaceWidest, (end - lead) / 2))
             let size = workspace.intrinsicContentSize
             put(workspace, workspace.frame(forAlignmentRect: NSRect(x: lead, y: middle - Double(size.height) / 2, width: Double(size.width), height: Double(size.height))))
-            lead += Double(size.width) + 6
+            lead += Double(size.width) + ButtonSize.markGap
         }
         let placeWidth = min(Double(place.fittingSize.width), end - lead)
         place.isHidden = placeWidth < 40
         let wordsEnd = label(place, inkAt: lead, width: placeWidth)
-        var x = place.isHidden ? lead : wordsEnd + 10
+        var x = place.isHidden ? lead : wordsEnd + RowStyle.bar.stateGap
         if !glyph.isHidden {
             put(glyph, NSRect(x: x, y: middle - glyph.side / 2, width: glyph.side, height: glyph.side))
-            x += glyph.side + 6
+            x += glyph.side + ButtonSize.markGap
         }
         if !state.isHidden { _ = label(state, inkAt: x, width: stateWidth) }
     }
@@ -307,7 +307,7 @@ final class WorkbenchBar: NSView {
     /// a point off. Right to left the words are set against the frame's right edge, so the ink
     /// nearest the leading edge is their last letter's and the trailing one their first's.
     private func inkSpan(of label: NSTextField, width: Double) -> (start: Double, end: Double) {
-        let room = width - 2 * ChatInk.labelPadding, words = label.attributedStringValue
+        let room = width - 2 * NSTextField.labelPadding, words = label.attributedStringValue
         let ellipsis = NSAttributedString(string: "…", attributes: words.length > 0 ? words.attributes(at: 0, effectiveRange: nil) : [:])
         let line = CTLineCreateWithAttributedString(words)
         let cut: CTLineTruncationType = label.lineBreakMode == .byTruncatingMiddle ? .middle : .end
@@ -315,7 +315,7 @@ final class WorkbenchBar: NSView {
         let bounds = CTLineGetBoundsWithOptions(shown, .useGlyphPathBounds), advance = min(room, Double(CTLineGetTypographicBounds(shown, nil, nil, nil)))
         let ink = bounds.isNull ? (0.0, 0.0) : (Double(bounds.minX), Double(bounds.maxX))
         let span = userInterfaceLayoutDirection == .rightToLeft ? (advance - ink.1, advance - ink.0) : ink
-        return (ChatInk.labelPadding + span.0, ChatInk.labelPadding + span.1)
+        return (NSTextField.labelPadding + span.0, NSTextField.labelPadding + span.1)
     }
 
     /// Its hairline along the foot; over the panel, the panel's separator up the bar's full height,
@@ -415,7 +415,7 @@ extension WorkbenchView {
         return BarShown(
             up: bar.up, folder: bar.folder, files: files, more: bar.more, words: files.why ?? files.title, held: files.held, hidden: bar.isHidden, bounds: bar.bounds,
             parts: [bar.place, bar.up, files, bar.more].filter { !$0.isHidden }.map { $0.alignmentRect(forFrame: $0.frame) }, panel: bar.panel, panelBelow: panel,
-            under: view.map { $0.frame.minY >= bar.frame.maxY - 0.5 } ?? false
+            under: view.map { $0.frame.minY >= bar.frame.maxY - Look.hairline / 2 } ?? false
         )
     }
 

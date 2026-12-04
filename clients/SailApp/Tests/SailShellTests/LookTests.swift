@@ -202,6 +202,35 @@ import Testing
         #expect(tooltip.familyName == TitleFont.family && Double(tooltip.pointSize) == TooltipStyle.words.size, "a tooltip's words are \(tooltip.fontName) at \(tooltip.pointSize) pt")
     }
 
+    /// A line is as tall as its style says wherever text is set, and letters are spaced only where
+    /// the style spaces them: by the one setting, and so by the conversation's makers.
+    @MainActor @Test func aLineIsAsTallAsItsStyleSaysAndLettersAreSpacedOnlyByTheStyle() throws {
+        let mono = try LabelFont(directory: Self.fonts), titles = try TitleFont(directory: Self.fonts), ink = ChatInk(look: .light, mono: mono)
+        func line(_ said: NSAttributedString?) -> Double? {
+            guard let said, said.length > 0, let lines = said.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle, lines.minimumLineHeight == lines.maximumLineHeight else { return nil }
+            return Double(lines.minimumLineHeight)
+        }
+        func kern(_ said: NSAttributedString) -> Double? {
+            said.attribute(.kern, at: 0, effectiveRange: nil) as? Double
+        }
+        for (name, style) in TextStyle<TextFace.Sans>.named {
+            let said = TextSetting.interface(style).said("a", Look.light.text)
+            #expect(line(said) == style.lineHeight && kern(said) == nil && said.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == .interface(style), "\(name)")
+        }
+        for (name, style) in TextStyle<TextFace.Serif>.named {
+            let said = TextSetting.title(style, titles).said("a", Look.light.text, alignment: .center)
+            #expect(line(said) == style.lineHeight && kern(said) == nil && (said.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.alignment == .center, "\(name)")
+        }
+        for (name, style) in TextStyle<TextFace.Mono>.named {
+            let said = TextSetting.mono(style, mono).said("a", Look.light.text)
+            #expect(line(said) == style.lineHeight && kern(said) == (style.tracking == 0 ? nil : style.kern), "\(name)")
+        }
+        #expect(kern(TextSetting.mono(.eyebrow, mono).said("a", Look.light.text)) == 2, "the eyebrow's letters are 0.2 em apart")
+        #expect(line(ink.inline("said `code` so", .interface(.body), ink: Look.light.text)) == 22 && line(ink.inline("`code` first", .interface(.small), ink: Look.light.text)) == 16)
+        #expect(line(Paragraph(.heading(level: 2, text: "Berths"), ink: ink).text.textStorage) == 22 && line(Paragraph(.paragraph("Berths"), ink: ink).text.textStorage) == 22)
+        #expect(line(ink.code.said("let a = 1", Look.light.text)) == 18)
+    }
+
     /// Text that was once a size or a weight of its own is a style of the scale: a heading in what
     /// an agent says, at every level, and a word it stressed are the body's size in semibold, the
     /// weight of a title in a line; the conflict sheet is headed as every sheet is, in the serif's
@@ -213,7 +242,7 @@ import Testing
             let heading = Paragraph(.heading(level: level, text: "Berths"), ink: ink)
             #expect(heading.text.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == strong, "a level \(level) heading is not the body in semibold")
         }
-        let stressed = ink.inline("a **b** *c*", ink.bodyFont, ink: Look.light.text)
+        let stressed = ink.inline("a **b** *c*", .interface(.body), ink: Look.light.text)
         #expect(stressed.string == "a b c" && stressed.attribute(.font, at: 2, effectiveRange: nil) as? NSFont == strong, "a stressed word is not semibold")
         let slanted = try #require(stressed.attribute(.font, at: 4, effectiveRange: nil) as? NSFont)
         #expect(slanted.fontDescriptor.symbolicTraits.contains(.italic) && slanted.pointSize == strong.pointSize)

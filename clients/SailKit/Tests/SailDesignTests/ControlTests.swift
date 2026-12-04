@@ -87,9 +87,10 @@ import Testing
 
     @Test func sizesAreTheSheets() {
         let measures = [ButtonSize.small, .regular, .large].map { [$0.height, $0.padding, $0.radius] }
-        #expect(measures == [[26, 10, 6], [32, 14, 6], [36, 18, 6]])
+        #expect(measures == [[28, 10, 6], [32, 14, 6], [36, 18, 6]])
+        #expect(ButtonSize.small.height == FieldSize.small.height && ButtonSize.row.height == FieldSize.row.height, "a small button and a small field stand on one line, as a row's do")
         #expect([ButtonSize.small, .regular, .large, .row].map(\.label) == [.small, .label, .body, .small])
-        #expect(ButtonSize.row.radius == Look.Corner.mark && ButtonSize.small.rounded(8).radius == 8 && ButtonSize.small.rounded(8).height == 26)
+        #expect(ButtonSize.row.radius == Look.Corner.mark && ButtonSize.small.rounded(8).radius == 8 && ButtonSize.small.rounded(8).height == 28)
         #expect(ButtonSize.regular.width(label: 40, mark: false, hint: nil) == 70)
         #expect(ButtonSize.regular.width(label: 40, mark: true, hint: nil) == 90)
         #expect(ButtonSize.small.width(label: 40, mark: false, hint: 7) == 77)
@@ -124,6 +125,7 @@ import Testing
         #expect([FieldSize.regular.height, FieldSize.regular.inset] == [32, 10])
         #expect([FieldSize.small.height, FieldSize.small.inset] == [28, 8])
         #expect([FieldSize.large.height, FieldSize.large.inset] == [36, 10])
+        #expect([FieldSize.row.height, FieldSize.row.inset] == [20, 6])
         #expect([FieldSize.regular, .small, .large, .row].map(\.text) == [.label, .small, .body, .label])
     }
 

@@ -14,12 +14,12 @@ struct SheetLayout {
     let titleFont: TitleFont
 
     func titled(_ words: String) -> NSAttributedString {
-        let style = paragraph()
-        style.minimumLineHeight = (TextStyle.heading.size * 1.2).rounded()
-        style.maximumLineHeight = style.minimumLineHeight
-        return NSAttributedString(string: words, attributes: [
-            .font: titleFont.font(.heading) as NSFont, .foregroundColor: NSColor(look.text), .paragraphStyle: style, .kern: -0.012 * TextStyle.heading.size,
-        ])
+        let title = TextSetting.title(.heading, titleFont), style = paragraph()
+        style.minimumLineHeight = title.lineHeight
+        style.maximumLineHeight = title.lineHeight
+        var attributes = title.attributes(look.text)
+        attributes[.paragraphStyle] = style
+        return NSAttributedString(string: words, attributes: attributes)
     }
 
     func text(_ words: String, _ style: NSFont.InterfaceStyle, _ ink: Tint, trailing: Bool = false, wraps: Bool = false) -> NSAttributedString {

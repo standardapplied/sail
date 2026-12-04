@@ -8,6 +8,8 @@ import SailLook
 @MainActor
 final class SkeletonRows: NSView {
     static let words: [(name: Double, place: Double)] = [(64, 104), (48, 88), (80, 120)]
+    /// The least a name's bars are given before the state's, and the room between a name's two bars.
+    static let nameLeast = 130.0, lineGap = Look.Space.xs
     static let height = RowStyle.list.head + Double(words.count) * RowStyle.list.height
 
     var look: Look {
@@ -46,11 +48,15 @@ final class SkeletonRows: NSView {
     override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let leading = RowStyle.list.leading, state = max(leading + 130, Double(bounds.width) - RowStyle.list.trailing - ProjectView.actionsColumn - WorkspaceLine.ownerColumn - WorkspaceLine.stateColumn)
-        bars[0][0].frame = NSRect(x: leading, y: (RowStyle.list.head - 8) / 2, width: 46, height: 8)
+        let leading = RowStyle.list.leading, state = max(leading + Self.nameLeast, Double(bounds.width) - RowStyle.list.trailing - ProjectView.actionsColumn - WorkspaceLine.ownerColumn - WorkspaceLine.stateColumn)
+        let head = bars[0][0].intrinsicContentSize
+        bars[0][0].frame = NSRect(origin: NSPoint(x: leading, y: (RowStyle.list.head - Double(head.height)) / 2), size: head)
         for (index, row) in bars.dropFirst().enumerated() {
             let top = RowStyle.list.head + Double(index) * RowStyle.list.height
-            let at = [(leading, top + 14), (leading, top + 30), (state, top + 17), (state + WorkspaceLine.stateColumn, top + 21)]
+            let heights = row.map { Double($0.intrinsicContentSize.height) }
+            let lines = heights[0] + Self.lineGap + heights[1], name = top + (RowStyle.list.height - lines) / 2
+            let middle = { (height: Double) in top + (RowStyle.list.height - height) / 2 }
+            let at = [(leading, name), (leading, name + heights[0] + Self.lineGap), (state, middle(heights[2])), (state + WorkspaceLine.stateColumn, middle(heights[3]))]
             for (bar, (x, y)) in zip(row, at) {
                 bar.frame = NSRect(origin: NSPoint(x: x, y: y), size: bar.intrinsicContentSize)
             }

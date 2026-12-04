@@ -154,8 +154,8 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
     private func rowUnderPointer() -> Int? {
         guard let point = pointerNow else { return nil }
         let inList = convert(point, from: nil), hit = window.flatMap { Hover.hit(in: $0, at: point) }
-        let under = visibleRect.contains(inList) && hit?.isDescendant(of: self) == true ? row(at: inList) : -1
-        return under >= 0 ? under : nil
+        let found = visibleRect.contains(inList) && hit?.isDescendant(of: self) == true ? row(at: inList) : -1
+        return found >= 0 ? found : nil
     }
 
     /// The pointer held over the middle of row `id`, wherever the row is laid out, as the drive puts
@@ -706,7 +706,7 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         switch entries[row] {
         case let .head(title, count, icon, action, cut):
             let sidebar = rowStyle == .sidebar
-            let leading = sidebar ? HeadCell.sidebarLeading : RowStyle.list.leading
+            let leading = sidebar ? RowStyle.sidebarHead : RowStyle.list.leading
             let trailing = sidebar ? rowStyle.margin + rowStyle.trailing + (actionsColumn ?? 0) : nil
             let head = HeadCell(title, count: count, icon: icon, at: (leading, trailing), look: look, mono: mono, hairline: rowStyle.hairline && row > 0, action: action, cut: cut)
             head.userInterfaceLayoutDirection = userInterfaceLayoutDirection
@@ -1071,8 +1071,8 @@ final class SailRowView: NSTableRowView {
 /// it is made so), and its tooltip says them whole.
 @MainActor
 package final class HeadCell: NSView {
-    package static let countGap = 8.0
-    static let iconSide = 12.0, iconGap = 6.0, sidebarLeading = 14.0
+    package static let countGap = Look.Space.s
+    static let iconSide = 12.0, iconGap = Look.Space.xs
 
     /// A new look draws its words and icon in its ink, where they are.
     var look: Look {
@@ -1096,7 +1096,7 @@ package final class HeadCell: NSView {
     private let hairline: Bool
     /// Where a sidebar cuts its words: in their middle (a host), or at their end (this Mac's name).
     private let cut: NSLineBreakMode
-    /// Where it starts, its icon or else its words: a list's leading inset, or a sidebar's 14 pt.
+    /// Where it starts, its icon or else its words: a list's leading inset, or a sidebar's rows' chevrons (``RowStyle/sidebarHead``).
     package let leading: Double
     /// How far before its trailing edge a sidebar's rows end, where its action ends; nil in a list.
     package let trailing: Double?
@@ -1157,7 +1157,7 @@ package final class HeadCell: NSView {
     /// Its action placed at its rows' actions' end, at the width it is given.
     override package func resizeSubviews(withOldSize _: NSSize) {
         guard let action, let trailing else { return }
-        let size = action.intrinsicContentSize, top = hairline ? 1.0 : 0
+        let size = action.intrinsicContentSize, top = hairline ? Look.hairline : 0
         let x = userInterfaceLayoutDirection == .rightToLeft ? trailing : Double(bounds.width) - trailing - Double(size.width)
         action.frame = action.frame(forAlignmentRect: NSRect(x: x, y: top + (Double(bounds.height) - top - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height)))
     }
@@ -1188,7 +1188,7 @@ package final class HeadCell: NSView {
     }
 
     override package func draw(_: NSRect) {
-        let points = TextStyle.eyebrow.size, top = hairline ? 1.0 : 0
+        let points = TextStyle.eyebrow.size, top = hairline ? Look.hairline : 0
         let baseline = TextLine.baseline(top: top + (Double(bounds.height) - top - points) / 2, points: points, lineHeight: points)
         Draw.line(fitted, x: Double(titleFrame.minX), baseline: baseline)
         Draw.line(count, x: Double(countFrame.minX), baseline: baseline)
@@ -1339,7 +1339,7 @@ final class RowCell: NSView {
             noteTip = note.tooltip
         }
         actions.set(([note, item.accessory].compactMap { $0 } as [NSView]) + buttons + [more].compactMap { $0 }, note: note)
-        gap = buttons.isEmpty && more == nil && note == nil ? 0 : 8
+        gap = buttons.isEmpty && more == nil && note == nil ? 0 : Look.Space.s
         column = item.full ? 0 : actionsColumn
         needsLayout = true
         guard !inPlace else { return }
@@ -1412,7 +1412,7 @@ final class RowCell: NSView {
     override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let width = Double(bounds.width), top = rowStyle.hairline ? 1.0 : 0, room = Double(bounds.height) - top
+        let width = Double(bounds.width), top = rowStyle.hairline ? Look.hairline : 0, room = Double(bounds.height) - top
         let leading = rowStyle.margin + rowStyle.leading, trailing = rowStyle.margin + rowStyle.trailing
         let actionsWidth = column.map { min(actions.fittingWidth, $0) } ?? actions.fittingWidth
         let contentEnd = column.map { width - trailing - $0 } ?? width - trailing - actionsWidth - gap
@@ -1450,7 +1450,7 @@ final class RowCell: NSView {
             let more = Self.more(owed.actions, rowStyle: rowStyle, look: owed.look)
             self.more = more
             actions.append(more)
-            gap = 8
+            gap = Look.Space.s
             needsLayout = true
         }
         guard shown != self.shown else { return }
@@ -1484,11 +1484,11 @@ extension RowCell {
 }
 
 /// A row's actions, as a trailing stack lays them out but by arithmetic: each view at its own
-/// alignment width and height, 6 pt apart (10 after a note), centred, packed to the trailing end; a
+/// alignment width and height, a cluster's gap apart (8 pt after a note), centred, packed to the trailing end; a
 /// note gives up width first when the actions are given less than they fit. Mirrored right to left.
 @MainActor
 final class RowActions: NSView {
-    static let spacing = 6.0, afterNote = 10.0
+    static let spacing = RowStyle.actionGap, afterNote = Look.Space.s
 
     private(set) var views: [NSView] = []
     private var note: NSView?

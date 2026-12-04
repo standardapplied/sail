@@ -135,13 +135,13 @@ public extension ChatModel.Row {
         let perLine = max(1, width > 0 ? width / (Estimate.character * scale) : Estimate.line)
         switch kind {
         case let .said(words, attachments):
-            let line = (TextStyle.body.size * ConversationMeasure.saidLine).rounded() * scale
+            let line = TextStyle.body.lineHeight * scale
             return ((Double(words.count) / (perLine * ConversationMeasure.saidShare)).rounded(.up) + Double(attachments.count)) * line + 2 * ConversationMeasure.saidPadding.y
         case let .text(text): return text.blocks.blocks.reduce(0.0) { $0 + Estimate.block($1, perLine: perLine, scale: scale) + ConversationMeasure.blockGap }
         case .tool: return ConversationMeasure.listedRow * scale
         case let .request(request) where request.asksOnACard: return Estimate.card
         case .failed: return Estimate.failed
-        case .request, .note: return TextStyle.small.size * ConversationMeasure.quietLine * scale
+        case .request, .note: return TextStyle.small.lineHeight * scale
         case .signedOut: return ButtonSize.small.height * scale
         }
     }
@@ -157,14 +157,14 @@ private enum Estimate {
     static let codeHead = 47.0
 
     static func block(_ block: MessageBlocks.Block, perLine: Double, scale: Double) -> Double {
-        let line = TextStyle.body.size * ConversationMeasure.bodyLine * scale
+        let line = TextStyle.body.lineHeight * scale
         func lines(_ text: String) -> Double {
             max(1, (Double(text.count) / perLine).rounded(.up)) * line
         }
         switch block {
         case let .paragraph(text), let .heading(_, text): return lines(text)
         case let .code(_, code):
-            let line = (TextStyle.code.size * ConversationMeasure.codeLine).rounded() * scale
+            let line = TextStyle.code.lineHeight * scale
             return Double(code.split(separator: "\n", omittingEmptySubsequences: false).count) * line + codeHead
         case let .list(_, items): return items.joined().reduce(0) { $0 + Estimate.block($1, perLine: perLine, scale: scale) }
         case let .quote(blocks): return blocks.reduce(0) { $0 + Estimate.block($1, perLine: perLine, scale: scale) }

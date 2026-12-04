@@ -179,8 +179,8 @@ import Testing
                             "\(name): the first tab \(tab) is not 2 pt under the top, standing on the \(band) pt row's foot")
                 }
                 #expect(card.layer.map { Double($0.cornerRadius) } == Look.Corner.control && card.layer?.masksToBounds == true, "\(name): the pane is not a card with 6 pt corners")
-                #expect(abs(Double(card.frame.minX - shell.rail.frame.maxX) - ShellApp.cardMargin) < 0.5 && abs(Double(root.bounds.maxX - card.frame.maxX) - ShellApp.cardMargin) < 0.5
-                    && abs(Double(card.frame.minY) - ShellApp.cardMargin) < 0.5, "\(name): the card's chrome margin is not 2 pt: \(card.frame)")
+                #expect(abs(Double(card.frame.minX - shell.rail.frame.maxX) - Look.cardMargin) < 0.5 && abs(Double(root.bounds.maxX - card.frame.maxX) - Look.cardMargin) < 0.5
+                    && abs(Double(card.frame.minY) - Look.cardMargin) < 0.5, "\(name): the card's chrome margin is not 2 pt: \(card.frame)")
                 let row = strip.convert(strip.bounds, to: nil)
                 #expect(abs(Double(row.height) - band) < 1 && abs(Double(row.maxX) - Double(root.bounds.width)) < 1,
                         "\(name): the strip \(row) does not fill the band after the buttons (\(band) pt)")

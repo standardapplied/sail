@@ -31,7 +31,7 @@ import Testing
     /// The strip's +, All Tabs and a tab's × take a quiet button's fills, under the pointer and
     /// pressed by a click, which highlights the cell, not the button.
     @Test func theStripsButtonsTakeAQuietButtonsFills() throws {
-        let look = Look.dark, strip = TabStrip(look: look, mono: try LabelFont(directory: LookTests.fonts))
+        let look = Look.dark, strip = TabStrip(look: look)
         for button in [strip.add, strip.count, TabButton(id: TabID(1), look: look).close] {
             button.paint(look)
             #expect(button.layer?.backgroundColor == NSColor.clear.cgColor)

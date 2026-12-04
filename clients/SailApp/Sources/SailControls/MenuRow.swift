@@ -39,14 +39,15 @@ package final class MenuRow: NSView {
         }
     }
 
-    package static let height = 28.0, twoLine = 52.0
-    /// From its edge to its words, between its words and what its end holds, and the check's side.
-    package static let leading = 10.0
-    static let gap = 12.0, check = 12.0
+    package static let height = Look.Size.rowSide, twoLine = Look.Size.rowTwoLine
+    /// From its edge to its words and from what its end holds to its other edge (the menu's one
+    /// inset, ``MenuMeasure/edge``), between its words and what its end holds, and the check's side.
+    package static let leading = MenuMeasure.edge
+    static let gap = Look.Space.m, check = 12.0
     /// A two-line row's tile; a one-line row's is the list tile's.
-    package static let tile = 28.0
+    package static let tile = TilePaint.large
     /// A two-line row's lines: the title's middle, the top of the line under it and its height.
-    static let titleMiddle = 17.0, aboutTop = 28.0, aboutHeight = 16.0
+    static let titleMiddle = MenuMeasure.twoLine.titleMiddle, aboutTop = MenuMeasure.twoLine.aboutTop, aboutHeight = TextStyle.small.lineHeight
 
     package let content: Content
     package var look: Look {
@@ -116,8 +117,21 @@ package final class MenuRow: NSView {
     }
 
     /// Where its words start: after what it leads with.
-    private var wordsLeading: Double {
+    package var wordsLeading: Double {
         leadBox.map { Double($0.maxX) + Look.Space.s } ?? Self.leading
+    }
+
+    /// The middle of its title's line.
+    private var middle: Double {
+        content.about == nil ? Double(bounds.height) / 2 : Self.titleMiddle
+    }
+
+    /// Its key hint's box where the layout's direction puts it, nil with no key: it ends the row,
+    /// or stands before the check of a row that has one.
+    package var capBox: NSRect? {
+        guard let cap else { return nil }
+        let end = Double(bounds.width) - Self.leading - (content.current == nil ? 0 : Self.check + Self.gap) - Self.capWidth(cap)
+        return mirrored(NSRect(x: end, y: middle - MenuMeasure.cap / 2, width: Self.capWidth(cap), height: MenuMeasure.cap))
     }
 
     /// Its tile's paint: in ink while it is the value in force, or highlighted in a menu.
@@ -159,7 +173,7 @@ package final class MenuRow: NSView {
     }
 
     private static func capWidth(_ cap: NSAttributedString) -> Double {
-        Double(cap.size().width) + 8
+        Double(cap.size().width) + 2 * Look.Space.xs
     }
 
     /// `text` on one line, cut at its end with an ellipsis, set to the layout's leading edge.
@@ -187,7 +201,7 @@ package final class MenuRow: NSView {
             NSColor(fill).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.control, yRadius: Look.Corner.control).fill()
         }
-        let width = Double(bounds.width), middle = content.about == nil ? Double(bounds.height) / 2 : Self.titleMiddle
+        let width = Double(bounds.width), middle = self.middle
         if let about { draw(about, from: wordsLeading, width: width - wordsLeading - Self.leading, middle: Self.aboutTop + Self.aboutHeight / 2) }
         var end = width - Self.leading
         if content.current != nil {
@@ -196,10 +210,9 @@ package final class MenuRow: NSView {
             end -= Self.gap
         }
         NSGraphicsContext.current?.cgContext.setAlpha(strength)
-        if let cap {
-            end -= Self.capWidth(cap)
-            drawCap(cap, in: mirrored(NSRect(x: end, y: middle - 8, width: Self.capWidth(cap), height: 16)))
-            end -= Self.gap
+        if let cap, let capBox {
+            drawCap(cap, in: capBox)
+            end -= Self.capWidth(cap) + Self.gap
         }
         if let detail {
             let detailWidth = Double(detail.size().width).rounded(.up)
@@ -220,7 +233,7 @@ package final class MenuRow: NSView {
             text.draw(at: NSPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2))
         case let .icon(icon):
             Draw.box(box, radius: TilePaint.radius, fill: paint.fill, edge: paint.ring)
-            let inset = (Double(box.width) * (1 - TilePaint.icon / TilePaint.side) / 2).rounded()
+            let side = Double(box.width), inset = ((side - side * TilePaint.icon / TilePaint.side) / 2).rounded()
             Draw.icon(icon, in: box.insetBy(dx: inset, dy: inset), ink: paint.ink)
         }
     }
@@ -230,7 +243,7 @@ package final class MenuRow: NSView {
         let edge = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: Look.Corner.mark, yRadius: Look.Corner.mark)
         edge.lineWidth = 1
         edge.stroke()
-        cap.draw(at: NSPoint(x: box.minX + 4, y: box.midY - cap.size().height / 2))
+        cap.draw(at: NSPoint(x: box.minX + Look.Space.xs, y: box.midY - cap.size().height / 2))
     }
 
     /// A click chooses it.

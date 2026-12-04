@@ -13,14 +13,14 @@ import SailLook
 /// least window, and the whole is mirrored right to left.
 @MainActor
 final class BuildCard: NSView {
-    static let padding = (top: 22.0, sides: 24.0, bottom: 22.0), gap = 16.0, markColumn = 32.0, mark = 28.0, headGap = 14.0
-    static let bar = 4.0, barGap = 6.0, row = 30.0, rowGap = 2.0, iconColumn = 18.0, iconGap = 10.0, icon = 15.0, dot = 8.0
+    static let padding = Look.Space.xxl, gap = Look.Space.l, markColumn = 32.0, mark = TilePaint.large, headGap = Look.Space.l
+    static let meter = 4.0, barGap = Look.Space.s, row = Look.Size.rowSide, rowGap = Look.Space.xs, iconColumn = 18.0, iconGap = Look.Space.s, icon = 15.0, dot = 8.0
     /// The tinted box's insets and type (the page's `.bsaid`), and the least room the line beside Build
     /// Again keeps before it goes under it.
-    static let box = (vertical: 10.0, sides: 12.0), againGap = 10.0, beside = 160.0, refusalGap = 6.0
+    static let box = Look.Space.m, againGap = Look.Space.s, beside = 160.0, refusalGap = Look.Space.s
     /// Narrower than this, as at the least window, the card is drawn tighter (rows 24 pt, gaps and its
     /// top and bottom 12 and 16 pt), so a stopped build's Build Again is in view without a scroll.
-    static let compact = (below: 420.0, row: 24.0, gap: 12.0, padding: 16.0)
+    static let compact = (width: 420.0, row: Look.Size.rowTree, gap: Look.Space.m, padding: Look.Space.l)
 
     var look: Look {
         didSet {
@@ -160,15 +160,15 @@ final class BuildCard: NSView {
     private func laidLeftToRight(width: Double, now: Date) -> Laid {
         var laid = Laid()
         guard let build else { return laid }
-        let x = Self.padding.sides, room = max(width - 2 * Self.padding.sides, 1)
-        let tight = width < Self.compact.below, gap = tight ? Self.compact.gap : Self.gap, rowHeight = tight ? Self.compact.row : Self.row
-        let ends = tight ? Self.compact.padding : Self.padding.top
+        let x = Self.padding, room = max(width - 2 * Self.padding, 1)
+        let tight = width < Self.compact.width, gap = tight ? Self.compact.gap : Self.gap, rowHeight = tight ? Self.compact.row : Self.row
+        let ends = tight ? Self.compact.padding : Self.padding
         var y = ends
-        let elapsed = build.startedAt.map { text(WorkspacesModel.BuildCard.elapsed(from: $0, to: build.endedAt ?? now), mono.font(.code) as NSFont, look.textSecondary) }
-        let elapsedWidth = elapsed.map { max(Double(ceil($0.size().width)), Double(ceil(text("00:00", mono.font(.code) as NSFont, look.textSecondary).size().width))) }
+        let elapsed = build.startedAt.map { text(WorkspacesModel.BuildCard.elapsed(from: $0, to: build.endedAt ?? now), .mono(.code, mono), look.textSecondary, lines: false) }
+        let elapsedWidth = elapsed.map { max(Double(ceil($0.size().width)), Double(ceil(text("00:00", .mono(.code, mono), look.textSecondary, lines: false).size().width))) }
         let wordsX = x + Self.markColumn + Self.headGap, wordsRoom = max(room - Self.markColumn - Self.headGap - (elapsedWidth.map { $0 + Self.headGap } ?? 0), 1)
-        let title = text(build.title, titleFont.font(.heading) as NSFont, look.text, lineHeight: 1.2, tracking: -0.01)
-        let started = build.started.map { text($0, .interface(.label), look.textSecondary, lineHeight: 1.4) }
+        let title = text(build.title, .title(.heading, titleFont), look.text)
+        let started = build.started.map { text($0, .interface(.label), look.textSecondary) }
         let titleHeight = Self.height(title, wordsRoom), startedHeight = started.map { Self.height($0, wordsRoom) } ?? 0
         let head = max(Self.markColumn, titleHeight + startedHeight)
         laid.mark = NSRect(x: x + (Self.markColumn - Self.mark) / 2, y: y + (head - Self.mark) / 2, width: Self.mark, height: Self.mark)
@@ -182,15 +182,15 @@ final class BuildCard: NSView {
         y += head
         if let at = build.at {
             y += gap
-            laid.bar = NSRect(x: x, y: y, width: room, height: Self.bar)
+            laid.bar = NSRect(x: x, y: y, width: room, height: Self.meter)
             let filled = room * min(max(build.done, 0), 1)
-            if filled > 0 { laid.filled = NSRect(x: x, y: y, width: filled, height: Self.bar) }
-            y += Self.bar + Self.barGap
-            let small = NSFont.interface(.small)
-            let said = text(at, small, look.textTertiary), atWidth = Double(ceil(said.size().width))
+            if filled > 0 { laid.filled = NSRect(x: x, y: y, width: filled, height: Self.meter) }
+            y += Self.meter + Self.barGap
+            let small = TextSetting.interface(.small)
+            let said = text(at, small, look.textTertiary, lines: false), atWidth = Double(ceil(said.size().width))
             let atHeight = Self.height(said, room)
             laid.texts.append((said, NSRect(x: x, y: y, width: min(atWidth, room), height: atHeight)))
-            if let missed = build.missed.map({ text($0, small, look.textTertiary) }) {
+            if let missed = build.missed.map({ text($0, small, look.textTertiary, lines: false) }) {
                 let missedWidth = Double(ceil(missed.size().width))
                 if atWidth + Self.againGap + missedWidth <= room {
                     laid.texts.append((missed, NSRect(x: x + room - missedWidth, y: y, width: missedWidth, height: atHeight)))
@@ -211,8 +211,8 @@ final class BuildCard: NSView {
                 case .coming: look.textTertiary
                 case .done, .running: look.text
                 }
-                let name = text(group.name, .interface(.label), ink, lineHeight: 1.4)
-                let nameHeight = Self.height(name, nameRoom), row = max(rowHeight, nameHeight + 8)
+                let name = text(group.name, .interface(.label), ink)
+                let nameHeight = Self.height(name, nameRoom), row = max(rowHeight, nameHeight + 2 * Look.Space.xs)
                 laid.texts.append((name, NSRect(x: nameX, y: y + (row - nameHeight) / 2, width: nameRoom, height: nameHeight)))
                 laid.icons.append((group.mark, NSRect(x: x, y: y + (row - Self.iconColumn) / 2, width: Self.iconColumn, height: Self.iconColumn)))
                 y += row + (index == build.groups.count - 1 ? 0 : Self.rowGap)
@@ -220,12 +220,12 @@ final class BuildCard: NSView {
         }
         if !build.reason.isEmpty {
             y += gap
-            let said = reason(build.reason), wordsRoom = max(room - 2 * Self.box.sides, 1), height = Self.height(said, wordsRoom)
-            laid.box = NSRect(x: x, y: y, width: room, height: height + 2 * Self.box.vertical)
-            laid.texts.append((said, NSRect(x: x + Self.box.sides, y: y + Self.box.vertical, width: wordsRoom, height: height)))
-            y += height + 2 * Self.box.vertical
+            let said = reason(build.reason), wordsRoom = max(room - 2 * Self.box, 1), height = Self.height(said, wordsRoom)
+            laid.box = NSRect(x: x, y: y, width: room, height: height + 2 * Self.box)
+            laid.texts.append((said, NSRect(x: x + Self.box, y: y + Self.box, width: wordsRoom, height: height)))
+            y += height + 2 * Self.box
         }
-        let foot = build.foot.map { text($0, .interface(.small), look.textTertiary, lineHeight: 1.45) }
+        let foot = build.foot.map { text($0, .interface(.small), look.textTertiary) }
         if build.buildsAgain {
             y += gap
             let size = again.intrinsicContentSize, button = NSRect(x: x, y: y, width: Double(size.width), height: Double(size.height))
@@ -262,33 +262,32 @@ final class BuildCard: NSView {
 
     /// The server's reason in its bold, then what to do, a line each under it.
     private func reason(_ lines: [String]) -> NSAttributedString {
-        let said = NSMutableAttributedString(attributedString: text(lines[0], .interface(.small.weighted(.semibold)), look.text, lineHeight: 1.45))
+        let said = NSMutableAttributedString(attributedString: text(lines[0], .interface(.small.weighted(.semibold)), look.text))
         for line in lines.dropFirst() {
-            said.append(text("\n" + line, .interface(.small), look.textSecondary, lineHeight: 1.45, before: 3))
+            said.append(text("\n" + line, .interface(.small), look.textSecondary, before: 3))
         }
         return said
     }
 
     /// A refusal as one under a field is said: its sentence in the error's ink, then what to do.
     private func refusal(_ lines: [String]) -> NSAttributedString {
-        let said = NSMutableAttributedString(attributedString: text(lines[0], .interface(.small), Tint(look.error), lineHeight: 1.45))
+        let said = NSMutableAttributedString(attributedString: text(lines[0], .interface(.small), Tint(look.error)))
         for line in lines.dropFirst() {
-            said.append(text("\n" + line, .interface(.small), look.textSecondary, lineHeight: 1.45))
+            said.append(text("\n" + line, .interface(.small), look.textSecondary))
         }
         return said
     }
 
-    private func text(_ words: String, _ font: NSFont, _ ink: Tint, lineHeight: Double? = nil, tracking: Double = 0, before: Double = 0) -> NSAttributedString {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .natural
+    /// `words` set as `text` in `ink`, in lines as tall as its style says; with no `lines`, a word
+    /// measured on one line at its font's own height, which its frame centres.
+    private func text(_ words: String, _ text: TextSetting, _ ink: Tint, lines: Bool = true, before: Double = 0) -> NSAttributedString {
+        var attributes = text.attributes(ink)
+        let style = lines ? text.lines() : NSMutableParagraphStyle()
         style.baseWritingDirection = userInterfaceLayoutDirection == .rightToLeft ? .rightToLeft : .leftToRight
         style.lineBreakMode = .byWordWrapping
-        if let lineHeight {
-            style.minimumLineHeight = (lineHeight * Double(font.pointSize)).rounded()
-            style.maximumLineHeight = style.minimumLineHeight
-        }
         style.paragraphSpacingBefore = before
-        return NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(ink), .paragraphStyle: style, .kern: tracking * Double(font.pointSize)])
+        attributes[.paragraphStyle] = style
+        return NSAttributedString(string: words, attributes: attributes)
     }
 
     static func height(_ text: NSAttributedString, _ width: Double) -> Double {
@@ -318,8 +317,8 @@ final class BuildCard: NSView {
         guard let build else { return }
         let laid = laid(width: Double(bounds.width), now: Date())
         if build.stage != .building { Draw.icon(.error, in: laid.mark, ink: Tint(look.error)) }
-        if let bar = laid.bar { Draw.box(bar, radius: Look.Corner.full(Self.bar), fill: look.fillHover, edge: nil) }
-        if let filled = laid.filled { Draw.box(filled, radius: Look.Corner.full(Self.bar), fill: Tint(build.stage == .failed ? look.error : look.accent), edge: nil) }
+        if let bar = laid.bar { Draw.box(bar, radius: Look.Corner.full(Self.meter), fill: look.fillHover, edge: nil) }
+        if let filled = laid.filled { Draw.box(filled, radius: Look.Corner.full(Self.meter), fill: Tint(build.stage == .failed ? look.error : look.accent), edge: nil) }
         for (mark, rect) in laid.icons {
             let icon = NSRect(x: rect.midX - Self.icon / 2, y: rect.midY - Self.icon / 2, width: Self.icon, height: Self.icon)
             switch mark {

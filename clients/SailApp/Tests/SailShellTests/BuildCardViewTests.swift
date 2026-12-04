@@ -80,7 +80,7 @@ import Testing
                 let laid = card.laid(width: width, now: Date(timeIntervalSince1970: 0))
                 let boxes = laid.texts.map { $0.rect } + [laid.again].compactMap { $0 }
                 for (text, rect) in laid.texts {
-                    #expect(rect.minX >= BuildCard.padding.sides - 0.5 && rect.maxX <= width - BuildCard.padding.sides + 0.5, "'\(text.string)' at \(rect) in \(width)")
+                    #expect(rect.minX >= BuildCard.padding - 0.5 && rect.maxX <= width - BuildCard.padding + 0.5, "'\(text.string)' at \(rect) in \(width)")
                     #expect(BuildCard.height(text, Double(rect.width)) <= Double(rect.height) + 0.5, "'\(text.string)' cut in \(rect)")
                     #expect(Double(rect.maxY) + BuildCard.compact.padding <= laid.height + 0.5, "'\(text.string)' below the card")
                 }

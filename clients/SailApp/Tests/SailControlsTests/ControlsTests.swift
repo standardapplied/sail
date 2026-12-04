@@ -21,15 +21,15 @@ import Testing
         try LabelFont(directory: fonts)
     }
 
-    /// A menu hung from a button's trailing corner (the bar's ⋯, the strip's count): its edge 2 pt
-    /// under the box, its trailing edge on the box's, both directions, the button's halo room left
+    /// A menu hung from a button's trailing corner (the bar's ⋯, the strip's count): its edge 4 pt
+    /// under the box (so its first item 9 pt under it, the system menu's own 5 pt of padding between), its trailing edge on the box's, both directions, the button's halo room left
     /// out.
     @Test func aMenuFromTheTrailingCornerEndsWhereTheBoxDoes() {
         let more = SailButton(icon: .more, label: "More", size: .small, look: .light, target: nil, action: nil)
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 100))
         more.frame = NSRect(x: 120, y: 40, width: 34, height: 34)
         holder.addSubview(more)
-        let box = more.alignmentRect(forFrame: more.frame), top = Double(box.minY) - 2 - MenuOpener.menuPadding
+        let box = more.alignmentRect(forFrame: more.frame), top = Double(box.minY) - 9
         #expect(more.alignmentRectInsets.left > 0, "the button keeps no halo room, so the insets go untested")
         for (direction, edge) in [(NSUserInterfaceLayoutDirection.leftToRight, Double(box.maxX) - 88), (.rightToLeft, Double(box.minX) + 88)] {
             more.userInterfaceLayoutDirection = direction
@@ -596,7 +596,7 @@ import Testing
     @Test func aHeadGivenWhatItCannotDrawStopsTheProcess() async {
         await #expect(processExitsWith: .failure) {
             try await MainActor.run {
-                _ = HeadCell("Yours", count: 2, icon: nil, at: (HeadCell.sidebarLeading, 12), look: .light, mono: try ControlsTests.mono(), hairline: false)
+                _ = HeadCell("Yours", count: 2, icon: nil, at: (RowStyle.sidebarHead, 12), look: .light, mono: try ControlsTests.mono(), hairline: false)
             }
         }
         await #expect(processExitsWith: .failure) {
@@ -943,6 +943,23 @@ import Testing
 
     /// A banner of one calm sentence says it in regular weight, as the page draws the session's end;
     /// a banner's title is otherwise semibold.
+    /// A banner's title and its line, an empty state's title and body, and a field's help stand in
+    /// lines as tall as their styles say, and a title's letters are not spaced by hand.
+    @Test func aBannerAnEmptyStateAndAFieldsHelpSetTheirLinesByTheirStyles() throws {
+        func line(_ said: NSAttributedString, at index: Int = 0) -> Double? {
+            guard let lines = said.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle, lines.minimumLineHeight == lines.maximumLineHeight else { return nil }
+            return Double(lines.minimumLineHeight)
+        }
+        let words = Banner(.error, title: "Sail could not reach dock.", line: "It is stopped.", look: .light).words
+        #expect(line(words) == TextStyle.label.lineHeight && line(words, at: words.length - 1) == TextStyle.small.lineHeight)
+        let empty = EmptyState(icon: .terminal, title: "No files yet", body: "Create one.", actions: [], look: .light, titleFont: try TitleFont(directory: Self.fonts))
+        let title = empty.title.attributedStringValue, body = empty.body.attributedStringValue
+        #expect(line(title) == TextStyle.title.lineHeight && title.attribute(.kern, at: 0, effectiveRange: nil) == nil, "an empty state's title is on \(String(describing: line(title))) pt, or its letters are spaced")
+        #expect(line(body) == TextStyle.label.lineHeight)
+        let field = SailTextField(label: "Name", placeholder: "", help: "Lowercase letters.", look: .light, mono: try LabelFont(directory: Self.fonts))
+        #expect(field.lineText.flatMap { line($0) } == TextStyle.small.lineHeight)
+    }
+
     @Test func aCalmBannerIsRegular() {
         func weight(_ banner: Banner) -> Double {
             let font = banner.words.attribute(.font, at: 0, effectiveRange: nil) as? NSFont

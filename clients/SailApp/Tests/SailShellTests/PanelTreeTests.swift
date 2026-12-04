@@ -112,10 +112,10 @@ import Testing
         let running = RunPaint(.running, look: .light), stopped = RunPaint(.stopped, look: .light)
         #expect(dock.cell.square?.ink == running.square && dock.cell.square?.hollow == true && pier.cell.square?.ink == stopped.square && pier.cell.square?.hollow == false)
         #expect(dock.cell.note?.isHidden == true && pier.cell.note?.stringValue == "Stopped" && pier.cell.note?.isHidden == false, "pier's state is not said at its end")
-        #expect(near(dock.row.frame.height, LeftPanel.nested.height) && near(harbor.row.frame.height, RowStyle.sidebar.height))
+        #expect(near(dock.row.frame.height, Look.Size.rowSide) && near(harbor.row.frame.height, Look.Size.rowSide))
         let tile = try #require(harbor.cell.tile), square = try #require(dock.cell.square)
         let tileX = harbor.cell.convert(tile.frame, to: harbor.row).minX, squareX = dock.cell.convert(square.frame, to: dock.row).minX
-        #expect(near(squareX - tileX, LeftPanel.nested.indent) && near(square.frame.width, 7), "the square stands at \(squareX), the tile at \(tileX)")
+        #expect(near(squareX - tileX, RowStyle.indent) && near(square.frame.width, 7), "the square stands at \(squareX), the tile at \(tileX)")
         #expect(view.panel.list.chosen == "harbor")
     }
 

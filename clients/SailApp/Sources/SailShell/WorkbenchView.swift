@@ -252,7 +252,7 @@ public final class WorkbenchView: NSView {
             throw .resources("the terminal's fonts cannot be read: \(error)")
         }
         banner = Card(look: look, mono: labels)
-        strip = TabStrip(look: look, mono: labels)
+        strip = TabStrip(look: look)
         status = StatusStrip(look: look)
         statusShadow = ShadowView(.raised, look: look)
         emptyButton = SailButton(EmptyCard.noTerminal.button ?? "", kind: .primary, look: look, target: nil, action: #selector(WorkbenchView.emptyPressed))

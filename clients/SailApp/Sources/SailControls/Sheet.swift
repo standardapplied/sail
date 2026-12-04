@@ -33,13 +33,7 @@ public final class Sheet: NSObject {
     }
 
     private func paint(title words: String, body said: String) {
-        let lines = NSMutableParagraphStyle()
-        lines.minimumLineHeight = (TextStyle.heading.size * 1.2).rounded()
-        lines.maximumLineHeight = lines.minimumLineHeight
-        title.attributedStringValue = NSAttributedString(string: words, attributes: [
-            .font: titleFont.font(.heading) as NSFont, .foregroundColor: NSColor(look.text), .paragraphStyle: lines,
-            .kern: -0.012 * TextStyle.heading.size,
-        ])
+        title.attributedStringValue = TextSetting.title(.heading, titleFont).said(words, look.text)
         body.attributedStringValue = NSAttributedString(string: said, attributes: [
             .font: NSFont.interface(.label), .foregroundColor: NSColor(look.textSecondary),
         ])
@@ -117,11 +111,16 @@ final class SheetPanel: NSPanel {
     }
 }
 
+/// A sheet's own measures (clients/DESIGN.md): its padding, the room between its parts, its
+/// footer's padding and the room between its buttons. A sheet a screen still builds takes them too.
+package enum SheetMeasure {
+    package static let padding = Look.Space.xxl, gap = Look.Space.l, footer = Look.Space.l, buttonGap = Look.Space.s
+}
+
 /// The sheet's content: the words, then the footer under its hairline. It holds the views it lays
 /// out, not the sheet: shown in a gallery, it outlives the sheet that made it.
 @MainActor
 final class SheetContent: NSView {
-    static let padding = (top: 22.0, sides: 24.0, bottom: 18.0), gap = 14.0, footer = (vertical: 14.0, sides: 16.0), buttonGap = 8.0
 
     var look: Look {
         didSet { needsDisplay = true }
@@ -150,42 +149,42 @@ final class SheetContent: NSView {
 
     /// The words' column wide, the window as tall as its content.
     func fit() {
-        let column = Sheet.width - 2 * Self.padding.sides
+        let column = Sheet.width - 2 * SheetMeasure.padding
         let titleHeight = Self.height(title, column), bodyHeight = Self.height(body, column)
-        let footerTop = Self.padding.top + titleHeight + Self.gap + bodyHeight + Self.padding.bottom
+        let footerTop = SheetMeasure.padding + titleHeight + SheetMeasure.gap + bodyHeight + SheetMeasure.padding
         let button = Double(confirm.intrinsicContentSize.height)
-        window?.setContentSize(NSSize(width: Sheet.width, height: footerTop + 2 * Self.footer.vertical + button))
+        window?.setContentSize(NSSize(width: Sheet.width, height: footerTop + 2 * SheetMeasure.footer + button))
         needsLayout = true
     }
 
     /// A label's height as it draws its words at `width` (its cell, not the string's bounding rect,
     /// which wraps differently and lost a last line in the empty state).
     private static func height(_ label: NSTextField, _ width: Double) -> Double {
-        let inset = 2.0, cell = label.cell
+        let inset = NSTextField.labelPadding, cell = label.cell
         return Double(ceil(cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width + 2 * inset, height: .greatestFiniteMagnitude)).height ?? 0))
     }
 
     override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
-        let column = Sheet.width - 2 * Self.padding.sides, inset = 2.0
+        let column = Sheet.width - 2 * SheetMeasure.padding, inset = NSTextField.labelPadding
         let titleHeight = Self.height(title, column), bodyHeight = Self.height(body, column)
-        title.frame = NSRect(x: Self.padding.sides - inset, y: Self.padding.top, width: column + 2 * inset, height: titleHeight)
-        body.frame = NSRect(x: Self.padding.sides - inset, y: Self.padding.top + titleHeight + Self.gap, width: column + 2 * inset, height: bodyHeight)
-        let footerTop = Self.padding.top + titleHeight + Self.gap + bodyHeight + Self.padding.bottom
-        var trailing = Double(bounds.width) - Self.footer.sides
+        title.frame = NSRect(x: SheetMeasure.padding - inset, y: SheetMeasure.padding, width: column + 2 * inset, height: titleHeight)
+        body.frame = NSRect(x: SheetMeasure.padding - inset, y: SheetMeasure.padding + titleHeight + SheetMeasure.gap, width: column + 2 * inset, height: bodyHeight)
+        let footerTop = SheetMeasure.padding + titleHeight + SheetMeasure.gap + bodyHeight + SheetMeasure.padding
+        var trailing = Double(bounds.width) - SheetMeasure.footer
         for button in [confirm, cancel] {
             let size = button.intrinsicContentSize
-            let box = NSRect(x: trailing - Double(size.width), y: footerTop + Self.footer.vertical, width: Double(size.width), height: Double(size.height))
+            let box = NSRect(x: trailing - Double(size.width), y: footerTop + SheetMeasure.footer, width: Double(size.width), height: Double(size.height))
             button.frame = button.frame(forAlignmentRect: box)
-            trailing = Double(box.minX) - Self.buttonGap
+            trailing = Double(box.minX) - SheetMeasure.buttonGap
         }
     }
 
     override func draw(_: NSRect) {
         NSColor(Tint(look.surfacePop)).setFill()
         bounds.fill()
-        let footerTop = Double(confirm.alignmentRect(forFrame: confirm.frame).minY) - Self.footer.vertical
+        let footerTop = Double(confirm.alignmentRect(forFrame: confirm.frame).minY) - SheetMeasure.footer
         NSColor(look.separator).setFill()
         NSRect(x: 0, y: footerTop, width: Double(bounds.width), height: Look.hairline).fill()
     }

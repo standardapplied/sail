@@ -31,7 +31,7 @@ package final class Picker: NSObject {
 
     /// Its least and most widths, how far over its opener it hangs, and the room it keeps from its
     /// window's edges.
-    package static let least = 240.0, most = 360.0, gap = 4.0, margin = 8.0
+    package static let least = 240.0, most = 360.0, gap = Look.Space.xs, margin = Look.Space.s
     /// The least height it opens at: one row inside its padding.
     package static let leastHeight = MenuRow.height + 2 * Popover.padding
 
@@ -242,8 +242,9 @@ package final class PickerKeys: NSView {
 @MainActor
 package final class PickerList: NSView {
     /// An eyebrow's height, a divider's with the room around its hairline, the room under an
-    /// eyebrow's words, and a control's room at each side and under it.
-    package static let head = 24.0, divider = 9.0, foot = 4.0, inset = Look.Space.s
+    /// eyebrow's words, and a control's room under it. At each side a control keeps the rows'
+    /// own inset (``MenuRow/leading``), so it ends where a row's key does.
+    package static let head = MenuMeasure.head, divider = MenuMeasure.divider, foot = Look.Space.xs, inset = Look.Space.s
 
     /// A control among the rows, under a divider and its eyebrow, over the row at `before`.
     package struct Control {
@@ -477,7 +478,7 @@ package final class PickerList: NSView {
             row.frame = NSRect(x: 0, y: Double(row.frame.minY), width: width, height: row.height)
         }
         if let stop = control?.view {
-            stop.frame = NSRect(x: Self.inset, y: Double(stop.frame.minY), width: width - 2 * Self.inset, height: Double(stop.fittingSize.height))
+            stop.frame = NSRect(x: MenuRow.leading, y: Double(stop.frame.minY), width: width - 2 * MenuRow.leading, height: Double(stop.fittingSize.height))
         }
         top?.frame = NSRect(x: 0, y: 0, width: width, height: Double(top?.fittingSize.height ?? 0))
     }

@@ -25,7 +25,7 @@ extension WorkbenchView {
     }
 
     private func openSignIn(_ state: SignInFlow.Sheet, terminal: TerminalPane) {
-        let width = min(SignInSheet.width, Double(window?.frame.width ?? .infinity) - 2 * SignInSheet.inset)
+        let width = min(SignInSheet.width(about: terminal.terminal), Double(window?.frame.width ?? .infinity) - 2 * SignInSheet.inset)
         let sheet = SignInSheet(state, terminal: terminal, width: width, look: look, titleFont: titles)
         sheet.onCancel = { [weak self] in self?.signIns.cancel() }
         sheet.onRetry = { [weak self] in self?.signIns.retry() }

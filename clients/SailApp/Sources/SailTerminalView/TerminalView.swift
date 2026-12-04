@@ -373,6 +373,11 @@ public final class TerminalView: NSView {
         needFrame()
     }
 
+    /// The width in points that fits `columns` of its cells and its padding either side.
+    public func width(columns: Int) -> Double {
+        Double(columns * metrics.width + 2 * metrics.padding.width) / renderer.faces.scale
+    }
+
     /// The grid that fits the view, given to the session at once when it changed: the screen
     /// reflows now, and the session tells the host once the size has held. While the view's size is
     /// changing (`sizeChanging`, a drag or a window resize) the session is told even when the grid

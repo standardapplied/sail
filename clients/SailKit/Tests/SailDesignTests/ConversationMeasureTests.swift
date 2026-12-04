@@ -12,6 +12,5 @@ import Testing
     @Test func aPersonsMessageTakesItsShareOfTheColumnAndListedRowsSitCloserThanTheRest() {
         #expect(ConversationMeasure.saidShare == 0.8 && ConversationMeasure.saidPadding.x == 12 && ConversationMeasure.saidPadding.y == 9)
         #expect(ConversationMeasure.listedGap < ConversationMeasure.gap && ConversationMeasure.blockGap < ConversationMeasure.gap)
-        #expect(ConversationMeasure.bodyLine == 1.6 && ConversationMeasure.saidLine == 1.55 && ConversationMeasure.codeLine == 1.6 && ConversationMeasure.quietLine == 1.5)
     }
 }

@@ -213,7 +213,7 @@ package final class LocalWorkspaceView: NSView {
 
     /// The least width drawn wide: the wide row's columns, insets and frame, and 150 pt for a name.
     private var wide: Double {
-        2 * PageColumn.padding.sides + 2 + RowStyle.list.leading + RowStyle.list.trailing + stateColumn + columns.wide + 150
+        2 * PageColumn.padding.sides + 2 * Look.hairline + RowStyle.list.leading + RowStyle.list.trailing + stateColumn + columns.wide + ProjectView.nameLeast
     }
 
     /// The states' column, set before any shell ends, so no ending moves it. It keeps the clock's
@@ -228,7 +228,7 @@ package final class LocalWorkspaceView: NSView {
     /// cut at its end.
     static func stateColumn(look: Look) -> Double {
         let day = Calendar.current.startOfDay(for: Date(timeIntervalSinceReferenceDate: 0))
-        let exits = [0.0, 12].map { hours in LocalWords.state(ended: WorkbenchView.said(.ended("exited(255)"), at: day.addingTimeInterval((hours * 60 + 59) * 60))) }
+        let exits = [59.0, 779].map { minutes in LocalWords.state(ended: WorkbenchView.said(.ended("exited(255)"), at: day.addingTimeInterval(minutes * 60))) }
         return ([LocalWords.running] + exits).map { WorkspaceLine.saidWidth($0, look: look) }.reduce(WorkspaceLine.stateColumn, max)
     }
 

@@ -256,9 +256,9 @@ import Testing
         let said = try #require(cell.note)
         let tile = cell.convert(try #require(cell.tile).frame, to: row)
         let words = cell.convert(said.alignmentRect(forFrame: said.frame), to: row)
-        #expect(near(tile.minX, 31) && near(tile.width, 20) && abs(Double(tile.midY) - 15) <= 0.5, "the tile is at \(tile)")
+        #expect(near(tile.minX, 32) && near(tile.width, 20) && abs(Double(tile.midY) - 14) <= 0.5, "the tile is at \(tile)")
         let name = try #require(backdrop.ink(in: NSRect(x: 52, y: 2, width: 60, height: 26)))
-        #expect(abs(Double(name.minX) - 58) <= 1, "the name's ink starts at \(name.minX), not at the mockup's 58")
+        #expect(abs(Double(name.minX) - 60) <= 1, "the name's ink starts at \(name.minX), not a row's gap after the tile, at 60")
         let trailing = Double(row.bounds.width) - 12
         #expect(abs(Double(words.maxX) - trailing) <= 0.5, "the template's words end at \(words.maxX), not 12 pt in from the row's \(row.bounds.width)")
     }
@@ -1361,8 +1361,8 @@ import Testing
         more.frame = NSRect(x: 20, y: 40, width: 34, height: 34)
         holder.addSubview(more)
         let corner = more.convert(MenuOpener.corner(under: more), to: holder), box = more.alignmentRect(forFrame: more.frame)
-        let first = Double(box.minY) - 2 - MenuOpener.menuPadding
-        #expect(near(corner, NSPoint(x: Double(box.minX), y: first)), "⋯'s menu's first item goes at \(corner), not its padding and 2 pt under the box \(box) at its leading corner")
+        let first = Double(box.minY) - 9
+        #expect(near(corner, NSPoint(x: Double(box.minX), y: first)), "⋯'s menu's first item goes at \(corner), not its padding and 4 pt under the box \(box) at its leading corner")
         more.userInterfaceLayoutDirection = .rightToLeft
         let mirrored = more.convert(MenuOpener.corner(under: more), to: holder)
         #expect(near(mirrored, NSPoint(x: Double(box.maxX), y: first)), "right to left, ⋯'s menu's first item goes at \(mirrored), not under the box's right corner")
@@ -1463,13 +1463,13 @@ import Testing
             #expect(ControlsTests.tells(edge, ControlsTests.swatch(canvas, [NSColor(Tint(paint.fill)), NSColor(paint.edge)], scale: 2), from: filled), "\(name) \(tone): the edge is \(edge)")
             #expect(banner.accessibilityLabel() == "This runner is creating another workspace" && banner.accessibilityHelp() == "That takes about a minute.")
             let box = action.alignmentRect(forFrame: action.frame)
-            #expect(abs(Double(banner.bounds.width - box.maxX) - 11) < 0.5 && abs(Double(box.minY) - 11) < 0.5, "\(name): the action is not 10 pt inside the edge: \(box)")
-            #expect(Double(banner.frame.height) >= 11 + 18 + 2 + 17 + 11)
+            #expect(abs(Double(banner.bounds.width - box.maxX) - 13) < 0.5 && abs(Double(box.minY) - 13) < 0.5, "\(name): the action is not 12 pt inside the edge: \(box)")
+            #expect(Double(banner.frame.height) >= 13 + TextStyle.label.lineHeight + 2 + TextStyle.small.lineHeight + 13)
             banner.userInterfaceLayoutDirection = .rightToLeft
             banner.needsLayout = true
             banner.layoutSubtreeIfNeeded()
             let mirrored = action.alignmentRect(forFrame: action.frame)
-            #expect(abs(Double(mirrored.minX) - 11) < 0.5, "\(name): right to left, the action is at \(mirrored)")
+            #expect(abs(Double(mirrored.minX) - 13) < 0.5, "\(name): right to left, the action is at \(mirrored)")
         }
     }
 
@@ -1518,7 +1518,7 @@ import Testing
         #expect(NSColor(Tint(paint.fill)).cgColor != NSColor(Tint(look.surface)).cgColor)
         _ = canvas
         card.userInterfaceLayoutDirection = .rightToLeft
-        #expect(abs(Double(card.bounds.width - card.markBox.maxX) - Banner.padding.leading) < 0.5, "\(name): right to left, the mark is at \(card.markBox)")
+        #expect(abs(Double(card.bounds.width - card.markBox.maxX) - Banner.padding) < 0.5, "\(name): right to left, the mark is at \(card.markBox)")
         card.hide()
         #expect(card.offers.isEmpty && card.shown == nil)
     }

@@ -19,8 +19,8 @@ import SailWorkbench
 /// every frame set there, so no layout pass changes what it shows; mirrored right to left.
 @MainActor
 package final class LoginSheet: NSPanel, NSTextFieldDelegate {
-    static let width = 420.0, inset = 12.0
-    static let padding = (top: 20.0, sides: 22.0, bottom: 14.0), gap = 12.0, helpGap = 8.0, footer = (vertical: 14.0, sides: 16.0), buttonGap = 8.0
+    static let width = 420.0, inset = Look.Space.m
+    static let helpGap = Look.Space.s
     static let nameWidth = 180.0
 
     var look: Look {
@@ -125,30 +125,30 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
     /// Draws what the model says, every frame set here: the key's field and the name's field never
     /// both in the sheet, the one not shown taken out of it.
     func show() {
-        let width = sheetWidth, inner = width - 2 * Self.padding.sides, x = Self.padding.sides
+        let width = sheetWidth, inner = width - 2 * SheetMeasure.padding, x = SheetMeasure.padding
         let naming: String?? = if case let .naming(refused) = model.stage { .some(refused) } else { .none }
-        var y = Self.padding.top
+        var y = SheetMeasure.padding
         heading.attributedStringValue = layout.titled(model.title)
-        y = layout.place(heading, x: x, y: y, width: inner) + Self.gap
+        y = layout.place(heading, x: x, y: y, width: inner) + SheetMeasure.gap
         if let refused = naming, let name {
             hold([name], dropping: [field, label])
             y = nameLine(words: false, x: x, y: y, width: inner)
             name.error = refused
-            y = layout.place(name, x: x, y: y, width: inner) + Self.gap
+            y = layout.place(name, x: x, y: y, width: inner) + SheetMeasure.gap
         } else {
             hold([field, label], dropping: [name].compactMap(\.self))
             label.attributedStringValue = layout.text(model.label, .small, look.textSecondary)
-            y = layout.place(label, x: x, y: y, width: inner) + Self.gap
+            y = layout.place(label, x: x, y: y, width: inner) + SheetMeasure.gap
             field.error = if case let .refused(said) = model.stage { said } else { nil }
             field.help = model.help
             field.isEnabled = model.stage != .storing
-            y = layout.place(field, x: x, y: y, width: inner) + Self.gap
-            if name != nil { y = nameLine(words: true, x: x, y: y, width: inner) - FieldSize.gap + Self.gap }
+            y = layout.place(field, x: x, y: y, width: inner) + SheetMeasure.gap
+            if name != nil { y = nameLine(words: true, x: x, y: y, width: inner) - FieldSize.gap + SheetMeasure.gap }
         }
         kept.attributedStringValue = layout.text(model.kept, .small, look.textTertiary, wraps: true)
         kept.maximumNumberOfLines = 0
         kept.preferredMaxLayoutWidth = inner
-        y = layout.place(kept, x: x, y: y, width: inner) + Self.padding.bottom
+        y = layout.place(kept, x: x, y: y, width: inner) + SheetMeasure.padding
         content.footerTop = y
         let busy = model.stage == .storing, primary = naming == nil ? store : done
         store.isHidden = naming != nil
@@ -159,22 +159,22 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
         done.keyEquivalent = naming == nil ? "" : "\r"
         store.setAccessibilityLabel(busy ? StoreLogin.storing : model.storeName)
         change?.isEnabled = !busy
-        var trailing = width - Self.footer.sides
+        var trailing = width - SheetMeasure.footer
         var buttonBox = NSRect.zero
         for button in [primary, cancel] {
             let size = button.intrinsicContentSize
-            buttonBox = NSRect(x: trailing - Double(size.width), y: y + Self.footer.vertical, width: Double(size.width), height: Double(size.height))
+            buttonBox = NSRect(x: trailing - Double(size.width), y: y + SheetMeasure.footer, width: Double(size.width), height: Double(size.height))
             button.frame = layout.mirrored(buttonBox).insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
-            trailing = Double(buttonBox.minX) - Self.buttonGap
+            trailing = Double(buttonBox.minX) - SheetMeasure.buttonGap
         }
         storing.attributedStringValue = layout.text(StoreLogin.storing, .small, look.textSecondary)
         let storingSize = storing.fittingSize, middle = Double(buttonBox.midY), side = Double(spinner.intrinsicContentSize.width)
-        spinner.frame = layout.mirrored(NSRect(x: Self.footer.sides, y: middle - side / 2, width: side, height: side))
-        storing.frame = layout.mirrored(NSRect(x: Self.footer.sides + side + Self.buttonGap, y: middle - Double(storingSize.height) / 2, width: Double(storingSize.width), height: Double(storingSize.height)))
+        spinner.frame = layout.mirrored(NSRect(x: SheetMeasure.footer, y: middle - side / 2, width: side, height: side))
+        storing.frame = layout.mirrored(NSRect(x: SheetMeasure.footer + side + SheetMeasure.buttonGap, y: middle - Double(storingSize.height) / 2, width: Double(storingSize.width), height: Double(storingSize.height)))
         spinner.isHidden = !busy
         storing.isHidden = !busy
         chainKeys(naming: naming != nil)
-        let height = Double(buttonBox.maxY) + Self.footer.vertical
+        let height = Double(buttonBox.maxY) + SheetMeasure.footer
         setContentSize(NSSize(width: width, height: height))
         content.frame = NSRect(x: 0, y: 0, width: width, height: height)
         content.needsDisplay = true
@@ -190,16 +190,16 @@ package final class LoginSheet: NSPanel, NSTextFieldDelegate {
         ])
         let line = Double(ceil(nameLabel.fittingSize.height)), labelWidth = Double(nameLabel.fittingSize.width)
         nameLabel.frame = layout.mirrored(NSRect(x: x, y: y, width: labelWidth, height: line))
-        var lead = x + labelWidth + Self.gap
+        var lead = x + labelWidth + SheetMeasure.gap
         nameWords.isHidden = !words
         change?.isHidden = !words
         if words, let change {
             let wordsSize = nameWords.fittingSize, linkSize = change.fittingSize
-            let wordsWidth = min(Double(wordsSize.width), max(x + width - lead - Double(linkSize.width) - Self.gap, 0))
+            let wordsWidth = min(Double(wordsSize.width), max(x + width - lead - Double(linkSize.width) - SheetMeasure.gap, 0))
             nameWords.frame = layout.mirrored(NSRect(x: lead, y: y + (line - Double(wordsSize.height)) / 2, width: wordsWidth, height: Double(wordsSize.height)))
-            lead += wordsWidth + Self.gap
+            lead += wordsWidth + SheetMeasure.gap
             change.frame = layout.mirrored(NSRect(x: lead, y: y + (line - Double(linkSize.height)) / 2, width: Double(linkSize.width), height: Double(linkSize.height)))
-            lead += Double(linkSize.width) + Self.gap
+            lead += Double(linkSize.width) + SheetMeasure.gap
         }
         let alreadyWidth = min(Double(already.fittingSize.width), max(x + width - lead, 0))
         already.frame = layout.mirrored(NSRect(x: x + width - alreadyWidth, y: y, width: alreadyWidth, height: line))

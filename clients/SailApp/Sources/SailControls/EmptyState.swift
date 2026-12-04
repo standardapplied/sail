@@ -7,9 +7,8 @@ import SailLook
 /// labels, so VoiceOver reads the title, the body, then the action.
 @MainActor
 public final class EmptyState: NSView {
-    static let column = 400.0, gap = 10.0, tileGap = 6.0, actionsGap = 8.0, iconSide = 24.0
+    static let column = 400.0, gap = Look.Space.m, tileGap = Look.Space.xs, actionsGap = Look.Space.s, iconSide = 24.0
     /// Each label runs this far past the column on each side: a text field's own inset.
-    static let labelPadding = 2.0
 
     public var look: Look {
         didSet { repaint() }
@@ -60,19 +59,11 @@ public final class EmptyState: NSView {
     }
 
     private func repaint() {
-        title.attributedStringValue = Self.centred(title.stringValue, titleFont.font(.title) as NSFont, look.text, lineHeight: 1.2, tracking: -0.012)
-        body.attributedStringValue = Self.centred(body.stringValue, .interface(.label), look.textSecondary, lineHeight: 1.5)
-        line?.attributes = Self.centred(" ", .interface(.micro), look.textTertiary, lineHeight: 1.4).attributes(at: 0, effectiveRange: nil)
+        title.attributedStringValue = TextSetting.title(.title, titleFont).said(title.stringValue, look.text, alignment: .center)
+        body.attributedStringValue = TextSetting.interface(.label).said(body.stringValue, look.textSecondary, alignment: .center)
+        line?.attributes = TextSetting.interface(.micro).attributes(look.textTertiary, alignment: .center)
         actions.forEach { $0.look = look }
         needsDisplay = true
-    }
-
-    static func centred(_ text: String, _ font: NSFont, _ ink: Tint, lineHeight: Double, tracking: Double = 0) -> NSAttributedString {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        style.minimumLineHeight = (lineHeight * Double(font.pointSize)).rounded()
-        style.maximumLineHeight = style.minimumLineHeight
-        return NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor(ink), .paragraphStyle: style, .kern: tracking * Double(font.pointSize)])
     }
 
     /// The column's frames, top to bottom, for a frame `width` wide: the tile, each label, and the
@@ -83,7 +74,7 @@ public final class EmptyState: NSView {
         /// height holds every line it wraps to; the text's bounding box at the column wrapped one
         /// line fewer than the label draws (an admin's longer line lost its last word).
         func measured(_ label: NSTextField) -> Double {
-            let bounds = NSRect(x: 0, y: 0, width: column + 2 * Self.labelPadding, height: .greatestFiniteMagnitude)
+            let bounds = NSRect(x: 0, y: 0, width: column + 2 * NSTextField.labelPadding, height: .greatestFiniteMagnitude)
             return Double(ceil(label.cell?.cellSize(forBounds: bounds).height ?? 0))
         }
         let tileRect = NSRect(x: (width - EmptyTilePaint.size) / 2, y: 0, width: EmptyTilePaint.size, height: EmptyTilePaint.size)
@@ -123,7 +114,7 @@ public final class EmptyState: NSView {
         super.layout()
         LayoutPasses.ran(in: self)
         let placed = frames(width: Double(bounds.width))
-        let padding = Self.labelPadding
+        let padding = NSTextField.labelPadding
         title.frame = placed.title.insetBy(dx: -padding, dy: 0)
         body.frame = placed.body.insetBy(dx: -padding, dy: 0)
         if let line, let at = placed.line { line.frame = at }

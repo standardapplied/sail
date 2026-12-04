@@ -445,7 +445,7 @@ import Testing
     struct Unshown: Error {}
 
     /// The loading panel lists this Mac's workspaces under its name, then keeps the control plane's head, with no count, over
-    /// its skeleton rows; each head starts 14 pt in, its icon first, as the design's panel draws it.
+    /// its skeleton rows; each head starts on its rows' chevrons, its icon first, as the design's panel draws it.
     @Test(arguments: [Look.light, .dark])
     func theLoadingPanelHasItsHead(_ look: Look) throws {
         let panel = LeftPanel(look: look, mono: try LabelFont(directory: LookTests.fonts))
@@ -458,8 +458,52 @@ import Testing
         #expect(!panel.scroll.isHidden && panel.list.numberOfRows == 3, "the loading panel shows \(panel.list.numberOfRows) rows")
         let heads = try [0, 2].map { try #require(panel.list.view(atColumn: 0, row: $0, makeIfNecessary: true) as? HeadCell) }
         #expect(heads.map { $0.accessibilityLabel() } == ["Uday’s MacBook Pro", "127.0.0.1"], "the heads say \(heads.map { $0.accessibilityLabel() })")
-        #expect(heads.map(\.leading) == [14, 14], "the heads start \(heads.map(\.leading)) pt in")
+        #expect(heads.map(\.leading) == [RowStyle.sidebarHead, RowStyle.sidebarHead], "the heads start \(heads.map(\.leading)) pt in")
         #expect(panel.tryAgain.isHidden && panel.emptyLine.isHidden, "the loading panel says it failed")
+    }
+
+    /// A group's head starts where its rows' chevrons do, left to right and right to left: the panel
+    /// has one leading line (``RowStyle/sidebarHead``), by the ink drawn, not by two numbers. A shut
+    /// chevron's point is inked 1.5 pt further in than an open one's foot, which the head stands on.
+    /// A row's constraints are activated again once it is directed: a leading anchor's side is
+    /// settled when its constraint is activated, and the row was made left to right.
+    @Test(arguments: [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft])
+    func aHeadStartsWhereItsRowsChevronsDo(_ direction: NSUserInterfaceLayoutDirection) throws {
+        let panel = LeftPanel(look: .light, mono: try LabelFont(directory: LookTests.fonts))
+        panel.userInterfaceLayoutDirection = direction
+        panel.list.userInterfaceLayoutDirection = direction
+        panel.local = ("Uday’s MacBook Pro", try LocalWorkspacesViewTests.locals().all)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: LeftPanel.width.standard, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil) }
+        window.contentView = panel
+        var model = WorkspacesModel(person: WorkspacesViewTests.uday, on: .mac)
+        let projects = ["harbor", "dock"].map { ProjectSummary(name: $0, containerStatus: .known(.running), template: .known(.ready)) }
+        _ = model.projectsListed(.success(ProjectList(projects: projects, total: projects.count)))
+        panel.render(model.panel)
+        panel.layoutSubtreeIfNeeded()
+        let row = try #require(panel.list.entries.firstIndex { if case let .item(item) = $0 { item.id == "harbor" } else { false } }, "no row harbor")
+        let head = try #require(panel.list.view(atColumn: 0, row: row - 1, makeIfNecessary: true) as? HeadCell, "no head over harbor")
+        let rowView = try #require(panel.list.rowView(atRow: row, makeIfNecessary: true))
+        func direct(_ view: NSView) {
+            view.userInterfaceLayoutDirection = direction
+            let held = view.constraints
+            NSLayoutConstraint.deactivate(held)
+            NSLayoutConstraint.activate(held)
+            view.needsLayout = true
+            view.subviews.forEach(direct)
+        }
+        direct(head)
+        direct(rowView)
+        head.layoutSubtreeIfNeeded()
+        rowView.layoutSubtreeIfNeeded()
+        let chevron = try #require(WorkspacesViewTests.found(SidebarRowCell.self, in: rowView).first?.disclosure, "harbor has no chevron")
+        func start(_ view: NSView) throws -> Double {
+            let ink = try #require(WorkbenchLookTests.ink(view, darkerThan: 700), "\(type(of: view)) drew nothing")
+            let across = view.convert(NSRect(x: ink.minX, y: 0, width: ink.width, height: 1), to: panel.list)
+            return direction == .rightToLeft ? Double(panel.list.bounds.width) - Double(across.maxX) : Double(across.minX)
+        }
+        let heads = try start(head), chevrons = try start(chevron)
+        #expect(abs(heads - chevrons) <= 1.5, "the head's ink starts \(heads) pt in, its rows' chevrons \(chevrons) pt in (the head at \(head.convert(head.bounds, to: panel.list)), the chevron at \(chevron.convert(chevron.bounds, to: panel.list)))")
     }
 
     static let longHost = "sail.standardapplied.com", fortyHost = "eu-west.runners.sail.standardapplied.com"

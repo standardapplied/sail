@@ -80,8 +80,7 @@ final class SaidRow: RowView {
             carried.forEach(box.addSubview)
         }
         text.isHidden = words.isEmpty
-        let font = ink.bodyFont
-        text.show(NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: ConversationMeasure.saidLine)]))
+        text.show(TextSetting.interface(.body).said(words, ink.look.text))
     }
 
     /// The card on the trailing side, as wide as its words or its chips in one row, up to its share
@@ -144,8 +143,8 @@ final class TextRow: RowView {
         blocks.frame = NSRect(x: 0, y: 0, width: width, height: y)
         guard !clipped.isHidden else { return y }
         let line = Double(clipped.fittingSize.height)
-        clipped.frame = NSRect(x: 0, y: y + 4, width: width, height: line)
-        return y + 4 + line
+        clipped.frame = NSRect(x: 0, y: y + Look.Space.xs, width: width, height: line)
+        return y + Look.Space.xs + line
     }
 }
 
@@ -203,10 +202,10 @@ final class ToolRow: RowView {
         }
         place(mark, x: 0, width: Self.icon)
         let metaWidth = meta.stringValue.isEmpty ? 0 : Double(meta.fittingSize.width)
-        let wordsWidth = min(Double(words.fittingSize.width), width - Self.icon - 8 - metaWidth)
-        place(words, x: Self.icon + 8, width: wordsWidth)
-        let start = Self.icon + 16 + wordsWidth
-        place(target, x: start, width: width - start - (metaWidth > 0 ? metaWidth + 8 : 0))
+        let wordsWidth = min(Double(words.fittingSize.width), width - Self.icon - Look.Space.s - metaWidth)
+        place(words, x: Self.icon + Look.Space.s, width: wordsWidth)
+        let start = Self.icon + 2 * Look.Space.s + wordsWidth
+        place(target, x: start, width: width - start - (metaWidth > 0 ? metaWidth + Look.Space.s : 0))
         place(meta, x: width - metaWidth, width: metaWidth)
         return Self.height
     }
@@ -238,8 +237,7 @@ final class LineRow: RowView {
     override func show(_ row: ChatModel.Row) -> Bool {
         let conversation = host?.conversation
         guard let line = ChatWords.line(row.kind, harness: conversation?.agent.display ?? "", person: conversation?.person(), on: .mac) else { return false }
-        let font = NSFont.interface(.small)
-        let said = NSMutableAttributedString(string: line.words, attributes: [.font: font, .foregroundColor: NSColor(ink.tint(line.tone)), .paragraphStyle: ink.style(font, line: ConversationMeasure.quietLine)])
+        let said = NSMutableAttributedString(attributedString: TextSetting.interface(.small).said(line.words, ink.tint(line.tone)))
         said.addAttribute(.foregroundColor, value: NSColor(ink.tint(line.leadTone)), range: NSRange(location: 0, length: (line.lead as NSString).length))
         text.show(said)
         listed = row.kind.listed
@@ -302,10 +300,10 @@ final class SignedOutRow: RowView {
         let height = signIn.isHidden ? Self.line : Self.height, middle = height / 2
         let iconSize = Double(mark.fittingSize.height), wordsSize = words.fittingSize
         mark.frame = NSRect(x: 0, y: middle - iconSize / 2, width: Self.icon, height: iconSize)
-        let wordsWidth = min(Double(wordsSize.width), max(0, width - Self.icon - 8))
-        words.frame = NSRect(x: Self.icon + 8, y: middle - Double(wordsSize.height) / 2, width: wordsWidth, height: Double(wordsSize.height))
+        let wordsWidth = min(Double(wordsSize.width), max(0, width - Self.icon - Look.Space.s))
+        words.frame = NSRect(x: Self.icon + Look.Space.s, y: middle - Double(wordsSize.height) / 2, width: wordsWidth, height: Double(wordsSize.height))
         let button = signIn.intrinsicContentSize
-        signIn.frame = NSRect(x: Self.icon + 8 + wordsWidth + 10, y: middle - Double(button.height) / 2, width: Double(button.width), height: Double(button.height))
+        signIn.frame = NSRect(x: Self.icon + Look.Space.s + wordsWidth + Look.Space.s, y: middle - Double(button.height) / 2, width: Double(button.width), height: Double(button.height))
             .insetBy(dx: -Look.controlRoom, dy: -Look.controlRoom)
         return height
     }
@@ -332,7 +330,7 @@ final class WorkingLine: Fitted {
         time.font = ink.codeFont
         time.textColor = NSColor(ink.look.textTertiary)
         for (index, dot) in dots.enumerated() {
-            dot.frame = CGRect(x: Double(index) * 8, y: 8, width: 5, height: 5)
+            dot.frame = CGRect(x: Double(index) * ConversationMeasure.working.pitch, y: ConversationMeasure.working.drop, width: ConversationMeasure.working.dot, height: ConversationMeasure.working.dot)
             dot.cornerRadius = Look.Corner.full(Double(dot.frame.width))
             dot.backgroundColor = NSColor(SpinnerInk.working(ink.look).arc).cgColor
             layer?.addSublayer(dot)
@@ -363,16 +361,16 @@ final class WorkingLine: Fitted {
     }
 
     override func fit(_ width: Double) -> Double {
-        let start = 3 * 8 + 1.0, timeWidth = Double(time.fittingSize.width)
-        let wordsWidth = min(Double(words.fittingSize.width), max(0, width - start - timeWidth - 9))
-        words.frame = NSRect(x: start, y: 2, width: wordsWidth, height: Double(words.fittingSize.height))
+        let start = Double(dots.count) * ConversationMeasure.working.pitch + ConversationMeasure.working.lead, timeWidth = Double(time.fittingSize.width)
+        let wordsWidth = min(Double(words.fittingSize.width), max(0, width - start - timeWidth - ConversationMeasure.working.timeGap))
+        words.frame = NSRect(x: start, y: ConversationMeasure.working.words, width: wordsWidth, height: Double(words.fittingSize.height))
         var end = start + wordsWidth
         if !target.isHidden {
-            let targetWidth = min(Double(target.fittingSize.width), max(0, width - end - 6 - timeWidth - 9))
-            target.frame = NSRect(x: end + 6, y: 3, width: targetWidth, height: Double(target.fittingSize.height))
-            end += 6 + targetWidth
+            let targetWidth = min(Double(target.fittingSize.width), max(0, width - end - ConversationMeasure.working.targetGap - timeWidth - ConversationMeasure.working.timeGap))
+            target.frame = NSRect(x: end + ConversationMeasure.working.targetGap, y: ConversationMeasure.working.mono, width: targetWidth, height: Double(target.fittingSize.height))
+            end += ConversationMeasure.working.targetGap + targetWidth
         }
-        time.frame = NSRect(x: end + 9, y: 3, width: timeWidth, height: Double(time.fittingSize.height))
-        return 22
+        time.frame = NSRect(x: end + ConversationMeasure.working.timeGap, y: ConversationMeasure.working.mono, width: timeWidth, height: Double(time.fittingSize.height))
+        return ConversationMeasure.working.height
     }
 }

@@ -30,18 +30,18 @@ import Testing
         func near(_ markdown: String, _ height: Double) -> Bool {
             abs(Self.text(markdown).estimate(width: 300) - height) < 0.001
         }
-        #expect(near(words, 3 * 22.4 + 8))
-        #expect(near("# Title\n\nOne.\n\n---\n", 22.4 + 8 + 22.4 + 8 + 9 + 8))
-        #expect(near("```swift\nlet a = 1\nlet b = 2\n```\n", 2 * 19 + 47 + 8))
+        #expect(near(words, 3 * 22 + 8))
+        #expect(near("# Title\n\nOne.\n\n---\n", 22 + 8 + 22 + 8 + 9 + 8))
+        #expect(near("```swift\nlet a = 1\nlet b = 2\n```\n", 2 * 18 + 47 + 8))
         #expect(near("| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n", 24 + 2 * 30 + 8))
-        #expect(near("- one\n- two\n\n> said\n", 2 * 22.4 + 8 + 22.4 + 8))
+        #expect(near("- one\n- two\n\n> said\n", 2 * 22 + 8 + 22 + 8))
         let rows = try ChatRowFormTests.rows("chat-items-listed-needs-you") + (try written().items.reduce(into: ChatModel()) { $0.take([$1], ended: false) }.rows)
         for row in rows {
             switch row.kind.form {
             case .tool: #expect(row.estimate(width: 300) == ConversationMeasure.listedRow && row.estimate(width: 300, scale: 1.5) == 39)
             case .card: #expect(row.estimate(width: 300) == 160)
             case .failed: #expect(row.estimate(width: 300) == 80)
-            case .line: #expect(row.estimate(width: 300) == 18)
+            case .line: #expect(row.estimate(width: 300) == TextStyle.small.lineHeight)
             case .signedOut: #expect(row.estimate(width: 300) == ButtonSize.small.height)
             case .said, .text: #expect(row.estimate(width: 300) > 0)
             }

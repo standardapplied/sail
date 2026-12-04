@@ -102,15 +102,14 @@ public final class Keycap: NSView {
         Draw.text(key, mono.font(.key) as NSFont, look.textSecondary)
     }
 
-    /// Mast's kbd: 3 by 5 pt padding around a 10 pt line, a 1 pt edge and a 2 pt foot.
-    public static let height = 19.0
+    public static let height = KeycapSize.height
 
     override public var intrinsicContentSize: NSSize {
-        NSSize(width: ceil(label.size().width) + 12, height: Self.height)
+        NSSize(width: ceil(label.size().width) + 2 * KeycapSize.padding, height: Self.height)
     }
 
     override public func draw(_: NSRect) {
-        let inner = NSRect(x: 1, y: 1, width: bounds.width - 2, height: bounds.height - 3)
+        let inner = NSRect(x: Look.hairline, y: Look.hairline, width: bounds.width - 2 * Look.hairline, height: bounds.height - Look.hairline - KeycapSize.foot)
         NSColor(Tint(look.surface)).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.mark, yRadius: Look.Corner.mark).fill()
         let edge = NSBezierPath(roundedRect: bounds, xRadius: Look.Corner.mark, yRadius: Look.Corner.mark)
@@ -119,7 +118,7 @@ public final class Keycap: NSView {
         NSColor(look.separatorStrong).setFill()
         edge.fill()
         let label = self.label, points = TextStyle.key.size
-        Draw.line(label, x: ((bounds.width - label.size().width) / 2).rounded(), baseline: TextLine.baseline(top: Double(inner.minY) + 3, points: points, lineHeight: points))
+        Draw.line(label, x: ((bounds.width - label.size().width) / 2).rounded(), baseline: TextLine.baseline(top: Double(inner.minY), points: points, lineHeight: Double(inner.height)))
     }
 }
 

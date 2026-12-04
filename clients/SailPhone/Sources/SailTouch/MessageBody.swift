@@ -85,7 +85,7 @@ public final class MessageBody: UIStackView {
             let out = NSMutableAttributedString()
             for run in runs {
                 let font = run.code ? type.font(.code, in: traits) : type.font(strong || run.strong ? .body.weighted(.semibold) : .body, slanted: run.emphasis, in: traits)
-                let said = type.said(run.text, font, { $0.text }, line: ConversationMeasure.bodyLine)
+                let said = type.said(run.text, font, { $0.text }, in: TextStyle.body)
                 let whole = NSRange(location: 0, length: said.length)
                 if run.code { said.addAttribute(.backgroundColor, value: UIColor.ink { $0.fillHover }, range: whole) }
                 if run.struck { said.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: whole) }
@@ -101,7 +101,7 @@ public final class MessageBody: UIStackView {
     private func list(_ start: Int?, _ items: [[MessageBlocks.Block]]) -> UIView {
         let rows = items.enumerated().map { index, blocks -> UIView in
             let marker = type.words(start.map { "\($0 + index)." } ?? "•", .body) { $0.textSecondary }
-            marker.attributedText = type.said(marker.text ?? "", type.font(.body), { $0.textSecondary }, line: ConversationMeasure.bodyLine)
+            marker.attributedText = type.said(marker.text ?? "", type.font(.body), { $0.textSecondary }, in: TextStyle.body)
             marker.adjustsFontForContentSizeCategory = true
             marker.numberOfLines = 1
             marker.widthAnchor.constraint(greaterThanOrEqualToConstant: ConversationMeasure.listIndent - Look.Space.s).isActive = true
@@ -269,7 +269,7 @@ public final class CodeBlock: UIView {
     /// Other code in its place, as the block streams: where the person scrolled it stays.
     public func show(_ code: String) {
         self.code = code
-        said.attributedText = type.said(code, type.font(.code, in: traitCollection), { $0.text }, line: ConversationMeasure.codeLine)
+        said.attributedText = type.said(code, type.font(.code, in: traitCollection), { $0.text }, in: TextStyle.code)
     }
 
     private func copyCode() {

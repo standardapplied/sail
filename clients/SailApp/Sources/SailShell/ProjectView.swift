@@ -25,8 +25,13 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
     /// id with a listed row of the same name.
     static let createID = "\u{0}create", creatingID = "\u{0}creating"
     /// The least width drawn wide: the wide row's columns, insets and frame, and 150 pt for a name.
-    static let wide = 2 * PageColumn.padding.sides + 2 + RowStyle.list.leading + RowStyle.list.trailing + WorkspaceLine.stateColumn + WorkspaceLine.ownerColumn
-        + actionsColumn + 150
+    static let wide = 2 * PageColumn.padding.sides + 2 * Look.hairline + RowStyle.list.leading + RowStyle.list.trailing + WorkspaceLine.stateColumn + WorkspaceLine.ownerColumn
+        + actionsColumn + nameLeast
+    /// The least a name is given in a wide row.
+    static let nameLeast = 150.0
+    /// What the loading bars stand short of the words they stand for: the list under them keeps
+    /// its place when the words arrive.
+    static let skeletonShort = 11.0
 
     var on: @MainActor (Act) -> Void = { _ in }
     /// Its look; a change repaints what it holds, and the next render draws its words in it.
@@ -161,7 +166,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         }
         centred?.removeFromSuperview()
         var views: [NSView] = [skeleton.head, PageColumn.spacer(PageColumn.listGap)], applied = false
-        if let notice = page.banner { views += [banner(notice), PageColumn.spacer(12)] }
+        if let notice = page.banner { views += [banner(notice), PageColumn.spacer(Look.Space.m)] }
         switch page.body {
         case .loading: views.append(loadingList)
         case .unlisted: break
@@ -244,7 +249,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         drawn = .loading
         ages = nil
         centred?.removeFromSuperview()
-        skeleton.show([loadingWords, PageColumn.spacer(PageColumn.listGap + 11), loadingList])
+        skeleton.show([loadingWords, PageColumn.spacer(PageColumn.listGap + Self.skeletonShort), loadingList])
     }
 
     /// Bars for the name and the line under it, made once: a skeleton shows 150 ms after it enters
@@ -258,7 +263,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         words.setClippingResistancePriority(WorkspacesView.yields, for: .horizontal)
         words.orientation = .vertical
         words.alignment = .leading
-        words.spacing = 14
+        words.spacing = Look.Space.m
         return words
     }()
 
@@ -450,7 +455,7 @@ package final class ProjectView: NSView, NSTextFieldDelegate {
         let row = createRow.flatMap { $0.existing == create.existing && $0.look == look ? $0.row : nil }
             ?? CreateRow(field: field, existing: create.existing, look: look, mono: mono) { [weak self] act in self?.on(act) }
         createRow = (create.existing, look, row)
-        let room = PageColumn.frame(width: Double(bounds.width)).width - 2 - RowStyle.list.leading - RowStyle.list.trailing
+        let room = PageColumn.frame(width: Double(bounds.width)).width - 2 * Look.hairline - RowStyle.list.leading - RowStyle.list.trailing
         let height = row.height(room: bounds.width > 0 ? room : CreateRow.column + CreateRow.gap + Double(row.buttons.fittingSize.width))
         return SailList.Item(id: Self.createID, name: "", voice: "A new workspace's name", content: row, height: height, paint: .still, full: true)
     }

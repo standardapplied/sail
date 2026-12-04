@@ -22,7 +22,7 @@ protocol CardHost: AnyObject {
 /// 3 pt ring.
 @MainActor
 class CardRow: RowView {
-    static let pad = 12.0, gap = 8.0
+    static let pad = Look.Space.l, gap = Look.Space.s
     let ink: ChatInk
     weak var host: CardHost?
     private(set) var parts: [NSView] = []
@@ -38,8 +38,8 @@ class CardRow: RowView {
         layer?.cornerRadius = Look.Corner.surface
         layer?.borderWidth = Look.hairline
         layer?.masksToBounds = false
-        ring.cornerRadius = Look.Corner.surface + 3
-        ring.borderWidth = 3
+        ring.cornerRadius = Look.Corner.surface + NeedsYouPaint.ring
+        ring.borderWidth = NeedsYouPaint.ring
         layer?.addSublayer(ring)
         foot.look = ink.look
         addSubview(foot)
@@ -66,14 +66,9 @@ class CardRow: RowView {
         parts.forEach(addSubview)
     }
 
-    /// `words` in `font` and `tint`, lines `line` times the font's size.
-    func attributed(_ words: String, _ font: NSFont, _ tint: Tint, line: Double = 1.45) -> NSAttributedString {
-        NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor(tint), .paragraphStyle: ink.style(font, line: line)])
-    }
-
-    /// Selectable words in `font` and `tint`.
-    func said(_ words: String, _ font: NSFont, _ tint: Tint, line: Double = 1.45) -> MessageText {
-        MessageText(attributed(words, font, tint, line: line), look: ink.look)
+    /// Selectable words set as `text` in `tint`.
+    func said(_ words: String, _ text: TextSetting, _ tint: Tint) -> MessageText {
+        MessageText(text.said(words, tint), look: ink.look)
     }
 
     /// Its parts shown from `top`, each its room below the one before, at the sides' padding, then
@@ -93,7 +88,7 @@ class CardRow: RowView {
             foot.frame = NSRect(x: 0, y: y, width: width, height: foot.fit(width))
             y += Double(foot.frame.height)
         }
-        ring.frame = NSRect(x: -3, y: -3, width: width + 6, height: y + 6)
+        ring.frame = NSRect(x: 0, y: 0, width: width, height: y).insetBy(dx: -NeedsYouPaint.ring, dy: -NeedsYouPaint.ring)
         return y
     }
 
@@ -116,7 +111,7 @@ class CardRow: RowView {
 /// card is too narrow for them.
 @MainActor
 final class CardFoot: Fitted {
-    static let pad = (x: 12.0, y: 10.0), gap = 6.0
+    static let pad = (x: Look.Space.l, y: Look.Space.m), gap = Look.Space.s
     var look = Look.light
     /// Its buttons alone, in the card's body: no hairline, no wash, no room above them.
     var plain = false
@@ -207,7 +202,7 @@ final class RequestCard: CardRow {
         if !made { build(request) }
         let open = request.closed == nil, words = request.refusal.flatMap(ChatWords.refusal)
         refusal?.isHidden = words == nil
-        refusal?.show(attributed(words ?? "", .interface(.small), Tint(ink.look.error)))
+        refusal?.show(TextSetting.interface(.small).said(words ?? "", Tint(ink.look.error)))
         func inked(_ words: String) -> NSAttributedString {
             Draw.eyebrow(words, mono: ink.mono, ink: open ? Tint(ink.look.error) : ink.look.textTertiary)
         }
@@ -245,7 +240,7 @@ final class RequestCard: CardRow {
     }
 
     private func build(_ request: ChatModel.Request) {
-        let titleFont = NSFont.interface(.body.weighted(.semibold))
+        let strong = TextSetting.interface(.body.weighted(.semibold))
         var views: [NSView] = [], room: [Double] = []
         func add(_ view: NSView, below space: Double = Self.gap) {
             views.append(view)
@@ -254,28 +249,28 @@ final class RequestCard: CardRow {
         (choices, chosen, always, keeps) = ([], [:], nil, nil)
         switch request.asked {
         case let .permission(permission):
-            add(said(permission.words, titleFont, ink.look.text))
+            add(said(permission.words, strong, ink.look.text))
             let lines = ChatWords.detail(permission.detail)
             if !lines.isEmpty { add(DetailBox(lines.joined(separator: "\n"), ink: ink)) }
             if let reason = permission.reason { add(said(reason, .interface(.label), ink.look.textSecondary)) }
             if let sentences = ChatWords.always(permission) {
-                let line = Disclosure(ChatWords.alwaysKeeps, ink: ink), words = MessageText(ink.inline(sentences, .interface(.small), ink: ink.look.textTertiary, line: 1.5, code: ink.look.textSecondary), look: ink.look)
+                let line = Disclosure(ChatWords.alwaysKeeps, ink: ink), words = MessageText(ink.inline(sentences, .interface(.small), ink: ink.look.textTertiary, code: ink.look.textSecondary), look: ink.look)
                 line.onToggle = { [weak self] in self?.toggleKeeps() }
                 words.isHidden = true
                 (always, keeps) = (line, words)
                 add(line)
-                add(words, below: 4)
+                add(words, below: Look.Space.xs)
             }
         case let .question(question):
             for (index, asked) in question.questions.enumerated() {
                 let header = asked.header.flatMap { $0 == asked.question ? nil : $0 }
-                if let header { add(said(header, .interface(.small.weighted(.semibold)), ink.look.textSecondary), below: 20) }
-                if let words = asked.question { add(said(words, titleFont, ink.look.text), below: header == nil ? 20 : 4) }
+                if let header { add(said(header, .interface(.small.weighted(.semibold)), ink.look.textSecondary), below: Look.Space.xl) }
+                if let words = asked.question { add(said(words, strong, ink.look.text), below: header == nil ? Look.Space.xl : Look.Space.xs) }
                 let rows = asked.choices.map { ChoiceRow(label: $0.label, about: $0.about, multiple: asked.multiSelect, ink: ink) } + [ChoiceRow(label: nil, about: nil, multiple: asked.multiSelect, ink: ink)]
                 for (at, row) in rows.enumerated() {
                     row.onChoose = { [weak self] in self?.change(question.id) { $0.choose(row.label, in: index, multiple: asked.multiSelect) } }
                     row.onWords = { [weak self] words in self?.change(question.id) { $0.write(words, in: index, multiple: asked.multiSelect) } }
-                    add(row, below: at == 0 ? 6 : 2)
+                    add(row, below: at == 0 ? Look.Space.s : Look.Space.xs)
                 }
                 choices += rows
             }
@@ -347,7 +342,7 @@ final class RequestCard: CardRow {
 
     /// Under the eyebrow, 10 pt from the card's top and 6 pt above the parts (`.chd`, `.cbd`).
     override var top: Double {
-        10 + Double(eyebrow.frame.height) + 6
+        ConversationMeasure.cardHead.top + Double(eyebrow.frame.height) + ConversationMeasure.cardHead.gap
     }
 
     /// The eyebrow whole, on a second line before it loses a word: who asks and what for is the
@@ -357,7 +352,7 @@ final class RequestCard: CardRow {
         let wrapped = Double(eyebrows.whole.boundingRect(with: NSSize(width: room, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin).height)
         let whole = wrapped <= 2 * line + 0.5
         eyebrow.attributedStringValue = whole ? eyebrows.whole : eyebrows.short
-        eyebrow.frame = NSRect(x: Self.pad - ChatInk.labelPadding, y: 10, width: room + 2 * ChatInk.labelPadding, height: whole ? wrapped.rounded(.up) : line)
+        eyebrow.frame = NSRect(x: Self.pad - NSTextField.labelPadding, y: ConversationMeasure.cardHead.top, width: room + 2 * NSTextField.labelPadding, height: whole ? wrapped.rounded(.up) : line)
         return super.fit(width)
     }
 }
@@ -371,7 +366,7 @@ final class RequestCard: CardRow {
 /// never shows a choice that was not sent.
 @MainActor
 final class ChoiceRow: Fitted {
-    static let pad = (x: 10.0, y: 7.0), mark = 14.0
+    static let pad = Look.Space.s, mark = 14.0
     let label: String?
     let multiple: Bool
     let name: MessageText
@@ -409,9 +404,8 @@ final class ChoiceRow: Fitted {
         self.label = label
         self.multiple = multiple
         self.ink = ink
-        let font = NSFont.interface(.labelStrong), small = NSFont.interface(.small)
-        name = MessageText(NSAttributedString(string: label ?? ChatWords.other, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: 1.4)]), look: ink.look)
-        self.about = about.map { MessageText(NSAttributedString(string: $0, attributes: [.font: small, .foregroundColor: NSColor(ink.look.textSecondary), .paragraphStyle: ink.style(small, line: 1.4)]), look: ink.look) }
+        name = MessageText(TextSetting.interface(.labelStrong).said(label ?? ChatWords.other, ink.look.text), look: ink.look)
+        self.about = about.map { MessageText(TextSetting.interface(.small).said($0, ink.look.textSecondary), look: ink.look) }
         field = label == nil ? Self.ownWords(ink) : nil
         super.init(frame: .zero)
         wantsLayer = true
@@ -489,30 +483,30 @@ final class ChoiceRow: Fitted {
     }
 
     override func fit(_ width: Double) -> Double {
-        let start = Self.pad.x + Self.mark + 10, inner = max(1, width - start - Self.pad.x)
-        var y = Self.pad.y
+        let start = Self.pad + Self.mark + Look.Space.s, inner = max(1, width - start - Self.pad)
+        var y = Self.pad
         name.frame.origin = NSPoint(x: start, y: y)
         y += name.fit(inner)
         if let about {
-            about.frame.origin = NSPoint(x: start, y: y + 1)
-            y += 1 + about.fit(inner)
+            about.frame.origin = NSPoint(x: start, y: y + ConversationMeasure.choice.lead)
+            y += ConversationMeasure.choice.lead + about.fit(inner)
         }
         if let field {
             let height = Double(field.fittingSize.height)
-            field.frame = NSRect(x: start - 2, y: y + 1, width: inner + 2, height: height)
-            y += 1 + height
+            field.frame = NSRect(x: start - NSTextField.labelPadding, y: y + ConversationMeasure.choice.lead, width: inner + NSTextField.labelPadding, height: height)
+            y += ConversationMeasure.choice.lead + height
         }
-        return y + Self.pad.y
+        return y + Self.pad
     }
 
     /// Its mark: a ring, filled in the accent with a dot when chosen; a box, filled with a check.
     override func draw(_: NSRect) {
-        let box = NSRect(x: Self.pad.x, y: Self.pad.y + 2.5, width: Self.mark, height: Self.mark)
+        let box = NSRect(x: Self.pad, y: Self.pad + ConversationMeasure.choice.drop, width: Self.mark, height: Self.mark)
         guard !multiple else { return Draw.checkBox(box, checked: chosen, radius: Look.Corner.mark, look: ink.look) }
         Draw.box(box, radius: Look.Corner.full(Self.mark), fill: chosen ? Tint(ink.look.accent) : nil, edge: chosen ? nil : ink.look.separatorStrong)
         guard chosen else { return }
         NSColor(ink.look.onAccent).setFill()
-        NSBezierPath(ovalIn: box.insetBy(dx: 4.5, dy: 4.5)).fill()
+        NSBezierPath(ovalIn: box.insetBy(dx: ConversationMeasure.choice.dot, dy: ConversationMeasure.choice.dot)).fill()
     }
 }
 
@@ -561,8 +555,7 @@ final class Disclosure: Fitted {
     }
 
     private func paint() {
-        let font = NSFont.interface(.small)
-        words.show(NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: NSColor(wordsInk), .paragraphStyle: ink.style(font, line: 1.5)]))
+        words.show(TextSetting.interface(.small).said(title, wordsInk))
         needsDisplay = true
     }
 
@@ -598,24 +591,23 @@ final class Disclosure: Fitted {
     }
 
     override func fit(_ width: Double) -> Double {
-        words.frame.origin = NSPoint(x: 14, y: 0)
-        return words.fit(max(1, width - 14))
+        words.frame.origin = NSPoint(x: ConversationMeasure.fold.indent, y: 0)
+        return words.fit(max(1, width - ConversationMeasure.fold.indent))
     }
 
     override func draw(_: NSRect) {
-        Draw.disclosure(open: open, in: NSRect(x: 0, y: (Double(bounds.height) - 10) / 2, width: 10, height: 10), ink: wordsInk, rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
+        Draw.disclosure(open: open, in: NSRect(x: 0, y: (Double(bounds.height) - ConversationMeasure.fold.chevron) / 2, width: ConversationMeasure.fold.chevron, height: ConversationMeasure.fold.chevron), ink: wordsInk, rightToLeft: userInterfaceLayoutDirection == .rightToLeft)
     }
 }
 
 /// What a call acts on, in mono on the canvas in a hairline box (`.cmd`), whole and selectable.
 @MainActor
 final class DetailBox: Fitted {
-    static let pad = (x: 9.0, y: 7.0)
+    static let pad = Look.Space.s
     let text: MessageText
 
     init(_ lines: String, ink: ChatInk) {
-        let font = ink.codeFont
-        text = MessageText(NSAttributedString(string: lines, attributes: [.font: font, .foregroundColor: NSColor(ink.look.text), .paragraphStyle: ink.style(font, line: 1.5)]), look: ink.look)
+        text = MessageText(ink.code.said(lines, ink.look.text), look: ink.look)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.cornerRadius = Look.Corner.panel
@@ -631,8 +623,8 @@ final class DetailBox: Fitted {
     }
 
     override func fit(_ width: Double) -> Double {
-        text.frame.origin = NSPoint(x: Self.pad.x, y: Self.pad.y)
-        return text.fit(max(1, width - 2 * Self.pad.x)) + 2 * Self.pad.y
+        text.frame.origin = NSPoint(x: Self.pad, y: Self.pad)
+        return text.fit(max(1, width - 2 * Self.pad)) + 2 * Self.pad
     }
 }
 

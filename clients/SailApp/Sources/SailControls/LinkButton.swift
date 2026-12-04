@@ -75,7 +75,7 @@ public final class LinkButton: NSButton {
         let font = NSFont.interface(.small.weighted(.medium))
         let baseline = Double(words.minY) + (Double(words.height) - Double(font.ascender - font.descender)) / 2 + Double(font.ascender)
         let x = userInterfaceLayoutDirection == .rightToLeft ? Double(words.maxX) - drawn : Double(words.minX)
-        return NSRect(x: x, y: isFlipped ? baseline + 3 : Double(bounds.height) - baseline - 4, width: drawn, height: 1)
+        return NSRect(x: x, y: isFlipped ? baseline + LinkStyle.drop : Double(bounds.height) - baseline - LinkStyle.drop - LinkStyle.line, width: drawn, height: LinkStyle.line)
     }
 
     override public func draw(_ dirtyRect: NSRect) {

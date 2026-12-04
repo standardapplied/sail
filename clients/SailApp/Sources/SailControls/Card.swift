@@ -21,7 +21,7 @@ public final class Card: NSView {
     /// whole when the words around it need more on their own, since no cut could win.
     public static func fitting(_ name: String, lines: Int = 2, width: Double = Card.width, in words: (String) -> String) -> String {
         let said = SaidText(look: .light, mono: nil)
-        let room = width - Banner.padding.leading - Banner.mark - Banner.gap - Banner.padding.trailing
+        let room = width - Banner.padding - Banner.mark - Banner.gap - Banner.padding
         func height(_ text: String) -> Double {
             said.show(Self.words(text, look: .light))
             return said.height(width: room)
@@ -91,14 +91,14 @@ public final class Card: NSView {
         stack.alignment = .leading
         stack.spacing = Look.Space.m
         let pad = Banner.padding
-        stack.edgeInsets = NSEdgeInsets(top: pad.top, left: pad.leading + Banner.mark + Banner.gap, bottom: pad.bottom, right: pad.trailing)
+        stack.edgeInsets = NSEdgeInsets(top: pad, left: pad + Banner.mark + Banner.gap, bottom: pad, right: pad)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: leadingAnchor), stack.trailingAnchor.constraint(equalTo: trailingAnchor),
             stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             widthAnchor.constraint(lessThanOrEqualToConstant: Self.width),
-            said.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -(pad.leading + Banner.mark + Banner.gap + pad.trailing)),
+            said.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -(pad + Banner.mark + Banner.gap + pad)),
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
@@ -237,7 +237,7 @@ public final class Card: NSView {
 
     /// The mark's box, at the top of the leading edge.
     var markBox: NSRect {
-        let box = NSRect(x: Banner.padding.leading, y: Banner.padding.top + 1, width: Banner.mark, height: Banner.mark)
+        let box = NSRect(x: Banner.padding, y: Banner.padding + 1, width: Banner.mark, height: Banner.mark)
         guard userInterfaceLayoutDirection == .rightToLeft else { return box }
         return NSRect(x: Double(bounds.width) - Double(box.maxX), y: Double(box.minY), width: Double(box.width), height: Double(box.height))
     }

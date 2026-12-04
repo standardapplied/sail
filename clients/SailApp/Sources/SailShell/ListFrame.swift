@@ -12,7 +12,7 @@ final class ListFrame: NSView {
     var height: Double? = 0 {
         didSet {
             invalidateIntrinsicContentSize()
-            tallest?.constant = (height ?? 0) + 2
+            tallest?.constant = (height ?? 0) + 2 * Look.hairline
             needsLayout = true
         }
     }
@@ -55,7 +55,7 @@ final class ListFrame: NSView {
 
     /// The height of what it holds: as it follows the width inside the frame, or as set.
     private var held: Double? {
-        following.map { $0(max(Double(bounds.width) - 2, 0)) } ?? height
+        following.map { $0(max(Double(bounds.width) - 2 * Look.hairline, 0)) } ?? height
     }
 
     @available(*, unavailable)
@@ -64,7 +64,7 @@ final class ListFrame: NSView {
     }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: held.map { $0 + 2 } ?? NSView.noIntrinsicMetric)
+        NSSize(width: NSView.noIntrinsicMetric, height: held.map { $0 + 2 * Look.hairline } ?? NSView.noIntrinsicMetric)
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -88,7 +88,7 @@ final class ListFrame: NSView {
         super.layout()
         LayoutPasses.ran(in: self)
         guard let height = held else { return }
-        let inside = NSRect(x: 1, y: 1, width: Double(bounds.width) - 2, height: Double(bounds.height) - 2)
+        let inside = NSRect(x: Look.hairline, y: Look.hairline, width: Double(bounds.width) - 2 * Look.hairline, height: Double(bounds.height) - 2 * Look.hairline)
         guard let scroll else {
             subviews.first?.frame = NSRect(x: 1, y: 1, width: inside.width, height: height)
             return

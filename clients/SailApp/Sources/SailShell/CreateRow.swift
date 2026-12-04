@@ -11,7 +11,7 @@ import SailLook
 final class CreateRow: NSView {
     /// The design's create row (`f-create`, `f-refused`): 12 pt above the field, at least 76 pt for
     /// the field and its lines, under the row's 1 pt hairline.
-    static let column = 440.0, box = 250.0, gap = 16.0, padding = 12.0, below = 7.0, least = 76.0
+    static let column = 440.0, box = 250.0, gap = Look.Space.l, padding = Look.Space.m, below = Look.Space.s, least = 76.0
 
     let field: SailTextField
     let cancel: SailButton
@@ -124,7 +124,7 @@ final class CreateRow: NSView {
         rest.lineBreakMode = .byClipping
         rest.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         let line = NSStackView(views: [show, rest])
-        line.spacing = 4
+        line.spacing = Look.Space.xs
         line.alignment = .firstBaseline
         line.setClippingResistancePriority(.defaultHigh, for: .horizontal)
         return line
