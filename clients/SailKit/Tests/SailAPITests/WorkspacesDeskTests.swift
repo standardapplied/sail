@@ -48,6 +48,20 @@ import Testing
         #expect(desk.triedAt == nil)
     }
 
+    /// What a refresh and a test await ends with everything it asked for landed: the projects, the
+    /// open project's workspaces and the sessions of the person's running ones, with no wait after.
+    @Test func theProjectsAskedEndWithTheirWorkspacesListedAndTheirSessionsCounted() async throws {
+        let (desk, server, _) = try Self.desk(["projects", "workspaces"], open: ["harbor"])
+        await desk.askProjects().value
+        _ = desk.model.choose("harbor")
+        await desk.askProjects().value
+        let harbor = try #require(Self.projects(desk).first { $0.name == "harbor" })
+        #expect(harbor.holds?.yours.map(\.name).contains("dock") == true)
+        let asked = await server.requests.map(\.path)
+        #expect(asked.contains(Self.workspaces))
+        #expect(asked.contains { $0.hasPrefix(Self.workspaces + "/") && $0.hasSuffix("/sessions") }, "no running workspace's sessions were asked for: \(asked)")
+    }
+
     @Test func aControlPlaneThatDoesNotAnswerIsSaidAndWhenItWasTriedKept() async throws {
         let (desk, _, _) = try Self.desk([])
         await desk.askProjects().value

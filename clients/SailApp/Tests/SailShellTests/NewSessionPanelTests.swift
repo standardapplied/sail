@@ -54,7 +54,9 @@ import Testing
     }
 
     /// harbor listed for uday (dock and pier his, quay ana's), what starts in each answered as
-    /// `agents` recorded, `width` wide in `look`.
+    /// `agents` recorded, `width` wide in `look`. The listing is awaited, not looked for until a
+    /// time is up: in a session whose windows are not on screen the window server holds the main
+    /// thread up to 10 s in a commit (`_CGSTransactionCommitSync`), the answers landed meanwhile.
     static func listed(
         _ agents: [String], rows: Exchange? = nil, also: [Exchange] = [], width: Double = 1000, look: Look = .light, person: WorkspacesModel.Person = WorkspacesViewTests.uday,
         saying words: String = "dock"
@@ -69,7 +71,8 @@ import Testing
         view.newSession.view.pointer = { nil }
         view.newSession.popover.keysLeft = Notification.Name("sail.tests.keys-left.\(UUID().uuidString)")
         view.shown()
-        try #require(await RunnerTabTests.until { !view.busy && view.text.contains(words) }, "nothing listed: \(view.text)")
+        await view.projectsAsked?.value
+        try #require(!view.busy && view.text.contains(words), "nothing listed: \(view.text)")
         view.layoutSubtreeIfNeeded()
         return (view, window, server)
     }
