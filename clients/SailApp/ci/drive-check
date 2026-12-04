@@ -154,4 +154,32 @@ host "$me" 4545 "$work/home/Library/Application Support/Sail/Host/0123abcd/sail 
 run "" stop
 [[ $got == 1 && ! -e $work/went-on ]] || fail "this account's Sail host did not stop ci/drive before it started anything (exit $got)"
 grep -qF 'this account already runs a Sail terminal host (pid 4545)' "$work/said" || fail "the refusal did not name this account's host, and it alone"
+# The watcher names a hung step from the output it counted the quiet on: a step of 62 s that prints
+# its line between the watcher's reading of the output's size and its reading of the step is not
+# the next step hung at that one's 60 s (the workspaces run of 7fbe26f55, 4 December 2026).
+watched() (
+  out_dir=$work/watched private_dir=$work/watched
+  mkdir -p "$out_dir/w"
+  # shellcheck disable=SC1090
+  source <(awk '/^current_step\(\) \{/,/^}/; /^watch_drive\(\) \{/,/^}/' "$drive")
+  printf '{"steps": [{"name": "before"}, {"name": "cannot-reach", "seconds": 90}, {"name": "cannot-reach-shown"}]}' > "$work/watched/script.json"
+  printf '1\n2\n3\n' > "$out_dir/w/plan"
+  echo "drive 1 before: ok in 0.02 s" > "$out_dir/w-output.txt"
+  drives() { echo 1; }
+  sample() { :; }
+  stop_drive() { :; }
+  sleep() {
+    local slept=$(($(cat "$work/watched/slept" 2> /dev/null || echo 0) + 1))
+    echo "$slept" > "$work/watched/slept"
+    ((slept <= 14))
+  }
+  wc() {
+    command wc "$@"
+    [[ $(< "$work/watched/slept") != 13 || -e $work/watched/printed ]] || echo "drive 2 cannot-reach: ok in 62.76 s" | tee "$work/watched/printed" >> "$out_dir/w-output.txt"
+  }
+  watch_drive w "$work/watched/script.json" 2> "$work/said"
+  [[ ! -e $private_dir/w-hung ]]
+)
+watched || fail "a step that ended as the watcher read it was said hung"
+
 echo "ci/drive-check: ci/drive went on beside another account's host and past a half-written save, and stopped for this account's own host, for settings it could not save, for a save left behind and for a ci/drive still running; a run that ended put the settings back and removed its save, kept the save when they could not be put back, and said when it was gone"

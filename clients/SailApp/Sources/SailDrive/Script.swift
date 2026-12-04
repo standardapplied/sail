@@ -608,6 +608,9 @@ struct Step: Decodable {
     var filesEnd: [String]?
     /// The door drops every files connection with no word.
     var filesDrop: Bool?
+    /// A files connection's waits between its attempts from now on: `held` until a later step,
+    /// `passed` with no time spent, or `real` again (``FilesWaits``).
+    var filesWaits: FilesWaits.Kept?
     /// The window in both looks, then right to left in both, saved as `window/<this>`.
     var filesShot: String?
     /// `[row, action]`: the files panel's row's action run as its menu item runs it.

@@ -8,6 +8,7 @@ import SailShell
 import SailSurface
 import SailTerminal
 import SailTerminalWire
+import Synchronization
 
 /// The drive's steps on a workspace tab's files panel, against the drive's runner door, which plays
 /// the workspace's folders (``FakeRunnerDoor/setFolder(_:_:truncated:)``) and holds, silences, ends
@@ -68,6 +69,9 @@ extension Driver {
         let asks = [step.filesFolder, step.filesRefuse, step.filesNew, step.filesClick, step.filesDoubleClick, step.filesChosen, step.filesButton, step.filesShot].contains { $0 != nil }
             || step.filesRows != nil || step.filesSays != nil || step.filesHold != nil || step.filesTicks != nil || step.filesEnd != nil
             || step.filesDrop != nil || step.filesBudgets != nil || step.filesReconnects != nil || step.filesFlood != nil
+        if let kept = step.filesWaits {
+            return (true, "a files connection's waits are \(kept.rawValue); \(filesWaits.keep(kept))")
+        }
         guard asks else { return nil }
         guard let door = GoldenDesk.door else { return (false, "the drive's runner door could not listen") }
         if let folder = step.filesFolder {
@@ -1004,5 +1008,36 @@ extension Driver {
             + "admitted to the root's whole listing heard \(p95(toListing)) ms, of \(toOpen.count) tries")
         print("files figures: \((step.verdicts.map(\.said) + [step.machine.said]).joined(separator: "; ")); the wheel: \(wheel.joined(separator: ", ")); the bursts landed: \(landed)")
         return (verdict.ok && scrolledWell && landed, verdict.said + (over.isEmpty ? "" : "; \(over.joined(separator: "; "))"))
+    }
+}
+
+/// A files connection's waits between its attempts, in the drive's hands: real until a step holds
+/// them, so a state between two attempts stays to be read and shot, and then passed with no time
+/// spent. The connection's patience is the sum of the waits it asked for and the time its attempts
+/// took (``FilesSession``), so its minute of waits passes in the time of its attempts alone.
+final class FilesWaits: Sendable {
+    enum Kept: String, Decodable {
+        case real, held, passed
+    }
+
+    private let state = Mutex((kept: Kept.real, passed: 0, asked: Duration.zero))
+
+    /// Keeps the waits as `kept` from now on, and says what passed unspent since the last time.
+    func keep(_ kept: Kept) -> String {
+        state.withLock { state in
+            defer { state = (kept, 0, .zero) }
+            return "\(state.passed) waits of \(state.asked) in all passed unspent until now"
+        }
+    }
+
+    func sleep(_ length: Duration) async throws {
+        guard state.withLock({ $0.kept }) != .real else { return try await Task.sleep(for: length) }
+        while state.withLock({ $0.kept }) == .held {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        state.withLock { state in
+            state.passed += 1
+            state.asked += length
+        }
     }
 }

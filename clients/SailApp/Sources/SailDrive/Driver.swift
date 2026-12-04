@@ -38,6 +38,8 @@ final class Driver {
     var askedAtStart = 0
     /// The waits of the tabs' drops a step holds, and the door stopped in the middle of one.
     let dropWaits = HeldWaits()
+    /// The waits of a files connection between its attempts (``FilesWaits``).
+    let filesWaits = FilesWaits()
     /// The groups of steps whose real drag was skipped (``unled(_:named:)``).
     var unledGroups: Set<String> = []
     var dropPause: DropPause?
@@ -160,6 +162,7 @@ final class Driver {
         self.out = out
         askedAtStart = passkey.asked
         shell.thisMac.openSignInPage = { [weak self] in self?.signInPages.append($0) }
+        shell.thisMac.reconnectWait = filesWaits.sleep
     }
 
     /// CI's runner gives the window the whole of its visible frame: a 1024 × 768 screen less its

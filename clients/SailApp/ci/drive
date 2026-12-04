@@ -279,7 +279,9 @@ print(int(max(60, s.get("seconds", 0) + 30)), "step %d, %s" % (n + 1, s["name"])
 }
 
 # Watches a run's output while it runs. A step that prints nothing past its budget
-# (`current_step`) is hung, so a step is never ended inside its own time. Every thread of the drive is sampled
+# (`current_step`) is hung, so a step is never ended inside its own time: the step is named from
+# the output the quiet was counted on, never from output printed since, or a step that ends as it is
+# read would hand its quiet to the next one's shorter budget. Every thread of the drive is sampled
 # for 5 s into OUT, the step is named in $private_dir/$run-hung, and the drive is ended. It is
 # disowned, so it ends itself once this ci/drive is gone, however that ended: a watcher left
 # behind would judge a later drive into the same OUT by this run's output.
@@ -292,6 +294,7 @@ watch_drive() {
     if [[ $size != "$seen" ]]; then seen=$size quiet=0; continue; fi
     quiet=$((quiet + 5))
     read -r budget step < <(current_step "$run" "$script")
+    [[ $(wc -c < "$log" 2> /dev/null || echo 0) == "$seen" ]] || continue
     (( quiet >= budget )) || continue
     echo "ci/drive: the $run run printed nothing for $quiet s, past the ${budget} s budget of $step: it is hung" >&2
     sample $pids 5 -file "$out_dir/$run-hung.txt" > /dev/null 2>&1 || true

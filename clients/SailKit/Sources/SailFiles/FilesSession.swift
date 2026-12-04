@@ -83,13 +83,11 @@ public final class FilesSession: Sendable {
         var closed = false
     }
 
-    public convenience init(project: String, workspace: String, door: Door, waits: ReconnectWaits = .standard, timeout: Int = FilesSession.timeout) {
-        self.init(project: project, workspace: workspace, door: door, waits: waits, timeout: timeout) { try await Task.sleep(for: $0) }
-    }
-
-    package init(
-        project: String, workspace: String, door: Door, waits: ReconnectWaits, timeout: Int, quiet: Duration = FilesSession.quiet,
-        sleep: @escaping @Sendable (Duration) async throws -> Void
+    /// `sleep` is how it waits between attempts: its patience is the sum of the waits it asked for and
+    /// the time its attempts took, so whoever owns the waits owns how long "can't reach" takes.
+    public init(
+        project: String, workspace: String, door: Door, waits: ReconnectWaits = .standard, timeout: Int = FilesSession.timeout, quiet: Duration = FilesSession.quiet,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.project = project
         self.workspace = workspace
