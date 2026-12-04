@@ -134,6 +134,11 @@ extension ChatWords {
     public static func notSent(_ reason: String?) -> String {
         reason.map { "Not sent. \($0)" } ?? "Not sent."
     }
+
+    /// What a chat says of "/" and `command`, one its harness runs itself, which it does not send.
+    public static func notInAChat(_ command: String) -> String {
+        "/\(command) is not available in a chat."
+    }
 }
 
 extension ChatWords {

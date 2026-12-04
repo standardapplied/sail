@@ -264,14 +264,14 @@ final class ChatPane: NSView, CardHost {
         listSkills()
     }
 
-    /// The / list while "/" and a name are being typed and the chat has not ended: what the session
-    /// names that holds what was typed, over the chat box, the keys left with the field. Closed, it
-    /// stays closed until the draft changes.
+    /// The / list while "/" and a name are being typed and the chat has not ended: the session's
+    /// skills whose name holds what was typed, over the chat box, the keys left with the field.
+    /// Closed, it stays closed until the draft changes.
     private func listSkills() {
         let typed = composer.closed || composer.text == slashClosed ? nil : ChatWords.slash(composer.text)
         let named = typed.map { conversation.named($0) } ?? []
         guard !named.isEmpty else { return closeSkills() }
-        let items = named.map { Picker.Item(MenuRow.Content("/" + $0.name), head: $0.skill ? "Skills" : "Commands") }
+        let items = named.map { Picker.Item(MenuRow.Content("/" + $0), head: "Skills") }
         picker.open(items, from: composer.box, withKeys: true, takingKeys: false) { [weak self] index in self?.pick(named[index]) }
         needsLayout = true
     }
@@ -298,8 +298,8 @@ final class ChatPane: NSView, CardHost {
     }
 
     /// "/name " in the field in place of what was typed after "/".
-    private func pick(_ command: ChatCommand) {
-        composer.text = "/\(command.name) "
+    private func pick(_ skill: String) {
+        composer.text = "/\(skill) "
         focusField()
     }
 

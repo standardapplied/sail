@@ -510,25 +510,45 @@ import Testing
         conversation.stopFollowing()
     }
 
+    /// "/" and a command the session lists that is no skill is never sent: the box keeps it and
+    /// says so. A skill, a name the session does not list and "/" apart from its name are words.
+    @Test func aCommandThatIsNoSkillIsNotSent() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 3)
+        let (watched, readers) = Self.following(desk)
+        let conversation = watched.conversation
+        #expect(await conversation.send("/clear", following: readers) == nil && said(desk) == ["/clear"], "nothing is known of a session not yet read")
+        await watched.until { $0.model.session != nil }
+        for typed in ["/clear", "/model opus-5.5", "/clear\nnow"] {
+            #expect(await conversation.send(typed, following: readers) == typed)
+            let name = typed.dropFirst().prefix { !$0.isWhitespace }
+            #expect(conversation.notices == [.refused("/\(name) is not available in a chat.")])
+        }
+        #expect(said(desk) == ["/clear"])
+        let words = ["/code-review the berths", "/nosuchthing", "/ clear", "/clearly", "say /clear"]
+        for typed in words {
+            #expect(await conversation.send(typed, following: readers) == nil)
+        }
+        #expect(said(desk) == ["/clear"] + words && conversation.notices.isEmpty)
+        conversation.stopFollowing()
+    }
+
     /// Always Allow is offered exactly where the card has its words.
     @Test func alwaysIsOfferedOnlyWithWords() throws {
         let permission = try JSONDecoder().decode(ChatItem.Permission.self, from: Data(#"{"id":"p","call":"c","kind":"command","words":"Run","detail":{"type":"teleport"},"always":[{"words":[]}],"clipped":false}"#.utf8))
         #expect(!ChatModel.Request(asked: .permission(permission)).offersAlways && ChatWords.always(permission) == nil)
     }
 
-    /// "/" lists the session's skills, then its other commands, as the person types; nothing before
-    /// the session item.
-    @Test func slashListsTheSkillsThenTheCommands() async throws {
+    /// "/" lists the session's skills as the person types, and none of its other commands; nothing
+    /// before the session item.
+    @Test func slashListsOnlyTheSkills() async throws {
         let desk = try ChatDesk("chat-items-answered", through: 3)
         let (watched, _) = Self.following(desk)
         #expect(watched.conversation.named("").isEmpty)
         await watched.until { $0.model.session != nil }
-        let listed = watched.conversation.named("")
         let session = try #require(watched.conversation.model.session)
-        #expect(listed.prefix(session.skills.count).map(\.name) == session.skills && listed.prefix(session.skills.count).allSatisfy(\.skill))
-        #expect(listed.dropFirst(session.skills.count).first == ChatCommand(name: "advisor", skill: false))
-        #expect(Set(listed.map(\.name)).count == listed.count && listed.count == session.commands.count)
-        #expect(watched.conversation.named("REVIEW").map(\.name) == ["code-review", "security-review"])
+        #expect(session.commands.contains("clear") && !session.skills.contains("clear"))
+        #expect(watched.conversation.named("") == session.skills && watched.conversation.named("clear").isEmpty)
+        #expect(watched.conversation.named("REVIEW") == ["code-review"])
         watched.conversation.stopFollowing()
         #expect(ChatWords.slash("/co") == "co" && ChatWords.slash("/") == "" && ChatWords.slash("/code-review x") == nil && ChatWords.slash("hi") == nil)
     }
