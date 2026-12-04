@@ -733,6 +733,7 @@ public final class ShellApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         thisMac.onSignIn = { [weak self] in self?.select(.workspaces) }
         thisMac.onWorkspaces = { [weak self] in self?.select(.workspaces) }
         thisMac.memory = { [weak self] in self?.workspaces.memory ?? ModeMemory() }
+        thisMac.keepModels = { [weak self] models, harness in self?.workspaces.memory.remember(models, of: harness) }
         thisMac.onNewSession = { [weak self] place, anchor in
             guard let self else { return }
             workspaces.newSession(in: place, from: anchor, page: thisMac)

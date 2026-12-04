@@ -204,6 +204,9 @@ public final class WorkbenchView: NSView {
     var preference: FormPreference?
     /// The person's starts, which a new chat's harness and mode follow.
     var memory: @MainActor () -> ModeMemory = { ModeMemory() }
+    /// Keeps, among the person's starts, the models a harness listed for a chat of theirs and
+    /// the one they chose.
+    var keepModels: @MainActor (ModelMemory, String) -> Void = { _, _ in }
     /// Where a landing is or why it opened no chat, said in the empty card until a tab opens.
     var empty: EmptyCard?
     /// The landing under way, if any: one at a time.

@@ -26,6 +26,16 @@ public struct ComposerBox: Equatable, Sendable {
     /// Why Send waits, said on the button's line while it does.
     public let waits: String?
 
+    /// One row of a control's list in the box: what a person reads it as, the harness's own name
+    /// for it where that differs, and what the harness says of it.
+    public struct Choice: Equatable, Sendable {
+        public let label: String
+        public let detail: String?
+        public let about: String?
+        /// Whether it is the one in force; nil for a row that is no choice.
+        public let current: Bool?
+    }
+
     public init(
         offers: Composer, placeholder: String, answering: Bool, queued: [String], line: Line? = nil, ended: String? = nil, attached: Bool = false,
         waits: String? = nil
@@ -74,14 +84,6 @@ public struct ComposerBox: Equatable, Sendable {
 /// between turns and says why when it cannot; where the modes could not be read it says so and
 /// offers Try Again alone.
 public struct ModeControl: Equatable, Sendable {
-    public struct Row: Equatable, Sendable {
-        public let label: String
-        public let detail: String?
-        public let about: String?
-        /// Whether it is the one in force; nil for a row that is no mode.
-        public let current: Bool?
-    }
-
     public enum Pick: Equatable, Sendable {
         case mode(String)
         case retry
@@ -117,15 +119,70 @@ public struct ModeControl: Equatable, Sendable {
         enabled ? nil : ChatWords.modeWaits
     }
 
-    public var rows: [Row] {
-        guard !unread else { return [Row(label: ChatWords.tryAgain, detail: nil, about: nil, current: nil)] }
-        return modes.map { Row(label: $0.label, detail: $0.mode, about: $0.about.isEmpty ? nil : $0.about, current: $0.mode == mode) }
+    public var rows: [ComposerBox.Choice] {
+        guard !unread else { return [ComposerBox.Choice(label: ChatWords.tryAgain, detail: nil, about: nil, current: nil)] }
+        return modes.map { ComposerBox.Choice(label: $0.label, detail: $0.mode, about: $0.about.isEmpty ? nil : $0.about, current: $0.mode == mode) }
     }
 
     /// What choosing the row at `index` of ``rows`` asks for.
     public func pick(_ index: Int) -> Pick? {
         guard !unread else { return .retry }
         return modes.indices.contains(index) ? .mode(modes[index].mode) : nil
+    }
+}
+
+/// The composer's model control: the model in force by its harness's own name for it, and the
+/// models the harness listed for the person's sign-in, each with what the harness says of it, the
+/// one in force marked. It shows only where the harness listed any, and changes only between
+/// turns, saying why when it cannot.
+public struct ModelControl: Equatable, Sendable {
+    public let models: [ChatItem.Model]
+    public let model: String?
+    public let changes: Bool
+
+    public init(_ models: [ChatItem.Model], model: String?, changes: Bool) {
+        self.models = models
+        self.model = model
+        self.changes = changes
+    }
+
+    /// The one in force: the one so named, else the first that stands for the model a turn said
+    /// it ran on, which is how the harness names a model nobody chose.
+    private var current: Int? {
+        guard let model else { return nil }
+        return models.firstIndex { $0.name == model } ?? models.firstIndex { $0.resolved == model }
+    }
+
+    public var title: String {
+        current.map { Self.line(models[$0].label) } ?? ChatWords.model
+    }
+
+    public var shows: Bool {
+        !models.isEmpty
+    }
+
+    /// Why it takes no press, while it takes none.
+    public var why: String? {
+        changes ? nil : ChatWords.modeWaits
+    }
+
+    public var rows: [ComposerBox.Choice] {
+        let current = current
+        return models.enumerated().map { index, model in
+            ComposerBox.Choice(label: Self.line(model.label), detail: nil, about: model.about.map(Self.line).flatMap { $0.isEmpty ? nil : $0 }, current: index == current)
+        }
+    }
+
+    /// The name of the model the row at `index` of ``rows`` asks for.
+    public func pick(_ index: Int) -> String? {
+        models.indices.contains(index) ? models[index].name : nil
+    }
+
+    /// `words` on one line, reading one way: a harness's words for a model come from its
+    /// workspace, and may hold a line's end or a mark that turns the text around.
+    static func line(_ words: String) -> String {
+        let marks: Set<Unicode.GeneralCategory> = [.control, .format, .lineSeparator, .paragraphSeparator]
+        return String(String.UnicodeScalarView(words.unicodeScalars.map { marks.contains($0.properties.generalCategory) ? " " : $0 }))
     }
 }
 
@@ -147,7 +204,11 @@ extension ChatConversation {
     }
 
     public var modeControl: ModeControl {
-        ModeControl(modes, mode: mode, changes: composer.changesMode, unread: modesUnread)
+        ModeControl(modes, mode: mode, changes: composer.changes, unread: modesUnread)
+    }
+
+    public var modelControl: ModelControl {
+        ModelControl(models, model: modelInForce, changes: composer.changes)
     }
 
     /// What `pick` asks of the chat: its mode set, or its modes read again.

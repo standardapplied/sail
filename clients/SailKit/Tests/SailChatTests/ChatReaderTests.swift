@@ -152,7 +152,7 @@ func take(_ reads: inout AsyncStream<ChatRead>.Iterator, into model: inout ChatM
         await take(&reads, into: &model, to: 11, seen: &seen)
         #expect(seen == Array(1 ... 11))
         #expect(model.trouble == nil && model.state == .yourTurn && model.held.isEmpty)
-        #expect(model.composer == Composer(verb: .send, stop: nil, changesMode: true))
+        #expect(model.composer == Composer(verb: .send, stop: nil, changes: true))
         let card = try #require(model.rows.firstIndex { $0.id == 7 })
         #expect(model.request(at: card)?.closed == .withdrawn)
         #expect(model.rows.suffix(2).map(\.kind) == [.note(.told("Sail restarted, so the turn stopped.")), .note(.stopped)])
@@ -188,7 +188,7 @@ func take(_ reads: inout AsyncStream<ChatRead>.Iterator, into model: inout ChatM
         model.take(try #require(await reads.next()))
         #expect(await reads.next() == nil)
         #expect(model.ended && model.state == .ended)
-        #expect(model.composer == Composer(verb: nil, stop: nil, changesMode: false))
+        #expect(model.composer == Composer(verb: nil, stop: nil, changes: false))
         #expect(desk.requests.count == 2 && readers.following.isEmpty)
     }
 

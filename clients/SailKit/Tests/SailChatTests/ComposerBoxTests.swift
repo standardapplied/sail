@@ -95,8 +95,30 @@ import Testing
         #expect(open.title == "bypass" && !open.enabled && open.why == ChatWords.modeWaits)
         let unread = ModeControl([], mode: "default", changes: false, unread: true)
         #expect(unread.title == ChatWords.modesUnread && unread.shows && unread.enabled && unread.why == nil)
-        #expect(unread.rows == [ModeControl.Row(label: ChatWords.tryAgain, detail: nil, about: nil, current: nil)] && unread.pick(0) == .retry)
+        #expect(unread.rows == [ComposerBox.Choice(label: ChatWords.tryAgain, detail: nil, about: nil, current: nil)] && unread.pick(0) == .retry)
         #expect(!ModeControl([], mode: "default", changes: true, unread: false).shows)
+    }
+
+    /// The model control says the model in force by its harness's name for it, named or the one a
+    /// turn ran on, lists each model with what the harness says of it on one line, marks the one
+    /// in force, shows only where the harness listed any, and changes only between turns.
+    @Test func theModelControlListsTheModelsAndSaysWhyItWaits() {
+        let models = [
+            ChatItem.Model(name: "swift", label: "Swift 2", about: "Fastest for quick answers", resolved: "swift-2"),
+            ChatItem.Model(name: "deep", label: "deep"),
+            ChatItem.Model(name: "also", label: "Also\nSwift\u{202E}", about: "", resolved: "swift-2"),
+        ]
+        let named = ModelControl(models, model: "deep", changes: true)
+        #expect(named.title == "deep" && named.shows && named.why == nil)
+        #expect(named.rows.map(\.label) == ["Swift 2", "deep", "Also Swift "] && named.rows.map(\.about) == ["Fastest for quick answers", nil, nil])
+        #expect(named.rows.map(\.current) == [false, true, false] && named.rows.allSatisfy { $0.detail == nil })
+        #expect(named.pick(0) == "swift" && named.pick(3) == nil)
+        let ran = ModelControl(models, model: "swift-2", changes: false)
+        #expect(ran.title == "Swift 2" && ran.rows.map(\.current) == [true, false, false] && ran.why == ChatWords.modeWaits)
+        #expect(ModelControl(models, model: nil, changes: true).title == ChatWords.model)
+        let unlisted = ModelControl(models, model: "gone", changes: true)
+        #expect(unlisted.title == ChatWords.model && unlisted.rows.allSatisfy { $0.current == false })
+        #expect(!ModelControl([], model: "deep", changes: true).shows)
     }
 
     /// A pick sets the mode on the server, the conversation's control following the log.
@@ -226,7 +248,7 @@ import Testing
     /// keyboard with keys, never with Shift, never while an input method composes, and never from
     /// the keyboard on the screen.
     @Test func whatSendWeighsAndWhatReturnDoes() {
-        let box = ComposerBox(offers: Composer(verb: .send, stop: nil, changesMode: true), placeholder: "", answering: false, queued: [])
+        let box = ComposerBox(offers: Composer(verb: .send, stop: nil, changes: true), placeholder: "", answering: false, queued: [])
         let answering = ComposerBox(offers: box.offers, placeholder: "", answering: true, queued: [])
         #expect(box.primary(for: "go") && !box.primary(for: " ") && !answering.primary(for: "go"))
         #expect(ComposerBox.returnSends(hardware: true, shift: false, composing: false))

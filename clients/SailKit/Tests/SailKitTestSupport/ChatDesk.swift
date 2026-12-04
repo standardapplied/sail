@@ -59,7 +59,7 @@ public final class ChatDesk: Transport, Sendable {
 
     /// A call the app makes of a chat, which a test can have refused once.
     public enum Call: Hashable, Sendable {
-        case open, send, interrupt, end, answer, mode
+        case open, send, interrupt, end, answer, mode, model
     }
 
     private let state = Mutex(State())
@@ -275,6 +275,7 @@ public final class ChatDesk: Transport, Sendable {
             return HTTPResponse(status: 204, body: Data())
         case let (.post, .answer(id)): return try answer(id, request, in: route.session)
         case (.put, .mode): return try mode(request, in: route.session)
+        case (.put, .model): return try model(request, in: route.session)
         default: throw .unreachable("ChatDesk answers no \(request.route)")
         }
     }
@@ -370,6 +371,13 @@ public final class ChatDesk: Transport, Sendable {
 
     /// Logs an item of `type` with the `fields` of its seq in chat `session`, answered with its seq
     /// as the server answers.
+    /// Logs the model `request` names as its person's, asked of the chat's process as the request
+    /// "model-" and the item's seq.
+    private func model(_ request: HTTPRequest, in session: String) throws(SailError) -> HTTPResponse {
+        let model = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["model"] as? String ?? ""
+        return try logged("model_set", in: session) { ["model": model, "by": person, "request": "model-\($0)"] }
+    }
+
     private func logged(_ type: String, in session: String, _ fields: (Int64) -> [String: any Sendable]) throws(SailError) -> HTTPResponse {
         do {
             let item = try Self.written(type)
@@ -547,6 +555,7 @@ public final class ChatDesk: Transport, Sendable {
             case open
             case answer(String)
             case mode
+            case model
         }
 
         let session: String
@@ -561,6 +570,7 @@ public final class ChatDesk: Transport, Sendable {
             case .open: .open
             case .answer: .answer
             case .mode: .mode
+            case .model: .model
             }
         }
 
@@ -583,6 +593,7 @@ public final class ChatDesk: Transport, Sendable {
             case ["chat", "messages"]: (session, what) = (segments[2], .send)
             case let tail where tail.count == 3 && tail[0] == "chat" && tail[1] == "requests": (session, what) = (segments[2], .answer(tail[2]))
             case ["chat", "mode"]: (session, what) = (segments[2], .mode)
+            case ["chat", "model"]: (session, what) = (segments[2], .model)
             case ["chat:interrupt"]: (session, what) = (segments[2], .interrupt)
             case [] where segments[2].hasSuffix(":end"): (session, what) = (String(segments[2].dropLast(":end".count)), .end)
             default: throw .unreachable("ChatDesk answers no \(request.route)")

@@ -75,6 +75,32 @@ import Testing
         #expect(button.chat && button.label.lineBreakMode == .byTruncatingTail)
     }
 
+    /// A new chat lists the models the person's starts remember for its harness and opens on
+    /// their choice; the models its own chat then lists are kept among those starts.
+    @Test func aNewChatOpensOnTheModelThePersonsStartsRemember() async throws {
+        let desk = try ChatDesk()
+        let (bench, window, local, runner) = try await Self.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        var starts = ModeMemory(), models = ModelMemory(listed: [ChatItem.Model(name: "deep", label: "deep")])
+        models.choose("deep")
+        starts.remember(models, of: ChatPaneTests.claude.harness)
+        bench.memory = { starts }
+        bench.keepModels = { starts.remember($0, of: $1) }
+        bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
+        let chat = try #require(Self.chat(bench))
+        chat.layoutSubtreeIfNeeded()
+        #expect(chat.composer.model.button.title == "deep" && !chat.composer.model.button.isHidden, "a new chat does not say the model remembered: \(chat.composer.model.button.title)")
+        chat.composer.text = "Which tests cover the berths?"
+        chat.composer.sendPressed()
+        #expect(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
+        let opened = try #require(desk.requests.first { $0.method == .post && $0.path.hasSuffix("/chats") }?.body)
+        #expect((try JSONSerialization.jsonObject(with: opened) as? [String: Any])?["model"] as? String == "deep")
+        let session = try #require(bench.model.focusedPane?.session)
+        try desk.append("models", to: session)
+        #expect(await RunnerTabTests.until { starts.models(of: ChatPaneTests.claude.harness).listed.map(\.name) == ["swift", "deep"] }, "the models the chat listed were not kept: \(starts.models(of: ChatPaneTests.claude.harness))")
+        #expect(starts.models(of: ChatPaneTests.claude.harness).choice == "deep")
+    }
+
     /// Invariant 7: the tab shows its chat's state at its trailing end and its form by its icon in
     /// the close button's place; the menus list the same; an unseen turn and needs-you set the
     /// title semibold.

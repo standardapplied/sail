@@ -325,7 +325,7 @@ import Testing
         let conversation = watched.conversation
         #expect(conversation.modes.map(\.label) == ["Asks first", "Edits freely", "Plans first"] && conversation.mode == "default")
         await watched.until { $0.model.last == 19 }
-        #expect(conversation.model.mode == "default" && conversation.composer.changesMode)
+        #expect(conversation.model.mode == "default" && conversation.composer.changes)
         await conversation.setMode("plan")
         #expect(try Self.posted(desk, as: "chat-mode-set"))
         await watched.until { $0.mode == "plan" }
@@ -333,7 +333,7 @@ import Testing
         await conversation.setMode("default")
         #expect(conversation.notices == [.refused("Claude Code is working on a turn; change its mode when the turn ends, or stop it first.")])
         try desk.append("text", to: six)
-        await watched.until { !$0.composer.changesMode }
+        await watched.until { !$0.composer.changes }
         let asked = desk.requests.count
         await conversation.setMode("acceptEdits")
         #expect(desk.requests.count == asked, "the mode was asked for mid-turn")
@@ -343,13 +343,95 @@ import Testing
         #expect(ChatConversation(chat: six, place: dock, agent: claude) { nil }.modes.isEmpty)
     }
 
+    /// The model control lists what the chat's harness listed; a choice is asked between turns, as
+    /// the golden asks, is in force at once, and is the person's, remembered, once the log says
+    /// the chat is on it; the next message goes as any; one the harness refuses is said under the
+    /// box, the one before staying in force and remembered; one the server refuses is said there
+    /// too; mid-turn nothing is asked.
+    @Test func theModelChangesBetweenTurnsAndARefusalIsSaidUnderTheBox() async throws {
+        let desk = try ChatDesk("chat-items-answered", through: 19)
+        let (watched, readers) = Self.following(desk)
+        let conversation = watched.conversation
+        var kept: [ModelMemory] = []
+        conversation.remembered = { kept.last ?? ModelMemory() }
+        conversation.remember = { kept.append($0) }
+        await watched.until { $0.model.last == 19 }
+        #expect(!conversation.modelControl.shows, "a chat whose harness listed no models shows a model control")
+        try desk.append("models", to: six)
+        await watched.until { $0.model.last == 20 }
+        #expect(conversation.modelControl.rows.map(\.label) == ["Swift 2", "deep"] && conversation.modelControl.why == nil)
+        #expect(kept.map(\.listed) == [conversation.models] && kept.last?.choice == nil)
+        let golden = try Exchange("chat-model-set"), named = try #require(Self.body(golden.requestBody)?["model"] as? String)
+        await conversation.setModel(named)
+        let put = try #require(Self.call(desk))
+        #expect(put.method.rawValue == golden.method && put.path == golden.path.replacingOccurrences(of: "00000000-0000-7000-8000-000000000025", with: six))
+        #expect(Self.body(put.body) == Self.body(golden.requestBody))
+        await conversation.setModel("swift")
+        await watched.until { $0.modelInForce == "swift" }
+        #expect(conversation.modelControl.title == "Swift 2" && kept.last?.choice == nil, "a model asked for is remembered before the chat is on it")
+        try desk.append("model_changed", to: six, ["model": "swift"])
+        await watched.until { $0.model.modelChosen == "swift" }
+        #expect(kept.last?.choice == "swift")
+        #expect(await conversation.send("go on", following: readers) == nil)
+        #expect(said(desk) == ["go on"] && Self.call(desk)?.path.hasSuffix("/messages") == true)
+        try desk.append("turn_ended", to: six)
+        await watched.until { !$0.model.turnOpen && $0.composer.changes }
+        await conversation.setModel("deep")
+        await watched.until { $0.modelInForce == "deep" }
+        let refused = "Model 'deep' not found"
+        try desk.append("refused", to: six, ["id": "model-\(conversation.model.last)", "words": refused])
+        await watched.until { $0.model.modelRefused != nil }
+        #expect(conversation.notices == [.refused(refused)] && conversation.modelControl.title == "Swift 2")
+        try desk.append("model_changed", to: six, ["model": "deep"])
+        await watched.until { $0.model.modelChosen == "deep" }
+        #expect(kept.last?.choice == "swift", "a model another chose, or one refused here, is remembered as this person's")
+        desk.refuse(.model, as: "refusal-chat-model-not-listed")
+        await conversation.setModel("swift")
+        #expect(conversation.notices == [.refused("model is the name of one of the models this chat lists.")])
+        try desk.append("text", to: six)
+        await watched.until { !$0.composer.changes }
+        let asked = desk.requests.count
+        await conversation.setModel("swift")
+        #expect(desk.requests.count == asked && conversation.modelControl.why == ChatWords.modeWaits, "the model was asked for mid-turn")
+        conversation.stopFollowing()
+    }
+
+    /// A new chat lists the models the app remembers its harness listing for the person and opens
+    /// on their last choice, or on the one chosen before its first message, which is then theirs;
+    /// with nothing remembered it names no model.
+    @Test func aNewChatOpensOnTheModelRememberedOrChosenBeforeItsFirstMessage() async throws {
+        let listed = [ChatItem.Model(name: "swift", label: "Swift 2"), ChatItem.Model(name: "deep", label: "deep")]
+        var memory = ModelMemory(listed: listed)
+        memory.choose("deep")
+        func opened(choosing model: String?) async throws -> (NSDictionary?, ChatConversation) {
+            let desk = try ChatDesk(), readers = ChatReaders(), calls = client(desk)
+            readers.signedIn(calls)
+            let conversation = ChatConversation(chat: nil, place: dock, agent: claude) { calls }
+            conversation.remembered = { memory }
+            #expect(conversation.modelControl.rows.map(\.label) == ["Swift 2", "deep"] && conversation.modelControl.title == "deep")
+            if let model { await conversation.setModel(model) }
+            #expect(desk.requests.isEmpty)
+            try #require(await conversation.send("Plan the berths", following: readers) == nil)
+            conversation.stopFollowing()
+            return (Self.body(desk.requests.first?.body), conversation)
+        }
+        let (remembered, kept) = try await opened(choosing: nil)
+        #expect(remembered == ["harness": "claude-code", "mode": "default", "model": "deep", "inside": false] as NSDictionary)
+        #expect(kept.modelInForce == "deep", "the model a chat opened on went from its control before its log said it")
+        let (chosen, other) = try await opened(choosing: "swift")
+        #expect(chosen == ["harness": "claude-code", "mode": "default", "model": "swift", "inside": false] as NSDictionary)
+        #expect(other.modelControl.title == "Swift 2")
+        memory.list([listed[0]])
+        #expect(memory.choice == nil && memory.chosen == "deep", "a choice the harness no longer lists is opened on")
+    }
+
     /// A new chat's mode is chosen before its first message, which opens it in that mode.
     @Test func aNewChatOpensInTheModeChosenBeforeItsFirstMessage() async throws {
         let desk = try ChatDesk(), readers = ChatReaders(), calls = client(desk)
         readers.signedIn(calls)
         let watched = Watched(ChatConversation(chat: nil, place: dock, agent: claude) { calls })
         let conversation = watched.conversation
-        #expect(conversation.composer.changesMode && conversation.mode == "default")
+        #expect(conversation.composer.changes && conversation.mode == "default")
         await conversation.setMode("plan")
         #expect(conversation.mode == "plan" && desk.requests.isEmpty)
         #expect(await conversation.send("Plan the berths", following: readers) == nil)

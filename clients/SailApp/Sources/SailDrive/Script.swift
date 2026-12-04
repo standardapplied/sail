@@ -999,6 +999,19 @@ struct Step: Decodable {
     /// click on the control, its second row highlighted by two ↓, then closed by Escape, the keys
     /// back in the composer's field; opened anew in each look, since a change of look closes them.
     var chatModeMenuShot: String?
+    /// The chat in front's model of this label chosen by real clicks: its model control, then its
+    /// row.
+    var chatModel: String?
+    /// The chat's harness refuses, in these words, the model the chat in front asked for last: the
+    /// last item it read, so a step before this one waits for its control to say that model.
+    var chatModelRefused: String?
+    /// The chat in front's models shot open over its model control in both looks, opened by a
+    /// real click on the control in each, the whole list inside the window, then closed by Escape
+    /// with the keys back in the composer's field.
+    var chatModelMenuShot: String?
+    /// ``chatModelMenuShot`` with the chat in front laid out right to left for each shot, and left
+    /// to right again after.
+    var chatModelMenuRightToLeftShot: String?
     /// The chat in front's / list shot in both looks with ↓ pressed down to its last row, which is
     /// highlighted and in sight, the keys still in the composer's field; one more ↓ goes round to
     /// its first row.
