@@ -85,6 +85,8 @@ public final class WorkbenchView: NSView {
     let statusShadow: ShadowView
     /// How a tab's drops wait: before the strip says a drop runs, and while it says one is done.
     package var dropWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// How a workspace's files connection waits between its attempts after a drop.
+    package var reconnectWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// The bar over the tabs (``showBar()``).
     private(set) lazy var bar = makeBar()
 

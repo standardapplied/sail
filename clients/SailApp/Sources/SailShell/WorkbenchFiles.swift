@@ -225,7 +225,7 @@ extension WorkbenchView {
         switch place {
         case let .runner(project, name):
             let tickets = signedIn().map { SignedInTickets(for: $0.handle, current: signedIn) }
-            panel = FilesPanel(project: project, workspace: name, root: filesRoots[place.key], tickets: tickets, look: look, mono: labels, titleFont: titles)
+            panel = FilesPanel(project: project, workspace: name, root: filesRoots[place.key], tickets: tickets, look: look, mono: labels, titleFont: titles, reconnectWait: reconnectWait)
         case let .local(workspace):
             panel = FilesPanel(local: workspace, root: filesRoots[place.key], home: locals.home, look: look, mono: labels, titleFont: titles)
         }

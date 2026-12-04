@@ -135,14 +135,15 @@ final class FilesPanel: NSView {
     let titleFont: TitleFont
 
     /// The files of workspace `workspace` of `project` on the runner, from `root` when one was
-    /// opened as the root, else from the workspace's folder.
+    /// opened as the root, else from the workspace's folder; a lost connection waits between its
+    /// attempts by `reconnectWait`.
     convenience init(
         project: String, workspace: String, root: FileName? = nil, tickets: (any TicketSource)?, look: Look, mono: LabelFont, titleFont: TitleFont,
-        clock: @escaping @MainActor () -> Double = FilesPanel.monotonic
+        clock: @escaping @MainActor () -> Double = FilesPanel.monotonic, reconnectWait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.init(
             project: project, workspace: workspace, place: .runner(project: project, name: workspace),
-            source: { FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned())) },
+            source: { FilesSession(project: project, workspace: workspace, door: .runner(tickets ?? Unsigned()), sleep: reconnectWait) },
             tree: { FileTree(root: $0 ?? root, openedAt: $1) }, look: look, mono: mono, titleFont: titleFont, clock: clock
         )
     }
