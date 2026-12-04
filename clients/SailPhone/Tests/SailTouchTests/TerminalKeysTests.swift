@@ -271,4 +271,16 @@ import UIKit
         swiped.viewDidDisappear(false)
         #expect(answers == [true, false])
     }
+
+    @Test func aSheetSaysWhenItHasGone() throws {
+        var gone = 0
+        let type = try TouchType(directory: TouchTests.fonts)
+        let sheets: [any PartingSheet] = [AskSheet("Paste 2 lines?", detail: PasteQuestion.detail, action: PasteQuestion.action, type: type) { _ in }, PickerSheet(title: "dock", type: type)]
+        for sheet in sheets {
+            sheet.onGone = { gone += 1 }
+            sheet.loadViewIfNeeded()
+            sheet.viewDidDisappear(false)
+        }
+        #expect(gone == 2)
+    }
 }
