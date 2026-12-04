@@ -238,7 +238,7 @@ public final class ChatAttachments {
         case let .refused(_, message), let .failed(message), let .partly(_, _, _, message):
             .refused(message, again: true)
         case .lost:
-            .refused(DropSaid.lost(request).words, again: true)
+            .refused(DropSaid.lost(request).sentence, again: true)
         case .cancelled:
             nil
         }

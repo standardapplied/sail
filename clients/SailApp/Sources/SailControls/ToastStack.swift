@@ -10,23 +10,30 @@ public struct ToastClock: Sendable {
         self.after = after
     }
 
-    public static let real = ToastClock { seconds, wake in
-        let wait = Task { @MainActor in
-            guard (try? await Task.sleep(for: .seconds(seconds))) != nil else { return }
-            wake()
+    public static let real = waiting { try await Task.sleep(for: $0) }
+
+    /// The clock that waits as `sleep` does.
+    public static func waiting(_ sleep: @escaping @Sendable (Duration) async throws -> Void) -> ToastClock {
+        ToastClock { seconds, wake in
+            let wait = Task { @MainActor in
+                guard (try? await sleep(.seconds(seconds))) != nil, !Task.isCancelled else { return }
+                wake()
+            }
+            return { wait.cancel() }
         }
-        return { wait.cancel() }
     }
 }
 
 /// The toasts of one place, floating over its bottom trailing corner (its leading one right to
 /// left), `ToastMeasure.inset` in from both edges: the newest nearest the corner, the older above
-/// it, at most `ToastMeasure.most`, the oldest shown counting those it stands for. It is laid over
-/// the whole place and takes a click only on its toasts; it never takes the keys, and nothing
+/// it, at most `ToastMeasure.most`, the oldest shown counting those it stands for on a line of
+/// its own under its words; each as tall as its words need at the width it is given. It is laid over
+/// the whole place, hidden while it holds none, and takes a click only on its toasts; it never takes the keys, and nothing
 /// under it is framed or drawn again as a toast comes, changes or goes. It shows the items it is
 /// given and keeps none of its own: one comes fading in as it rises, one no longer among them
-/// fades out, and those that stay slide to their place, all at once while motion is reduced. A
-/// result's time is up `Look.Timing.dropSaid` after it shows, or as the pointer leaves it when it
+/// fades out, and those that stay slide to their place, all at once while motion is reduced or
+/// where its holder says so (another tab's toasts come with their tab). A
+/// result's time is up `Look.Timing.toastStays` after it shows, or as the pointer leaves it when it
 /// was over it then: it tells ``onLeft`` and whoever holds the items takes it out.
 @MainActor
 public final class ToastStack: NSView {
@@ -66,16 +73,19 @@ public final class ToastStack: NSView {
     private var waits: [Int: @MainActor () -> Void] = [:]
     /// The results whose time ran out under the pointer.
     private var held: Set<Int> = []
-    private let motion: Motion
-    private let clock: ToastClock
+    /// The app's one setting and the real clock, unless a test gives the stack its own.
+    package var motion: Motion
+    package var clock: ToastClock
+    /// Whether what is shown now comes, goes and moves with no motion.
+    private var still = false
 
-    /// `motion` is the app's one setting and `clock` the real one, unless a test gives its own.
     public init(look: Look, motion: Motion = .shared, clock: ToastClock = .real) {
         self.look = look
         self.motion = motion
         self.clock = clock
         super.init(frame: .zero)
         wantsLayer = true
+        isHidden = true
     }
 
     @available(*, unavailable)
@@ -88,16 +98,18 @@ public final class ToastStack: NSView {
         shown.map(\.toast)
     }
 
-    /// What the oldest toast shown says on its second line while `count` older ones are not shown:
-    /// in place of how far, so it is never cut.
+    /// What the oldest toast shown says under its own words while `count` older ones are not
+    /// shown.
     public static func more(_ count: Int) -> String {
         "and \(count) more"
     }
 
-    /// Shows `items`, oldest first.
-    public func show(_ items: [Item]) {
+    /// Shows `items`, oldest first; `atOnce`, with no motion.
+    public func show(_ items: [Item], atOnce: Bool = false) {
         guard items != self.items else { return }
         self.items = items
+        still = atOnce
+        defer { still = false }
         let kept = items.suffix(ToastMeasure.most), more = items.count - kept.count
         for (id, toast) in shown where !kept.contains(where: { $0.id == id }) {
             forget(id)
@@ -106,13 +118,13 @@ public final class ToastStack: NSView {
         var made: [Toast] = []
         let before = shown
         shown = kept.enumerated().map { index, item -> (id: Int, toast: Toast) in
-            let says = index == 0 && more > 0 ? Self.counting(more, in: item.says) : item.says
-            if let toast = before.first(where: { $0.id == item.id })?.toast {
-                toast.say(says)
-                return (item.id, toast)
+            let toast = before.first { $0.id == item.id }?.toast ?? make(item.says, id: item.id)
+            if toast.superview == nil {
+                addSubview(toast)
+                made.append(toast)
             }
-            let toast = make(says, id: item.id)
-            made.append(toast)
+            toast.say(item.says)
+            toast.counted = index == 0 && more > 0 ? Self.more(more) : nil
             return (item.id, toast)
         }
         for item in kept {
@@ -120,10 +132,14 @@ public final class ToastStack: NSView {
         }
         place()
         made.forEach(arrive)
+        rest()
     }
 
-    private static func counting(_ more: Int, in says: Toast.Says) -> Toast.Says {
-        Toast.Says(says.state, words: says.words, detail: Self.more(more), action: says.action)
+    /// It is hidden while it holds no toast: laid over the whole place, its layer would else lie
+    /// over a terminal there with every frame the terminal presents.
+    private func rest() {
+        let empty = shown.isEmpty && leaving.isEmpty
+        if isHidden != empty { isHidden = empty }
     }
 
     private func make(_ says: Toast.Says, id: Int) -> Toast {
@@ -137,7 +153,6 @@ public final class ToastStack: NSView {
             onClose(id)
         }
         Hover(over: toast) { [weak self] in self?.pointerMoved(id) }
-        addSubview(toast)
         return toast
     }
 
@@ -147,7 +162,7 @@ public final class ToastStack: NSView {
     private func time(_ item: Item) {
         guard item.says.state == .done else { return forget(item.id) }
         guard waits[item.id] == nil, !held.contains(item.id) else { return }
-        waits[item.id] = clock.after(Look.Timing.dropSaid) { [weak self] in self?.timeUp(item.id) }
+        waits[item.id] = clock.after(Look.Timing.toastStays) { [weak self] in self?.timeUp(item.id) }
     }
 
     private func forget(_ id: Int) {
@@ -173,6 +188,11 @@ public final class ToastStack: NSView {
         userInterfaceLayoutDirection == .rightToLeft
     }
 
+    /// Its toasts stand in the other corner as its direction turns.
+    override public var userInterfaceLayoutDirection: NSUserInterfaceLayoutDirection {
+        didSet { if userInterfaceLayoutDirection != oldValue { needsLayout = true } }
+    }
+
     override public func setFrameSize(_ size: NSSize) {
         super.setFrameSize(size)
         needsLayout = true
@@ -191,8 +211,8 @@ public final class ToastStack: NSView {
         var y = ToastMeasure.inset
         for toast in toasts.reversed() {
             toast.userInterfaceLayoutDirection = userInterfaceLayoutDirection
-            let frame = NSRect(x: x, y: y, width: width, height: toast.height), was = toast.frame
-            y += toast.height + ToastMeasure.between
+            let frame = NSRect(x: x, y: y, width: width, height: toast.height(at: width)), was = toast.frame
+            y += Double(frame.height) + ToastMeasure.between
             guard was != frame else { continue }
             toast.frame = frame
             if !was.isEmpty, was.minY != frame.minY { slide(toast, by: Double(was.minY - frame.minY)) }
@@ -201,9 +221,13 @@ public final class ToastStack: NSView {
 
     // MARK: Motion
 
+    private var moves: Bool {
+        !motion.reduced && !still
+    }
+
     /// `toast` fading in as it rises, or there at once while motion is reduced.
     private func arrive(_ toast: Toast) {
-        guard !motion.reduced, let layer = toast.layer else { return }
+        guard moves, let layer = toast.layer else { return }
         let fade = CABasicAnimation(keyPath: "opacity"), rise = CABasicAnimation(keyPath: "transform.translation.y")
         fade.fromValue = 0
         fade.toValue = 1
@@ -218,7 +242,7 @@ public final class ToastStack: NSView {
 
     /// `toast` from `by` points off its place to it, from where a slide under way has it now.
     private func slide(_ toast: Toast, by: Double) {
-        guard !motion.reduced, let layer = toast.layer else { return }
+        guard moves, let layer = toast.layer else { return }
         let under = layer.presentation()?.value(forKeyPath: "transform.translation.y") as? Double ?? 0
         let slide = CABasicAnimation(keyPath: "transform.translation.y")
         slide.fromValue = by + under
@@ -231,7 +255,7 @@ public final class ToastStack: NSView {
     /// `toast` fading out where it stands and gone at the fade's end, or gone at once while motion
     /// is reduced.
     private func leave(_ toast: Toast) {
-        guard !motion.reduced, let layer = toast.layer else { return toast.removeFromSuperview() }
+        guard moves, let layer = toast.layer else { return toast.removeFromSuperview() }
         leaving.append(toast)
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = layer.presentation()?.opacity ?? 1
@@ -253,6 +277,7 @@ public final class ToastStack: NSView {
         guard let index = leaving.firstIndex(of: toast) else { return }
         leaving.remove(at: index)
         toast.removeFromSuperview()
+        rest()
     }
 
     /// Every fade out ended now, as its end leaves it.

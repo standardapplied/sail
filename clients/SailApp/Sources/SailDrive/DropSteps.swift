@@ -7,11 +7,11 @@ import SailLook
 import SailShell
 import Synchronization
 
-/// The steps that drop files of this Mac on the files panel or a terminal and read the tab's status strip: the
-/// door held in the middle of a drop so its strip can be shot, a drop said done held said so its
-/// strip can be shot in both looks, a drop refused, and the strip's buttons clicked as a person does.
+/// The steps that drop files of this Mac on the files panel or a terminal and read the tab's toasts: the
+/// door held in the middle of a drop so its toast can be shot, a drop said done held said so its
+/// toast can be shot in both looks, a drop refused, and a toast's buttons clicked as a person does.
 extension Driver {
-    static let dropSaid = Duration.seconds(Look.Timing.dropSaid)
+    static let toastStays = Duration.seconds(Look.Timing.toastStays)
     /// Where the drive's downloads land on this Mac.
     static let downloads = FileManager.default.temporaryDirectory.appending(path: "sail-drive-downloads")
 
@@ -158,7 +158,7 @@ extension Driver {
         if let held = step.dropHeld {
             guard let door = GoldenDesk.door else { return (false, "the drive's runner door could not listen") }
             if held {
-                let waits = dropWaits, said = Self.dropSaid
+                let waits = dropWaits, said = Self.toastStays
                 workbench.dropWait = { length in
                     if length == said { await waits.sleep(length) } else { try await Task.sleep(for: length) }
                 }
@@ -171,7 +171,7 @@ extension Driver {
                 dropPause = nil
                 return (true, "the door reads on")
             }
-            let waits = dropWaits, said = Self.dropSaid, within = Duration.seconds(step.seconds ?? 10)
+            let waits = dropWaits, said = Self.toastStays, within = Duration.seconds(step.seconds ?? 10)
             let ended = await withTaskGroup(of: Bool.self) { group in
                 group.addTask {
                     await waits.end(said)
@@ -204,7 +204,7 @@ extension Driver {
         if let held = step.downloadHeld {
             guard let door = GoldenDesk.door else { return (false, "the drive's runner door could not listen") }
             if held {
-                let waits = dropWaits, said = Self.dropSaid
+                let waits = dropWaits, said = Self.toastStays
                 workbench.dropWait = { length in
                     if length == said { await waits.sleep(length) } else { try await Task.sleep(for: length) }
                 }
@@ -231,9 +231,29 @@ extension Driver {
             door.refuseNextDrop(.noSpace, saying: words)
             return (true, "")
         }
-        if let words = step.stripSays {
-            let said = await waitUntil(step.seconds ?? 10) { (self.workbench.statusSaid ?? "") == words }
-            return (said, "the strip says \(workbench.statusSaid ?? "nothing")")
+        if let words = step.toastSays {
+            let said = await waitUntil(step.seconds ?? 10) { words.isEmpty ? self.workbench.toastsSaid.isEmpty : self.workbench.toastsSaid.contains(words) }
+            return (said, "the toasts say \(workbench.toastsSaid)")
+        }
+        if let words = step.toastsSay {
+            let said = await waitUntil(step.seconds ?? 10) { self.workbench.toastsSaid == words }
+            return (said, "the toasts say \(workbench.toastsSaid)")
+        }
+        if let count = step.toastsStand {
+            let stand = workbench.toastsStand, wide = min(ToastMeasure.width, stand.room.width - 2 * ToastMeasure.inset)
+            var foot = ToastMeasure.inset, stood = stand.toasts.count == count
+            for toast in stand.toasts.reversed() {
+                stood = stood && [toast.trailing - ToastMeasure.inset, toast.foot - foot, toast.width - wide].allSatisfy { abs($0) < 0.01 } && toast.foot + toast.height <= stand.room.height
+                foot += toast.height + ToastMeasure.between
+            }
+            let said = stand.toasts.map { String(format: "%.1f wide and %.1f tall, %.1f pt from the trailing edge, %.1f pt from the foot", $0.width, $0.height, $0.trailing, $0.foot) }
+            return (stood, "in a tab \(stand.room.width) by \(stand.room.height): \(said)")
+        }
+        if let rightToLeft = step.workbenchRightToLeft {
+            workbench.userInterfaceLayoutDirection = rightToLeft ? .rightToLeft : .leftToRight
+            workbench.setFrameSize(workbench.frame.size)
+            workbench.layoutSubtreeIfNeeded()
+            return (true, "the workbench is laid out \(rightToLeft ? "right to left" : "left to right")")
         }
         if let scene = step.contentKept {
             let stands = workbench.contentStands
@@ -243,8 +263,8 @@ extension Driver {
             }
             return (stood == stands, "the content stands at \(stands), and stood at \(stood)")
         }
-        if let title = step.stripClick {
-            guard let button = workbench.statusButton(title) else { return (false, "the strip shows no \(title)") }
+        if let title = step.toastClick {
+            guard let button = workbench.toastButton(title) else { return (false, "no toast shows \(title)") }
             return (await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY)), "clicked \(title)")
         }
         return nil

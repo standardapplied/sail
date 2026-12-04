@@ -42,7 +42,6 @@ extension WorkbenchView {
         view.onFocus = { [weak self] in self?.focusClicked(id) }
         view.onRefused = { [weak self] words in self?.drops(holding: id)?.refuse(words) }
         view.onBarWords = { [weak self] in self?.showBar() }
-        view.onBoxHeld = { [weak self] in self?.showDrops() }
         chats[id] = view
         tabView(tab.id).addPane(view)
         chatPerson = signedIn()?.handle ?? chatPerson

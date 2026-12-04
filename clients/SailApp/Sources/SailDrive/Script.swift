@@ -700,12 +700,22 @@ struct Step: Decodable {
     /// The File menu popped up as it is for whoever holds the keys now, the whole screen taken in
     /// both looks as `window/<this>`, then the menu closed.
     var fileMenuShot: String?
-    /// The tab's status strip says this ("" nothing: it is hidden), within `seconds`.
-    var stripSays: String?
-    /// A real click on the status strip's button of this title.
-    var stripClick: String?
+    /// A toast of the tab says this, its lines joined by " · " ("": no toast shows), within
+    /// `seconds`.
+    var toastSays: String?
+    /// The tab's toasts say exactly these, oldest first, each its lines joined by " · ", within
+    /// `seconds`.
+    var toastsSay: [String]?
+    /// This many toasts stand as the stack stands them: each as wide as a toast is in this tab,
+    /// the newest 16 pt in from the tab's trailing edge and its foot, each older one 8 pt above
+    /// the one after it, none past the tab's top.
+    var toastsStand: Int?
+    /// The workbench laid out right to left, or left to right again.
+    var workbenchRightToLeft: Bool?
+    /// A real click on the button of this title of the newest toast that shows one.
+    var toastClick: String?
     /// The selected tab's content stands where it did at the first step naming this scene, which
-    /// only notes where: before, under and after the status strip, nothing is framed again.
+    /// only notes where: before, under and after a toast, nothing is framed again.
     var contentKept: String?
     /// The workspace terminal focused was typed exactly this (`<session>` standing for its session's
     /// name), pasted with no line break after it; then it is shown there, as the shell echoes what

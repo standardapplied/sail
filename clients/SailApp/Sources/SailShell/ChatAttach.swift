@@ -41,7 +41,7 @@ extension ChatPane {
         return composer.over ? .copy : []
     }
 
-    /// A drag of what a chat attaches came over a chat that ended: the strip says why it is no
+    /// A drag of what a chat attaches came over a chat that ended: a toast says why it is no
     /// target, once as the drag comes.
     func entered(_ board: NSPasteboard) -> NSDragOperation {
         if composer.closed, attachment(on: board, dropped: true) != nil { onRefused(ChatWords.attachEnded) }

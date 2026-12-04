@@ -38,9 +38,9 @@ import Testing
         await Self.over(drops, typed)
         #expect(typed.pastes == ["/home/dev/.sail/drops/in-dock/1-shot.png "])
         #expect(door.file("/drops/in-dock/1-shot.png")?.count == 412 << 10)
-        #expect(drops.said == DropSaid(words: "Uploaded shot.png (412 KB) to dock", kind: .copied), "a terminal's drop always says where it went")
-        await waits.end(DropsTests.holds)
-        await DropsTests.until { drops.said == nil }
+        #expect(drops.said == DropSaid(words: "Uploaded shot.png (412 KB)", detail: "to dock", kind: .copied), "a terminal's drop always says where it went")
+        drops.close()
+        #expect(drops.said == nil)
     }
 
     @Test func aFolderLandsAsOneTreeAndItsPathIsTyped() async throws {
@@ -70,7 +70,7 @@ import Testing
         #expect(door.file("/drops/in-dock/5--rf--it-s--.png") == [1])
         #expect(door.file("/drops/in-dock/6-Caf--.txt") == [2])
         #expect(door.file("/drops/in-dock/7-Caf--.txt") == [3])
-        #expect(drops.said?.words == "Uploaded 3 files (3 bytes) to dock")
+        #expect(drops.said?.words == "Uploaded 3 files (3 bytes)" && drops.said?.detail == "to dock")
     }
 
     /// A name the session's folder holds already (the count began again with a new window) lands
@@ -94,8 +94,8 @@ import Testing
         drops.add(Self.request([try disk.file("c.bin", [3])], taken: 2))
         #expect(drops.said == nil)
         await waits.end(DropsTests.quiet)
-        await DropsTests.until { paused.reached && drops.said?.words.hasSuffix("600 KB of 1.3 MB · 1 more waiting") == true }
-        #expect(drops.said?.words == "Uploading 2 files to dock · 600 KB of 1.3 MB · 1 more waiting")
+        await DropsTests.until { paused.reached && drops.said?.detail == "600 KB of 1.3 MB · 1 more waiting" }
+        #expect(drops.said?.words == "Uploading 2 files to dock" && drops.said?.detail == "600 KB of 1.3 MB · 1 more waiting")
         #expect(typed.pastes.isEmpty, "nothing is typed before its upload landed")
         paused.go()
         await DropsTests.until { typed.pastes.count == 2 }
@@ -104,7 +104,7 @@ import Testing
         ], "each drop's paths are typed after its own upload, in the order dropped")
         let frames = door.dropped
         #expect(try #require(frames.firstIndex(of: "end")) < (try #require(frames.lastIndex(of: "begin"))))
-        #expect(drops.said?.words == "Uploaded c.bin (1 byte) to dock")
+        #expect(drops.said?.words == "Uploaded c.bin (1 byte)" && drops.said?.detail == "to dock")
     }
 
     @Test func stopMidUploadTypesNothingAndLeavesNothing() async throws {
@@ -136,7 +136,7 @@ import Testing
         let typed = Typed(drops)
         drops.add(Self.request([try disk.file("shot.png", [7, 7])]))
         await DropsTests.until { drops.said != nil }
-        #expect(drops.said == DropSaid(words: "Lost dock for 2 minutes. Nothing was uploaded.", kind: .failed(again: true)))
+        #expect(drops.said == DropSaid(words: "Lost dock for 2 minutes.", detail: "Nothing was uploaded.", kind: .failed(again: true)))
         #expect(typed.pastes.isEmpty)
         drops.tryAgain()
         await Self.over(drops, typed)

@@ -594,12 +594,8 @@ import Testing
         #expect(DropSeam.compresses == (deflated < chunks * DropEntry.chunk))
     }
 
-    /// Waits until the door's last drop frame is `last`: it reads the client's last word on a thread
-    /// of its own, after the client is done. A test past its time limit stops waiting and fails.
     static func heard(_ door: FakeRunnerDoor, _ last: String) async {
-        while door.dropped.last != last, !Task.isCancelled {
-            await Task.yield()
-        }
+        await door.heard(last)
     }
 
     static func seconds(_ duration: Duration) -> Double {

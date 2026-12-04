@@ -551,11 +551,11 @@ import Testing
     /// Where only a message's words are drawn (sending, queued), one of attachments alone is its
     /// files' names; and a row is estimated a line taller for each file it carries.
     /// A terminal's drop and a chat's upload in one workspace at once: the chat's chip is a drop of
-    /// its own beside the tab's, so it is begun while the tab's drop is under way, the strip says
-    /// the terminal's alone and the chip its own, and only the terminal's path is typed.
+    /// its own beside the tab's, so it is begun while the tab's drop is under way, the tab's
+    /// toast says the terminal's alone and the chip its own, and only the terminal's path is typed.
     @Test func aTerminalsDropAndAChatsUploadInOneWorkspaceRunAtOnceEachSayingItsOwn() async throws {
         let bench = try Bench(try ChatDesk("chat-items"), chat: five), waits = HeldWaits(), door = bench.door
-        let drops = Drops(quiet: .milliseconds(300), holds: .seconds(4), start: { request in
+        let drops = Drops(quiet: .milliseconds(300), start: { request in
             FileDrop(request, door: .runner(RunnerTickets(door)), on: .mac, timeout: Patience.answer, retry: .zero, now: { .now }) { _ in }
         }, fetch: { FileDownload($0, door: .runner(RunnerTickets(door)), on: .mac) }, sleep: { await waits.sleep($0) })
         var typed: [String] = []
@@ -568,7 +568,7 @@ import Testing
         paused.go()
         await Self.until { !bench.box.uploading && !typed.isEmpty }
         #expect(typed == ["/home/dev/.sail/drops/in-dock/1-shot.png "], "the chat's file is typed into no terminal")
-        #expect(drops.said?.words == "Uploaded shot.png (4 KB) to dock" && drops.said?.kind == .copied, "the strip says the terminal's drop alone")
+        #expect(drops.jobs.map(\.said) == [DropSaid(words: "Uploaded shot.png (4 KB)", detail: "to dock", kind: .copied)], "the tab's toasts say the terminal's drop alone")
         #expect(bench.states == [.landed(path: "\(try bench.folder())/1-notes.txt")])
         #expect(door.file("/drops/in-dock/1-shot.png")?.count == 4 << 10)
         #expect(try bench.stored("1-notes.txt") == [4])

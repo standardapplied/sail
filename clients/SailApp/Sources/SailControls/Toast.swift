@@ -2,10 +2,12 @@ import AppKit
 import SailLook
 
 /// One thing the app is doing for the person, floating over the page in the floating box's drawing
-/// (``PopBox``): what is happening on one line and how far on a second, each cut at its end; at its
+/// (``PopBox``): what is happening and, under it, how far, each whole on as many as
+/// `ToastMeasure.rows` rows, which the toast grows to hold, and only past them cut, at a word; at its
 /// trailing end at most one small action and, where it stays until it is closed, a close button;
 /// while the work is under way the progress line along its foot, inside its hairline, at the share
-/// done; a failure's first line in the error ink. Mirrored right to left. It never takes the keys,
+/// done; a failure's first line in the error ink. Mirrored right to left, its words aligned there
+/// and each read in its own direction. It never takes the keys,
 /// and a click on it is its own: nothing under it hears one. It knows nothing of what it speaks
 /// for: it shows what it ``Says``.
 @MainActor
@@ -57,6 +59,16 @@ public final class Toast: NSView {
     public var onAction: @MainActor () -> Void = {}
     public var onClose: @MainActor () -> Void = {}
     public private(set) var says: Says
+    /// What whoever stacks it has it say on a quiet line of its own under its words: those it
+    /// stands for.
+    public var counted: String? {
+        didSet {
+            guard counted != oldValue else { return }
+            lines.said = said
+            needsLayout = true
+        }
+    }
+
     public let action: SailButton
     public let close: SailButton
     private(set) var progress: ProgressLine?
@@ -138,24 +150,34 @@ public final class Toast: NSView {
         userInterfaceLayoutDirection == .rightToLeft
     }
 
-    /// Its lines as set: what is happening, then how far.
+    /// Its lines as set: what is happening, then how far, then those it stands for. Each is
+    /// aligned to the side reading starts from and keeps its own writing direction, so words of
+    /// a left to right language read as written in a right to left layout.
     var said: [NSAttributedString] {
         var set = [(says.words, TextSetting.interface(ToastMeasure.words), says.state == .failed ? Tint(look.error) : look.text)]
-        if let detail = says.detail { set.append((detail, .interface(ToastMeasure.detail), look.textTertiary)) }
+        for quiet in [says.detail, counted].compactMap(\.self) {
+            set.append((quiet, .interface(ToastMeasure.detail), look.textTertiary))
+        }
         return set.map { words, setting, ink in
-            let cut = setting.lines(rightToLeft ? .right : .left)
-            cut.lineBreakMode = .byTruncatingTail
-            cut.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
-            var attributes = setting.attributes(ink)
-            attributes[.paragraphStyle] = cut
-            return NSAttributedString(string: words, attributes: attributes)
+            NSAttributedString(string: words, attributes: setting.attributes(ink, alignment: rightToLeft ? .right : .left))
         }
     }
 
-    /// As tall as its lines or the taller control it shows, inside its padding and its hairline.
-    public var height: Double {
-        let controls = [action, close].filter { !$0.isHidden }.map { Double($0.intrinsicContentSize.height) }
-        return 2 * (Look.hairline + ToastMeasure.over) + max(ToastLines.height(of: said), controls.max() ?? 0)
+    private var controls: [SailButton] {
+        [close, action].filter { !$0.isHidden }
+    }
+
+    /// How wide its words stand in a toast `width` wide: what its controls and its padding leave.
+    private func room(in width: Double) -> Double {
+        let taken = controls.reduce(0) { $0 + Double($1.intrinsicContentSize.width) + ToastMeasure.gap }
+        return max(width - 2 * (Look.hairline + ToastMeasure.beside) - taken, 0)
+    }
+
+    /// How tall it stands `width` wide: as its lines there or the taller control it shows, inside
+    /// its padding and its hairline.
+    public func height(at width: Double) -> Double {
+        let tallest = controls.map { Double($0.intrinsicContentSize.height) }.max() ?? 0
+        return 2 * (Look.hairline + ToastMeasure.over) + max(ToastLines.height(of: said, at: room(in: width)), tallest)
     }
 
     override public func setFrameSize(_ size: NSSize) {
@@ -176,13 +198,13 @@ public final class Toast: NSView {
         if face.frame != around { face.frame = around }
         let width = Double(around.width), height = Double(around.height)
         var end = width - ToastMeasure.beside
-        for control in [close, action] where !control.isHidden {
+        for control in controls {
             let size = control.intrinsicContentSize, x = end - Double(size.width)
             control.frame = control.frame(forAlignmentRect: reading(NSRect(x: x, y: (height - Double(size.height)) / 2, width: Double(size.width), height: Double(size.height))))
             end = x - ToastMeasure.gap
         }
-        let tall = ToastLines.height(of: lines.said)
-        lines.frame = reading(NSRect(x: ToastMeasure.beside, y: (height - tall) / 2, width: max(end - ToastMeasure.beside, 0), height: tall))
+        let room = max(end - ToastMeasure.beside, 0), tall = ToastLines.height(of: lines.said, at: room)
+        lines.frame = reading(NSRect(x: ToastMeasure.beside, y: (height - tall) / 2, width: room, height: tall))
         progress?.frame = NSRect(x: 0, y: 0, width: width, height: ProgressLine.height)
     }
 
@@ -198,32 +220,72 @@ public final class Toast: NSView {
     }
 }
 
-/// A toast's lines, one under another from its top, each as tall as its style says and cut at its
-/// end.
+/// A toast's lines, one under another from its top: each whole on as many rows as it wraps to,
+/// `ToastMeasure.rows` at most, and one longer than that cut after the last word that leaves it
+/// there with the mark that says so.
 @MainActor
 final class ToastLines: NSView {
     var said: [NSAttributedString] = [] {
         didSet { if said != oldValue { needsDisplay = true } }
     }
 
-    static func height(of said: [NSAttributedString]) -> Double {
-        said.reduce(0) { $0 + tall($1) }
+    static func height(of said: [NSAttributedString], at width: Double) -> Double {
+        said.reduce(0) { $0 + tall($1, at: width) }
     }
 
-    private static func tall(_ line: NSAttributedString) -> Double {
+    /// How tall one row of `line` is: what its style says.
+    private static func row(_ line: NSAttributedString) -> Double {
         guard line.length > 0, let style = line.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle else { return 0 }
         return Double(style.maximumLineHeight)
+    }
+
+    /// How many rows `line` wraps to `width` wide.
+    static func rows(_ line: NSAttributedString, at width: Double) -> Int {
+        let row = row(line)
+        guard row > 0, width > 0 else { return 1 }
+        let whole = Double(line.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin).height)
+        return max(Int((whole / row).rounded()), 1)
+    }
+
+    private static func tall(_ line: NSAttributedString, at width: Double) -> Double {
+        row(line) * Double(min(rows(line, at: width), ToastMeasure.rows))
+    }
+
+    /// `line` as it is drawn `width` wide: itself where its rows hold it, else its words up to
+    /// the last with which it and "…" stand in them. One word too long for that is cut by the
+    /// drawing, at a letter.
+    static func cut(_ line: NSAttributedString, at width: Double) -> NSAttributedString {
+        guard rows(line, at: width) > ToastMeasure.rows else { return line }
+        var words = line.string.split(separator: " ")
+        while words.count > 1 {
+            words.removeLast()
+            let shorter = NSAttributedString(string: words.joined(separator: " ") + "…", attributes: line.attributes(at: 0, effectiveRange: nil))
+            if rows(shorter, at: width) <= ToastMeasure.rows { return shorter }
+        }
+        return line
+    }
+
+    /// Its lines as drawn at its width.
+    var drawn: [NSAttributedString] {
+        said.map { Self.cut($0, at: Double(bounds.width)) }
     }
 
     override var isFlipped: Bool {
         true
     }
 
+    override func setFrameSize(_ size: NSSize) {
+        let resized = size != frame.size
+        super.setFrameSize(size)
+        if resized { needsDisplay = true }
+    }
+
     override func draw(_: NSRect) {
         var top = 0.0
-        for line in said {
-            let tall = Self.tall(line)
-            line.draw(with: NSRect(x: 0, y: top, width: Double(bounds.width), height: tall), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        let width = Double(bounds.width)
+        for line in drawn {
+            let tall = Self.tall(line, at: width)
+            line.draw(with: NSRect(x: 0, y: top, width: width, height: tall), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             top += tall
         }
     }

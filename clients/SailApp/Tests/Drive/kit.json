@@ -78,7 +78,6 @@
   {"name": "kit-quiet-scroller", "kit": "scroller"},
   {"name": "kit-sheets", "kit": "sheet"},
   {"name": "kit-menus", "kit": "menu"},
-  {"name": "kit-status-strips", "kit": "status"},
   {"name": "kit-toasts", "kit": "toast"},
   {"name": "kit-icons", "kit": "icon"},
   {"name": "kit-this-mac", "select": "sessions"},
