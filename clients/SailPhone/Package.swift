@@ -24,8 +24,8 @@ let package = Package(
         .target(
             name: "SailPhoneShell",
             dependencies: [
-                "SailTouch", kit("SailAccount"), kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailRenderer"), kit("SailSurface"), kit("SailTerminal"), kit("SailVT"),
-                kit("SailWorkbench"),
+                "SailTouch", kit("SailAccount"), kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailRenderer"), kit("SailSurface"), kit("SailTerminal"), kit("SailTerminalWire"),
+                kit("SailVT"), kit("SailWorkbench"),
             ],
             swiftSettings: strict
         ),
@@ -41,7 +41,8 @@ let package = Package(
         .testTarget(
             name: "SailTouchTests",
             dependencies: [
-                "SailTouch", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailKitTestSupport"), kit("SailRenderer"), kit("SailSurface"), kit("SailTerminal"), kit("SailVT"),
+                "SailPhoneShell", "SailTouch", kit("SailAPI"), kit("SailChat"), kit("SailDesign"), kit("SailKitTestSupport"), kit("SailRenderer"), kit("SailSurface"), kit("SailTerminal"),
+                kit("SailTerminalWire"), kit("SailWorkbench"),
             ],
             swiftSettings: strict
         ),

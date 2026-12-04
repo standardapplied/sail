@@ -677,12 +677,12 @@ public final class WorkspacesView: NSView {
             }
             switch placement {
             case let .strip(anchor, page):
-                newSession.open(said(answer), workspace: name, memory: memory, under: anchor.convert(anchor.bounds, to: nil), page: page, narrow: false, hanging: true, anchor: anchor)
+                newSession.open(NewSession.Answer(answer, at: model.person.controlPlane), workspace: name, memory: memory, under: anchor.convert(anchor.bounds, to: nil), page: page, narrow: false, hanging: true, anchor: anchor)
             case .row, .panel:
                 let inPanel = if case .panel = placement { true } else { false }
                 guard let row = inPanel ? panel.rowFrame(projectName, name) : project.rowFrame(name), let line = model.screen.line(name) else { return }
                 let anchor = inPanel ? panel.plus(projectName, name) : project.plus(name)
-                newSession.open(said(answer), workspace: name, memory: memory, under: row, page: inPanel ? self : project, narrow: !inPanel && project.narrow, beside: inPanel, anchor: anchor)
+                newSession.open(NewSession.Answer(answer, at: model.person.controlPlane), workspace: name, memory: memory, under: row, page: inPanel ? self : project, narrow: !inPanel && project.narrow, beside: inPanel, anchor: anchor)
                 guard newSession.isOpen else { return }
                 panelRow = (row, line, inPanel)
                 panel.opened = inPanel ? LeftPanel.id(projectName, name) : nil
@@ -698,15 +698,6 @@ public final class WorkspacesView: NSView {
     enum Placement {
         case row, panel
         case strip(anchor: NSView, page: NSView)
-    }
-
-    /// The agents route's answer as the panel says it.
-    private func said(_ answer: Result<WorkspaceAgents, SailError>) -> NewSessionPanel.Answer {
-        switch answer {
-        case let .success(agents): .agents(agents)
-        case let .failure(.refused(refusal)): .failed(refusal.message, remedy: NewSessionWords.remedy(refusal))
-        case let .failure(error): .failed(error.said(at: model.person.controlPlane), remedy: nil)
-        }
     }
 
     /// Store a Key on `offer`: the person's keys asked, so the sheet asks a name only where they
@@ -753,7 +744,7 @@ public final class WorkspacesView: NSView {
             guard era == self.era else { return }
             let answer = await WorkspacesDesk.result { () async throws(SailError) in try await client.send(.agents(workspace: place.name, project: place.project, signIns: true)) }
             guard era == self.era, newSession.isOpen, startingIn.map({ $0 == place }) == true else { return }
-            newSession.show(said(answer), memory: memory, stored: inUse ? line : notUsed, harness: stored.harness, inUse: inUse)
+            newSession.show(NewSession.Answer(answer, at: model.person.controlPlane), memory: memory, stored: inUse ? line : notUsed, harness: stored.harness, inUse: inUse)
         }
     }
 

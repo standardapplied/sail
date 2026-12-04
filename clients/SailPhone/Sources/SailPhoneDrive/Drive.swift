@@ -182,7 +182,8 @@ final class Drive {
         await settle()
         check("a workspace's page lists the person's live sessions", page.text.contains("Sessions") && page.text.contains("hi · Claude Code · Chat"), "\(page.text)")
         let lines = page.list.groups.first { $0.head == WorkspaceScreen.sessions }?.rows ?? []
-        check("New Chat stands after the sessions", page.list.groups.last?.rows.map(\.content.name) == [ChatWords.newChat], "\(page.text)")
+        check("New Chat and New Session stand after the sessions", page.list.groups.last?.rows.map(\.content.name) == [ChatWords.newChat, NewSessionWords.newSession], "\(page.text)")
+        try await newSession(from: page, on: stack)
         check("every session's row opens, a terminal's too", lines.count == 6 && lines.allSatisfy { $0.isEnabled && $0.content.opens } && lines.last?.content.detail == SessionLine.terminal, "\(lines.map { "\($0.content.name) \($0.isEnabled)" })")
         let back = backControl(of: stack)
         check("a pushed screen's way back is in the bar, where a finger lands", back.map(shows) == true, tree(stack.navigationBar))
@@ -563,12 +564,86 @@ final class Drive {
         return again
     }
 
+    /// New Session from a workspace's page: the sheet rises saying what starts there, each harness
+    /// then the Shell, the first chosen; Mode opens the kit's picker and the pick is the row's;
+    /// the Shell chosen, the primary opens it; a harness chosen again and the primary pressed
+    /// twice, one terminal takes the page's place in front, named as its harness, the sheet gone.
+    private func newSession(from page: WorkspaceScreen, on stack: UINavigationController) async throws {
+        guard let row = page.list.groups.last?.rows.first(where: { $0.content.name == NewSessionWords.newSession }) else { return }
+        tap(row)
+        await page.opening?.value
+        await until("New Session rises over the page") { self.shell.newSession?.viewIfLoaded?.window != nil }
+        guard let sheet = shell.newSession, case let .offered(panel) = sheet.content, case let .harness(harness) = panel.chosen, let offer = panel.offer(harness) else {
+            return check("New Session offers the workspace's harnesses", false, "\(shell.newSession?.text ?? [])")
+        }
+        await settle()
+        let kinds = sheet.list.groups.first?.rows ?? []
+        check(
+            "it lists each harness then the Shell, the first chosen",
+            kinds.map(\.content.name) == panel.choices.map { panel.name(of: $0) } && kinds.first?.content.checked == true && kinds.dropFirst().allSatisfy { !$0.content.checked },
+            "\(sheet.text)"
+        )
+        check("its primary starts the chosen harness, under the thumb", sheet.primary.title == "Start \(offer.display)" && shows(sheet.primary), "\(sheet.text)")
+        try await shot("new-session")
+        if let mode = sheet.list.groups.last?.rows.first(where: { $0.content.name == NewSessionWords.mode }), let other = panel.modes(of: harness).last {
+            tap(mode)
+            await until("Mode opens the kit's picker") { sheet.picker?.viewIfLoaded?.window != nil }
+            try await shot("new-session-mode")
+            if let last = sheet.picker?.list.groups.first?.rows.last { tap(last) }
+            await until("the mode picked is the row's, its picker gone") { sheet.picker == nil && sheet.list.groups.last?.rows.contains { $0.content.end == other.label } == true }
+        }
+        if let plain = sheet.list.groups.first?.rows.last {
+            tap(plain)
+            await settle()
+            check("the Shell chosen, the primary opens it and no harness's options stand", sheet.primary.title == NewSessionWords.openShell && sheet.list.groups.count == 1, "\(sheet.text)")
+        }
+        guard let first = sheet.list.groups.first?.rows.first else { return }
+        tap(first)
+        await settle()
+        check("it rises as tall as what it says: every word of it is above its primary", sheet.height > 0 && sheet.list.contentSize.height <= sheet.list.bounds.height + 1, "\(sheet.list.contentSize.height) in \(sheet.list.bounds.height)")
+        try await largest("new-session") { self.shows(sheet.primary) && sheet.list.groups.flatMap(\.rows).allSatisfy { !$0.cutsItsName } }
+        let mirrored = [sheet.view!] + Self.all(UIView.self, in: sheet.view)
+        mirrored.forEach { $0.semanticContentAttribute = .forceRightToLeft }
+        try await shot("new-session-right-to-left")
+        mirrored.forEach { $0.semanticContentAttribute = .unspecified }
+        await settle()
+        let start = sheet.primary
+        tap(start)
+        tap(start)
+        await until("Start opens a terminal named as its harness, the sheet gone") { (stack.topViewController as? TerminalScreen)?.title == offer.display && page.presentedViewController == nil }
+        check("pressed twice it opened one terminal", stack.viewControllers.count(where: { $0 is TerminalScreen }) == 1, "\(stack.viewControllers.map { Swift.type(of: $0) })")
+        check("the person's starts remember the harness", ModeMemory.stored(in: Self.defaults, for: shell.desk.model.person).last?.harness == harness, "")
+        await arrived(stack)
+        await back(on: stack)
+        try await refused(from: page, on: stack, as: "workspace-agents-not-yours", named: "new-session-not-yours") { $0.text.contains("Open a shell in it, or start the agent in a workspace of your own.") && $0.primary.title == NewSessionWords.openShell }
+        try await refused(from: page, on: stack, as: "workspace-agents-stopped-no-login", named: "new-session-stopped") { $0.text.dropFirst().first == NewSessionWords.stopped("dock") && !$0.primary.isHidden }
+        Self.chats.agents(as: "workspace-agents-dock-signed-in")
+    }
+
+    /// New Session asked of a workspace whose agents answer as the golden `golden`: the sheet says
+    /// what `says` holds of it, framed as `name`, and its primary still opens a terminal there.
+    private func refused(from page: WorkspaceScreen, on stack: UINavigationController, as golden: String, named name: String, says: (NewSessionSheet) -> Bool) async throws {
+        Self.chats.agents(as: golden)
+        guard let row = page.list.groups.last?.rows.first(where: { $0.content.name == NewSessionWords.newSession }) else { return check("the page still ends in New Session", false, "\(page.text)") }
+        tap(row)
+        await page.opening?.value
+        await until("New Session rises again over the page") { self.shell.newSession?.viewIfLoaded?.window != nil }
+        guard let sheet = shell.newSession else { return }
+        await settle()
+        check("answered as \(golden), it says so in the server's words", says(sheet), "\(sheet.text)")
+        try await shot(name)
+        tap(sheet.primary)
+        await until("its primary opens a terminal there, the sheet gone") { stack.topViewController is TerminalScreen && page.presentedViewController == nil }
+        await arrived(stack)
+        await back(on: stack)
+    }
+
     /// New Chat asked from the switcher, and the person gone back before the workspace answered:
     /// nothing opens behind them and nothing is read of the screen they left.
     private func leftWhileANewChatOpens(_ chat: ChatScreen, on stack: UINavigationController) async throws {
         tap(chat.heading)
         await until("the title opens the sessions once more") { self.shell.switcher?.viewIfLoaded?.window != nil }
-        guard let new = shell.switcher?.list.groups.flatMap(\.rows).last else { return }
+        guard let new = shell.switcher?.list.groups.flatMap(\.rows).first(where: { $0.content.name == ChatWords.newChat }) else { return }
         Planes.gate.hold("/agents")
         tap(new)
         await until("the workspace's agents are asked") { Planes.gate.held == 1 }
@@ -601,9 +676,9 @@ final class Drive {
         await until("the title opens the workspace's sessions") { self.shell.switcher?.viewIfLoaded?.window != nil }
         guard let sheet = shell.switcher else { return }
         let rows = sheet.list.groups.flatMap(\.rows)
-        check("it lists the workspace's sessions, the one in front checked, then New Chat", rows.count >= 3 && sheet.list.groups.last?.rows.map(\.content.name) == [ChatWords.newChat] && sheet.list.groups.count == 2 && rows.filter(\.content.checked).count == 1 && sheet.text.first == "dock", "\(sheet.text)")
-        let chats = rows.dropLast().filter { $0.content.detail != SessionLine.terminal }
-        check("its terminal is listed after its chats", rows.dropLast().last?.content.detail == SessionLine.terminal && chats.count == rows.count - 2, "\(sheet.text)")
+        check("it lists the workspace's sessions, the one in front checked, then New Chat and New Session", rows.count >= 4 && sheet.list.groups.last?.rows.map(\.content.name) == [ChatWords.newChat, NewSessionWords.newSession] && sheet.list.groups.count == 2 && rows.filter(\.content.checked).count == 1 && sheet.text.first == "dock", "\(sheet.text)")
+        let chats = rows.dropLast(2).filter { $0.content.detail != SessionLine.terminal }
+        check("its terminal is listed after its chats", rows.dropLast(2).last?.content.detail == SessionLine.terminal && chats.count == rows.count - 3, "\(sheet.text)")
         check("each chat says its agent and when it began under its name, and one working shows it", chats.allSatisfy { $0.content.detail?.hasPrefix("Claude Code · Chat · started ") == true } && chats.allSatisfy { $0.content.lead != .working || Self.all(Spinner.self, in: $0).count == 1 }, "\(sheet.text)")
         try await shot("chat-switcher")
         guard let other = rows.dropLast().first(where: { !$0.content.checked }) else { return }
@@ -612,7 +687,7 @@ final class Drive {
         guard let next = stack.topViewController as? ChatScreen else { return }
         tap(next.heading)
         await until("the next chat's title opens them too") { self.shell.switcher?.viewIfLoaded?.window != nil && self.shell.switcher !== sheet }
-        guard let new = shell.switcher?.list.groups.flatMap(\.rows).last else { return }
+        guard let new = shell.switcher?.list.groups.flatMap(\.rows).first(where: { $0.content.name == ChatWords.newChat }) else { return }
         tap(new)
         await until("New Chat takes its place: a chat not yet begun") { (stack.topViewController as? ChatScreen).map { $0.conversation.chat == nil && $0.viewIfLoaded?.window != nil } == true && stack.presentedViewController == nil }
         await arrived(stack)

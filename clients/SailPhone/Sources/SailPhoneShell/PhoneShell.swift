@@ -32,17 +32,20 @@ public final class PhoneShell {
     public private(set) var account: AccountSheet?
     /// The workspace's sessions, in a sheet, while a chat's or a terminal's title has them up.
     public private(set) weak var switcher: PickerSheet?
+    /// New Session, in a sheet, while a workspace's page or the switcher has it up.
+    public private(set) weak var newSession: NewSessionSheet?
     /// What the person typed and did not send, by chat, while they are signed in.
     public let drafts: ChatDrafts
     /// The check of the session held at a launch: what a drive awaits.
     public private(set) var checking: Task<Void, Never>?
-    /// The switcher's New Chat, while its workspace's agents are asked: what a drive awaits.
+    /// The switcher's New Chat or New Session, while its workspace's agents are asked: what a drive awaits.
     public private(set) var asking: Task<Void, Never>?
 
     private let device: Device
     private let type: TouchType
     private let fonts: TerminalFonts
     private let open: OpenProjects
+    private let defaults: UserDefaults
 
     public init(window: UIWindow, account: Account, defaults: UserDefaults, on device: Device, type: TouchType, fonts: TerminalFonts, readers: ChatReaders = ChatReaders()) {
         self.window = window
@@ -51,6 +54,7 @@ public final class PhoneShell {
         self.type = type
         self.fonts = fonts
         open = OpenProjects(defaults)
+        self.defaults = defaults
         drafts = ChatDrafts(defaults)
         flow = AccountFlow(account: account, memory: SignInMemory(defaults))
         steps = WelcomeFlow(flow: flow, on: device)
@@ -167,6 +171,7 @@ public final class PhoneShell {
             guard let screen else { return nil }
             return await newChat(in: place, over: screen)
         }
+        screen.onNewSession = { [unowned self] place, page in await askNewSession(in: place, over: page) }
         let all = SessionsScreen(desk: sessionsDesk, type: type)
         all.onAccount = { [unowned self] in showAccount() }
         all.onOpen = { [unowned self, unowned all] line in open(line, over: all) }
@@ -188,17 +193,21 @@ public final class PhoneShell {
 
     /// The screen of the session `line` lists: its chat, or its terminal.
     private func screen(of line: SessionLine) -> UIViewController? {
-        guard let listed = line.chat else { return terminal(line) }
+        guard let listed = line.chat else { return terminal(line.id, named: line.name, in: line.place, start: .attach) }
         return chat(line.id, named: line.name, in: line.place, with: listed.agent.start.opened(as: .chat))
     }
 
-    /// The screen of the terminal `line` lists, reached as whoever is signed in at each ticket:
-    /// never as someone who signed out since. None where the renderer cannot start.
-    private func terminal(_ line: SessionLine) -> TerminalScreen? {
+    /// The screen of terminal `session` in `place`, one that runs or one `start` opens, reached as
+    /// whoever is signed in at each ticket: never as someone who signed out since. None where the
+    /// renderer cannot start.
+    private func terminal(_ session: String, named name: String, in place: Place, start: TerminalScreen.Start) -> TerminalScreen? {
         let handle = desk.model.person.handle
         let tickets = SignedInTickets(for: handle) { [flow] in flow.client().map { (handle, $0) } }
-        guard let terminal = try? TerminalScreen(session: line.id, name: line.name, place: line.place, tickets: tickets, person: handle, on: device, fonts: fonts, type: type) else { return nil }
+        guard let terminal = try? TerminalScreen(session: session, name: name, place: place, start: start, tickets: tickets, person: handle, on: device, fonts: fonts, type: type) else {
+            return nil
+        }
         terminal.onSwitch = { [unowned self, unowned terminal] in showSessions(of: terminal, in: terminal.place, showing: terminal.session) }
+        terminal.onStarted = { [unowned self] in sessionsDesk.ask() }
         self.terminal = terminal
         terminals.add(terminal)
         TouchBar.pushed(terminal)
@@ -253,8 +262,53 @@ public final class PhoneShell {
         }
     }
 
-    /// The sessions of `place` in a sheet over `screen`, the one it shows checked, New Chat after
-    /// them: a pick takes the screen's place on its stack. A new chat that could not open says why
+    /// New Session in `place`, asked from `screen`: what starts there is asked without the
+    /// workspace's sign-ins, which are slow to read, with how the person works, and the sheet
+    /// rises over `screen`; the answer that read the sign-ins fills them in once it lands. A route
+    /// that refuses or does not answer is said in the sheet. If the person left `screen`
+    /// meanwhile, or someone else signed in, nothing rises. What the sheet starts takes the place
+    /// of the session on `screen`'s stack, and the person's starts are kept for them.
+    private func askNewSession(in place: Place, over screen: UIViewController) async {
+        guard let client = flow.client(), case let .workspace(project, name) = place, screen.presentedViewController == nil else { return }
+        let person = desk.model.person
+        async let asked = WorkspacesDesk.result { () async throws(SailError) in try await client.send(.agents(workspace: name, project: project)) }
+        async let works = try? client.send(.preferences)
+        async let full = try? client.send(.agents(workspace: name, project: project, signIns: true))
+        let (answer, preferences) = await (asked, works)
+        guard screen.viewIfLoaded?.window != nil, screen.presentedViewController == nil, screen.navigationController?.topViewController === screen, desk.model.person.handle == person.handle, desk.model.person.controlPlane == person.controlPlane else {
+            return
+        }
+        var preference = FormPreference.terminal
+        if case let .known(form)? = preferences?.sessionForm { preference = form }
+        let content = NewSession.Content(NewSession.Answer(answer, at: person.controlPlane), memory: ModeMemory.stored(in: defaults, for: person), preference: preference)
+        let sheet = NewSessionSheet(content, workspace: name, type: type)
+        sheet.onStart = { [unowned self, weak screen] start, memory in
+            memory.store(in: defaults, for: person)
+            begin(start, in: place, over: screen)
+        }
+        sheet.onShell = { [unowned self, weak screen] in begin(nil, in: place, over: screen) }
+        newSession = sheet
+        TouchSheet.present(sheet, from: screen)
+        guard case let .success(quick) = answer, let read = await full else { return }
+        sheet.read(read, over: quick, preference: preference)
+    }
+
+    /// What New Session started in `place` takes the place of the session on `screen`'s stack: a
+    /// chat as New Chat opens it, else a terminal that opens a new session, `start`'s harness or,
+    /// nil, a shell.
+    private func begin(_ start: AgentStart?, in place: Place, over screen: UIViewController?) {
+        guard let stack = screen?.navigationController else { return }
+        let next: UIViewController? = if let start, start.form == .chat {
+            chat(nil, named: Workbench.newChat, in: place, with: start)
+        } else {
+            terminal(place.newSessionName, named: start?.display ?? NewSessionWords.shell, in: place, start: .open(start))
+        }
+        guard let next else { return }
+        stack.setViewControllers(stack.viewControllers.filter { !Self.isASession($0) } + [next], animated: true)
+    }
+
+    /// The sessions of `place` in a sheet over `screen`, the one it shows checked, New Chat and
+    /// New Session after them: a pick takes the screen's place on its stack. A new chat that could not open says why
     /// above the chat box it was asked from.
     private func showSessions(of screen: UIViewController, in place: Place, showing current: String?) {
         guard screen.presentedViewController == nil, let stack = screen.navigationController else { return }
@@ -267,9 +321,16 @@ public final class PhoneShell {
             row.checked = line.id == current
             return row
         }
-        sheet.show(rows + [TouchRow.Content(name: ChatWords.newChat)], apart: 1)
+        sheet.show(rows + [TouchRow.Content(name: ChatWords.newChat), TouchRow.Content(name: NewSessionWords.newSession)], apart: 2)
         sheet.onPick = { [unowned self, weak screen, weak stack] index in
             guard let screen, let stack else { return }
+            guard index <= lines.count else {
+                asking = Task { [weak screen] in
+                    guard let screen else { return }
+                    await askNewSession(in: place, over: screen)
+                }
+                return
+            }
             guard lines.indices.contains(index) else {
                 asking = Task { [weak screen] in
                     guard let screen, let refused = await newChat(in: place, over: screen) else { return }
