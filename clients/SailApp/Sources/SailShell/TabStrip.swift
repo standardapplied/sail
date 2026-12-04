@@ -57,7 +57,7 @@ public final class TabStrip: NSView {
     /// counted from.
     private var laneReach = 0.0
     let fades = (before: StripFade(), after: StripFade())
-    /// A tab that needs the person scrolled out of sight, past either edge: one needs-you dot before
+    /// A tab that needs the person scrolled out of sight, past either edge: one needs-you mark before
     /// the count, whose menu reaches it.
     package private(set) var needsYouHidden = false {
         didSet { if needsYouHidden != oldValue { count.attributedTitle = countTitle } }
@@ -307,19 +307,19 @@ public final class TabStrip: NSView {
     }
 
     /// The number of tabs, in `micro` (a count beside something else) with digits of one width;
-    /// after needs-you's 8 pt dot, 4 pt before the number, while a tab that needs the person is out
-    /// of sight. The 4 pt are in the dot's image,
+    /// after needs-you's mark, 4 pt before the number, while a tab that needs the person is out
+    /// of sight. The 4 pt are in the mark's image,
     /// on its side toward the number, since a button's title does not draw a kern after an
-    /// attachment; the title runs in the strip's direction, so the dot leads the number either way.
+    /// attachment; the title runs in the strip's direction, so the mark leads the number either way.
     private var countTitle: NSAttributedString {
         let font = NSFont.digits(.micro)
         let number = NSAttributedString(string: String(tabs.count), attributes: [.font: font, .foregroundColor: NSColor(look.textSecondary)])
         guard needsYouHidden else { return number }
-        let image = StateGlyph.needsYou(side: Self.countDot, room: Self.countDotGap - StateGlyph.reach(Self.countDot), rightToLeft: rightToLeft, look: look)
-        let dot = NSTextAttachment()
-        dot.image = image
-        dot.bounds = CGRect(x: 0, y: ((Double(font.capHeight) - Double(image.size.height)) / 2).rounded(), width: Double(image.size.width), height: Double(image.size.height))
-        let title = NSMutableAttributedString(attachment: dot), runs = NSMutableParagraphStyle()
+        let image = StateGlyph.needsYou(room: Self.countMarkGap - StateMarkPaint.ringReach, rightToLeft: rightToLeft, look: look)
+        let mark = NSTextAttachment()
+        mark.image = image
+        mark.bounds = CGRect(x: 0, y: ((Double(font.capHeight) - Double(image.size.height)) / 2).rounded(), width: Double(image.size.width), height: Double(image.size.height))
+        let title = NSMutableAttributedString(attachment: mark), runs = NSMutableParagraphStyle()
         title.append(number)
         runs.alignment = .center
         runs.baseWritingDirection = rightToLeft ? .rightToLeft : .leftToRight
@@ -327,7 +327,7 @@ public final class TabStrip: NSView {
         return title
     }
 
-    static let countDot = 8.0, countDotGap = Look.Space.xs
+    static let countMarkGap = Look.Space.xs
 
     private func paint() {
         add.paint(look)
@@ -454,7 +454,7 @@ enum TabIcon {
             NSColor(look.text).set()
             box.fill(using: .sourceAtop)
             guard mark.drawnInTheStrip else { return }
-            StateGlyph.draw(mark, in: NSRect(x: (slot - StateGlyph.menuSide) / 2, y: (Double(size.height) - StateGlyph.menuSide) / 2, width: StateGlyph.menuSide, height: StateGlyph.menuSide), look: look)
+            StateGlyph.draw(mark, in: NSRect(x: (slot - StateMarkPaint.side) / 2, y: (Double(size.height) - StateMarkPaint.side) / 2, width: StateMarkPaint.side, height: StateMarkPaint.side), look: look)
         }
     }
 

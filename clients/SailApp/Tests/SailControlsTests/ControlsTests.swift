@@ -1136,8 +1136,8 @@ import Testing
             .starting: working, .stopping: working, .deleting: working, .creating: working, .building: working, .paused: Tint(look.warning), .noTemplate: Tint(look.warning),
         ]
         for state in RunState.allCases {
-            let square = StateSquare()
-            square.frame = NSRect(x: 0, y: 0, width: SidebarRowCell.square, height: SidebarRowCell.square)
+            let square = StateMark()
+            square.frame = NSRect(x: 0, y: 0, width: StateMarkPaint.side, height: StateMarkPaint.side)
             square.paint(state, look: look)
             let middle = Self.colour(square, on: canvas, at: NSPoint(x: 3.5, y: 3.5), scale: scale)
             let edge = Self.colour(square, on: canvas, at: NSPoint(x: 0.25, y: 3.5), scale: scale)
@@ -1155,6 +1155,34 @@ import Testing
 
     /// An empty state with no body keeps no room for one: its action stands under its title as it
     /// would stand under a body, and it is that much shorter.
+    /// The one state mark, pixel by pixel at 1x and 2x in both looks: 8 pt, its corners cut, a
+    /// hollow one a hairline 1 pt wide inside the box and bare within, a filled one its ink through,
+    /// needs you the accent with the selection's tint 3 pt round it.
+    @Test(arguments: [("light", Look.light), ("dark", Look.dark)], [1.0, 2.0])
+    func theStateMarkIsEightPointsWithCutCornersAndAHairline(_ named: (String, Look), _ scale: Double) {
+        let (name, look) = named, canvas = NSColor(Tint(look.canvas)), bare = Self.swatch(canvas, [], scale: scale)
+        func drawn(_ paint: StateMarkPaint, _ x: Double, _ y: Double) -> [Double] {
+            Self.colour(StateMark(paint), on: canvas, at: NSPoint(x: x, y: y), scale: scale)
+        }
+        let info = Self.swatch(canvas, [NSColor(Tint(look.info))], scale: scale), new = StateMarkPaint.new(look)
+        for (x, y) in [(0.25, 4.0), (0.75, 4), (7.75, 4), (4, 0.25), (4, 7.75)] {
+            #expect(Self.tells(drawn(new, x, y), info, from: bare), "\(name) \(scale)x: the outline at \(x), \(y)")
+        }
+        for (x, y) in [(1.25, 4.0), (4, 4), (6.75, 4), (4, 1.25), (4, 6.75)] {
+            #expect(Self.tells(drawn(new, x, y), bare, from: info), "\(name) \(scale)x: inside the outline at \(x), \(y)")
+        }
+        let error = Self.swatch(canvas, [NSColor(Tint(look.error))], scale: scale), failed = StateMarkPaint.failed(look)
+        #expect(Self.tells(drawn(failed, 4, 4), error, from: bare) && Self.tells(drawn(failed, 0.25, 4), error, from: bare) && Self.tells(drawn(failed, 7.75, 2.25), error, from: bare))
+        for (x, y) in [(0.25, 0.25), (7.75, 0.25), (0.25, 7.75), (7.75, 7.75)] {
+            #expect(!drawn(failed, x, y).near(error) && !drawn(new, x, y).near(info), "\(name) \(scale)x: the corner at \(x), \(y) is square")
+        }
+        let needs = StateMarkPaint.needsYou(look), accent = Self.swatch(canvas, [NSColor(Tint(look.accent))], scale: scale)
+        let ring = Self.swatch(canvas, [NSColor(look.textSelection)], scale: scale)
+        #expect(StateMark(needs).frame.size == NSSize(width: 14, height: 14) && StateMark(new).frame.size == NSSize(width: 8, height: 8))
+        #expect(Self.tells(drawn(needs, 7, 7), accent, from: ring) && Self.tells(drawn(needs, 3.25, 7), accent, from: ring) && Self.tells(drawn(needs, 10.75, 7), accent, from: ring))
+        #expect(Self.tells(drawn(needs, 2.75, 7), ring, from: accent) && Self.tells(drawn(needs, 0.25, 7), ring, from: bare) && Self.tells(drawn(needs, 13.75, 7), ring, from: bare))
+    }
+
     @Test func anEmptyStateWithNoBodyKeepsNoRoomForOne() throws {
         let made = { (body: String) in
             EmptyState(
@@ -1204,7 +1232,7 @@ import Testing
         let holder = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
         let (window, _) = Self.window(holding: holder, on: .white)
         defer { window.orderOut(nil) }
-        let starting = StateSquare(), running = StateSquare()
+        let starting = StateMark(), running = StateMark()
         starting.paint(.starting, look: .light)
         running.paint(.running, look: .light)
         let spinner = Spinner(look: .light)

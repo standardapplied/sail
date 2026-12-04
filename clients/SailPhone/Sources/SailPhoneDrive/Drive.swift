@@ -254,7 +254,7 @@ final class Drive {
         check("a session that needs the person is first", groups.map(\.head) == ["Needs you 1", "Working 1", "Error 1", "Chats 2", "Terminals 1"], "\(screen.text)")
         check("it is marked, and one working shows work under way", groups.first?.rows.map(\.content.lead) == [.needsYou] && groups.dropFirst().first?.rows.map(\.content.lead) == [.working], "")
         let marks = groups.flatMap(\.rows).flatMap { Self.all(NeedsYouMark.self, in: $0) }
-        check("what needs the person wears the one state mark: the square in the accent, in its ring", marks.count == 1 && marks.first.map { $0.square.bounds.size == CGSize(width: NeedsYouPaint.side, height: NeedsYouPaint.side) && $0.bounds.width == NeedsYouPaint.side + 2 * NeedsYouPaint.ring } == true, "\(marks.map(\.frame))")
+        check("what needs the person wears the one state mark: the square in the accent, in its ring", marks.count == 1 && marks.first.map { $0.square.bounds.size == CGSize(width: StateMarkPaint.side, height: StateMarkPaint.side) && $0.bounds.width == StateMarkPaint.needsYou(.dark).room } == true, "\(marks.map(\.frame))")
         check("a session says where it runs", groups.first?.rows.first?.content.detail == "dock · harbor", "\(screen.text)")
         check("a terminal is listed and opens", groups.last?.rows.allSatisfy { $0.isEnabled && $0.content.opens } == true && groups.last?.words == [], "\(screen.text)")
         try await shot("sessions")

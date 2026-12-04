@@ -141,16 +141,16 @@ final class WorkspaceLine: NSStackView {
 
     /// How wide a state said as `words` is drawn whole: the square, its gap and the words.
     static func saidWidth(_ words: String, look: Look) -> Double {
-        (SidebarRowCell.square + SidebarRowCell.squareGap + Double(stateWords(words, look: look).intrinsicContentSize.width)).rounded(.up)
+        (StateMarkPaint.side + SidebarRowCell.squareGap + Double(stateWords(words, look: look).intrinsicContentSize.width)).rounded(.up)
     }
 
     /// A state as the left panel's square says it, with `words` after it ("Running"), cut at their
     /// end where the column is narrower, in full on its tooltip.
     private static func stated(_ state: RunState, _ words: String, look: Look) -> (view: NSView, tip: Tooltip?) {
-        let square = StateSquare()
+        let square = StateMark()
         square.paint(state, look: look)
         square.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: SidebarRowCell.square), square.heightAnchor.constraint(equalToConstant: SidebarRowCell.square)])
+        NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: StateMarkPaint.side), square.heightAnchor.constraint(equalToConstant: StateMarkPaint.side)])
         let label = stateWords(words, look: look)
         label.tipWhenCut(words)
         let row = NSStackView(views: [square, label])

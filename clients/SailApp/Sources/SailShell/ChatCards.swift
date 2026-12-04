@@ -38,8 +38,8 @@ class CardRow: RowView {
         layer?.cornerRadius = Look.Corner.surface
         layer?.borderWidth = Look.hairline
         layer?.masksToBounds = false
-        ring.cornerRadius = Look.Corner.surface + NeedsYouPaint.ring
-        ring.borderWidth = NeedsYouPaint.ring
+        ring.cornerRadius = Look.Corner.surface + StateMarkPaint.ringReach
+        ring.borderWidth = StateMarkPaint.ringReach
         layer?.addSublayer(ring)
         foot.look = ink.look
         addSubview(foot)
@@ -88,7 +88,7 @@ class CardRow: RowView {
             foot.frame = NSRect(x: 0, y: y, width: width, height: foot.fit(width))
             y += Double(foot.frame.height)
         }
-        ring.frame = NSRect(x: 0, y: 0, width: width, height: y).insetBy(dx: -NeedsYouPaint.ring, dy: -NeedsYouPaint.ring)
+        ring.frame = NSRect(x: 0, y: 0, width: width, height: y).insetBy(dx: -StateMarkPaint.ringReach, dy: -StateMarkPaint.ringReach)
         return y
     }
 

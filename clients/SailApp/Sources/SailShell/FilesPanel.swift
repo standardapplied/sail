@@ -60,7 +60,7 @@ final class FilesPanel: NSView {
     /// The tab's file pane, which speaks over this connection: its requests' answers, the watch's
     /// word on its file, the ticks, admissions and drops reach it here.
     weak var filePane: FilePane?
-    /// The file whose pane holds unsaved text: its row carries the dot.
+    /// The file whose pane holds unsaved text: its row carries the unsaved mark.
     var unsaved: FileName? {
         didSet { if unsaved != oldValue { shownRevision = nil; refresh() } }
     }
@@ -707,15 +707,17 @@ final class FilesPanel: NSView {
 
 /// A tree row's content, as the mockup's third pass draws it: 12 pt further in each level, the
 /// folder's 11 pt disclosure in its 12 pt slot (none for a file), 4 pt, the name in 13 pt regular
-/// ink, semibold while chosen, and a 5 pt `info` square after it while the entry is new. A note under
+/// ink, semibold while chosen, and after it the state mark (`StateMark`): the outline in `info` while
+/// the entry is new, saying "New" under the pointer, and the filled ink one while its file's pane
+/// holds unsaved text. A row too narrow cuts the name and keeps its marks. A note under
 /// a folder (its refusal, or that it holds more than is shown) is 12 pt `textTertiary`, wrapped.
 @MainActor
 final class TreeRowCell: NSView {
-    static let slot = 12.0, triangle = 11.0, gap = Look.Space.xs, fresh = 5.0, dot = 6.0, notePoints = TextStyle.small.size
+    static let slot = 12.0, triangle = 11.0, gap = Look.Space.xs, newWords = "New", notePoints = TextStyle.small.size
 
     let row: FileTree.Row
     let new: Bool
-    /// Its file's pane holds unsaved text: a 6 pt ink dot after the name.
+    /// Its file's pane holds unsaved text.
     let unsaved: Bool
     private let height: Double
     private let look: Look
@@ -732,6 +734,7 @@ final class TreeRowCell: NSView {
         super.init(frame: .zero)
         userInterfaceLayoutDirection = direction
         setAccessibilityElement(false)
+        if new { tip(parts: { [weak self] point in self?.said(at: point) }) }
     }
 
     @available(*, unavailable)
@@ -841,25 +844,52 @@ final class TreeRowCell: NSView {
             return
         }
         if row.kind == .folder { Draw.disclosure(open: row.expanded, in: disclosure, ink: look.textTertiary, rightToLeft: rightToLeft) }
-        let name = self.name, freshRoom = (new ? Self.gap + Self.fresh : 0) + (unsaved ? Self.gap + Self.dot : 0)
-        let room = max(width - start - freshRoom, 0), drawn = min(Double(name.size().width), room)
-        let points = TextStyle.label.size
-        let baseline = TextLine.baseline(top: (Double(bounds.height) - points) / 2, points: points, lineHeight: points)
-        let x = rightToLeft ? width - start - drawn : start
+        let name = self.name, placed = placed(name)
         let font = name.length > 0 ? name.attribute(.font, at: 0, effectiveRange: nil) as? NSFont : nil
-        name.draw(with: NSRect(x: x, y: baseline - Double(font?.ascender ?? 0), width: drawn, height: TextStyle.label.lineHeight), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-        var after = rightToLeft ? x : x + drawn
-        if new {
-            let at = rightToLeft ? after - Self.gap - Self.fresh : after + Self.gap
-            NSColor(Tint(look.info)).setFill()
-            NSRect(x: at, y: (Double(bounds.height) - Self.fresh) / 2, width: Self.fresh, height: Self.fresh).fill()
-            after = rightToLeft ? at : at + Self.fresh
+        name.draw(with: NSRect(x: placed.x, y: placed.baseline - Double(font?.ascender ?? 0), width: placed.drawn, height: TextStyle.label.lineHeight), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        for (paint, box) in marks(after: placed) {
+            StateMark.draw(paint, at: box.origin)
         }
-        if unsaved {
-            let at = rightToLeft ? after - Self.gap - Self.dot : after + Self.gap
-            NSColor(look.text).setFill()
-            NSBezierPath(ovalIn: NSRect(x: at, y: (Double(bounds.height) - Self.dot) / 2, width: Self.dot, height: Self.dot)).fill()
+    }
+
+    /// Where the name is drawn: its start, how much of the room its marks leave it takes, and its
+    /// baseline.
+    private func placed(_ name: NSAttributedString) -> (x: Double, drawn: Double, baseline: Double) {
+        let width = Double(bounds.width), start = Double(row.depth) * RowStyle.indent + Self.slot + Self.gap
+        let marksRoom = Double([new, unsaved].count { $0 }) * (Self.gap + StateMarkPaint.side)
+        let drawn = min(Double(name.size().width), max(width - start - marksRoom, 0)), points = TextStyle.label.size
+        let baseline = TextLine.baseline(top: (Double(bounds.height) - points) / 2, points: points, lineHeight: points)
+        return (userInterfaceLayoutDirection == .rightToLeft ? width - start - drawn : start, drawn, baseline)
+    }
+
+    /// The row's state marks and their boxes, after the name toward the row's end, each a gap from
+    /// what is before it and centred on the name's x-height, on whole points: new, then unsaved.
+    private func marks(after name: (x: Double, drawn: Double, baseline: Double)) -> [(paint: StateMarkPaint, box: NSRect)] {
+        let rightToLeft = userInterfaceLayoutDirection == .rightToLeft, side = StateMarkPaint.side, step = Self.gap + side
+        let first = rightToLeft ? (name.x - step).rounded(.down) : (name.x + name.drawn + Self.gap).rounded(.up)
+        let top = (name.baseline - Double(NSFont.interface(.label).xHeight) / 2 - side / 2).rounded()
+        let paints = [new ? StateMarkPaint.new(look) : nil, unsaved ? .unsaved(look) : nil].compactMap { $0 }
+        return paints.enumerated().map { index, paint in
+            (paint, NSRect(x: first + Double(index) * (rightToLeft ? -step : step), y: top, width: side, height: side))
         }
+    }
+
+    /// Where the mark of a new entry stands, in the row; nil, it is not new, or a note.
+    var newMark: NSRect? {
+        guard new, row.kind != .note else { return nil }
+        return marks(after: placed(name)).first?.box
+    }
+
+    /// What the row says under the pointer at `point`: "New" over a new entry's mark, which no
+    /// word beside it says.
+    func said(at point: NSPoint) -> (words: String, box: NSRect)? {
+        newMark.flatMap { $0.contains(point) ? (Self.newWords, $0) : nil }
+    }
+
+    /// Where the mark of unsaved text stands, in the row.
+    var unsavedMark: NSRect? {
+        guard unsaved, row.kind != .note else { return nil }
+        return marks(after: placed(name)).last?.box
     }
 
     /// Whether a press at `point` opens or shuts the folder: inside the disclosure's own 12 pt slot,
@@ -1242,6 +1272,7 @@ extension FilesPanel {
         case let .send(frame, id):
             naming.asked = id
             self.naming = naming
+            tree.expectOwn(path)
             send([frame])
             refresh()
         case let .refused(words):
@@ -1278,7 +1309,11 @@ extension FilesPanel {
             case .remove: break
             }
             refresh()
-        case let .refused(_, words, id):
+        case let .refused(action, words, id):
+            switch action {
+            case let .create(path, _), let .move(_, path): tree.expectOwn(path, made: false)
+            case .remove: break
+            }
             if naming?.asked == id {
                 naming?.asked = nil
                 refuse(words)
@@ -1333,7 +1368,9 @@ extension FilesPanel {
                 break
             }
             switch actions.ask(.move(from: path, to: folder.appending(path.leaf))) {
-            case let .send(frame, _): send([frame])
+            case let .send(frame, _):
+                tree.expectOwn(folder.appending(path.leaf))
+                send([frame])
             case let .refused(words): refused = words
             }
         }
@@ -1421,7 +1458,10 @@ extension FilesPanel {
         }
         let request = DropRequest(project: project, workspace: workspace, folder: folder, place: folder == tree.folder ? workspace : folder.leaf.shown, sources: paths)
         let clashes = request.clashes(in: listed.entries)
-        guard !clashes.isEmpty else { return onDrop(request) }
+        guard !clashes.isEmpty else {
+            request.names.forEach { tree.expectOwn(folder.appending($0)) }
+            return onDrop(request)
+        }
         guard let window else { return }
         let body = clashes.count == 1 ? "Keep Both adds it under a new name." : "Keep Both adds them under new names."
         let sheet = Sheet(title: request.question(clashes), body: body, confirm: "Keep Both", cancel: "Stop", kind: .primary, look: look, titleFont: titleFont)

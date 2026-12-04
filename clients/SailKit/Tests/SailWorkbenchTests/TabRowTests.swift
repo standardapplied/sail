@@ -108,8 +108,8 @@ import Testing
         }
     }
 
-    /// T7: the count's room is 48 pt with no dot and 63 pt only while a tab that needs you is out of
-    /// sight. The row is laid out at 48, and again at 63 only when that row hides the tab; the wider
+    /// T7: the count's room is 48 pt with no mark and 64 pt only while a tab that needs you is out of
+    /// sight. The row is laid out at 48, and again at 64 only when that row hides the tab; the wider
     /// count only hides more, so the tab stays out of sight; the row laid out again from its own
     /// position is itself, so it settles; revealing any tab shows it whole and settles too, the tab
     /// that needs you anywhere, from every position, at the least window, CI's 1024 pt, 1100 pt
@@ -126,7 +126,7 @@ import Testing
                     #expect(!plain.scrolls || plain.room == free - 48, "\(name): with no dot the tabs' room is \(plain.room) pt, not the strip less a 48 pt count")
                     #expect(row.needsYouHidden == !plain.shows(needing), "\(name): the dot is \(row.needsYouHidden), the tab shown \(plain.shows(needing)) with no dot")
                     if row.needsYouHidden {
-                        #expect(row.room == free - 63 && !row.shows(needing), "\(name): the dotted row's room is \(row.room) pt, the tab shown \(row.shows(needing))")
+                        #expect(row.room == free - 64 && !row.shows(needing), "\(name): the dotted row's room is \(row.room) pt, the tab shown \(row.shows(needing))")
                     } else {
                         #expect((row.room, row.first, row.shown, row.inset) == (plain.room, plain.first, plain.shown, plain.inset), "\(name): with no dot the row is not the plain one")
                     }

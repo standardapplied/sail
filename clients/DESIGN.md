@@ -42,6 +42,8 @@ Never use the accent for a selected row, tab, rail item, option or menu item, fo
 
 **Status.** `error` is wrong, refused or destroys. `warning` is paused or incomplete. `success` is done. `info` is new. A status colours a mark or a word, never a row or a box.
 
+**The state mark.** One shape says a state, everywhere: an 8 pt square in `corner-state-mark`, drawn by the kit's `StateMark` and by nothing else. Filled, or hollow: a 1 pt line of its colour inside the same box. Where it needs you it is `accent`, filled, with a soft 3 pt ring of `text-selection` where there is room for one. Something new that someone else wrote is `info`, hollow. No disc and no other square says a state.
+
 **Dimmed** is one strength, `dim` 0.45: disabled, stale, pending, dragged.
 
 ## Corners
@@ -49,6 +51,7 @@ Never use the accent for a selected row, tab, rail item, option or menu item, fo
 | Step | Value | Takes it |
 |---|---|---|
 | `corner-mark` | 4 | a mark in a line: keycap, check box, inline code, 20 pt icon button, skeleton |
+| `corner-state-mark` | 2 | the state mark: half of `corner-mark`, the one corner for a mark under 12 pt |
 | `corner-control` | 6 | what you press or type in, and its tile: button, field, segments, row tile, chip, letter tile, tooltip, tab |
 | `corner-panel` | 10 | a box in or over a page: banner, card, code block, list frame, popover, picker, sheet, empty-state tile |
 | `corner-surface` | 16 | the conversation's shapes: chat box, a person's message, a chat card |

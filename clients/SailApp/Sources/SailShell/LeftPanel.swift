@@ -11,7 +11,7 @@ import SailWorkbench
 /// then in the tertiary ink, its + for New Shell, in flight beside Removing while it is removed,
 /// and its right-click menu), and the control plane's projects under its host, as the panel's
 /// project rows (disclosure, tile, name, its template's state when not ready).
-/// An open project lists the person's own workspaces under it, 14 pt in, each with its state square
+/// An open project lists the person's own workspaces under it, 14 pt in, each with its state mark
 /// and its + for New Session (the row's under the pointer, else the chosen row's); then one quiet
 /// row counting other people's, and a quiet line where its workspaces could not be listed. → opens
 /// a project or goes to its first row, ← shuts it or goes to the project a row is under, Return
@@ -348,7 +348,7 @@ package final class LeftPanel: NSView {
         }())
     }
 
-    /// One of the person's own workspaces under `project`: its state square, its name, its state in
+    /// One of the person's own workspaces under `project`: its state mark, its name, its state in
     /// a word while it is not running, its + in the word's place, in flight while what starts in it
     /// is asked.
     private func row(_ workspace: WorkspacesModel.Workspace, in project: String) -> SailList.Item {

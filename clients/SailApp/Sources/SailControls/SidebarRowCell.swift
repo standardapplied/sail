@@ -71,7 +71,7 @@ public final class Tile: NSView {
 /// A sidebar row's content, as the left panel draws it, `indent` in from the row's inset (0 for a
 /// project, 14 for what is under one): the disclosure's 12 pt slot, its chevron open or shut where
 /// the row has one; then what leads it: a project's tile (its icon in place of the initial when it
-/// has one), a workspace's 7 pt state square, or nothing before quiet words; the
+/// has one), a workspace's state mark, or nothing before quiet words; the
 /// name: a project's in medium ink (the secondary ink while what the panel shows is stale, as the
 /// design's stale frame draws it), a workspace's in regular ink, cut in its middle with its tooltip
 /// whole, each semibold while chosen or under the pointer; quiet words in 12 pt tertiary ink; and at
@@ -102,7 +102,7 @@ public final class SidebarRowCell: NSView {
     }
 
     package let tile: Tile?
-    package let square: StateSquare?
+    package let square: StateMark?
     package let disclosure: Disclosure?
     package let label = NSTextField(labelWithString: "")
     /// A project's template while not ready, said at its end.
@@ -161,7 +161,7 @@ public final class SidebarRowCell: NSView {
         let stated = if case .state = lead { true } else { false }
         self.note = note != nil || stated || template != nil ? NSTextField(labelWithString: "") : nil
         if case let .state(state) = lead {
-            let square = StateSquare()
+            let square = StateMark()
             square.paint(state, look: look)
             self.square = square
         } else {
@@ -193,7 +193,7 @@ public final class SidebarRowCell: NSView {
             ]
         }
         if let leading {
-            let side = leading === square ? Self.square : TilePaint.side
+            let side = leading === square ? StateMarkPaint.side : TilePaint.side
             constraints += [
                 leading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: start), leading.centerYAnchor.constraint(equalTo: centerYAnchor),
                 leading.widthAnchor.constraint(equalToConstant: side), leading.heightAnchor.constraint(equalToConstant: side),
@@ -226,9 +226,9 @@ public final class SidebarRowCell: NSView {
         nil
     }
 
-    /// A workspace's state square, as the design's `.wsq`, and the room after it where words
-    /// follow it, as in one of this Mac's shells' rows.
-    package static let square = 7.0, squareGap = Look.Space.xs
+    /// The room after a workspace's state mark where words follow it, as in one of this Mac's
+    /// shells' rows.
+    package static let squareGap = Look.Space.xs
 
     /// The name at full weight: the row is chosen, or under the pointer.
     private var strong = false
@@ -304,7 +304,7 @@ extension SidebarRowCell: RenewedRow {
         return true
     }
 
-    /// Whether a row led by `old` draws `new`'s lead in place: a state square is repainted; a glyph's
+    /// Whether a row led by `old` draws `new`'s lead in place: a state mark is repainted; a glyph's
     /// tile, made with the row, only while it shows the same.
     private static func drawnInPlace(from old: Lead, to new: Lead) -> Bool {
         switch (old, new) {

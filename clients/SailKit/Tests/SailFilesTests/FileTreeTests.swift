@@ -151,6 +151,26 @@ func + (folder: FileName, rest: String) -> FileName {
         #expect(kinds == ["lib": .folder, "loop": .brokenLink, "gone": .brokenLink, "notes": .file], "\(kinds)")
     }
 
+    /// What the person asked this app to make is not marked new when the watch lists it; what
+    /// someone else wrote beside it is. Listed once, the path is anyone's again; refused, at once.
+    @Test func anEntryThePersonMadeHereIsNotMarkedNew() throws {
+        var tree = try Self.listed([Self.file("a.txt")])
+        func relist(_ names: [String], at now: Double) throws {
+            let id = try #require(Self.id(listing: Self.root, in: tree.receive(.filesChanged(paths: [Self.root]), at: now)))
+            _ = tree.receive(.filesListing(FileListing(id: id, version: "v\(now)", entries: names.map { Self.file($0) }, more: false, truncated: false)), at: now)
+        }
+        let mine = Self.root + "/mine.txt", refused = Self.root + "/refused.txt"
+        tree.expectOwn(mine)
+        tree.expectOwn(refused)
+        tree.expectOwn(refused, made: false)
+        try relist(["a.txt", "mine.txt", "agent.txt", "refused.txt"], at: 3)
+        #expect(!tree.isNew(mine, at: 3) && tree.isNew(Self.root + "/agent.txt", at: 3) && tree.isNew(refused, at: 3))
+        #expect(tree.newPaths(at: 3) == [Self.root + "/agent.txt", refused])
+        try relist(["a.txt"], at: 4)
+        try relist(["a.txt", "mine.txt"], at: 5)
+        #expect(tree.isNew(mine, at: 5), "a path the person once made stays unmarked when someone else makes it again")
+    }
+
     @Test func anEntryThatAppearsThroughTheWatchIsNewForTenSecondsAndAFirstListingMarksNothing() throws {
         var tree = try Self.listed([Self.file("a.txt")])
         #expect(!tree.isNew(Self.root + "/a.txt", at: 0), "a first listing marked its entries new")

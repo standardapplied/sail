@@ -277,7 +277,7 @@ import Testing
         try #require(await RunnerTabTests.until(10) { bench.status.line == StatusStrip.Line(words: "Copied 1 item to docs") }, "said: \(bench.status.line?.words ?? "nothing")")
         let landed = FileName(docs + "/big.bin")
         try #require(await RunnerTabTests.until(10) { panel.tree.rows.contains { $0.path == landed } }, "the row never arrived: \(panel.tree.rows.map(\.name))")
-        #expect(panel.shownNew.contains(landed) && door.file(docs + "/big.bin")?.count == 600 << 10)
+        #expect(!panel.shownNew.contains(landed) && door.file(docs + "/big.bin")?.count == 600 << 10)
         await waits.end(Self.said)
         #expect(await RunnerTabTests.until { bench.status.isHidden } && view.frame == whole, "the strip stayed: \(bench.status.line?.words ?? "")")
         _ = shell

@@ -386,13 +386,23 @@ import Testing
     }
 
     /// A chat's working glyph, the tab's and the bar's and a menu's, turns in the accent, as every
-    /// wait does; needs you keeps the error ink, a filled dot, apart from the working ring.
+    /// wait does. Every other state is the one state mark: needs you the accent in its ring, a
+    /// failed chat `error`, an ended one grey; the glyph draws no shape of its own.
     @Test(arguments: [Look.light, .dark])
     func theWorkingGlyphTurnsInTheAccent(_ look: Look) throws {
         let glyph = StateGlyph(side: 9, look: look)
         glyph.mark = .working
         #expect(glyph.ring.arc.strokeColor == NSColor(Tint(look.accent)).cgColor && !glyph.ring.layer.isHidden)
-        #expect(StateGlyph.paint(.working, look: look).ring == SpinnerInk.working(look).track && StateGlyph.paint(.needsYou, look: look).fill == Tint(look.error))
+        #expect(StateGlyph.paint(.working, look: look) == nil && glyph.stateMark.paint == nil)
+        #expect(StateGlyph.paint(.needsYou, look: look) == .needsYou(look) && StateGlyph.paint(.error, look: look) == .failed(look) && StateGlyph.paint(.ended, look: look) == .ended(look))
+        for side in [9.0, 10] {
+            let slot = StateGlyph(side: side, look: look)
+            slot.mark = .needsYou
+            let frame = slot.stateMark.frame
+            #expect(slot.stateMark.paint == .needsYou(look) && frame.width == 14 && frame.minX == frame.minX.rounded() && abs(frame.midX - side / 2) <= 0.5, "\(side): \(frame)")
+            slot.mark = .error
+            #expect(slot.stateMark.frame.size == NSSize(width: 8, height: 8) && slot.subviews == [slot.stateMark] && slot.layer?.sublayers?.contains { $0 is CAShapeLayer && $0 !== slot.ring.layer } != true)
+        }
     }
 
     /// The open call is said once, on the working line with what it acts on (1a); its row waits

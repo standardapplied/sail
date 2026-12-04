@@ -4,10 +4,11 @@ import SailControls
 import SailLook
 import SailWorkbench
 
-/// A chat's one state glyph (frame 1b), the same in the strip, the header, the strip's fade and the
-/// menus: needs you a red dot in its halo, working the working ink's arc (turning, still while
-/// motion is reduced), an unseen turn a green dot, error a red ring, ended a grey square; none
-/// draws nothing.
+/// A chat's state where a tab, the bar or a menu shows it (frame 1b): the one state mark
+/// (`StateMark`), in the accent in its ring where the chat needs you, `error` when it failed, grey
+/// once ended; working is no mark but the working ink's arc (turning, still while motion is
+/// reduced), as every wait. None draws nothing. The mark stands in the middle of the glyph's slot,
+/// `side` wide, which the arc fills.
 @MainActor
 final class StateGlyph: NSView {
     var look: Look {
@@ -19,8 +20,7 @@ final class StateGlyph: NSView {
     }
 
     let side: Double
-    private let shape = CAShapeLayer()
-    private let halo = CAShapeLayer()
+    let stateMark = StateMark()
     /// Working's ring and its turning quarter, the house spinner's at this size and pace.
     let ring: SpinnerRing
 
@@ -31,10 +31,7 @@ final class StateGlyph: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
         wantsLayer = true
         layer?.masksToBounds = false
-        for part in [halo, shape] {
-            part.frame = bounds
-            layer?.addSublayer(part)
-        }
+        addSubview(stateMark)
         layer?.addSublayer(ring.layer)
         NotificationCenter.default.addObserver(self, selector: #selector(motionChanged), name: Motion.changed, object: nil)
         paint()
@@ -53,7 +50,7 @@ final class StateGlyph: NSView {
         nil
     }
 
-    /// The stroke of a ring or an arc: 2 pt at a tab's size and under, 1.5 pt larger.
+    /// The stroke of working's arc: 2 pt at a tab's size and under, 1.5 pt larger.
     static func stroke(_ side: Double) -> Double {
         side <= 9 ? 2 : 1.5
     }
@@ -63,82 +60,50 @@ final class StateGlyph: NSView {
     }
 
     private func paint() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let box = CGRect(x: 0, y: 0, width: side, height: side), paint = Self.paint(mark, look: look)
-        shape.path = mark == .working ? nil : Self.shape(mark, in: box)
-        shape.fillColor = paint.fill.map { NSColor($0).cgColor }
-        shape.strokeColor = paint.ring.map { NSColor($0).cgColor }
-        shape.lineWidth = Self.stroke(side)
-        let reach = Self.reach(side)
-        halo.path = mark == .needsYou ? CGPath(ellipseIn: box.insetBy(dx: -reach, dy: -reach), transform: nil) : nil
-        halo.fillColor = NSColor(ConversationPaint.needsHalo(look)).cgColor
-        CATransaction.commit()
+        let paint = Self.paint(mark, look: look), room = paint?.room ?? StateMarkPaint.side, start = ((side - room) / 2).rounded(.down)
+        stateMark.paint = paint
+        stateMark.frame = NSRect(x: start, y: start, width: room, height: room)
         ring.paint(.working(look))
         ring.place(at: CGPoint(x: side / 2, y: side / 2), hidden: mark != .working)
         ring.turn(mark == .working)
     }
 
-    /// What `mark` draws in `look`: its fill and its ring.
-    static func paint(_ mark: TabMark, look: Look) -> (fill: Tint?, ring: Tint?) {
+    /// The state mark `mark` is drawn as in `look`: none for working, which is its arc, for an
+    /// unseen turn, which is the title's sign, and for no mark.
+    static func paint(_ mark: TabMark, look: Look) -> StateMarkPaint? {
         switch mark {
-        case .none: (nil, nil)
-        case .needsYou: (Tint(look.error), nil)
-        case .working: (nil, SpinnerInk.working(look).track)
-        case .unseenTurn: (Tint(look.success), nil)
-        case .error: (nil, Tint(look.error))
-        case .ended: (look.separatorStrong, nil)
+        case .none, .working, .unseenTurn: nil
+        case .needsYou: .needsYou(look)
+        case .error: .failed(look)
+        case .ended: .ended(look)
         }
     }
 
-    /// `mark`'s still shape in `box`: a dot, a ring (error, and working's track), a square.
-    static func shape(_ mark: TabMark, in box: CGRect) -> CGPath? {
-        let stroke = Self.stroke(Double(box.width))
-        switch mark {
-        case .none: return nil
-        case .ended: return CGPath(roundedRect: box, cornerWidth: Look.Corner.stateMark, cornerHeight: Look.Corner.stateMark, transform: nil)
-        case .error, .working: return CGPath(ellipseIn: box.insetBy(dx: stroke / 2, dy: stroke / 2), transform: nil)
-        case .needsYou, .unseenTurn: return CGPath(ellipseIn: box, transform: nil)
+    /// Needs-you's mark in its ring, still, as an image as wide as the ring and `room` more on its
+    /// trailing side, the right one left to right: the strip's count says with it that a tab that
+    /// needs the person is out of sight, `room` before its number.
+    static func needsYou(room: Double, rightToLeft: Bool, look: Look) -> NSImage {
+        let paint = StateMarkPaint.needsYou(look), reach = StateMarkPaint.ringReach
+        return MarkImage.drawn(NSSize(width: paint.room + room, height: paint.room)) {
+            StateMark.draw(paint, at: NSPoint(x: (rightToLeft ? room : 0) + reach, y: reach))
         }
     }
 
-    /// The side of the mark in a menu item's slot.
-    static let menuSide = 8.0
-
-    /// How far needs-you's halo reaches past a mark `side` wide.
-    static func reach(_ side: Double) -> Double {
-        side <= 9 ? 2 : 3
-    }
-
-    /// Needs-you's dot `side` wide in its halo, still, as an image as wide as the halo and `room`
-    /// more on its trailing side, the right one left to right: the strip's count says with it that
-    /// a tab that needs the person is out of sight, `room` before its number.
-    static func needsYou(side: Double, room: Double, rightToLeft: Bool, look: Look) -> NSImage {
-        let reach = Self.reach(side), whole = side + 2 * reach, start = rightToLeft ? room : 0
-        return MarkImage.drawn(NSSize(width: whole + room, height: whole)) {
-            NSColor(ConversationPaint.needsHalo(look)).setFill()
-            NSBezierPath(ovalIn: NSRect(x: start, y: 0, width: whole, height: whole)).fill()
-            draw(.needsYou, in: NSRect(x: start + reach, y: reach, width: side, height: side), look: look)
-        }
-    }
-
-    /// `mark` still, drawn into the current context in `box`, in `look`: a menu item's slot.
+    /// `mark` still, drawn into the current context in the middle of `box`, in `look`: a menu
+    /// item's slot, which has no room for a ring, so needs-you is the mark alone there.
     static func draw(_ mark: TabMark, in box: NSRect, look: Look) {
-        guard let context = NSGraphicsContext.current?.cgContext, let path = shape(mark, in: box) else { return }
-        let paint = Self.paint(mark, look: look), stroke = Self.stroke(Double(box.width))
-        context.setLineWidth(stroke)
-        context.addPath(path)
-        if let fill = paint.fill {
-            context.setFillColor(NSColor(fill).cgColor)
-            context.fillPath()
-        } else if let ring = paint.ring {
-            context.setStrokeColor(NSColor(ring).cgColor)
-            context.strokePath()
+        if let paint = paint(mark, look: look) {
+            return StateMark.draw(StateMarkPaint(ink: paint.ink, hollow: paint.hollow), at: NSPoint(x: (box.midX - StateMarkPaint.side / 2).rounded(.down), y: (box.midY - StateMarkPaint.side / 2).rounded(.down)))
         }
-        guard mark == .working else { return }
+        guard mark == .working, let context = NSGraphicsContext.current?.cgContext else { return }
+        let stroke = Self.stroke(Double(box.width)), ink = SpinnerInk.working(look)
+        context.setLineWidth(stroke)
+        context.addPath(CGPath(ellipseIn: box.insetBy(dx: stroke / 2, dy: stroke / 2), transform: nil))
+        context.setStrokeColor(NSColor(ink.track).cgColor)
+        context.strokePath()
         context.translateBy(x: box.minX, y: box.minY)
         context.addPath(SpinnerRing.quarter(size: Double(box.width), width: stroke))
-        context.setStrokeColor(NSColor(SpinnerInk.working(look).arc).cgColor)
+        context.setStrokeColor(NSColor(ink.arc).cgColor)
         context.strokePath()
         context.translateBy(x: -box.minX, y: -box.minY)
     }

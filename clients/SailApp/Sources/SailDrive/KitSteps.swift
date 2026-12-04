@@ -485,10 +485,10 @@ final class Kit {
     /// `state` as its square and its words say it, as one of this Mac's shells' rows sets them: the
     /// square, and the words after it but while running.
     private func stated(_ state: RunState) -> NSView {
-        let square = StateSquare()
+        let square = StateMark()
         square.paint(state, look: look)
         square.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: SidebarRowCell.square), square.heightAnchor.constraint(equalToConstant: SidebarRowCell.square)])
+        NSLayoutConstraint.activate([square.widthAnchor.constraint(equalToConstant: StateMarkPaint.side), square.heightAnchor.constraint(equalToConstant: StateMarkPaint.side)])
         let words = state.words(.small, look: look).map(NSTextField.init(labelWithAttributedString:))
         let stated = NSStackView(views: [square] + [words].compactMap { $0 })
         stated.spacing = SidebarRowCell.squareGap

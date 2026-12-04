@@ -286,6 +286,42 @@ import Testing
         #expect(unlike > 0.5 && unmirrored < 0.25, "right to left, Files' icon is not the mirror of left to right's: \(unlike) apart as drawn, \(unmirrored) mirrored")
     }
 
+    /// A new entry's row with unsaved text, drawn: after the name the outline in `info`, 1 pt wide and
+    /// bare within, then the filled ink mark, each 8 pt on whole points a gap apart, centred on the
+    /// name's x-height; "New" said over the outline alone; right to left, mirrored; too narrow, the
+    /// name is cut and both marks stay whole in the row.
+    static func marksAreDrawn(_ row: FileTree.Row, look: Look, scale: Double) throws {
+        func cell(_ width: Double, _ direction: NSUserInterfaceLayoutDirection, new: Bool = true) -> TreeRowCell {
+            let cell = TreeRowCell(row, new: new, unsaved: true, height: RowStyle.tree.height, direction: direction, look: look)
+            cell.frame = NSRect(x: 0, y: 0, width: width, height: RowStyle.tree.height)
+            return cell
+        }
+        func near(_ found: NSColor?, _ ink: Tint) -> Bool {
+            guard let found = found?.usingColorSpace(.sRGB), let right = NSColor(ink).usingColorSpace(.sRGB), found.alphaComponent > 0.9 else { return false }
+            return abs(found.redComponent - right.redComponent) + abs(found.greenComponent - right.greenComponent) + abs(found.blueComponent - right.blueComponent) < 0.06
+        }
+        let wide = cell(240, .leftToRight), new = try #require(wide.newMark), unsaved = try #require(wide.unsavedMark)
+        let nameEnd = Double(wide.name.size().width) + Double(row.depth) * RowStyle.indent + TreeRowCell.slot + TreeRowCell.gap
+        #expect(new.size == NSSize(width: 8, height: 8) && unsaved.size == new.size && new.minX == (nameEnd + 4).rounded(.up) && unsaved.minX == new.maxX + 4 && unsaved.minY == new.minY)
+        let font = NSFont.interface(.label), baseline = TextLine.baseline(top: (RowStyle.tree.height - 13) / 2, points: 13, lineHeight: 13)
+        #expect(new.minY == new.minY.rounded() && abs(Double(new.midY) - (baseline - Double(font.xHeight) / 2)) <= 0.5, "the mark is not on the name's x-height: \(new), baseline \(baseline)")
+        let bitmap = try ChatPaneTests.drawn(wide, scale: scale)
+        func at(_ x: Double, _ y: Double) -> NSColor? { bitmap.colorAt(x: Int(x * scale), y: Int(y * scale)) }
+        let info = Tint(look.info), middle = Double(new.midY)
+        #expect(near(at(new.minX + 0.25, middle), info) && near(at(new.minX + 0.75, middle), info) && near(at(new.maxX - 0.25, middle), info) && near(at(new.midX, new.minY + 0.25), info), "\(scale)x: no outline in info")
+        #expect((at(new.minX + 1.25, middle)?.alphaComponent ?? 1) < 0.1 && (at(new.midX, middle)?.alphaComponent ?? 1) < 0.1 && (at(new.maxX + 0.25, middle)?.alphaComponent ?? 1) < 0.1, "\(scale)x: the outline is wider than 1 pt, or filled")
+        #expect(!near(at(new.minX + 0.25, new.minY + 0.25), info) && near(at(unsaved.midX, middle), look.text) && !near(at(unsaved.minX + 0.25, unsaved.minY + 0.25), look.text), "\(scale)x: a square corner, or no filled ink mark")
+        let said = wide.said(at: NSPoint(x: new.midX, y: new.midY))
+        #expect(said?.words == "New" && said?.box == new && wide.tooltip != nil && wide.said(at: NSPoint(x: unsaved.midX, y: unsaved.midY)) == nil && wide.said(at: NSPoint(x: new.minX - 6, y: new.midY)) == nil)
+        #expect(cell(240, .leftToRight, new: false).tooltip == nil && cell(240, .leftToRight, new: false).newMark == nil)
+        let mirrored = cell(240, .rightToLeft)
+        #expect(mirrored.newMark?.minX == 240 - new.maxX && mirrored.unsavedMark?.minX == 240 - unsaved.maxX, "right to left: \(String(describing: mirrored.newMark))")
+        for direction in [NSUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            let narrow = cell(44, direction), marks = [try #require(narrow.newMark), try #require(narrow.unsavedMark)]
+            #expect(marks.allSatisfy { $0.minX >= 0 && $0.maxX <= 44 && $0.width == 8 } && nameEnd > 44, "narrow \(direction.rawValue): \(marks)")
+        }
+    }
+
     /// The tree is the workspace's: listed over the door, folders first, and when an entry appears in
     /// a shown folder it is listed again and the new entry is marked new.
     @Test func theTreeIsTheWorkspacesAndFollowsIt() async throws {
@@ -309,6 +345,11 @@ import Testing
         #expect(await RunnerTabTests.until(10) { panel.list.numberOfRows == 3 }, "the new entry never came")
         let cell = try #require(panel.list.view(atColumn: 0, row: 2, makeIfNecessary: true).flatMap(Self.treeCell))
         #expect(cell.row.name == "tide.ts" && cell.new, "the new entry is not marked new")
+        for look in [Look.light, .dark] {
+            for scale in [1.0, 2.0] {
+                try Self.marksAreDrawn(cell.row, look: look, scale: scale)
+            }
+        }
         #expect(panel.shownLine == nil, "a live tree says \(panel.shownLine?.words ?? "")")
         bench.toggleFiles(nil)
         _ = shell

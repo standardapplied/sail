@@ -26,7 +26,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     var send: @MainActor ([Frame]) -> Void = { _ in }
     /// The pane asks to close, the person having answered for its unsaved text.
     var onClose: @MainActor (_ replaced: Bool) -> Void = { _ in }
-    /// Its text is unsaved, or clean again: the file's tree row carries the dot.
+    /// Its text is unsaved, or clean again: the file's tree row carries the unsaved mark.
     var onUnsaved: @MainActor (Bool) -> Void = { _ in }
     /// The conflict sheet: the workspace's bytes it shows beside the pane's text, nil for a deleted
     /// file; `again` when Keep Mine met a file newer than the one the last sheet showed.
@@ -546,7 +546,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     }
 
     /// An edit of the text that no `textDidChange` follows, as the text view's own undo and redo:
-    /// decided after the turn, so the dot and what a save writes follow it too.
+    /// decided after the turn, so the unsaved mark and what a save writes follow it too.
     private var editedUnseen = false
 
     /// The ruler forgets its line count from the edited place on; an edit not the pane's own is
@@ -805,7 +805,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         keysWatch.watch(newWindow)
     }
 
-    /// The title's dot and status, the one line, and the text or the sentence, as the file says now.
+    /// The title's unsaved mark and status, the one line, and the text or the sentence, as the file says now.
     private func show() {
         if file.note != shownNote {
             shownNote = file.note
@@ -916,28 +916,27 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
 }
 
 /// An open file's title, set in the workbench's bar over its pane's column (``WorkbenchBar``), so
-/// the page has one header row: the file's folder quiet and its name in full ink, a 6 pt dot while
-/// it is unsaved, a word of its state, Show Terminal while the pane covers the terminals, and Close
+/// the page has one header row: the file's folder quiet and its name in full ink, the state mark in
+/// ink while it is unsaved (`StateMark`), a word of its state, Show Terminal while the pane covers the terminals, and Close
 /// at its trailing end. Narrow, the folder is cut at its head first, the name in its middle last;
 /// Close never leaves. Either part cut says the whole path on hover.
 @MainActor
 final class FileHeader: NSView {
     let folder = NSTextField(labelWithString: "")
     let name = NSTextField(labelWithString: "")
-    let dot = NSView()
+    let unsavedMark = StateMark()
     let status = NSTextField(labelWithString: "")
     let close: SailButton
     let showTerminal: SailButton
-    private static let dotSide = 6.0
 
     var look: Look {
         didSet { if look != oldValue { paint() } }
     }
 
     var unsaved: Bool {
-        get { !dot.isHidden }
+        get { !unsavedMark.isHidden }
         set {
-            dot.isHidden = !newValue
+            unsavedMark.isHidden = !newValue
             needsLayout = true
         }
     }
@@ -971,13 +970,11 @@ final class FileHeader: NSView {
         wantsLayer = true
         folder.lineBreakMode = .byTruncatingHead
         name.lineBreakMode = .byTruncatingMiddle
-        dot.wantsLayer = true
-        dot.layer?.cornerRadius = Look.Corner.full(Self.dotSide)
-        dot.isHidden = true
-        dot.setAccessibilityElement(true)
-        dot.setAccessibilityLabel("Unsaved")
+        unsavedMark.isHidden = true
+        unsavedMark.setAccessibilityElement(true)
+        unsavedMark.setAccessibilityLabel("Unsaved")
         showTerminal.isHidden = true
-        for view in [folder, name, dot, status, showTerminal, close] as [NSView] { addSubview(view) }
+        for view in [folder, name, unsavedMark, status, showTerminal, close] as [NSView] { addSubview(view) }
         paint()
     }
 
@@ -1003,15 +1000,15 @@ final class FileHeader: NSView {
         folder.textColor = NSColor(look.textTertiary)
         name.textColor = NSColor(look.text)
         status.textColor = NSColor(look.textTertiary)
-        dot.layer?.backgroundColor = NSColor(look.text).cgColor
+        unsavedMark.paint = .unsaved(look)
         for button in [close, showTerminal] { button.look = look }
         for label in [folder, name, status] { label.font = .interface(.label) }
         needsLayout = true
     }
 
     /// Close's box at the trailing edge and Show Terminal 8 pt before it; the folder and the name
-    /// from the leading edge, the folder given what the name leaves, the dot 6 pt after the name and
-    /// the status 8 pt after the dot. Right to left, mirrored.
+    /// from the leading edge, the folder given what the name leaves, the unsaved mark 6 pt after the name and
+    /// the status 8 pt after the mark. Right to left, mirrored.
     override func layout() {
         super.layout()
         LayoutPasses.ran(in: self)
@@ -1030,8 +1027,8 @@ final class FileHeader: NSView {
         let folderWidth = min(Double(folderSize.width), max(room - Double(nameSize.width) - RowStyle.fileName.clear, 0))
         folder.frame = centred(folderSize, at: 0, width: folderWidth)
         name.frame = centred(nameSize, at: folderWidth, width: max(min(Double(nameSize.width), room - folderWidth - RowStyle.fileName.clear), 0))
-        dot.frame = NSRect(x: Double(name.frame.maxX) + RowStyle.fileName.dotGap, y: middle - Self.dotSide / 2, width: Self.dotSide, height: Self.dotSide)
-        status.frame = centred(status.intrinsicContentSize, at: Double(dot.frame.maxX) + Look.Space.s, width: max(end - Double(dot.frame.maxX) - 2 * Look.Space.s, 0))
+        unsavedMark.frame = NSRect(x: (Double(name.frame.maxX) + RowStyle.fileName.markGap).rounded(), y: (middle - StateMarkPaint.side / 2).rounded(), width: StateMarkPaint.side, height: StateMarkPaint.side)
+        status.frame = centred(status.intrinsicContentSize, at: Double(unsavedMark.frame.maxX) + Look.Space.s, width: max(end - Double(unsavedMark.frame.maxX) - 2 * Look.Space.s, 0))
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
         for label in [folder, name, status] { label.alignment = rightToLeft ? .right : .left }
         if rightToLeft {
