@@ -699,6 +699,25 @@ struct Step: Decodable {
     var fileWrite: [String]?
     /// The file `name` under the root opened from the tree into the tab's file pane.
     var fileOpen: String?
+    /// File `[name, picture]` under the root now holds a picture made here: `chart` (an opaque PNG
+    /// of one-pixel lines), `clear` (a see-through PNG), `photo` (a 4,000 × 3,000 JPEG), `moving`
+    /// (a GIF that rests on its second frame), `huge` (a PNG of 132 megapixels of one grey), `cut`
+    /// (the chart, its end missing), `""` (the file removed).
+    var imageWrite: [String]?
+    /// `[start, end]`: the quiet line over the drawn image begins and ends so, within `seconds`.
+    /// An `end` of "" is the fitted image, which says no zoom: it is centred in its pane with the
+    /// scale's room around it, on whole screen pixels. An `end` of "%" is a zoom other than the
+    /// one the last such step saw: which percent a step lands on is the screen's scale's to say.
+    var imageSays: [String]?
+    /// A click on the middle of the image.
+    var imageClick: Bool?
+    /// The animated image is on this frame, within `seconds`, with motion let for as long as the
+    /// step takes (GitHub's macOS images turn Reduce Motion on, under which it stands on its first).
+    var imagePlaying: Int?
+    /// The window with the image's scrollers shown, in both looks, then right to left in both.
+    var imageShot: String?
+    /// The file pane's sentence begins so, within `seconds`.
+    var fileSentence: String?
     /// The file pane shows exactly this text, typed in once whole, within `seconds`.
     var fileShows: String?
     /// Typed at the end of the file pane's text.

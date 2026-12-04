@@ -6,6 +6,7 @@ import SailKitTestSupport
 import SailLook
 @testable import SailShell
 import SailTerminal
+import SailTerminalView
 import SailTerminalWire
 import SailVT
 import SailWorkbench
@@ -1136,10 +1137,252 @@ import Testing
         #expect(again.headingWords == "tide.ts changed again on the workspace")
     }
 
+    static func image(_ width: Int, _ height: Int, as type: NSBitmapImageRep.FileType = .png) throws -> [UInt8] {
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        return Array(try #require(bitmap.representation(using: type, properties: [:])))
+    }
+
+    /// An image file is drawn where the text would be, under one quiet line of its kind, pixels and
+    /// bytes; it takes the pane's keys, and ⌘+ says its zoom; a new look costs no read and no
+    /// decode; right to left the line mirrors and the picture does not; closed, it holds nothing.
+    @Test func anImageFileIsDrawnUnderItsLine() async throws {
+        let bytes = try Self.image(300, 100)
+        let (_, _, bench, _, pane) = try await Self.opened(bytes)
+        let line = "PNG · 300 × 100 · \(OpenFile.amount(Int64(bytes.count)))"
+        #expect(await RunnerTabTests.until(10) { pane.factsWords == line }, "the line says \(pane.factsWords ?? "nothing")")
+        #expect(pane.image.isDrawn && !pane.image.isHidden && pane.scroll.isHidden && pane.sentenceWords == nil && !pane.editor.isEditable && !pane.unsaved)
+        #expect(pane.keyView === pane.image)
+        let sent = Self.watchSends(pane)
+        pane.look = .dark
+        bench.layoutSubtreeIfNeeded()
+        #expect(pane.image.look == .dark && pane.image.decodes == 0 && pane.image.isDrawn && sent().isEmpty, "a new look read or decoded the image again")
+        let leftToRight = pane.image.shown
+        #expect(pane.facts.alignment == .left && Double(pane.facts.frame.minX) == Look.Space.m && pane.facts.font == .interface(.small))
+        pane.userInterfaceLayoutDirection = .rightToLeft
+        pane.needsLayout = true
+        pane.layoutSubtreeIfNeeded()
+        #expect(pane.image.shown == leftToRight && pane.image.userInterfaceLayoutDirection == .leftToRight)
+        #expect(pane.facts.alignment == .right && Double(pane.bounds.width - pane.facts.frame.maxX) == Look.Space.m, "right to left, the line did not mirror")
+        pane.image.increaseFontSize(nil)
+        #expect(pane.factsWords == line + " · 200%", "zoomed, the line says \(pane.factsWords ?? "nothing")")
+        pane.image.resetFontSize(nil)
+        #expect(pane.factsWords == line)
+        pane.finishClosing()
+        #expect(!pane.image.isDrawn && pane.image.source == nil, "a closed pane held its image")
+    }
+
+    /// The file replaced while open: another image is drawn in its place, bytes cut short are the
+    /// sentence and never an empty pane, the whole file again is drawn again, text is text, and a
+    /// deleted image says so and stays, dimmed.
+    @Test func anOpenImageFollowsItsFile() async throws {
+        let (door, _, _, _, pane) = try await Self.opened(try Self.image(300, 100))
+        #expect(await RunnerTabTests.until(10) { pane.factsWords?.hasPrefix("PNG · 300 × 100") == true })
+        func replace(_ bytes: [UInt8]) {
+            door.setFile(Self.path, bytes)
+        }
+        let photo = try Self.image(64, 48, as: .jpeg)
+        replace(photo)
+        #expect(await RunnerTabTests.until(10) { pane.factsWords == "JPEG · 64 × 48 · \(OpenFile.amount(Int64(photo.count)))" }, "the line says \(pane.factsWords ?? "nothing")")
+        replace(Array(photo.prefix(photo.count / 2)))
+        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts isn't text: a JPEG image, \(OpenFile.amount(Int64(photo.count / 2))). Sail could not draw it." }, "the pane says \(pane.sentenceWords ?? "nothing")")
+        #expect(pane.image.isHidden && !pane.image.isDrawn && pane.factsWords == nil && pane.keyView === pane.editor)
+        replace(photo)
+        #expect(await RunnerTabTests.until(10) { pane.factsWords?.hasPrefix("JPEG · 64 × 48") == true && pane.sentenceWords == nil && pane.image.isDrawn })
+        door.removeFile(Self.path)
+        #expect(await RunnerTabTests.until(10) { pane.noteWords == "tide.ts was deleted on the workspace." })
+        #expect(pane.image.isDrawn && Double(pane.image.alphaValue) == Look.dim)
+        replace(Array("now text\n".utf8))
+        #expect(await RunnerTabTests.until(10) { pane.editor.string == "now text\n" && pane.editor.isEditable && pane.image.isHidden && pane.factsWords == nil })
+    }
+
+    /// An image over one read's 20 MiB is read on by offset through the real door. A read that
+    /// takes under 300 ms never says a word; past it the line says how far it is, by the injected
+    /// clock; whole, it is drawn under its line.
+    @Test func anImageOverOneReadIsReadOnAndSaysHowFar() async throws {
+        let bytes = try Self.image(2800, 2600, as: .bmp)
+        try #require(Int64(bytes.count) > OpenFile.limit && Int64(bytes.count) < 2 * OpenFile.limit, "the fixture is \(bytes.count) bytes")
+        let (_, _, _, _, pane) = try await Self.opened(bytes)
+        var now = 100.0, held: Frame?
+        pane.clock = { now }
+        let send = pane.send
+        pane.send = { frames in
+            held = frames.first { if case let .filesRead(_, _, offset, _) = $0 { offset > 0 } else { false } } ?? held
+            send(frames.filter { if case let .filesRead(_, _, offset, _) = $0 { offset == 0 } else { true } })
+        }
+        #expect(await RunnerTabTests.until(20) { held != nil }, "no second read was asked")
+        guard case let .filesRead(_, path, offset, length) = held else { return }
+        #expect(path == FileName(Self.path) && offset == OpenFile.limit && length == OpenFile.limit + 1)
+        #expect(pane.factsWords == nil && pane.sentenceWords == nil && !pane.image.isDrawn, "a read that took no time said \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
+        now += Look.Timing.dropQuiet - 0.001
+        _ = pane.takes(.filesTick)
+        #expect(pane.factsWords == nil, "words before 300 ms: \(pane.factsWords ?? "")")
+        now += 0.001
+        _ = pane.takes(.filesTick)
+        #expect(pane.factsWords == "Reading tide.ts · 20 MB of \(OpenFile.amount(Int64(bytes.count)))", "past 300 ms the line says \(pane.factsWords ?? "nothing")")
+        send(held.map { [$0] } ?? [])
+        let line = "BMP · 2800 × 2600 · \(OpenFile.amount(Int64(bytes.count)))"
+        #expect(await RunnerTabTests.until(20) { pane.factsWords == line && pane.image.isDrawn }, "the line says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
+    }
+
+    /// An image's read that ends short of the file's end and of one read's limit (a host that
+    /// stops early) ends in the sentence, never a pane left as it was; the next whole read is drawn.
+    @Test func anImageReadThatEndsShortIsTheSentence() async throws {
+        let whole = try Self.image(300, 100)
+        let (door, _, _, _, pane) = try await Self.opened(whole)
+        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn })
+        let send = pane.send
+        pane.send = { frames in
+            send(frames.map { if case let .filesRead(id, path, offset, _) = $0 { .filesRead(id: id, path: path, offset: offset, length: 64) } else { $0 } })
+        }
+        door.setFile(Self.path, try Self.image(200, 100))
+        #expect(await RunnerTabTests.until(10) { pane.sentenceWords?.hasPrefix("tide.ts isn't text: a PNG image, ") == true }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
+        #expect(pane.sentenceWords?.hasSuffix(". Sail could not draw it.") == true && pane.image.isHidden && !pane.image.isDrawn)
+        pane.send = send
+        door.setFile(Self.path, whole)
+        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.sentenceWords == nil }, "the whole file again was not drawn")
+    }
+
+    /// Past 64 MB an image is one sentence that says "images", and nothing more of it is read.
+    @Test func anImageOverTheBytesCeilingIsASentence() async throws {
+        let bytes = try Self.image(8, 8) + [UInt8](repeating: 0, count: Int(ImageKind.mostBytes))
+        let (_, _, _, _, pane) = try await Self.opened(bytes)
+        let sent = Self.watchSends(pane)
+        #expect(await RunnerTabTests.until(20) { pane.sentenceWords == "tide.ts is 64 MB. Sail shows images up to 64 MB." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
+        #expect(pane.image.isHidden && pane.factsWords == nil && !sent().contains { if case .filesRead = $0 { true } else { false } }, "an image over the ceiling was read on")
+    }
+
+    /// A real PNG of 11,600 × 11,400 grey pixels: a few hundred kilobytes that say 132 megapixels.
+    static func pastThePixelCeiling() throws -> [UInt8] {
+        let context = try #require(CGContext(data: nil, width: 11600, height: 11400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        let grey = try #require(context.makeImage())
+        return Array(try #require(ImageViewTests.file("public.png", [grey])))
+    }
+
+    /// What is not drawn is a sentence, never a blank pane and never part of a picture: a PNG cut
+    /// short (which the system would draw the top of), an image of a kind by its bytes that the
+    /// system decodes nothing from (as on a Mac without that decoder), and one that says it has more
+    /// pixels than are drawn. The keys the image held stay the pane's (⌘W still closes the file,
+    /// never a terminal) and never rest on a hidden image, and come back to the image when the
+    /// whole file does.
+    @Test func anImageThatIsCutOrCannotBeDrawnIsTheSentence() async throws {
+        let whole = try Self.image(300, 100)
+        let (door, _, bench, _, pane) = try await Self.opened(whole)
+        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.factsWords != nil })
+        let window = try #require(pane.window)
+        window.makeFirstResponder(pane.keyView)
+        try #require(window.firstResponder === pane.image && bench.filePaneHoldingKeys === pane)
+        let cut = Array(whole.dropLast(6))
+        try #require(NSBitmapImageRep(data: Data(cut)) != nil, "the system draws nothing of this cut PNG: the fixture proves nothing")
+        door.setFile(Self.path, cut)
+        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts isn't text: a PNG image, \(OpenFile.amount(Int64(cut.count))). Sail could not draw it." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
+        #expect(pane.image.isHidden && !pane.image.isDrawn && pane.factsWords == nil && window.firstResponder !== pane.image, "the keys were left on a hidden image")
+        #expect(bench.filePaneHoldingKeys === pane, "the keys the image held are no longer the file pane's: ⌘W would close a terminal")
+        door.setFile(Self.path, whole)
+        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.sentenceWords == nil && window.firstResponder === pane.image }, "the whole file again did not take the keys back")
+        let unknown = Array("RIFF".utf8) + [0x10, 0, 0, 0] + Array("WEBPVP8L".utf8) + [4, 0, 0, 0, 1, 2, 3, 4]
+        door.setFile(Self.path, unknown)
+        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts isn't text: a WebP image, 24 bytes. Sail could not draw it." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
+        #expect(pane.image.isHidden)
+        door.setFile(Self.path, try Self.pastThePixelCeiling())
+        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts is 11600 × 11400 pixels. Sail shows images up to 128 megapixels." }, "the pane says \(pane.sentenceWords ?? pane.factsWords ?? "nothing")")
+        #expect(pane.image.isHidden && pane.image.source == nil)
+    }
+
+    /// An AVIF, a HEIC and a WebP open as the image, each from a real file kept in the tests.
+    @Test func anAVIFAHEICAndAWebPAreDrawn() async throws {
+        for (kind, name, size) in [("public.avif", "AVIF", "16 × 12"), ("public.heic", "HEIF", "16 × 12"), ("org.webmproject.webp", "WebP", "1 × 1")] {
+            let bytes = Array(try #require(ImageViewTests.fixtures[kind]))
+            let (_, _, _, _, pane) = try await Self.opened(bytes)
+            #expect(await RunnerTabTests.until(10) { pane.factsWords == "\(name) · \(size) · \(OpenFile.amount(Int64(bytes.count)))" && pane.image.isDrawn }, "\(kind): the pane says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
+        }
+    }
+
+    /// At the least window an image wider than the pane is fitted inside it with the scale's room
+    /// around it, its line inside the pane and cut with an ellipsis sooner than clipped.
+    @Test func atTheLeastWindowTheImageFitsAndItsLineStaysInside() async throws {
+        let (_, _, bench, _, pane) = try await Self.opened(try Self.image(2000, 500, as: .jpeg), width: Double(ShellApp.leastFrame.width))
+        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.factsWords != nil })
+        bench.layoutSubtreeIfNeeded()
+        let shown = pane.image.shown, room = pane.image.bounds.insetBy(dx: Look.Space.l - 0.5, dy: Look.Space.l - 0.5)
+        #expect(room.contains(shown) && abs(Double(shown.width) - (Double(pane.image.bounds.width) - 2 * Look.Space.l)) < 1, "shown at \(shown) in \(pane.image.bounds)")
+        #expect(abs(Double(shown.midX - pane.image.bounds.midX)) <= 0.5 && abs(Double(shown.midY - pane.image.bounds.midY)) <= 0.5)
+        #expect(Double(pane.facts.frame.minX) == Look.Space.m && Double(pane.facts.frame.maxX) <= Double(pane.bounds.width) - Look.Space.m && pane.facts.lineBreakMode == .byTruncatingTail)
+        #expect(pane.image.frame.minY >= pane.facts.frame.maxY && pane.bounds.contains(pane.image.frame), "the image runs under its line or out of the pane")
+    }
+
+    /// ⌘+ ⌘− ⌘0 are the View menu's own three items, sent down the responder chain: the image
+    /// answers them while it holds the keys and the terminal's text stays as it was; the terminal
+    /// answers them while it does, and the image stays as it was.
+    @Test func theViewMenusSizeKeysGoToWhoeverHoldsTheKeys() async throws {
+        let (_, shell, bench, _, pane) = try await Self.opened(try Self.image(300, 100))
+        #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.factsWords != nil })
+        bench.layoutSubtreeIfNeeded()
+        try #require(pane.image.zoom == 1 && pane.image.percent == nil, "a 300 × 100 image is not at its own pixels in this pane: zoom \(pane.image.zoom)")
+        let view = try #require(shell.menu().items.compactMap(\.submenu).first { $0.title == "View" })
+        func item(_ title: String, _ key: String) throws -> NSMenuItem {
+            let item = try #require(view.items.first { $0.title == title && $0.keyEquivalent == key }, "View has no \(title) on ⌘\(key)")
+            #expect(item.keyEquivalentModifierMask == .command && item.target == nil)
+            return item
+        }
+        let bigger = try item("Bigger", "+"), smaller = try item("Smaller", "-"), actual = try item("Actual Size", "0")
+        func pick(_ item: NSMenuItem, from responder: NSResponder?) -> Bool {
+            item.action.flatMap { responder?.tryToPerform($0, with: item) } ?? false
+        }
+        let window = try #require(pane.window), terminal = try #require(Self.terminal(in: bench))
+        let points = terminal.fontPoints
+        window.makeFirstResponder(pane.keyView)
+        #expect(pick(bigger, from: window.firstResponder) && pane.image.percent == 200 && terminal.fontPoints == points, "⌘+ on the image: \(pane.image.percent ?? 0)%, terminal \(terminal.fontPoints) pt")
+        #expect(pick(smaller, from: window.firstResponder) && pane.image.percent == nil)
+        #expect(pick(bigger, from: window.firstResponder) && pick(actual, from: window.firstResponder) && pane.image.percent == nil && terminal.fontPoints == points)
+        window.makeFirstResponder(terminal)
+        #expect(pick(bigger, from: window.firstResponder) && terminal.fontPoints > points && pane.image.percent == nil, "⌘+ on the terminal: \(terminal.fontPoints) pt, image \(pane.image.percent ?? 0)%")
+        #expect(pick(actual, from: window.firstResponder) && terminal.fontPoints == points)
+    }
+
+    static func terminal(in view: NSView) -> TerminalView? {
+        (view as? TerminalView) ?? view.subviews.lazy.compactMap { terminal(in: $0) }.first
+    }
+
+    /// The tab's file closed, the decoded picture is gone from memory: nothing holds its bitmap.
+    @Test func aClosedImageLeavesNoBitmapBehind() async throws {
+        weak var bitmap: AnyObject?
+        let bench: WorkbenchView
+        do {
+            let (_, _, opened, _, pane) = try await Self.opened(try Self.image(300, 100))
+            #expect(await RunnerTabTests.until(10) { pane.image.isDrawn && pane.factsWords != nil })
+            bench = opened
+            bitmap = try #require(pane.image.bitmap)
+        }
+        try #require(bitmap != nil)
+        #expect(bench.closeFile())
+        #expect(await RunnerTabTests.until(10) { bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane } == nil && bitmap == nil }, "the decoded image outlived its closed tab")
+    }
+
+    /// A workspace on this Mac opens an image as a runner's does.
+    @Test func anImageOfThisMacsIsDrawn() async throws {
+        let door = try FakeRunnerDoor(thisMac: true)
+        defer { door.stop() }
+        let shell = try await LocalWorkspacesViewTests.shell(door, folders: ["sail"])
+        let bench = shell.thisMac, sail = bench.locals.home + "/sail", file = sail + "/chart.png", bytes = try Self.image(300, 100)
+        try Data(bytes).write(to: URL(filePath: file))
+        shell.select(.sessions)
+        bench.openShell(in: sail)
+        try #require(await RunnerTabTests.until(10) { LocalWorkspacesViewTests.titles(bench).last == "sail" })
+        bench.toggleFiles(nil)
+        let panel = try #require(FilesPanelTests.panel(bench))
+        try #require(await RunnerTabTests.until(10) { panel.tree.folders[panel.tree.root]?.entries.contains { $0.name == "chart.png" } == true }, "the folder was not listed")
+        #expect(panel.openFile(FileName(file)))
+        let pane = try #require(bench.model.selectedTab.flatMap { bench.tabViews[$0.id]?.filePane })
+        #expect(await RunnerTabTests.until(10) { pane.factsWords == "PNG · 300 × 100 · \(OpenFile.amount(Int64(bytes.count)))" && pane.image.isDrawn }, "the pane says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
+        let wide = try Self.image(64, 48, as: .jpeg)
+        try Data(wide).write(to: URL(filePath: file), options: .atomic)
+        #expect(await RunnerTabTests.until(10) { pane.factsWords == "JPEG · 64 × 48 · \(OpenFile.amount(Int64(wide.count)))" }, "replaced on disk, the pane says \(pane.factsWords ?? pane.sentenceWords ?? "nothing")")
+    }
+
     /// M14a: a file that is not text is one sentence and Copy Path.
     @Test func aFileThatIsNotTextIsASentence() async throws {
-        let (_, _, _, _, pane) = try await Self.opened([0x89, 0x50, 0x4E, 0x47, 0, 1, 2, 3])
-        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts isn't text: a PNG image, 8 bytes." })
+        let (_, _, _, _, pane) = try await Self.opened([0x50, 0x4B, 0x03, 0x04, 0, 1, 2, 3])
+        #expect(await RunnerTabTests.until(10) { pane.sentenceWords == "tide.ts isn't text: a zip archive, 8 bytes." })
         #expect(pane.scroll.isHidden)
     }
 

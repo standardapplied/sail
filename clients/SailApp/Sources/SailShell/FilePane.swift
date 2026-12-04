@@ -46,8 +46,8 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     var lineNumbers: LineNumbers {
         numbers
     }
-    /// Whether the keys were last in its text: so they stay counted while nothing in the window holds
-    /// them, until a terminal or the tree takes them.
+    /// Whether the keys were last in its text or its image: so they stay counted while nothing in the
+    /// window holds them, until a terminal or the tree takes them.
     private(set) var heldKeysLast = false
     /// The app's quiet overlay scroller over the text, whatever "Show scroll bars" says: a lane
     /// would stand as a second rule beside the files panel's separator.
@@ -61,6 +61,14 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     private let sentence = NSTextField(wrappingLabelWithString: "")
     private let copyPath: SailButton
     private let numbers: LineNumbers
+    /// The file drawn, when it is an image: where the text would be.
+    let image: ImageView
+    /// The quiet line over an image: its kind, pixels and bytes, or how far its read is.
+    let facts = NSTextField(labelWithString: "")
+    private var pixels: (width: Int, height: Int)?
+    /// When an image's bytes began to arrive: its read is said in words only once it has taken
+    /// ``Look/Timing/dropQuiet``, so one that is quick never flashes them.
+    private var readingSince: Double?
     /// Lines of the text that a reload changed, barred until their time is up.
     private(set) var barred: (lines: IndexSet, until: Double)?
     private(set) var updatedAt: Double?
@@ -100,6 +108,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         copyPath = SailButton("Copy Path", kind: .secondary, size: .small, look: look, target: nil, action: nil)
         scroll = QuietScrollView(look: look)
         numbers = LineNumbers(scrollView: scroll, orientation: .verticalRuler)
+        image = ImageView(look: look)
         super.init(frame: .zero)
         build()
         paint()
@@ -159,7 +168,11 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         scroll.hasVerticalRuler = true
         scroll.rulersVisible = true
         numbers.editor = editor
-        for view in [note, compare, discard, scroll, sentence, copyPath] as [NSView] { addSubview(view) }
+        facts.lineBreakMode = .byTruncatingTail
+        image.onOutcome = { [weak self] in self?.imageEnded($0) }
+        image.onZoom = { [weak self] in self?.show() }
+        image.onKeys = { [weak self] in self?.heldKeysLast = true }
+        for view in [note, compare, discard, facts, scroll, image, sentence, copyPath] as [NSView] { addSubview(view) }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         show()
@@ -268,7 +281,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     private func frames(_ asks: [OpenFile.Ask]) -> [Frame] {
         asks.flatMap { ask -> [Frame] in
             switch ask {
-            case let .read(id, path): return [.filesRead(id: id, path: path, offset: 0, length: OpenFile.limit + 1)]
+            case let .read(id, path, from): return [.filesRead(id: id, path: path, offset: from, length: OpenFile.limit + 1)]
             case let .cancel(id): return [.filesCancel(id: id)]
             case let .cancelSave(id):
                 if upload?.id == id { upload = nil }
@@ -397,6 +410,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
     /// The file closed on the workspace and the pane told gone: `replaced` when another file takes
     /// its place at once.
     func finishClosing(replaced: Bool = false) {
+        image.clear()
         send(frames(file.close().asks))
         onClose(replaced)
     }
@@ -559,6 +573,7 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
                 if let line = pendingLine { go(toLine: line) }
             case let .replaced(text, units, chosen): replace(with: text, units: units, undoable: chosen)
             case .restarted: restart()
+            case let .image(bytes, kind): image.show(Data(bytes), whole: { kind.holdsWhole(bytes) }, fits: ImageKind.fits)
             case .saved:
                 said = nil
                 if !file.clean { apply(file.edited(wholeText)) }
@@ -583,6 +598,43 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             }
         }
         show()
+    }
+
+    /// What became of an image's bytes: drawn, its pixels are said; else the model says why not.
+    private func imageEnded(_ outcome: ImageView.Outcome) {
+        switch outcome {
+        case let .drawn(width, height): pixels = (width, height)
+        case .undecodable: file.undrawn(.undecodable)
+        case let .tooManyPixels(width, height): file.undrawn(.tooManyPixels(width: width, height: height))
+        }
+        show()
+    }
+
+    /// The view the keys go to when the pane takes them: the image when one is drawn, else the text.
+    var keyView: NSView {
+        image.isHidden ? editor : image
+    }
+
+    /// The quiet line's words, nil while none shows.
+    var factsWords: String? {
+        facts.isHidden ? nil : facts.stringValue
+    }
+
+    /// The quiet line: a drawn image's kind, pixels and bytes, and its zoom while the person has
+    /// zoomed; or how far an image's read is, once it has taken long enough to say.
+    private func sayFacts() {
+        if file.progress == nil { readingSince = nil } else if readingSince == nil { readingSince = clock() }
+        var words = ""
+        if case let .image(kind, bytes) = file.state, let pixels {
+            words = kind.line(width: pixels.width, height: pixels.height, bytes: bytes) + (image.percent.map { " · \($0)%" } ?? "")
+        }
+        if let progress = file.progress, let readingSince, clock() - readingSince >= Look.Timing.dropQuiet {
+            words = "Reading \(file.name) · \(OpenFile.amount(progress.read))" + (progress.of > progress.read ? " of \(OpenFile.amount(progress.of))" : "")
+        }
+        guard words != facts.stringValue || facts.isHidden != words.isEmpty else { return }
+        facts.stringValue = words
+        facts.isHidden = words.isEmpty
+        needsLayout = true
     }
 
     /// Text arrived but not yet in the view, in slices: one slice a turn, so a 256 KiB chunk never
@@ -758,14 +810,27 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         sayNote()
         compare.isHidden = file.note != .changed || said != nil
         discard.isHidden = !(file.note == .changed || file.note == .deletedWhileTyped) || said != nil
+        let drawn = if case .image = file.state { true } else { false }
+        if drawn == image.isHidden {
+            let holder = window?.firstResponder
+            let heldTheKeys = holder === keyView || heldKeysLast && !(holder is NSView)
+            if !drawn {
+                image.clear()
+                pixels = nil
+            }
+            image.isHidden = !drawn
+            if heldTheKeys { window?.makeFirstResponder(keyView) }
+        }
+        image.alphaValue = file.note == .deleted ? Look.dim : 1
+        sayFacts()
         let sentenceWords: String? = switch file.state {
-        case .reading, .text: nil
+        case .reading, .text, .image: nil
         case let .notText(words), let .tooLarge(words), let .notAFile(words), let .refused(words): words
         }
         sentence.stringValue = sentenceWords ?? ""
         sentence.isHidden = sentenceWords == nil
         copyPath.isHidden = sentenceWords == nil
-        scroll.isHidden = sentenceWords != nil
+        scroll.isHidden = sentenceWords != nil || drawn
         scroll.alphaValue = file.note == .deleted ? Look.dim : 1
         numbers.barred = barred.flatMap { clock() < $0.until ? $0.lines : nil } ?? IndexSet()
         if let theirs = file.theirs { readTime(of: theirs) }
@@ -782,6 +847,9 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
         note.textColor = NSColor(look.text)
         sentence.textColor = NSColor(look.text)
         for button in [compare, discard, copyPath] { button.look = look }
+        image.look = look
+        facts.textColor = NSColor(look.textSecondary)
+        facts.font = .interface(.small)
         editor.textColor = NSColor(look.text)
         editor.insertionPointColor = NSColor(look.text)
         editor.paintSelection(look)
@@ -818,11 +886,18 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
             top += Self.lineHeight
         }
         let rightToLeft = userInterfaceLayoutDirection == .rightToLeft
+        if !facts.isHidden {
+            let size = Self.measured(facts)
+            facts.frame = NSRect(x: pad, y: top + (Self.lineHeight - Double(size.height)) / 2, width: max(width - 2 * pad, 0), height: Double(size.height))
+            top += Self.lineHeight
+        }
         note.alignment = rightToLeft ? .right : .left
+        facts.alignment = note.alignment
         if rightToLeft {
             for view in [note, compare, discard] as [NSView] { view.frame.origin.x = width - view.frame.maxX }
         }
         scroll.frame = NSRect(x: 0, y: top, width: width, height: max(height - top, 0))
+        image.frame = scroll.frame
         let sentenceSize = sentence.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(width - 2 * pad, 0), height: .greatestFiniteMagnitude)) ?? .zero
         sentence.frame = NSRect(x: pad, y: top + pad, width: max(width - 2 * pad, 0), height: Double(sentenceSize.height))
         let copySize = copyPath.intrinsicContentSize

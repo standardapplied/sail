@@ -31,6 +31,8 @@ final class Driver {
     /// every frame and every failure at once.
     let local: Bool
     var tokens: Set<String> = []
+    /// The zoom the last image step saw, -1 at the fit: the next step waits for another.
+    var zoomSaid = -1.0
     /// Every login value a step pasted, which the sweep searches for.
     var pastedLogins: Set<String> = []
     var askedAtStart = 0
@@ -334,7 +336,7 @@ final class Driver {
     /// which is up, rather than every step after failing under it.
     static let underASheet: Set<String> = [
         "confirm", "sheet", "asking", "sheetShows", "answeredWhileSheetShows", "sheetClick", "fileSheet", "fileSheetUp", "fileSheetSays", "fileCompare", "fileSave", "fileWrite", "fileTheirs", "fileHolds",
-        "filesShot", "filesAct", "filesName", "filesNameSays", "filesNameClick", "filesDropInto", "filesHover", "filesMenu", "filesAsks", "filesAnswer", "filesDropFile", "filesDrag", "terminalTarget", "terminalDropFile", "terminalDrag", "dropHeld", "stripSays", "terminalTyped", "shot", "shotScreen", "deletesAsked", "questionsWaiting", "releaseAnswers", "relistAs", "golden", "proxyFails",
+        "filesShot", "imageWrite", "imageSays", "imageClick", "imagePlaying", "imageShot", "fileSentence", "filesAct", "filesName", "filesNameSays", "filesNameClick", "filesDropInto", "filesHover", "filesMenu", "filesAsks", "filesAnswer", "filesDropFile", "filesDrag", "terminalTarget", "terminalDropFile", "terminalDrag", "dropHeld", "stripSays", "terminalTyped", "shot", "shotScreen", "deletesAsked", "questionsWaiting", "releaseAnswers", "relistAs", "golden", "proxyFails",
         "press", "modifiers", "menuItem", "contextMenu", "choose", "arrangement", "at", "fontPoints", "items", "seconds", "name",
         "pasteLogin", "loginSheetSays", "loginSheetIs", "loginSheetClick", "pasteboardHolds", "setPasteboard", "holdAnswers", "unreachable", "pauseHost",
         "projectSheetType", "projectSheetClick", "projectSheetIs", "projectSheetReturnTwice", "goldenRenamed", "createAsked", "projects", "noRows", "templateRead", "window", "leastWindow",

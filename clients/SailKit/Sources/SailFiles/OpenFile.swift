@@ -12,7 +12,8 @@ import SailTerminalWire
 /// Nothing here speaks to a connection: each act answers what to ask and what the pane must show,
 /// and the caller does both, so the whole of it is tested on its own.
 public struct OpenFile: Sendable {
-    /// The largest file shown: past it nothing is read.
+    /// The largest text file shown, and the most one read answers: an image is read on from there,
+    /// as far as ``ImageKind/mostBytes``.
     public static let limit: Int64 = 20 * 1024 * 1024
     /// How much of a file decides whether it is text.
     public static let decidedBy = 64 * 1024
@@ -21,8 +22,8 @@ public struct OpenFile: Sendable {
 
     /// What the pane asks the workspace.
     public enum Ask: Equatable, Sendable {
-        /// The whole file, from its start.
-        case read(id: Int32, path: FileName)
+        /// The file from byte `from` on, as much as one read answers.
+        case read(id: Int32, path: FileName, from: Int64 = 0)
         case cancel(id: Int32)
         /// `bytes` as the file, only while it is at digest `base` (``absent``: while nothing is there);
         /// `seen` the version that base was read at, which lets the host refuse early.
@@ -56,6 +57,8 @@ public struct OpenFile: Sendable {
     public enum State: Equatable, Sendable {
         case reading
         case text
+        /// An image of this kind, `bytes` long: drawn in place of text, and never typed in.
+        case image(ImageKind, bytes: Int64)
         case notText(String)
         case tooLarge(String)
         case notAFile(String)
@@ -108,6 +111,8 @@ public struct OpenFile: Sendable {
         case replaced(String, units: Int, chosen: Bool)
         /// The first read starts again from the file's start: what the view took of it is dropped.
         case restarted
+        /// The file is an image, and these are all its bytes: drawn in place of text.
+        case image([UInt8], ImageKind)
         case saved
         /// A save met a newer file: the sheet shows `theirs` beside the pane's text; `again` when it
         /// was Keep Mine, against a version the file has since moved past.
@@ -128,6 +133,27 @@ public struct OpenFile: Sendable {
 
     private enum Why: Equatable {
         case open, follow, compare
+    }
+
+    /// Why an image the pane was given is not on screen.
+    public enum Undrawn: Equatable, Sendable {
+        /// The system decodes no picture from the bytes: cut short, damaged, or a kind it lacks.
+        case undecodable
+        /// It says it has more pixels than ``ImageKind/mostPixels``.
+        case tooManyPixels(width: Int, height: Int)
+    }
+
+    /// A read under way. `image` once the bytes of a first read are not text and begin as an image:
+    /// read to its end, in as many reads as that takes, each from where the last stopped (`from`)
+    /// and each of the file at `version`, the one its first read met.
+    private struct Reading {
+        let id: Int32
+        let why: Why
+        var bytes: [UInt8] = []
+        var shown = 0
+        var image: ImageKind?
+        var version = ""
+        var from = 0
     }
 
     private enum Write: Equatable {
@@ -153,7 +179,11 @@ public struct OpenFile: Sendable {
     private var text = ""
     /// Whether the pane was typed in since `text` was last given.
     private var textStale = false
-    private var reading: (id: Int32, why: Why, bytes: [UInt8], shown: Int)?
+    private var reading: Reading?
+    /// The file was last read as an image: the watch's word reads it again from its start, and what
+    /// it holds then is decided anew. It stays so under a sentence for an image the system could not
+    /// draw, since a file cut short is often one still being written.
+    private var followsImage = false
     /// Every byte of the first read is here; the view may still be taking them.
     private var arrived = false
     /// Whether any piece of the first read was given to the view.
@@ -183,8 +213,6 @@ public struct OpenFile: Sendable {
         nextID = firstID
         let kind = entry.kind == .known(.link) ? entry.target : entry.kind
         switch kind {
-        case .known(.file) where entry.size > Self.limit:
-            state = .tooLarge(Self.overTheLimit(name, entry.size))
         case .known(.file):
             state = .reading
         case .known(.missing), .known(.loop):
@@ -197,6 +225,27 @@ public struct OpenFile: Sendable {
     /// Whether keys may change the text: the view holds the whole file, and it is text.
     public var canType: Bool {
         whole && state == .text
+    }
+
+    /// How much of an image has arrived and how much the file holds: the pane's words while a large
+    /// one is read. Nil for anything else.
+    public var progress: (read: Int64, of: Int64)? {
+        guard let reading, reading.image != nil else { return nil }
+        return (Int64(reading.bytes.count), max(size, Int64(reading.bytes.count)))
+    }
+
+    /// The system did not draw the image the pane was given: the sentence in its place, never an
+    /// empty pane.
+    public mutating func undrawn(_ why: Undrawn) {
+        guard case let .image(kind, bytes) = state else { return }
+        switch why {
+        case .undecodable: state = notDrawn(kind, bytes)
+        case let .tooManyPixels(width, height): state = .tooLarge(ImageKind.overTheCeiling(name, width: width, height: height))
+        }
+    }
+
+    private func notDrawn(_ kind: ImageKind, _ bytes: Int64) -> State {
+        .notText("\(name) isn't text: \(kind.phrase), \(Self.amount(bytes)). Sail could not draw it.")
     }
 
     /// Begins reading it, unless it is not to be read.
@@ -260,11 +309,11 @@ public struct OpenFile: Sendable {
     /// The watch named the file: it is read again, or once more after the read under way, or once
     /// the view holds the first read.
     public mutating func changed() -> Step {
-        guard whole, reading == nil else {
+        guard whole || followsImage, reading == nil else {
             readAgain = true
             return Step()
         }
-        return Step(asks: [read(.follow)])
+        return Step(asks: [read(followsImage ? .open : .follow)])
     }
 
     /// The watch is live: a read refused as torn is asked again now.
@@ -307,7 +356,7 @@ public struct OpenFile: Sendable {
     /// A connection was admitted: the file is read again (M34), once the view holds the first read.
     public mutating func admitted() -> Step {
         connected = true
-        guard state == .text || state == .reading else { return Step() }
+        guard state == .text || state == .reading || followsImage else { return Step() }
         if whole { return Step(asks: [read(.follow)]) }
         guard !arrived else {
             readAgain = true
@@ -370,7 +419,7 @@ public struct OpenFile: Sendable {
         case let .data(id, version, bytes, eof, isWhole, digest):
             guard reading?.id == id else { return Step() }
             reading?.bytes += bytes
-            return digest.isEmpty ? arriving() : finished(version: version, digest: digest, whole: isWhole && eof)
+            return digest.isEmpty ? arriving() : finished(version: version, digest: digest, eof: eof, whole: isWhole && eof)
         case let .refused(id, kind, message):
             if saving?.id == id { return saveRefused(kind, message) }
             guard let held = reading, held.id == id else { return Step() }
@@ -413,35 +462,55 @@ public struct OpenFile: Sendable {
     /// The first read's pieces as they arrive, from the first chunk once text is decided.
     private mutating func arriving() -> Step {
         guard let held = reading, held.why == .open else { return Step() }
+        if held.image != nil { return Int64(held.bytes.count) > ImageKind.mostBytes ? tooManyBytes() : Step() }
+        if size > Self.limit, !followsImage, held.shown == 0 { return held.bytes.count >= ImageKind.decidedBy ? overTheLimit(held.bytes) : Step() }
         if held.bytes.count >= Self.decidedBy || held.shown > 0 { return shown(ending: false) }
         return Step()
+    }
+
+    /// The first bytes of a file the listing says is over ``limit``: an image no larger than
+    /// ``ImageKind/mostBytes`` is read on, and anything else is read no further.
+    private mutating func overTheLimit(_ bytes: [UInt8]) -> Step {
+        guard let kind = ImageKind.of(bytes) else { return stop(saying: .tooLarge(Self.overTheLimit(name, size))) }
+        reading?.image = kind
+        return size > ImageKind.mostBytes ? tooManyBytes() : Step()
+    }
+
+    /// An image of more bytes than are read: the sentence, and still followed, as an image is.
+    private mutating func tooManyBytes() -> Step {
+        followsImage = true
+        return stop(saying: .tooLarge(ImageKind.overTheBytes(name, size)))
+    }
+
+    private mutating func stop(saying state: State) -> Step {
+        let id = reading?.id
+        reading = nil
+        self.state = state
+        return Step(asks: id.map { [.cancel(id: $0)] } ?? [])
     }
 
     private mutating func shown(ending: Bool) -> Step {
         guard let held = reading else { return Step() }
         let decided = min(held.bytes.count, Self.decidedBy)
-        if held.shown == 0, held.bytes[..<decided].contains(0) { return notText(held.bytes) }
+        if held.shown == 0, held.bytes[..<decided].contains(0) { return notText(held.bytes, all: ending) }
         let complete = ending ? held.bytes.count : Self.completeUTF8(held.bytes)
         guard complete > held.shown else { return Step() }
-        guard let piece = String(validating: held.bytes[held.shown ..< complete], as: UTF8.self) else { return notText(held.bytes) }
+        guard let piece = String(validating: held.bytes[held.shown ..< complete], as: UTF8.self) else { return notText(held.bytes, all: ending) }
         reading?.shown = complete
         state = .text
+        followsImage = false
         given = true
         return Step(events: [.arrived(piece)])
     }
 
-    private mutating func finished(version: String, digest: String, whole isWhole: Bool) -> Step {
-        guard let held = reading else { return Step() }
-        if !isWhole, held.bytes.count >= Self.limit {
-            reading = nil
-            return grewTooLarge(held.why)
-        }
-        var step = Step()
-        if held.why == .open {
-            step = shown(ending: true)
-            if case .notText = state { return step }
-        }
+    private mutating func finished(version: String, digest: String, eof: Bool, whole isWhole: Bool) -> Step {
+        guard let first = reading else { return Step() }
+        let stoppedAtTheLimit = !isWhole && first.bytes.count >= Self.limit
+        var step = first.why == .open && first.image == nil && (!stoppedAtTheLimit || first.shown == 0) ? shown(ending: !stoppedAtTheLimit) : Step()
+        guard let held = reading else { return step }
+        if let kind = held.image { return merge(step, readOfImage(held, kind, version: version, digest: digest, eof: eof)) }
         reading = nil
+        if stoppedAtTheLimit { return merge(step, grewTooLarge(held.why)) }
         if readAgain, whole {
             readAgain = false
             step.asks.append(read(.follow))
@@ -469,6 +538,52 @@ public struct OpenFile: Sendable {
             conflictAgain = false
         }
         return step
+    }
+
+    /// A first read ended whole and is an image: the pane draws its bytes, and a change named
+    /// meanwhile is read now.
+    private mutating func drawn(_ kind: ImageKind, _ bytes: [UInt8], digest: String, version: String) -> Step {
+        reading = nil
+        become(kind, bytes: bytes.count, digest: digest)
+        self.version = version
+        return Step(asks: againIfChanged(), events: [.image(bytes, kind)])
+    }
+
+    /// The read a change asked for while an image's read was under way, now that it has ended.
+    private mutating func againIfChanged() -> [Ask] {
+        guard readAgain else { return [] }
+        readAgain = false
+        return [read(.open)]
+    }
+
+    private mutating func become(_ kind: ImageKind, bytes: Int, digest: String) {
+        state = .image(kind, bytes: Int64(bytes))
+        self.digest = digest
+        followsImage = true
+        whole = false
+        arrived = false
+        handed = nil
+        note = .none
+    }
+
+    /// One read of an image ended. At the file's end the pane draws its bytes; stopped at a read's
+    /// limit it is asked on from there, up to ``ImageKind/mostBytes``; a file that changed between
+    /// two reads is read again from its start; a read that ended short of both is no whole image,
+    /// which the pane says, and follows as it does any image: never a pane left reading.
+    private mutating func readOfImage(_ held: Reading, _ kind: ImageKind, version: String, digest: String, eof: Bool) -> Step {
+        guard held.version.isEmpty || held.version == version else { return Step(asks: [read(.open)]) }
+        if Int64(held.bytes.count) > ImageKind.mostBytes { return tooManyBytes() }
+        if eof { return drawn(kind, held.bytes, digest: digest, version: version) }
+        reading = nil
+        guard Int64(held.bytes.count - held.from) >= Self.limit else {
+            followsImage = true
+            state = notDrawn(kind, max(size, Int64(held.bytes.count)))
+            return Step(asks: againIfChanged())
+        }
+        let id = nextID
+        nextID += 1
+        reading = Reading(id: id, why: .open, bytes: held.bytes, image: kind, version: version, from: held.bytes.count)
+        return Step(asks: [.read(id: id, path: path, from: Int64(held.bytes.count))])
     }
 
     /// A read that stopped at the limit, short of the file's end: the file grew past it. A clean pane
@@ -514,13 +629,21 @@ public struct OpenFile: Sendable {
         return Step(events: lost)
     }
 
-    /// A followed read that is no longer text: a clean pane shows the sentence; an unsaved one keeps
-    /// its text and says the file changed.
+    /// A followed read that is no longer text: a clean pane draws an image, its text dropped, and
+    /// shows the sentence for anything else; an unsaved one keeps its text and says the file changed.
     private mutating func notTextAnyMore(_ bytes: [UInt8], digest: String) -> Step {
         guard clean else {
             theirs = Theirs(bytes: bytes, digest: digest, version: version)
             note = .changed
             return Step()
+        }
+        if let kind = ImageKind.of(bytes) {
+            base = []
+            baseUnits = 0
+            text = ""
+            given = false
+            become(kind, bytes: bytes.count, digest: digest)
+            return Step(events: [.restarted, .image(bytes, kind)])
         }
         base = bytes
         self.digest = digest
@@ -534,7 +657,7 @@ public struct OpenFile: Sendable {
             dueAtTick = true
             return Step()
         }
-        guard whole else {
+        guard whole || followsImage else {
             state = .refused(message)
             return Step()
         }
@@ -614,10 +737,20 @@ public struct OpenFile: Sendable {
         return text.utf8.elementsEqual(base)
     }
 
-    private mutating func notText(_ bytes: [UInt8]) -> Step {
+    /// The bytes of a first read are not text: an image is read on to its end, what the view took as
+    /// text dropped; anything else is read no further, its size the bytes' own when they are `all`
+    /// of it and the listing's until then.
+    private mutating func notText(_ bytes: [UInt8], all: Bool) -> Step {
+        if reading?.why == .open, let kind = ImageKind.of(bytes) {
+            reading?.image = kind
+            let restarted = given
+            given = false
+            return Step(events: restarted ? [.restarted] : [])
+        }
+        followsImage = false
         let id = reading?.id
         reading = nil
-        let total = whole || bytes.count > size ? Int64(bytes.count) : max(size, Int64(bytes.count))
+        let total = all || whole || bytes.count > size ? Int64(bytes.count) : max(size, Int64(bytes.count))
         state = .notText("\(name) isn't text: \(Self.kind(of: bytes)), \(Self.amount(total)).")
         return Step(asks: id.map { [.cancel(id: $0)] } ?? [])
     }
@@ -625,7 +758,7 @@ public struct OpenFile: Sendable {
     private mutating func read(_ why: Why) -> Ask {
         let id = nextID
         nextID += 1
-        reading = (id, why, [], 0)
+        reading = Reading(id: id, why: why)
         return .read(id: id, path: path)
     }
 
@@ -662,8 +795,8 @@ public struct OpenFile: Sendable {
 
     /// What a file that is not text holds, by its first bytes.
     static func kind(of bytes: [UInt8]) -> String {
+        if let image = ImageKind.of(bytes) { return image.phrase }
         let marks: [([UInt8], String)] = [
-            ([0x89, 0x50, 0x4E, 0x47], "a PNG image"), ([0xFF, 0xD8, 0xFF], "a JPEG image"), (Array("GIF8".utf8), "a GIF image"),
             (Array("%PDF".utf8), "a PDF document"), ([0x50, 0x4B, 0x03, 0x04], "a zip archive"), ([0x1F, 0x8B], "a gzip archive"),
             ([0x7F, 0x45, 0x4C, 0x46], "an ELF program"), ([0xCF, 0xFA, 0xED, 0xFE], "a Mach-O program"), ([0x00, 0x61, 0x73, 0x6D], "a WebAssembly module"),
         ]

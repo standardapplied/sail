@@ -254,6 +254,61 @@ extension Driver {
 
     /// The file pane's steps: an agent's write, opening from the tree, what it shows, typing, the
     /// one line, Compare and the sheet.
+    /// The pictures the script's image files hold, each made here by the system's own encoders.
+    static func picture(_ name: String) -> [UInt8]? {
+        func drawn(_ width: Int, _ height: Int, _ draw: (CGContext) -> Void) -> CGImage? {
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            context.setShouldAntialias(false)
+            draw(context)
+            return context.makeImage()
+        }
+        func file(_ type: String, _ frames: [CGImage?], delays: [Double] = []) -> [UInt8]? {
+            let data = NSMutableData(), images = frames.compactMap(\.self)
+            guard images.count == frames.count, let destination = CGImageDestinationCreateWithData(data, type as CFString, images.count, nil) else { return nil }
+            if !delays.isEmpty { CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 1]] as CFDictionary) }
+            for (index, image) in images.enumerated() {
+                CGImageDestinationAddImage(destination, image, delays.isEmpty ? nil : [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: delays[index]]] as CFDictionary)
+            }
+            return CGImageDestinationFinalize(destination) ? Array(data as Data) : nil
+        }
+        func fill(_ context: CGContext, _ red: Double, _ green: Double, _ blue: Double, _ alpha: Double = 1, _ rect: CGRect) {
+            context.setFillColor(red: red, green: green, blue: blue, alpha: alpha)
+            context.fill(rect)
+        }
+        func chart(_ context: CGContext) {
+            fill(context, 0.96, 0.96, 0.94, 1, CGRect(x: 0, y: 0, width: 640, height: 400))
+            for edge in [CGRect(x: 0, y: 0, width: 640, height: 1), CGRect(x: 0, y: 399, width: 640, height: 1), CGRect(x: 0, y: 0, width: 1, height: 400), CGRect(x: 639, y: 0, width: 1, height: 400)] { fill(context, 0.8, 0.1, 0.1, 1, edge) }
+            for line in stride(from: 40, to: 300, by: 2) { fill(context, 0.1, 0.1, 0.1, 1, CGRect(x: line, y: 40, width: 1, height: 120)) }
+            for line in stride(from: 200, to: 360, by: 2) { fill(context, 0.1, 0.1, 0.1, 1, CGRect(x: 40, y: line, width: 260, height: 1)) }
+            for bar in 0 ..< 6 { fill(context, 0.1, 0.35, 0.7, 1, CGRect(x: 340 + bar * 44, y: 40, width: 32, height: 60 + bar * 48)) }
+        }
+        switch name {
+        case "chart": return file("public.png", [drawn(640, 400, chart)])
+        case "cut": return file("public.png", [drawn(640, 400, chart)]).map { Array($0.dropLast($0.count / 3)) }
+        case "clear":
+            return file("public.png", [drawn(480, 320) { context in
+                fill(context, 0.9, 0.3, 0.1, 1, CGRect(x: 40, y: 40, width: 200, height: 240))
+                fill(context, 0.1, 0.4, 0.8, 0.5, CGRect(x: 160, y: 100, width: 280, height: 160))
+            }])
+        case "photo":
+            return file("public.jpeg", [drawn(4000, 3000) { context in
+                for band in 0 ..< 100 { fill(context, Double(band) / 100, 0.45, 1 - Double(band) / 100, 1, CGRect(x: band * 40, y: 0, width: 40, height: 3000)) }
+                for ring in 0 ..< 6 { fill(context, 0.98, 0.9, 0.6, 1, CGRect(x: 400 + ring * 560, y: 1200, width: 360, height: 600)) }
+            }])
+        case "huge":
+            return file("public.png", [CGContext(data: nil, width: 11600, height: 11400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?.makeImage()])
+        case "moving":
+            let frames = [0.15, 0.5, 0.85].enumerated().map { index, ink in
+                drawn(240, 240) { context in
+                    fill(context, 0.95, 0.95, 0.95, 1, CGRect(x: 0, y: 0, width: 240, height: 240))
+                    fill(context, ink, 0.3, 1 - ink, 1, CGRect(x: 20 + index * 70, y: 90, width: 60, height: 60))
+                }
+            }
+            return file("com.compuserve.gif", frames, delays: [0.2, 0.2, 0.2])
+        default: return nil
+        }
+    }
+
     private func performFile(_ step: Step) async -> (Bool, String)? {
         let pane = { self.workbench.filePaneShown }
         if let write = step.fileWrite, write.count == 2, let door = GoldenDesk.door {
@@ -378,6 +433,49 @@ extension Driver {
         }
         if step.fileLookSwitch == true { return await fileLookSwitch() }
         if step.fileBudgets == true, let door = GoldenDesk.door { return await fileBudgets(door) }
+        if let write = step.imageWrite, write.count == 2, let door = GoldenDesk.door {
+            if write[1].isEmpty {
+                door.removeFile(Self.filesPath(write[0]))
+                return (true, "\(write[0]) is gone")
+            }
+            guard let bytes = Self.picture(write[1]) else { return (false, "no picture named \(write[1]) could be made here") }
+            door.setFile(Self.filesPath(write[0]), bytes)
+            return (true, "\(write[0]) now holds \(bytes.count) bytes")
+        }
+        if let says = step.imageSays, says.count == 2 {
+            let was = says[1].isEmpty ? -1 : zoomSaid
+            let drawn = await waitForState(step.seconds ?? 10) {
+                guard let shown = pane(), let line = shown.facts else { return false }
+                return shown.image.isDrawn && line.hasPrefix(says[0]) && line.hasSuffix(says[1]) && (shown.image.percent == nil) == says[1].isEmpty && shown.image.zoom != was
+            }
+            guard drawn, let image = pane()?.image else { return (false, "the image's line says \(pane()?.facts ?? pane()?.sentence ?? "nothing")") }
+            let shown = image.shown, scale = Double(shell.window.backingScaleFactor), inWindow = image.convert(shown, to: nil)
+            let whole = [inWindow.minX, inWindow.minY].allSatisfy { abs(Double($0) * scale - (Double($0) * scale).rounded()) < 0.001 }
+            let centred = abs(Double(shown.midX - image.bounds.midX)) <= 0.5 / scale + 0.001 && abs(Double(shown.midY - image.bounds.midY)) <= 0.5 / scale + 0.001
+            let roomy = image.bounds.insetBy(dx: Look.Space.l - 0.5, dy: Look.Space.l - 0.5).contains(shown)
+            let fitted = says[1].isEmpty
+            zoomSaid = fitted ? -1 : image.zoom
+            return (!fitted || whole && centred && roomy, "\(pane()?.facts ?? ""): shown at \(shown) of \(image.bounds.size) at \(scale)x, zoom \(image.zoom)\(whole ? "" : ", NOT on whole pixels")\(centred ? "" : ", NOT centred")\(roomy ? "" : ", NOT inside its room")")
+        }
+        if step.imageClick == true {
+            guard let image = pane()?.image, image.isDrawn else { return (false, "no image to click") }
+            let clicked = await click(image, at: NSPoint(x: image.bounds.midX, y: image.bounds.midY))
+            return (clicked && shell.window.firstResponder === image, "clicked the image; \(whereKeysGo)")
+        }
+        if let frame = step.imagePlaying {
+            let reduced = Motion.shared.reduced, held = pane()?.image.playing
+            Motion.shared.reduced = false
+            let there = await waitForState(step.seconds ?? 10) { pane()?.image.playing == frame }
+            Motion.shared.reduced = reduced
+            return (there && (!reduced || held == 0), "the image is on frame \(pane()?.image.playing ?? -1); Reduce Motion \(reduced ? "on here: it stood on frame \(held ?? -1) until motion was let, and is put back" : "off here")")
+        }
+        if let name = step.imageShot {
+            return await filesShot(name) { pane()?.image.scrolls.flashScrollers() }
+        }
+        if let words = step.fileSentence {
+            let said = await waitForState(step.seconds ?? 10) { pane()?.sentence?.hasPrefix(words) == true }
+            return (said, "the file pane says \(pane()?.sentence ?? pane()?.facts ?? "nothing")")
+        }
         if step.fileClose == true {
             guard workbench.closeFile() else { return (false, "no file pane to close") }
             let gone = await waitForState(step.seconds ?? 5) { pane() == nil }
@@ -675,16 +773,22 @@ extension Driver {
 
     /// The window in both looks, then with the workbench and the panel laid out right to left, as a
     /// right-to-left Mac lays them out, in both again.
-    private func filesShot(_ name: String) async -> (Bool, String) {
+    private func filesShot(_ name: String, before: @MainActor () -> Void = {}) async -> (Bool, String) {
         let window = shell.window.windowNumber
-        let (ok, said) = await inBothLooks(name) { file in await self.capture(.window(window), to: file) }
+        let (ok, said) = await inBothLooks(name) { file in
+            before()
+            await self.capture(.window(window), to: file)
+        }
         let bench = workbench
         func direct(_ direction: NSUserInterfaceLayoutDirection) {
             bench.userInterfaceLayoutDirection = direction
             bench.setFrameSize(bench.frame.size)
         }
         direct(.rightToLeft)
-        let (mirrored, saidMirrored) = await inBothLooks(name + "-rtl") { file in await self.capture(.window(window), to: file) }
+        let (mirrored, saidMirrored) = await inBothLooks(name + "-rtl") { file in
+            before()
+            await self.capture(.window(window), to: file)
+        }
         direct(.leftToRight)
         return (ok && mirrored, said + "; " + saidMirrored)
     }
