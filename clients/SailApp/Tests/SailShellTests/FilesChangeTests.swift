@@ -308,6 +308,32 @@ import Testing
         #expect(panel.choosing == FileName(src + "/a.ts"))
     }
 
+    /// Download from a row acts on every chosen row when it is one of them and is named for how
+    /// many, in the row's menu and the File menu alike; a choice holding a folder is dimmed; a
+    /// row not among the chosen acts alone.
+    @Test func downloadActsOnEveryChosenFileAndSaysHowMany() throws {
+        let played = try Played([Self.folder("src"), Self.file("a.ts"), Self.file("b.ts"), Self.file("c.ts")])
+        let panel = played.panel, a = FileName(Self.root + "/a.ts"), b = FileName(Self.root + "/b.ts"), c = FileName(Self.root + "/c.ts")
+        var asked: [[FileName]] = []
+        panel.onDownload = { asked.append($0) }
+        panel.list.selectRowIndexes(IndexSet([1, 2, 3]), byExtendingSelection: false)
+        let menu = RowMenu(panel.rowActions(b), look: .light)
+        menu.menuWillOpen(menu)
+        let entry = try #require(menu.items.first { $0.title == "Download 3 Items" }, "the menu says \(menu.items.map(\.title))")
+        #expect(entry.keyEquivalent == "s" && entry.keyEquivalentModifierMask == [.shift, .command])
+        let item = NSMenuItem(title: "Download", action: #selector(FilesPanel.downloadFiles(_:)), keyEquivalent: "S")
+        try #require(panel.window?.makeFirstResponder(panel.list) == true)
+        #expect(panel.validateMenuItem(item) && item.title == "Download 3 Items")
+        panel.rowActions(b).first { $0.title == "Download" }?.run()
+        #expect(asked == [[a, b, c]])
+        panel.list.selectRowIndexes(IndexSet([0, 1]), byExtendingSelection: false)
+        #expect(!panel.validateMenuItem(item) && item.title == "Download 2 Items" && panel.rowActions(a).first { $0.title == "Download" }?.enabled() == false, "a folder among the chosen is downloaded")
+        let alone = try #require(panel.rowActions(c).first { $0.title == "Download" })
+        #expect(alone.enabled() && alone.named?() == "Download")
+        alone.run()
+        #expect(asked == [[a, b, c], [c]])
+    }
+
     /// M23, M24: Delete asks once, its button in `error` and Cancel the default, naming a folder
     /// with what it holds or counting several; Cancel sends nothing; a folder partly removed is said.
     @Test func deleteAsksOnceInErrorAndCancelKeepsAll() async throws {
@@ -357,7 +383,7 @@ import Testing
         let action = try #require(panel.rowActions(FileName(Self.root + "/my notes.md")).first { $0.title == "Reveal in Terminal" })
         let offered = { panel.list.rowView(atRow: 0, makeIfNecessary: true)?.accessibilityCustomActions()?.map(\.name) ?? [] }
         #expect(!panel.validateMenuItem(reveal) && !action.enabled(), "Reveal is on with no terminal in the tab")
-        #expect(offered() == ["New File", "New Folder", "Rename", "Delete"], "VoiceOver offers Reveal with no terminal in the tab: \(offered())")
+        #expect(offered() == ["New File", "New Folder", "Rename", "Download", "Delete"], "VoiceOver offers Reveal with no terminal in the tab: \(offered())")
         panel.pasteInTerminal = { { pasted.append($0) } }
         #expect(panel.validateMenuItem(reveal) && action.enabled() && offered().contains("Reveal in Terminal"))
         panel.revealInTerminal(nil)

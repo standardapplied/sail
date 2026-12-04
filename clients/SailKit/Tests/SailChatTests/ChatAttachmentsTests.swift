@@ -557,7 +557,7 @@ import Testing
         let bench = try Bench(try ChatDesk("chat-items"), chat: five), waits = HeldWaits(), door = bench.door
         let drops = Drops(quiet: .milliseconds(300), holds: .seconds(4), start: { request in
             FileDrop(request, door: .runner(RunnerTickets(door)), on: .mac, timeout: Patience.answer, retry: .zero, now: { .now }) { _ in }
-        }, sleep: { await waits.sleep($0) })
+        }, fetch: { FileDownload($0, door: .runner(RunnerTickets(door)), on: .mac) }, sleep: { await waits.sleep($0) })
         var typed: [String] = []
         drops.onLanded = { request, names in typed.append(request.typed(names) ?? "nothing") }
         let paused = DropPause(door)

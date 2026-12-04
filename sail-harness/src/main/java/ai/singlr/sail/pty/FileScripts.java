@@ -178,12 +178,18 @@ final class FileScripts {
           """
               .formatted(VERSION, TEMPORARY_SHAPE);
 
-  /** Says what the path is: its version, then its own entry as a listing's, named by its base. */
+  /**
+   * Says what the path is: its version, then its entry as a listing's, named by its base. The kind
+   * and a link's target kind are the path's own; the size, the time and the mode are the resolved
+   * file's, as the version is, so a link to a file says the size a read of it sends.
+   */
   static final String STAT =
       RESOLVED
           + """
           stat -L --printf '%s\\0' -- "$at" || exit 1
-          find "$path" -maxdepth 0 -printf '%%y\\0%%Y\\0%%s\\0%%T@\\0%%m\\0%%f\\0' || exit 1
+          find "$path" -maxdepth 0 -printf '%%y\\0%%Y\\0' || exit 1
+          find "$at" -maxdepth 0 -printf '%%s\\0%%T@\\0%%m\\0' || exit 1
+          find "$path" -maxdepth 0 -printf '%%f\\0' || exit 1
           """
               .formatted(VERSION);
 

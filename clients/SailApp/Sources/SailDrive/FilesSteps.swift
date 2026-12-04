@@ -708,6 +708,18 @@ extension Driver {
             guard workbench.filesMenu(shown[0]) != nil else { return (false, "\(shown[0]) offers no menu") }
             return await inBothLooks(shown[1]) { file in await self.captureFilesMenu(shown[0], to: file) }
         }
+        if let shown = step.filesMenuOfAll, shown.count > 2 {
+            let names = Array(shown.dropFirst())
+            guard workbench.filesChoose(names) else { return (false, "not every row of \(names.joined(separator: ", ")) is shown") }
+            return await inBothLooks(shown[0]) { file in
+                _ = self.workbench.filesChoose(names)
+                await self.captureFilesMenu(names[0], to: file)
+            }
+        }
+        if let shot = step.fileMenuShot {
+            guard let menu = NSApp.mainMenu?.items.first(where: { $0.title == "File" })?.submenu else { return (false, "the app has no File menu") }
+            return await inBothLooks(shot) { file in await self.capture(menu, at: NSPoint(x: 40, y: 40), in: self.workbench, to: file) }
+        }
         if let root = step.filesRoot {
             let said = await waitForState(step.seconds ?? 10) { self.workbench.barShown.folder == root }
             return (said, "the panel's head says \(workbench.barShown.folder)")
@@ -765,9 +777,14 @@ extension Driver {
     /// Row `name`'s context menu popped up at its row as a right-click shows it, the whole screen
     /// taken a moment later (the menu is a window of its own), then the menu closed.
     private func captureFilesMenu(_ name: String, to file: URL) async {
-        guard let (menu, row) = workbench.filesMenu(name), let shot = Shot.begin(.menu, to: file) else { return }
+        guard let (menu, row) = workbench.filesMenu(name) else { return }
+        await capture(menu, at: NSPoint(x: 40, y: Double(row.bounds.maxY)), in: row, to: file)
+    }
+
+    private func capture(_ menu: NSMenu, at point: NSPoint, in view: NSView, to file: URL) async {
+        guard let shot = Shot.begin(.menu, to: file) else { return }
         menu.perform(#selector(NSMenu.cancelTracking), with: nil, afterDelay: 2.5, inModes: [.common])
-        menu.popUp(positioning: nil, at: NSPoint(x: 40, y: Double(row.bounds.maxY)), in: row)
+        menu.popUp(positioning: nil, at: point, in: view)
         await shot.taken()
     }
 

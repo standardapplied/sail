@@ -308,6 +308,16 @@ final class FilePane: NSView, NSTextViewDelegate, NSTextStorageDelegate {
 
     // MARK: What the person does
 
+    /// The File menu's Download while the pane holds the keys: its file is brought to this Mac
+    /// (for a workspace on this Mac, shown in Finder), as the tree's item does for its rows.
+    var onDownload: @MainActor () -> Void = {}
+    /// What that item is called for this pane's workspace.
+    var downloadTitle = FilesPanel.download
+
+    @objc func downloadFiles(_: Any?) {
+        onDownload()
+    }
+
     /// ⌘S: the checked save; not connected, it says so and writes nothing; under way, it is saved
     /// again once that one is answered.
     @objc func saveDocument(_: Any?) {
@@ -1199,5 +1209,13 @@ package enum PanePhases {
             phases[name] = (held.total + spent, max(held.longest, spent))
         }
         return work()
+    }
+}
+
+extension FilePane: NSMenuItemValidation {
+    /// Every item that reaches the pane can be done; Download is named for the pane's workspace.
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(downloadFiles(_:)) { item.title = downloadTitle }
+        return true
     }
 }

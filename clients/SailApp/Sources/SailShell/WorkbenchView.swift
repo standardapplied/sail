@@ -218,6 +218,10 @@ public final class WorkbenchView: NSView {
     var onWorkspaces: @MainActor () -> Void = {}
     /// Asked to open New session for workspace `place` from `anchor`, the strip's +.
     var onNewSession: @MainActor (_ place: Place, _ anchor: NSView) -> Void = { _, _ in }
+    /// Shows files of this Mac, by path, chosen in Finder; a test's own.
+    package var showInFinder: @MainActor ([String]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0.map { URL(filePath: $0) }) }
+    /// Where downloads land: this Mac's Downloads folder; a test's own.
+    package var downloadsFolder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first?.path ?? NSHomeDirectory() + "/Downloads"
     /// Opens a sign-in's page in the person's browser; the drive's own.
     package var openSignInPage: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
 

@@ -25,6 +25,9 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
         public let icon: LineIcon?
         /// It is under way: its button on the row in flight under this word, taking no press.
         public let busy: String?
+        /// Its title as it is now, asked each time its menu opens, where what is chosen changes it
+        /// (Download 3 Items); nil, it is always `title`.
+        public let named: (@MainActor () -> String)?
         /// Whether it can be done now, asked each time its menu opens or its key comes: off, its item
         /// is dimmed and its key does nothing (Reveal in Terminal with no terminal in the tab).
         public let enabled: @MainActor () -> Bool
@@ -32,7 +35,8 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
 
         public init(
             _ title: String, key: String = "", modifiers: NSEvent.ModifierFlags = [], onRow: Bool = true, startsGroup: Bool = false, destructive: Bool = false,
-            icon: LineIcon? = nil, busy: String? = nil, enabled: @escaping @MainActor () -> Bool = { true }, run: @escaping @MainActor () -> Void
+            icon: LineIcon? = nil, busy: String? = nil, named: (@MainActor () -> String)? = nil, enabled: @escaping @MainActor () -> Bool = { true },
+            run: @escaping @MainActor () -> Void
         ) {
             self.title = title
             self.key = key
@@ -42,6 +46,7 @@ public final class SailList: NSTableView, NSTableViewDataSource, NSTableViewDele
             self.destructive = destructive
             self.icon = icon
             self.busy = busy
+            self.named = named
             self.enabled = enabled
             self.run = run
         }

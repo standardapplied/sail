@@ -75,7 +75,9 @@ package final class RowMenu: NSMenu, NSMenuDelegate {
 
     private func paint(highlighted: NSMenuItem?) {
         for item in items {
-            guard let action = (item.representedObject as? Run)?.action, action.destructive else { continue }
+            guard let action = (item.representedObject as? Run)?.action else { continue }
+            if let named = action.named { item.title = named() }
+            guard action.destructive else { continue }
             let colour = !action.enabled() ? NSColor.disabledControlTextColor : item === highlighted ? NSColor.selectedMenuItemTextColor : ink
             item.attributedTitle = NSAttributedString(string: action.title, attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: colour])
         }
