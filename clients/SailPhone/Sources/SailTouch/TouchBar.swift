@@ -115,6 +115,14 @@ public final class BarTitle: UIControl {
     }
 }
 
+/// A sheet that says when it has gone from the screen, however it went: by its own button, or
+/// swiped away. A swipe let go before the sheet went says nothing. The system tells whoever is
+/// under a sheet nothing of this.
+@MainActor
+public protocol PartingSheet: UIViewController {
+    var onGone: @MainActor () -> Void { get set }
+}
+
 /// The system's sheet in the Sail look: it rises to half the screen or all of it, shows its grabber
 /// and goes with a swipe down; what is in it is the kit's.
 @MainActor

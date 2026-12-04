@@ -56,14 +56,13 @@ extension Drive {
         await until("locked it holds for every key until tapped again; delete and Esc are their keys") { self.typedBytes(door, since: start) == Array("tus\r".utf8) + [0x03, 0x04, 0x0C, 0x6C, 0x7F, 0x1B] && row.control == .off }
         try await arrows(up, on: view, by: door)
         try await composed(view, by: door)
-        let asked = door.resizes(of: Planes.terminal).count, keyboard = KeyboardNotices()
-        keyboard.listen()
-        try await pasted(screen, by: door)
+        let asked = door.resizes(of: Planes.terminal).count, keyboard = KeyboardNotices(over: screen)
+        try await pasted(screen, by: door, noting: keyboard)
         await until("after the sheets its cells end on the keyboard as before") { view.grid == above && abs(view.frame.maxY - screen.view.keyboardLayoutGuide.layoutFrame.minY) < 0.5 }
-        await until("and they follow the keyboard's guide again, once the system said the keyboard was back") { screen.view.constraints.contains { $0.firstItem === view && $0.secondItem === screen.view.keyboardLayoutGuide } }
-        print("drive: measured the keyboard over the two paste sheets: \(keyboard.heard.joined(separator: ", "))")
         await settle()
         check("and the sheets told the runner no size", Self.told(door, since: asked, from: above).isEmpty, "\(door.resizes(of: Planes.terminal).dropFirst(asked))")
+        await followed(screen, from: above, by: door, noting: keyboard)
+        check("whenever the keyboard said anything of itself with nothing over the terminal, or a sheet was seen gone, the cells ended on the keyboard", keyboard.astray.isEmpty, "\(keyboard.astray.count) times they did not, of: \(keyboard.heard.joined(separator: "; "))")
         let scrolled = door.resizes(of: Planes.terminal).count, line = Double(view.metrics.height) / view.metrics.scale
         view.finger.contentOffset.y -= 2.5 * line
         await settle()
@@ -108,22 +107,44 @@ extension Drive {
         await until("committed, it is sent once") { self.typedBytes(door, since: start) == Array("日本".utf8) && view.markedTextRange == nil }
     }
 
+    /// The keyboard moves after the sheets, as it does under a phone turned on its side: the cells
+    /// end on it wherever it goes, and where they did once it is back.
+    private func followed(_ screen: TerminalScreen, from above: GridSize?, by door: FakeRunnerDoor, noting keyboard: KeyboardNotices) async {
+        let view = screen.terminal
+        let onTheKeyboard = { () -> Bool in
+            let guide = screen.view.keyboardLayoutGuide.layoutFrame
+            return view.isFirstResponder && screen.view.safeAreaLayoutGuide.layoutFrame.maxY - guide.minY > Look.touchTarget && abs(view.frame.maxY - guide.minY) < 0.5
+        }
+        window.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+        await until("after the sheets the phone is turned on its side, its keyboard up") { self.window.bounds.width > self.window.bounds.height }
+        await until("and the cells end on the keyboard where it is now, in the rows left over it") { onTheKeyboard() && (view.grid?.rows ?? .max) < (above?.rows ?? 0) && view.isDrawnInFull }
+        keyboard.mark("on its side")
+        window.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait))
+        await until("upright again they end on the keyboard as before the sheets") { self.window.bounds.width < self.window.bounds.height && onTheKeyboard() && view.grid == above }
+        await until("and the runner holds the size it had") { door.resizes(of: Planes.terminal).last == above.map(Self.gridSize) }
+        keyboard.mark("upright")
+    }
+
     /// A paste that would run is asked first on a sheet, in the Mac's words, and sent as the
     /// answer says; into a program that asked for pastes it is bracketed and nothing is asked.
-    private func pasted(_ screen: TerminalScreen, by door: FakeRunnerDoor) async throws {
+    private func pasted(_ screen: TerminalScreen, by door: FakeRunnerDoor, noting keyboard: KeyboardNotices) async throws {
         let view = screen.terminal, start = door.typed(into: Planes.terminal).count, commands = "cd /srv\nmake\n"
         view.paste(text: commands)
         await until("a paste of two lines into a shell is asked first") { screen.asks?.viewIfLoaded?.window != nil }
         guard let asks = screen.asks else { return }
         check("in the Mac's words, with Paste and Cancel", asks.text == [PasteQuestion(lines: 2).question, PasteQuestion.detail, PasteQuestion.action, AskSheet.cancel] && typedBytes(door, since: start).isEmpty, "\(asks.text)")
         try await shot("terminal-paste-asks")
+        keyboard.mark("Cancel")
         tap(asks.cancel)
         await until("cancelled, the sheet goes and nothing was sent") { screen.presentedViewController == nil && self.typedBytes(door, since: start).isEmpty }
+        keyboard.mark("seen gone")
         view.paste(text: commands)
         await until("asked again") { screen.asks?.viewIfLoaded?.window != nil && screen.asks !== asks }
         guard let again = screen.asks else { return }
+        keyboard.mark("Paste")
         tap(again.confirm)
         await until("confirmed, each line is sent once") { self.typedBytes(door, since: start) == Array("cd /srv\rmake\r".utf8) && screen.presentedViewController == nil }
+        keyboard.mark("seen gone")
         door.print(Planes.terminal, "\u{1b}[?2004hvim>")
         await until("a program that asks for pastes is in front") { view.visibleText.contains("vim>") }
         view.paste(text: commands)
@@ -186,21 +207,38 @@ extension Drive {
     }
 }
 
-/// The keyboard's goings and comings, as the system tells them, in order.
+/// The keyboard's goings and comings over `screen`, as the system tells them, in order, each with
+/// how the screen stood, laid out, when it was told: what was over it, where the keys went, where
+/// the keyboard's guide began and where the cells ended. A terminal that holds the keys with
+/// nothing over it ends on the keyboard at every one of them: one where it did not is `astray`.
 @MainActor
 private final class KeyboardNotices: NSObject {
     private(set) var heard: [String] = []
+    private(set) var astray: [String] = []
+    private let screen: TerminalScreen
+    private static let names: [Notification.Name: String] = [
+        UIResponder.keyboardWillShowNotification: "coming", UIResponder.keyboardDidShowNotification: "came",
+        UIResponder.keyboardWillHideNotification: "going", UIResponder.keyboardDidHideNotification: "went",
+    ]
 
-    func listen() {
-        NotificationCenter.default.addObserver(self, selector: #selector(went), name: UIResponder.keyboardWillHideNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(came), name: UIResponder.keyboardDidShowNotification, object: nil)
+    init(over screen: TerminalScreen) {
+        self.screen = screen
+        super.init()
+        Self.names.keys.forEach { NotificationCenter.default.addObserver(self, selector: #selector(told), name: $0, object: nil) }
     }
 
-    @objc private func went() {
-        heard.append("went")
+    @objc private func told(_ notice: Notification) {
+        mark(Self.names[notice.name] ?? notice.name.rawValue)
     }
 
-    @objc private func came() {
-        heard.append("came")
+    /// `what` happened, with how the screen stands now.
+    func mark(_ what: String) {
+        screen.view.layoutIfNeeded()
+        let over = screen.presentedViewController, keys = screen.terminal.isFirstResponder
+        let sheet = over.map { $0.isBeingDismissed ? "a sheet leaving" : $0.isBeingPresented ? "a sheet arriving" : "a sheet up" } ?? "nothing over"
+        let guide = screen.view.keyboardLayoutGuide.layoutFrame.minY, cells = screen.terminal.frame.maxY
+        let line = "\(what) (\(sheet), keys \(keys ? "here" : "away"), guide at \(Int(guide)), cells to \(Int(cells)))"
+        heard.append(line)
+        if over == nil, keys, abs(guide - cells) >= 0.5 { astray.append(line) }
     }
 }

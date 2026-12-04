@@ -4,9 +4,10 @@ import UIKit
 /// A sheet asking to confirm an action: the question, what it means, the action and Cancel under
 /// it where the thumb is. Swiped away it is cancelled. It answers once. Shown by ``TouchSheet``.
 @MainActor
-public final class AskSheet: UIViewController {
+public final class AskSheet: UIViewController, PartingSheet {
     public static let cancel = "Cancel"
 
+    public var onGone: @MainActor () -> Void = {}
     public let confirm: TouchButton
     public let cancel: TouchButton
     private let question: UILabel
@@ -52,6 +53,7 @@ public final class AskSheet: UIViewController {
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         give(false)
+        onGone()
     }
 
     private func give(_ confirmed: Bool) {

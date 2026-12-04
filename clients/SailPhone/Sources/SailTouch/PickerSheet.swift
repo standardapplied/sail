@@ -6,10 +6,11 @@ import UIKit
 /// as what it lists, to the whole screen where that is more, and goes with a swipe down, or once
 /// a row is chosen.
 @MainActor
-public final class PickerSheet: UIViewController {
+public final class PickerSheet: UIViewController, PartingSheet {
     public let list: TouchList
     /// The row at this place was chosen, and the sheet has gone.
     public var onPick: @MainActor (Int) -> Void = { _ in }
+    public var onGone: @MainActor () -> Void = {}
 
     private let heading: UILabel
     private let type: TouchType
@@ -48,6 +49,11 @@ public final class PickerSheet: UIViewController {
         let listed = Array(made.dropLast(apart)), acts = Array(made.suffix(apart))
         list.show([TouchList.Group(rows: listed, words: words)] + (acts.isEmpty ? [] : [TouchList.Group(rows: acts)]))
         viewIfLoaded?.setNeedsLayout()
+    }
+
+    override public func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        onGone()
     }
 
     /// The pick is told once the sheet has gone, so what it opens is not put under a sheet on

@@ -117,9 +117,8 @@ public final class TerminalScreen: UIViewController {
         heading.addAction(UIAction { [unowned self] _ in onSwitch() }, for: .touchUpInside)
         terminal.onEvent = { [weak self] event in self?.handle(event) }
         terminal.onTap = { [weak self] in self?.tapped() }
-        terminal.onKeys = { [weak self] in self?.ride($0) }
+        terminal.onKeys = { [weak self] _ in self?.settle() }
         terminal.confirmPaste = { [weak self] question, answer in self?.ask(question, answer) ?? answer(false) }
-        NotificationCenter.default.addObserver(self, selector: #selector(keyboardCame), name: UIResponder.keyboardDidShowNotification, object: nil)
         registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (screen: TerminalScreen, _) in
             screen.terminal.recolour(screen.traitCollection.look.palette)
         }
@@ -221,30 +220,33 @@ public final class TerminalScreen: UIViewController {
         view.setNeedsLayout()
     }
 
-    /// While the terminal holds the keys its cells end on the keyboard; without them they end at
-    /// the safe area, whatever the keyboard's guide says of a keyboard that has gone.
-    private func ride(_ keys: Bool) {
-        end(on: keys ? riding : resting)
-    }
-
-    /// Something goes over the screen (a sheet that asks, the workspace's sessions): the system
-    /// takes the keyboard from under a terminal that holds the keys for as long as it is up, and
-    /// gives it back after. The cells keep where they end until it is back, so the program
-    /// hears no size for a question.
+    /// A sheet goes over the screen (one that asks, the workspace's sessions): the system takes
+    /// the keyboard from under a terminal that holds the keys for as long as it is up, and gives
+    /// it back as it leaves. The cells are held from this moment, before the system touches the
+    /// keyboard, until the sheet says it has gone, so the program hears no size for a question.
     override public func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
-        if riding.isActive {
-            kept.constant = terminal.frame.maxY
-            end(on: kept)
+        if let sheet = viewControllerToPresent as? any PartingSheet {
+            sheet.onGone = { [weak self, weak viewControllerToPresent] in self?.settle(without: viewControllerToPresent) }
+            if terminal.holdsKeys { end(on: .held) }
         }
         super.present(viewControllerToPresent, animated: flag, completion: completion)
     }
 
-    @objc private func keyboardCame() {
-        guard kept.isActive, presentedViewController == nil else { return }
-        end(on: riding)
+    /// The keys came or left, or the sheet `gone` has gone: the cells end where the screen as it
+    /// stands now says. A sheet that has just gone may still be named as over the screen.
+    private func settle(without gone: UIViewController? = nil) {
+        let over = presentedViewController
+        end(on: CellsFoot(keys: terminal.holdsKeys, covered: over != nil && over !== gone))
     }
 
-    private func end(on next: NSLayoutConstraint) {
+    private func end(on foot: CellsFoot) {
+        let next = switch foot {
+        case .screen: resting
+        case .keyboard: riding
+        case .held: kept
+        }
+        guard !next.isActive else { return }
+        if next === kept { kept.constant = terminal.frame.maxY }
         NSLayoutConstraint.deactivate([resting, riding, kept].filter { $0 !== next })
         next.isActive = true
         view.setNeedsLayout()
