@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Proves ci/crash-reports with a home of its own: a report written two seconds after it is asked
+# is named within its wait, and not without one; a report older than the stamp is never named; no
+# report is said as nothing once the wait is up; a stamp that is no file is refused. Then, on
+# macOS, it says how long this machine takes to write the report of a process ended by signal 11,
+# or that it writes none: then a suite's crash will not name its frame here.
+set -euo pipefail
+
+reports="$(dirname "$0")/crash-reports"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+home=$work/home/Library/Logs/DiagnosticReports
+mkdir -p "$home"
+
+fail() { echo "ci/crash-reports-check: $1" >&2; exit 1; }
+asked() { HOME=$work/home "$reports" "$@"; }
+
+: > "$home/old-2026-12-04.ips"
+touch -t 202612040000 "$home/old-2026-12-04.ips"
+: > "$work/stamp"
+touch -t 202612040001 "$work/stamp"
+[[ -z $(asked "$work/stamp") ]] || fail "a report older than the stamp was named"
+began=$SECONDS
+[[ -z $(asked "$work/stamp" 1) ]] || fail "a report was named where none was written"
+(( SECONDS - began >= 1 && SECONDS - began < 10 )) || fail "a wait of 1 s for no report took $((SECONDS - began)) s"
+( sleep 2; : > "$home/xctest-2026-12-04-150718.ips" ) &
+[[ -z $(asked "$work/stamp") ]] || fail "a report not yet written was named"
+[[ $(asked "$work/stamp" 30) == "$home/xctest-2026-12-04-150718.ips" ]] || fail "a report written 2 s after it was asked for was not named within 30 s"
+wait
+if asked "$work/none" > /dev/null 2>&1; then fail "a stamp that is no file was not refused"; fi
+if asked "$work/stamp" soon > /dev/null 2>&1; then fail "a wait that is no number of seconds was not refused"; fi
+echo "ci/crash-reports-check: ci/crash-reports named the report written late, and no other, as it must"
+
+[[ $(uname) == Darwin ]] || exit 0
+: > "$work/real"
+# In a shell of its own, so the line a shell says of a child a signal ended is not in the lane's log.
+bash -c 'perl -e "unpack(q(p), pack(q(Q), 1))"; exit $?' > /dev/null 2>&1 || ended=$?
+began=$SECONDS
+written=$("$reports" "$work/real" 60)
+if [[ -n $written ]]; then
+  echo "ci/crash-reports-check: a process ended here by signal $((${ended:-128} - 128)) had its report in $((SECONDS - began)) s: $(paste -sd ' ' - <<< "$written")"
+else
+  echo "ci/crash-reports-check: a process ended here by signal $((${ended:-128} - 128)) had no report within 60 s: a suite's crash will not name its frame on this machine"
+fi
