@@ -4,7 +4,8 @@ import SailLook
 /// The one way to choose a value from a list: menu rows under their eyebrows in the floating box,
 /// hung on its ``side`` of what opened it where all of it shows there, else on the other where all of it shows
 /// there, else on the roomier, its leading edge on the opener's, never past its window's edges and
-/// never taller than the room there: past that it scrolls. A button that opened it is
+/// never taller than the room there or than its first ten rows (``PickerList/restingHeight``):
+/// past that it scrolls, the row in force in sight as it opens. A button that opened it is
 /// shown pressed while it is open. ↑ ↓ and Tab move, Return or Space chooses, Escape closes, and
 /// the keys go back where they were; a list a field opens as it is typed in leaves the keys with
 /// the field, which hands it the keys that are the list's. It closes on a choice, a click outside
@@ -88,10 +89,12 @@ package final class Picker: NSObject {
         if isOpen, self.anchor !== anchor { shut() }
         self.trailing = trailing
         list.userInterfaceLayoutDirection = anchor.userInterfaceLayoutDirection
-        if !isOpen || items != list.items { list.show(items, highlightingOne: withKeys) }
+        let listed = !isOpen || items != list.items
+        if listed { list.show(items, highlightingOne: withKeys) }
         guard let box = box(by: anchor, in: window) else { return close() }
         self.anchor = anchor
         self.onChoose = onChoose
+        defer { if listed { list.reveal() } }
         guard !isOpen else { return popover.place(box) }
         (anchor as? SailButton)?.held = true
         popover.open(over: window, anchor: anchor, at: box, withKeys: withKeys, takingKeys: takingKeys)
@@ -166,7 +169,7 @@ package final class Picker: NSObject {
         let opener = own.convertToScreen(anchor.convert(anchor.alignmentRect(forFrame: anchor.bounds), to: nil))
         let within = window.convertToScreen(window.contentLayoutRect).insetBy(dx: Self.margin, dy: Self.margin)
         let over = Double(within.maxY - opener.maxY) - Self.gap, under = Double(opener.minY - within.minY) - Self.gap
-        guard let (hung, height) = Self.hang(list.contentHeight + 2 * Popover.padding, preferring: side, over: over, under: under) else { return nil }
+        guard let (hung, height) = Self.hang(list.restingHeight + 2 * Popover.padding, preferring: side, over: over, under: under) else { return nil }
         let fitting = width ?? min(max(list.fittingWidth + 2 * Popover.padding, Self.least), Self.most)
         let width = min(fitting, Double(within.width))
         let fromTheRight = (anchor.userInterfaceLayoutDirection == .rightToLeft) != trailing
@@ -275,6 +278,14 @@ package final class PickerList: NSView {
     package private(set) var highlighted: Int?
     /// The height that shows every row.
     package private(set) var contentHeight = 0.0
+    /// The most height it is given, whatever the room: down to the foot of its tenth row, with
+    /// the eyebrows and dividers over them, so at rest it ends on a row's edge and never runs the
+    /// height of its window; all of it where it has no more rows.
+    package var restingHeight: Double {
+        guard rows.count > MenuMeasure.mostRows else { return contentHeight }
+        let last = rows[MenuMeasure.mostRows - 1]
+        return Double(last.frame.minY) + last.height
+    }
     package let scroll: QuietScrollView
     /// Over the rows, as tall as it fits: who a menu is for. Read as the rows are listed.
     package var top: NSView?
@@ -437,8 +448,14 @@ package final class PickerList: NSView {
         let at = highlighted.flatMap { stops.firstIndex(of: $0) } ?? (by > 0 ? -1 : stops.count)
         let next = stops[(at + by + stops.count) % stops.count]
         highlight(next)
-        guard let shown = highlightedElement?.frame else { return }
-        document.scrollToVisible(next == stops.first ? NSRect(x: 0, y: 0, width: 1, height: shown.maxY) : shown)
+        reveal()
+    }
+
+    /// What is highlighted scrolled into sight, the first stop with all that is over it; nothing
+    /// highlighted, the list's top.
+    func reveal() {
+        let shown = highlightedElement?.frame ?? .zero
+        document.scrollToVisible(highlighted == nil || highlighted == stops.first ? NSRect(x: 0, y: 0, width: 1, height: max(1, Double(shown.maxY))) : shown)
     }
 
     /// The control stepped, while the keys are on it.

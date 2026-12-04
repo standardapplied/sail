@@ -393,11 +393,13 @@ public enum CheckBoxSize {
 /// a control among the rows end this far inside it; with a popover's 4 pt padding that is 14 pt
 /// from the box's edge. `cap`: a row's key hint's box, 16 pt in a 28 pt row. `twoLine`: a two-line
 /// row's title's middle and where the line under it starts. `head` and `divider`: an eyebrow's
-/// row, and a hairline with 4 pt over and under it.
+/// row, and a hairline with 4 pt over and under it. `mostRows`: the most rows a list of
+/// choices shows at once, whole, under the eyebrows and dividers over them; a longer one scrolls.
 public enum MenuMeasure {
     public static let systemPadding = 5.0, edge = 10.0, cap = 16.0
     public static let twoLine = (titleMiddle: 17.0, aboutTop: 28.0)
     public static let head = 24.0, divider = 9.0
+    public static let mostRows = 10
 }
 
 /// The user menu's head, as its mockup measures it: the avatar 10 pt under the menu's top, the name

@@ -206,6 +206,72 @@ extension ControlsTests {
         #expect(hung(preferred: Picker.leastHeight - 1, other: 20) == nil, "it hangs where no row shows")
     }
 
+    /// However much room there is, a list shows its first ten rows at most and scrolls past that:
+    /// 29 skills show ten whole rows, 4 pt over the field they were typed in, which keeps the
+    /// keys; ↓ through them all keeps the highlighted one in sight, and round to the first. Six
+    /// rows show all six. Listed anew it starts at its top; opened by the keys with a value in
+    /// force far down, that row is in sight.
+    @Test func aPickerIsNeverTallerThanTenRows() throws {
+        let stage = try PickerStage(size: NSSize(width: 480, height: 600))
+        defer { stage.shut() }
+        func skills(_ count: Int, inForce: Int? = nil) -> [Picker.Item] {
+            (0 ..< count).map { index in Picker.Item(MenuRow.Content("/skill-\(index)", current: inForce.map { $0 == index })) }
+        }
+        let list = stage.picker.list, sight = { list.scroll.documentVisibleRect.insetBy(dx: 0, dy: -0.5) }
+        stage.picker.open(skills(29), from: stage.anchor, withKeys: true, takingKeys: false) { _ in }
+        let box = stage.picker.popover.frame
+        #expect(near(box.height, 10 * MenuRow.height + 2 * Popover.padding) && near(box.minY, stage.opener.maxY + Picker.gap), "29 rows hang in \(box) over \(stage.opener)")
+        try #require(list.rows.count == 29)
+        #expect(list.rows.filter { sight().contains($0.frame) }.count == 10 && near(list.scroll.documentVisibleRect.minY, 0) && near(list.scroll.documentVisibleRect.maxY, list.rows[9].frame.maxY), "ten whole rows do not show: \(sight())")
+        #expect(stage.fieldHoldsKeys && list.highlighted == 0)
+        for row in 1 ..< 29 {
+            stage.picker.move(1)
+            #expect(list.highlighted == row && sight().contains(list.rows[row].frame), "row \(row) is highlighted out of sight: \(list.rows[row].frame) in \(sight())")
+        }
+        #expect(near(list.scroll.documentVisibleRect.maxY, list.contentHeight) && near(list.scroll.documentVisibleRect.minY, list.rows[19].frame.minY) && stage.fieldHoldsKeys, "at its foot it does not show its last ten rows whole: \(sight())")
+        stage.picker.move(1)
+        #expect(list.highlighted == 0 && near(list.scroll.documentVisibleRect.minY, 0), "↓ past the last row did not go round to the first")
+        stage.picker.move(-1)
+        stage.picker.open(skills(28), from: stage.anchor, withKeys: true, takingKeys: false) { _ in }
+        #expect(list.highlighted == 0 && near(list.scroll.documentVisibleRect.minY, 0), "listed anew it starts \(list.scroll.documentVisibleRect.minY) pt down")
+        stage.picker.open(skills(6), from: stage.anchor, withKeys: true, takingKeys: false) { _ in }
+        #expect(near(stage.picker.popover.frame.height, 6 * MenuRow.height + 2 * Popover.padding) && list.rows.allSatisfy { sight().contains($0.frame) }, "six rows hang in \(stage.picker.popover.frame)")
+        stage.picker.close()
+        stage.picker.open(skills(29, inForce: 20), from: stage.anchor, withKeys: true) { _ in }
+        #expect(list.highlighted == 20 && sight().contains(list.rows[20].frame) && near(stage.picker.popover.frame.height, 10 * MenuRow.height + 2 * Popover.padding), "the row in force opens out of sight: \(list.rows[20].frame) in \(sight())")
+        stage.picker.close()
+        stage.picker.open(skills(29, inForce: 20), from: stage.anchor, withKeys: false) { _ in }
+        #expect(list.highlighted == nil && near(list.scroll.documentVisibleRect.minY, 0), "opened by the pointer it starts \(list.scroll.documentVisibleRect.minY) pt down")
+    }
+
+    /// The ten rows are rows of choices, whatever their height, and what stands over them is
+    /// added: at rest a list ends on its tenth row's foot, under two eyebrows or with a line
+    /// under each title, never part way down a row.
+    @Test func aPickerAtRestEndsOnItsTenthRowsFoot() throws {
+        let stage = try PickerStage(size: NSSize(width: 480, height: 600))
+        defer { stage.shut() }
+        let list = stage.picker.list
+        stage.picker.open(Self.commands(29), from: stage.anchor, withKeys: true, takingKeys: false) { _ in }
+        try #require(list.rows.count == 29)
+        let shown = list.scroll.documentVisibleRect
+        #expect(near(stage.picker.popover.frame.height, 2 * PickerList.head + 10 * MenuRow.height + 2 * Popover.padding) && near(shown.minY, 0) && near(shown.maxY, list.rows[9].frame.maxY), "under its eyebrows it shows \(shown), its tenth row at \(list.rows[9].frame)")
+        let twoLine = (0 ..< 12).map { Picker.Item(MenuRow.Content("Mode \($0)", about: "What it does.")) }
+        stage.picker.open(twoLine, from: stage.anchor, withKeys: true, takingKeys: false) { _ in }
+        try #require(list.rows.count == 12)
+        let lines = list.scroll.documentVisibleRect
+        #expect(near(stage.picker.popover.frame.height, 10 * MenuRow.twoLine + 2 * Popover.padding) && near(lines.maxY, list.rows[9].frame.maxY), "ten two-line rows show \(lines), the tenth at \(list.rows[9].frame)")
+    }
+
+    /// The ten rows are what a side has to show: with less room over its opener and room for
+    /// them under it, a long list hangs under, ten rows tall.
+    @Test func aLongPickerHangsWhereItsTenRowsShow() throws {
+        let stage = try PickerStage(at: NSRect(x: 40, y: 380, width: 80, height: 20), size: NSSize(width: 480, height: 600))
+        defer { stage.shut() }
+        stage.picker.open(Self.commands(29), from: stage.anchor, withKeys: false) { _ in }
+        let box = stage.picker.popover.frame
+        #expect(near(box.maxY, stage.opener.minY - Picker.gap) && near(box.height, 2 * PickerList.head + 10 * MenuRow.height + 2 * Popover.padding), "the box \(box) is not ten rows under \(stage.opener)")
+    }
+
     /// In a list that stays on its page the value in force is the place: on the chosen fill, its
     /// tile and check in ink, whatever the pointer is over. Another row under the pointer is on
     /// the hover fill, its tile quiet and with no check. By pixels the two differ from each other

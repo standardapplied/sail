@@ -1013,8 +1013,8 @@ struct Step: Decodable {
     /// to right again after.
     var chatModelMenuRightToLeftShot: String?
     /// The chat in front's / list shot in both looks with ↓ pressed down to its last row, which is
-    /// highlighted and in sight, the keys still in the composer's field; one more ↓ goes round to
-    /// its first row.
+    /// highlighted and in sight in a list as tall as its first ten rows, the keys still in the composer's
+    /// field; one more ↓ goes round to its first row.
     var chatSkillsScrolledShot: String?
     /// The pointer resting on the middle of the chat in front's Jump to Latest over a choice, read
     /// by every control in the conversation as a click there reaches it: the pill lit, the choice
