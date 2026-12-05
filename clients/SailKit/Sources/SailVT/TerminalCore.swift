@@ -275,8 +275,26 @@ final class TerminalCore {
 
     func selectedText() -> String? {
         var selection = GhosttySelection()
-        guard ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS,
-              let formatter = try? Owned.make("ghostty_formatter_terminal_new", {
+        guard ghostty_terminal_get(handle, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS else { return nil }
+        return text(of: selection)
+    }
+
+    /// The text of the line that row `y` of the viewport is part of, its wrapped rows joined, from
+    /// its first row however far into the scrollback; nil where the scrollback no longer holds that
+    /// row, since half a line is not the line. The selection is untouched.
+    func line(at y: Int) -> String? {
+        guard var line = extent(CellPoint(x: 0, y: y), line: true) else { return nil }
+        var row: GhosttyRow = 0
+        var continues = true
+        guard ghostty_grid_ref_row(&line.start, &row) == GHOSTTY_SUCCESS,
+              ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP_CONTINUATION, &continues) == GHOSTTY_SUCCESS, !continues
+        else { return nil }
+        return text(of: line)
+    }
+
+    private func text(of selection: GhosttySelection) -> String? {
+        var selection = selection
+        guard let formatter = try? Owned.make("ghostty_formatter_terminal_new", {
                   ghostty_formatter_terminal_new(nil, $0, handle)
               }, release: { ghostty_formatter_free($0) })
         else { return nil }
