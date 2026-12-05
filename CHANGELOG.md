@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.82.0
+
+- **Each release publishes the Mac app.** A release now carries `Sail-<version>.zip`, the app built from the tagged commit, signed with Developer ID and notarized, and its `.sha256` beside it; the app's version is the release's. A release whose run has no signing secrets fails instead of publishing an unsigned app, and the release waits for the app, so the binaries and the app ship together.
+- **The Mac app follows its server's release.** A Sail app installed from a release learns the version of the control plane it is signed in to (`whoami` now says `version`); when that differs, newer or older, it fetches that release's `Sail-<version>.zip` from GitHub over HTTPS, keeps it only when it matches the release's SHA-256, is a build of that release and is signed with Developer ID by the running app's own team, and stages it beside the app. A quiet toast says "Sail 0.81.0 is ready", "It opens next time Sail starts.", with Restart; ignored or closed, the new app takes the old one's place, in one swap, when Sail quits. A build that is no release (CI's, a person's own, an ad hoc signature) never updates itself; a release not published yet, a lost connection or a bad signature is logged with sizes only and tried again at the next check.
+
 ## 0.81.0
 
 - **The installer rides out a short outage of the release host.** `install.sh` retries every download through any failure that may pass (a refused or dropped connection, an HTTP 408, 429, 500, 502, 503 or 504, a cut or stalled transfer) with growing waits for about a minute, where it gave up after 12 s, never retried a dropped connection and could wait for ever on a host that stopped sending. A release with no checksum is refused at once as that; a checksum it could not download is refused naming its URL and curl's reason, instead of "Checksum not available"; a checksum that is not a SHA-256 (a sign-in page) is refused in one sentence. A version argument that is not a version is refused before anything is fetched. The fleet's own fetch of the installer retries too, into a file it then runs.
