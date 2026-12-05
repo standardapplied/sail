@@ -154,7 +154,7 @@ import Testing
         sheet.named("harbor")
         #expect(sheet.agentsUnlisted == "Sail could not list the agents: Sail cannot reach the control plane at sail.example.com." && !sheet.creates && sheet.send() == nil)
         sheet.agentsListed(WorkspacesModelTests.answer(.knownAgents, "agents"), at: "sail.example.com")
-        #expect(sheet.agentsUnlisted == nil && sheet.agents.map(\.name) == ["claude-code", "codex"] && sheet.agents.allSatisfy(\.checked) && sheet.creates)
+        #expect(sheet.agentsUnlisted == nil && sheet.agents.map(\.name) == ["claude-code", "codex", "antigravity"] && sheet.agents.allSatisfy(\.checked) && sheet.creates)
     }
 
     /// A taken name: the server's sentence under NAME with its remedy in words, nothing over the

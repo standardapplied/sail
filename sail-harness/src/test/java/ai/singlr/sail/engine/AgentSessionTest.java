@@ -930,7 +930,7 @@ class AgentSessionTest {
                 + RUN_UNIT.unitName()));
     assertFalse(joined.contains("SAIL_RUN_CREDENTIAL"), "no credential is named on the host");
     assertTrue(joined.contains("claude --print"));
-    assertTrue(joined.contains("--settings " + CLAUDE_CODE.hooks().path()));
+    assertTrue(joined.contains("--settings " + CLAUDE_CODE.hooks().orElseThrow().path()));
     assertTrue(cmd.contains(RUN_UNIT.logPath()));
     assertTrue(cmd.contains(RUN_UNIT.pidPath()));
     assertTrue(joined.contains(RUN_UNIT.taskPath()));
@@ -1335,7 +1335,7 @@ class AgentSessionTest {
     assertTrue(
         joined.contains(
             "claude --print --output-format stream-json --verbose --settings "
-                + CLAUDE_CODE.hooks().path()
+                + CLAUDE_CODE.hooks().orElseThrow().path()
                 + " --dangerously-skip-permissions"));
   }
 
@@ -1517,7 +1517,7 @@ class AgentSessionTest {
     assertTrue(cmd.contains("acme"));
     var joined = String.join(" ", cmd);
     assertTrue(joined.contains("claude --print"));
-    assertTrue(joined.contains("--settings " + CLAUDE_CODE.hooks().path()));
+    assertTrue(joined.contains("--settings " + CLAUDE_CODE.hooks().orElseThrow().path()));
     assertTrue(joined.contains("agent-task.txt"));
     var expected = new ArrayList<>(AS_DEV);
     expected.addAll(

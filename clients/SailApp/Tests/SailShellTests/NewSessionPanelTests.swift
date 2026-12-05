@@ -470,10 +470,10 @@ import Testing
         view.layoutSubtreeIfNeeded()
         let panel = try await Self.open("dock", in: view)
         let shown = panel.view
-        #expect(shown.rows.map(\.content.title) == ["Claude Code", "Codex CLI", "Shell"])
-        #expect(shown.rows.map(\.content.about) == ["Your Claude account", "Your ChatGPT account", "A terminal in dock, no agent"])
+        #expect(shown.rows.map(\.content.title) == ["Claude Code", "Codex CLI", "Antigravity CLI", "Shell"])
+        #expect(shown.rows.map(\.content.about) == ["Your Claude account", "Your ChatGPT account", "Not installed in harbor", "A terminal in dock, no agent"])
         #expect(shown.rows.allSatisfy { near($0.frame.height, NewSessionView.row) && near($0.frame.width, shown.rows[0].frame.width) }, "the rows are not equal")
-        #expect(shown.rows.map(\.chosen) == [true, false, false])
+        #expect(shown.rows.map(\.chosen) == [true, false, false, false])
         #expect(shown.words.first == "New session in dock")
         #expect(shown.modes?.title == "Claude Code's own" && shown.signIn?.title == "Your Claude account")
         let order = try ["Shell", "CLAUDE CODE", "Mode", "Claude Code's own", "Uses Claude Code's default mode.", "Sign in", "Already signed in.", "Start Claude Code"].map { said in
@@ -499,7 +499,7 @@ import Testing
         defer { window.orderOut(nil) }
         let panel = try await Self.open("dock", in: view)
         try Self.press(try Self.down(), in: window)
-        #expect(panel.view.rows.map(\.chosen) == [false, true, false] && panel.view.modes == nil)
+        #expect(panel.view.rows.map(\.chosen) == [false, true, false, false] && panel.view.modes == nil)
         #expect(panel.view.modeValue?.stringValue == "Full access", "Codex's one mode is not said: \(panel.view.words)")
         #expect(!WorkspacesViewTests.found(NSButton.self, in: panel.view).contains { $0.title == "Full access" }, "a harness of one mode shows it as a button")
         let value = try #require(panel.view.modeValue), signIn = try #require(panel.view.signIn)
@@ -513,11 +513,11 @@ import Testing
         try Self.press(try Self.key(46, "m", .command), in: window)
         #expect(!panel.view.picker.isOpen, "⌘M listed modes for a harness of one mode")
         #expect(panel.view.words.contains(NewSessionWords.hint(.rows, modes: false)) && !panel.view.words.contains(NewSessionWords.hint(.rows, modes: true)), "⌘M is named where it opens nothing")
-        for _ in 0 ..< 3 { try Self.press(try Self.down(), in: window) }
-        #expect(panel.view.rows.map(\.chosen) == [false, false, true], "↓ went past the Shell")
+        for _ in 0 ..< 4 { try Self.press(try Self.down(), in: window) }
+        #expect(panel.view.rows.map(\.chosen) == [false, false, false, true], "↓ went past the Shell")
         #expect(panel.view.words.contains(NewSessionWords.hint(.rows, modes: false)) && !panel.view.words.contains(NewSessionWords.hint(.rows, modes: true)), "⌘M is named on the Shell")
-        for _ in 0 ..< 4 { try Self.press(try Self.up(), in: window) }
-        #expect(panel.view.rows.map(\.chosen) == [true, false, false], "↑ went past the first")
+        for _ in 0 ..< 5 { try Self.press(try Self.up(), in: window) }
+        #expect(panel.view.rows.map(\.chosen) == [true, false, false, false], "↑ went past the first")
         try Self.press(try Self.key(46, "m", .command), in: window)
         let picker = panel.view.picker, keys = window.firstResponder
         try #require(picker.isOpen && picker.anchor === panel.view.modes, "⌘M listed no modes")
@@ -528,7 +528,7 @@ import Testing
         #expect(panel.view.listed == ["Claude Code's own", "Manual", "Accept edits", "Plan", "Auto", "Don't ask", "Bypass permissions"])
         #expect(picker.list.highlighted == 0 && window.firstResponder === keys, "opened by the keys, the mode in force is not highlighted, or the keys left the panel")
         try Self.press(try Self.down(), in: window)
-        #expect(picker.list.highlighted == 1 && panel.view.rows.map(\.chosen) == [true, false, false], "↓ under the open modes moved the kinds")
+        #expect(picker.list.highlighted == 1 && panel.view.rows.map(\.chosen) == [true, false, false, false], "↓ under the open modes moved the kinds")
         try Self.press(try Self.key(53, "\u{1B}"), in: window)
         #expect(!picker.isOpen && panel.isOpen && panel.view.modes?.title == "Claude Code's own" && panel.view.modes?.held == false, "Escape under the modes did not close them alone")
         try Self.press(try Self.key(46, "m", .command), in: window)
@@ -577,14 +577,14 @@ import Testing
         view.newSession.popover.clickedAnywhere(onTheShadow)
         #expect(!view.newSession.isOpen, "a click on its shadow, outside the card, left it open")
         let panel = try await Self.open("dock", in: view)
-        for _ in 0 ..< 2 { try Self.press(try Self.down(), in: window) }
+        for _ in 0 ..< 3 { try Self.press(try Self.down(), in: window) }
         #expect(panel.view.primary?.title == "Open Shell" && panel.view.modes == nil && panel.view.signIn == nil)
         #expect(!panel.view.words.contains { $0 == "Mode" || $0 == "Sign in" }, "the Shell shows options: \(panel.view.words)")
         try Self.press(try Self.returnKey(), in: window)
         #expect(shells == ["harbor dock"] && opened.isEmpty && started == 0, "the Shell started \(shells) and opened \(opened)")
         #expect(view.memory.shellLast, "the Shell opened is not remembered")
         let again = try await Self.open("dock", in: view)
-        #expect(again.view.rows.map(\.chosen) == [false, false, true], "the Shell opened last is not chosen first")
+        #expect(again.view.rows.map(\.chosen) == [false, false, false, true], "the Shell opened last is not chosen first")
         try Self.press(try Self.escape(), in: window)
         view.project.on(.newSession("dock"))
         #expect(await RunnerTabTests.until { view.newSession.isOpen })
@@ -709,17 +709,17 @@ import Testing
             try Self.press(try Self.key(53, "\u{1B}"), in: window)
             #expect(!picker.isOpen && panel.isOpen && panel.signInFocused, "Escape under Sign in's list did not close it alone")
         }
-        #expect(panel.view.rows.map(\.chosen) == [true, false, false], "an arrow moved the rows while Sign in held the keys")
+        #expect(panel.view.rows.map(\.chosen) == [true, false, false, false], "an arrow moved the rows while Sign in held the keys")
         try Self.press(try Self.key(48, "\t", .shift), in: window)
         #expect(!panel.signInFocused && panel.view.signIn?.holdsKeys == false)
         try Self.press(try Self.down(), in: window)
-        #expect(panel.view.rows.map(\.chosen) == [false, true, false] && !picker.isOpen)
+        #expect(panel.view.rows.map(\.chosen) == [false, true, false, false] && !picker.isOpen)
         try Self.press(try Self.key(48, "\t"), in: window)
         try Self.press(try Self.down(), in: window)
         try Self.press(try Self.key(53, "\u{1B}"), in: window)
         try Self.press(try Self.key(48, "\t"), in: window)
-        try Self.press(try Self.down(), in: window)
-        #expect(panel.view.rows.map(\.chosen) == [false, false, true] && !panel.signInFocused)
+        for _ in 0 ..< 2 { try Self.press(try Self.down(), in: window) }
+        #expect(panel.view.rows.map(\.chosen) == [false, false, false, true] && !panel.signInFocused)
         try Self.press(try Self.key(48, "\t"), in: window)
         #expect(!panel.signInFocused, "⇥ focused a Sign in the Shell does not have")
     }
@@ -775,7 +775,7 @@ import Testing
         try Self.press(try Self.down(), in: window)
         #expect(panel.view.warned == nil && !panel.view.words.contains("Runs everything without asking."), "Codex's one mode, which cannot be chosen, warns: \(panel.view.words)")
         #expect(panel.view.modeValue?.accessibilityLabel() == NewSessionWords.mode, "VoiceOver hears a warning with no words under Codex's one mode")
-        try Self.press(try Self.down(), in: window)
+        for _ in 0 ..< 2 { try Self.press(try Self.down(), in: window) }
         #expect(panel.view.rows.first(where: \.chosen)?.content.title == "Tide" && panel.view.warned == nil)
         try Self.mode("Reckless", in: panel)
         #expect(panel.view.warned == "Runs anything without asking.", "a made-up harness's risky mode does not warn")
@@ -890,9 +890,9 @@ import Testing
         let (view, window, _) = try await Self.listed([], also: [eight])
         defer { window.orderOut(nil) }
         let panel = try await Self.open("dock", in: view)
-        #expect(panel.view.rows.count == 9)
-        for _ in 0 ..< 2 { try Self.press(try Self.down(), in: window) }
-        #expect(panel.view.rows.firstIndex(where: \.chosen) == 2 && !panel.view.words.contains { $0.contains("widen") })
+        #expect(panel.view.rows.count == 10)
+        for _ in 0 ..< 3 { try Self.press(try Self.down(), in: window) }
+        #expect(panel.view.rows.firstIndex(where: \.chosen) == 3 && !panel.view.words.contains { $0.contains("widen") })
         let tall = panel.view.height
         try Self.press(try Self.key(31, "o"), in: window)
         try Self.press(try Self.key(35, "p"), in: window)
@@ -906,10 +906,10 @@ import Testing
         try Self.press(try Self.down(), in: window)
         #expect(panel.view.rows.map(\.chosen) == [true], "↓ left the narrowed rows")
         for _ in 0 ..< 4 { try Self.press(try Self.key(51, "\u{7f}"), in: window) }
-        #expect(panel.view.rows.count == 9 && panel.view.rows.firstIndex(where: \.chosen) == 2, "erasing did not choose Pi again, chosen before typing")
+        #expect(panel.view.rows.count == 10 && panel.view.rows.firstIndex(where: \.chosen) == 3, "erasing did not choose Pi again, chosen before typing")
         #expect(panel.view.words.contains(NewSessionWords.hint(.rows, modes: false)), "the foot still says something typed")
         #expect(panel.isOpen && WorkspacesViewTests.footSays(view.project) == ["New"], "typing reached the list or closed the panel")
-        let five = try Exchange("workspace-agents-dock").offering(names.prefix(4).map { Exchange.madeUpOffer($0) })
+        let five = try Exchange("workspace-agents-dock").offering(names.prefix(3).map { Exchange.madeUpOffer($0) })
         let (seven, sevenWindow, _) = try await Self.listed([], also: [five])
         defer { sevenWindow.orderOut(nil) }
         let few = try await Self.open("dock", in: seven)
@@ -948,15 +948,15 @@ import Testing
         defer { window.orderOut(nil) }
         let panel = try await Self.open("dock", in: view)
         let rows = panel.view.rows, look = view.look
-        #expect(rows.map(\.content.title) == ["Claude Code", "Codex CLI", "Pi", "OpenCode", "Gemini CLI", "Shell"])
-        #expect(rows.map(\.content.about) == ["Your Claude account", "Your ChatGPT account", "Your Pi account", "Not installed in harbor", "Your Gemini CLI account", "A terminal in dock, no agent"])
+        #expect(rows.map(\.content.title) == ["Claude Code", "Codex CLI", "Antigravity CLI", "Pi", "Gemini CLI", "Shell"])
+        #expect(rows.map(\.content.about) == ["Your Claude account", "Your ChatGPT account", "Not installed in harbor", "Your Pi account", "Your Gemini CLI account", "A terminal in dock, no agent"])
         let named = { (name: String) in panel.view.rows.first { $0.content.title == name } }
         #expect(rows.allSatisfy { Double($0.frame.height) == MenuRow.twoLine } && rows[0].checkInk == look.text && rows[2].checkInk == nil && rows.map(\.fill) == [look.fillChosen, nil, nil, nil, nil, nil])
         let lettered = rows.dropLast().allSatisfy { if case let .monogram(letters)? = $0.content.lead { !letters.isEmpty } else { false } }
         #expect(lettered && rows.last?.content.lead == .icon(.terminal) && rows.allSatisfy { $0.leadBox?.size == NSSize(width: MenuRow.tile, height: MenuRow.tile) }, "the kinds lead with \(rows.map(\.content.lead))")
-        #expect(rows[0].tilePaint == TilePaint(look: look, chosen: true) && rows[2].tilePaint == TilePaint(look: look), "the chosen kind's tile is \(rows[0].tilePaint)")
-        #expect(rows.map(\.content.dimmed) == [false, false, false, true, false, false] && rows[3].strength == Look.dim)
-        let over = try #require(rows[2].window).convertPoint(toScreen: rows[2].convert(NSPoint(x: rows[2].bounds.midX, y: rows[2].bounds.midY), to: nil))
+        #expect(rows[0].tilePaint == TilePaint(look: look, chosen: true) && rows[3].tilePaint == TilePaint(look: look), "the chosen kind's tile is \(rows[0].tilePaint)")
+        #expect(rows.map(\.content.dimmed) == [false, false, true, false, false, false] && rows[2].strength == Look.dim)
+        let over = try #require(rows[3].window).convertPoint(toScreen: rows[3].convert(NSPoint(x: rows[3].bounds.midX, y: rows[3].bounds.midY), to: nil))
         panel.view.pointer = { panel.popover.panel.convertPoint(fromScreen: over) }
         panel.view.pointed()
         let pi = try #require(named("Pi"))
@@ -964,12 +964,12 @@ import Testing
         #expect(panel.view.rows.filter(\.highlighted).count == 1 && !pi.chosen && rows[0].fill == look.fillChosen, "the pointer took the chosen kind's fill")
         try Self.press(try Self.down(), in: window)
         #expect(named("Pi")?.highlighted == true && named("Pi") !== pi, "the row under the pointer lost its highlight when drawn again")
-        #expect(panel.view.rows.map(\.fill) == [nil, look.fillChosen, look.fillHover, nil, nil, nil] && named("Codex CLI")?.checkInk == look.text, "↓ did not take the chosen fill to Codex CLI: \(panel.view.rows.map(\.fill))")
+        #expect(panel.view.rows.map(\.fill) == [nil, look.fillChosen, nil, look.fillHover, nil, nil] && named("Codex CLI")?.checkInk == look.text, "↓ did not take the chosen fill to Codex CLI: \(panel.view.rows.map(\.fill))")
         panel.view.pointer = { NSPoint(x: -100, y: -100) }
         panel.view.pointed()
         #expect(panel.view.rows.allSatisfy { !$0.highlighted }, "the pointer away from the rows left one highlighted")
-        #expect(named("OpenCode")?.accessibilityPerformPress() == true)
-        #expect(named("OpenCode")?.content.current == true && named("OpenCode")?.content.dimmed == true && panel.view.words.contains("Not installed in harbor"), "the kind that does not start was not chosen: \(panel.view.words)")
+        #expect(named("Antigravity CLI")?.accessibilityPerformPress() == true)
+        #expect(named("Antigravity CLI")?.content.current == true && named("Antigravity CLI")?.content.dimmed == true && panel.view.words.contains("Not installed in harbor"), "the kind that does not start was not chosen: \(panel.view.words)")
     }
 
     /// Someone else's workspace, by ⌥⌘T on its row: no list, the server's sentence and remedy, and
@@ -1148,9 +1148,9 @@ import Testing
         return faults
     }
 
-    @Test(arguments: [3, 7, 9])
+    @Test(arguments: [4, 7, 9])
     func thePanelStaysInThePageAndStillWhateverIsChosen(_ kinds: Int) async throws {
-        let made = ["Pi", "OpenCode", "Gemini CLI", "Aider", "Goose", "Opal"].prefix(kinds - 3).map { Exchange.madeUpOffer($0) }
+        let made = ["Pi", "OpenCode", "Gemini CLI", "Aider", "Goose", "Opal"].prefix(kinds - 4).map { Exchange.madeUpOffer($0) }
         let answer = try Exchange("workspace-agents-dock").offering(Array(made))
         for (width, height) in Self.windows {
             let (view, window) = try await Self.atTheTop(answer, width: width, height: height)
@@ -1228,6 +1228,8 @@ import Testing
         let agents = Exchange(method: "GET", path: "/v1/projects/harbor/workspaces/ws-30/agents", status: 200, body: try Self.wordy(3).body)
         let (view, window, _) = try await Self.listed([], rows: rows, also: [agents], saying: "ws-30")
         defer { window.orderOut(nil) }
+        window.setContentSize(NSSize(width: 1000, height: 700))
+        view.layoutSubtreeIfNeeded()
         let panel = try await Self.open("ws-30", in: view)
         let row = try #require(view.project.rowFrame("ws-30").map { window.convertToScreen($0) }), claude = panel.popover.frame
         #expect(claude.minY >= row.maxY + NewSessionPanel.gap - 0.5, "the panel is \(claude), the row \(row)")
@@ -1422,7 +1424,7 @@ import Testing
 
     /// The page's six kinds: dock's two, then Pi, OpenCode not installed, Gemini CLI and the Shell.
     static func sixKinds() throws -> Exchange {
-        try Exchange("workspace-agents-dock").offering([Exchange.madeUpOffer("Pi"), Exchange.madeUpOffer("OpenCode", unavailable: "Not installed in harbor"), Exchange.madeUpOffer("Gemini CLI")])
+        try Exchange("workspace-agents-dock").offering([Exchange.madeUpOffer("Pi"), Exchange.madeUpOffer("Gemini CLI")])
     }
 
     /// Every scene the panel draws: each harness of dock chosen, a key just stored, dock holding its

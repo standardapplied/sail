@@ -3354,7 +3354,7 @@ for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
   [ $s -le 1 ] || { echo "$f unreadable"; exit 2; }; [ $s -eq 1 ] || held="$held $f"
 done
 [ ! -e /home/dev/.config/gh/hosts.yml ] || held="$held a-gh-login"
-for f in /home/dev/.claude/.credentials.json /home/dev/.claude.json /home/dev/.claude/backups /home/dev/.codex/auth.json; do
+for f in /home/dev/.claude/.credentials.json /home/dev/.claude.json /home/dev/.claude/backups /home/dev/.codex/auth.json /home/dev/.gemini; do
   [ ! -e "$f" ] || held="$held $f"
 done
 [ -z "$held" ] || { echo "the snapshot holds:$held"; exit 1; }'
@@ -3869,6 +3869,7 @@ key_of() {
   case $1 in
     claude-code) echo fleet-anthropic-key ;;
     codex) echo fleet-openai-key ;;
+    antigravity) echo fleet-gemini-key ;;
     *) echo "no key for $1" >&2; return 1 ;;
   esac
 }

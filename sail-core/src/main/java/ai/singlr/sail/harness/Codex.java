@@ -401,17 +401,20 @@ final class Codex implements Harness {
    * already moves on the stop.
    */
   @Override
-  public HookFile hooks() {
-    return new HookFile(
-        HOOKS_PATH,
-        new LinkedHashMap<>(),
-        List.of(
-            new HookFile.Group(
-                "SessionStart", null, List.of(SailHook.SESSION_STARTED, SailHook.SESSION_REPORT)),
-            new HookFile.Group("PreToolUse", null, List.of(SailHook.TOOL_STARTED)),
-            new HookFile.Group(
-                "PostToolUse", null, List.of(SailHook.TOOL_FINISHED, SailHook.ROOM_RELAY)),
-            new HookFile.Group("Stop", null, List.of(SailHook.STOP_GATE))));
+  public Optional<HookFile> hooks() {
+    return Optional.of(
+        new HookFile(
+            HOOKS_PATH,
+            new LinkedHashMap<>(),
+            List.of(
+                new HookFile.Group(
+                    "SessionStart",
+                    null,
+                    List.of(SailHook.SESSION_STARTED, SailHook.SESSION_REPORT)),
+                new HookFile.Group("PreToolUse", null, List.of(SailHook.TOOL_STARTED)),
+                new HookFile.Group(
+                    "PostToolUse", null, List.of(SailHook.TOOL_FINISHED, SailHook.ROOM_RELAY)),
+                new HookFile.Group("Stop", null, List.of(SailHook.STOP_GATE)))));
   }
 
   private static String modelOptions(String model, String reasoningEffort) {

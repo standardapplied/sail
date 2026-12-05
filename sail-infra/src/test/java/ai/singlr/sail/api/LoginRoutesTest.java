@@ -335,7 +335,7 @@ class LoginRoutesTest {
         ((Map<?, ?>) deletedKind.map().get("error")).get("message"),
         "a key of another vendor's plan, which Claude Code no longer takes, is refused naming the"
             + " kind there is");
-    var noSuchHarness = "A login is stored for claude-code, codex or as a git token.";
+    var noSuchHarness = "A login is stored for claude-code, codex, antigravity or as a git token.";
     assertEquals(422, badHarness.status());
     assertEquals(
         noSuchHarness,

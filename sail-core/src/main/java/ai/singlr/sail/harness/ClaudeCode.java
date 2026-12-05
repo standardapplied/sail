@@ -527,20 +527,21 @@ final class ClaudeCode implements Harness {
    * that the gate then cancels.
    */
   @Override
-  public HookFile hooks() {
-    return new HookFile(
-        SETTINGS_PATH,
-        settings(),
-        List.of(
-            new HookFile.Group("SessionStart", "startup", List.of(SailHook.SESSION_STARTED)),
-            new HookFile.Group("SessionStart", null, List.of(SailHook.SESSION_REPORT)),
-            new HookFile.Group("PreToolUse", null, List.of(SailHook.TOOL_STARTED)),
-            new HookFile.Group(
-                "PostToolUse", null, List.of(SailHook.TOOL_FINISHED, SailHook.ROOM_RELAY)),
-            new HookFile.Group("PostToolUseFailure", null, List.of(SailHook.TOOL_FINISHED)),
-            new HookFile.Group("PostToolBatch", null, List.of(SailHook.BATCH_RESOLVED)),
-            new HookFile.Group("Stop", null, List.of(SailHook.STOP_GATE)),
-            new HookFile.Group("SessionEnd", null, List.of(SailHook.SESSION_ENDED))));
+  public Optional<HookFile> hooks() {
+    return Optional.of(
+        new HookFile(
+            SETTINGS_PATH,
+            settings(),
+            List.of(
+                new HookFile.Group("SessionStart", "startup", List.of(SailHook.SESSION_STARTED)),
+                new HookFile.Group("SessionStart", null, List.of(SailHook.SESSION_REPORT)),
+                new HookFile.Group("PreToolUse", null, List.of(SailHook.TOOL_STARTED)),
+                new HookFile.Group(
+                    "PostToolUse", null, List.of(SailHook.TOOL_FINISHED, SailHook.ROOM_RELAY)),
+                new HookFile.Group("PostToolUseFailure", null, List.of(SailHook.TOOL_FINISHED)),
+                new HookFile.Group("PostToolBatch", null, List.of(SailHook.BATCH_RESOLVED)),
+                new HookFile.Group("Stop", null, List.of(SailHook.STOP_GATE)),
+                new HookFile.Group("SessionEnd", null, List.of(SailHook.SESSION_ENDED)))));
   }
 
   /** What every settings file sail hands Claude Code carries, whichever lane reads it. */

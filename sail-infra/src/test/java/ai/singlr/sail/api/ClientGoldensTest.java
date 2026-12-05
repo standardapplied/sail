@@ -2427,9 +2427,9 @@ class ClientGoldensTest {
      * New Session frames name the rows they open from: dock, uday's and running, with a Claude Code
      * login and a Codex login, holding Codex's own sign-in and not Claude Code's; dock once it
      * holds both, and while it holds neither; pier, uday's and stopped; quay, ana's; dock with no
-     * Claude Code login stored, then with harbor installing Claude Code alone; and pier once its
-     * person is gone. Dock is also asked of a box with no terminal door, which offers Claude Code's
-     * chat alone.
+     * Claude Code login stored, then with harbor installing Antigravity too and uday holding a key
+     * for it, then with harbor installing Claude Code alone; and pier once its person is gone. Dock
+     * is also asked of a box with no terminal door, which offers Claude Code's chat alone.
      */
     void recordDriveAgents(Map<String, String> goldens) throws Exception {
       var uday = new AuthSessionStore(db).create(idOf("uday"), Duration.ofMinutes(30)).token();
@@ -2474,6 +2474,14 @@ class ClientGoldensTest {
       logins.remove(udayId, claude, "default");
       record(goldens, "workspace-agents-dock-no-login", "GET", full.formatted("dock"), uday, null);
       logins.store(udayId, claude, "default", "api-key", "sk-ant-api03-golden-uday-default");
+      var antigravity = Harnesses.of("antigravity");
+      installs("claude-code, codex, antigravity");
+      logins.store(udayId, antigravity, "default", "api-key", "golden-uday-gemini-default");
+      incus.onOk("incus exec harbor-dock ", "claude-code 1\ncodex 0\nantigravity 1\n");
+      record(
+          goldens, "workspace-agents-dock-antigravity", "GET", full.formatted("dock"), uday, null);
+      logins.remove(udayId, antigravity, "default");
+      incus.onOk("incus exec harbor-dock ", "claude-code 1\ncodex 0\n");
       installs("claude-code");
       record(
           goldens,

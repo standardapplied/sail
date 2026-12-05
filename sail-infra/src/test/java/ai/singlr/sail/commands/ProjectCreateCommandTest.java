@@ -59,8 +59,10 @@ class ProjectCreateCommandTest {
 
   @Test
   void thePromptsNameExactlyTheHarnessesSailKnows() {
-    assertEquals("Agent type (claude-code/codex/none)", ProjectCreateCommand.agentTypePrompt());
-    assertEquals("Agent CLI name (claude-code/codex)", ProjectCreateCommand.agentCliPrompt());
+    assertEquals(
+        "Agent type (claude-code/codex/antigravity/none)", ProjectCreateCommand.agentTypePrompt());
+    assertEquals(
+        "Agent CLI name (claude-code/codex/antigravity)", ProjectCreateCommand.agentCliPrompt());
   }
 
   @Test
@@ -72,7 +74,7 @@ class ProjectCreateCommandTest {
     assertTrue(
         asked
             .toString(StandardCharsets.UTF_8)
-            .startsWith("  Agent type (claude-code/codex/none) [claude-code]: "),
+            .startsWith("  Agent type (claude-code/codex/antigravity/none) [claude-code]: "),
         asked.toString(StandardCharsets.UTF_8));
   }
 
@@ -92,7 +94,9 @@ class ProjectCreateCommandTest {
         agent.install(),
         "the project's own harness leads, and naming it again adds nothing");
     assertTrue(
-        asked.toString(StandardCharsets.UTF_8).contains("  Agent CLI name (claude-code/codex): "));
+        asked
+            .toString(StandardCharsets.UTF_8)
+            .contains("  Agent CLI name (claude-code/codex/antigravity): "));
   }
 
   private Map<String, ProjectDefinition.Process> app(

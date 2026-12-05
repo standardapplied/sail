@@ -184,7 +184,7 @@ class ScopedSyncServerTest {
 
     assertEquals(yan, nodeId("yan"));
     assertTrue(node.byHandle("yan").orElseThrow().active());
-    assertEquals(2, node.logins().list(yan).size());
+    assertEquals(TestLogins.EACH, node.logins().list(yan).size());
   }
 
   /**
@@ -224,7 +224,7 @@ class ScopedSyncServerTest {
     assertEquals(kim, nodeId("kim"));
     assertEquals("kim@home.example", node.byHandle("kim").orElseThrow().email());
     assertTrue(node.undescribed("kim"));
-    assertEquals(2, node.logins().list(kim).size());
+    assertEquals(TestLogins.EACH, node.logins().list(kim).size());
     assertTrue(node.byHandle("ada").isEmpty(), "nothing of main's roster was written");
   }
 
@@ -253,7 +253,7 @@ class ScopedSyncServerTest {
     assertTrue(aside.handle().matches("kim\\.local-[0-9a-f]{4}"), aside.handle());
     assertEquals("disabled", aside.status());
     assertEquals("kim@home.example", aside.email());
-    assertEquals(2, node.logins().list(kim).size());
+    assertEquals(TestLogins.EACH, node.logins().list(kim).size());
     assertNotEquals(kim, nodeId("kim"));
     assertEquals("kim@x.dev", node.byHandle("kim").orElseThrow().email());
     assertEquals(
@@ -262,7 +262,7 @@ class ScopedSyncServerTest {
         "the moved-aside Kim's key does not open main's kim's door");
     assertEquals(nodeId("kim"), sessionOf(opens(keyLine(nodeId("kim"), "kim@work"), "uma")));
     assertEquals(lee, nodeId("lee"));
-    assertEquals(2, node.logins().list(lee).size());
+    assertEquals(TestLogins.EACH, node.logins().list(lee).size());
     assertEquals(
         List.of(
             "roster: kim on this box is not main's kim: their emails differ, so main gave the"
@@ -470,14 +470,14 @@ class ScopedSyncServerTest {
     assertEquals(ada, nodeId("ada"));
     assertEquals(zed, nodeId("zed"));
     assertEquals(sam, nodeId("sam"));
-    assertEquals(2, node.logins().list(ada).size());
-    assertEquals(2, node.logins().list(zed).size());
+    assertEquals(TestLogins.EACH, node.logins().list(ada).size());
+    assertEquals(TestLogins.EACH, node.logins().list(zed).size());
     assertEquals("disabled", node.byHandle("zed").orElseThrow().status());
     Acting.system(() -> fdes.remove(fdes.byHandle("sam").orElseThrow().id()));
     syncAs("uma");
     assertTrue(node.byHandle("sam").isEmpty());
     assertEquals(List.of(), node.logins().list(sam));
-    assertEquals(2, node.logins().list(zed).size());
+    assertEquals(TestLogins.EACH, node.logins().list(zed).size());
   }
 
   /** A roster from a main that sends no ids, as one before this change, removes no one by id. */
@@ -500,7 +500,7 @@ class ScopedSyncServerTest {
     SyncOperations.applyFdes(node, withoutIds, "uma", notice -> {});
 
     assertEquals(yan, nodeId("yan"));
-    assertEquals(2, node.logins().list(yan).size());
+    assertEquals(TestLogins.EACH, node.logins().list(yan).size());
   }
 
   /**
@@ -526,7 +526,7 @@ class ScopedSyncServerTest {
     assertNotEquals(bob, nodeId("bob"));
     assertEquals(List.of(), node.logins().list(bob));
     assertEquals(uma, nodeId("uma"));
-    assertEquals(2, node.logins().list(uma).size());
+    assertEquals(TestLogins.EACH, node.logins().list(uma).size());
     assertTrue(node.byHandle("uma").orElseThrow().active());
   }
 
@@ -571,7 +571,7 @@ class ScopedSyncServerTest {
 
     assertEquals(uma, nodeId("uma"));
     assertTrue(node.byHandle("uma").orElseThrow().active());
-    assertEquals(2, node.logins().list(uma).size());
+    assertEquals(TestLogins.EACH, node.logins().list(uma).size());
   }
 
   private record Round(ProjectScope scope, List<Map<String, Object>> roster) {}

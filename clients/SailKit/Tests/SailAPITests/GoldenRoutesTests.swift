@@ -74,6 +74,7 @@ let routeCalls: [String: @Sendable (SailClient) async throws -> Void] = [
     "workspace-agents-quay": { _ = try await $0.send(.agents(workspace: "quay", project: "harbor")) },
     "workspace-agents-dock-no-login": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
     "workspace-agents-dock-not-installed": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
+    "workspace-agents-dock-antigravity": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
     "workspace-agents-pier-owner-gone": { _ = try await $0.send(.agents(workspace: "pier", project: "harbor")) },
     "workspace-agents-dock-no-terminal-door": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor", signIns: true)) },
     "refusal-forbidden-not-assignee-agents": { _ = try await $0.send(.agents(workspace: "dock", project: "harbor")) },
@@ -455,7 +456,7 @@ func answer<Response>(
         #expect(claude.modes.count == 7 && claude.refusal == nil && claude.inside)
         #expect(claude.signIn?.name == "Your Claude account" && claude.signIn?.signedIn == false && claude.signIn?.said == "Sign in with Claude when it starts." && claude.signIn?.more == nil)
         #expect(claude.kinds.map(\.label) == ["API key"], "its one key")
-        let codex = try #require(owned.offered.last)
+        let codex = owned.offered[1]
         #expect(codex.refusal?.code == .known(.harnessNotInstalled) && !codex.inside && codex.login == nil)
         #expect(codex.modes.map(\.about) == ["Runs everything without asking."])
 
@@ -497,7 +498,7 @@ func answer<Response>(
         let doorless = try agents.decode(response(try Exchange("workspace-agents-dock-no-terminal-door")))
         let withDoor = try agents.decode(response(try Exchange("workspace-agents-dock")))
         #expect(doorless.refusal == nil && doorless.offered.map(\.harness) == ["claude-code", "codex"] && doorless.offered.allSatisfy { $0.forms == [.known(.chat)] })
-        #expect(withDoor.offered.map(\.harness) == ["claude-code", "codex"])
+        #expect(withDoor.offered.map(\.harness) == ["claude-code", "codex", "antigravity"])
         let (alone, beside) = (try #require(doorless.offered.first), try #require(withDoor.offered.first))
         #expect(alone.forms == [.known(.chat)] && beside.forms == [.known(.terminal), .known(.chat)])
         #expect(alone.chat?.modes == beside.chat?.modes && alone.chat?.inside == beside.chat?.inside)

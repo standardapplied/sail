@@ -278,7 +278,8 @@ class WorkspaceCredentialsTest {
             "/home/dev/.claude/.credentials.json",
             "/home/dev/.claude.json",
             "/home/dev/.claude/backups",
-            "/home/dev/.codex/auth.json"),
+            "/home/dev/.codex/auth.json",
+            "/home/dev/.gemini"),
         WorkspaceCredentials.HARNESS_LOGINS);
   }
 

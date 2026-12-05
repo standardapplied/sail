@@ -58,14 +58,14 @@ class HarnessesTest {
 
     assertTrue(ex.getMessage().contains("Unknown agent CLI"));
     assertTrue(ex.getMessage().contains("unknown-agent"));
-    assertTrue(ex.getMessage().contains("claude-code, codex"));
+    assertTrue(ex.getMessage().contains("claude-code, codex, antigravity"));
   }
 
   @Test
   void theDefaultIsClaudeCodeAndListsItFirst() {
     assertSame(CLAUDE_CODE, Harnesses.DEFAULT);
-    assertEquals(List.of(CLAUDE_CODE, CODEX), Harnesses.all());
-    assertEquals(List.of("claude-code", "codex"), Harnesses.names());
+    assertEquals(List.of(CLAUDE_CODE, CODEX, Harnesses.of("antigravity")), Harnesses.all());
+    assertEquals(List.of("claude-code", "codex", "antigravity"), Harnesses.names());
   }
 
   @Test

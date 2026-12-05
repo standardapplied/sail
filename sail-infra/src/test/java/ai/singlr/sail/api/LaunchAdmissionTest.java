@@ -392,6 +392,15 @@ class LaunchAdmissionTest {
   }
 
   @Test
+  void resolveAgentRefusesAHarnessSailStartsNoRunOnInItsOwnWordsNamingTheOnesItDoes() {
+    var ex = assertThrows(ApiException.class, () -> LaunchAdmission.resolveAgent("antigravity"));
+
+    assertEquals(ErrorCode.BAD_REQUEST, ex.failure().errorCode());
+    assertEquals(Harnesses.of("antigravity").runRefusal().orElseThrow(), ex.getMessage());
+    assertEquals("Pass agent: claude-code or codex.", ex.failure().remedy().plain());
+  }
+
+  @Test
   void resolveAgentRejectsAnUnknownName() {
     var ex = assertThrows(ApiException.class, () -> LaunchAdmission.resolveAgent("not-an-agent"));
     assertEquals(ErrorCode.BAD_REQUEST, ex.failure().errorCode());

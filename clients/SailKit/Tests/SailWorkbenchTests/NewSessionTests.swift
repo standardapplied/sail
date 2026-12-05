@@ -155,7 +155,7 @@ import Testing
         body["offered"] = (body["offered"] as? [[String: Any]])?.filter { $0["harness"] as? String != "codex" }
         let full = try Endpoint.agents(workspace: "any", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: try JSONSerialization.data(withJSONObject: body)))
         let read = quick.reading(full)
-        #expect(read.choices == [.harness("claude-code"), .shell] && read.chosen == .harness("claude-code"))
+        #expect(read.choices == [.harness("claude-code"), .harness("antigravity"), .shell] && read.chosen == .harness("claude-code"))
     }
 
     /// The sign-in chosen, its help says the workspace holds it already where it does; the
@@ -357,7 +357,7 @@ import Testing
         let started = first.start()
         let claude = try #require(started)
         var panel = NewSession(agents, memory: first.memory)
-        panel.move(by: 2)
+        panel.move(by: 3)
         let shell = panel.start()
         #expect(panel.readiness == .shell && shell == nil && panel.memory.shellLast && panel.memory.last == claude)
         let reopened = NewSession(agents, memory: panel.memory)
@@ -428,7 +428,7 @@ import Testing
         #expect(NewSessionWords.primary(panel.readiness) == "Start Claude Code")
         panel.move(by: 1)
         #expect(NewSessionWords.primary(panel.readiness) == "Start Codex CLI")
-        panel.move(by: 1)
+        panel.move(by: 2)
         #expect(NewSessionWords.primary(panel.readiness) == "Open Shell")
     }
 
@@ -461,7 +461,7 @@ import Testing
         #expect(NewSessionWords.modeWarning == "Mode, warning", "VoiceOver hears the mode's words twice")
     }
 
-    /// Eight offers and the Shell are past seven rows: typing narrows them to those whose name
+    /// Nine offers and the Shell are past seven rows: typing narrows them to those whose name
     /// starts with what was typed, whatever its case or accents, and chooses the first; what no row
     /// matches is not taken; erasing widens them again, back to the row chosen before typing. Seven
     /// rows are never narrowed.
@@ -469,7 +469,7 @@ import Testing
         let names = ["Pi", "OpenCode", "Gemini CLI", "Aider", "Écho", "Opal"]
         let eight = try Exchange("workspace-agents-dock").offering(names.map { Exchange.madeUpOffer($0) })
         var panel = NewSession(try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: eight.body)), memory: ModeMemory())
-        #expect(panel.filters && panel.choices.count == 9)
+        #expect(panel.filters && panel.choices.count == 10)
         let o = panel.narrow(to: "o")
         #expect(o && panel.choices == [.harness("opencode"), .harness("opal")] && panel.chosen == .harness("opencode") && panel.filter == "o")
         let opa = panel.narrow(to: "OpA")
@@ -479,14 +479,14 @@ import Testing
         let shell = panel.narrow(to: "s")
         #expect(shell && panel.choices == [.shell] && panel.readiness == .shell)
         let erased = panel.narrow(to: "")
-        #expect(erased && panel.choices.count == 9 && panel.chosen == .harness("claude-code") && panel.filter.isEmpty)
-        panel.move(by: 2)
+        #expect(erased && panel.choices.count == 10 && panel.chosen == .harness("claude-code") && panel.filter.isEmpty)
+        panel.move(by: 3)
         let echo = panel.narrow(to: "ec")
         #expect(echo && panel.choices == [.harness("écho")], "an unaccented letter did not match an accented name")
         let back = panel.narrow(to: "")
         #expect(back && panel.chosen == .harness("pi"), "erasing chose \(panel.chosen), not the row chosen before typing")
-        let five = try Exchange("workspace-agents-dock").offering(names.prefix(4).map { Exchange.madeUpOffer($0) })
-        var seven = NewSession(try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: five.body)), memory: ModeMemory())
+        let six = try Exchange("workspace-agents-dock").offering(names.prefix(3).map { Exchange.madeUpOffer($0) })
+        var seven = NewSession(try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: six.body)), memory: ModeMemory())
         let typed = seven.narrow(to: "o")
         #expect(!seven.filters && !typed && seven.choices.count == 7 && seven.chosen == .harness("claude-code"), "seven rows were narrowed")
     }
@@ -609,16 +609,16 @@ import Testing
         #expect(panel.choices == [.harness("claude-code"), .harness("codex"), .harness("tide")])
         panel.choose(.harness("tide"))
         #expect(panel.readiness == .start(AgentStart(harness: "tide", display: "Tide", mode: "calm", inside: false, form: .chat, chatModes: agents.offered.last?.chat?.modes)))
-        #expect(NewSession(agents, memory: ModeMemory(), preference: .terminal).choices == [.harness("claude-code"), .harness("codex"), .shell])
+        #expect(NewSession(agents, memory: ModeMemory(), preference: .terminal).choices == [.harness("claude-code"), .harness("codex"), .harness("antigravity"), .shell])
     }
 
     /// Both lists every harness with the forms it opens in as a choice, the form last chosen for it
     /// first, and the Shell; each form starts in its own modes; the Form line reads Chat, Terminal.
     @Test func aPersonOfBothChoosesAFormPerHarnessAndItIsRemembered() throws {
         let agents = try Self.dockWithATerminalOnlyHarness()
-        let (claude, codex) = (try #require(agents.offered.first), try #require(agents.offered.last))
+        let (claude, codex) = (try #require(agents.offered.first), agents.offered[1])
         var panel = NewSession(agents, memory: ModeMemory(), preference: .both)
-        #expect(panel.choices == [.harness(claude.harness), .harness(codex.harness), .shell])
+        #expect(panel.choices == [.harness(claude.harness), .harness(codex.harness), .harness("antigravity"), .shell])
         #expect(panel.forms(of: claude.harness) == [.terminal, .chat] && panel.forms(of: codex.harness) == [.terminal])
         #expect(NewSessionWords.formsShown(panel.forms(of: claude.harness)) == [.chat, .terminal] && NewSessionWords.formsShown([.terminal]) == [.terminal], "the Form line does not read Chat | Terminal")
         #expect(panel.form(of: claude.harness) == .terminal && panel.modes(of: claude.harness) == claude.modes)

@@ -17,7 +17,7 @@ import java.util.OptionalInt;
  * name, a hook file and the port its login needs forwarded (or none), and answers everything else
  * as plainly as it can.
  */
-public record StubHarness(String yamlName, HookFile hooks, OptionalInt loginTunnelPort)
+public record StubHarness(String yamlName, Optional<HookFile> hooks, OptionalInt loginTunnelPort)
     implements Harness {
 
   public StubHarness {
@@ -31,10 +31,11 @@ public record StubHarness(String yamlName, HookFile hooks, OptionalInt loginTunn
   public static StubHarness loggingInThrough(String yamlName, OptionalInt loginTunnelPort) {
     return new StubHarness(
         yamlName,
-        new HookFile(
-            "/home/dev/." + yamlName + "/hooks.json",
-            new LinkedHashMap<>(),
-            List.of(new HookFile.Group("Any", null, List.copyOf(SailHook.required())))),
+        Optional.of(
+            new HookFile(
+                "/home/dev/." + yamlName + "/hooks.json",
+                new LinkedHashMap<>(),
+                List.of(new HookFile.Group("Any", null, List.copyOf(SailHook.required()))))),
         loginTunnelPort);
   }
 

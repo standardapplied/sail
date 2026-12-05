@@ -21,6 +21,7 @@ import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Ownership;
 import ai.singlr.sail.store.FdeStore;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * The pre-launch admission checks every run lane runs before it reserves a container or takes a
@@ -201,19 +202,33 @@ public final class LaunchAdmission {
             "'."));
   }
 
-  /** Resolves the agent to launch, refusing an unknown or missing name as a client error. */
+  /**
+   * Resolves the agent to launch, refusing as a client error an unknown or missing name, and a
+   * harness Sail starts no run on ({@link Harness#hooks}).
+   */
   public static Harness resolveAgent(String agentYamlName) {
     if (Strings.isBlank(agentYamlName)) {
       throw new ApiException(
-          ErrorCode.BAD_REQUEST,
-          "Name the agent to seat.",
-          "Pass agent: " + String.join(" or ", Harnesses.names()) + ".");
+          ErrorCode.BAD_REQUEST, "Name the agent to seat.", "Pass agent: " + runs() + ".");
     }
+    Harness harness;
     try {
-      return Harnesses.of(agentYamlName);
+      harness = Harnesses.of(agentYamlName);
     } catch (IllegalArgumentException e) {
       throw ApiException.of(ErrorCode.BAD_REQUEST, e);
     }
+    var refusal = harness.runRefusal();
+    if (refusal.isPresent()) {
+      throw new ApiException(ErrorCode.BAD_REQUEST, refusal.get(), "Pass agent: " + runs() + ".");
+    }
+    return harness;
+  }
+
+  private static String runs() {
+    return Harnesses.all().stream()
+        .filter(harness -> harness.runRefusal().isEmpty())
+        .map(Harness::yamlName)
+        .collect(Collectors.joining(" or "));
   }
 
   /**

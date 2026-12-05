@@ -149,7 +149,7 @@ class RoomsSurfaceTest {
             .findFirst()
             .orElseThrow();
     assertEquals(
-        List.of("claude-code", "codex"),
+        List.of("claude-code", "codex", "antigravity"),
         agents.stream().map(agent -> agent.harness().yamlName()).toList(),
         "every harness sail knows, in the order it lists them");
     assertTrue(claude.modes().stream().allMatch(AgentModeView::supported));
@@ -163,6 +163,13 @@ class RoomsSurfaceTest {
         Harnesses.of("codex").readOnlyRefusal().orElseThrow(),
         codexReadOnly.reason(),
         "the reason is the one the launch gate refuses with");
+    var antigravity = Harnesses.of("antigravity");
+    assertEquals(
+        List.of(
+            new AgentModeView("read_only", false, antigravity.readOnlyRefusal().orElseThrow()),
+            new AgentModeView("full", false, antigravity.runRefusal().orElseThrow())),
+        agents.getLast().modes(),
+        "a harness Sail starts no run on seats in neither mode, each in its own words");
   }
 
   @Test

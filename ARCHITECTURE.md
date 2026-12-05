@@ -2256,10 +2256,10 @@ repos, services) is discoverable in the container. Sail generates no home-level 
 methodology skill and no language rule. The one skill it ships, `spec-board`, is installed
 beside the project's own skills so an interactive session finds the `spec` CLI.
 
-**The harness contract** (`ai.singlr.sail.harness`): sail drives two coding harnesses,
-Claude Code and Codex, and will drive more. Everything that differs between them sits behind
-one interface, `Harness`, with one package-private adapter per harness (`ClaudeCode`,
-`Codex`) and a registry, `Harnesses`, that resolves the name a definition uses (`of`), lists every
+**The harness contract** (`ai.singlr.sail.harness`): sail drives three coding harnesses,
+Claude Code, Codex and Antigravity, and will drive more. Everything that differs between them sits
+behind one interface, `Harness`, with one package-private adapter per harness (`ClaudeCode`,
+`Codex`, `Antigravity`) and a registry, `Harnesses`, that resolves the name a definition uses (`of`), lists every
 harness (`all`) and names the default (`DEFAULT`). No main code outside the adapters names
 one, compares a harness with a name or switches on one: a capability is an answer the
 adapter gives, not a name a caller recognises. Adding a harness is adding one adapter.
@@ -2276,7 +2276,7 @@ adapter gives, not a name a caller recognises. Adding a harness is adding one ad
 | `usage(agentLog, transcript)` | what a run cost, from the harness's own report: tokens, dollars and model, or empty for none |
 | `loginKinds()`, `loginKind(kind)` | the static credentials the harness reads from its environment (`LoginKind`: its kind, the variable, how a person makes one), the first its default, and the one refusal of a kind it does not declare |
 | `loginTunnelPort()`, `interactiveTip()` | which port the login flow needs forwarded, what to tell an engineer before an interactive session |
-| `hooks()` | the harness's `HookFile`: which of its events run which of sail's `SailHook`s |
+| `hooks()`, `runRefusal()` | the harness's `HookFile`: which of its events run which of sail's `SailHook`s; none for a harness that cannot run them, on which Sail then starts no run, a spec's or a room's, refusing in the harness's words (`LaunchAdmission.resolveAgent`, `headless`). Antigravity is the one: `agy` rejects a hook file of the shape Sail writes and gives its hooks other fields, so it is a session a person starts, in a terminal |
 | `isSafeSessionId(id)`, `requireSafeSessionId(id)` | whether a hook-reported, replicated session id may touch a shell string, and the one check every adapter makes before it does |
 
 A `Launch` carries the task file, whether every action is auto-approved, the model, the

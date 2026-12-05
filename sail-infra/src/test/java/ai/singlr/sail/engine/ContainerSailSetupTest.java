@@ -264,19 +264,20 @@ class ContainerSailSetupTest {
             SpecCliHelper.SCRIPT_PATH,
             SkillCliHelper.SCRIPT_PATH,
             SpecCliHelper.PROFILE_PATH,
-            Harnesses.of("claude-code").hooks().path(),
+            Harnesses.of("claude-code").hooks().orElseThrow().path(),
             "/home/dev/.sail/claude-live.json",
-            Harnesses.of("codex").hooks().path(),
+            Harnesses.of("codex").hooks().orElseThrow().path(),
             SshdKeepalive.DROP_IN.path()),
         java.util.List.copyOf(files.keySet()),
         "the fingerprint must cover every sail-owned in-container file, in stable order — a"
             + " script riding in this list IS its rollout: the fingerprint changes and every"
             + " container converges on next apply or dispatch");
     files.forEach((path, content) -> assertFalse(content.isBlank(), path + " has no payload"));
-    for (var harness : Harnesses.all()) {
+    for (var harness :
+        Harnesses.all().stream().filter(harness -> harness.hooks().isPresent()).toList()) {
       assertEquals(
           HarnessHooks.render(harness),
-          files.get(harness.hooks().path()),
+          files.get(harness.hooks().orElseThrow().path()),
           "each harness's hook file holds its own hooks");
     }
     assertEquals(

@@ -3308,7 +3308,7 @@ class ProjectProvisionerTest {
                 "claude-code",
                 true,
                 "sail/",
-                List.of("claude-code", "codex"),
+                List.of("claude-code", "codex", "antigravity"),
                 Map.of(),
                 null,
                 null),
@@ -3327,6 +3327,7 @@ class ProjectProvisionerTest {
             .onFail("crontab -l", "no crontab")
             .onFail("which claude", "")
             .onFail("which codex", "")
+            .onFail("which agy", "")
             .onOk("which node", "/usr/bin/node");
     var steps = new ArrayList<String>();
     var provisioner =
@@ -3340,14 +3341,17 @@ class ProjectProvisionerTest {
     provisioner.provision(configWithMultiple, hostYaml(), none(configWithMultiple), GIT, null);
 
     assertTrue(
-        steps.stream().anyMatch(s -> s.contains("done:17/") && s.contains("2/2")),
-        "Should install 2/2 agent tools");
+        steps.stream().anyMatch(s -> s.contains("done:17/") && s.contains("3/3")),
+        "Should install 3/3 agent tools");
     var cmds = shell.invocations();
     assertTrue(
         cmds.stream().anyMatch(c -> c.contains("claude.ai/install.sh")), "Should install claude");
     assertTrue(
         cmds.stream().anyMatch(c -> c.contains("chatgpt.com/codex/install.sh")),
         "Should install codex via the native script");
+    assertTrue(
+        cmds.stream().anyMatch(c -> c.contains("antigravity.google/cli/install.sh | bash")),
+        "Should install agy via Google's script");
   }
 
   @Test

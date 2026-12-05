@@ -13,7 +13,7 @@ public final class Harnesses {
   /** The harness a project gets when its definition names none. */
   public static final Harness DEFAULT = new ClaudeCode();
 
-  private static final List<Harness> ALL = List.of(DEFAULT, new Codex());
+  private static final List<Harness> ALL = List.of(DEFAULT, new Codex(), new Antigravity());
 
   private Harnesses() {}
 

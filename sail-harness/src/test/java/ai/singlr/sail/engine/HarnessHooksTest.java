@@ -23,6 +23,8 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.OptionalInt;
 import org.junit.jupiter.api.Test;
 
@@ -30,6 +32,9 @@ class HarnessHooksTest {
 
   private static final Harness CLAUDE_CODE = Harnesses.of("claude-code");
   private static final Harness CODEX = Harnesses.of("codex");
+
+  private static final List<Harness> WITH_HOOKS =
+      Harnesses.all().stream().filter(harness -> harness.hooks().isPresent()).toList();
 
   @SuppressWarnings("unchecked")
   private static Map<String, Object> hooksOf(Harness harness) {
@@ -70,8 +75,19 @@ class HarnessHooksTest {
   }
 
   @Test
+  void aHarnessWithNoHooksGetsNoFileAndNothingToRender() {
+    var antigravity = Harnesses.of("antigravity");
+    var shell = new ScriptedShellExecutor();
+
+    assertDoesNotThrow(() -> new HarnessHooks(shell).install("proj", antigravity));
+
+    assertTrue(shell.invocations().isEmpty());
+    assertThrows(NoSuchElementException.class, () -> HarnessHooks.render(antigravity));
+  }
+
+  @Test
   void renderWiresToolHooksSoTheStallWatcherSeesProgress() {
-    for (var harness : Harnesses.all()) {
+    for (var harness : WITH_HOOKS) {
       var json = HarnessHooks.render(harness);
       assertTrue(
           hooksOf(harness).containsKey("PreToolUse"),
@@ -127,7 +143,7 @@ class HarnessHooksTest {
 
   @Test
   void renderWiresTheStopGateAsTheOnlyStopHook() {
-    for (var harness : Harnesses.all()) {
+    for (var harness : WITH_HOOKS) {
       var stopGroups = groups(harness, "Stop");
       assertEquals(1, stopGroups.size());
       var stopHooks = hooks(stopGroups.getFirst());
@@ -184,7 +200,7 @@ class HarnessHooksTest {
 
   @Test
   void renderEmbedsNoSpecId() {
-    for (var harness : Harnesses.all()) {
+    for (var harness : WITH_HOOKS) {
       var json = HarnessHooks.render(harness);
       var firstCmd = SailEventHelper.SCRIPT_PATH + " agent_session_started";
       assertTrue(
@@ -211,7 +227,7 @@ class HarnessHooksTest {
 
   @Test
   void renderProducesValidJsonWithAHooksMap() {
-    for (var harness : Harnesses.all()) {
+    for (var harness : WITH_HOOKS) {
       assertDoesNotThrow(() -> YamlUtil.parseMap(HarnessHooks.render(harness)));
       var hooks = hooksOf(harness);
       assertNotNull(hooks);
@@ -324,18 +340,21 @@ class HarnessHooksTest {
     var third =
         new StubHarness(
             "third",
-            new HookFile(
-                "/home/dev/.third/hooks.json",
-                new LinkedHashMap<>(Map.of("first", true)),
-                List.of(
-                    new HookFile.Group("Start", "boot", List.of(SailHook.SESSION_STARTED)),
-                    new HookFile.Group(
-                        "Tool",
-                        null,
-                        List.of(
-                            SailHook.TOOL_STARTED, SailHook.TOOL_FINISHED, SailHook.ROOM_RELAY)),
-                    new HookFile.Group("Start", null, List.of(SailHook.SESSION_REPORT)),
-                    new HookFile.Group("End", null, List.of(SailHook.STOP_GATE)))),
+            Optional.of(
+                new HookFile(
+                    "/home/dev/.third/hooks.json",
+                    new LinkedHashMap<>(Map.of("first", true)),
+                    List.of(
+                        new HookFile.Group("Start", "boot", List.of(SailHook.SESSION_STARTED)),
+                        new HookFile.Group(
+                            "Tool",
+                            null,
+                            List.of(
+                                SailHook.TOOL_STARTED,
+                                SailHook.TOOL_FINISHED,
+                                SailHook.ROOM_RELAY)),
+                        new HookFile.Group("Start", null, List.of(SailHook.SESSION_REPORT)),
+                        new HookFile.Group("End", null, List.of(SailHook.STOP_GATE))))),
             OptionalInt.empty());
 
     var root = YamlUtil.parseMap(HarnessHooks.render(third));
@@ -388,7 +407,7 @@ class HarnessHooksTest {
 
   @Test
   void renderWiresTheRoomRelayBesideThePostToolUseHeartbeat() {
-    for (var harness : Harnesses.all()) {
+    for (var harness : WITH_HOOKS) {
       var postGroups = groups(harness, "PostToolUse");
       assertEquals(1, postGroups.size(), "one matcher group: heartbeat and relay run in parallel");
       var postHooks = hooks(postGroups.getFirst());

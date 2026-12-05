@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,7 @@ class HarnessGoldenTest {
   private static final String CODEX_TASK = " \"$(cat " + TASK + ")\"";
   private static final Harness CLAUDE_CODE = Harnesses.of("claude-code");
   private static final Harness CODEX = Harnesses.of("codex");
+  private static final Harness ANTIGRAVITY = Harnesses.of("antigravity");
 
   private static final String MALFORMED_ID =
       "Malformed session id; refusing to build a resume command from replicated data.";
@@ -1195,11 +1197,132 @@ class HarnessGoldenTest {
     assertEquals("codex", CODEX.attach(null));
   }
 
+  /**
+   * Antigravity as its own help (recorded from agy 1.5.24) and a probe of the binary say it: its
+   * start with no flag, since {@code --mode default} is refused; the modes it takes in a workspace
+   * under the names its help gives; its flag that asks nothing; a conversation resumed by id.
+   */
+  @Test
+  void antigravityStartsInItsOwnModesAsItsHelpNamesThem() {
+    assertEquals("antigravity agy Antigravity CLI", identity(ANTIGRAVITY));
+    assertEquals(
+        "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+        ANTIGRAVITY.installCommand());
+    assertEquals(".agents/skills/sail", ANTIGRAVITY.skillFolder("sail"));
+    assertEquals(
+        List.of(
+            "default=Antigravity's own: agy",
+            "accept-edits=Accept edits: agy --mode accept-edits",
+            "plan=Plan: agy --mode plan",
+            "skip-permissions=Skip permissions, risky: agy --dangerously-skip-permissions"),
+        shown(ANTIGRAVITY));
+    assertEquals(
+        List.of(
+            "Uses Antigravity's default mode.",
+            "Edits files without asking; asks before commands.",
+            "Plans before it writes code.",
+            "Runs everything without asking."),
+        ANTIGRAVITY.modes().stream().map(Harness.Mode::about).toList());
+    assertEquals(
+        "Antigravity CLI takes no mode 'auto' in a workspace; it takes default, accept-edits, plan,"
+            + " skip-permissions.",
+        assertThrows(IllegalArgumentException.class, () -> ANTIGRAVITY.interactive("auto"))
+            .getMessage());
+    assertEquals("agy", ANTIGRAVITY.interactive(false));
+    assertEquals("agy --dangerously-skip-permissions", ANTIGRAVITY.interactive(true));
+    assertEquals("agy --conversation sess-42", ANTIGRAVITY.attach("sess-42"));
+    assertEquals("agy", ANTIGRAVITY.attach(null));
+    assertEquals(List.of("low", "medium", "high", "xhigh"), ANTIGRAVITY.efforts());
+
+    var help = HarnessUsageTest.fixture("antigravity-help-1.5.24.txt");
+    assertTrue(
+        help.contains("--mode ")
+            && help.contains("(accept-edits, auto, plan)")
+            && help.contains("--dangerously-skip-permissions ")
+            && help.contains("--conversation ")
+            && help.contains("--effort ")
+            && help.contains("(low|medium|high|xhigh|max)")
+            && help.contains("--settings ")
+            && help.contains("Settings for this session only, never saved"),
+        "every flag Sail passes is in agy's own help");
+  }
+
+  /**
+   * Its two ways in: its own sign-in in a terminal, and one stored key, which agy takes from {@code
+   * GEMINI_API_KEY} only once a setting says so, given for the session alone and naming no value;
+   * the key goes to the Gemini API, and nothing a container exports turns a Google Cloud project on
+   * in its place. A workspace that leaves its person loses everything agy keeps.
+   */
+  @Test
+  void antigravityTakesItsOwnSignInOrOneStoredKeyGivenForTheSessionAlone() {
+    assertEquals(
+        new SignIn(
+            "Your Google account",
+            Remedy.of("Choose “Google OAuth” when it starts."),
+            Remedy.NONE,
+            "agy acp --login",
+            "agy models",
+            1,
+            Remedy.of("Sign in in your browser, then paste the code here."),
+            List.of("accounts.google.com")),
+        ANTIGRAVITY.signIn());
+    assertEquals(
+        List.of(
+            "api-key GEMINI_API_KEY Create an API key at aistudio.google.com/apikey"
+                + " {GOOGLE_GEMINI_BASE_URL=https://generativelanguage.googleapis.com}"),
+        described(ANTIGRAVITY));
+    var key = ANTIGRAVITY.loginKind("api-key");
+    assertEquals(
+        new Harness.InteractiveLogin("", " --settings '{\"modelProvider\":\"gemini\"}'"),
+        ANTIGRAVITY.interactiveLogin(key));
+    assertEquals(List.of("GEMINI_API_KEY"), ANTIGRAVITY.loginVariables());
+    assertEquals(
+        List.of("AGY_ADC_AUTH", "GOOGLE_GENAI_USE_VERTEXAI"), ANTIGRAVITY.credentialSwitches());
+    assertEquals(
+        "{AGY_ADC_AUTH=, GOOGLE_GENAI_USE_VERTEXAI=,"
+            + " GOOGLE_GEMINI_BASE_URL=https://generativelanguage.googleapis.com}",
+        ANTIGRAVITY.pinned(key).toString());
+    assertEquals(List.of(".gemini"), ANTIGRAVITY.storedLogins());
+    assertEquals(OptionalInt.empty(), ANTIGRAVITY.loginTunnelPort());
+    assertEquals(Optional.empty(), ANTIGRAVITY.interactiveTip());
+  }
+
+  /**
+   * Sail starts no run on Antigravity, whose hooks take another file than Sail writes: it names no
+   * hook file, refuses a run and a read-only seat in its own words, has no live mode and no chat
+   * yet, and reports nothing of a run.
+   */
+  @Test
+  void antigravityRunsNoHooksSoSailStartsNoRunOnIt() {
+    var launch = new Launch(TASK, true, null, null, null, true, null);
+
+    assertEquals(Optional.empty(), ANTIGRAVITY.hooks());
+    assertEquals(
+        "Antigravity CLI runs as a session a person starts; Sail starts no spec run or room turn"
+            + " on it.",
+        assertThrows(IllegalStateException.class, () -> ANTIGRAVITY.headless(launch)).getMessage());
+    assertEquals(
+        "Antigravity CLI has no harness-enforced read-only session: its plan mode asks the model"
+            + " to plan and stops nothing.",
+        ANTIGRAVITY.readOnlyRefusal().orElseThrow());
+    assertThrows(IllegalStateException.class, () -> ANTIGRAVITY.readOnly(launch));
+    assertEquals(Optional.empty(), ANTIGRAVITY.live(new LiveLaunch(true, null, null)));
+    assertEquals(List.of(SessionForm.TERMINAL), ANTIGRAVITY.forms());
+    assertEquals(Harness.ReportFile.AGENT_LOG, ANTIGRAVITY.reportFile());
+    assertEquals(List.of(), ANTIGRAVITY.reportMarkers());
+    assertEquals(RunUsage.NONE, ANTIGRAVITY.usage("{\"event\":\"result\"}"));
+    assertEquals(Optional.empty(), ANTIGRAVITY.loginOutcome("{\"event\":\"result\"}"));
+  }
+
+  private static String identity(Harness harness) {
+    return harness.yamlName() + " " + harness.binaryName() + " " + harness.displayName();
+  }
+
   @Test
   void anUnknownHarnessNameIsRefusedNamingTheKnownOnes() {
     var ex = assertThrows(IllegalArgumentException.class, () -> Harnesses.of("unknown-agent"));
     assertEquals(
-        "Unknown agent CLI: 'unknown-agent'. Known agents: claude-code, codex.\n"
+        "Unknown agent CLI: 'unknown-agent'. Known agents: claude-code, codex, antigravity.\n"
             + "  Check the install list in the project's agent section.",
         ex.getMessage());
   }
