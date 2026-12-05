@@ -106,6 +106,64 @@
             "name": "Your Claude account",
             "signed_in": false
           }
+        },
+        {
+          "chat": {
+            "inside": true,
+            "mode_default": "full-access",
+            "modes": [
+              {
+                "about": "Runs everything without asking.",
+                "label": "Full access",
+                "mode": "full-access",
+                "risky": true
+              }
+            ]
+          },
+          "display": "Codex CLI",
+          "forms": [
+            "chat"
+          ],
+          "harness": "codex",
+          "inside": true,
+          "kinds": [
+            {
+              "how": [
+                {
+                  "text": "Create an API key at platform.openai.com/api-keys"
+                }
+              ],
+              "kind": "api-key",
+              "label": "API key"
+            }
+          ],
+          "login": {
+            "kind": "api-key",
+            "name": "work"
+          },
+          "mode_default": "full-access",
+          "modes": [
+            {
+              "about": "Runs everything without asking.",
+              "label": "Full access",
+              "mode": "full-access",
+              "risky": true
+            }
+          ],
+          "sign_in": {
+            "how": [
+              {
+                "text": "Choose “Sign in with Device Code” when it starts."
+              }
+            ],
+            "more": [
+              {
+                "text": "First turn it on in ChatGPT's security settings."
+              }
+            ],
+            "name": "Your ChatGPT account",
+            "signed_in": true
+          }
         }
       ],
       "owner": "uday",

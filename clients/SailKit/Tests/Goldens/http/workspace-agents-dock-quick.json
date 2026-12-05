@@ -125,9 +125,38 @@
           }
         },
         {
+          "chat": {
+            "inside": true,
+            "mode_default": "full-access",
+            "modes": [
+              {
+                "about": "Runs everything without asking.",
+                "label": "Full access",
+                "mode": "full-access",
+                "risky": true
+              }
+            ],
+            "sign_in": {
+              "hosts": [
+                "auth.openai.com"
+              ],
+              "how": [
+                {
+                  "text": "You sign in when you send your first message."
+                }
+              ],
+              "line": [
+                {
+                  "text": "Sign in in your browser with the code shown here."
+                }
+              ],
+              "word": "/login"
+            }
+          },
           "display": "Codex CLI",
           "forms": [
-            "terminal"
+            "terminal",
+            "chat"
           ],
           "harness": "codex",
           "inside": true,

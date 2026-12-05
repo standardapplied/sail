@@ -173,6 +173,17 @@ public struct Exchange: Sendable {
         return try altered(at: ["offered"], to: offered + offers)
     }
 
+    /// This agents answer with `harness` opening only as a terminal, as a server answers of a
+    /// harness with no chat form.
+    public func terminalOnly(_ harness: String) throws -> Exchange {
+        let object = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+        guard let offered = object?["offered"] as? [[String: Any]] else { throw GoldenError(reason: "\(path) offers nothing") }
+        return try altered(at: ["offered"], to: offered.map { offer in
+            guard offer["harness"] as? String == harness else { return offer }
+            return offer.merging(["forms": ["terminal"]]) { $1 }.filter { $0.key != "chat" }
+        })
+    }
+
     /// A harness no client has heard of, declared as the server declares one in its own words: its
     /// own sign-in, a key stored for it, its own mode and, `risky`, a second that warns, opening
     /// only as a terminal; refused and said `unavailable` where that is given.

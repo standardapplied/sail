@@ -23,6 +23,7 @@ import ai.singlr.sail.engine.Recorded;
 import ai.singlr.sail.engine.SessionLogin;
 import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.Harnesses;
+import ai.singlr.sail.harness.StubHarness;
 import ai.singlr.sail.identity.Actor;
 import ai.singlr.sail.identity.Role;
 import ai.singlr.sail.pty.PtyIdentity;
@@ -34,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -148,14 +150,15 @@ class ChatHostTest {
   @Test
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
   void onlyAHarnessWithAChatFormStartsAndOnlyInAModeItsChatOffers() {
-    var codex =
+    var plain = StubHarness.loggingInThrough("plain", OptionalInt.empty());
+    var chatless = bench.restarted(ChatFormsTest.launching(bench, name -> plain));
+    var formless =
         assertThrows(
             IllegalArgumentException.class,
             () ->
                 as(
                     "sam",
-                    () ->
-                        bench.host.open("acme", "try", "codex", "full-access", null, false, true)));
+                    () -> chatless.open("acme", "try", "plain", "default", null, false, true)));
     var risky =
         assertThrows(
             IllegalArgumentException.class,
@@ -166,12 +169,13 @@ class ChatHostTest {
                         bench.host.open(
                             "acme", "try", "claude-code", "bypassPermissions", null, false, true)));
 
-    assertEquals("Codex CLI has no chat form; start it in a terminal.", codex.getMessage());
+    assertEquals("plain has no chat form; start it in a terminal.", formless.getMessage());
     assertEquals(
         "Claude Code takes no mode 'bypassPermissions' in a workspace; it takes default,"
             + " acceptEdits, plan.",
         risky.getMessage());
     assertEquals(0, bench.chats());
+    chatless.close();
   }
 
   /** I2, I10: one process, signed in through the login file, its argv a list, never a shell. */
@@ -188,7 +192,8 @@ class ChatHostTest {
         Harnesses.of("claude-code")
             .chat()
             .orElseThrow()
-            .argv(new HarnessChat.Launch("default", null, null, AgentUnit.dropsDir(session))),
+            .argv(
+                new HarnessChat.Launch("default", null, null, AgentUnit.dropsDir(session), false)),
         started.command());
     assertEquals(
         List.of("acme-try", "/home/dev/workspace"),
@@ -430,7 +435,7 @@ class ChatHostTest {
             .orElseThrow()
             .argv(
                 new HarnessChat.Launch(
-                    "acceptEdits", null, CONVERSATION, AgentUnit.dropsDir(session))),
+                    "acceptEdits", null, CONVERSATION, AgentUnit.dropsDir(session), false)),
         bench.processes.starts.getLast().command());
   }
 
@@ -771,7 +776,8 @@ class ChatHostTest {
             .chat()
             .orElseThrow()
             .argv(
-                new HarnessChat.Launch("default", null, CONVERSATION, AgentUnit.dropsDir(session))),
+                new HarnessChat.Launch(
+                    "default", null, CONVERSATION, AgentUnit.dropsDir(session), false)),
         bench.processes.starts.getLast().command());
     assertEquals(0, again, "a turn is closed once");
   }
@@ -941,7 +947,8 @@ class ChatHostTest {
             .chat()
             .orElseThrow()
             .argv(
-                new HarnessChat.Launch("default", null, CONVERSATION, AgentUnit.dropsDir(session))),
+                new HarnessChat.Launch(
+                    "default", null, CONVERSATION, AgentUnit.dropsDir(session), false)),
         bench.processes.starts.getLast().command());
   }
 

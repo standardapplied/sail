@@ -11,19 +11,32 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import ai.singlr.sail.config.YamlUtil;
 import ai.singlr.sail.harness.Harness;
 import ai.singlr.sail.harness.HarnessChat;
 import ai.singlr.sail.harness.Harnesses;
+import ai.singlr.sail.harness.StubHarness;
+import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.ProjectStore;
+import ai.singlr.sail.store.TokenStore;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,14 +52,19 @@ class ChatFormsTest {
 
   private static final Harness CLAUDE = Harnesses.of("claude-code");
 
+  /** A harness with no chat form, which neither harness Sail ships is. */
+  private static final Harness PLAIN = StubHarness.loggingInThrough("plain", OptionalInt.empty());
+
   /**
    * L10: Claude Code offers a chat in its chat modes, signing in inside, with what its sign-in's
-   * sheet says and the one host a link it prints is opened on; Codex offers none.
+   * sheet says and the one host a link it prints is opened on; Codex a chat in its one mode; a
+   * harness with no chat offers none.
    */
   @Test
   void eachOfferSaysTheFormsItsHarnessTakesAndHowItChats() {
     var claude = new AgentOffer(CLAUDE, null, true, null, null, true).toMap();
     var codex = new AgentOffer(Harnesses.of("codex"), null, true, null, null, true).toMap();
+    var plain = new AgentOffer(PLAIN, null, true, null, null, true).toMap();
 
     assertEquals(List.of("terminal", "chat"), claude.get("forms"));
     assertEquals(
@@ -84,8 +102,13 @@ class ChatFormsTest {
         List.of("Asks first", "Edits freely", "Plans first"),
         modeLabels(claude),
         "the chat's modes in S1's words, beside the terminal's");
-    assertEquals(List.of("terminal"), codex.get("forms"));
-    assertFalse(codex.containsKey("chat"));
+    assertEquals(List.of("terminal", "chat"), codex.get("forms"));
+    assertEquals(
+        List.of("full-access", List.of("Full access")),
+        List.of(((Map<?, ?>) codex.get("chat")).get("mode_default"), modeLabels(codex)),
+        "Codex chats in its terminal's one mode");
+    assertEquals(List.of("terminal"), plain.get("forms"));
+    assertFalse(plain.containsKey("chat"));
   }
 
   /**
@@ -102,20 +125,18 @@ class ChatFormsTest {
 
   /**
    * Each offer holds only the forms this runner opens now: with a terminal door, a terminal and,
-   * for a harness that chats, a chat; with none, Claude Code a chat alone and Codex, which has no
-   * chat, nothing.
+   * for a harness that chats, a chat; with none, Claude Code a chat alone and a harness with no
+   * chat nothing.
    */
   @Test
   void anOfferHoldsOnlyTheFormsThisRunnerOpens() {
-    var codex = Harnesses.of("codex");
-
     assertEquals(
         List.of(List.of("terminal", "chat"), List.of("chat"), List.of("terminal"), List.of()),
         List.of(
             offer(CLAUDE, true).get("forms"),
             offer(CLAUDE, false).get("forms"),
-            offer(codex, true).get("forms"),
-            offer(codex, false).get("forms")));
+            offer(PLAIN, true).get("forms"),
+            offer(PLAIN, false).get("forms")));
     var withDoor = new HashMap<>((Map<?, ?>) offer(CLAUDE, true).get("chat"));
     assertNotNull(withDoor.remove("sign_in"), "a chat signs a person in through the door");
     assertEquals(
@@ -131,7 +152,6 @@ class ChatFormsTest {
    */
   @Test
   void anOfferWithNoFormIsNotOfferedAndAnAnswerLeftWithNoneSaysWhyOnce() {
-    var codex = Harnesses.of("codex");
     var some =
         AgentOffersResponse.opening(
                 "acme",
@@ -139,11 +159,11 @@ class ChatFormsTest {
                 "sam",
                 true,
                 false,
-                List.of(offered(CLAUDE, false), offered(codex, false)))
+                List.of(offered(CLAUDE, false), offered(PLAIN, false)))
             .toMap();
     var none =
         AgentOffersResponse.opening(
-                "acme", "try", "sam", true, false, List.of(offered(codex, false)))
+                "acme", "try", "sam", true, false, List.of(offered(PLAIN, false)))
             .toMap();
     var both =
         AgentOffersResponse.opening(
@@ -152,12 +172,12 @@ class ChatFormsTest {
                 "sam",
                 true,
                 true,
-                List.of(offered(CLAUDE, true), offered(codex, true)))
+                List.of(offered(CLAUDE, true), offered(PLAIN, true)))
             .toMap();
 
     assertEquals(List.of("claude-code"), harnesses(some));
     assertFalse(some.containsKey("refusal"));
-    assertEquals(List.of("claude-code", "codex"), harnesses(both));
+    assertEquals(List.of("claude-code", "plain"), harnesses(both));
     assertFalse(both.containsKey("refusal"));
     assertEquals(List.of(), none.get("offered"));
     var refusal = (Map<?, ?>) none.get("refusal");
@@ -178,13 +198,11 @@ class ChatFormsTest {
    */
   @Test
   void theAnswerSaysWhetherThisRunnerOpensATerminal() {
-    var codex = Harnesses.of("codex");
-
     assertEquals(
         List.of(true, false, false),
         List.of(
             AgentOffersResponse.opening(
-                    "acme", "try", "sam", true, true, List.of(offered(codex, true)))
+                    "acme", "try", "sam", true, true, List.of(offered(PLAIN, true)))
                 .toMap()
                 .get("terminal"),
             AgentOffersResponse.opening(
@@ -192,7 +210,7 @@ class ChatFormsTest {
                 .toMap()
                 .get("terminal"),
             AgentOffersResponse.opening(
-                    "acme", "try", "sam", true, false, List.of(offered(codex, false)))
+                    "acme", "try", "sam", true, false, List.of(offered(PLAIN, false)))
                 .toMap()
                 .get("terminal")));
   }
@@ -203,16 +221,83 @@ class ChatFormsTest {
    */
   @Test
   void aHarnessWithNoChatIsSentToATerminalOnlyWhereThisRunnerOpensOne() {
-    var codex = Harnesses.of("codex");
-
     assertEquals(
+        List.of("plain has no chat form; start it in a terminal.", "plain has no chat form."),
         List.of(
-            "Codex CLI has no chat form; start it in a terminal.", "Codex CLI has no chat form."),
-        List.of(
-            assertThrows(IllegalArgumentException.class, () -> ChatLaunch.form(codex, false, true))
+            assertThrows(IllegalArgumentException.class, () -> ChatLaunch.form(PLAIN, false, true))
                 .getMessage(),
-            assertThrows(IllegalArgumentException.class, () -> ChatLaunch.form(codex, false, false))
+            assertThrows(IllegalArgumentException.class, () -> ChatLaunch.form(PLAIN, false, false))
                 .getMessage()));
+  }
+
+  /**
+   * The chats route tells a chat's open whether this runner has its terminal door, so its refusal
+   * of a harness with no chat sends a person to a terminal only where one opens.
+   */
+  @Test
+  void theChatsRouteSendsAHarnessWithNoChatToATerminalOnlyWhereThisRunnerHasItsDoor(
+      @TempDir Path dir) throws Exception {
+    try (var bench = new ChatBench(dir);
+        var chatless = bench.restarted(launching(bench, name -> PLAIN))) {
+      var token =
+          Acting.system(() -> new TokenStore(bench.db).create("sam", "member", bench.samId, null))
+              .token();
+      var operations =
+          new TestOperations() {
+            @Override
+            public ChatHost chats() {
+              return chatless;
+            }
+          };
+      var door =
+          new TerminalTickets(
+              (credential, action, target, workspace) -> {
+                throw new IOException("no terminal host here");
+              },
+              new InetSocketAddress("127.0.0.1", 0));
+
+      assertEquals(
+          List.of(
+              "422 plain has no chat form; start it in a terminal.", "422 plain has no chat form."),
+          List.of(
+              openOver(operations, bench, token, Optional.of(door)),
+              openOver(operations, bench, token, Optional.empty())));
+    }
+  }
+
+  /**
+   * {@code token}'s open of a chat with the stub in acme's workspace try, over the router served
+   * with terminal door {@code terminal}: its status and words.
+   */
+  private static String openOver(
+      Operations operations, ChatBench bench, String token, Optional<TerminalTickets> terminal)
+      throws Exception {
+    var auth = TestAuth.tokens(bench.db);
+    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        new ApiRouter(operations, auth, new RateLimitGate(), new AgentLogStreamer(auth), terminal));
+    server.start();
+    try (var client = HttpClient.newHttpClient()) {
+      var response =
+          client.send(
+              HttpRequest.newBuilder(
+                      URI.create(
+                          "http://127.0.0.1:"
+                              + server.getAddress().getPort()
+                              + "/v1/projects/acme/workspaces/try/chats"))
+                  .header("Authorization", "Bearer " + token)
+                  .POST(
+                      HttpRequest.BodyPublishers.ofString(
+                          "{\"harness\":\"plain\",\"mode\":\"default\"}"))
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      return response.statusCode()
+          + " "
+          + ((Map<?, ?>) YamlUtil.parseMap(response.body()).get("error")).get("message");
+    } finally {
+      server.stop(0);
+    }
   }
 
   private static AgentOffer offered(Harness harness, boolean terminal) {
@@ -264,15 +349,7 @@ class ChatFormsTest {
                   () -> bench.host.open("acme", "tom", "claude-code", "default", null, true, true))
               .session();
       var chat = bench.store.find(session).orElseThrow();
-      var switchedOff =
-          new ChatLaunch(
-              bench.door,
-              bench.fdes,
-              ProjectReader.ofCatalog(new ProjectStore(bench.db)),
-              bench.processes,
-              bench.processes.container(),
-              TestAuth.roles(bench.db),
-              name -> signingInOutside());
+      var switchedOff = launching(bench, name -> signingInOutside());
       var launched = new ArrayList<Boolean>();
 
       var refused =
@@ -286,6 +363,18 @@ class ChatFormsTest {
       assertEquals(List.of(), launched, "no process was about to start");
       assertEquals(0, bench.processes.starts.size());
     }
+  }
+
+  /** How {@code bench}'s box admits and starts chats of the harness {@code harnesses} names. */
+  static ChatLaunch launching(ChatBench bench, Function<String, Harness> harnesses) {
+    return new ChatLaunch(
+        bench.door,
+        bench.fdes,
+        ProjectReader.ofCatalog(new ProjectStore(bench.db)),
+        bench.processes,
+        bench.processes.container(),
+        TestAuth.roles(bench.db),
+        harnesses);
   }
 
   private static List<Object> modeLabels(Map<String, Object> offer) {

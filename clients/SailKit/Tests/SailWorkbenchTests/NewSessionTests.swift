@@ -14,7 +14,16 @@ import Testing
 /// server's `risky` alone; and past seven rows typing narrows them.
 @Suite(.timeLimit(.minutes(1))) struct NewSessionTests {
     static func agents(_ name: String) throws -> WorkspaceAgents {
-        try Endpoint.agents(workspace: "any", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: try Exchange(name).body))
+        try agents(try Exchange(name))
+    }
+
+    static func agents(_ exchange: Exchange) throws -> WorkspaceAgents {
+        try Endpoint.agents(workspace: "any", project: "harbor").decode(HTTPResponse(status: 200, headers: [:], body: exchange.body))
+    }
+
+    /// Dock's agents with Codex opening only as a terminal: a harness with no chat form.
+    static func dockWithATerminalOnlyHarness() throws -> WorkspaceAgents {
+        try agents(try Exchange("workspace-agents-dock").terminalOnly("codex"))
     }
 
     @Test func itListsExactlyWhatTheRouteOffersInItsOrderThenTheShell() throws {
@@ -502,7 +511,7 @@ import Testing
     /// A Chat person is offered only what chats, in its chat modes, with no Shell; the key always
     /// where one is stored and the sign-in inside only where the harness chats so.
     @Test func aChatPersonIsOfferedOnlyWhatChatsInItsChatModesAndNoShell() throws {
-        let agents = try Self.agents("workspace-agents-dock")
+        let agents = try Self.dockWithATerminalOnlyHarness()
         let claude = try #require(agents.offered.first)
         var panel = NewSession(agents, memory: ModeMemory(shellLast: true), preference: .chat)
         #expect(panel.choices == [.harness(claude.harness)] && panel.chosen == .harness(claude.harness))
@@ -581,7 +590,7 @@ import Testing
     }
 
     @Test func aChatPersonWhereNothingChatsIsOfferedNothing() throws {
-        let unchatty = try Exchange("workspace-agents-dock").altered(at: ["offered", 0, "forms"], to: ["terminal"])
+        let unchatty = try Exchange("workspace-agents-dock").terminalOnly("claude-code").terminalOnly("codex")
         let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: unchatty.body))
         var panel = NewSession(agents, memory: ModeMemory(), preference: .chat)
         #expect(panel.choices.isEmpty && panel.readiness == .nothing && NewSessionWords.primary(panel.readiness) == nil)
@@ -597,7 +606,7 @@ import Testing
         tide["chat"] = ["modes": [own], "mode_default": "calm", "inside": false]
         let agents = try Endpoint.agents(workspace: "dock", project: "harbor").decode(HTTPResponse(status: 200, body: try Exchange("workspace-agents-dock").offering([tide]).body))
         var panel = NewSession(agents, memory: ModeMemory(), preference: .chat)
-        #expect(panel.choices == [.harness("claude-code"), .harness("tide")])
+        #expect(panel.choices == [.harness("claude-code"), .harness("codex"), .harness("tide")])
         panel.choose(.harness("tide"))
         #expect(panel.readiness == .start(AgentStart(harness: "tide", display: "Tide", mode: "calm", inside: false, form: .chat, chatModes: agents.offered.last?.chat?.modes)))
         #expect(NewSession(agents, memory: ModeMemory(), preference: .terminal).choices == [.harness("claude-code"), .harness("codex"), .shell])
@@ -606,7 +615,7 @@ import Testing
     /// Both lists every harness with the forms it opens in as a choice, the form last chosen for it
     /// first, and the Shell; each form starts in its own modes; the Form line reads Chat, Terminal.
     @Test func aPersonOfBothChoosesAFormPerHarnessAndItIsRemembered() throws {
-        let agents = try Self.agents("workspace-agents-dock")
+        let agents = try Self.dockWithATerminalOnlyHarness()
         let (claude, codex) = (try #require(agents.offered.first), try #require(agents.offered.last))
         var panel = NewSession(agents, memory: ModeMemory(), preference: .both)
         #expect(panel.choices == [.harness(claude.harness), .harness(codex.harness), .shell])

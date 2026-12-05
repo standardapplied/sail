@@ -94,7 +94,8 @@ class ChatAttachedTest {
         Harnesses.of("claude-code")
             .chat()
             .orElseThrow()
-            .argv(new HarnessChat.Launch("default", null, null, AgentUnit.dropsDir(session))),
+            .argv(
+                new HarnessChat.Launch("default", null, null, AgentUnit.dropsDir(session), false)),
         bench.processes.starts.getFirst().command(),
         "the chat reads its drops folder without asking");
     var made = ranInside("mkdir").getFirst();

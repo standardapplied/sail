@@ -1052,8 +1052,9 @@ import json, sys
 answer = json.load(open(\"/tmp/list.json\"))
 offers = {o[\"harness\"]: o for o in answer[\"offered\"]}
 claude = offers[\"claude-code\"]
-print(\"terminal %s; offered %s; claude-code forms %s, %d chat modes\" % (answer[\"terminal\"], sorted(offers), claude[\"forms\"], len(claude[\"chat\"][\"modes\"])))
-sys.exit(0 if answer[\"terminal\"] is False and sorted(offers) == [\"claude-code\"] and claude[\"forms\"] == [\"chat\"] and len(claude[\"chat\"][\"modes\"]) == 3 else 1)
+forms = {name: offer[\"forms\"] for name, offer in offers.items()}
+print(\"terminal %s; offered %s; forms %s; claude-code %d chat modes\" % (answer[\"terminal\"], sorted(offers), forms, len(claude[\"chat\"][\"modes\"])))
+sys.exit(0 if answer[\"terminal\"] is False and sorted(offers) == [\"claude-code\", \"codex\"] and all(f == [\"chat\"] for f in forms.values()) and len(claude[\"chat\"][\"modes\"]) == 3 else 1)
 " || fail "the agents route offers a form this box does not open"
 echo "CHAT LISTED"'
 

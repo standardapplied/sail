@@ -543,7 +543,7 @@ class HarnessGoldenTest {
             .getMessage());
     var reading =
         CLAUDE_CODE_CHAT.argv(
-            new HarnessChat.Launch("default", null, null, "/home/dev/.sail/drops/chat-1"));
+            new HarnessChat.Launch("default", null, null, "/home/dev/.sail/drops/chat-1", false));
     assertEquals(
         List.of("--add-dir", "/home/dev/.sail/drops/chat-1", "--permission-prompt-tool"),
         reading.subList(reading.indexOf("--add-dir"), reading.indexOf("--add-dir") + 3),
@@ -555,7 +555,7 @@ class HarnessGoldenTest {
           "The folder a chat reads is one of the dev user's home, by its whole path.",
           assertThrows(
                   IllegalArgumentException.class,
-                  () -> new HarnessChat.Launch("default", null, null, folder))
+                  () -> new HarnessChat.Launch("default", null, null, folder, false))
               .getMessage(),
           folder);
     }
@@ -590,7 +590,7 @@ class HarnessGoldenTest {
     assertTrue(
         CLAUDE_CODE.modes().stream().anyMatch(mode -> mode.name().equals("bypassPermissions")),
         "a terminal still offers it");
-    assertEquals(Optional.empty(), CODEX.chat());
+    assertEquals(CODEX.modes(), CODEX.chat().orElseThrow().modes());
   }
 
   @Test
