@@ -152,7 +152,7 @@ Eighteen `*Store` classes plus the sync and journal machinery, all over `Sqlite`
 | `EventStore` | `events`, the audit stream persisted from the bus | Local |
 | `AuthSessionStore` | `sessions`, login and gateway sessions | Local |
 | `TokenStore` | `api_tokens`, SHA-256 hashed with optional expiry | Local |
-| `BoxCredentialStore` | the box credential interactive container sessions present on the socket | Local |
+| `BoxCredentialStore` | the box credential interactive container sessions on a node present on the socket; none on main | Local |
 | `WebauthnCredentialStore` | `webauthn_credentials`, passkeys | Local |
 | `PendingChallengeStore` | `webauthn_challenges`, single-use ceremony challenges | Local |
 | `EnrollmentTicketStore` | `enrollment_tickets`, one-time passkey enrollment | Local |
@@ -3797,11 +3797,16 @@ alone, which `RoleRule` narrows its scope to, so the table's Read stays yes. A r
 another run of the same person gains only that run's agent column, which is accepted until runs
 are isolated. A cell holds today's answer where the
 agreed design changes it, and `Policy` names the spec that does. The box credential presented in
-a project container is its person, narrowed by its own column (`Actor.Lane.CONTAINER`, the
+a project container on a node is its person, narrowed by its own column (`Actor.Lane.CONTAINER`, the
 `In-container credential` column): whatever runs in the container can read it, so it carries no
 human gate (assigning, approving, sharing skills, operating the box), whoever presents it, and the
 role column still says whose the work is; its refusals name the door outside the container that
-takes the action (the host CLI, or Mast). A question asked before there is one resource, a prune by policy or of a whole
+takes the action (the host CLI, or Mast). Only a node, one person's box, holds one: the file
+rides the socket's mount, which every container on the box reads, and main hosts every person's
+workspaces, so main and a standalone box hold none, retire one they held, and refuse one at the
+socket (`BoxCredentialFile.reconcile`, `SailOperations.boxActorForCredential`). A session in a
+workspace on main that sail did not launch presents no credential: its person acts through the
+Sail app, and a run sail launches there presents its own. A question asked before there is one resource, a prune by policy or of a whole
 project, a conflict's resolution, or again once an erased spec has nothing left to own, is the
 role and lane alone (`Access.atAll`), answered as a refusal or none, never not found; a lane's
 grant on its own work alone is refused there, since no work is in hand.
@@ -5220,7 +5225,8 @@ no pairing is removed through the gateway as before, and no key file is touched.
     run whose FDE is disabled is refused at the socket.
   - **The box credential in a container** acts as the box's person on the
     `CONTAINER` lane, whose column carries no human gate: whatever runs in the container can
-    read the file.
+    read the file. Every container on the box reads it, so only a node, one person's box,
+    holds one; on main or a standalone box it acts for no one.
 - **Whose a row is** is `Resources`' (the Access section above), each owner rule once. Owning
   a spec born in a room gives a voice in its conversation, never its settings. A spec left
   without an assignee stays unassigned, and so does its identity room; dispatch refuses it until

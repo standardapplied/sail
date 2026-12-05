@@ -14,12 +14,14 @@ import ai.singlr.sail.api.Event;
 import ai.singlr.sail.api.SocketDoor;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.config.Lane;
+import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.identity.Acting;
 import ai.singlr.sail.store.FileStore;
 import ai.singlr.sail.store.ReviewRuns;
 import ai.singlr.sail.store.RunStore;
 import ai.singlr.sail.store.TestRuns;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -108,31 +110,46 @@ class OwnWorkSocketTest {
         "allowed", said(socket("eng", "PUT", "/v1/specs/e1", "title=retitled")), "control");
   }
 
-  /** Row 21 on main: uday's credential is an admin's, so each refusal names the lane. */
+  /**
+   * Row 21 on main: every person's workspace there reads the socket's mount, so main's box
+   * credential acts for no one, not even for main's own person.
+   */
   @Test
-  void row21UdaysCredentialInTheContainerOnMainNamesTheLaneForEach() {
+  void row21MainsBoxCredentialActsForNoOne() {
     assertEquals(
-        "403 agent_lane_forbidden The credential in a project container cannot assign specs. |"
-            + " Do it from outside the container: 'sail spec update e1 --assignee <fde>' on the"
-            + " host, or Mast.",
-        said(socket("uday", "PUT", "/v1/specs/e1", "assignee=client")));
-    assertEquals(cannotApprove("e1"), said(socket("uday", "PUT", "/v1/specs/e1", "status=done")));
-    assertEquals(
-        cannotApprove("u-ready"),
-        said(
-            socket("uday", "POST", "/v1/specs", "id=u-ready&project=acme&title=u&status=pending")));
-    assertEquals(
-        cannotApprove("a2"),
-        said(socket("uday", "PUT", "/v1/specs/a2", "status=archived")),
-        "archive");
-    assertEquals(
-        CANNOT_SHARE,
-        said(socket("uday", "POST", "/v1/projects/acme/skills", "folder=%2Fhome%2Fdev%2Fjava")));
-    assertEquals(CANNOT_SHARE, said(socket("uday", "DELETE", "/v1/projects/acme/skills/java", "")));
-    assertEquals(
-        "allowed",
-        said(socket("uday", "POST", "/v1/specs", "id=u-draft&project=acme&title=u")),
-        "control: a draft");
+        401, socket("uday", "POST", "/v1/specs", "id=u-draft&project=acme&title=u").status());
+  }
+
+  /** Row 21 on uday's own node: his credential is an admin's, so each refusal names the lane. */
+  @Test
+  void row21UdaysCredentialInTheContainerOnHisNodeNamesTheLaneForEach() throws IOException {
+    try (var node =
+        DoorBox.open(
+            fleet.db(),
+            tempDir,
+            new SyncConfig(SyncConfig.ROLE_NODE, "sail@main", "uday", "uday-node"))) {
+      assertEquals(
+          "403 agent_lane_forbidden The credential in a project container cannot assign specs. |"
+              + " Do it from outside the container: 'sail spec update e1 --assignee <fde>' on the"
+              + " host, or Mast.",
+          said(node.socket("PUT", "/v1/specs/e1", "assignee=client")));
+      assertEquals(cannotApprove("e1"), said(node.socket("PUT", "/v1/specs/e1", "status=done")));
+      assertEquals(
+          cannotApprove("u-ready"),
+          said(node.socket("POST", "/v1/specs", "id=u-ready&project=acme&title=u&status=pending")));
+      assertEquals(
+          cannotApprove("a2"),
+          said(node.socket("PUT", "/v1/specs/a2", "status=archived")),
+          "archive");
+      assertEquals(
+          CANNOT_SHARE,
+          said(node.socket("POST", "/v1/projects/acme/skills", "folder=%2Fhome%2Fdev%2Fjava")));
+      assertEquals(CANNOT_SHARE, said(node.socket("DELETE", "/v1/projects/acme/skills/java", "")));
+      assertEquals(
+          "allowed",
+          said(node.socket("POST", "/v1/specs", "id=u-draft&project=acme&title=u")),
+          "control: a draft");
+    }
   }
 
   /** Every agent kind sail launches, by its lane, against both harnesses. */

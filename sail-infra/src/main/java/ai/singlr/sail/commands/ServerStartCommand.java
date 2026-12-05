@@ -36,7 +36,6 @@ import ai.singlr.sail.auth.EnrollmentService;
 import ai.singlr.sail.auth.PasskeyService;
 import ai.singlr.sail.common.DateTimeUtils;
 import ai.singlr.sail.common.Remedy;
-import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.HostYaml;
 import ai.singlr.sail.config.ListenConfig;
 import ai.singlr.sail.config.WebauthnConfig;
@@ -432,16 +431,17 @@ public final class ServerStartCommand implements Runnable {
   }
 
   /**
-   * The eager half of credential enforcement: the ambient file every container reads through the
-   * shared socket mount must exist before the first interactive request, not after the next
-   * sail-launched session. Read and issued under the box's round lock, so a handle written by the
-   * CLI meanwhile ({@link ai.singlr.sail.engine.HandleChange}) is the one the credential names.
-   * Skipped with a loud note when the box has no sync handle — the socket then keeps refusing
-   * interactive callers, which is fail-closed, not broken.
+   * The eager half of credential enforcement: the ambient file every container on a node reads
+   * through the shared socket mount must exist before the first interactive request, not after the
+   * next sail-launched session, and on main or a standalone box none may be there at all ({@link
+   * BoxCredentialFile#reconcile}). Read and issued under the box's round lock, so a handle written
+   * by the CLI meanwhile ({@link ai.singlr.sail.engine.HandleChange}) is the one the credential
+   * names. A node with no sync handle gets a loud note — the socket then keeps refusing interactive
+   * callers, which is fail-closed, not broken.
    */
   private static void provisionBoxCredential(BoxCredentialStore store) {
-    var handle = NodeIdentity.handle();
-    if (Strings.isBlank(handle)) {
+    var box = NodeIdentity.config();
+    if (box.isNode() && box.handle() == null) {
       System.out.println(
           Ansi.AUTO.string(
               "  @|yellow ⚠|@ "
@@ -451,16 +451,16 @@ public final class ServerStartCommand implements Runnable {
                           Remedy.sail("host config set sync-handle", "<fde>"),
                           "' enables it)")
                       .plain()));
-      return;
     }
     try {
-      if (BoxCredentialFile.ensure(store, handle, SailPaths.apiSocketHostDir())
+      if (BoxCredentialFile.reconcile(store, box, SailPaths.apiSocketHostDir())
           == BoxCredentialFile.Outcome.PROVISIONED) {
         System.out.println(
-            Ansi.AUTO.string("  @|green ✓|@ Box credential provisioned for '" + handle + "'"));
+            Ansi.AUTO.string(
+                "  @|green ✓|@ Box credential provisioned for '" + box.handle() + "'"));
       }
     } catch (IOException e) {
-      System.err.println("Could not provision the box credential: " + e.getMessage());
+      System.err.println("Could not reconcile the box credential: " + e.getMessage());
     }
   }
 

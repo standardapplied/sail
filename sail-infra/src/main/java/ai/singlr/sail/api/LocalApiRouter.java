@@ -40,10 +40,11 @@ import java.util.function.BiFunction;
  * Authorization: Bearer}). A sail-launched run presents the credential minted with its reservation
  * ({@code SAIL_RUN_CREDENTIAL}), resolving to its agent principal; an interactive session — an
  * engineer's shell, an IDE-spawned agent — presents the box's ambient credential (the {@code
- * box.credential} file sharing the socket's bind mount), resolving to the box's own person. Both
- * resolve through the role rule, as every door's credential does. Run credentials resolve first, so
- * a launched agent is always its principal. A missing, revoked, or unknown credential fails loud
- * with 401 and never falls back to a client-chosen actor.
+ * box.credential} file sharing the socket's bind mount), resolving to the box's own person; only a
+ * node holds one, so on main such a session is refused (every person's workspace there shares the
+ * mount). Both resolve through the role rule, as every door's credential does. Run credentials
+ * resolve first, so a launched agent is always its principal. A missing, revoked, or unknown
+ * credential fails loud with 401 and never falls back to a client-chosen actor.
  *
  * <p>Every route is one of the table's ({@link #routes}), each declaring its {@link Gate}, which
  * this router applies as the caller before the route's handler runs: spec writes are decided by the
@@ -318,7 +319,8 @@ final class LocalApiRouter implements LocalApiHandler, RouteTable {
                     401,
                     "Missing or unknown credential. Requests on this socket must present the"
                         + " SAIL_RUN_CREDENTIAL of a live run (a finished run's credential is"
-                        + " revoked) or this box's ambient box.credential as a bearer token."));
+                        + " revoked) or, on a node, the box's ambient box.credential as a bearer"
+                        + " token."));
   }
 
   private ApiResponse actingAs(LocalApiRequest request, Caller caller) {

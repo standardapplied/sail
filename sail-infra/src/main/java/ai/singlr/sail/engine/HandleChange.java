@@ -32,9 +32,10 @@ import java.util.stream.Collectors;
  * identity is written every run main has not taken is stamped as the box's ({@link
  * NodeRound#stampUnheld}); a box that becomes main stamps each run it made that carries no node
  * ({@link RunStore#stampUnstamped}). Called where the box's identity is written: {@code sail host
- * config set}, {@code sail join} and {@code sail host sync}, so it is also where the box takes the
- * ambient credential of its handle ({@link BoxCredentialFile}): sail-api reads the credential from
- * the database on every request, so a box that takes a handle while it serves needs no restart.
+ * config set}, {@code sail join} and {@code sail host sync}, so it is also where a node takes the
+ * ambient credential of its handle, and main gives up any it held ({@link
+ * BoxCredentialFile#reconcile}): sail-api reads the credential from the database on every request,
+ * so a box that takes a handle or a role while it serves needs no restart.
  */
 public final class HandleChange {
 
@@ -122,24 +123,25 @@ public final class HandleChange {
 
   /**
    * Moves this box, whose database is {@code dbPath}, from {@code before} to {@code after} through
-   * {@code write}, then issues the box credential of its handle next to the API socket, replacing
-   * one another handle held. Refused, before anything is written, while a run main holds under the
-   * old handle is live here or carries a change main has not taken — on main, while any run this
-   * box executed is live — naming each and the fix. A node first asks its main, over {@code
-   * channels}, which of the runs it never heard acknowledged main holds; when main cannot be asked,
-   * it is refused too. Every sync round of the box, and every other write of its identity, is held
-   * off from the ask until the credential is issued ({@link FileMutex#holdRounds}), so none can
-   * offer a run main would then hold under the old handle, and two overlapping writes cannot leave
-   * the credential naming a handle other than the one written last: the write that waits is refused
-   * when the identity it read is no longer the box's ({@link Write#requireCurrent}), so it cannot
-   * put the old one back. A node given a new address for its main keeps the main's catalog: an
-   * address is not an identity, so the next round admits only the database it synced with. Only a
-   * node told it follows another main ({@code --another-main}) forgets it. A box that stops being a
-   * node forgets the scope main last named it ({@link SyncScope}): as main or standalone it holds
-   * every project, and a change that died before forgetting it is repaired at the next {@code sail
-   * migrate} or start ({@link BoxDatabase}). A box with no database yet has no sail-api to read a
-   * credential: its first start issues it ({@code sail server start}). Returns the runs stamped for
-   * the new identity.
+   * {@code write}, then reconciles the box credential next to the API socket with it: a node's
+   * handle replaces one another handle held, and main or a standalone box keeps none. Refused,
+   * before anything is written, while a run main holds under the old handle is live here or carries
+   * a change main has not taken — on main, while any run this box executed is live — naming each
+   * and the fix. A node first asks its main, over {@code channels}, which of the runs it never
+   * heard acknowledged main holds; when main cannot be asked, it is refused too. Every sync round
+   * of the box, and every other write of its identity, is held off from the ask until the
+   * credential is issued ({@link FileMutex#holdRounds}), so none can offer a run main would then
+   * hold under the old handle, and two overlapping writes cannot leave the credential naming a
+   * handle other than the one written last: the write that waits is refused when the identity it
+   * read is no longer the box's ({@link Write#requireCurrent}), so it cannot put the old one back.
+   * A node given a new address for its main keeps the main's catalog: an address is not an
+   * identity, so the next round admits only the database it synced with. Only a node told it
+   * follows another main ({@code --another-main}) forgets it. A box that stops being a node forgets
+   * the scope main last named it ({@link SyncScope}): as main or standalone it holds every project,
+   * and a change that died before forgetting it is repaired at the next {@code sail migrate} or
+   * start ({@link BoxDatabase}). A box with no database yet has no sail-api to read a credential:
+   * its first start issues it ({@code sail server start}). Returns the runs stamped for the new
+   * identity.
    */
   public static List<String> apply(
       Path dbPath,
@@ -170,16 +172,9 @@ public final class HandleChange {
         var rounds = FileMutex.holdRounds(db.path())) {
       write.requireCurrent();
       var stamped = change(db, before, after, channels, operator, write, anotherMain);
-      issueBoxCredential(db, dbPath.getParent(), after.handle());
+      BoxCredentialFile.reconcile(
+          new BoxCredentialStore(db), after, SailPaths.apiSocketHostDir(dbPath.getParent()));
       return stamped;
-    }
-  }
-
-  private static void issueBoxCredential(Sqlite db, Path dataDir, String handle)
-      throws IOException {
-    if (!Strings.isBlank(handle)) {
-      BoxCredentialFile.ensure(
-          new BoxCredentialStore(db), handle, SailPaths.apiSocketHostDir(dataDir));
     }
   }
 

@@ -131,17 +131,20 @@ class SailOperationsSeamTest {
   }
 
   /**
-   * What a box's server start writes, the ambient file of the FDE its sync handle names, stands for
-   * that person at the socket: across a restart onto a new release, which finds the file and mints
-   * nothing, and on a box whose operator the roster does not list. Once the handle names another
-   * FDE the old credential is refused, until the next start or handle change mints that FDE's.
+   * What a node's server start writes, the ambient file of the FDE its sync handle names, stands
+   * for that person at the socket: across a restart onto a new release, which finds the file and
+   * mints nothing. Once the handle names another FDE the old credential is refused, until the next
+   * start or handle change mints that FDE's.
    */
   @Test
-  void theAmbientCredentialAStartMintsStandsForTheBoxsPersonAcrossARestartThatMintsNothing()
+  void theAmbientCredentialAStartMintsStandsForTheNodesPersonAcrossARestartThatMintsNothing()
       throws Exception {
     try (var db = Sqlite.openMemory()) {
       new SchemaManager(db).migrate();
-      var handle = new AtomicReference<>("it");
+      var roster = new FdeStore(db);
+      roster.add("it", null, null, "admin");
+      roster.add("raj", null, null, "member");
+      var box = new AtomicReference<>(new SyncConfig("node", "sail@main", "it"));
       var operations =
           OperationsFactory.create(db, shell, null, SyncScheduler.disabled(), SessionYield.NONE)
               .useControlPlane(
@@ -151,26 +154,27 @@ class SailOperationsSeamTest {
                       db,
                       "box",
                       tempDir,
-                      () -> new SyncConfig(null, null, handle.get()),
+                      box::get,
                       target -> {
                         throw new IOException("unused");
                       }));
       var store = new BoxCredentialStore(db);
       var dir = tempDir.resolve("api");
       var file = dir.resolve(BoxCredentialFile.FILE_NAME);
-      BoxCredentialFile.ensure(store, "it", dir);
+      BoxCredentialFile.reconcile(store, box.get(), dir);
       var minted = Files.readString(file).strip();
 
       assertEquals(
-          BoxCredentialFile.Outcome.ALREADY_PRESENT, BoxCredentialFile.ensure(store, "it", dir));
+          BoxCredentialFile.Outcome.ALREADY_PRESENT,
+          BoxCredentialFile.reconcile(store, box.get(), dir));
       assertEquals(minted, Files.readString(file).strip(), "a restart mints nothing new");
       assertEquals(
           Optional.of(new Actor("it", Role.ADMIN, Actor.Lane.CONTAINER)),
           operations.boxActorForCredential(minted));
 
-      handle.set("raj");
+      box.set(new SyncConfig("node", "sail@main", "raj"));
       assertEquals(Optional.empty(), operations.boxActorForCredential(minted));
-      BoxCredentialFile.ensure(store, "raj", dir);
+      BoxCredentialFile.reconcile(store, box.get(), dir);
       assertEquals(
           Optional.of("raj"),
           operations.boxActorForCredential(Files.readString(file).strip()).map(Actor::handle));

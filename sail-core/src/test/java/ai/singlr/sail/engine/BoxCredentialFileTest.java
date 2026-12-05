@@ -6,8 +6,10 @@
 package ai.singlr.sail.engine;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ai.singlr.sail.config.SyncConfig;
 import ai.singlr.sail.store.BoxCredentialStore;
 import ai.singlr.sail.store.SchemaManager;
 import ai.singlr.sail.store.Sqlite;
@@ -97,5 +99,56 @@ class BoxCredentialFileTest {
     BoxCredentialFile.ensure(store, "uday", nested);
 
     assertTrue(Files.isRegularFile(nested.resolve(BoxCredentialFile.FILE_NAME)));
+  }
+
+  @Test
+  void aNodeHoldsItsOwnPersonsCredential() throws IOException {
+    var outcome = BoxCredentialFile.reconcile(store, new SyncConfig("node", "main", "ada"), dir);
+
+    assertEquals(BoxCredentialFile.Outcome.PROVISIONED, outcome);
+    var plaintext = Files.readString(dir.resolve(BoxCredentialFile.FILE_NAME)).strip();
+    assertEquals(Optional.of("ada"), store.resolve(plaintext));
+  }
+
+  @Test
+  void mainHoldsNoCredentialAndRetiresOneItHeld() throws IOException {
+    BoxCredentialFile.ensure(store, "uday", dir);
+    var copied = Files.readString(dir.resolve(BoxCredentialFile.FILE_NAME)).strip();
+
+    var outcome = BoxCredentialFile.reconcile(store, new SyncConfig("main", null, "uday"), dir);
+
+    assertEquals(BoxCredentialFile.Outcome.NONE, outcome);
+    assertFalse(Files.exists(dir.resolve(BoxCredentialFile.FILE_NAME)));
+    assertEquals(Optional.empty(), store.resolve(copied), "a copy read before stands for no one");
+  }
+
+  @Test
+  void aStandaloneBoxHoldsNoCredential() throws IOException {
+    BoxCredentialFile.ensure(store, "uday", dir);
+    var copied = Files.readString(dir.resolve(BoxCredentialFile.FILE_NAME)).strip();
+
+    var outcome = BoxCredentialFile.reconcile(store, new SyncConfig(null, null, "uday"), dir);
+
+    assertEquals(BoxCredentialFile.Outcome.NONE, outcome);
+    assertFalse(Files.exists(dir.resolve(BoxCredentialFile.FILE_NAME)));
+    assertEquals(Optional.empty(), store.resolve(copied));
+  }
+
+  @Test
+  void aNodeWithNoHandleHoldsNoCredential() throws IOException {
+    BoxCredentialFile.ensure(store, "uday", dir);
+
+    var outcome = BoxCredentialFile.reconcile(store, new SyncConfig("node", "main", null), dir);
+
+    assertEquals(BoxCredentialFile.Outcome.NONE, outcome);
+    assertFalse(Files.exists(dir.resolve(BoxCredentialFile.FILE_NAME)));
+  }
+
+  @Test
+  void mainWithNoFileAndNoRowStaysEmpty() throws IOException {
+    var outcome = BoxCredentialFile.reconcile(store, new SyncConfig("main", null, "uday"), dir);
+
+    assertEquals(BoxCredentialFile.Outcome.NONE, outcome);
+    assertFalse(Files.exists(dir));
   }
 }

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import ai.singlr.sail.config.YamlUtil;
+import ai.singlr.sail.engine.BoxCredentialFile;
 import ai.singlr.sail.engine.Child;
 import ai.singlr.sail.engine.SailPaths;
 import ai.singlr.sail.engine.SpecCliHelper;
@@ -650,8 +651,13 @@ public final class NativeFleet implements AutoCloseable {
 
     /** The box credential this box's containers read, as its socket directory holds it now. */
     public String boxCredential() throws Exception {
-      return shOk("cat " + SailPaths.apiSocketHostDir(Path.of(db).getParent()) + "/box.credential")
-          .strip();
+      return shOk("cat " + boxCredentialPath()).strip();
+    }
+
+    /** Where this box keeps the box credential its containers read, on a node alone. */
+    public Path boxCredentialPath() {
+      return SailPaths.apiSocketHostDir(Path.of(db).getParent())
+          .resolve(BoxCredentialFile.FILE_NAME);
     }
 
     /**

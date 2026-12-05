@@ -16,12 +16,12 @@ import ai.singlr.sail.store.FdeStore;
 
 /**
  * The operator of this box's root CLI, resolved in one place for every command that acts as it,
- * previews included: the box's own person ({@link RoleRule.Credential#box}) on the CLI lane, the
- * same principal the box credential stands for — admin on main or a standalone box, whose root they
- * hold, and on a node the role and the projects main's roster gives its FDE, so a node never
- * promises what main then refuses. Main or a standalone box with no sync handle has no FDE to be,
- * and its root acts as an admin with none. A node that cannot name its FDE's role — its roster has
- * not synced, the FDE is disabled, or it names no FDE — says so ({@link #unplaced}).
+ * previews included: the box's own person ({@link RoleRule.Credential#box}) on the CLI lane — admin
+ * on main or a standalone box, whose root they hold, and on a node the role and the projects main's
+ * roster gives its FDE (the person its box credential stands for), so a node never promises what
+ * main then refuses. Main or a standalone box with no sync handle has no FDE to be, and its root
+ * acts as an admin with none. A node that cannot name its FDE's role — its roster has not synced,
+ * the FDE is disabled, or it names no FDE — says so ({@link #unplaced}).
  */
 public final class CliOperator {
 

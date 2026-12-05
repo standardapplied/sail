@@ -43,12 +43,14 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A disabled FDE's credential is refused through every door: an API token, a passkey session, the
- * box credential on the socket, the host CLI, the SSH gateway and the terminal. The sync session is
- * {@code SyncServerCommandTest}'s.
+ * box credential on the socket of their node (main gives none), the host CLI, the SSH gateway and
+ * the terminal. The sync session is {@code SyncServerCommandTest}'s.
  */
 class DisabledFdeTest {
 
   private static final SyncConfig MAIN = new SyncConfig("main", null, "mady", "main-box");
+
+  private static final SyncConfig NODE = new SyncConfig("node", "sail@main", "mady", "node-box");
 
   private static final ShellExec SHELL =
       new ShellExec() {
@@ -68,6 +70,7 @@ class DisabledFdeTest {
   @TempDir Path tempDir;
   private Sqlite db;
   private SailOperations operations;
+  private SailOperations node;
   private SailApiServer server;
   private String token;
   private String session;
@@ -84,19 +87,8 @@ class DisabledFdeTest {
     session = new AuthSessionStore(db).create(mady.id(), Duration.ofHours(1)).token();
     boxCredential = new BoxCredentialStore(db).replace("mady");
     runCredential = reserveRun("mady", "acme", "seed");
-    operations =
-        OperationsFactory.create(db, SHELL, null, SyncScheduler.disabled(), SessionYield.NONE)
-            .useControlPlane(
-                db,
-                tempDir,
-                new SyncOperations(
-                    db,
-                    "box",
-                    tempDir,
-                    () -> MAIN,
-                    target -> {
-                      throw new IOException("main unavailable");
-                    }));
+    operations = box(MAIN);
+    node = box(NODE);
     server =
         new SailApiServer(
             "127.0.0.1",
@@ -110,10 +102,26 @@ class DisabledFdeTest {
     server.start();
   }
 
+  private SailOperations box(SyncConfig config) {
+    return OperationsFactory.create(db, SHELL, null, SyncScheduler.disabled(), SessionYield.NONE)
+        .useControlPlane(
+            db,
+            tempDir,
+            new SyncOperations(
+                db,
+                config.boxId(),
+                tempDir,
+                () -> config,
+                target -> {
+                  throw new IOException("main unavailable");
+                }));
+  }
+
   @AfterEach
   void tearDown() {
     server.close();
     operations.close();
+    node.close();
     db.close();
   }
 
@@ -122,6 +130,10 @@ class DisabledFdeTest {
     assertEquals(200, get(token).statusCode());
     assertEquals(200, get(session).statusCode());
     assertEquals(200, socket().status());
+    assertEquals(
+        401,
+        socket("GET", "/v1/specs", boxCredential, "").status(),
+        "main's box credential acts for no one");
     assertEquals(200, socket(runCredential).status());
     assertEquals("mady", CliOperator.of(MAIN, new FdeStore(db)).handle());
     assertInstanceOf(SshGateway.Authorized.class, gateway());
@@ -203,7 +215,7 @@ class DisabledFdeTest {
   }
 
   private ApiResponse socket() {
-    return socket(boxCredential);
+    return new SocketDoor(node).ask("GET", "/v1/specs", boxCredential, "");
   }
 
   private ApiResponse socket(String credential) {

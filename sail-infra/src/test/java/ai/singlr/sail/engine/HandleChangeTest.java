@@ -152,10 +152,10 @@ class HandleChangeTest {
 
   @Test
   void aHandleChangeRevokesTheOldHandlesCredentialAndIssuesTheNewOnes() throws Exception {
-    write(STANDALONE, main("ada"));
+    write(STANDALONE, node("ada"));
     var ada = boxCredential();
 
-    write(main("ada"), main("grace"));
+    write(node("ada"), node("grace"));
 
     var store = new BoxCredentialStore(db);
     assertEquals(Optional.of("grace"), store.resolve(boxCredential()));
@@ -164,38 +164,38 @@ class HandleChangeTest {
 
   @Test
   void rewritingTheSameHandleKeepsTheCredentialAndHealsAMissingOne() throws Exception {
-    write(STANDALONE, main("ada"));
+    write(STANDALONE, node("ada"));
     var ada = boxCredential();
 
-    write(main("ada"), main("ada"));
+    write(node("ada"), node("ada"));
     assertEquals(ada, boxCredential());
 
     Files.delete(SailPaths.apiSocketHostDir(dir).resolve(BoxCredentialFile.FILE_NAME));
-    write(main("ada"), main("ada"));
+    write(node("ada"), node("ada"));
     assertEquals(Optional.of("ada"), new BoxCredentialStore(db).resolve(boxCredential()));
   }
 
   @Test
   void anIdentityWriteOverlappingAHandleChangeWaitsForItAndIsRefusedAsStale() throws Exception {
     var hostYaml = dir.resolve("host.yaml");
-    write(STANDALONE, main("ada"));
+    write(STANDALONE, node("ada"));
     var rewrite = new AtomicReference<Thread>();
     var refused = new AtomicReference<Throwable>();
 
     HandleChange.apply(
         dbPath,
-        main("ada"),
-        main("grace"),
+        node("ada"),
+        node("grace"),
         UNREACHABLE,
         OperatorCommand.PLAIN,
         () -> {
-          YamlUtil.dumpToFile(host(main("grace")).toMap(), hostYaml);
+          YamlUtil.dumpToFile(host(node("grace")).toMap(), hostYaml);
           rewrite.set(
               Thread.ofVirtual()
                   .start(
                       () -> {
                         try {
-                          write(main("ada"), main("ada"));
+                          write(node("ada"), node("ada"));
                         } catch (Throwable e) {
                           refused.set(e);
                         }
@@ -208,15 +208,15 @@ class HandleChangeTest {
     assertNotNull(refused.get(), "the write that read 'ada' is refused");
     var message = refused.get().getMessage();
     assertTrue(message.contains("changed while this command ran"), message);
-    assertTrue(message.contains("read the box as main as 'ada'"), message);
-    assertTrue(message.contains("the box is now main as 'grace'"), message);
+    assertTrue(message.contains("read the box as a node of sail@main as 'ada'"), message);
+    assertTrue(message.contains("the box is now a node of sail@main as 'grace'"), message);
     assertEquals("grace", handleInHostYaml(), "the change that won the lock is what stands");
     assertEquals(Optional.of("grace"), new BoxCredentialStore(db).resolve(boxCredential()));
   }
 
   @Test
   void anIdentityReadBeforeTheBoxTookItsHandleCannotWriteTheHandleAway() throws Exception {
-    write(STANDALONE, main("ada"));
+    write(STANDALONE, node("ada"));
     var ada = boxCredential();
 
     var stale =
@@ -227,7 +227,9 @@ class HandleChangeTest {
     assertTrue(
         stale.getMessage().contains("read the box as standalone with no handle"),
         stale.getMessage());
-    assertTrue(stale.getMessage().contains("the box is now main as 'ada'"), stale.getMessage());
+    assertTrue(
+        stale.getMessage().contains("the box is now a node of sail@main as 'ada'"),
+        stale.getMessage());
     assertEquals("ada", handleInHostYaml());
     assertEquals(ada, boxCredential(), "the credential still names the handle host.yaml holds");
     assertEquals(Optional.of("ada"), new BoxCredentialStore(db).resolve(ada));
@@ -235,6 +237,26 @@ class HandleChangeTest {
 
   private String handleInHostYaml() throws IOException {
     return HostYaml.fromMap(YamlUtil.parseFile(dir.resolve("host.yaml"))).sync().handle();
+  }
+
+  @Test
+  void aBoxThatBecomesMainGivesUpItsCredentialAndACopyStandsForNoOne() throws Exception {
+    write(STANDALONE, node("ada"));
+    var copied = boxCredential();
+
+    write(node("ada"), main("ada"));
+
+    assertFalse(
+        Files.exists(SailPaths.apiSocketHostDir(dir).resolve(BoxCredentialFile.FILE_NAME)),
+        "every person's workspace on main reads the socket's mount");
+    assertEquals(Optional.empty(), new BoxCredentialStore(db).resolve(copied));
+  }
+
+  @Test
+  void mainTakingAHandleHoldsNoCredential() throws Exception {
+    write(STANDALONE, main("ada"));
+
+    assertFalse(Files.exists(SailPaths.apiSocketHostDir(dir).resolve(BoxCredentialFile.FILE_NAME)));
   }
 
   @Test

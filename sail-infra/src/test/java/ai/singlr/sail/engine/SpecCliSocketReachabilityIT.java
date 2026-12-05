@@ -100,7 +100,7 @@ class SpecCliSocketReachabilityIT extends AbstractIncusIT {
               .useMessages(new MessageStore(db))
               .useBoxCredentials(boxStore)
               .useRooms(new RoomStore(db));
-      TestControlPlane.on(operations, db, socketDir, new SyncConfig(null, null, "it"));
+      TestControlPlane.on(operations, db, socketDir, new SyncConfig("node", "sail@main", "it"));
       try (var server = new LocalApiSocket(operations, socketDir.resolve("api.sock"))) {
         server.start();
 

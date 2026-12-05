@@ -219,7 +219,7 @@ class SpecCliHelperTest {
   }
 
   @Test
-  void anInteractiveSessionOnABoxWithNoHandleIsToldHowToGiveItOne() throws Exception {
+  void anInteractiveSessionWithNoCredentialIsToldWhereItGetsOne() throws Exception {
     var home = Files.createTempDirectory("spec-shim");
     try {
       var socket = home.resolve("api.sock");
@@ -234,8 +234,9 @@ class SpecCliHelperTest {
         assertEquals(
             "spec: no credential: SAIL_RUN_CREDENTIAL is unset and "
                 + home.resolve("box.credential")
-                + " is unreadable: this box has no sync handle. Give it one on the host: sail host"
-                + " config set sync-handle <handle>\n",
+                + " is unreadable. Main gives its workspaces none: use the Sail app there. A node"
+                + " with no sync handle gives none: on the host, sail host config set sync-handle"
+                + " <handle>\n",
             refused.output());
       }
     } finally {
