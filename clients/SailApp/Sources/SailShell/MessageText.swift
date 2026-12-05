@@ -187,6 +187,12 @@ final class MessageText: ArrowTextView {
         return height
     }
 
+    /// Nothing selected in any text under `view`.
+    static func unselect(in view: NSView) {
+        if let text = view as? MessageText, text.selectedRange().length > 0 { text.setSelectedRange(NSRange(location: 0, length: 0)) }
+        view.subviews.forEach { unselect(in: $0) }
+    }
+
     /// Its one line's width, unwrapped.
     var lineWidth: Double {
         Double(textStorage?.size().width ?? 0).rounded(.up)

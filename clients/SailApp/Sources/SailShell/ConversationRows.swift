@@ -122,6 +122,8 @@ final class TextRow: RowView {
     private let clipped = NSTextField(labelWithString: ChatWords.clipped)
     private var settled = 0
     private var open = 0
+    /// The row it shows.
+    private var id: ChatModel.Row.ID?
     private let ink: ChatInk
 
     init(ink: ChatInk) {
@@ -142,11 +144,21 @@ final class TextRow: RowView {
 
     override func show(_ row: ChatModel.Row) -> Bool {
         guard case let .text(text) = row.kind else { return false }
+        id = row.id
         let newly = text.blocks.settled.dropFirst(settled)
         blocks.replaceLast(open, with: Array(newly) + text.blocks.open)
         settled = text.blocks.settled.count
         open = text.blocks.open.count
         clipped.isHidden = !text.clipped
+        return true
+    }
+
+    /// Made over only for the row it showed, with what came since: its blocks, as many as a long
+    /// answer holds, come back as they were left, neither made, set nor laid out again. Another
+    /// row would free the blocks it lacks and make those it adds, costing what a new view costs.
+    override func madeOver(as row: ChatModel.Row) -> Bool {
+        guard row.id == id, show(row) else { return false }
+        MessageText.unselect(in: blocks)
         return true
     }
 
