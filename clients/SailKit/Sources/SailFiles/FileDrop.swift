@@ -129,7 +129,9 @@ public final class FileDrop: Sendable {
 
     /// Stops the drop: its connection is closed, so a write waiting on a runner that takes nothing
     /// and a wait for the runner's answer both end at once, and the runner is told on a connection
-    /// of its own, so nothing of it is left. A drop already landing lands, and is said to.
+    /// of its own, so nothing of it is left. A drop already landing lands, and is said to. One
+    /// stopped before the runner said it was ready ends stopped too, its transfer unknown here, so
+    /// the runner forgets it as it forgets any drop not resumed.
     public func cancel() {
         let connection = state.withLock { state in
             state.cancelled = true
@@ -177,7 +179,7 @@ public final class FileDrop: Sendable {
             case let .ended(outcome):
                 return outcome
             case let .lost(why, held, served):
-                guard let held else { return .failed("The drop could not be started: \(why).") }
+                guard let held else { return cancelled ? .cancelled : .failed("The drop could not be started: \(why).") }
                 transfer = held
                 if served || lostAt == nil {
                     lostAt = now()

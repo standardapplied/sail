@@ -440,6 +440,26 @@ import Testing
         #expect(door.dropsHeld == 0)
     }
 
+    /// A drop cancelled on its connection before the runner says it is ready ends cancelled, as one
+    /// cancelled later does, never as a drop that could not be started: nothing of it was sent.
+    @Test func aDropCancelledWhileItsReadyIsAwaitedEndsCancelled() async throws {
+        let door = try FakeRunnerDoor()
+        let ready = DispatchSemaphore(value: 0)
+        door.beforeDropReady { ready.wait() }
+        let disk = try Disk()
+        let drop = Self.drop(door, [try disk.file("a.txt", [1, 2, 3])])
+        let running = Task { await drop.run() }
+        await Self.heard(door, "begin")
+        while drop.sendTimeout == nil, !Task.isCancelled {
+            await Task.yield()
+        }
+        drop.cancel()
+        ready.signal()
+        let outcome = await running.value
+        #expect(outcome == .cancelled)
+        #expect(door.file("/home/dev/workspace/a.txt") == nil)
+    }
+
     /// A file this Mac cannot read is found before the stream starts, by name, and nothing is asked
     /// of the runner.
     @Test(.enabled(if: getuid() != 0)) func anUnreadableFileIsFoundBeforeTheDropStarts() async throws {

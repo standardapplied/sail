@@ -448,24 +448,22 @@ import Testing
     }
 
     /// Until `holds`, asked as the tab's jobs change: the wait is the model's own word that
-    /// something changed, so it ends with the change and no time is counted.
-    static func jobs(of bench: WorkbenchView, until holds: @escaping @MainActor () -> Bool) async throws {
-        let drops = bench.drops(of: try #require(bench.model.selected)), shown = drops.onChange
+    /// something changed, so it ends with the change and no time is counted. A test cancelled
+    /// meanwhile, by its limit, stops waiting and fails naming the `change` that never came.
+    static func jobs(of bench: WorkbenchView, until change: String, _ holds: @escaping @MainActor () -> Bool) async throws {
+        let drops = bench.drops(of: try #require(bench.model.selected)), shown = drops.onChange, came = Gate()
         defer { drops.onChange = shown }
-        guard !holds() else { return }
-        await withCheckedContinuation { (told: CheckedContinuation<Void, Never>) in
-            var waiting: CheckedContinuation<Void, Never>? = told
-            drops.onChange = {
-                shown()
-                guard holds() else { return }
-                waiting?.resume()
-                waiting = nil
-            }
+        drops.onChange = {
+            shown()
+            if holds() { came.open() }
         }
+        if !holds() { await came.wait() }
+        try #require(holds(), "\(change) never came: the toasts say \(bench.toastsSaid)")
     }
 
     /// Each wait here is for the model's own change, so the minute is no part of what is
-    /// proven: it only names this test, where an event that never comes would else hang its lane.
+    /// proven: it only names this test, where a change that never comes fails it. Stop is pressed
+    /// once the door holds part of the drop, so it ends a drop that streams.
     @Test(.timeLimit(.minutes(1))) func tryAgainCloseAndStopInAToastDoWhatTheySay() async throws {
         let door = try FakeRunnerDoor(person: "uday"), waits = HeldWaits()
         let (shell, bench, panel) = try await Self.bench(door, waits)
@@ -475,23 +473,24 @@ import Testing
         door.refuseNextDrop(.noSpace, saying: refusal.words)
         panel.drop(files: [file.path], into: "")
         await waits.end(Self.quiet)
-        try await Self.jobs(of: bench) { bench.said == refusal }
+        try await Self.jobs(of: bench, until: "the refusal") { bench.said == refusal }
         let first = try #require(bench.toasts.items.last?.id)
         door.refuseNextDrop(.noSpace, saying: refusal.words)
         try Self.press("Try Again", in: bench)
         #expect(bench.toasts.items.isEmpty, "the failure sent again is still said: \(bench.toastsSaid)")
         await waits.end(Self.quiet)
-        try await Self.jobs(of: bench) { bench.said == refusal }
+        try await Self.jobs(of: bench, until: "the refusal of the drop sent again") { bench.said == refusal }
         #expect(bench.toasts.items.map(\.id) == [first + 1] && door.dropped.count { $0 == "begin" } == 2, "sent again it is not a new job: \(bench.toasts.items), door \(door.dropped)")
         try Self.press("Close", in: bench)
         #expect(bench.toasts.items.isEmpty && door.file(Self.root + "/notes.txt") == nil)
         let paused = DropPause(door)
         panel.drop(files: [try Self.scratch("big.bin", [UInt8](repeating: 9, count: DropPause.unsent)).path], into: "")
         await waits.end(Self.quiet)
-        try await Self.jobs(of: bench) { bench.said?.action == "Stop" }
+        try await Self.jobs(of: bench, until: "Stop") { bench.said?.action == "Stop" }
+        try #require(await RunnerTabTests.until(10) { paused.reached }, "the door never held any of the drop: \(bench.toastsSaid)")
         try Self.press("Stop", in: bench)
         paused.go()
-        try await Self.jobs(of: bench) { bench.toasts.items.isEmpty }
+        try await Self.jobs(of: bench, until: "the stopped drop's end") { bench.toasts.items.isEmpty }
         await door.heard("cancel")
         #expect(door.dropped.last == "cancel" && door.file(Self.root + "/big.bin") == nil, "Stop did not reach the door: \(door.dropped.suffix(3))")
         _ = shell
