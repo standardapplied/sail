@@ -3,7 +3,10 @@ import SailAPI
 import SailChat
 import Testing
 
-@Suite struct ChatDraftsTests {
+/// On the main actor, as the app keeps its defaults: on Linux, Foundation's `UserDefaults` finds a
+/// suite by the user name `getpwuid` gives, which another thread's lookup can overwrite, and a
+/// write made then lands where no read looks.
+@MainActor @Suite struct ChatDraftsTests {
     static func person(_ handle: String) -> WorkspacesModel.Person {
         WorkspacesModel.Person(handle: handle, admin: false, confirmed: true, controlPlane: "https://sail.harbor.dev")
     }
