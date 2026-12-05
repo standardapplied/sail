@@ -65,13 +65,11 @@ import Testing
             bench.startSession(ChatPaneTests.claude, project: "harbor", name: "dock")
             let chat = try #require(WorkbenchChatTests.chat(bench))
             tab = try #require(bench.model.selectedTab).id
-            chat.composer.text = "Fix the berths"
-            chat.composer.sendPressed()
-            try #require(await RunnerTabTests.until { bench.model.focusedPane?.form == .chat })
-            let session = try #require(bench.model.focusedPane?.session)
+            let session = try await WorkbenchChatTests.said("Fix the berths", in: chat)
             try desk.append("text", to: session)
-            try desk.append("turn_ended", to: session)
-            try #require(await RunnerTabTests.until { chat.conversation.model.turnOpen == false && !chat.conversation.model.rows.isEmpty })
+            let ended = try desk.append("turn_ended", to: session)
+            await WorkbenchChatTests.read(chat) { chat.conversation.model.last == ended }
+            try #require(!chat.conversation.model.turnOpen)
             pane = chat
             conversation = chat.conversation
         }
