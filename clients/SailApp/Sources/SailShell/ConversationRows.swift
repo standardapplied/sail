@@ -14,6 +14,12 @@ class RowView: Fitted {
         false
     }
 
+    /// Made over whole to show `row`, another row of its kind, as a view let go is: false, nothing
+    /// changed, when it cannot.
+    func madeOver(as _: ChatModel.Row) -> Bool {
+        false
+    }
+
     /// Shows what it depends on beyond its row as the chat stands now: true when its height changed.
     func refresh() -> Bool {
         false
@@ -69,6 +75,12 @@ final class SaidRow: RowView {
     override func show(_ row: ChatModel.Row) -> Bool {
         guard case let .said(words, attachments) = row.kind else { return false }
         say(words, carrying: attachments)
+        return true
+    }
+
+    override func madeOver(as row: ChatModel.Row) -> Bool {
+        guard show(row) else { return false }
+        text.setSelectedRange(NSRange(location: 0, length: 0))
         return true
     }
 
@@ -190,6 +202,10 @@ final class ToolRow: RowView {
         return true
     }
 
+    override func madeOver(as row: ChatModel.Row) -> Bool {
+        show(row)
+    }
+
     override var after: Double {
         1
     }
@@ -241,6 +257,12 @@ final class LineRow: RowView {
         said.addAttribute(.foregroundColor, value: NSColor(ink.tint(line.leadTone)), range: NSRange(location: 0, length: (line.lead as NSString).length))
         text.show(said)
         listed = row.kind.listed
+        return true
+    }
+
+    override func madeOver(as row: ChatModel.Row) -> Bool {
+        guard row.kind.form == .line, show(row) else { return false }
+        text.setSelectedRange(NSRange(location: 0, length: 0))
         return true
     }
 

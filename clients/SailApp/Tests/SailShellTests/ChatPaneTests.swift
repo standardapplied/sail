@@ -1137,6 +1137,55 @@ import Testing
         view.stopFollowing()
     }
 
+    /// A long conversation scrolled to its top and back makes fewer row views new than one screen
+    /// holds: those let go are made over for the rows that come, each showing its own row, nothing
+    /// selected in it.
+    @Test func aScrolledConversationMakesOverTheViewsItLetsGo() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        for index in 1 ... 300 {
+            if index.isMultiple(of: 3) {
+                try desk.append("tool", to: Self.five, ["id": "t\(index)", "words": "Run test \(index)"])
+                try desk.append("tool_done", to: Self.five, ["id": "t\(index)"])
+            } else {
+                try desk.append("message", to: Self.five, ["text": "Message \(index) of the long conversation."])
+            }
+        }
+        view.follow()
+        #expect(await RunnerTabTests.until(30) { view.conversation.model.last == 405 })
+        Self.settle(view)
+        let selected = try #require(view.rows.live.values.compactMap { $0 as? SaidRow }.first)
+        selected.text.setSelectedRange(NSRange(location: 0, length: 7))
+        let made = view.rows.made, scroll = view.rows.scroll, clip = scroll.contentView, step = Double(clip.bounds.height)
+        func scrolled(to y: Double) {
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+        }
+        var y = Double(clip.bounds.minY)
+        while y > 0 {
+            y = max(0, y - step)
+            scrolled(to: y)
+        }
+        #expect(view.rows.live.keys.contains(0), "never reached the top")
+        for _ in 0 ..< 200 where !view.rows.pinned {
+            y += step
+            scrolled(to: y)
+        }
+        #expect(view.rows.pinned, "never came back to the bottom")
+        #expect(view.rows.made - made < made, "scrolling 405 rows made \(view.rows.made - made) row views new, more than the \(made) of the screen it started on")
+        let rows = view.conversation.model.rows
+        for (index, row) in view.rows.live {
+            switch (row, rows[index].kind) {
+            case let (said as SaidRow, .said(words, _)):
+                #expect(said.text.string == words && said.text.selectedRange().length == 0, "row \(index) shows \(said.text.string), \(said.text.selectedRange().length) selected")
+            case let (tool as ToolRow, .tool(call)):
+                #expect(tool.words.stringValue == call.call.words, "row \(index) shows \(tool.words.stringValue)")
+            default:
+                Issue.record("row \(index) is a \(type(of: row)) for \(rows[index].kind.form)")
+            }
+        }
+        view.stopFollowing()
+    }
+
     /// A chat waiting on the person in front of it says no state in the bar, neither glyph nor
     /// word; working again, it says so.
     @Test func aChatWaitingOnThePersonSaysNoState() async throws {
