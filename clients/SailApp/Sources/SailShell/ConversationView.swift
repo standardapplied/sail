@@ -6,7 +6,9 @@ import SailLook
 /// The conversation: a document of row views in a scroll view, in the chat's column (``ChatColumn``),
 /// its rows at its foot while they are fewer than fill it (frame 1a). Only the rows in sight, and a
 /// screen above and below, have views: every other row is a height, measured once it was in sight
-/// and estimated before, so ten thousand rows cost what a screen of them costs.
+/// and estimated before, so ten thousand rows cost what a screen of them costs. A view let go that
+/// can show another row of its kind is kept, a few at most, and made over for the next row that
+/// comes into sight, so a scroll or a burst of rows makes few views new.
 /// Drawn from the model's rows appended and changed since it last drew. At the bottom it stays
 /// pinned to the newest line; scrolled up it stays where the person is, the first row in sight
 /// held in place while rows above it are measured, and Jump to Latest floats over its foot, raised
@@ -18,6 +20,8 @@ final class ConversationView: NSView {
     static let top = Look.Space.xl, bottom = Look.Space.s, gap = ConversationMeasure.gap
 
     static let fade = 28.0
+    /// How many views let go are kept to be made over.
+    static let spares = 32
     /// How far Jump to Latest floats above the pane's bottom edge.
     static let jumpInset = Look.Space.s
     /// How near its end the conversation counts as at it: a layout's rounding.
@@ -33,6 +37,8 @@ final class ConversationView: NSView {
     private var rows: [ChatModel.Row] = []
     private var heights = ConversationHeights()
     private(set) var live: [Int: RowView] = [:]
+    /// Views let go, kept to be made over for a row of their kind.
+    private var spare: [RowView] = []
     private var pending: [SaidRow] = []
     private var fitted = 0.0
     /// How far the rows sit below the document's top while they are fewer than fill it.
@@ -46,7 +52,7 @@ final class ConversationView: NSView {
     private var keeping: Int?
     /// The open call's row the working line speaks for, held back while it runs.
     private(set) var held: Int?
-    /// How many row views were made: what holds it to a screen's worth.
+    /// How many row views were made new: what holds it to a screen's worth.
     private(set) var made = 0
     /// What its cards answer through.
     weak var host: CardHost?
@@ -92,6 +98,7 @@ final class ConversationView: NSView {
         self.ink = ink
         live.values.forEach { $0.removeFromSuperview() }
         live = [:]
+        spare = []
         pending.forEach { $0.removeFromSuperview() }
         pending = []
         working.removeFromSuperview()
@@ -328,6 +335,7 @@ final class ConversationView: NSView {
         for (index, view) in live where !wanted.contains(index) {
             view.removeFromSuperview()
             live[index] = nil
+            if spare.count < Self.spares { spare.append(view) }
         }
         for index in wanted where index != held {
             let fresh = live[index] == nil, view = live[index] ?? make(index)
@@ -336,11 +344,19 @@ final class ConversationView: NSView {
     }
 
     private func make(_ index: Int) -> RowView {
-        let view = RowView.make(rows[index], ink: ink, host: host)
-        made += 1
+        let view = madeOver(as: rows[index]) ?? RowView.make(rows[index], ink: ink, host: host)
         live[index] = view
         document.addSubview(view)
         return view
+    }
+
+    /// A view let go made over to show `row`; nil, counted as one to make new, where none can.
+    private func madeOver(as row: ChatModel.Row) -> RowView? {
+        guard let at = spare.firstIndex(where: { $0.madeOver(as: row) }) else {
+            made += 1
+            return nil
+        }
+        return spare.remove(at: at)
     }
 
     /// The first row in sight and how far its top is above the top of what is shown.
