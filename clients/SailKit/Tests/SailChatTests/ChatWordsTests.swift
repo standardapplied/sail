@@ -78,6 +78,21 @@ import Testing
         #expect(tools.map(ChatWords.outcome) == Array(repeating: "", count: tools.count))
     }
 
+    /// A call's words and target, however many lines they span, come to one line: the first that is
+    /// not blank, "…" after it when another follows; one line, however long, stays as it is.
+    @Test func aCallOfManyLinesSaysItsFirstAndThatMoreFollow() async throws {
+        let model = try await Self.read(CommandCall.all.enumerated().map { ("tool", $0.element.fields(id: "t\($0.offset)")) })
+        let tools = model.rows.compactMap { row -> ChatModel.Tool? in
+            guard case let .tool(tool) = row.kind else { return nil }
+            return tool
+        }
+        #expect(tools.map { ChatWords.oneLine($0.call.words) } == ["python - <<'PY'…", "set -C…", CommandCall.long.words, "Check image pixel colors", "Read PNG corner pixel color"])
+        #expect(tools.map { ChatWords.oneLine(ChatWords.target($0.call.detail)) } == [#"/bin/bash -lc "python - <<'PY'…"#, "/bin/bash -lc 'set -C…", CommandCall.long.line, #"python3 -c "…"#, #"python3 -c "…"#])
+        #expect(tools.map { ChatWords.target($0.call.detail) } == CommandCall.all.map(\.line), "the target is no longer whole")
+        #expect(CommandCall.long.words.count == 2000 && !CommandCall.long.line.contains(where: \.isNewline))
+        #expect(["", "\n \n", "\n\n  ls -l\n\t\n", "ls  \r\npwd", "ls\u{2028}pwd", " ls "].map(ChatWords.oneLine) == ["", "", "  ls -l", "ls…", "ls…", " ls "])
+    }
+
     /// The server's items with each of `type` given `fields` too, read into a model.
     static func model(_ type: String, _ fields: [String: Any]) throws -> ChatModel {
         var log = try JSONSerialization.jsonObject(with: Data(Goldens.bytes("chat/items.json"))) as? [String: Any] ?? [:]

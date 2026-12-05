@@ -29,7 +29,7 @@ class RowView: Fitted {
         let view: RowView = switch row.kind.form {
         case .said: SaidRow(ink: ink)
         case .text: TextRow(ink: ink)
-        case .tool: ToolRow(ink: ink)
+        case .tool: ToolRow(ink: ink, host: host)
         case .card: RequestCard(ink: ink, host: host)
         case .failed: FailedCard(ink: ink, host: host)
         case .line: LineRow(ink: ink, host: host)
@@ -173,7 +173,11 @@ final class TextRow: RowView {
 }
 
 /// One tool call, folded to one quiet line: its kind's icon, its words, what it acted on in mono,
-/// and how it went: failed, or what a sub-agent it started did, counted.
+/// and how it went: failed, or what a sub-agent it started did, counted. Words or a target of many
+/// lines show their first. A target the line cuts (many lines, or too wide) opens with a click on
+/// the line, its chevron at the line's end turning down, to show it whole under the line in the box
+/// a permission card shows a command in; open or shut as the person left it. Its tooltip says the
+/// target whole, or its words where it names nothing.
 @MainActor
 final class ToolRow: RowView {
     static let height = ConversationMeasure.listedRow, icon = 13.0
@@ -181,14 +185,23 @@ final class ToolRow: RowView {
     let words = NSTextField(labelWithString: "")
     let target = NSTextField(labelWithString: "")
     let meta = NSTextField(labelWithString: "")
+    /// The target whole, while the row is open.
+    private(set) var detail: DetailBox?
     private let mark = NSImageView()
     private let ink: ChatInk
+    private weak var host: CardHost?
+    private var call = ""
+    private var whole = ""
+    /// The line cuts its target, so a click opens the row.
+    private(set) var opens = false
 
-    init(ink: ChatInk) {
+    init(ink: ChatInk, host: CardHost?) {
         self.ink = ink
+        self.host = host
         super.init(frame: .zero)
         words.font = .interface(.small.weighted(.medium))
         words.textColor = NSColor(ink.look.text)
+        words.lineBreakMode = .byTruncatingTail
         target.font = ink.codeFont
         target.textColor = NSColor(ink.look.textSecondary)
         target.lineBreakMode = .byTruncatingTail
@@ -205,12 +218,17 @@ final class ToolRow: RowView {
 
     override func show(_ row: ChatModel.Row) -> Bool {
         guard case let .tool(tool) = row.kind else { return false }
-        words.stringValue = tool.call.words
-        target.stringValue = ChatWords.target(tool.call.detail)
-        tip = target.stringValue.isEmpty ? nil : target.stringValue
+        (call, whole) = (tool.call.id, ChatWords.target(tool.call.detail))
+        words.stringValue = ChatWords.oneLine(tool.call.words)
+        target.stringValue = ChatWords.oneLine(whole)
+        let cutWords = words.stringValue == tool.call.words ? nil : tool.call.words
+        tip = whole.isEmpty ? cutWords : whole
         meta.stringValue = ChatWords.outcome(tool)
         meta.textColor = NSColor(tool.state == .failed ? Tint(ink.look.error) : ink.look.textTertiary)
         mark.image = SymbolInk.image(ChatWords.symbol(tool.call.kind), points: TextStyle.micro.size, weight: .regular, colour: ink.look.textTertiary, accessibility: tool.call.words)
+        detail?.removeFromSuperview()
+        detail = nil
+        _ = refresh()
         return true
     }
 
@@ -218,24 +236,68 @@ final class ToolRow: RowView {
         show(row)
     }
 
+    /// Open or shut as the person left it: true when that changed.
+    override func refresh() -> Bool {
+        let open = host?.conversation.disclosed.contains(call) == true && !whole.isEmpty
+        guard open != (detail != nil) else { return false }
+        detail?.removeFromSuperview()
+        detail = open ? DetailBox(whole, ink: ink) : nil
+        if let detail { addSubview(detail) }
+        needsDisplay = true
+        return true
+    }
+
     override var after: Double {
         1
     }
 
+    override func mouseDown(with event: NSEvent) {
+        if !opens { super.mouseDown(with: event) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard opens, let host, convert(event.locationInWindow, from: nil).y < Self.height else { return }
+        host.conversation.disclosed.formSymmetricDifference([call])
+        host.resized(self)
+    }
+
+    /// The line takes the click; the open box's words stay selectable.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard frame.contains(point) else { return nil }
+        if let detail, detail.frame.contains(convert(point, from: superview)) { return super.hitTest(point) }
+        return self
+    }
+
     override func fit(_ width: Double) -> Double {
-        let middle = Self.height / 2
+        let middle = Self.height / 2, chevron = ConversationMeasure.fold.chevron
         func place(_ view: NSView, x: Double, width: Double) {
             let height = Double(view.fittingSize.height)
             view.frame = NSRect(x: x, y: middle - height / 2, width: max(0, width), height: height)
         }
         place(mark, x: 0, width: Self.icon)
         let metaWidth = meta.stringValue.isEmpty ? 0 : Double(meta.fittingSize.width)
-        let wordsWidth = min(Double(words.fittingSize.width), width - Self.icon - Look.Space.s - metaWidth)
-        place(words, x: Self.icon + Look.Space.s, width: wordsWidth)
-        let start = Self.icon + 2 * Look.Space.s + wordsWidth
-        place(target, x: start, width: width - start - (metaWidth > 0 ? metaWidth + Look.Space.s : 0))
-        place(meta, x: width - metaWidth, width: metaWidth)
-        return Self.height
+        func wordsWidth(_ room: Double) -> Double {
+            min(Double(words.fittingSize.width), width - room - Self.icon - Look.Space.s - metaWidth)
+        }
+        func start(_ room: Double) -> Double {
+            min(width - room, Self.icon + 2 * Look.Space.s + wordsWidth(room))
+        }
+        let end = width - (metaWidth > 0 ? metaWidth + Look.Space.s : 0)
+        opens = detail != nil || !whole.isEmpty && (target.stringValue != whole || Double(target.fittingSize.width) > end - start(0))
+        let room = opens ? chevron + Look.Space.s : 0
+        place(words, x: Self.icon + Look.Space.s, width: wordsWidth(room))
+        place(target, x: start(room), width: end - room - start(room))
+        place(meta, x: width - room - metaWidth, width: metaWidth)
+        guard let detail else { return Self.height }
+        let top = Self.height + Look.Space.xs, tall = detail.fit(width)
+        detail.frame = NSRect(x: 0, y: top, width: width, height: tall)
+        return top + tall + Look.Space.s
+    }
+
+    override func draw(_: NSRect) {
+        guard opens else { return }
+        let side = ConversationMeasure.fold.chevron
+        Draw.disclosure(open: detail != nil, in: NSRect(x: Double(bounds.width) - side, y: (Self.height - side) / 2, width: side, height: side), ink: ink.look.textTertiary, rightToLeft: false)
     }
 }
 

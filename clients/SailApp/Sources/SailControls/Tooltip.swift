@@ -55,7 +55,15 @@ public final class TooltipChip: NSView {
         self.text = text
     }
 
+    /// The room the card may take: the inside of the window it shows over. Words of many lines, or
+    /// wider than it leaves them, wrap within it from the card's top, cut past its height; words of
+    /// one line that fit stand on one line, as ever.
+    var within = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude) {
+        didSet { if within != oldValue { fit() } }
+    }
+
     private func fit() {
+        let chip = chip
         setFrameSize(NSSize(width: Double(chip.width) + 2 * Self.room, height: Double(chip.height) + 2 * Self.room))
         invalidateIntrinsicContentSize()
         needsDisplay = true
@@ -79,10 +87,21 @@ public final class TooltipChip: NSView {
         return Draw.text(key, keyFont, TooltipStyle.keyInk(look))
     }
 
+    private var keyRoom: Double {
+        keyWords.map { Double($0.size().width) + TooltipStyle.hintGap } ?? 0
+    }
+
+    /// The words' box as they wrap within ``within``; nil while they stand on one line.
+    private var wrapped: NSSize? {
+        let words = words, room = Double(within.width) - 2 * TooltipStyle.horizontal - keyRoom
+        guard text.contains(where: \.isNewline) || Double(words.size().width) > room else { return nil }
+        return words.boundingRect(with: NSSize(width: max(1, room), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).size
+    }
+
     /// The card alone, without its shadow's room.
     var chip: NSSize {
-        let said = words.size(), key = keyWords.map { Double($0.size().width) + TooltipStyle.hintGap } ?? 0
-        return NSSize(width: ceil(Double(said.width) + key) + 2 * TooltipStyle.horizontal, height: ceil(Double(said.height)) + 2 * TooltipStyle.vertical)
+        let said = wrapped ?? words.size()
+        return NSSize(width: ceil(Double(said.width) + keyRoom) + 2 * TooltipStyle.horizontal, height: min(ceil(Double(said.height)) + 2 * TooltipStyle.vertical, Double(within.height)))
     }
 
     /// The baseline that centres `font`'s capitals on `box`'s middle: a line box's middle sits
@@ -104,8 +123,14 @@ public final class TooltipChip: NSView {
         NSColor(TooltipStyle.ground(look)).setFill()
         Look.Shadow.raised.fill(shape, look: look)
         Draw.box(box, radius: TooltipStyle.radius, fill: nil, edge: TooltipStyle.edge(look))
-        let words = words, width = Double(words.size().width), start = Double(box.minX) + TooltipStyle.horizontal
-        words.draw(with: reading(NSRect(x: start, y: Self.baseline(wordsFont, in: box), width: width, height: 0), in: box), options: [])
+        let words = words, said = wrapped, start = Double(box.minX) + TooltipStyle.horizontal
+        let width = said.map { ceil(Double($0.width)) } ?? Double(words.size().width)
+        if said == nil {
+            words.draw(with: reading(NSRect(x: start, y: Self.baseline(wordsFont, in: box), width: width, height: 0), in: box), options: [])
+        } else {
+            let lines = NSRect(x: start, y: Double(box.minY) + TooltipStyle.vertical, width: width, height: Double(box.height) - 2 * TooltipStyle.vertical)
+            words.draw(with: reading(lines, in: box), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        }
         guard let keyWords, let keyFont else { return }
         let keyStart = start + width + TooltipStyle.hintGap
         keyWords.draw(with: reading(NSRect(x: keyStart, y: Self.baseline(keyFont, in: box), width: Double(keyWords.size().width), height: 0), in: box), options: [])
@@ -343,6 +368,7 @@ public final class Tooltip: NSObject {
         wake?.invalidate()
         wake = nil
         due = nil
+        Self.card.within = window.frame.intersection(screen.visibleFrame).insetBy(dx: TooltipPlacement.windowInset, dy: TooltipPlacement.windowInset).size
         let card = chip
         card.look = Look.of(anchor.effectiveAppearance)
         card.userInterfaceLayoutDirection = anchor.userInterfaceLayoutDirection

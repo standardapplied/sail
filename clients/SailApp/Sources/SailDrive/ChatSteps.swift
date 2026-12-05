@@ -314,7 +314,7 @@ extension Driver {
             let found = { bench.cardControl(title) }
             guard await waitUntil(step.seconds ?? 10, { found() != nil }), let button = found() else { return (false, "no card offers \(title): \(shell.thisMac.chatWords)") }
             let before = whereKeysGo
-            let clicked = await click(button, at: NSPoint(x: button.bounds.midX, y: button.bounds.midY))
+            let clicked = await click(button, at: bench.cardPoint(button))
             return (clicked, "\(clicked ? "clicked" : "could not click") \(title); before, \(before); after, \(whereKeysGo)")
         }
         if let body = step.chatPosted {

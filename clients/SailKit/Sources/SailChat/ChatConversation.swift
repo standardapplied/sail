@@ -706,7 +706,7 @@ public final class ChatConversation {
         guard model.turnOpen, !model.ended, model.state != .needsYou else { return nil }
         for (index, row) in model.rows.enumerated().reversed() {
             if case let .tool(tool) = row.kind, tool.state == .running {
-                return Working(words: tool.call.words, target: ChatWords.target(tool.call.detail), since: row.at, row: index)
+                return Working(words: ChatWords.oneLine(tool.call.words), target: ChatWords.oneLine(ChatWords.target(tool.call.detail)), since: row.at, row: index)
             }
             if case .said = row.kind { return Working(words: ChatWords.working, target: "", since: row.at, row: nil) }
         }

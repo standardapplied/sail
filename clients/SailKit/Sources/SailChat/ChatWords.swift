@@ -91,6 +91,14 @@ public enum ChatWords {
         }
     }
 
+    /// `text` for a row one line tall, as a call's words or target can span many (a heredoc): its
+    /// first line that is not blank, then "…" when another follows.
+    public static func oneLine(_ text: String) -> String {
+        let lines = text.split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }
+        guard let first = lines.first else { return "" }
+        return lines.count == 1 ? String(first) : first.trimmingCharacters(in: .whitespaces) + "…"
+    }
+
     /// How a call went, after its target: failed, or the steps a sub-agent it started took.
     public static func outcome(_ tool: ChatModel.Tool) -> String {
         guard tool.state != .failed else { return "failed" }

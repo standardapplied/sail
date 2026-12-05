@@ -363,10 +363,10 @@ final class ChatPane: NSView, CardHost {
         }
     }
 
-    /// Card `card`'s height changed under the pointer: it is measured again now, what is in sight
+    /// Row `row`'s height changed under the pointer: it is measured again now, what is in sight
     /// staying where it is while its foot stays in sight.
-    func resized(_ card: CardRow) {
-        rows.keep(card)
+    func resized(_ row: RowView) {
+        rows.keep(row)
         drawNow()
     }
 
