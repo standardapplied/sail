@@ -105,10 +105,16 @@ final class WorkspaceCredentials {
   /**
    * Searches by content, not by a list of paths, because a token can hide where no list names it;
    * exits 2, never 0, when a search cannot tell. The tokens arrive on stdin so no argv holds one.
-   * The template runs while it is searched, so a file its boot removes can be listed and then gone
-   * when grep opens it: that one error alone is no failure, since a file gone holds nothing. grep's
-   * errors are kept apart in a {@code 0600} file of their own on {@code /dev/shm}, which the search
-   * never walks ({@code /dev} is a mount), and read in the C locale.
+   * It searches the template's own file system and nothing mounted in it, at any depth, since a
+   * mount is not in the snapshot and may hold what the template's root cannot read (the host's
+   * directory every container is given, with the API's marker of its open door): a directory with a
+   * mount below it is opened and searched child by child, each mount among them left out. The
+   * kernel's own table says what is a mount, never the device, which a directory of the host's on
+   * the pool's own file system shares with the template. The template runs while it is searched, so
+   * a file its boot removes can be listed and then gone when grep opens it: that one error alone is
+   * no failure, since a file gone holds nothing. grep's errors are kept apart in a {@code 0600}
+   * file of their own on {@code /dev/shm}, which the search never walks ({@code /dev} is a mount),
+   * and read in the C locale.
    */
   static final String HELD =
       """
@@ -120,16 +126,32 @@ final class WorkspaceCredentials {
       tokens=$(cat) || exit 2
       if [ -n "$tokens" ]; then
         if printf '%s\n' "$tokens" | grep -q -x ''; then echo "an empty token matches every file" >&2; exit 2; fi
-        set --
-        for d in /* /.[!.]*; do
-          [ -e "$d" ] && [ ! -L "$d" ] && ! mountpoint -q "$d" && set -- "$@" "$d"
-        done
+        mounts=$(findmnt -n -l -o TARGET) || {
+          echo "the search for the build's tokens did not run: findmnt could not list the mounts" >&2
+          exit 2
+        }
+        roots=()
+        own() {
+          local d
+          [ -r "$1/" ] && [ -x "$1/" ] || {
+            echo "the search for the build's tokens did not run: it could not list $1/" >&2
+            exit 2
+          }
+          for d in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+            if [ ! -e "$d" ] || [ -L "$d" ] || mountpoint -q "$d"; then continue; fi
+            case $'\\n'$mounts in
+              *$'\\n'"$d/"*) own "$d" ;;
+              *) roots+=("$d") ;;
+            esac
+          done
+        }
+        own ""
         errors=$(mktemp -p /dev/shm sail-held.XXXXXX) || {
           echo "the search for the build's tokens did not run: it could not make a file on /dev/shm for its errors" >&2
           exit 2
         }
         trap 'rm -f "$errors"' EXIT
-        found=$(printf '%s\n' "$tokens" | LC_ALL=C grep -r -l -F --devices=skip -f - -- "$@" 2> "$errors")
+        found=$(printf '%s\n' "$tokens" | LC_ALL=C grep -r -l -F --devices=skip -f - -- "${roots[@]}" 2> "$errors")
         searched=$?
         if [ "$searched" = 2 ] && [ -s "$errors" ] \
           && ! grep -q -v ': No such file or directory$' "$errors"; then

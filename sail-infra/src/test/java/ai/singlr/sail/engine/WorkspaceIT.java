@@ -317,6 +317,38 @@ class WorkspaceIT extends AbstractIncusIT {
   }
 
   /**
+   * A main whose API door is open, on a real Incus: the template carries the host's directory every
+   * container is given, and in it the door's marker, which the template's root cannot read, and a
+   * file of the host's that holds the build's token. Neither is the template's, so the build given
+   * that token is snapshotted.
+   */
+  @Test
+  void aTemplateBuiltWhileTheApisDoorIsOpenIsSnapshotted(@TempDir Path given) throws Exception {
+    Files.setPosixFilePermissions(given, PosixFilePermissions.fromString("rwxr-xr-x"));
+    var marker = Files.writeString(given.resolve("api.listening"), "10.0.0.1:7443\n");
+    Files.setPosixFilePermissions(marker, PosixFilePermissions.fromString("rw-rw----"));
+    var ofTheHost = Files.writeString(given.resolve("of-the-host"), FAKE_TOKEN + "\n");
+    Files.setPosixFilePermissions(ofTheHost, PosixFilePermissions.fromString("rw-r--r--"));
+    new IncusDeviceManager(shell).ensureEventSocket(TEMPLATE, given, CONTAINER_DIR);
+    plant(
+        "mountpoint -q "
+            + CONTAINER_DIR
+            + "; if cat "
+            + CONTAINER_DIR
+            + "/api.listening > /dev/null 2>&1; then echo 'the marker is readable'; exit 1; fi;"
+            + " grep -q -F "
+            + FAKE_TOKEN
+            + " "
+            + CONTAINER_DIR
+            + "/of-the-host");
+
+    assertEquals("v2", rebuild().version());
+    assertEquals(
+        Optional.empty(),
+        new BoxInstances(shell).named(TEMPLATE).orElseThrow().key(WorkspaceTemplate.UNPROVEN_KEY));
+  }
+
+  /**
    * Rule 2 on a real Incus: a template that still holds a credential after the strip fails its
    * build, records no version and takes no snapshot, and v1 stays current: (a) the build's token in
    * places no list names, (b) a system git identity, (c) a key in another home. It is marked

@@ -135,7 +135,9 @@ Usage:
                                 own (create time in the report) that commits as client's person;
                                 on client's node eng is refused one of her own, told hers live on
                                 main; main is given a ZFS pool in a 10 GiB file and acme's template
-                                (built once, its time in the report), and there eng creates her own
+                                (built once, its time in the report, while main's API listens on its
+                                private address with its person's forge token stored, as an install
+                                has them, its snapshot holding no token), and there eng creates her own
                                 through main's API, labelled hers by her id, committing as her with
                                 none of main's person's forge token, refused to client and to obs
                                 (a viewer), opened by her ticket over TCP from client, its home listed and
@@ -3403,6 +3405,49 @@ owned_by() {
   [[ $owner == "$4" && -n $id ]]
 }
 
+readonly API_DOOR_OPEN='set -eu
+ip=$1
+sudo sail host config set api-listen "$ip:7071" > /dev/null
+sudo systemctl restart sail-api
+for attempt in $(seq 1 30); do
+  curl -sf "http://$ip:7071/v1/health" > /dev/null && exit 0
+  sleep 1
+done
+echo "the API did not answer on $ip:7071"
+exit 1'
+
+readonly API_DOOR_BACK='sudo sail host config set api-listen "$1" > /dev/null || exit 1
+sudo systemctl restart sail-api || exit 1
+for attempt in $(seq 1 30); do
+  curl -sf http://127.0.0.1:7070/v1/health > /dev/null && exit 0
+  sleep 1
+done
+echo "the API did not answer on 127.0.0.1:7070"
+exit 1'
+
+# COMMAND on BOX, timed into the report, while BOX's API listens on its private address, as an
+# install's does and as no other row leaves it for a build: the API then keeps the marker of its
+# open door in the directory every container is given, where a container's root cannot read it.
+# The door answering on that address is the proof the marker is there. BOX's api-listen is read
+# first and put back after, whether COMMAND passed or not, and sail-api restarts for each, so
+# nothing else may use BOX meanwhile (see privately).
+with_the_api_door_open() {
+  local run=$1 box=$2 ip before status=0
+  shift 2
+  ip=$(internal_ip "$run" "$box")
+  [[ -n $ip ]] || { echo "$box has no address"; return 1; }
+  before=$(on "$run" "$box" "sudo sail host status --json" | python3 -I -c "$LISTEN_SETTINGS") || before=""
+  [[ $before =~ ^[^[:space:]]+\ [^[:space:]]+$ ]] || { echo "could not read $box's listeners: '$before'"; return 1; }
+  echo "$box's api-listen before: ${before% *}"
+  if on "$run" "$box" "cat > /tmp/sail-api-door-open && bash /tmp/sail-api-door-open $ip" <<< "$API_DOOR_OPEN"; then
+    timed_on "$run" "$box" "$@" || status=1
+  else
+    status=1
+  fi
+  on "$run" "$box" "cat > /tmp/sail-api-door-back && bash /tmp/sail-api-door-back ${before% *}" <<< "$API_DOOR_BACK" || status=1
+  return $status
+}
+
 timed_on() {
   local run=$1 box=$2 started took
   shift 2
@@ -3552,8 +3597,10 @@ storage() {
   check "$run" "main holds the forge token where only root reads it" place_secret "$run" main fleet-github-token gh
   check "$run" "main's person stores the forge token as their own" \
     on "$run" main "sudo sh -c 'sail git login github.com < /root/.fleet/gh'"
-  check "$run" "acme's template is built once on main, its time in the report" \
-    timed_on "$run" main "sudo sail project template build acme"
+  check "$run" "acme's template is built once on main while main's API listens on its private address and its person's forge token is stored, its time in the report" \
+    with_the_api_door_open "$run" main "sudo sail project template build acme"
+  check "$run" "acme's template snapshot on main, built with the API's door open, holds no token, git identity, key or gh login" \
+    template_holds_nothing "$run" main
   check "$run" "acme's template on main names each of its steps, as many as it counts, the lane's finish last" \
     template_names_its_steps "$run" main uday acme
   check "$run" "eng, a member, creates her own workspace of acme on main through main's API" \

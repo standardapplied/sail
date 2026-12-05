@@ -28,10 +28,11 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The strip and the check themselves, run by a real bash, grep and git over a container's root
  * rebuilt under a temporary directory: the paths a container has are moved under it, {@code
- * runuser} and {@code mountpoint} are stand-ins that run as this account and see no mount, {@code
- * id} says there is a dev user, as a container has one whatever account runs the test, and {@code
- * gh} is one that says it is logged in exactly when its {@code hosts.yml} is there. What each
- * script does with the files is the production text's own.
+ * runuser} is a stand-in that runs as this account, {@code findmnt} and {@code mountpoint} are
+ * stand-ins that see the mounts a test names ({@link #mounted}) and no other, {@code id} says there
+ * is a dev user, as a container has one whatever account runs the test, and {@code gh} is one that
+ * says it is logged in exactly when its {@code hosts.yml} is there. What each script does with the
+ * files is the production text's own.
  */
 @EnabledOnOs(OS.LINUX)
 class WorkspaceCredentialsTest {
@@ -47,7 +48,7 @@ class WorkspaceCredentialsTest {
     bin = Files.createDirectories(root.resolve("sail-bin"));
     stub("runuser", "shift 3\nexec \"$@\"\n");
     stub("id", "[ \"$*\" = \"-u dev\" ] && echo 1000 && exit 0\nexec /usr/bin/id \"$@\"\n");
-    stub("mountpoint", "exit 1\n");
+    mounted();
     stub(
         "gh",
         "if [ -e \"$HOME/.config/gh/hosts.yml\" ]; then echo 'Logged in to github.com'; exit 0; fi\n"
@@ -62,6 +63,19 @@ class WorkspaceCredentialsTest {
     var file = bin.resolve(name);
     Files.writeString(file, "#!/bin/sh\n" + body);
     file.toFile().setExecutable(true);
+  }
+
+  /**
+   * The container's mounts are exactly {@code paths} of {@link #root}, as the kernel's table would
+   * say them to {@code findmnt} and {@code mountpoint}.
+   */
+  private void mounted(String... paths) throws IOException {
+    var table = bin.resolve("mounts");
+    Files.writeString(
+        table,
+        List.of(paths).stream().map(path -> root.resolve(path) + "\n").reduce("", String::concat));
+    stub("findmnt", "exec cat " + table + "\n");
+    stub("mountpoint", "exec " + realGrep() + " -q -x -F -- \"$2\" " + table + "\n");
   }
 
   /**
@@ -105,7 +119,7 @@ class WorkspaceCredentialsTest {
   private Ran script(String script, String stdin, String... args) throws Exception {
     var rooted =
         script
-            .replace("for d in /* /.[!.]*; do", "for d in " + root + "/*; do")
+            .replace("own \"\"", "own \"" + root + "\"")
             .replace("/home/*", root + "/home/*")
             .replace("/home/dev", root + "/home/dev")
             .replace("/root/", root + "/root/")
@@ -465,6 +479,116 @@ class WorkspaceCredentialsTest {
     assertEquals(0, script(WorkspaceCredentials.HELD, TOKEN + "\n").exit());
   }
 
+  /**
+   * The host's directory every container is given, mounted below {@code /var} as Sail mounts it.
+   */
+  private static final String GIVEN = "var/lib/sail/run";
+
+  /**
+   * A mount at any depth is not the template's: the marker of the API's open door there, which the
+   * template's root cannot read, does not fail the search, and a token there, or behind a link into
+   * it from the template's own file system, is not held by the template.
+   */
+  @Test
+  void aMountBelowTheTopIsNotSearchedWhateverItHolds() throws Exception {
+    Assumptions.assumeFalse("root".equals(System.getProperty("user.name")), "root reads it");
+    var given = Files.createDirectories(root.resolve(GIVEN));
+    var marker = Files.writeString(given.resolve("api.listening"), "10.0.0.1:7443\n");
+    Files.setPosixFilePermissions(marker, java.util.Set.of());
+    Files.writeString(given.resolve("of-the-host"), TOKEN + "\n");
+    Files.createSymbolicLink(root.resolve("var/lib/sail/link"), given);
+    mounted(GIVEN);
+
+    var checked = script(WorkspaceCredentials.HELD, TOKEN + "\n");
+
+    assertEquals(0, checked.exit(), checked.said());
+    assertEquals("", checked.said());
+  }
+
+  /**
+   * Beside a mount and above it the template's own file system is searched whole: a token under any
+   * name a directory can hold, at the mount's side or deep in a folder at any level on the way down
+   * to it, is found.
+   */
+  @Test
+  void aTokenInTheTemplatesOwnFilesBesideAMountIsFoundAtAnyDepth() throws Exception {
+    Files.createDirectories(root.resolve(GIVEN));
+    Files.writeString(root.resolve(GIVEN + "/of-the-host"), TOKEN + "\n");
+    mounted(GIVEN);
+    for (var hidden :
+        List.of(
+            "var/lib/sail/beside",
+            "var/lib/sail/.dotted",
+            "var/lib/sail/..twice",
+            "var/lib/sail/.cache/deep/down/token",
+            "var/lib/docker/overlay/layer/etc/netrc",
+            "var/log/build.log",
+            "..top")) {
+      var file = root.resolve(hidden);
+      Files.createDirectories(file.getParent());
+      Files.writeString(file, "password " + TOKEN + "\n");
+
+      var checked = script(WorkspaceCredentials.HELD, TOKEN + "\n");
+
+      assertEquals(1, checked.exit(), hidden + ": " + checked.said());
+      assertTrue(
+          checked.said().contains("a token this build was given in " + file), checked.said());
+      assertFalse(checked.said().contains(GIVEN), "the mount's token is not the template's");
+      Files.delete(file);
+    }
+  }
+
+  /**
+   * What the search cannot read in the template's own file system is never "clean", beside a mount
+   * as anywhere: a file it cannot open, and a directory on the way down to a mount that it cannot
+   * list, each fail the check as one that cannot tell.
+   */
+  @Test
+  void whatCannotBeReadBesideAMountFailsTheCheckAsOneThatCannotTell() throws Exception {
+    Assumptions.assumeFalse("root".equals(System.getProperty("user.name")), "root reads it");
+    Files.createDirectories(root.resolve(GIVEN));
+    mounted(GIVEN);
+    var beside = root.resolve("var/lib/sail/sail.db");
+    Files.writeString(beside, TOKEN + "\n");
+    Files.setPosixFilePermissions(beside, java.util.Set.of());
+
+    var unread = script(WorkspaceCredentials.HELD, TOKEN + "\n");
+    Files.setPosixFilePermissions(beside, PosixFilePermissions.fromString("rw-------"));
+    Files.setPosixFilePermissions(beside.getParent(), java.util.Set.of());
+    Ran unlisted;
+    try {
+      unlisted = script(WorkspaceCredentials.HELD, TOKEN + "\n");
+    } finally {
+      Files.setPosixFilePermissions(
+          beside.getParent(), PosixFilePermissions.fromString("rwx------"));
+    }
+
+    assertEquals(2, unread.exit(), unread.said());
+    assertTrue(unread.said().contains("the search for the build's tokens failed"), unread.said());
+    assertTrue(unread.said().contains("sail.db: Permission denied"), unread.said());
+    assertEquals(2, unlisted.exit(), unlisted.said());
+    assertEquals(
+        "the search for the build's tokens did not run: it could not list "
+            + beside.getParent()
+            + "/\n",
+        unlisted.said());
+  }
+
+  /** With no list of the mounts the search does not run, and the check says why. */
+  @Test
+  void aSearchThatCannotListTheMountsFailsTheCheckSayingSo() throws Exception {
+    Files.createDirectories(root.resolve(GIVEN));
+    mounted(GIVEN);
+    stub("findmnt", "exit 1\n");
+
+    var checked = script(WorkspaceCredentials.HELD, TOKEN + "\n");
+
+    assertEquals(2, checked.exit(), checked.said());
+    assertEquals(
+        "the search for the build's tokens did not run: findmnt could not list the mounts\n",
+        checked.said());
+  }
+
   private static final String VANISHED = "grep: /tmp/.XIM-unix: No such file or directory\n";
   private static final String DENIED = "grep: /root/.cache/x: Permission denied\n";
 
@@ -764,6 +888,7 @@ class WorkspaceCredentialsTest {
     var tools =
         List.of(
             "runuser",
+            "findmnt",
             "mountpoint",
             "grep",
             "git",

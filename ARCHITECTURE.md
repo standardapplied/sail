@@ -1825,7 +1825,13 @@ Each row with the tests that prove it:
   (`WorkspaceCredentials.HELD`) then proves the template holds nothing by content, not by a list
   of paths: (a) no token the build was given appears in any file of its root filesystem, grep
   reading on stdin, as fixed-string patterns, the tokens the build was given and no one else's,
-  never on a command line (an empty pattern, which would match every file, fails the check);
+  never on a command line (an empty pattern, which would match every file, fails the check),
+  and nothing mounted in it at any depth is searched or taken for its own: a mount is not in the
+  snapshot, and the host's directory every container is given (`/var/lib/sail/run`) holds the
+  marker of the API's open door, which a container's root cannot read. A directory with a mount
+  below it (the kernel's table, `findmnt`, never the device, which a host directory on the pool's
+  own file system shares) is searched child by child, each mount among them left out; one of
+  those directories that cannot be listed, or a table that cannot be read, fails the check;
   (b) git reports
   no user name or email at system or global level; (c) no `authorized_keys` under any home has a
   line; (d) gh holds no login file (`hosts.yml`), read by existence, never by what gh prints. A search or a git or gh command that errors fails the build, as
@@ -1849,13 +1855,17 @@ Each row with the tests that prove it:
   definition or a hand change to the template, and build again.
   *`WorkspaceCredentialsTest` (both scripts run by real bash, grep and git: each of a–d found, the
   token hidden in `.netrc`, a gh temp file, a repo's remote URL and `/etc`, an unreadable git
-  config failing as "cannot tell"),
+  config failing as "cannot tell", a mount below the top never searched whatever it holds, a
+  token beside it found at any depth, and what cannot be read beside it failing as "cannot
+  tell"),
   `WorkspacesTest.aBuildTakesItsBuildersCredentialsOutAndChecksNoneIsLeftBeforeItIsSnapshotted`,
   `WorkspacesTest.theCheckIsGivenTheBuildsTokensOnStdinNeverOnACommandLine`,
   `WorkspacesTest.aTemplateStillHoldingACredentialFailsItsBuildAndTheVersionBeforeStaysCurrent`,
   `WorkspaceIT.aTemplateBuiltWithItsBuildersCredentialsIsSnapshottedHoldingNone` (read from a copy
   of the snapshot), `WorkspaceIT.aTemplateStillHoldingACredentialFailsItsBuildAndVersionOneStaysCurrent`,
-  `WorkspaceIT.theCheckFindsAGhLoginOnARealContainer`.*
+  `WorkspaceIT.theCheckFindsAGhLoginOnARealContainer`,
+  `WorkspaceIT.aTemplateBuiltWhileTheApisDoorIsOpenIsSnapshotted`; the fleet's storage group builds
+  main's template while main's API listens on its private address.*
 - **T2. A workspace holds only its owner's credentials.** Its owner (`user.sail.owner`) is the
   person its runs act for (every lane of a box runs for its person, `boxFde()`), or the creator of
   a person's workspace. The owner step (`WorkspaceCredentials.give`) runs after the clone's start
