@@ -198,16 +198,18 @@ public struct Starved: Sendable, Equatable {
 }
 
 /// A flood judged as the app's, in seconds: its longest output-to-shown wait and the main
-/// thread's longest hold over it (less one tick), each less the machine's share of it. A gap
-/// between committed frames in which no output waited is the producer's silence, not a stall of
-/// the view, so it is not judged.
+/// thread's longest hold over it (less one tick), each less the machine's share of it; the wait
+/// also less the time in it a frame's commands were late at the GPU
+/// (``LatencyFigures/longestToShownAtGPU``), when that is the larger: the two may be one stretch.
+/// A gap between committed frames in which no output waited is the producer's silence, not a
+/// stall of the view, so it is not judged.
 public enum FloodVerdict {
     public static func ours(_ figures: LatencyFigures, mainHold: Span?, tick: Double, own: Stalls, main looks: [ThreadLook])
         -> (shown: Double, held: Double)
     {
         let shown = figures.longestToShown ?? Span(0, 0), hold = mainHold ?? Span(0, 0)
         return (
-            max(0, shown.length - MachineShare.of(shown, own: own, main: looks)),
+            max(0, shown.length - max(MachineShare.of(shown, own: own, main: looks), figures.longestToShownAtGPU)),
             max(0, hold.length - tick - MachineShare.of(hold, own: own, main: looks))
         )
     }

@@ -55,6 +55,7 @@ public struct LatencyMarks: Sendable {
     private var fetchStarted: Double?
     private var inFlight: [UInt64: Flight] = [:]
     private var commitToCompleted: [Double] = []
+    private var atGPU: [Span] = []
     private var commitToPresentTold: [Double] = []
 
     /// A frame not yet told presented: when it was committed, and when its commands completed; or
@@ -133,7 +134,7 @@ public struct LatencyMarks: Sendable {
             inFlight[frame, default: Flight()].committed = time
             inFlight = inFlight.filter { $0.key + 64 > frame }
         }
-        if let done = inFlight[frame]?.completed { Self.keep(done.time - time, in: &commitToCompleted) }
+        if let done = inFlight[frame]?.completed { keepAtGPU(Span(time, done.time)) }
         if let presented = presentedAt[frame] {
             presentedBeforeCommit += 1
             settle(frame, presented)
@@ -158,7 +159,7 @@ public struct LatencyMarks: Sendable {
     /// the display has reported no presentation time. Either can be told before the commit is
     /// marked, and the frame is then settled when it is.
     public mutating func completed(frame: UInt64, at time: Double, ok: Bool) {
-        if let committed = inFlight[frame]?.committed { Self.keep(time - committed, in: &commitToCompleted) }
+        if let committed = inFlight[frame]?.committed { keepAtGPU(Span(committed, time)) }
         if inFlight[frame]?.told != true { inFlight[frame, default: Flight()].completed = (time, ok) }
         if ok, reported == 0 { show(frame, (time, false)) }
     }
@@ -233,9 +234,31 @@ public struct LatencyMarks: Sendable {
             longestToToldHanded: longestToToldHanded, wakes: wakes, changes: changes,
             longestBetweenCommits: longestBetweenCommits, longestGapOutputs: longestGapOutputs,
             longestGapFetching: longestBetweenCommits.map { gap in fetches.reduce(0) { $0 + $1.overlap(gap) } * 1000 } ?? 0,
-            commitToCompleted: Self.percentiles(commitToCompleted),
+            longestToShownAtGPU: longestToShown.map(lateAtGPU) ?? 0, commitToCompleted: Self.percentiles(commitToCompleted),
             commitToPresentTold: Self.percentiles(commitToPresentTold), unpresented: []
         )
+    }
+
+    private mutating func keepAtGPU(_ span: Span) {
+        Self.keep(span.length, in: &commitToCompleted)
+        atGPU.append(span)
+        if atGPU.count > Self.capacity { atGPU.removeFirst() }
+    }
+
+    /// The time in `wait`, in seconds, that some frame's commands were late at the GPU: there
+    /// longer than the p95 of the series' frames. What the app asks of the GPU every frame takes
+    /// is in that p95 and stays the app's; a frame far past it was kept there by the machine (a
+    /// hosted runner's GPU is its host's), and no drawable comes back while it is. Frames late
+    /// together are taken once.
+    private func lateAtGPU(in wait: Span) -> Double {
+        let usual = Self.percentiles(commitToCompleted).p95 / 1000
+        let late = atGPU.map { Span(max($0.start + usual, wait.start), min($0.end, wait.end)) }.filter { $0.length > 0 }.sorted { $0.start < $1.start }
+        var total = 0.0, counted = wait.start
+        for span in late where span.end > counted {
+            total += span.end - max(span.start, counted)
+            counted = span.end
+        }
+        return total
     }
 
     private mutating func take(through read: Double) -> [Output] {
@@ -329,6 +352,9 @@ public struct LatencyFigures: Equatable, Sendable, Codable {
     /// asked for in it: a gap with no output was silence, not a stall.
     public var longestGapOutputs: Int
     public var longestGapFetching: Double
+    /// For how long, in seconds, of ``longestToShown`` a frame's commands were late at the GPU:
+    /// there longer than the p95 of the frames' commit to completed.
+    public var longestToShownAtGPU: Double
     /// A frame's commit to its commands completing on the GPU, and to Metal telling it presented.
     public var commitToCompleted: Percentiles
     public var commitToPresentTold: Percentiles
