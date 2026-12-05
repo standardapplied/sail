@@ -112,6 +112,12 @@ import Testing
         #expect(left.frame.minX == 0)
     }
 
+    /// A chip too tall for the room above and below its control stays inside the screen, over it.
+    @Test func aChipTooTallForEitherSideStaysOnTheScreen() {
+        let place = TooltipPlacement(chip: CGSize(width: 900, height: 700), anchor: CGRect(x: 400, y: 300, width: 32, height: 32), window: Self.wide, screen: Self.screen, beside: false)
+        #expect(place.side == .above && place.frame == CGRect(x: 0, y: 100, width: 900, height: 700))
+    }
+
     /// The tooltip's look, value for value: the card on each look's own pop surface, its hairline,
     /// words and key in that look's inks; its shadow and its timing are the scales' (`TokenTests`).
     @Test func theTooltipIsItsStyle() {

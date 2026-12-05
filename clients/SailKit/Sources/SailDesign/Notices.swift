@@ -129,7 +129,8 @@ public struct TooltipPlacement: Equatable, Sendable {
 
     /// The chip `chip` big for a control at `anchor`: below it, or above when the screen has no room
     /// below; beside it (to its right, to its left right to left) for a rail item. It stays 10 pt
-    /// inside the window, as the design keeps it, and then inside the screen.
+    /// inside the window, as the design keeps it, and then inside the screen; a chip too tall for
+    /// the room on either side stays inside the screen over its control.
     public init(chip: CGSize, anchor: CGRect, window: CGRect, screen: CGRect, beside: Bool, rightToLeft: Bool = false, gap: Double = TooltipStyle.gap) {
         let width = Double(chip.width), height = Double(chip.height)
         let inside = window.insetBy(dx: Self.windowInset, dy: Self.windowInset)
@@ -151,7 +152,7 @@ public struct TooltipPlacement: Equatable, Sendable {
         }
         let below = Double(anchor.minY) - gap - height
         side = below >= Double(screen.minY) ? .below : .above
-        let y = side == .below ? below : Double(anchor.maxY) + gap
+        let y = clamp(side == .below ? below : Double(anchor.maxY) + gap, Double(screen.minY), Double(screen.maxY) - height)
         let x = across(Double(anchor.midX) - width / 2)
         frame = CGRect(x: x, y: y, width: width, height: height)
     }

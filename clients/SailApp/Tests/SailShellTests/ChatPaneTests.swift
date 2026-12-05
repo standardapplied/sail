@@ -431,6 +431,104 @@ import Testing
         view.stopFollowing()
     }
 
+    /// Commands as Codex and Antigravity sent them on 5 December, a heredoc, two lines, one line of
+    /// 2,000 characters and two `python3 -c` of many lines, each keep to their row in both looks: as tall as a one-line command's row, every
+    /// part inside it, its words and target one line each, and the rows and the answer under them
+    /// where one-line commands leave them; its tooltip says the command whole.
+    @Test(arguments: [Look.light, Look.dark]) func aCommandOfManyLinesKeepsToItsRow(look: Look) async throws {
+        func drawn(_ calls: [CommandCall]) async throws -> (rows: [ToolRow], frames: [NSRect], answer: NSRect) {
+            let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, look: look)
+            view.follow()
+            defer { view.stopFollowing() }
+            for (index, call) in calls.enumerated() {
+                try desk.append("tool", to: Self.five, call.fields(id: "c\(index)"))
+                try desk.append("tool_done", to: Self.five, ["id": "c\(index)"])
+            }
+            let last = try desk.append("text", to: Self.five, ["text": "Added my name is chatgpt on a new line in hello.txt."])
+            try #require(await RunnerTabTests.until { view.conversation.model.last == last })
+            Self.settle(view)
+            let live = view.rows.live.sorted { $0.key < $1.key }.map(\.value)
+            let rows = live.compactMap { $0 as? ToolRow }.suffix(calls.count)
+            let answer = try #require(live.last as? TextRow)
+            return (Array(rows), rows.map(\.frame), answer.frame)
+        }
+        let long = try await drawn(CommandCall.all)
+        let short = try await drawn(["python hello.py", "ls -l hello.txt", "tail -n 2 hello.txt", "ls", "pwd"].map { CommandCall(words: $0, line: "/bin/bash -lc '\($0)'") })
+        #expect(long.rows.map(\.words.stringValue) == ["python - <<'PY'…", "set -C…", CommandCall.long.words, "Check image pixel colors", "Read PNG corner pixel color"])
+        #expect(long.rows.map(\.target.stringValue) == [#"/bin/bash -lc "python - <<'PY'…"#, "/bin/bash -lc 'set -C…", CommandCall.long.line, #"python3 -c "…"#, #"python3 -c "…"#])
+        #expect(long.rows.allSatisfy(\.opens) && !short.rows.contains(where: \.opens), "a row that cuts its command does not open, or one that shows it whole does")
+        #expect(long.rows.map(\.tip) == CommandCall.all.map(\.line), "the command is no longer whole on hover")
+        #expect(long.rows.allSatisfy { $0.words.lineBreakMode == .byTruncatingTail && $0.target.lineBreakMode == .byTruncatingTail }, "a line too long for the row is cut with no mark")
+        for row in long.rows {
+            #expect(Double(row.frame.height) == ToolRow.height, "a row \(row.frame.height) pt tall")
+            let chevron = Double(row.bounds.width) - ConversationMeasure.fold.chevron - Look.Space.s
+            #expect(row.subviews.allSatisfy { Double($0.frame.maxX) <= chevron + 0.5 }, "\(row.words.stringValue.prefix(20)): a part runs under the chevron: \(row.subviews.map(\.frame))")
+            let outside = row.subviews.filter { !row.bounds.contains($0.frame) }.map(\.frame)
+            #expect(outside.isEmpty, "\(row.words.stringValue.prefix(20)): parts drawn outside the row at \(outside)")
+        }
+        #expect(long.frames == short.frames && long.answer == short.answer, "the rows or the answer moved: \(long.frames), \(long.answer) against \(short.frames), \(short.answer)")
+    }
+
+    /// A click on a row's line opens it to show its command whole under it, in the box a permission
+    /// card shows one in, every line inside the row, and the rows under it keep their distance
+    /// from it, overlapping nothing; a second click shuts it and all stand as before. A long path the row cuts with "…" opens
+    /// the same way. The box's words are the line's whole target, selectable.
+    @Test func aRowThatCutsItsCommandOpensToShowItWhole() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk, size: NSSize(width: 520, height: 900))
+        view.follow()
+        defer { view.stopFollowing() }
+        try desk.append("tool", to: Self.five, CommandCall.cornerPixel.fields(id: "c0"))
+        try desk.append("tool_done", to: Self.five, ["id": "c0"])
+        try desk.append("tool", to: Self.five, ["id": "c1", "kind": "read", "words": "Read the image", "detail": ["type": "read", "path": CommandCall.imagePath, "clipped": false] as [String: any Sendable]])
+        try desk.append("tool_done", to: Self.five, ["id": "c1"])
+        let last = try desk.append("text", to: Self.five, ["text": "The image has a solid royal blue background."])
+        try #require(await RunnerTabTests.until { view.conversation.model.last == last })
+        Self.settle(view)
+        func rows() -> [ToolRow] {
+            view.rows.live.sorted { $0.key < $1.key }.compactMap { $0.value as? ToolRow }.suffix(2)
+        }
+        func answer() throws -> NSRect {
+            try #require(view.rows.live.sorted { $0.key < $1.key }.last?.value as? TextRow).frame
+        }
+        let (command, path) = (try #require(rows().first, "no tool rows in \(view.rows.live.keys.sorted())"), try #require(rows().last))
+        #expect(command.opens && path.opens && path.target.stringValue == CommandCall.imagePath && Double(path.target.fittingSize.width) > Double(path.target.frame.width), "the path is not cut: \(path.target.frame)")
+        func gaps() throws -> [Double] {
+            [Double(path.frame.minY - command.frame.maxY), Double(try answer().minY - path.frame.maxY)]
+        }
+        let before = (gaps: try gaps(), command: command.frame, path: path.frame, answer: try answer())
+        let line = NSPoint(x: command.bounds.midX, y: ToolRow.height / 2)
+        #expect(command.hitTest(command.convert(line, to: command.superview)) === command, "the line does not take the click")
+        try ChatCardsTests.click(command, at: line)
+        Self.settle(view)
+        let box = try #require(command.detail, "the click did not open the row")
+        let grew = Double(command.frame.height) - ToolRow.height
+        #expect(box.text.string == CommandCall.cornerPixel.line && box.text.isSelectable)
+        #expect(command.bounds.contains(box.frame) && box.frame.minY >= ToolRow.height && grew > 20 * Double(TextStyle.small.size), "the box at \(box.frame) in a row \(command.frame.height) tall")
+        let apart = try gaps()
+        #expect(apart == before.gaps, "the rows under stand \(apart) from it, were \(before.gaps)")
+        try ChatCardsTests.click(command, at: line)
+        Self.settle(view)
+        let shut = try answer()
+        #expect(command.detail == nil && command.frame == before.command && path.frame == before.path && shut == before.answer)
+        try ChatCardsTests.click(path, at: NSPoint(x: path.bounds.midX, y: ToolRow.height / 2))
+        Self.settle(view)
+        #expect(path.detail?.text.string == CommandCall.imagePath)
+    }
+
+    /// A call with no target whose words span lines shows their first, and says them whole on hover.
+    @Test func wordsOfManyLinesWithNoTargetAreWholeOnHover() async throws {
+        let desk = try ChatDesk("chat-items"), view = try Self.pane(desk)
+        view.follow()
+        defer { view.stopFollowing() }
+        let bare: [String: any Sendable] = ["type": "command", "background": false, "clipped": false]
+        try desk.append("tool", to: Self.five, ["id": "c0", "kind": "command", "words": CommandCall.twoLines.words, "detail": bare])
+        let last = try desk.append("tool_done", to: Self.five, ["id": "c0"])
+        try #require(await RunnerTabTests.until { view.conversation.model.last == last })
+        Self.settle(view)
+        let row = try #require(view.rows.live.values.compactMap { $0 as? ToolRow }.first { $0.words.stringValue == "set -C…" }, "no row says set -C…")
+        #expect(row.target.stringValue.isEmpty && row.tip == CommandCall.twoLines.words)
+    }
+
     /// The bar says a chat's place and state as one phrase (1a): the line's ink 16 pt in, the
     /// state's glyph 10 pt after the ink of where it runs, its word's ink 6 pt after the glyph, in
     /// both directions and for a word whose first letter is round ("Working") or straight

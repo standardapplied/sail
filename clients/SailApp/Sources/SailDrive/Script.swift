@@ -1006,7 +1006,8 @@ struct Step: Decodable {
     /// held there through changes of look; "" gives it back.
     var pointerOver: String?
     /// The button of this title, or the line opening what it names, on the newest card of the chat
-    /// in front that offers one, clicked with real mouse events, within `seconds` (10 by default).
+    /// in front that offers one, or the newest tool row of those words that opens, clicked with
+    /// real mouse events, within `seconds` (10 by default).
     var chatPress: String?
     /// The last call the chat server took that is not a read had this JSON body, within `seconds`.
     var chatPosted: String?

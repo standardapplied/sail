@@ -11,7 +11,7 @@ protocol CardHost: AnyObject {
     var conversation: ChatConversation { get }
     func deny(_ id: String)
     func sendAgain(_ row: ChatModel.Row)
-    func resized(_ card: CardRow)
+    func resized(_ row: RowView)
     /// A row that held the keys left: the composer takes them.
     func keysLeft()
 }

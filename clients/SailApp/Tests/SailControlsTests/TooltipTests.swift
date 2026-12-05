@@ -510,6 +510,43 @@ extension ControlsTests {
         let moved = direction == .leftToRight ? keyed.first - plain.first : keyed.fromEnd - plain.fromEnd
         #expect(abs(moved) <= 1, "\(direction.rawValue): the words moved \(moved) px for the key: \(plain) → \(keyed)")
     }
+
+    /// Words of many lines, or one line too long for the window, wrap within the window's inside
+    /// from the card's top: a heredoc's every line inked from the top to the foot of a card that
+    /// holds them, 2,000 characters on a card no wider or taller than the window's inside, across
+    /// it and on the screen; words of one line that fit stand as they did.
+    @Test func wordsTooLongForTheWindowWrapInsideIt() throws {
+        let clock = TipClock()
+        defer { clock.restore() }
+        let stage = try Stage(CommandCall.heredoc.line)
+        defer { stage.close() }
+        try stage.shown(clock)
+        let inside = stage.window.frame.insetBy(dx: TooltipPlacement.windowInset, dy: TooltipPlacement.windowInset), screen = try #require(stage.window.screen).visibleFrame
+        func holds(_ card: NSRect) -> Bool {
+            card.minX >= inside.minX && card.maxX <= inside.maxX && card.height <= inside.height && screen.contains(card)
+        }
+        let heredoc = try #require(stage.tooltip.placed).frame, line = NSFont.interface(TooltipStyle.words).boundingRectForFont.height
+        #expect(holds(heredoc) && Double(heredoc.height) >= 9 * Double(line) * 0.8, "a heredoc's card at \(heredoc) inside \(inside) on \(screen)")
+        let chip = TooltipChip(CommandCall.heredoc.line, look: .light, mono: nil)
+        chip.within = inside.size
+        let image = try #require(Backdrop(NSColor(Tint(Look.light.canvas)), holding: chip).drawn(scale: 1))
+        let ground = try #require(NSColor(TooltipStyle.ground(.light)).usingColorSpace(.sRGB))
+        let top = Int(TooltipChip.room), foot = Int(TooltipChip.room + Double(chip.chip.height))
+        let inked = (top + 2 ..< foot - 2).filter { y in
+            (Int(TooltipChip.room) + 2 ..< Int(TooltipChip.room + Double(chip.chip.width)) - 2).contains { x in
+                guard let found = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return abs(found.redComponent - ground.redComponent) + abs(found.greenComponent - ground.greenComponent) + abs(found.blueComponent - ground.blueComponent) > 0.3
+            }
+        }
+        let first = try #require(inked.first), last = try #require(inked.last)
+        #expect(Double(first - top) <= TooltipStyle.vertical + Double(line) && Double(foot - last) <= TooltipStyle.vertical + Double(line), "ink from \(first) to \(last) on a card from \(top) to \(foot)")
+        stage.anchor.tip = CommandCall.long.line
+        let long = try #require(stage.tooltip.placed).frame
+        #expect(holds(long), "2,000 characters on a card at \(long) inside \(inside) on \(screen)")
+        let plain = TooltipChip("Up One Level", hint: "⌘↑", look: .light, mono: try ControlsTests.mono()), alone = plain.chip
+        plain.within = inside.size
+        #expect(plain.chip == alone, "a short tip's card is \(plain.chip), was \(alone)")
+    }
 }
 
 /// The tooltips' clock, stepped by hand from a time no other test's reaches, until restored.
