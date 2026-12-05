@@ -83,6 +83,12 @@ public final class WorkbenchView: NSView {
     var tabDrops: [TabID: Drops] = [:]
     let toasts: ToastStack
     var toastsOf: TabID?
+    /// The release of Sail staged to open next, said over every tab until the person closes it.
+    package var updateReady: String? {
+        didSet { if updateReady != oldValue { showDrops() } }
+    }
+    /// Restart, on the toast that says a release is ready.
+    package var onRestart: @MainActor () -> Void = {}
     /// How a tab's drops wait before a toast says one runs, and how its toasts wait while one
     /// says a result.
     package var dropWait: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) } {
@@ -272,9 +278,9 @@ public final class WorkbenchView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         model.localWorkspaces = locals.all
         compose()
-        toasts.onAction = { [weak self] in self?.dropActed($0) }
-        toasts.onClose = { [weak self] in self?.dropClosed($0) }
-        toasts.onLeft = { [weak self] in self?.dropClosed($0) }
+        toasts.onAction = { [weak self] in $0 == Self.updateToast ? self?.onRestart() : self?.dropActed($0) }
+        toasts.onClose = { [weak self] in $0 == Self.updateToast ? self?.updateReady = nil : self?.dropClosed($0) }
+        toasts.onLeft = { [weak self] in if $0 != Self.updateToast { self?.dropClosed($0) } }
         addSubview(toasts, positioned: .above, relativeTo: bar)
     }
 

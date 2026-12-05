@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import ai.singlr.sail.SailVersion;
 import ai.singlr.sail.access.baseline.GoldenFiles;
 import ai.singlr.sail.api.Event.WellKnownTypes;
 import ai.singlr.sail.auth.EnrollmentService;
@@ -168,6 +169,10 @@ class ClientGoldensTest {
 
   private static final Pattern UUID =
       Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+
+  /** The control plane's version as every golden says it, whatever this build's is. */
+  private static final String GOLDEN_VERSION = "1.2.3";
+
   private static final String PROJECT = "harbor";
   private static final String ROOM = "harbor-design";
   private static final String QUIET_ROOM = "harbor-quay";
@@ -2762,6 +2767,9 @@ class ClientGoldensTest {
     String renamed(String text) {
       if (text.equals(HostInfo.hostname())) {
         return "box";
+      }
+      if (text.equals(SailVersion.version())) {
+        return GOLDEN_VERSION;
       }
       if (text.startsWith(OWN_PASSKEYS + "/")) {
         return OWN_PASSKEYS + "/" + renamed(text.substring(OWN_PASSKEYS.length() + 1));

@@ -3777,7 +3777,8 @@ a birth, as on main. A door's placement comes after `Access` too. The table is
 `write` and `admin` from its role's column, and `build` when its role and lane may build a
 template, `Access.atAll` of the action the template's build route decides, so a client offers a
 build, or a create that ends in one, only to whom the route lets build
-(`AccessTest.whoamiSaysBuildExactlyWhenTheTemplateBuildIsAllowed`).
+(`AccessTest.whoamiSaysBuildExactlyWhenTheTemplateBuildIsAllowed`), and the control plane's
+`version`, which a release of the Mac app follows.
 
 A person reads the column of their role on every lane they come in by, a push over sync included.
 An agent reads its role's column too (its person's, capped by the lane), and its lane's column
@@ -5933,6 +5934,20 @@ refuses a version that is no tag's, and says so. The app's zip, and its artifact
 attempt after the first (`Sail-<sha>-attemptN.zip`): a run's artifacts outlive their attempt, and
 `download-artifact` keeps one per name, the one with the highest id, which need not be the newest,
 so a re-run's zip named as an earlier one was dropped before its own id was looked for.
+
+### A release of the Mac app follows its control plane's release
+
+An app and its server speak one terminal wire only within a release, so an app built from a
+release (`SailRelease` in its Info.plist, which `ci/bundle` sets only in a release run) follows the
+`version` its control plane's `whoami` says, newer or older, never GitHub's newest. `AppUpdate`
+(SailKit's `SailFiles`, Linux-tested) fetches `Sail-<version>.zip` and its `.sha256` from the GitHub
+release `v<version>` over HTTPS, off the main thread, and stages the bundle only when the zip is
+that digest, the bundle's `SailRelease` is that version, and its signature meets the requirement
+built from the running app's own team and identifier (Apple's anchor, a Developer ID leaf; strict,
+every architecture and nested code). A toast over the tabs says it is ready, with Restart; any quit
+swaps it into the installed bundle's place (`replaceItemAt`), and a quit Restart asked for opens the
+app again. Any other build, or an app signed with no team, never fetches. A failure is logged with
+sizes only and tried again at the next `whoami`.
 
 ### The Sail app signs in with a passkey
 

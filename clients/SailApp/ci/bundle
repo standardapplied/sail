@@ -30,6 +30,13 @@ xcrun --find actool > /dev/null 2>&1 || {
 }
 
 version=$(sed -n 's/^## \([0-9][0-9.]*\).*/\1/p' ../../CHANGELOG.md | head -1)
+# SAIL_RELEASE, set by a release's run once its tag is checked, marks the bundle as that release:
+# only such an app follows its server's release (SailShell's AppUpdates); any other build never does.
+readonly release=${SAIL_RELEASE:-}
+if [[ -n $release && $release != "$version" ]]; then
+  echo "ci/bundle: the release is $release and CHANGELOG.md starts at ${version:-no version}" >&2
+  exit 1
+fi
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Fonts" "$app/Contents/Helpers"
 cp "$bin/$product" "$app/Contents/MacOS/$product"
@@ -41,6 +48,6 @@ xcrun actool ci/Assets.xcassets --compile "$app/Contents/Resources" --platform m
 cp "$sail" "$app/Contents/Helpers/sail"
 chmod 755 "$app/Contents/MacOS/$product" "$app/Contents/Helpers/sail"
 sed -e "s/@EXECUTABLE@/$product/" -e "s/@IDENTIFIER@/$identifier/" -e "s/@VERSION@/${version:-0.0.0}/" \
-  -e "s/@BUILD@/${GITHUB_RUN_NUMBER:-0}/" ci/Info.plist > "$app/Contents/Info.plist"
+  -e "s/@BUILD@/${GITHUB_RUN_NUMBER:-0}/" -e "s/@RELEASE@/$release/" ci/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
-echo "ci/bundle: $app ($product, $identifier, version ${version:-0.0.0})"
+echo "ci/bundle: $app ($product, $identifier, version ${version:-0.0.0}${release:+, release $release})"

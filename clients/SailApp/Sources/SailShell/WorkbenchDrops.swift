@@ -82,7 +82,16 @@ extension WorkbenchView {
         let tab = model.selected, other = tab != toastsOf
         toastsOf = tab
         if other { toasts.show([], atOnce: true) }
-        toasts.show((tab.flatMap { tabDrops[$0]?.jobs } ?? []).map { ToastStack.Item(id: $0.id, says: Self.says($0.said)) }, atOnce: other)
+        let jobs = (tab.flatMap { tabDrops[$0]?.jobs } ?? []).map { ToastStack.Item(id: $0.id, says: Self.says($0.said)) }
+        toasts.show(updateReady.map { [ToastStack.Item(id: Self.updateToast, says: Self.ready($0))] + jobs } ?? jobs, atOnce: other)
+    }
+
+    /// The id of the toast that says a release is ready, which no job's takes.
+    static let updateToast = -1
+
+    /// Release `version` is staged: Restart opens it now, and Sail opens as it next time anyway.
+    static func ready(_ version: String) -> Toast.Says {
+        Toast.Says(.done, words: "Sail \(version) is ready", detail: "It opens next time Sail starts.", action: "Restart")
     }
 
     static func says(_ said: DropSaid) -> Toast.Says {
