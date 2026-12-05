@@ -213,6 +213,22 @@ import Testing
         #expect(wide.zoom > 0 && wide.zoom.isFinite, "a pane smaller than the room around the image broke the fit")
     }
 
+    /// Bytes that open before the view has room (its pane not yet laid out) are decoded once, when
+    /// it has: never at a pixel first, drawn so, and again at its size.
+    @Test func nothingIsDecodedBeforeTheViewHasRoom() async throws {
+        let (view, seen) = Self.view(0, 0)
+        view.show(try Self.png(300, 100), whole: { true }, fits: { _, _ in true })
+        await Self.settled(view)
+        #expect(view.source != nil && !view.isDrawn && seen.outcomes.isEmpty, "with no room it was drawn from \(view.decoded) px")
+        view.setFrameSize(NSSize(width: 472, height: 524))
+        view.layoutSubtreeIfNeeded()
+        await Self.settled(view)
+        #expect(seen.outcomes == [.drawn(width: 300, height: 100)] && view.decoded == 300 && view.isDrawn)
+        view.needsLayout = true
+        view.layoutSubtreeIfNeeded()
+        #expect(view.decodes == 0, "a layout at the same room decoded it again")
+    }
+
     /// ⌘+ and ⌘− step whole ratios of the image's own pixels, down to the fit and no further; ⌘0
     /// fits; zoomed in, the image is decoded again at the pixels it then shows, to its own at most.
     @Test func zoomStepsWholeRatiosBetweenTheFitAndTheCeiling() async throws {

@@ -374,9 +374,11 @@ public final class ImageView: NSView {
         return pasteboard.changeCount
     }
 
-    /// The pixels its longer side takes on screen now, no more than its own or ``mostDecoded``.
+    /// The pixels its longer side takes on screen now, no more than its own or ``mostDecoded``; none
+    /// before the pane first gives it room, where the fit is a pixel: bytes that open before that
+    /// layout would be decoded at a pixel, drawn so, and decoded again once it has room.
     private var needed: Int {
-        guard let source else { return 0 }
+        guard let source, !bounds.isEmpty else { return 0 }
         let longer = Double(max(source.width, source.height))
         return Int(min(longer, Double(Self.mostDecoded), (longer * zoom).rounded(.up)))
     }
