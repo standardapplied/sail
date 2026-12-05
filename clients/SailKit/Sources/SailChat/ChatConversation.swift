@@ -4,7 +4,7 @@ import SailWorkbench
 
 /// One chat pane's conversation as the person has it: its model, followed by one reader; a new
 /// chat's first message or first attachment opening the chat; sending, stopping and ending, each once; its harness's
-/// own sign-in asked of ``signIn`` where a message would find none. Every call goes through the
+/// own sign-in asked of ``signIn`` as its person opens it or where a message would find none. Every call goes through the
 /// client of whoever is signed in now, so a call never outlives the sign-in.
 @MainActor
 public final class ChatConversation {
@@ -209,12 +209,14 @@ public final class ChatConversation {
         }
     }
 
-    /// Reads and sends no more: the pane is gone. The messages waiting go back unsent, in order.
+    /// Reads and sends no more: the pane is gone. The messages waiting go back unsent, in order,
+    /// and it asks no sign-in until a pane takes it back.
     public func stopFollowing() {
         following?.cancel()
         following = nil
         letQueueGo(Self.signInEnded)
         signIn?.leave(self)
+        signIns = nil
         attachments?.end()
     }
 
@@ -276,6 +278,15 @@ public final class ChatConversation {
     /// What its workspace says of its harness's sign-in, read now.
     public func readSignIn() async {
         await signIn?.read(signInWorkspace)
+    }
+
+    /// A chat its person just opened: its workspace's sign-in read, and asked for at once where the
+    /// workspace holds none of its harness's, nothing held, so the first message runs on it; nothing
+    /// while a sheet is up, where a message asked first, or once its pane went meanwhile.
+    public func signInFirst() async {
+        await readSignIn()
+        guard let signIn, signIn.sheet == nil, signIn.signedOut(signInWorkspace) else { return }
+        signIn.ask(self, holding: [])
     }
 
     /// The signed-out line's Sign In: its workspace read again; signed in by now, elsewhere

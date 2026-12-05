@@ -18,7 +18,8 @@ import Testing
 /// A window's chats through their harness's own sign-in, each conversation called as its pane
 /// calls it: made, followed and its sign-in read, then each Send with the field emptied first and
 /// what comes back put into it, and the draft looked at as the pane draws. A message to a
-/// workspace known to hold no sign-in waits in the draft; the harness's word is never sent; a turn
+/// workspace known to hold no sign-in waits in the draft; a chat its person opens there asks for
+/// the sign-in at once; the harness's word is never sent; a turn
 /// this pane sent coming back signed out opens the sheet by itself. One sheet at a time, every chat
 /// of its workspace waiting on it; it opens the first link a run printed once, closes only once the
 /// workspace holds a sign-in, and then each message held is sent; a cancel leaves each where it was.
@@ -33,15 +34,16 @@ import Testing
     private static let key = AgentStart(harness: "claude-code", display: "Claude Code", mode: "default", inside: false, form: .chat)
 
     /// A pane's conversation made in `place` and followed as `makeChat` and the pane do, its
-    /// workspace's sign-in read: a chat with `agent`, by default one on the person's account.
-    private func made(_ transport: any Transport, _ flow: SignInFlow, readers: ChatReaders, chat: String? = nil, in place: Place = dock, agent: AgentStart = SignInFlowTests.account) async -> Watched {
+    /// workspace's sign-in read, or asked first where its person `opened` it: a chat with `agent`,
+    /// by default one on the person's account.
+    private func made(_ transport: any Transport, _ flow: SignInFlow, readers: ChatReaders, chat: String? = nil, in place: Place = dock, agent: AgentStart = SignInFlowTests.account, opened: Bool = false) async -> Watched {
         let client = client(transport)
         readers.signedIn(client)
         let conversation = ChatConversation(chat: chat, place: place, agent: agent) { client }
         conversation.signIn = flow
         let watched = Watched(conversation)
         conversation.follow(readers)
-        await conversation.readSignIn()
+        if opened { await conversation.signInFirst() } else { await conversation.readSignIn() }
         return watched
     }
 
@@ -104,6 +106,80 @@ import Testing
         #expect(await pressed(conversation, "Next", following: readers) == "")
         #expect(flow.sheet == nil && said(desk) == [Self.asked, "Next"])
         conversation.stopFollowing()
+    }
+
+    /// A chat its person opens in a workspace that holds no sign-in of its harness asks for it at
+    /// once, nothing sent and nothing held; once signed in the sheet closes, nothing is sent, and
+    /// the first message goes as any does.
+    @Test func aChatOpenedInAWorkspaceSignedOutAsksForTheSignInAtOnce() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        let conversation = await made(desk, flow, readers: readers, opened: true).conversation
+        let sheet = try #require(flow.sheet, "a chat opened signed out asked for no sign-in")
+        #expect(sheet.workspace == conversation.signInWorkspace && sheet.display == "Claude Code" && sheet.stage == .signingIn(link: nil))
+        #expect(Self.reads(desk) == 1 && posts(desk, ending: "/chats") == 0 && said(desk).isEmpty)
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        await Self.ended(flow)
+        #expect(flow.sheet == nil && said(desk).isEmpty && posts(desk, ending: "/chats") == 0, "a sign-in at open sent something")
+        #expect(await pressed(conversation, Self.asked, following: readers) == "")
+        #expect(flow.sheet == nil && said(desk) == [Self.asked])
+        conversation.stopFollowing()
+    }
+
+    /// Cancel on the sheet a chat opened with leaves the chat as it was: its first Send then finds
+    /// the workspace still signed out and asks again, holding the message, which goes once signed
+    /// in.
+    @Test func aSignInCancelledAtOpenIsAskedAgainAtTheFirstSend() async throws {
+        let desk = try Self.signedOut(), readers = ChatReaders(), flow = flow(desk)
+        let watched = await made(desk, flow, readers: readers, opened: true)
+        let conversation = watched.conversation
+        try #require(flow.sheet != nil)
+        flow.cancel()
+        #expect(conversation.composer.verb == .send)
+        #expect(await pressed(conversation, Self.asked, following: readers) == Self.asked)
+        #expect(flow.sheet?.stage == .signingIn(link: nil) && said(desk).isEmpty, "the first Send after a cancel took no sign-in")
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        await Self.ended(flow)
+        await watched.until { $0.model.rows.contains { $0.kind == .said(Self.asked, attachments: []) } }
+        #expect(said(desk) == [Self.asked] && conversation.draft(Self.asked) == "")
+        conversation.stopFollowing()
+    }
+
+    /// Opening asks nothing where the workspace holds the sign-in, gives no answer, declares no
+    /// word, or where the chat runs on the person's key, which reads none; nor once a Send asked
+    /// first, whose message the sign-in keeps; nor for a pane gone before the read answered.
+    @Test func openingAsksNothingWhereNoSignInIsMissingOrAskedAlready() async throws {
+        let readers = ChatReaders()
+        for golden in ["workspace-agents-dock-signed-in", "workspace-agents-dock-unanswered", "workspace-agents-dock-no-terminal-door"] {
+            let desk = try ChatDesk(), flow = flow(desk)
+            desk.agents(as: golden)
+            let conversation = await made(desk, flow, readers: readers, opened: true).conversation
+            #expect(flow.sheet == nil && Self.reads(desk) == 1, "\(golden) asked for a sign-in at open")
+            conversation.stopFollowing()
+        }
+        let keyed = try Self.signedOut(), keyFlow = flow(keyed)
+        let key = await made(keyed, keyFlow, readers: readers, agent: Self.key, opened: true).conversation
+        #expect(keyFlow.sheet == nil && Self.reads(keyed) == 0, "a chat on a key read its workspace's sign-in at open")
+        key.stopFollowing()
+        let desk = try Self.signedOut(), flow = flow(desk)
+        let watched = await made(desk, flow, readers: readers)
+        let conversation = watched.conversation
+        #expect(await pressed(conversation, Self.asked, following: readers) == Self.asked)
+        await conversation.signInFirst()
+        desk.agents(as: "workspace-agents-dock-signed-in")
+        await Self.ended(flow)
+        #expect(conversation.draft(Self.asked) == "", "opening after a Send let go of the message the sign-in held")
+        await watched.until { _ in said(desk) == [Self.asked] }
+        conversation.stopFollowing()
+        let gate = HoldingDesk(desk, holding: "/agents?sign_ins=true"), calls = client(gate), late = SignInFlow { calls }
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        let gone = ChatConversation(chat: nil, place: dock, agent: Self.account) { calls }
+        gone.signIn = late
+        let opening = Task { await gone.signInFirst() }
+        await gate.holding()
+        gone.stopFollowing()
+        gate.release()
+        await opening.awaited
+        #expect(late.sheet == nil && late.signedOut(gone.signInWorkspace), "a pane gone before its read answered asked for a sign-in")
     }
 
     /// A chat on the person's key rests on no sign-in inside the workspace: in a workspace that

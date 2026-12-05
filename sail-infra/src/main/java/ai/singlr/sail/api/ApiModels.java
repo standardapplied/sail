@@ -2303,7 +2303,7 @@ record AgentOffer(
    * How a chat signs a person in, said by New Session: the harness's own sign-in, opened for them
    * in their workspace the first time a message finds it missing.
    */
-  static final Remedy CHAT_SIGN_IN = Remedy.of("You sign in when you send your first message.");
+  static final Remedy CHAT_SIGN_IN = Remedy.of("You sign in when the chat opens.");
 
   /** The forms of its harness's this runner opens now ({@link #opens}). */
   List<SessionForm> forms() {

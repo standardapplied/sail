@@ -8,8 +8,8 @@ import SailLook
 import SailWorkbench
 import Testing
 
-/// A chat signs its person in where they are: the sheet over the window runs the harness's own
-/// sign-in in a small terminal, opens the first link it prints once, closes once the workspace
+/// A chat signs its person in where they are: the sheet over the window, opened with the chat
+/// where its workspace holds no sign-in, runs the harness's own sign-in in a small terminal, opens the first link it prints once, closes once the workspace
 /// holds a sign-in and the message waiting is sent; a signed-out turn is one quiet line with Sign
 /// In; Cancel, a failed sign-in, a change of look, a sign-out and a closed tab each leave the
 /// window as the person expects.
@@ -51,24 +51,28 @@ import Testing
         }
     }
 
+    private static func signInReads(_ desk: ChatDesk) -> Int {
+        desk.requests.filter { $0.path.hasSuffix("/agents?sign_ins=true") }.count
+    }
+
     private static func signedOutRow(_ chat: ChatPane) -> SignedOutRow? {
         chat.rows.live.values.compactMap { $0 as? SignedOutRow }.first
     }
 
-    /// Frames A and C: Send in a workspace that holds no sign-in opens the sheet over the window,
-    /// the message waiting in the composer; the terminal runs the harness's own sign-in at the
-    /// design's 12 pt in its 232 pt well and holds the keyboard, Open Sign-In Page off until it
-    /// prints a link on the harness's own host, which opens once by itself and again when pressed,
-    /// a link the workspace's profile printed before it never; its end with the workspace signed in
-    /// closes the sheet and sends the message, leaving the composer.
-    @Test func aFirstMessageWaitsForTheSignInAndIsSentOnceSignedIn() async throws {
+    /// Frames A and C: a chat opened in a workspace that holds no sign-in opens the sheet over the
+    /// window at once, nothing typed; the terminal runs the harness's own sign-in at the design's
+    /// 12 pt in its 232 pt well and holds the keyboard, Open Sign-In Page off until it prints a
+    /// link on the harness's own host, which opens once by itself and again when pressed, a link
+    /// the workspace's profile printed before it never; its end with the workspace signed in closes
+    /// the sheet, nothing sent, the composer holding the keys, and the first message goes at once.
+    @Test func aChatOpenedSignedOutAsksForTheSignInAtOnce() async throws {
         let desk = try ChatDesk(), opened = Box()
         desk.agents(as: "workspace-agents-dock-signed-out")
         let (bench, window, local, runner) = try await WorkbenchChatTests.bench(desk)
         defer { window.orderOut(nil); local.stop(); runner.stop() }
         let chat = try await Self.chat(bench, opened: opened)
-        Self.send(chat, Self.asked)
-        #expect(await RunnerTabTests.until { bench.signInSheet != nil && chat.composer.text == Self.asked })
+        #expect(await RunnerTabTests.until { bench.signInSheet != nil }, "a chat opened signed out showed no sheet")
+        #expect(chat.composer.text.isEmpty)
         let sheet = try #require(bench.signInSheet)
         #expect(window.attachedSheet === sheet)
         #expect(Array(sheet.words.prefix(4)) == ["Sign in to Claude Code", "Sign in in your browser, then paste the code here.", "Cancel", "Open Sign-In Page"])
@@ -90,8 +94,37 @@ import Testing
         desk.agents(as: "workspace-agents-dock-signed-in")
         runner.exit(session, saying: "exited(0)")
         #expect(await RunnerTabTests.until { bench.signInSheet == nil && window.attachedSheet == nil })
+        #expect(desk.chats.isEmpty && Self.said(desk).isEmpty, "a sign-in at open sent something")
+        #expect(chat.holdsKeys, "the composer lost the keys to the sheet")
+        Self.send(chat, Self.asked)
         #expect(await RunnerTabTests.until { Self.said(desk) == [Self.asked] && chat.composer.text.isEmpty })
-        #expect(desk.chats.count == 1)
+        #expect(desk.chats.count == 1 && bench.signInSheet == nil)
+    }
+
+    /// The sheet a chat opened with, cancelled: the chat stays, its composer holding the keys; its
+    /// first Send finds the workspace still signed out and opens the sheet again, the message
+    /// waiting in the composer; the chat's tab closed then puts the sheet away, its session ended
+    /// at once, nothing sent.
+    @Test func aSignInCancelledAtOpenIsAskedAgainAtTheFirstSend() async throws {
+        let desk = try ChatDesk(), opened = Box()
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        let (bench, window, local, runner) = try await WorkbenchChatTests.bench(desk)
+        defer { window.orderOut(nil); local.stop(); runner.stop() }
+        let chat = try await Self.chat(bench, opened: opened)
+        #expect(await RunnerTabTests.until { bench.signInSheet != nil && runner.signIns.count == 1 })
+        let first = try #require(runner.signIns.first), cancel = try #require(bench.signInSheet?.cancel)
+        #expect(await RunnerTabTests.until { runner.attached(first) })
+        cancel.sendAction(cancel.action, to: cancel.target)
+        #expect(await RunnerTabTests.until { bench.signInSheet == nil && window.attachedSheet == nil && runner.kills.contains(first) })
+        #expect(chat.holdsKeys, "the composer lost the keys to a cancelled sheet")
+        Self.send(chat, Self.asked)
+        #expect(await RunnerTabTests.until { bench.signInSheet != nil && chat.composer.text == Self.asked && runner.signIns.count == 1 && runner.signIns.first != first })
+        #expect(desk.chats.isEmpty && Self.said(desk).isEmpty, "a message went to a workspace that holds no sign-in")
+        let second = try #require(runner.signIns.first)
+        #expect(await RunnerTabTests.until { runner.attached(second) })
+        bench.removeChat(chat)
+        #expect(await RunnerTabTests.until { bench.signInSheet == nil && runner.kills.contains(second) }, "a closed tab left the sign-in to its bound")
+        #expect(Self.said(desk).isEmpty)
     }
 
     /// Frames B, D1, D2 and C2: a turn that comes back signed out is one quiet line with Sign In,
@@ -147,7 +180,8 @@ import Testing
     }
 
     /// The sheet goes when no chat waits on it any more: Sail signed out, or the chat's tab closed;
-    /// the chat that comes back with the sign-in still asks on its line. The harness's word opens
+    /// the chat that comes back with the sign-in still asks on its line, and opens no sheet though
+    /// its workspace is signed out still. The harness's word opens
     /// the sheet and is never sent.
     @Test func aSignOutOrAClosedTabPutsTheSheetAway() async throws {
         let desk = try ChatDesk(), opened = Box(), who = Who("uday")
@@ -168,12 +202,14 @@ import Testing
         bench.standingChanged()
         #expect(await RunnerTabTests.until { bench.signInSheet == nil && window.attachedSheet == nil })
         #expect(await RunnerTabTests.until { runner.kills.contains(first) }, "a sign-out left the sign-in to its bound")
+        desk.agents(as: "workspace-agents-dock-signed-out")
+        let reads = Self.signInReads(desk)
         who.handle = "uday"
         bench.standingChanged()
         let back = try #require(bench.chats.values.first, "the chat did not come back with its person's sign-in")
         bench.focus(back.id)
-        #expect(await RunnerTabTests.until { Self.signedOutRow(back)?.signIn.isHidden == false })
-        #expect(bench.signInSheet == nil, "the sheet opened again for a turn read back after the sign-in")
+        #expect(await RunnerTabTests.until { Self.signedOutRow(back)?.signIn.isHidden == false && Self.signInReads(desk) > reads })
+        #expect(bench.signInSheet == nil, "the sheet opened again for a chat taken back after the sign-in")
         #expect(await RunnerTabTests.until { back.composer.sendAllowed })
         Self.send(back, "/login")
         #expect(await RunnerTabTests.until { bench.signInSheet != nil })

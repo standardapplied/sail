@@ -37,7 +37,7 @@
               ],
               "how": [
                 {
-                  "text": "You sign in when you send your first message."
+                  "text": "You sign in when the chat opens."
                 }
               ],
               "line": [
@@ -142,7 +142,7 @@
               ],
               "how": [
                 {
-                  "text": "You sign in when you send your first message."
+                  "text": "You sign in when the chat opens."
                 }
               ],
               "line": [
