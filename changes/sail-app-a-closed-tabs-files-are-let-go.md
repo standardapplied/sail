@@ -1,0 +1,1 @@
+- **A closed tab's files are let go.** Closing a tab whose files panel had been shown now frees the panel, its tree and its rows; before, each one stayed in memory until Sail quit, so a day of opening and closing tabs with their files kept every listing ever shown.
