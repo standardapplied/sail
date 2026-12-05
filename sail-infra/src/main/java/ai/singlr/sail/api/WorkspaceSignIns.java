@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.ContainerExec;
+import ai.singlr.sail.engine.SessionLogin;
 import ai.singlr.sail.engine.ShellExec;
 import ai.singlr.sail.harness.Harness;
 import java.io.IOException;
@@ -21,13 +22,22 @@ import java.util.concurrent.TimeoutException;
 /**
  * Which harnesses' own sign-ins a running workspace holds, as each harness's own status command
  * says by its exit ({@link ai.singlr.sail.harness.SignIn#status}: 0 yes, the exit its adapter
- * declares for no ({@link ai.singlr.sail.harness.SignIn#signedOut}), anything else no answer), run
- * as its dev user in one login shell for them all, as every lookup of a harness is, since its
- * installer puts it where only the profile's {@code PATH} finds it: nothing a status prints is
- * read, so no account's name or address leaves the workspace, and Sail opens no harness's store.
- * Read afresh on each ask, so a sign-in made in a person's own terminal shows at the next.
+ * declares for no ({@link ai.singlr.sail.harness.SignIn#signedOut}), {@value
+ * SessionLogin#NOT_INSTALLED}, its shell's "command not found", the harness not in the workspace,
+ * as a session's start finds it, anything else no answer), run as its dev user in one login shell
+ * for them all, as every lookup of a harness is, since its installer puts it where only the
+ * profile's {@code PATH} finds it: nothing a status prints is read, so no account's name or address
+ * leaves the workspace, and Sail opens no harness's store. Read afresh on each ask, so a sign-in
+ * made in a person's own terminal shows at the next.
  */
 final class WorkspaceSignIns {
+
+  /** What the read says of one harness. */
+  enum Held {
+    SIGNED_IN,
+    SIGNED_OUT,
+    NOT_INSTALLED
+  }
 
   /**
    * Run with pairs of arguments, a harness's name and its status command: prints each harness's
@@ -59,11 +69,12 @@ final class WorkspaceSignIns {
   }
 
   /**
-   * Whether running workspace {@code instance} holds each of {@code harnesses}' own sign-ins, by
-   * name, for each whose status answered; empty when nothing can be read: Incus did not answer in
-   * {@link #TIMEOUT}, or the command failed. Asked of no harness, nothing runs.
+   * Whether running workspace {@code instance} holds each of {@code harnesses}' own sign-ins, or
+   * the harness itself, by name, for each whose status answered; empty when nothing can be read:
+   * Incus did not answer in {@link #TIMEOUT}, or the command failed. Asked of no harness, nothing
+   * runs.
    */
-  Optional<Map<String, Boolean>> held(String instance, List<Harness> harnesses)
+  Optional<Map<String, Held>> held(String instance, List<Harness> harnesses)
       throws InterruptedException {
     if (harnesses.isEmpty()) {
       return Optional.of(Map.of());
@@ -88,12 +99,13 @@ final class WorkspaceSignIns {
 
   /**
    * What {@code printed} by {@link #HELD} says of the harnesses named in {@code signedOut}, each
-   * beside the exit its status declares for "signed out": each one's last line, so a profile's line
-   * before the read's is overruled, taken for signed in at 0, signed out at its declared exit, and
-   * for no answer at any other.
+   * beside the exit its status declares for "signed out" (1 to 123, {@link
+   * ai.singlr.sail.harness.SignIn}): each one's last line, so a profile's line before the read's is
+   * overruled, taken for signed in at 0, signed out at its declared exit, not installed at {@value
+   * SessionLogin#NOT_INSTALLED}, and for no answer at any other.
    */
-  static Map<String, Boolean> answers(String printed, Map<String, String> signedOut) {
-    var answers = new HashMap<String, Boolean>();
+  static Map<String, Held> answers(String printed, Map<String, String> signedOut) {
+    var answers = new HashMap<String, Held>();
     printed
         .lines()
         .map(line -> line.split(" ", -1))
@@ -101,9 +113,11 @@ final class WorkspaceSignIns {
         .forEach(
             said -> {
               if (said[1].equals("0")) {
-                answers.put(said[0], true);
+                answers.put(said[0], Held.SIGNED_IN);
               } else if (said[1].equals(signedOut.get(said[0]))) {
-                answers.put(said[0], false);
+                answers.put(said[0], Held.SIGNED_OUT);
+              } else if (said[1].equals(String.valueOf(SessionLogin.NOT_INSTALLED))) {
+                answers.put(said[0], Held.NOT_INSTALLED);
               } else {
                 answers.remove(said[0]);
               }

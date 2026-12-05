@@ -6,6 +6,7 @@
 package ai.singlr.sail.api;
 
 import ai.singlr.sail.engine.AgentProcess;
+import ai.singlr.sail.engine.SessionLogin;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.OptionalInt;
@@ -147,10 +148,17 @@ final class ChatEnd {
     return exitWithin(Duration.ZERO);
   }
 
-  /** What a turn cut as the process ended with {@code exit} says. Called under the guard. */
+  /**
+   * What a turn cut as the process ended with {@code exit} says: where its command was not found,
+   * that the workspace does not hold its harness, as a session's start says, since the next message
+   * would find it missing again. Called under the guard.
+   */
   String why(OptionalInt exit) {
     if (ending) {
       return reason;
+    }
+    if (exit.equals(OptionalInt.of(SessionLogin.NOT_INSTALLED))) {
+      return SessionLogin.notInstalled(agent) + " " + SessionLogin.START_ELSEWHERE;
     }
     return agent
         + "'s process ended before its turn did"

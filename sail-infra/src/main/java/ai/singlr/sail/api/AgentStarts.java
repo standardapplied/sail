@@ -9,6 +9,7 @@ import ai.singlr.sail.common.Remedy;
 import ai.singlr.sail.common.Strings;
 import ai.singlr.sail.config.ProjectDefinition;
 import ai.singlr.sail.engine.BoxInstances;
+import ai.singlr.sail.engine.SessionLogin;
 import ai.singlr.sail.engine.WorkspaceOwner;
 import ai.singlr.sail.engine.Workspaces;
 import ai.singlr.sail.harness.Harness;
@@ -110,6 +111,21 @@ final class AgentStarts {
                     + project
                     + "'s agent install list and builds its template again."));
     return Optional.of(new OfferRefusal(why, "Not installed in " + project));
+  }
+
+  /**
+   * Why {@code harness}, which its project installs, does not start in a workspace that does not
+   * hold it, one made from a template built before the project installed it: "Not in this
+   * workspace" in a row's few words, the words a session's start says there ({@link
+   * SessionLogin#notInstalled}).
+   */
+  static OfferRefusal notInWorkspace(Harness harness) {
+    return new OfferRefusal(
+        new ApiException(
+            ErrorCode.HARNESS_NOT_INSTALLED,
+            SessionLogin.notInstalled(harness.displayName()),
+            Remedy.of(SessionLogin.START_ELSEWHERE)),
+        "Not in this workspace");
   }
 
   /**

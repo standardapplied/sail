@@ -410,7 +410,7 @@ class SessionLoginTest {
         new Ran(
             127,
             "Claude Code is not installed in this workspace: its template was built before the"
-                + " project installed it.\n"),
+                + " project installed it. Start it in a new workspace.\n"),
         ran);
     assertFalse(Files.exists(Path.of(file).getParent(), LinkOption.NOFOLLOW_LINKS));
   }

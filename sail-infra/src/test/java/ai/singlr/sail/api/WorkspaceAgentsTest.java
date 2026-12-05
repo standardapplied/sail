@@ -166,11 +166,15 @@ class WorkspaceAgentsTest {
                 "incus query /1.0/instances/beta-mute",
                 workspace("beta", "mute", "Running", "sam", samId))
             .onOk(
+                "incus query /1.0/instances/beta-old",
+                workspace("beta", "old", "Running", "sam", samId))
+            .onOk(
                 "incus query /1.0/instances/bare-try",
                 workspace("bare", "try", "Running", "sam", samId))
             .onFail("incus query /1.0/instances/", "Error: Instance not found")
             .onOk("incus exec acme-try ", "claude-code 0\n")
             .onOk("incus exec beta-tom ", "claude-code 124\ncodex 0\nclaude.json 1\n")
+            .onOk("incus exec beta-old ", "claude-code 0\ncodex 127\n")
             .onFail("incus exec beta-mute ", "Error: websocket: close 1006");
     operations =
         TestControlPlane.on(
@@ -496,6 +500,37 @@ class WorkspaceAgentsTest {
     assertEquals(
         true,
         ((Map<?, ?>) askSignIns(tom, "beta-tom").offer("codex").get("sign_in")).get("signed_in"));
+  }
+
+  /**
+   * A harness its project installs that the workspace's read finds no command of, as in one made
+   * from a template built before the project installed it, does not start there, said why in a
+   * session's start's words and what to do; the quick answer, which reads nothing in the workspace,
+   * still offers it, and the read New Session swaps in once it lands takes it back.
+   */
+  @Test
+  void aHarnessTheWorkspaceDoesNotHoldIsRefusedOnceItsSignInsAreRead() throws Exception {
+    var quick = ask(sam, "beta-old");
+    var read = askSignIns(sam, "beta-old");
+
+    assertEquals(200, read.status(), read.toString());
+    assertFalse(quick.offer("codex").containsKey("refusal"), quick.toString());
+    var codex = read.offer("codex");
+    assertEquals(
+        refusal(
+            "harness_not_installed",
+            "Codex CLI is not installed in this workspace: its template was built before the"
+                + " project installed it.",
+            "Start it in a new workspace."),
+        codex.get("refusal"));
+    assertEquals("Not in this workspace", codex.get("unavailable"), "the row's few words");
+    assertEquals(false, codex.get("inside"));
+    assertFalse(codex.containsKey("sign_in"), "a harness that does not start says no sign-in");
+    assertFalse(codex.containsKey("login"));
+    var claude = read.offer("claude-code");
+    assertFalse(claude.containsKey("refusal"), claude.toString());
+    assertEquals(true, ((Map<?, ?>) claude.get("sign_in")).get("signed_in"));
+    assertEquals(Map.of("name", "work", "kind", "api-key"), claude.get("login"));
   }
 
   /**

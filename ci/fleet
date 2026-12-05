@@ -819,9 +819,10 @@ PY'
 # with its sign-ins (?sign_ins=true), never signed in, with no credentials file, an empty one or one
 # of {}, each "Not logged in" to claude auth status (exit 1); no answer at all, never "signed out",
 # where the status cannot answer: Claude Code swapped for a shim that exits 2 (as a parser exits for
-# a command it does not know), then for one that hangs past the read's 3 s; and the quick answer New
-# session waits for says nothing of it in any of these. The copy and the token are removed whatever
-# failed. A real "signed in" needs a person's own subscription sign-in: owed on the owner's box.
+# a command it does not know), then for one that hangs past the read's 3 s; Claude Code refused,
+# not in this workspace, with its binary gone (as in a workspace whose template predates it); and
+# the quick answer New session waits for says nothing of it in any of these and refuses nothing.
+# The copy and the token are removed whatever failed. A real "signed in" needs a person's own subscription sign-in: owed on the owner's box.
 readonly SIGNED_IN_SAYS='set -u
 handle=$1 project=$2 workspace=$3
 copy=$workspace-signins
@@ -842,7 +843,7 @@ claude=$(sudo incus exec "$container" --user 1000 --group 1000 --env HOME=/home/
 [ -n "$claude" ] || { echo "no claude in the copy"; exit 1; }
 said() {
   curl -s -m 15 -H "Authorization: Bearer $token" "http://127.0.0.1:7070/v1/projects/$project/workspaces/$copy/agents$1" |
-    python3 -I -c "import json, sys; o = [o for o in json.load(sys.stdin)[\"offered\"] if o[\"harness\"] == \"claude-code\"][0]; print(str(o[\"sign_in\"].get(\"signed_in\")).lower())"
+    python3 -I -c "import json, sys; o = [o for o in json.load(sys.stdin)[\"offered\"] if o[\"harness\"] == \"claude-code\"][0]; print(o[\"unavailable\"].replace(\" \", \"-\") if \"refusal\" in o else str(o[\"sign_in\"].get(\"signed_in\")).lower())"
 }
 shim() { sudo incus exec "$container" -- sh -c "printf \"#!/bin/sh\\n%s\\n\" \"$1\" > \"$claude\" && chmod 755 \"$claude\""; }
 as_dev "rm -f ~/.claude/.credentials.json"; none=$(said "?sign_ins=true"); quick=$(said "")
@@ -850,8 +851,9 @@ as_dev "mkdir -p ~/.claude && : > ~/.claude/.credentials.json"; empty=$(said "?s
 as_dev "printf {} > ~/.claude/.credentials.json"; braces=$(said "?sign_ins=true")
 shim "exit 2"; two=$(said "?sign_ins=true")
 shim "sleep 30"; hangs=$(said "?sign_ins=true"); quick_hangs=$(said "")
-echo "no file: $none; empty: $empty; {}: $braces; a status that exits 2: $two; one that hangs: $hangs; the quick answer: $quick, $quick_hangs while it hangs"
-[ "$none $empty $braces $two $hangs $quick $quick_hangs" = "false false false none none none none" ] && echo SAME'
+sudo incus exec "$container" -- rm -f "$claude"; gone=$(said "?sign_ins=true"); quick_gone=$(said "")
+echo "no file: $none; empty: $empty; {}: $braces; a status that exits 2: $two; one that hangs: $hangs; its binary gone: $gone; the quick answer: $quick, $quick_hangs while it hangs, $quick_gone with it gone"
+[ "$none $empty $braces $two $hangs $gone $quick $quick_hangs $quick_gone" = "false false false none none Not-in-this-workspace none none none" ] && echo SAME'
 
 # A chat as the app holds one, on the API as a client calls it: the opener stores the fleet's key
 # (read from root's file, on the request's input, never a command line) and makes it her default,
@@ -3646,7 +3648,7 @@ storage() {
   check "$run" "eng's workspace is labelled hers by her id" owned_by "$run" main acme-eng-own eng
   check "$run" "the Claude Code modes the route offers in eng's workspace are claude --help's, on the version a workspace installs now" \
     modes_match_claude "$run" main eng acme eng-own
-  check "$run" "in a throwaway copy of eng's workspace, the agents route asked for its sign-ins never says she is signed in to Claude Code without a real sign-in (no credentials file, an empty one, {}), says nothing where its status exits 2 or hangs past its 3 s, and its quick answer says nothing of a sign-in at all" \
+  check "$run" "in a throwaway copy of eng's workspace, the agents route asked for its sign-ins never says she is signed in to Claude Code without a real sign-in (no credentials file, an empty one, {}), says nothing where its status exits 2 or hangs past its 3 s, refuses it as not in this workspace with its binary gone, and its quick answer says nothing of a sign-in at all and refuses nothing" \
     signed_in_says_the_status "$run" main eng acme eng-own
   check "$run" "main holds the fleet's Claude Code key where only root reads it, for eng's chat" \
     place_secret "$run" main fleet-anthropic-key anthropic

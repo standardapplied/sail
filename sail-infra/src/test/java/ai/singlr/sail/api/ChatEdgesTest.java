@@ -117,6 +117,28 @@ class ChatEdgesTest {
         bench.items(session).get(2).get("words"));
   }
 
+  /**
+   * A process whose command its workspace did not find, exit 127 before it said anything, is said
+   * as its harness not installed there, in a session's start's words, never as an exit code or a
+   * process the next message starts again.
+   */
+  @Test
+  @Timeout(value = 60, unit = TimeUnit.SECONDS)
+  void aProcessWhoseCommandIsNotFoundSaysItsHarnessIsNotInTheWorkspace() {
+    var session = bench.samsChat();
+    bench.send(session, "hi");
+    var fake = bench.says();
+
+    fake.exits(127, "bash: line 1: claude: command not found");
+    fake.settle();
+
+    assertEquals(List.of("message", "told", "interrupted"), bench.kinds(session));
+    assertEquals(
+        "Claude Code is not installed in this workspace: its template was built before the project"
+            + " installed it. Start it in a new workspace.",
+        bench.items(session).get(1).get("words"));
+  }
+
   @Test
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
   void anEndInterruptedWhileItWaitsSignalsAtOnce() throws Exception {
