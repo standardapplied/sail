@@ -2,7 +2,10 @@ import Foundation
 import SailAPI
 import Testing
 
-@Suite struct OpenProjectsTests {
+/// On the main actor, as the app keeps its defaults: on Linux, Foundation's `UserDefaults` finds a
+/// suite by the user name `getpwuid` gives, which another thread's lookup can overwrite, and a
+/// write made then lands where no read looks.
+@MainActor @Suite struct OpenProjectsTests {
     static func person(_ handle: String, at plane: String = "https://sail.harbor.dev") -> WorkspacesModel.Person {
         WorkspacesModel.Person(handle: handle, admin: false, confirmed: true, controlPlane: plane)
     }
